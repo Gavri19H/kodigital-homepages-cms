@@ -79,6 +79,7 @@ import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { LEADGEN_RUNTIME_JS } from "./runtime/engine-bundle.generated";
 import { ensureDynamicRegistered } from "./dynamic";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engine.generated";
+import { LG_DYN_LEGACY_FILES } from "./dynamic/client/dyn-legacy.generated";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { dynPublicRoutes } from "./dynamic/registry";
 import type { LeadgenCapOffer } from "../../leadgen/caps";
@@ -1173,8 +1174,12 @@ leadgenPublicRouter.get("/lg/runtime/:version_js", c =>
   runtimeScript(c.req.param("version_js") === `${LEADGEN_TEMPLATE_VERSION}.js` ? LEADGEN_RUNTIME_JS : undefined));
 leadgenPublicRouter.get("/lg/runtime/dyn/:file", c => {
   const file = c.req.param("file");
-  return runtimeScript(file === LG_DYN_ENGINE_FILE ? LG_DYN_ENGINE_JS :
-    Object.values(LG_DYN_PACKS).find(pack => pack.file === file)?.js);
+  // Current manifest first; otherwise the previous release's engine/packs at
+  // their exact hashed URLs, so shells published by that release keep working
+  // until republished (scripts/build-dyn-legacy.ts).
+  const current = file === LG_DYN_ENGINE_FILE ? LG_DYN_ENGINE_JS :
+    Object.values(LG_DYN_PACKS).find(pack => pack.file === file)?.js;
+  return runtimeScript(current ?? (Object.hasOwn(LG_DYN_LEGACY_FILES, file) ? LG_DYN_LEGACY_FILES[file] : undefined));
 });
 leadgenPublicRouter.get("/lg/config/:funnel_variant_id", (c) => serveLeadgenConfig(c));
 // P4a (D-2): mid-funnel routing evaluation (POST, no-store). Registered ahead

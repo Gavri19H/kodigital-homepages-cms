@@ -241,7 +241,7 @@ describe("L7 pop-up pages", () => {
     expect(parent.childNodes[position]!.nodeType).toBe(8);
     expect(el.style.borderRadius).toBe("var(--lg-radius-sm) var(--lg-radius-sm) 0 0");
     expect(el.style.boxShadow).toBe("var(--lg-shadow-xl)");
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 0%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 0%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     expect(h.find("[data-lg-dyn-popup-x]").getAttribute("aria-label")).toBe("Close");
     expect(h.document.activeElement).toBe(h.find("#terms"));
     expect(h.document.body!.style.overflow).toBe("hidden");
@@ -275,7 +275,7 @@ describe("L7 pop-up pages", () => {
     for (const [name, fallback] of [["card-in", 200], ["sheet-in", 350], ["out", 200]]) {
       expect(css).toContain(`animation:lg-dyn-l7-${name} var(--lg-dyn-motion-ms, ${fallback}ms)`);
     }
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 37%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 37%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     host.style.animationDuration = "0.6s";
     h.close();
     vi.advanceTimersByTime(599);
@@ -315,7 +315,7 @@ describe("L7 pop-up pages", () => {
     expect(h.leave).toHaveBeenCalledTimes(1);
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", source: "button", rule: undefined }],
-      ["popup_closed", { popup: "notice", reason }],
+      ["popup_closed", { popup: "notice", source: "button", reason }], // contract B21, L7b-19
     ]);
     expect(h.next).not.toHaveBeenCalled();
   });
@@ -344,18 +344,22 @@ describe("L7 pop-up pages", () => {
       expect(event.target.closest("[data-lg-continue]")).toBeTruthy();
       expect(h.find(openHost)).toBeNull();
       expect(h.runtime.c("beforeNext", 0)).toBeUndefined();
-      expect(h.emit).toHaveBeenCalledWith("popup_converted", { popup: "notice" });
+      // contract B21, L7b-19
+      expect(h.emit).toHaveBeenCalledWith("popup_converted", { popup: "notice", source: "button" });
       h.show(2);
     });
     h.root.addEventListener("click", rootClick);
     click(h.find("[data-lg-continue] span"));
     vi.runAllTimers();
-    expect(rootClick).toHaveBeenCalledTimes(1);
-    expect(h.el(2).hidden).toBe(false);
+    // contract A20, L6a-11
+    expect(rootClick).not.toHaveBeenCalled();
+    expect(h.el(2).hidden).toBe(true);
     expect(h.next).not.toHaveBeenCalled();
     expect(h.leave.mock.calls.filter(([i]) => i === 1)).toEqual([[1, h.config[1]]]);
-    expect(h.emit.mock.calls.map(([name]) => name)).toEqual(["popup_shown", "popup_converted", "popup_closed"]);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "continue" });
+    // X3 P6: a converted pop-up reports the conversion only (live: Claim sends converted, never dismissed).
+    expect(h.emit.mock.calls.map(([name]) => name)).toEqual(["popup_shown", "popup_converted", "lg-dyn-popup-ended"]);
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("lg-dyn-popup-ended", { popup: "notice", source: "button", reason: "continue" });
   });
 
   it("counts a button before its action stops propagation and deduplicates later taps and close conversions", () => {
@@ -364,7 +368,8 @@ describe("L7 pop-up pages", () => {
     click(h.find("[data-lg-dyn-close]"));
     expect(h.emit).toHaveBeenCalledTimes(1);
     const action = vi.fn((event: MiniEvent) => {
-      expect(h.emit).toHaveBeenLastCalledWith("popup_converted", { popup: "notice" });
+      // contract B21, L7b-19
+      expect(h.emit).toHaveBeenLastCalledWith("popup_converted", { popup: "notice", source: "button" });
       event.stopPropagation();
     });
     h.find("#apply").addEventListener("click", action);
@@ -376,7 +381,7 @@ describe("L7 pop-up pages", () => {
     click(h.find("#terms"));
     h.close({ section: "notice", converted: true });
     vi.runAllTimers();
-    expect(h.emit.mock.calls.map(([moment]) => moment)).toEqual(["popup_shown", "popup_converted", "popup_closed"]);
+    expect(h.emit.mock.calls.map(([moment]) => moment)).toEqual(["popup_shown", "popup_converted", "lg-dyn-popup-ended"]);
   });
 
   it("targets actions by public id and converts an explicit close once per open", () => {
@@ -400,10 +405,11 @@ describe("L7 pop-up pages", () => {
     vi.runAllTimers();
     h.runtime.actions[ACTION_OPEN_POPUP]!({ section: "notice", via: "link", source: "button" });
     click(h.find("#terms"));
+    // contract B21, L7b-19
     expect(h.emit.mock.calls).toEqual([
-      ["popup_shown", { popup: "notice", source: "rule", rule: undefined }], ["popup_converted", { popup: "notice" }],
-      ["popup_closed", { popup: "notice", reason: "action" }],
-      ["popup_shown", { popup: "notice", source: "link", rule: undefined }], ["popup_converted", { popup: "notice" }],
+      ["popup_shown", { popup: "notice", source: "rule", rule: undefined }], ["popup_converted", { popup: "notice", source: "rule" }],
+      ["lg-dyn-popup-ended", { popup: "notice", source: "rule", reason: "action" }],
+      ["popup_shown", { popup: "notice", source: "link", rule: undefined }], ["popup_converted", { popup: "notice", source: "link" }],
     ]);
   });
 
@@ -446,7 +452,8 @@ describe("L7 pop-up pages", () => {
     close("back");
     expect(isOpen()).toBe(false);
     vi.advanceTimersByTime(200);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-members", reason: "back" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-members", source: "answer", reason: "back" });
   });
 
   it("carries the triggering rule through a conversion and replacement by a button-opened pop-up", () => {
@@ -459,13 +466,14 @@ describe("L7 pop-up pages", () => {
     h.open("empty");
     h.close({ converted: true });
     vi.advanceTimersByTime(200);
+    // contract B21, L7b-19
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members" }],
-      ["popup_converted", { popup: "notice", rule: "welcome-members" }],
-      ["popup_closed", { popup: "notice", rule: "welcome-members", reason: "replaced" }],
+      ["popup_converted", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members" }],
+      ["lg-dyn-popup-ended", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members", reason: "replaced" }],
       ["popup_shown", { popup: "empty", rule: undefined, source: "button" }],
-      ["popup_converted", { popup: "empty" }],
-      ["popup_closed", { popup: "empty", reason: "action" }],
+      ["popup_converted", { popup: "empty", source: "button" }],
+      ["lg-dyn-popup-ended", { popup: "empty", source: "button", reason: "action" }],
     ]);
   });
 
@@ -483,7 +491,7 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeNull();
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", rule: "welcome", source: "rule:welcome" }],
-      ["popup_closed", { popup: "notice", rule: "welcome", reason: "back" }],
+      ["popup_closed", { popup: "notice", rule: "welcome", source: "rule:welcome", reason: "back" }], // contract B21, L7b-19
     ]);
   });
 
@@ -511,7 +519,8 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeNull();
     expect(h.leave.mock.calls.filter(([index]) => index === 1)).toEqual([[1, h.config[1]]]);
     expect(h.emit).toHaveBeenCalledTimes(2);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-guests", reason: "screen" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-guests", source: "rule:welcome-guests", reason: "screen" });
   });
 
   it("replaces an open pop-up and cancels a pending close when reopening", () => {
@@ -528,8 +537,9 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBe(host);
     expect(h.el(1).parentNode).toBe(host);
     expect(h.el(3).hidden).toBe(true);
+    // contract B21, L7b-19
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed")).toEqual([
-      ["popup_closed", { popup: "notice", reason: "replaced" }], ["popup_closed", { popup: "empty", reason: "action" }],
+      ["popup_closed", { popup: "notice", source: "button", reason: "replaced" }], ["popup_closed", { popup: "empty", source: "button", reason: "action" }],
     ]);
   });
 
@@ -564,7 +574,8 @@ describe("L7 pop-up pages", () => {
     vi.runAllTimers();
     expect(h.el(1).hidden).toBe(true);
     expect(h.leave.mock.calls.filter(([index]) => index === 1)).toEqual([[1, h.config[1]]]);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "screen" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "screen" });
     expect(h.next).not.toHaveBeenCalled();
   });
 
@@ -578,7 +589,8 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeTruthy();
     vi.advanceTimersByTime(201);
     expect(h.el(1).hidden).toBe(true);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "timeout" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "timeout" });
   });
 
   it("uses theme defaults, the section parent fallback and an animation-free reduced-motion close", () => {
@@ -589,7 +601,7 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost).classList.contains("lg-dyn-popup--card")).toBe(true);
     expect(el.style.borderRadius).toBe("var(--lg-radius-xl)");
     expect(el.style.boxShadow).toBe("var(--lg-shadow-md)");
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 60%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 60%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     expect(h.find("#lg-dyn-l7").textContent).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.lg-dyn-popup-host,\s*\.lg-dyn-popup-host > \[data-lg-section\]\s*\{\s*animation:none/);
     h.close();
     expect(el.parentNode).toBe(parent);
@@ -692,7 +704,8 @@ describe("T5 stacked pop-up over the open one", () => {
     expect(h.el(1).hidden).toBe(true);
     expect(h.el(3).hidden).toBe(true);
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
-      { popup: "empty", reason: "x" }, { popup: "notice", reason: "x" },
+      // contract B21, L7b-19
+      { popup: "empty", source: "scratch", reason: "x" }, { popup: "notice", source: "button", reason: "x" },
     ]);
   });
 
@@ -703,7 +716,8 @@ describe("T5 stacked pop-up over the open one", () => {
     h.runtime.c("screenLeave", 0, h.config[0]!);
     expect(openHosts(h)).toHaveLength(0);
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
-      { popup: "empty", reason: "screen" }, { popup: "notice", reason: "screen" },
+      // contract B21, L7b-19
+      { popup: "empty", source: "scratch", reason: "screen" }, { popup: "notice", source: "button", reason: "screen" },
     ]);
   });
 
@@ -713,5 +727,48 @@ describe("T5 stacked pop-up over the open one", () => {
     h.open("empty");
     expect(openHosts(h)).toHaveLength(1);
     expect(h.el(1).hidden).toBe(true);
+  });
+});
+
+// T12 GAP-W5 (walk-fit 053: a white checkout sheet over the dark paywall): a rule's
+// Panel colour paints the panel with that theme colour and the text with the colour
+// the theme pairs with it; a rule without one keeps the theme card colour untouched.
+describe("T12 pop-up panel colour chosen on the rule", () => {
+  const rules = [
+    { id: "pay", popup: "notice", where: [], once: false, trigger: { kind: "manual" }, panel: "text_primary" },
+    { id: "plain", popup: "empty", where: [], once: false, trigger: { kind: "manual" } },
+  ] as PopupRule[];
+
+  it("paints a picked panel colour with its paired text colour and restores the section on close", () => {
+    const h = visit({ reduced: true, rules });
+    // A browser reports an unset inline colour as "".
+    Object.assign(h.el(1).style, { backgroundColor: "", color: "rebeccapurple" });
+    h.open("notice");
+    expect(h.el(1).getAttribute("data-lg-dyn-panel")).toBe("text_primary");
+    expect(h.el(1).style.backgroundColor).toBe("var(--lg-dyn-role-text_primary,var(--lg-card))");
+    expect(h.el(1).style.color).toBe("var(--lg-dyn-role-page_background)");
+    expect(h.find("#lg-dyn-l7").textContent).toContain(
+      ".lg-dyn-popup-host > [data-lg-dyn-panel] :is(.lg-headline,.lg-subheadline) { color:inherit; }");
+    h.close();
+    expect(h.el(1).hasAttribute("data-lg-dyn-panel")).toBe(false);
+    expect(h.el(1).style.backgroundColor).toBe("");
+    expect(h.el(1).style.color).toBe("rebeccapurple");
+  });
+
+  it.each([
+    ["page_background", "text_primary"], ["button_primary_bg", "button_primary_text"], ["button_primary_text", "button_primary_bg"],
+  ])("pairs the %s panel with %s text", (panel, text) => {
+    const h = visit({ reduced: true, rules: [{ ...rules[0]!, panel } as PopupRule] });
+    h.open("notice");
+    expect(h.el(1).style.backgroundColor).toBe(`var(--lg-dyn-role-${panel},var(--lg-card))`);
+    expect(h.el(1).style.color).toBe(`var(--lg-dyn-role-${text})`);
+  });
+
+  it("leaves a pop-up without a panel colour on the theme card colour", () => {
+    const h = visit({ reduced: true, rules });
+    h.open("empty");
+    expect(h.el(3).hasAttribute("data-lg-dyn-panel")).toBe(false);
+    expect(h.el(3).style.backgroundColor).toBeUndefined();
+    expect(h.el(3).style.color).toBeUndefined();
   });
 });

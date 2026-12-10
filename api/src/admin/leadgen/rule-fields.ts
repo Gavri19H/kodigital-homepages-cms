@@ -21,69 +21,8 @@ import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/component
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders, type DynRuleFieldProvider } from "../../public/leadgen/dynamic/registry";
 
-export interface RuleBuilderChoice {
-  value: string;
-  label: string;
-}
-
-export interface RuleBuilderField {
-  internal_field: string;
-  label: string;
-  group: "question" | "visitor";
-  // value → label, for reading a stored rule back as words
-  choices?: RuleBuilderChoice[];
-  // label → the exact value a rule stores (typed), for the answers dropdown
-  stored_choices?: Array<{ label: string; stored: string | number | boolean }>;
-  hint?: string;
-  // PM follow-up: a calendar / clock picker instead of a typed number. The
-  // stored value stays a number — date YYYYMMDD (20261031), time HHMM (930).
-  input?: "date" | "time";
-}
-
-const listed = (pairs: ReadonlyArray<readonly [string, string]>) => ({
-  choices: pairs.map(([value, label]) => ({ value, label })),
-  stored_choices: pairs.map(([value, label]) => ({ label, stored: value })),
-});
-
-// Measured 2026-10-01 in production auction logs: the FB placement arrives as
-// the `placement` landing parameter with these values.
-const FB_PLACEMENTS: ReadonlyArray<readonly [string, string]> = [
-  ["Facebook_Mobile_Feed", "Facebook mobile feed"],
-  ["Facebook_Mobile_Reels", "Facebook mobile reels"],
-  ["Facebook_Desktop_Feed", "Facebook desktop feed"],
-  ["Facebook_Stories", "Facebook stories"],
-  ["Instagram_Reels", "Instagram reels"],
-  ["Threads_Feed", "Threads feed"],
-];
-
-export const VISITOR_RULE_FIELDS: readonly RuleBuilderField[] = [
-  { internal_field: "state", label: "State", group: "visitor", hint: "two-letter code, e.g. CA" },
-  { internal_field: "device", label: "Device", group: "visitor", ...listed([["mobile", "Mobile"], ["tablet", "Tablet"], ["desktop", "Desktop"]]) },
-  {
-    internal_field: "os",
-    label: "OS",
-    group: "visitor",
-    ...listed([["ios", "iOS"], ["android", "Android"], ["windows", "Windows"], ["macos", "macOS"], ["linux", "Linux"], ["other", "Other"]]),
-  },
-  { internal_field: "utm_source", label: "UTM Source", group: "visitor" },
-  { internal_field: "utm_medium", label: "UTM Medium", group: "visitor" },
-  { internal_field: "utm_campaign", label: "UTM Campaign", group: "visitor" },
-  { internal_field: "utm_content", label: "UTM Content", group: "visitor" },
-  { internal_field: "placement", label: "FB Placement", group: "visitor", ...listed(FB_PLACEMENTS) },
-  { internal_field: "date_et", label: "Date (US Eastern)", group: "visitor", input: "date" },
-  // hour_et stays in every rule's context (engine.ts) for rules saved before
-  // time_et; new rules pick the minute-level time.
-  { internal_field: "time_et", label: "Time of day (US Eastern)", group: "visitor", input: "time" },
-  {
-    internal_field: "weekday_et",
-    label: "Day of week (US Eastern)",
-    group: "visitor",
-    ...listed([
-      ["monday", "Monday"], ["tuesday", "Tuesday"], ["wednesday", "Wednesday"], ["thursday", "Thursday"],
-      ["friday", "Friday"], ["saturday", "Saturday"], ["sunday", "Sunday"],
-    ]),
-  },
-];
+import { VISITOR_RULE_FIELDS, type RuleBuilderField } from "./rule-fields-visitor";
+export { VISITOR_RULE_FIELDS, type RuleBuilderChoice, type RuleBuilderField } from "./rule-fields-visitor";
 
 interface SectionRow {
   id: number;

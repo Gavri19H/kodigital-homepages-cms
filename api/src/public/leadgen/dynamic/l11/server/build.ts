@@ -230,7 +230,10 @@ export async function buildCellRequests(connector: Connector, cell: Cell, ctx: E
     setPath(groups[group], field.name, value);
   }
   if (fb) facebookContext(groups.user_data, quotedCtx);
-  const payload = preset?.envelope(quotedCtx, groups, cell) ?? (fb ? facebookEnvelope(quotedCtx, groups, cell) : groups.event);
+  // INT-F11c: a plain web address names the cell's event so the receiver can tell
+  // events apart. A field the operator names "event" still wins.
+  const payload = preset?.envelope(quotedCtx, groups, cell)
+    ?? (fb ? facebookEnvelope(quotedCtx, groups, cell) : { event: quoteData(cell.event, literalBrace), ...groups.event });
   const targets: Destination[] = Array.isArray(payload) ? payload : [{ url: web.url, body: payload }];
   const requests = targets.map(target => {
     if (!ctx.envelope.test) return target;

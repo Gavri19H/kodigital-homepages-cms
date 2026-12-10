@@ -200,17 +200,16 @@ it("saves the Shapes radios through the theme manager and reads the stored look 
     document, fetch, window: { location: { hash: "", reload }, addEventListener: vi.fn() },
   });
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-  expect(fetch).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const [url, init] = fetch.mock.calls[0]!;
-  // R6: the form also sends the selected-card controls, left at their off values.
-  const sent = { ...settings, ...CARD_SELECTED_DEFAULTS };
+  // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
   expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
-    "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { card_look: sent } },
+    "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { card_look: settings } },
   ]);
   const stored = await getThemeRecord(env.CACHE, theme.id);
-  expect(stored).toEqual({ ...theme, dyn: { card_look: sent } });
-  expect(cardLookCss(sent)).toBe(cardLookCss(settings));
+  expect(stored).toEqual({ ...theme, dyn: { card_look: settings } });
+  expect(cardLookCss({ ...settings, ...CARD_SELECTED_DEFAULTS })).toBe(cardLookCss(settings));
   expect(dynThemeCss(stored)).toContain(cardLookCss(settings));
   const saved = await shapesEditor(env);
   const checked = saved.form.querySelectorAll("input").filter(input => input.checked);

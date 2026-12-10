@@ -1,3 +1,4 @@
+import type { FunnelTokenRole } from "../../../designs/theme";
 import { keyedValues } from "./offer";
 import { fillPattern, formatMoney, perUnit, type productPrice, type OfferAnswer, type OfferProduct } from "./price";
 
@@ -8,6 +9,14 @@ export type SummarySettings = {
   show_day_total?: boolean;
   // The per-day and save lines show only while the price is discounted.
   only_on_discount?: boolean;
+  // This part's own discount and save colour (a theme role). Absent: the theme's.
+  summary_look?: {
+    discount_save_colour?: FunnelTokenRole;
+    total_changes?: "jump" | "count_new_price";
+    new_price?: "at_once" | "count_down_old_price";
+    summary_look?: "lines" | "boxed";
+    show_old_new?: boolean;
+  };
 };
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
 type SummaryLine = [part: SummaryAmount | "save", label: string];
@@ -18,6 +27,7 @@ const DEFAULT_DISCOUNT_LINE = DEFAULT_DISCOUNT_LABEL + " " + DEFAULT_DISCOUNT_AM
 
 export function buildSummaryLines(
   answer: OfferAnswer, product: OfferProduct, { cents, list, crossed, savingPct }: ReturnType<typeof productPrice>, props: SummarySettings,
+  payable?: string,
 ): SummaryLine[] {
   const money = (value: number) => formatMoney(value, answer.currency);
   const { name = product.name, summary_name = name } = keyedValues(props.items)[product.key] || {};
@@ -40,7 +50,11 @@ export function buildSummaryLines(
         amountPattern = token;
         return before || after;
       }).trim();
-    const wording = !list && label === DEFAULT_DISCOUNT_LABEL ? "Introductory discount ({%})" : label;
+    let wording = label;
+    if (!list && label === DEFAULT_DISCOUNT_LABEL) wording = "Introductory discount ({%})";
+    else if (/discount\s*$/i.test(values.list)) {
+      wording = label.replace(/(\{list\})\s+discount\b/gi, (match, token: string) => token === "{list}" ? token : match);
+    }
     lines.push([{ kind: "discount", amount: fillPattern(amountPattern, values) }, fillPattern(wording, values).trim()]);
   }
   if (props.show_day_total && extras && product.interval.unit !== "once") {
@@ -48,7 +62,8 @@ export function buildSummaryLines(
   }
   // "{amount}" in the Total text places the total inside the sentence.
   const inline = total.includes("{amount}");
-  lines.push([{ kind: "total", amount: inline ? "" : money(cents) }, inline ? total.split("{amount}").join(money(cents)) : total]);
+  const amount = payable ?? money(cents);
+  lines.push([{ kind: "total", amount: inline ? "" : amount }, inline ? total.split("{amount}").join(amount) : total]);
   if (props.show_save_line && extras) lines.push(["save", fillPattern(save_line, values)]);
   return lines;
 }

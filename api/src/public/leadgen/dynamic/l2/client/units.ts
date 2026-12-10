@@ -1,13 +1,18 @@
-import { CHOICE_SEL, INPUT_SEL } from "../../../runtime/render";
+import { CHOICE_SEL, INPUT_SEL, QUESTION_SEL, SECTION_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { answerRefNames } from "../../l1/answer-key";
+import { indexQuestions } from "../../l1/client/resolve";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
 import { CHOICE_UNITS_KEY, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "../shared/types";
 import {
-  convertNumbersInText, fromStored, startUnit, toStored, UNIT_CHOSEN_PREFIX, unitLabels, unitName, type Unit,
+  convertNumbersInText, fromStored, roundToStep, startUnit, toExact, UNIT_CHOSEN_PREFIX, UNIT_EXACT_PREFIX, unitLabels, unitName, type Unit,
 } from "../shared/units-math";
 
-declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime & { answerRefNames?: typeof answerRefNames };
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+};
 type Component = LgComponentConfig & {
   dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
 };
@@ -72,15 +77,30 @@ function decorate(comp: Component, el: HTMLElement): void {
   else if (big) mark(input, "look", "big");
 }
 
+function installTextLinkStyle(): void {
+  const id = "lg-dyn-l2-unit-links";
+  if (document.getElementById(id)) return;
+  const style = element("style");
+  style.id = id;
+  style.textContent = `
+[data-l2-units=text_links]{display:inline;white-space:nowrap;border-radius:0;background:none}
+[data-l2-units=text_links] [data-l2-unit]{padding:.4em 0;background:none;color:inherit;text-decoration:underline}
+[data-l2-units=text_links] [aria-pressed=true]{font-weight:700;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))}
+`;
+  document.head.append(style);
+}
+
 // The kg / lbs switch shared by number and choice questions. show(unit) redraws the
 // question; clicked() runs after a visitor's own switch.
 function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Unit, string>,
   show: (unit: Unit) => void, clicked?: () => void) {
   const runtime = window.__LG_DYN__;
-  const toggle = element("span");
-  mark(toggle, "units");
+  const toggle = units.switch_look === "hidden" ? null : element("span");
+  const textLinks = units.switch_look === "text_links";
+  if (toggle) mark(toggle, "units", textLinks ? "text_links" : "");
+  if (textLinks) installTextLinkStyle();
   let current: Unit;
-  const buttons = (["a", "b"] as const).map(unit => {
+  const buttons = toggle ? (["a", "b"] as const).map(unit => {
     const button = element("button");
     button.type = "button";
     mark(button, "unit", unit);
@@ -91,9 +111,10 @@ function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Un
       select(unit, true);
       clicked?.();
     });
+    if (textLinks && unit === "b") toggle.append(" · ");
     toggle.append(button);
     return button;
-  });
+  }) : [];
 
   // share: false = the start unit; true = the visitor's choice; null = country data.
   function select(unit: Unit, share: boolean | null = false): void {
@@ -155,7 +176,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   box.className = "l2-number";
   if (big) mark(box, "look", "big");
   row.className = "l2-digits";
-  box.append(toggle, row);
+  if (toggle) box.append(toggle);
+  box.append(row);
   input.after(box);
   input.style.display = "none";
   input.tabIndex = -1;
@@ -175,14 +197,68 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     if (!input.value) input.value = String(engine.answers()[field] ?? comp.default_answer?.value ?? "");
     refresh();
   }
+
+  let exactIds: string[] | undefined;
+  let precision: number | undefined;
   row.addEventListener("input", () => {
     control.keep();
     const values = proxies.map(proxy => proxy.value);
     const unit = control.unit();
-    const stored = toStored(units, unit, values.map(Number), Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
+    const exact = toExact(units, unit, values.map(Number));
+    const stored = roundToStep(exact, Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
     input.value = values.some(Boolean) && Number.isFinite(stored) ? String(stored) : "";
-    lastEdit = { unit, stored: input.value, values };
+    const edit = { unit, stored: input.value, values };
+    lastEdit = edit;
+
+    // Resolve every alias for this recorded field, including aliases from other sections.
+    const refNames = runtime.answerRefNames;
+    if (!exactIds && refNames) {
+      const names = new Set([field]);
+      const questions = indexQuestions(engine.config, component => {
+        const aliases = refNames(component);
+        for (const alias of aliases) names.add(alias);
+        return aliases;
+      });
+      exactIds = [];
+      for (const name of names) {
+        const binding = questions.find(name);
+        if (binding.field === field && !binding.secret) exactIds.push(UNIT_EXACT_PREFIX + name);
+      }
+      const expire = () => {
+        if (precision === undefined) return;
+        precision = undefined;
+        emit(EVENT_DYN_VARS, { ids: exactIds });
+      };
+      // Plain controls can write the same rounded value. Unit controls publish their own precision.
+      if (exactIds.length) engine.config.sections.forEach((section, i) => {
+        const peers = engine.sectionEl?.(i)?.querySelectorAll<HTMLElement>(INPUT_SEL + "," + CHOICE_SEL);
+        peers?.forEach(peer => {
+          if (peer === input || peer.closest("[data-lg-field]")?.getAttribute("data-lg-field") !== field) return;
+          const id = peer.closest(QUESTION_SEL)?.getAttribute("data-lg-question");
+          const owner = section.components.find(part => part.question_id === id) as Component | undefined;
+          if (owner?.dyn?.[L2_KEYS.units]) return;
+          if (peer.hasAttribute("data-lg-input")) {
+            peer.addEventListener("input", expire);
+            peer.addEventListener("change", expire);
+          } else if (peer.localName !== "option") peer.addEventListener("click", expire);
+        });
+      });
+    }
+    precision = input.value && Number.isFinite(exact) ? exact : undefined;
+    function readExact(): number | undefined {
+      // An independent write to the engine or the hidden input expires this edit's calculation value.
+      if (edit !== lastEdit || input.value !== edit.stored || String(engine.answers()[field]) !== edit.stored) {
+        precision = undefined;
+      }
+      return precision;
+    }
+    const ready = window[DYN_READY_GLOBAL] ??= {};
+    for (const id of exactIds ?? []) {
+      if (!input.value || !Number.isFinite(exact)) delete ready[id];
+      else Object.defineProperty(ready, id, { enumerable: true, configurable: true, get: readExact });
+    }
     notify("input");
+    if (exactIds?.length) emit(EVENT_DYN_VARS, { ids: exactIds });
   });
 
   function show(unit: Unit): void {
@@ -219,8 +295,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   restore();
 }
 
-// Walk-fit 005: the switch above a choice question's answers relabels them; the
-// stored answer values do not change.
+// Walk-fit 005: switching units relabels the choices while preserving their stored values.
 const TITLE = ".lg-tscard-title,.lg-card-title,.lg-vlabel";
 function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field: string): void {
   const texts = Array.from(el.querySelectorAll<HTMLElement>(CHOICE_SEL)).flatMap(button => {
@@ -244,10 +319,14 @@ function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field
   el.querySelectorAll(CHOICE_SEL).forEach(button => button.addEventListener("click", () => {
     comp.choices = control.unit() === "b" ? alt : own;
   }));
-  const wrap = element("div");
-  mark(wrap, "choice-units");
-  wrap.append(control.toggle);
-  el.before(wrap);
+  if (control.toggle) {
+    const wrap = element("div");
+    mark(wrap, "choice-units");
+    wrap.append(control.toggle);
+    const headline = units.switch_place === "under_headline" ? el.closest(SECTION_SEL)?.querySelector(".lg-headline") : null;
+    if (headline) headline.after(wrap);
+    else el.before(wrap);
+  }
   fields.set(comp, { refresh: control.sync, unit: control.unit });
   control.start();
 }
@@ -275,12 +354,13 @@ export const hooks: Partial<LgDynHooks> = {
 
 export const css = `
 [data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
-.l2-number{display:grid;justify-items:center;gap:.5em;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
+.l2-number{display:block;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
 [hidden]+.l2-number{display:none}
-.l2-digits{display:flex;align-items:baseline;justify-content:center;gap:.3em;max-width:100%;min-width:0}
-.l2-digits input{min-width:0;max-width:8ch}
+.l2-digits{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3em;margin-block-start:.5em;min-width:0}
+.l2-digits input{flex:1 1 0;min-width:0}
+.l2-digits input:only-of-type{flex-basis:100%}
 .lg-input[data-l2-look=big],[data-l2-look=big] .lg-input{font-size:var(--lg-dyn-number-size,var(--lg-space-xxl));font-weight:var(--lg-dyn-number-weight,inherit);text-align:center}
-[data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-role-surface_wash,var(--lg-primary-wash))}
-[data-l2-unit]{border:0;border-radius:inherit;background:none;color:inherit;font:inherit;padding:.4em .9em;cursor:pointer}
-[data-l2-unit][aria-pressed=true]{background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))}
+[data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))}
+[data-l2-unit]{border:0;border-radius:inherit;background:none;color:var(--lg-dyn-ink-on-wash,inherit);font:inherit;padding:.4em .9em;cursor:pointer}
+[data-l2-unit][aria-pressed=true]{background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));color:var(--lg-dyn-ink-on-button_primary_bg,var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card))))}
 `;

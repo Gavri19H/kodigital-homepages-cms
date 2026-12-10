@@ -2,18 +2,19 @@
 // of ui-quotes.ts into api/src/admin/leadgen/quotes-tabs/*. Re-renders the
 // SAME seeded fixture quote through the REAL (post-split) admin router — the
 // same node:sqlite D1 harness pattern as test/leadgen-quotes-ui.test.ts — and
-// asserts the current SSR output is BYTE-IDENTICAL to the fixtures captured
-// by src/scripts/capture-p3a-presplit.ts BEFORE any split edit landed
+// compares the current SSR bytes with the fixtures first captured
+// by src/scripts/capture-p3a-presplit.ts before the split
 // (test/fixtures/p3a-presplit/*.html). Covers every page ui-quotes.ts serves
 // (List empty/seeded, New, Editor, quote-not-found) and every one of the
 // Editor's six tab panels (builder/templates/themes/ab/activation/analytics),
 // sliced out of the full response with the identical balanced-<div> slicer
 // the capture script uses.
 //
-// A failure here means the split changed rendered output — i.e. it is no
-// longer "mechanical." It does NOT re-derive expected content (that would
-// just test the code against itself); the expected bytes are the pre-split
-// fixtures on disk, captured once, before this phase touched ui-quotes.ts.
+// contract C1/C28, L10-01f
+// L10-01 added "+ New section" to the editor script and activity and vertical
+// to the builder's board data. L10-02 changed Funnel wording in those captures,
+// the Templates, Themes and Activation panels, and the list, new and not-found
+// pages. Each refreshed fixture keeps its original IDs and clock.
 
 import { describe, expect, it, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -171,7 +172,13 @@ async function createQuote(env: Env, overrides: Record<string, unknown> = {}): P
 // src/scripts/, matching the repo's harness-duplication convention). --------
 function extractPanel(html: string, tabName: string): string {
   const marker = `data-panel="${tabName}"`;
-  const markerIdx = html.indexOf(marker);
+  // L10-16 (6abc5c43) put a [data-panel="activation"] CSS selector before the panel; slice from the element, not the selector (L10-INT2-1)
+  let markerIdx = html.indexOf(marker);
+  while (markerIdx !== -1) {
+    const tagStart = html.lastIndexOf("<", markerIdx);
+    if (/^<div\s[^<>]*$/.test(html.slice(tagStart, markerIdx))) break;
+    markerIdx = html.indexOf(marker, markerIdx + marker.length);
+  }
   if (markerIdx === -1) throw new Error(`panel marker not found: ${tabName}`);
   const openIdx = html.lastIndexOf("<div", markerIdx);
   if (openIdx === -1) throw new Error(`enclosing <div not found for panel: ${tabName}`);
@@ -207,7 +214,7 @@ function fixture(name: string): string {
 // Normalize them to stable, first-seen-order placeholders before comparing —
 // this keeps the proof honest (a real structural change still fails the
 // comparison; only the expected, split-unrelated id churn is absorbed) while
-// leaving the on-disk fixtures as the untouched, literal pre-split capture.
+// preserving the literal IDs in each on-disk capture.
 const ID_RE = /\blg[a-z]{0,4}_[0-9A-Z]{26}\b/g;
 // The preflight blob embeds `computed_at` (wall-clock Date.now() epoch-ms,
 // quotes-handlers.ts's preflight computation) — the other source of
@@ -216,6 +223,8 @@ const ID_RE = /\blg[a-z]{0,4}_[0-9A-Z]{26}\b/g;
 // JSON, matched). Normalized the same way as the ids: fixed placeholder, not
 // derived from either side, so a real future difference here still fails.
 const COMPUTED_AT_RE = /"computed_at":\d+/g;
+// contract fn-board, L10-36 (L10-INT2-1): boardPagesTag hashes the minted page ids; same churn as ID_RE
+const PAGES_TAG_RE = /"pages_tag":"\\"[0-9a-f]{64}\\""/g;
 // P1 MAJOR fix (adversarial review): the two quotes-list-*.html fixtures
 // embed resolveTimeframe's rolling last-30-days window (data-analytics-from
 // / -to, ui-shared.ts's `new Date()` read AT REQUEST TIME — see the
@@ -247,6 +256,7 @@ function normalizeIds(html: string): string {
       return placeholder;
     })
     .replace(COMPUTED_AT_RE, `"computed_at":0`)
+    .replace(PAGES_TAG_RE, '"pages_tag":"\\"PAGES_TAG\\""')
     .replace(ANALYTICS_DATE_RE, '$1="0000-00-00"')
     .replace(DATE_WINDOW_ATTR_RE, '$1="0000-00-00"')
     .replace(DATE_WINDOW_LINK_RE, "from=0000-00-00&amp;to=0000-00-00")
@@ -263,6 +273,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
   it("List page, empty state", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes");
+    // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-list-empty.html"));
   });
 
@@ -289,6 +300,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
       expect(html).not.toContain('data-analytics-to="2026-07-23"');
       // Yet still byte-identical (modulo ids/computed_at/analytics-dates) to
       // the fixture captured on a DIFFERENT wall-clock day entirely.
+      // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
       expectByteIdenticalModuloIds(html, fixture("quotes-list-empty.html"));
     } finally {
       vi.useRealTimers();
@@ -299,18 +311,21 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
     const { env } = newHarness();
     await createQuote(env, { quote_name: "<img src=x onerror=alert(1)>" });
     const html = await getHtml(env, "/admin/leadgen/quotes");
+    // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-list-seeded.html"));
   });
 
   it("/quotes/new create form", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes/new");
+    // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-new.html"));
   });
 
   it("quote-not-found page", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes/does-not-exist/edit");
+    // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-not-found.html"));
   });
 
@@ -333,12 +348,15 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
     });
 
     it("full page is byte-identical to the pre-split capture", () => {
+      // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
+      // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
       expectByteIdenticalModuloIds(html, fixture("editor-full.html"));
     });
 
     for (const tab of TAB_NAMES) {
       it(`tab panel "${tab}" is byte-identical to the pre-split capture`, () => {
         const panel = extractPanel(html, tab);
+        // contract fn-ab/fn-analytics/fn-board/A12, L10-10 (ab), L10-11 (analytics), L10-36/L10-17 (builder), L8b-22 (templates) (refreshed by L10-INT2-1)
         expectByteIdenticalModuloIds(panel, fixture(`editor-panel-${tab}.html`));
       });
     }

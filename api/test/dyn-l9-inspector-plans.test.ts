@@ -123,10 +123,10 @@ it("serves the plan controls and item templates in the registered Checkout inspe
   expect(version.querySelector("label")!.textContent.trim()).toBe("Picked first for");
   expect(version.querySelector("select")).toBeTruthy();
   const item = root.querySelector("[data-l9-item-row]")!.content!.querySelector("[data-l9-item]")!;
-  expect(item.querySelectorAll("label").map(el => el.textContent)).toEqual(["Name shown", "Line under the name", "Name in the summary", "Badge",
+  expect(item.querySelectorAll("label").map(el => el.textContent)).toEqual(["Heading above the card", "Name shown", "Line under the name", "Name in the summary", "Badge",
     "Ribbon text", "After the visitor picks a plan other than", "An exit price list applies", "A discount code applies"]);
   expect(item.querySelectorAll("button").map(el => el.textContent)).toEqual([
-    "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
+    "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
   ]);
 
   const { script } = group();
@@ -211,7 +211,10 @@ it("discovers versions on shared and variant pages and round-trips the choices, 
   expect(read.status).toBe(200);
   expect(read.json.content_json).toEqual(content);
   const [stored] = (read.json.content_json as { components: [Checkout] }).components;
-  expect(projectCheckout(stored).props).toEqual({ ...node.props, items: { four: { ...item, media: mediaUrl(picture) } } });
+  // contract C26, L9a-13
+  const projected = projectCheckout(stored).props;
+  expect(projected).toEqual(projectCheckout(node).props);
+  expect(projected.items).toEqual({ four: { ...item, media: mediaUrl(picture) } });
   ui.populate(stored);
   expect(ui.field("Show One week").checked).toBe(false);
   expect(ui.field("Picked first for B").value).toBe("twelve");

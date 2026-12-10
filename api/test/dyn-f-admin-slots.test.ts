@@ -58,14 +58,34 @@ async function page(path: string): Promise<string> {
 // Captured from the unmodified renderers with the fixtures above and a fixed
 // UTC date. templates re-pinned for gap-fix G/G2: the old digest is exactly
 // the new render minus the four added controls (H tile, Show header, H card,
-// Stick progress row). The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
+// Stick progress row). templates re-pinned again for R4F (B1): the old digest
+// f2612583... is exactly the new render minus the one added footer font option
+// <option value="Roboto">Roboto</option>. The auction captures used 1e0c8da1.
+// contract C28, L10-02f. Changing the Funnels tab label back to Quotes on
+// Offers and both auction pages reproduces their prior digests. On Templates,
+// reversing the wording of the default badge, menu item and error does the same.
+// Each digest covers the entire render, including scripts.
+// Substituting only templates.ts from 0297ed66 at the same fixed date
+// reproduces 11027804… (the pre-A12 digest). The canvas now omits an untouched frame draft.
+// contract A12, L8b-22
+// contract theme-frame#N5/#A6, L8b-11. Removing the Back toggle and restoring
+// its previous help reproduces the prior Templates digest (305fe225…).
+// contract theme-frame#N3/#N7/#N10/#N11/#A2/#A5/#A7 + theme-header#A1, L8b-12. The frame controls added to the
+// Templates tab change this digest; removing them reproduces the prior one (0597b1ba…).
+// contract theme-header#A4/#A5/#A6, L8b-13. The Logo box now exposes header extras and phone sizing.
+// Rendering templates.ts from the lane base reproduces the previous digest (8303f3ea…).
+// contract theme-progress#N2/#A2, theme-templates#N1/#A2, L8b-15. The Templates tab now renders phone position and apply scope.
+// contract theme-templates#A1, L8b-16. Restoring the prior caption and removing its usage style reproduces the old digest (d1474fc1…).
 describe("empty admin registries", () => {
   it.each([
-    ["offers", "f74061c934a00d79321d9c79f5d26b1153d3dca60392aae6254cff391fe0aaaf"],
-    ["auction", "c91368dbd9369aa05db4520cdf5cda39d2c0b768a53d55fc8f278b0c50355828"],
-    [auctionPath, "c8cca23c8c268352c9333363db4e29b361747e6f5a7ff663265c627a20dea342"],
-    ["templates", "f261258353cdb4948ab6d0edb24c767f06b26ed6dac05e673076ddcfaee10c8f"],
-  ])("preserves the pre-slot bytes for %s", async (path, digest) => {
+    // contract scr-offers-list#A1, L9b-18
+    // With empty registries the unified list includes the seeded traffic split.
+    // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
+    ["offers", "b131eda8fc4686f60a2f93fb4c98fafde3720e7da74b7cdfe19ed8bbc26fa0d5"],
+    ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
+    [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
+    ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
+  ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
     const html = path === "templates" ? renderTemplatesTabPanel(true, []) : await page(path);
@@ -75,10 +95,16 @@ describe("empty admin registries", () => {
 
 // DOM order in .tm-shell at 0b92e92a, before the theme strip. The hex inputs
 // and segmented controls have no IDs, so their groups are checked separately.
-// Gap-fix row 3 added the Type tab's two headline pickers after the fonts.
-const originalIds = [
-  "tm-new-theme", "tm-error", "tm-theme-name", "tm-headline-font", "tm-body-font",
-  "tm-headline-px", "tm-headline-weight",
+// contract theme-colours#N2, theme-fonts#A2, L8b-10: the editor includes colour and type subtabs.
+const editorIds = [
+  "tm-new-theme", "tm-error", "tm-theme-name",
+  "tm-colours-main-tab", "tm-colours-readable-tab", "tm-colours-links-tab", "tm-colours-main",
+  "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-results", "tm-warn-readability", "tm-read-error", "tm-read-retry",
+  "tm-colours-links", "tm-type-fonts-tab", "tm-type-sizes-tab", "tm-type-fonts",
+  "tm-headline-font", "tm-body-font", "tm-headline-weight",
+  "tm-type-sizes", "tm-body-px", "tm-body-px-range", "tm-body-px-error", "tm-headline-px",
+  // contract theme-fonts#A3, L8b-11
+  "tm-size-scale", "tm-size-scale-error", "tm-size-scale-retry",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
 ];
 const tabLabels = { motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout" } as const;
@@ -110,7 +136,7 @@ function browser(doc: MiniDocument) {
 }
 
 describe("theme editor tabs", () => {
-  it.each([false, true])("preserves the pre-strip editor order and visibility with registered slots = %s", async populated => {
+  it.each([false, true])("preserves the editor order and initial subtab visibility with registered slots = %s", async populated => {
     if (populated) registerThemeSlots();
     const doc = miniDocument(await page("themes?embed=1"));
     const [strip, row] = doc.querySelector('[data-pin="8.4-center-pane"]')!.children;
@@ -118,11 +144,14 @@ describe("theme editor tabs", () => {
     expect(row!.children.map(column => column.getAttribute("data-pin"))).toEqual(["8.4-editor-controls", "8.4-live-canvas"]);
     expect(doc.querySelectorAll(".tm-shell [id]")
       .filter(el => !el.closest(".tm-tabs") && !el.id.startsWith("tm-panel-"))
-      .map(el => el.id)).toEqual(originalIds);
+      .map(el => el.id)).toEqual(editorIds);
     const editor = doc.getElementById("tm-panel-editor")!;
     expect(editor.closest("[hidden]")).toBeNull();
     // Advanced starts collapsed. The font selects also hide unoffered legacy options.
-    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual(["tm-adv-body"]);
+    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual([
+      "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-error", "tm-colours-links",
+      "tm-type-sizes", "tm-body-px-error", "tm-size-scale-error", "tm-adv-body",
+    ]);
 
     const tabs = doc.querySelectorAll('[role="tab"]');
     expect(tabs.map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", ...(populated ? Object.values(tabLabels) : [])]);
@@ -143,7 +172,7 @@ describe("theme editor tabs", () => {
       "border", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg",
     ]);
     expect(doc.querySelectorAll("[data-tm-hex]")).toHaveLength(14);
-    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-px", "tm-headline-weight"]);
+    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-weight", "tm-headline-px"]);
     const groups = {
       type: { display_size: ["m", "l", "xl", "xxl"] },
       shapes: { field_height: ["small", "medium", "large"], button_size: ["s", "m", "l"], corners: ["sharp", "rounded", "pill"],
@@ -215,8 +244,10 @@ describe("theme editor tabs", () => {
     const duration = panel.querySelector('[name="duration"]')!;
     expect(duration.value).toBe("25");
     duration.value = "0";
-    panel.querySelector("form")!.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(1));
+    const motionForm = panel.querySelector("form")!;
+    motionForm.fire("submit");
+    await vi.waitFor(() => expect(JSON.parse(motionForm.getAttribute("data-dyn-values")!).duration).toBe(0));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const [url, init] = ctx.fetch.mock.calls[0]!;
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
       "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { motion: { duration: 0, easing: "linear" } } },
@@ -226,23 +257,33 @@ describe("theme editor tabs", () => {
     expect(doc.getElementById("tm-panel-shapes")!.getAttribute("data-ready")).toBe("yes");
     shape.querySelector("input")!.checked = true;
     shape.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(JSON.parse(shape.getAttribute("data-dyn-values")!).round).toBe(true));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const records = JSON.parse((await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY))!);
     expect(records[theme.id].dyn).toEqual({ ...prior, motion: { duration: 0, easing: "linear" }, card_look: { round: true } });
   });
 });
 
-it("places one link per offer kind beside Create on both list entry points", async () => {
+it("shows the kind chips and create links on both Offers list entry points", async () => {
   const kinds = [
     { lane: "l8", key: "product", label: "New product offer", href: "/admin/leadgen/dyn/products" },
     { lane: "f", key: "other", label: "Other & more", href: "/admin/leadgen/dyn/other?a=1&b=2" },
   ] as const;
   kinds.forEach(registerDynOfferKind);
   for (const path of ["offers", "offers/new"]) {
-    const toolbar = miniDocument(await page(path)).querySelector(".toolbar")!;
-    const actions = toolbar.childNodes.filter(el => el.nodeType === 1).slice(0, 3);
-    expect(actions[0]!.hasAttribute("data-open-offer-modal")).toBe(true);
-    expect(actions.slice(1).map(el => [el.textContent, el.getAttribute("href")])).toEqual(kinds.map(kind => [kind.label, kind.href]));
+    // contract scr-offers-list#A1, L9b-18
+    const toolbar = miniDocument(await page(path)).querySelector(".lg-offers-toolbar")!;
+    const list = "/admin/leadgen/offers";
+    const show = toolbar.querySelector('[aria-label="Show"]')!.querySelectorAll("a");
+    expect(show.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["All", list], ["Product offers", list + "?show=product"], ["Lead offers", list + "?show=lead"],
+      ["Traffic splits", list + "?show=split"], ["Archived", list + "?status=archived"],
+    ]);
+    const create = toolbar.querySelector(".lg-offer-create")!.querySelectorAll("a");
+    expect(create.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["+ Product offer", kinds[0].href + "/new"], ["+ Lead offer", list + "/new"],
+      ["+ Traffic split", "/admin/leadgen/auction/new"], [kinds[1].label, kinds[1].href],
+    ]);
   }
 });
 

@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup-dyn-lanes.ts"],
+    // Fetches full git history only on a shallow checkout (CI); no-op locally.
+    globalSetup: ["./test/global-setup-history.ts"],
     globals: false,
     // T40: "verbose" prints one ✓ line PER TEST (default collapses a
     // passing file to a single summary line), so the evidence runner's
@@ -25,5 +27,9 @@ export default defineConfig({
     // assertions against another file's transient fixture. Disable
     // file-level parallelism so the scanner sees a stable filesystem.
     fileParallelism: false,
+    // The GitHub runner is slower than local machines: heavy Studio/editor
+    // integration tests exceed the 5 s default there. CI only; the local
+    // default is unchanged. Per-test explicit timeouts still take precedence.
+    ...(process.env.CI ? { testTimeout: 30_000 } : {}),
   },
 });

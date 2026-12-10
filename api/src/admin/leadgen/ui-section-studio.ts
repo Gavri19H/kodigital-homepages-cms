@@ -86,6 +86,22 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
+import { answerRowLocksScript } from "./inspector/widgets/answers-table";
+import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
+import { CATALOGUE } from "./inspector/catalogue.generated";
+import { renderScreenNav, screenHostScript } from "./inspector/screen-host";
+// INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
+import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
+import { studioInspectorEntries } from "./inspector/spec/screens-editor";
+import { renderAiPictures } from "./inspector/widgets/ai-pictures";
+import type { InspectorContext, StudioModule } from "./inspector/types";
+import { module as outline } from "./studio/outline";
+import { module as addPart } from "./studio/add-part";
+import { module as libraryBox } from "./studio/library-box";
+import { module as preview } from "./studio/preview";
+import { module as play } from "./studio/play";
 import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
@@ -120,6 +136,7 @@ import {
   LEADGEN_TEXT_BLOCK_ROLES,
   REQUIRED_FIELDS,
   AUTO_ADVANCE_CLICK_TYPES,
+  flattenComponents,
   isLayoutContainerType,
   validateSectionContent,
   type LeadgenComponentNode,
@@ -3605,7 +3622,7 @@ const MAPPING_TABLE_COLUMNS = [
 // in §2/Appendix A) — kept reachable (preserve-every-mechanism) as a smaller,
 // visually-subordinate 4th control so it never competes with the 3 golden
 // pills for attention.
-export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null): string {
+export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null, inspector?: InspectorContext): string {
   // v3.1 §10.2 fix round (M1): same ?from= completion as renderStudioInspector's
   // Style-tab link, for the drawer's "Preview theme" → "Manage theme →" link.
   // No server-known "current preview theme_id" exists at this SSR point (the
@@ -3725,7 +3742,7 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="validation" hidden>
     <p class="form-help">Structural issues, live from the studio model — the server re-validates on save. Click an issue to focus its component.</p>
-    <ul class="studio-issue-list" data-studio-validation-list></ul>
+    ${inspector ? renderCheckPanel(inspector) : ""}<ul class="studio-issue-list" data-studio-validation-list></ul>
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="design" hidden>
     ${renderSectionOverridesPanel()}
@@ -3746,14 +3763,16 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
 // the EXISTING admin generation endpoint (POST /api/admin/ai/image — writes
 // R2 + a media row) and is HIDDEN when that route is unavailable (no key ⇒
 // the endpoint 501s; the server stamps availability at render time).
-function renderStudioMediaPicker(aiImageAvailable: boolean): string {
-  return `<div class="lg-media-picker-overlay lg-hidden" id="lg-media-picker" role="dialog" aria-modal="true" aria-label="Choose from the Media library">
+function renderStudioMediaPicker(aiImageAvailable: boolean, inspector?: InspectorContext): string {
+  const title = inspector ? "Pictures: Create with AI" : "Choose from the Media library";
+  const slot = inspector ? ` data-insp-widget-slot="ai-pictures" data-ai-image-available="${aiImageAvailable}"` : "";
+  return `<div class="lg-media-picker-overlay lg-hidden" id="lg-media-picker" role="dialog" aria-modal="true" aria-label="${title}"${slot}>
   <div class="lg-media-picker-panel">
     <div class="studio-events-head">
-      <span class="form-label">Choose from the Media library</span>
+      <span class="form-label">${title}</span>
       <button type="button" class="btn btn-sm btn-outline" id="lg-media-picker-close">Close</button>
     </div>
-    <div class="studio-pair">
+    ${inspector ? renderAiPictures(aiImageAvailable) : `<div class="studio-pair">
       <input type="file" id="lg-media-upload-file" accept="image/*" aria-label="Upload an image" />
       <button type="button" class="btn btn-sm btn-secondary" id="lg-media-upload-btn">Upload</button>
       <span class="form-help" id="lg-media-picker-status" role="status"></span>
@@ -3762,7 +3781,7 @@ function renderStudioMediaPicker(aiImageAvailable: boolean): string {
       <input type="text" id="lg-media-ai-prompt" class="form-input" placeholder="Describe the image to generate&#8230;" aria-label="Describe the image to generate" />
       <button type="button" class="btn btn-sm btn-secondary" id="lg-media-ai-generate">Generate with AI</button>
     </div>
-    <div class="lg-media-grid" id="lg-media-picker-grid"></div>
+    <div class="lg-media-grid" id="lg-media-picker-grid"></div>`}
   </div>
 </div>`;
 }
@@ -3835,6 +3854,17 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // the page shell and appends the #lg-section-data blob it owns).
 // ---------------------------------------------------------------------------
 
+const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
+// Every part panel, plus the section's own settings, opened when the section (not a part) is selected
+// (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
+// INT-M18 ruling: union (no duplicates) with int/scr's screen entries (screen-settings, section-settings, existing-funnels).
+// INT-M18b: plus L2-40's studioInspectorEntries (the Outline's own fn-outline panel), which this
+// explicit list had dropped when it replaced the page's ctx.entries.
+export const STUDIO_INSPECTOR_ENTRIES: readonly string[] = [...new Set([
+  ...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), "section-settings", ...STUDIO_SCREEN_ENTRIES,
+  ...studioInspectorEntries(),
+])];
+
 export function renderSectionStudio(
   view: StudioSectionView,
   summary: StudioMappingSummary,
@@ -3845,17 +3875,36 @@ export function renderSectionStudio(
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
   ruleFields: readonly RuleBuilderField[] = [],
+  inspector?: InspectorContext,
 ): string {
   ensureDynamicRegistered();
-  const dyn = studioDynClient();
+  const dyn = studioDynClient(!!inspector);
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
   const hasRuleFields = ruleFields.length > 0;
   // I-F3: buttons visitors don't see are painted (faded) only when a lane can
   // give a ContinueButton an action — see studioDynEditsButtons.
   const editsButtons = studioDynEditsButtons();
-  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons) : BASE_STUDIO_SCRIPT;
+  // Saved Phone and Address parts need their lossless collectors in the classic Studio, too.
+  const parts = flattenComponents(view.content.components);
+  if (inspector || dyn || hasPartTiles || hasRuleFields || parts.some(node => node?.type === "PhoneInputQuestion")) {
+    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons, inspector, true);
+  } else {
+    studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
+  }
   const design = getFunnelDesign(null);
+  const legacy = renderStudioInspector(design, view.public_id);
+  const inspectorHtml = inspector
+    // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
+    // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
+  function modulesIn(region: StudioModule["region"]): string {
+    if (!inspector) return "";
+    return studioModules.filter(mod => mod.region === region).map(mod =>
+      `<div data-studio-module-region="${region}" data-studio-module="${escapeHtml(mod.key)}">${mod.html(inspector)}</div>`
+    ).join("");
+  }
+  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
   // configured (the exact no-op contract copy). Key state rides as a data
@@ -3878,21 +3927,21 @@ export function renderSectionStudio(
   // wrapper spans top bar + strip + editor grid + drawer + pickers so
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
-  return `<div class="studio-root">${renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content))}
+  return `<div class="studio-root">${renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content))}${modulesIn("top")}
 ${renderStudioSettings(view, mapsKeyConfigured)}
 ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
-  <div class="card studio-cell-library">${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
-  <div class="card studio-cell-inspector">${renderStudioInspector(design, view.public_id)}</div>
+  <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content)}</div>
+  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
+  <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
-${renderStudioDrawer(summary, answerMapCount, view.public_id)}
-${renderStudioMediaPicker(aiImageAvailable)}
+${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
+${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields)}
-${renderThemesOverlay()}</div>`;
+${renderThemesOverlay()}${moduleStyles}</div>`;
 }
 
 // R5 D6 (register S4-A11, golden :627-721): the Themes manager opens as an
@@ -4527,7 +4576,704 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
     return globalThis.fetch(url, init);
   }`;
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false): string => `
+function studioInspectorClient(live: boolean): string {
+  return `
+  var studioListeners = Object.create(null);
+  function emitStudioEvent(event, detail) {
+    (studioListeners[event] || []).forEach(function (fn) {
+      try { fn(detail); } catch (err) { console.error('Studio event', event, err); }
+    });
+  }
+  // Register before the adapter's capture listener, which collects the selected part.
+  var studioSaveButton = document.getElementById('lg-section-save');
+  var guardInspectorSave;
+  if (studioSaveButton) {
+    studioSaveButton.addEventListener('click', function (event) {
+      emitStudioEvent('before-save', { cancel: function (message) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var error = document.getElementById('lg-section-error');
+        if (error) { error.textContent = message; error.hidden = false; }
+      } });
+    }, true);
+  }
+  ${inspectorClientScript()}
+  var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
+  if (studioSaveButton) {
+    studioSaveButton.addEventListener('click', function (event) {
+      if (guardInspectorSave && !guardInspectorSave()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  // These three values live in the top bar and settings strip. collectSection reads those same controls.
+  var sectionInputs = {
+    section_name: document.getElementById('lg-section-name'),
+    activity: document.getElementById('lg-section-activity'),
+    vertical: document.getElementById('lg-section-vertical')
+  };
+  var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
+    'design_overrides', 'dyn', 'display_mode', 'continue_timing'].concat(Object.keys(sectionInputs));
+  function withSectionInputs(record) {
+    Object.keys(sectionInputs).forEach(function (key) {
+      if (sectionInputs[key]) { record[key] = sectionInputs[key].value; }
+    });
+    return record;
+  }
+  ${STUDIO_SECTION_RECORD}
+  var hasSectionLoader = typeof hasSectionGroups !== 'undefined' && hasSectionGroups;
+  var sectionColumnsLoaded = !state.public_id;
+  var sectionColumnRequest;
+  // Same explicit clears as collectDynGroups (dynamic/studio-slots.ts:217-225).
+  var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
+  var recordLabels = Object.create(null);
+  var sendSectionDraft;
+  var savedSectionBody;
+  var mapsWidgetTouched = false;
+  function inspectorFormValues() {
+    var fields = { continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      design_overrides: state.design_overrides || null };
+    ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) {
+      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var value = el ? el.value : state[key] || '';
+      fields[key] = key === 'subheadline_text' && !trimStr(value) ? null : value;
+    });
+    return fields;
+  }
+  function mapPath(path) {
+    var key = path.split('.')[0];
+    return key === 'answer_maps' || key === 'selected_offers';
+  }
+  function inspectorMapsEdited(edit) {
+    if (edit && edit.paths.some(mapPath)) { return true; }
+    return mapsWidgetTouched && ['answer_maps', 'selected_offers'].some(function (key) {
+      return JSON.stringify(state[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
+  }
+  function changedFormFields(bound) {
+    var fields = inspectorFormValues();
+    var labels = { section_name: 'Section name', activity: 'Activity', vertical: 'Vertical', headline_text: 'Headline text',
+      subheadline_text: 'Subheadline', continue_mode: 'When answered', address_validation_enabled: 'Address validation',
+      design_overrides: 'Design overrides', content_json: 'Section content', answer_maps: 'Offer mapping', selected_offers: 'Selected offers' };
+    if (mapsWidgetTouched) {
+      fields.answer_maps = state.answer_maps;
+      fields.selected_offers = state.selected_offers;
+    }
+    // Canvas insertion, removal and Undo edit the tree directly. A selected
+    // part can also be reverting a previously flushed edit in that same tree.
+    if (!bound.some(function (change) { return change.part; }) && JSON.stringify(state.content) !== savedSectionBody.content_json) {
+      fields.content_json = JSON.stringify(inspectorApi.studio.draftSection().content);
+    }
+    return Object.keys(fields).filter(function (key) {
+      return JSON.stringify(fields[key]) !== JSON.stringify(savedSectionBody[key]) &&
+        !bound.some(function (change) { return !change.part && change.path.split('.')[0] === key; });
+    }).map(function (key) { return { control: key, path: key, label: labels[key], part: null }; });
+  }
+  function saveGuardJson(path, init) {
+    return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
+      return reply.json().then(function (body) {
+        if (!reply.ok) { throw new Error(body.error || 'Could not check where this section is used.'); }
+        return body;
+      });
+    });
+  }
+  function distinctUsage(rows, key) {
+    return Array.from(new Set(rows.map(function (row) { return row[key]; }).filter(Boolean)));
+  }
+  function liveVariantRows(rows, count) {
+    if (!count) { return Promise.resolve([]); }
+    var variants = new Map();
+    function add(row) {
+      if (row.variant_status === 'active' && row.variant_public_id) { variants.set(row.variant_public_id, row); }
+    }
+    rows.forEach(add);
+    // /usage represents a quote-wide placement or pop-up with one null variant.
+    var shared = rows.filter(function (row) { return !row.variant_public_id; });
+    return Promise.all(distinctUsage(shared, 'quote_public_id').map(function (id) {
+      return saveGuardJson('quotes/' + encodeURIComponent(id));
+    })).then(function (quotes) {
+      quotes.forEach(function (quote) {
+        quote.funnels.forEach(function (funnel) {
+          if (funnel.status !== 'active') { return; }
+          funnel.variants.forEach(function (variant) {
+            add({ quote_public_id: quote.public_id, quote_name: quote.quote_name,
+              funnel_public_id: funnel.public_id, funnel_name: funnel.funnel_name,
+              variant_public_id: variant.public_id, variant_label: variant.variant_label, variant_status: variant.status });
+          });
+        });
+      });
+      var candidates = Array.from(variants.values());
+      var ids = distinctUsage(candidates, 'funnel_public_id');
+      if (ids.length === count) { return candidates; }
+      // Usage rows also include archived funnels and disabled site links.
+      // getFunnelHandler's live_sites=1 checks both (quotes-handlers.ts:483,2475).
+      return Promise.all(ids.map(function (id) {
+        return saveGuardJson('funnels/' + encodeURIComponent(id) + '?live_sites=1').then(function (funnel) {
+          return funnel.live_sites.length ? id : null;
+        });
+      })).then(function (liveIds) {
+        if (liveIds.filter(Boolean).length !== count) { throw new Error('Section usage changed. Check it again before saving.'); }
+        return candidates.filter(function (row) { return liveIds.indexOf(row.funnel_public_id) !== -1; });
+      });
+    });
+  }
+  // INT-M18b ruling: Save is also disabled while nothing changed (R1-b2). Only a save in
+  // flight is "busy"; "Edit a copy" and the live question still work on an untouched form.
+  function saveBusy() {
+    return studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
+  }
+  function installInspectorSaveGuard() {
+    // A partial mount without the V2 engine keeps the classic usage reader and Save.
+    // INT-M19: a mount without the top-bar Save has nothing to guard (the page still works).
+    if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
+    savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
+    }));
+    inspectorApi.studio.formChanges = changedFormFields;
+    // The classic Save fills new choice values into every map. In V2 that
+    // preparation belongs to a mapping edit, just like the two mapping fields.
+    var fillMappings = fillNewChoicesOnLists;
+    fillNewChoicesOnLists = function () {
+      if (inspectorMapsEdited(pendingSectionEdit())) { fillMappings(); }
+    };
+    var notice = document.querySelector('[data-insp-live-notice]');
+    var liveText = notice.querySelector('[data-insp-live-text]');
+    var saveAll = notice.querySelector('[data-insp-save-all]');
+    var cancel = notice.querySelector('[data-insp-save-cancel]');
+    var copy = notice.querySelector('[data-insp-edit-copy]');
+    var picker = notice.querySelector('[data-insp-copy-picker]');
+    var choices = notice.querySelector('[data-insp-copy-variants]');
+    var status = document.querySelector('[data-insp-save-status]');
+    var error = document.getElementById('lg-section-error');
+    var liveCount = state.public_id ? null : 0;
+    var usageRequest, waitingForUsage = false, approved = false, copying = false;
+    function feedback(message) {
+      // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
+      if (!message && studioSaveButton.disabled && !saveBusy() && !copying) { message = 'No changes to save'; }
+      status.textContent = message;
+      status.hidden = !message;
+    }
+    function paint(changes) {
+      var off = changes.length === 0;
+      studioSaveButton.setAttribute('aria-disabled', String(off));
+      studioSaveButton.style.opacity = off ? '0.55' : '';
+      studioSaveButton.style.cursor = off ? 'default' : 'pointer';
+      if (!saveBusy() && (!off || !error || error.hidden)) {
+        dirty = !off;
+        renderDirtyIndicator();
+      }
+      if (off) { saveAll.hidden = true; cancel.hidden = picker.hidden; }
+      else if (status.textContent === 'No changes to save') { feedback(''); }
+    }
+    function editCopy(row) {
+      if (copying || saveBusy() || picker.hidden) { return; }
+      copying = true;
+      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
+      feedback('');
+      var copied = false;
+      saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ for_variant: row.variant_public_id })
+      }).then(function (body) {
+        if (!body.public_id || body.public_id === state.public_id || !body.swapped || body.swapped.variant_public_id !== row.variant_public_id) {
+          throw new Error('Could not identify the copy for this funnel.');
+        }
+        var params = new URLSearchParams(reopenQuery());
+        params.set('funnel', row.funnel_public_id);
+        params.set('quote_id', row.quote_public_id);
+        function openCopy() {
+          dirty = false;
+          window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+        }
+        // The unsaved edits belong to the copy only: from here on every section
+        // write targets the copy, never the shared original.
+        copied = true;
+        state.public_id = body.public_id;
+        // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
+        // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
+        state.revision = null;
+        liveCount = 0;
+        notice.hidden = true;
+        if (!inspectorApi.canSave()) { return openCopy(); }
+        fillNewChoicesOnLists();
+        return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
+          method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+        }).then(function (reply) {
+          return reply.json().then(function (saved) {
+            if (reply.ok) { return openCopy(); }
+            throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
+              (saved.error || 'Save failed') + '. Save again to keep them in the copy.');
+          });
+        });
+      }).catch(function (error) {
+        copying = false;
+        picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = false;
+        if (!copied) {
+          // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
+          picker.hidden = copy.hidden = true;
+          saveAll.hidden = !inspectorApi.canSave();
+          cancel.hidden = false;
+        }
+        feedback(error.message);
+      });
+    }
+    // Replace the classic usage reader in V2 so the scope header and Save
+    // guard share the very same GET. No Save-time read for an untouched form.
+    loadUsage = function () {
+      if (!state.public_id || usageRequest) { return usageRequest; }
+      usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
+        if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) { throw new Error('Could not check where this section is used.'); }
+        usageRows = body.usage.variants;
+        usageQuoteCount = distinctUsage(usageRows, 'quote_public_id').length;
+        renderScopeHeader();
+        renderFramePreviewEmpty();
+        return liveVariantRows(usageRows, body.live_funnels).then(function (rows) {
+          liveCount = body.live_funnels;
+          notice.hidden = !liveCount;
+          if (liveCount) {
+            var names = new Map();
+            rows.forEach(function (row) {
+              names.set(row.funnel_public_id, row.funnel_name);
+              var choice = document.createElement('button');
+              choice.type = 'button';
+              choice.className = 'btn btn-sm btn-outline';
+              var label = row.funnel_name + ' · ' + row.variant_label;
+              choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
+              choice.addEventListener('click', function () { editCopy(row); });
+              choices.appendChild(choice);
+            });
+            liveText.textContent = 'This section is used in ' + liveCount + (liveCount === 1 ? ' live funnel: ' : ' live funnels: ') +
+              Array.from(names.values()).join(', ') + '. Changes reach all ' + liveCount + '.';
+          }
+          feedback('');
+          if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
+        });
+      }).catch(function (error) {
+        usageRequest = null;
+        waitingForUsage = false;
+        feedback(error.message);
+      });
+      return usageRequest;
+    };
+    guardInspectorSave = function () {
+      if (copying || saveBusy()) { return false; }
+      if (!inspectorApi.canSave()) { feedback('No changes to save'); return false; }
+      if (liveCount === null) {
+        waitingForUsage = true;
+        feedback('Checking where this section is used…');
+        loadUsage();
+        return false;
+      }
+      if (liveCount && !approved) {
+        picker.hidden = true;
+        saveAll.hidden = cancel.hidden = false;
+        saveAll.focus();
+        return false;
+      }
+      saveAll.hidden = picker.hidden = cancel.hidden = true;
+      feedback('');
+      return true;
+    };
+    // Cancel closes the question and writes nothing; the edits stay unsaved.
+    cancel.addEventListener('click', function () {
+      if (copying) { return; }
+      saveAll.hidden = picker.hidden = cancel.hidden = true;
+      feedback('');
+    });
+    saveAll.addEventListener('click', function () {
+      if (saveAll.hidden || copying) { return; }
+      approved = true;
+      try { studioSaveButton.click(); } finally { approved = false; }
+    });
+    copy.addEventListener('click', function () {
+      if (saveBusy() || copying) { return; }
+      saveAll.hidden = true;
+      picker.hidden = cancel.hidden = false;
+      choices.firstChild.focus();
+    });
+    var mapping = document.querySelector('[data-studio-inspector-mapping]');
+    if (mapping) {
+      ['click', 'input', 'change'].forEach(function (event) {
+        mapping.addEventListener(event, function () { mapsWidgetTouched = true; }, true);
+      });
+    }
+    inspectorApi.on('changes', paint);
+    // INT-M19: collecting the changes runs widget collects (the legacy Rules collect calls markDirty),
+    // which emit 'change' again. The running refresh already reads that state; skip the nested one.
+    var refreshingChanges = false;
+    inspectorApi.studio.on('change', function () {
+      if (refreshingChanges) { return; }
+      refreshingChanges = true;
+      try { inspectorApi.refreshChanges(true); } finally { refreshingChanges = false; }
+    });
+    inspectorApi.refreshChanges(true);
+  }
+  // The strip inputs are the one headline store (§5.2). V2 reads and writes them as the section's text columns.
+  var stripTextIds = { headline_text: 'lg-section-headline', subheadline_text: 'lg-section-subheadline' };
+  function withStripText(record) {
+    Object.keys(stripTextIds).forEach(function (key) {
+      var el = document.getElementById(stripTextIds[key]);
+      if (el) { record[key] = el.value; }
+    });
+    return record;
+  }
+  function readSectionRecord() {
+    var open = openStudioSectionRecord();
+    if (open) { return withStripText(open); }
+    if (hasSectionLoader ? !dynSectionReady : !sectionColumnsLoaded) {
+      // With no classic section group, the first V2 section control owns the detail read.
+      if (!hasSectionLoader && !sectionColumnRequest) {
+        sectionColumnRequest = fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+          credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+        }).then(function (reply) {
+          if (!reply.ok) { throw new Error('Section settings HTTP ' + reply.status); }
+          return reply.json();
+        }).then(function (section) {
+          loadStudioSectionColumns(section);
+          sectionColumnsLoaded = true;
+          inspectorApi.records('section', sectionProvider);
+        }).catch(function () {
+          sectionColumnRequest = null;
+          showRefusal('Could not load the dynamic section settings. Reopen the section to edit them.');
+        });
+      }
+      return null;
+    }
+    return withStripText(withSectionInputs(sectionRecordFields(state)));
+  }
+  function sectionField(record, key) {
+    return record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+  }
+  // Copy only the reported leaf. The form or another panel can have changed its siblings since populate.
+  function sectionValue(current, edited, keys, index) {
+    if (index === keys.length) { return JSON.stringify(edited) === JSON.stringify(current) ? current : edited; }
+    var key = keys[index];
+    var before = sectionField(current, key);
+    var after = sectionValue(before, sectionField(edited, key), keys, index + 1);
+    if (after === before) { return current; }
+    var next = current && typeof current === 'object' ? cloneJson(current) : (Array.isArray(edited) ? [] : {});
+    if (after === undefined) { delete next[key]; }
+    else { Object.defineProperty(next, key, { value: after, writable: true, enumerable: true, configurable: true }); }
+    return edited == null && !Object.keys(next).length ? edited : next;
+  }
+  function copySectionFields(target, record, paths) {
+    // WC-4 (INT-M18): the strip inputs are the one headline store; copy the edited text columns into them.
+    if (target === state) {
+      Object.keys(stripTextIds).forEach(function (key) {
+        var el = paths.indexOf(key) !== -1 && document.getElementById(stripTextIds[key]);
+        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; }
+        if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
+      });
+    }
+    var changed = false;
+    var previousOverrides = target.design_overrides;
+    paths.forEach(function (path) {
+      var keys = path.split('.');
+      var key = keys[0];
+      if (sectionKeys.indexOf(key) === -1) { return; }
+      if (keys.length > 1 && Object.prototype.hasOwnProperty.call(sectionInputs, key)) { return; }
+      var input = target === state && sectionInputs[key];
+      var current = input ? input.value : target[key];
+      var value = sectionValue(current, record[key], keys, 1);
+      if (value === current) { return; }
+      if (input) {
+        input.value = value == null ? '' : value;
+        if (input.tagName === 'SELECT' && value && input.value !== value) {
+          appendOption(input, value, value);
+          input.value = value;
+        }
+      }
+      if (value === undefined) { delete target[key]; }
+      else { target[key] = value; }
+      changed = true;
+    });
+    if (changed && target === state) {
+      if (target.design_overrides !== previousOverrides) { populateSectionOverrides(); }
+      markDirty();
+    }
+  }
+  var sectionProvider = {
+    label: 'Section', why: 'Loading the section settings…', read: readSectionRecord,
+    write: function (record, paths) {
+      if (!paths.length) { return; }
+      var before = sendSectionDraft && cloneJson(readSectionRecord());
+      copySectionFields(state, record, paths);
+      if (sendSectionDraft) {
+        var submitted = cloneJson(readSectionRecord());
+        return Promise.resolve().then(sendSectionDraft).catch(function (error) {
+          // The engine keeps the rejected edit pending. Restore only its projected
+          // columns so reverting the control before a retry restores the saved value.
+          var current = readSectionRecord();
+          copySectionFields(state, before, paths.filter(function (path) {
+            var keys = path.split('.');
+            return JSON.stringify(keys.reduce(sectionField, current)) === JSON.stringify(keys.reduce(sectionField, submitted));
+          }));
+          throw error;
+        });
+      }
+    }
+  };
+  if (inspectorApi.records) {
+    var registerRecord = inspectorApi.records;
+    inspectorApi.records = function (owner, provider) {
+      recordLabels[owner] = provider.label;
+      registerRecord(owner, provider);
+    };
+    inspectorApi.records('section', sectionProvider);
+    if (typeof dynBlocks !== 'undefined') {
+      // V2 widgets collect their own scratch records. Keep the column loader
+      // and serializer, but never collect a hidden classic control into state.
+      dynBlocks = [];
+      if (hasSectionGroups && !dynSectionReady) {
+        var rememberLoadedColumns = rememberDynSection;
+        rememberDynSection = function (section) {
+          rememberLoadedColumns(section);
+          // The detail callback sets state and dynSectionReady just after remember.
+          Promise.resolve().then(function () {
+            if (dynSectionReady) {
+              state.section_settings_loaded = true;
+              rememberDynSection = rememberLoadedColumns;
+              inspectorApi.records('section', sectionProvider);
+            }
+          });
+        };
+      }
+    }
+  }
+  ${studioRecordsScript()}
+  ${screenHostScript(true)}
+  function pendingSectionEdit() {
+    return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
+  }
+  function inspectorSectionColumns(edit) {
+    if (hasSectionLoader) { return collectDynGroups(selectedNode()); }
+    var columns = {};
+    if (edit) {
+      edit.paths.forEach(function (path) {
+        var key = path.split('.')[0];
+        if (Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) {
+          columns[key] = state[key] == null ? clearedSectionColumns[key] : state[key];
+        }
+      });
+    }
+    return columns;
+  }
+  // Nothing of the section changed: no request at all. The reply stands in for the
+  // section as opened so other records (progress, checkout…) still save their own edits.
+  function unchangedSectionReply() {
+    var body = Object.assign({ public_id: state.public_id }, savedSectionBody);
+    return {
+      ok: true, status: 200, headers: { get: function () { return null; } },
+      json: function () { return Promise.resolve(body); }
+    };
+  }
+  var saveInFlight = false;
+  function submitInspectorSection(url, options) {
+    saveInFlight = true;
+    function settled() { saveInFlight = false; }
+    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+      function (error) { settled(); throw error; });
+  }
+  function submitInspectorSectionNow(url, options) {
+    var sectionEdit = pendingSectionEdit();
+    function send() {
+      var body = collectSection();
+      var submitted = JSON.stringify(body);
+      options.body = submitted;
+      if (!savedSectionBody) { return fetch(url, options); }
+      // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
+      var mapsEdited = inspectorMapsEdited(sectionEdit);
+      Object.keys(body).forEach(function (key) {
+        if ((mapPath(key) && !mapsEdited) ||
+            (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
+          delete body[key];
+        }
+      });
+      if (options.method === 'PATCH') {
+        // "The editor never writes a value you did not change": send only the columns that
+        // differ from the section as opened. An untouched column could overwrite another
+        // operator's newer edit, and the opened revision makes the server refuse a save made
+        // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
+        if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
+        if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
+      }
+      options.body = JSON.stringify(body);
+      return fetch(url, options).then(function (reply) {
+        if (reply.ok) {
+          var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+          if (tag) { state.revision = tag; }
+          Object.assign(savedSectionBody, JSON.parse(options.body));
+          if (body.content_json && inspectorApi.acceptSavedParts) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
+          if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
+              JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
+          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+        }
+        return reply;
+      });
+    }
+    // A section edit is acknowledged by its actual PATCH/POST. The engine
+    // retains its own baseline and any edits made while the request is pending.
+    if (!sectionEdit) { return send(); }
+    var request;
+    sendSectionDraft = function () {
+      request = send();
+      sendSectionDraft = null;
+      return request.then(function (reply) {
+        if (!reply.ok) { throw new Error('Section save refused'); }
+      });
+    };
+    var otherOwners = Object.keys(recordLabels).filter(function (owner) { return owner !== 'section'; });
+    return inspectorApi.saveOwners({ except: otherOwners }).then(function (result) {
+      sendSectionDraft = null;
+      if (request) { return request; }
+      if (result.failed.length) { throw new Error(result.failed[0].message); }
+      return send();
+    });
+  }
+  function makeInspectorNode(type) {
+    var node = makeNode(type);
+    var seeds = inspectorApi.seedNewPart && inspectorApi.seedNewPart(type);
+    if (seeds && Object.keys(seeds).length) { node.props = Object.assign({}, seeds, node.props); }
+    return node;
+  }
+  inspectorApi.studio = {
+    state: function () {
+      var open = studioSectionState();
+      return state.section_settings_loaded ? withSectionInputs(open) : open;
+    },
+    draftSection: function () {
+      var draft = {
+        content: state.content, answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+        continue_mode: state.continue_mode, address_validation_enabled: state.address_validation_enabled,
+        design_overrides: state.design_overrides, dyn: state.dyn, display_mode: state.display_mode,
+        continue_timing: state.continue_timing
+      };
+      ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) {
+        var field = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+        var value = field ? field.value : state[key];
+        draft[key] = key === 'subheadline_text' && value === '' ? null : value;
+      });
+      var sectionEdit = pendingSectionEdit();
+      if (sectionEdit) { copySectionFields(draft, sectionEdit.record, sectionEdit.paths); }
+      var node = selectedNode();
+      var edit = node && inspectorApi.collect(node);
+      // Substitute at the selected object's position while cloning, including inside a container.
+      return JSON.parse(JSON.stringify(draft, function (key, value) {
+        return edit && edit.changed && value === node ? edit.record : value;
+      }));
+    },
+    selected: selectedNode,
+    select: selectComponent,
+    undo: function () { return historyUndo(); },
+    redo: function () { return historyRedo(); },
+    duplicate: function (qid) {
+      var copy = duplicateNode(qid);
+      if (copy) { selectComponent(copy.question_id); }
+      return copy;
+    },
+    openTab: function (name) {
+      if (typeof name !== 'string') { return false; }
+      var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+      if (['Content', 'Style', 'Animation', 'Action'].indexOf(label) === -1) { return false; }
+      var entry = visibleInspectorEntry();
+      var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
+      if (!button) { return false; }
+      button.click();
+      return true;
+    },
+    swapType: function (node, target) {
+      // WC-1b: Choice Look. Buttons <-> Icon cards through setCardStyle (choices carry over unchanged), plus the
+      // K5a-13 choice_look.look a Buttons look names (absent = plain Buttons / Icon cards).
+      if (target && target.format === undefined && (target.type === 'ButtonAnswerGroup' || target.type === 'IconCardAnswerGrid')) {
+        var cardStyle = cardStyleOf({ type: target.type });
+        if (node.type !== 'ButtonAnswerGroup' && node.type !== 'IconCardAnswerGrid') { return false; }
+        var lookNow = node.props && node.props.dyn && node.props.dyn.choice_look ? node.props.dyn.choice_look.look : undefined;
+        if (node.type === target.type && lookNow === target.look) { return false; }
+        if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+        if (lookNow !== target.look) {
+          if (target.look !== undefined) {
+            var lookDyn = ensureObj(ensureObj(node, 'props'), 'dyn');
+            ensureObj(lookDyn, 'choice_look').look = target.look;
+          } else {
+            delete node.props.dyn.choice_look.look;
+            cleanupEmpty(node.props.dyn, 'choice_look');
+            cleanupEmpty(node.props, 'dyn');
+            cleanupEmpty(node, 'props');
+          }
+        }
+        // setCardStyle calls afterModelChange (undo step); a look-only change records it here.
+        if (node.type === target.type || !setCardStyle(node, cardStyle)) { afterModelChange(); }
+        selectComponent(node.question_id);
+        return true;
+      }
+      if (!target || typeof target.format !== 'string' || !Object.prototype.hasOwnProperty.call(ACCEPT_FORMAT_TYPE, target.format) ||
+          ACCEPT_FORMAT_TYPE[target.format] !== target.type || !acceptFormatOfNode(node)) { return false; }
+      // Flush the outgoing panel first. Otherwise reopening can restore a pending limit
+      // after the Accept rule cleared it, and the swap's history can miss a shared label.
+      if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+      // setAcceptFormat also calls afterModelChange and records the undo step.
+      if (!setAcceptFormat(node, target.format)) { return false; }
+      selectComponent(node.question_id);
+      return true;
+    },
+    openMediaPicker: function (target) { openMediaPicker(target); },
+    applyMediaPick: function (storageKey) { applyMediaPick(storageKey); },
+    insert: function (type, target, childTypes, defaultProps) {
+      if (target.where === 'after' || target.where === 'before') {
+        return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
+      }
+      if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
+      if (target.where === 'end') { return addComponentAt(type, null, null, childTypes, defaultProps); }
+      return null;
+    },
+    remove: deleteSelectedWithUndo,
+    afterModelChange: afterModelChange,
+    issues: computeIssues,
+    on: function (event, fn) {
+      if (!studioListeners[event]) { studioListeners[event] = []; }
+      studioListeners[event].push(fn);
+    }
+  };
+  var ownerSave;
+  inspectorApi.studio.on('saved', function () {
+    if (!inspectorApi.saveOwners) { return; }
+    ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
+      // An edit made while a write was in flight still belongs to the operator.
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      var error = document.getElementById('lg-section-error');
+      if (error && result.failed.length) {
+        error.textContent = result.failed.map(function (failure) {
+          var reason = failure.message.replace(/[.]$/, '');
+          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + '. Save again to retry.';
+        }).join(' ');
+        error.hidden = false;
+      }
+      markDirty();
+      return false;
+    });
+  });
+  var studioBooted = false;
+  var studioModulesByKey = Object.create(null);
+  function mountStudioModule(key) {
+    var root = document.querySelector('[data-studio-module="' + key + '"]');
+    if (root) { studioModulesByKey[key].mount(root, inspectorApi.studio); }
+  }
+  inspectorApi.module = function (key, impl) {
+    if (key in studioModulesByKey) { return; }
+    studioModulesByKey[key] = impl;
+    if (studioBooted) { mountStudioModule(key); }
+  };${live ? answerRowLocksScript : ""}
+  ${studioModules.map(mod => mod.script).join("\n;\n")}
+  ${checkPanelScript}
+`.replace(/<\/script/gi, "<\\/script");
+}
+
+const SECTION_STUDIO_SCRIPT = (
+  editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
+  hasRuleFields = false, editsButtons = false, inspector?: InspectorContext, editPhoneFields = false,
+): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -4537,7 +5283,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -4619,7 +5365,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var el = document.querySelector('[data-studio-dirty-indicator]');
     if (el) { el.setAttribute('data-dirty', dirty ? 'true' : 'false'); }
   }
-  function markDirty() { dirty = true; renderDirtyIndicator(); }
+  function markDirty() { dirty = true; renderDirtyIndicator();${inspector ? " emitStudioEvent('change');" : ""} }
   // §4.2 "On answer" segmented — ES5 mirror of the golden's seg() helper
   // (golden :741-745); the SSR-side segStyle() in the TS module sources the
   // identical literals from studio-tokens.ts (Gate-1b traceability at the
@@ -6754,11 +7500,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       showRefusal('Cannot nest a ' + typeLabel(type) + ' deeper than ' + MAX_DEPTH + ' container levels — drop refused.');
       return null;
     }
-    var node = makeNode(type);
+    var node = ${inspector ? "makeInspectorNode" : "makeNode"}(type);
     if (childTypes && childTypes.length) {
       node.children = [];
       var ci;
-      for (ci = 0; ci < childTypes.length; ci++) { node.children.push(makeNode(childTypes[ci])); }
+      for (ci = 0; ci < childTypes.length; ci++) { node.children.push(${inspector ? "makeInspectorNode" : "makeNode"}(childTypes[ci])); }
     }
     if (defaultProps) {
       if (!node.props) { node.props = {}; }
@@ -9573,11 +10319,28 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // question, but this works for any Section's content.
   // The question + inspector tab to reopen after a save's reload (?q=&tab=).
   function reopenQuery() {
-    var parts = [];${hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
+    var parts = [];${inspector ? `
+    parts.push('inspector=2');
+    new URLSearchParams(window.location.search).getAll('funnel').forEach(function (id) {
+      parts.push('funnel=' + encodeURIComponent(id));
+    });
+    var quote = document.querySelector('[data-insp-root][data-insp-quote-id]');
+    if (quote) { parts.push('quote_id=' + encodeURIComponent(quote.getAttribute('data-insp-quote-id'))); }` : hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
-    if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
+    ${inspector ? `var entry = visibleInspectorEntry();
+    // Only a part's panel reopens on a tab; the screen's own settings open when no part is selected.
+    var activeTab = entry && selectedQuestionId && entry.querySelector('[data-insp-tab-btn][aria-selected="true"]');
+    if (activeTab) { parts.push('tab=' + encodeURIComponent(activeTab.getAttribute('data-insp-tab-btn').toLowerCase())); }
+    else ` : ""}if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';
-  }
+  }${inspector ? `
+  function visibleInspectorEntry() {
+    var entries = document.querySelectorAll('[data-insp-root] [data-insp-entry]');
+    for (var i = 0; i < entries.length; i++) {
+      if (!entries[i].hidden) { return entries[i]; }
+    }
+    return null;
+  }` : ""}
   // Set at boot when the link reopened a question: the first canvas paint
   // that shows it scrolls it into view (review m3).
   var reopenScrollPending = false;
@@ -9635,7 +10398,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     populateInspector(true);
     renderInspectorMapping();
     renderScopeHeader();
-    updateCanvasToolbar();
+    updateCanvasToolbar();${inspector ? `
+    if (inspectorApi.select) { inspectorApi.select(selectedNode()); }
+    emitStudioEvent('select', { qid: selectedQuestionId });` : ""}
   }
   // §6.2/§6.4 per-choice selection: clicking a card/button selects the CHOICE;
   // the inspector simultaneously opens the Choices tab scrolled to that row.
@@ -10409,7 +11174,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     } else if (input.type === 'number') {
       var n = Number(input.value);
       if (isNaN(n)) { delete props[key]; } else { props[key] = n; }
-    } else { props[key] = input.value; }
+    } else { props[key] = input.value; }${editPhoneFields ? `
+    if (key === 'error_text' && isPhoneTypedNode(node)) {
+      var phoneMessage = document.querySelector('[data-phone-mask-message]');
+      if (phoneMessage) { populatePhoneMessage(phoneMessage, props); }
+    }` : ""}
     if (key === 'pattern_preset') {
       var patternIn = document.querySelector('[data-inspector-vprop="pattern"]');
       if (patternIn) { patternIn.hidden = input.value !== 'custom'; }
@@ -12346,7 +13115,15 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     return { groups: groups, scaffold: scaffold, digit_count: total };
   }
   // The A-10 save error VERBATIM (content-schema LEADGEN_PHONE_MASK_ERROR).
-  var PHONE_MASK_ERROR = 'Format must be digit groups with separators, like (3) 3-4.';
+  var PHONE_MASK_ERROR = 'Format must be digit groups with separators, like (3) 3-4.';${editPhoneFields ? `
+  function populatePhoneMessage(input, props) {
+    var mask = props && props.phone_format && props.phone_format.mask;
+    // The visitor validator gives error_text precedence (runtime/validation.ts:366).
+    input.phoneMessageKey = mask && !props.error_text ? 'message' : 'error_text';
+    var value = input.phoneMessageKey === 'message' ? mask.message : props && props.error_text;
+    input.value = typeof value === 'string' ? value : '';
+    input.defaultValue = input.value;
+  }` : ""}
   // Rework §6.9 — the phone MASK builder. Reads props.phone_format.mask (the new
   // authored shape); a legacy string preset (nanp/e164_intl/il) or {custom:
   // {regex}} shows an empty builder (the operator re-authors as a mask — those
@@ -12368,7 +13145,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var pf = node.props ? node.props.phone_format : undefined;
     var mask = (pf && typeof pf === 'object' && pf.mask && typeof pf.mask === 'object') ? pf.mask : null;
     if (patEl) { patEl.value = (mask && typeof mask.pattern === 'string') ? mask.pattern : ''; }
-    if (msgEl) { msgEl.value = (mask && typeof mask.message === 'string') ? mask.message : ''; }
+    ${editPhoneFields ? `// The older preset and regex shapes both display a blank mask pattern.
+    // A widget collect without an event can compare against the displayed value.
+    if (patEl) { patEl.defaultValue = patEl.value; }
+    if (msgEl) { populatePhoneMessage(msgEl, node.props); }` : "if (msgEl) { msgEl.value = (mask && typeof mask.message === 'string') ? mask.message : ''; }"}
     refreshPhoneMaskPreview();
   }
   // Live scaffold preview + A-10 error, recomputed on every input (single
@@ -12384,7 +13164,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (errEl) { errEl.hidden = !invalid; errEl.textContent = invalid ? PHONE_MASK_ERROR : ''; }
     if (prevEl) { prevEl.textContent = parsed ? parsed.scaffold : ''; }
   }
-  function collectPhoneFormat() {
+  function collectPhoneFormat(${editPhoneFields ? "event" : ""}) {
     var node = selectedNode();
     if (!node || !isPhoneTypedNode(node)) { return; }
     refreshPhoneMaskPreview();
@@ -12392,7 +13172,48 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var msgEl = document.querySelector('[data-phone-mask-message]');
     var pattern = patEl ? trimStr(patEl.value) : '';
     var message = msgEl ? trimStr(msgEl.value) : '';
-    var props = ensureObj(node, 'props');
+    ${editPhoneFields ? `var props = node.props || {};
+    var format = props.phone_format;
+    var mask = format && typeof format.mask === 'object' ? format.mask : null;
+    var savedPattern = mask ? mask.pattern : '';
+    var editPattern = patEl && (event ? event.target !== msgEl : patEl.value !== patEl.defaultValue);
+    var editMessage = msgEl && (event ? event.target === msgEl : msgEl.value !== msgEl.defaultValue);
+    var changed = false;
+    if (editPattern && patEl.value !== savedPattern && pattern !== savedPattern) {
+      if (pattern === '' && mask) {
+        delete props.phone_format;
+        mask = null;
+        if (msgEl && !editMessage) { populatePhoneMessage(msgEl, props); }
+        changed = true;
+      } else if (parsePhoneMask(pattern)) {
+        // Newly authored masks serialize pattern first. Keep every sibling,
+        // including the exact saved message, when the pattern alone changes.
+        var nextMask = Object.assign({ pattern: pattern }, mask);
+        nextMask.pattern = pattern;
+        if (mask) { format.mask = nextMask; }
+        else {
+          props.phone_format = { mask: nextMask };
+          if (msgEl) { msgEl.phoneMessageKey = props.error_text ? 'error_text' : 'message'; }
+        }
+        mask = nextMask;
+        changed = true;
+      }
+    }
+    if (editMessage) {
+      var key = mask && msgEl.phoneMessageKey !== 'error_text' ? 'message' : 'error_text';
+      var owner = key === 'message' ? mask : props;
+      var savedMessage = typeof owner[key] === 'string' ? owner[key] : '';
+      if (msgEl.value !== savedMessage && message !== savedMessage) {
+        setOrDelete(owner, key, message);
+        if (key === 'error_text') {
+          var errorInput = document.querySelector('[data-inspector-vprop="error_text"]');
+          if (errorInput) { errorInput.value = message; }
+        }
+        changed = true;
+      }
+    }
+    if (!changed) { return; }
+    if (!node.props) { node.props = props; }` : `var props = ensureObj(node, 'props');
     if (pattern === '') {
       // No mask authored — clear the key (nanp and absent are byte-equivalent
       // at the runtime; an incomplete-message without a pattern is meaningless).
@@ -12405,7 +13226,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       var mask = { pattern: pattern };
       if (message !== '') { mask.message = message; }
       props.phone_format = { mask: mask };
-    }
+    }`}
     cleanupEmpty(node, 'props');
     afterModelChange();
   }
@@ -14094,7 +14915,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // value. The saved value is read from the row at the moment of each edit, so
   // renaming it in the row never writes under a stale key.
   function rowSavedValue(rowEl, fallback) {
-    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;
+    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;${inspector?.live ? `
+    // Comparing a trimmed literal on label change would rename its offer-map key.
+    if (inp && rowEl.inspectorProtectedChoice && inp.value === String(rowEl.inspectorProtectedChoice.value)) return inp.value;` : ""}
     return inp ? trimStr(inp.value) : fallback;
   }
   // F09 (owner 2026-10-01, decided 2026-11-08): how a choice is sent —
@@ -14926,7 +15749,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     choose.appendChild(document.createTextNode('Choose\\u2026'));
     choose.addEventListener('click', function () {
       openMediaPicker({ input: input, onpick: function () { setChoiceThumb(thumb, input.value); collectChoices(); } });
-    });
+    });${inspector ? "\n    thumb.addEventListener('click', function () { choose.click(); });" : ""}
     input.addEventListener('input', function () { setChoiceThumb(thumb, input.value); collectChoices(); });
     input.addEventListener('change', function () { setChoiceThumb(thumb, input.value); collectChoices(); });
     var row = document.createElement('div');
@@ -15350,7 +16173,23 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (analyticsInput) {
       analyticsInput.setAttribute('data-auto', (analyticsInput.value === '' || (valueInput && analyticsInput.value === valueInput.value)) ? 'true' : 'false');
       analyticsInput.addEventListener('input', function () { this.setAttribute('data-auto', 'false'); });
-    }
+    }${inspector ? `
+    // A saved row carries its original fields through edits and reordering. The
+    // Studio's saved-value baseline also distinguishes a newly added canvas row.
+    if (choice && node && Array.isArray(node.choices) && node.choices.indexOf(choice) !== -1 &&
+        (typeof choice.value !== 'string' || !choice.value || !isNewSinceLoad(node, choice.value))) {
+      wrap.inspectorStoredChoice = cloneJson(choice);
+      // The calculation control formats its carrier while painting. Keep the
+      // authored JSON until the operator changes the calculation itself.
+      if (choice.value_calc && typeof choice.value_calc === 'object') {
+        var calcInput = wrap.querySelector('[data-choice-field="value_calc"]');
+        if (calcInput) { calcInput.value = JSON.stringify(choice.value_calc); }
+      }
+      if (trimStr(choice.value) !== '') {
+        if (valueInput) { valueInput.setAttribute('data-auto', 'false'); }
+        if (analyticsInput) { analyticsInput.setAttribute('data-auto', 'false'); }
+      }
+    }` : ""}
     if (labelInput && valueInput) {
       labelInput.addEventListener('input', function () {
         if (valueInput.getAttribute('data-auto') === 'true') {
@@ -15455,7 +16294,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var i;
     for (i = 0; i < choices.length; i++) {
       c.appendChild(buildChoiceRow(choices[i], node));
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
     if (typeof markSelectedChoiceRow !== 'undefined') { markSelectedChoiceRow(node, c); }
   }
   // Remember which row is the selected choice; a selection whose position no
@@ -15538,7 +16377,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (analyticsInput) {
       analyticsInput.setAttribute('data-auto', (analyticsInput.value === '' || (valueInput && analyticsInput.value === valueInput.value)) ? 'true' : 'false');
       analyticsInput.addEventListener('input', function () { this.setAttribute('data-auto', 'false'); });
-    }
+    }${inspector ? `
+    var node = selectedNode();
+    var other = node && node.props && node.props.other;
+    // The binder can repaint from a clone. Match its saved value as well as
+    // its identity, leaving both the fresh toggle seed and "+ Add value" alone.
+    var inOtherList = choice && other && Array.isArray(other.choices) && other.choices.some(function (item) {
+      return item === choice || (item && hasOwn(choice, 'value') && item.value === choice.value);
+    });
+    if (inOtherList && (other.enabled !== true || typeof choice.value !== 'string' || !choice.value || !isNewSinceLoad(node, choice.value))) {
+      wrap.inspectorStoredChoice = cloneJson(choice);
+      if (trimStr(choice.value) !== '') {
+        valueInput.setAttribute('data-auto', 'false');
+        analyticsInput.setAttribute('data-auto', 'false');
+      }
+    }` : ""}
     if (labelInput && valueInput) {
       labelInput.addEventListener('input', function () {
         if (valueInput.getAttribute('data-auto') === 'true') {
@@ -15588,7 +16441,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       clearChildren(listEl);
       var vals = (other.choices && other.choices.length) ? other.choices : [];
       var oi;
-      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }
+      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
     }
   }
   function toggleOtherEnabled() {
@@ -15643,9 +16496,20 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         // missing-label/invalid-value/missing-analytics-id checks (and the
         // unchanged server validateOtherEditor) flag it identically instead
         // of discarding it pre-validation.
-        if (choice.value !== undefined && choice.analytics_id === undefined) { choice.analytics_id = choice.value; }
+        if (choice.value !== undefined && choice.analytics_id === undefined) { choice.analytics_id = choice.value; }${inspector ? `
+        var stored = rows[i].inspectorStoredChoice;
+        if (stored) {
+          var kept = cloneJson(stored);
+          for (j = 0; j < inputs.length; j++) {
+            f = inputs[j].getAttribute('data-other-field');
+            if (!hasOwn(choice, f) && stored[f] !== '') { delete kept[f]; }
+          }
+          // A text box also displays saved numeric and boolean answer values.
+          if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
+          choice = Object.assign(kept, choice);
+        }` : ""}
         choices.push(choice);
-      }
+      }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
     // P5-F11: the keep-vs-delete decision is driven SOLELY by the checkbox's
     // own enabled flag, never by choices.length. Before this fix, "enabled
@@ -15663,7 +16527,13 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (enabled) {
       var otherOut = { enabled: true };
       if (labelEl && trimStr(labelEl.value) !== '') { otherOut.label = trimStr(labelEl.value); }
-      otherOut.choices = choices;
+      otherOut.choices = choices;${inspector ? `
+      if (props.other && typeof props.other === 'object') {
+        var keptOther = cloneJson(props.other);
+        if (labelEl && labelEl.value === keptOther.label) { otherOut.label = keptOther.label; }
+        else if (labelEl && !hasOwn(otherOut, 'label')) { delete keptOther.label; }
+        otherOut = Object.assign(keptOther, otherOut);
+      }` : ""}
       props.other = otherOut;
     } else {
       delete props.other;
@@ -15877,7 +16747,14 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     rm.appendChild(document.createTextNode('Remove'));
     rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectAddressFields(); renderAddressAddMenu(selectedNode()); });
     wrap.appendChild(rm);
-    wrap.appendChild(customWrap);
+    wrap.appendChild(customWrap);${editAddressFields ? `
+    // Carry the original JSON with its row through a reorder. A displayed
+    // default (e.g. Autofill) can represent an absent key on that same row.
+    wrap.addressSpecJson = JSON.stringify(fieldSpec);
+    wrap.addressShown = {
+      field: fieldSel.value, label: labelInp.value, mode: modeSel.value, validation: valSel.value,
+      pattern: patInp.value, message: msgInp.value, required: reqCb.checked
+    };` : ""}
     return wrap;
   }
   function usedAddressKinds(listEl) {
@@ -15944,7 +16821,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var listEl = document.querySelector('[data-address-rows]');
     if (listEl) {
       clearChildren(listEl);
-      var fields = addressFieldsOf(node);
+      var fields = addressFieldsOf(node);${editAddressFields ? `
+      listEl.addressDefaults = fields === ADDRESS_DEFAULT_FIELDS
+        ? { originalFields: node.props && node.props.fields, keepProps: !!node.props } : null;` : ""}
       var mapsOn = addressMapsEnabled(node);
       var i;
       for (i = 0; i < fields.length; i++) { listEl.appendChild(buildAddressRow(fields[i], mapsOn)); }
@@ -15986,7 +16865,31 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       var modeEl = rows[i].querySelector('[data-address-field-mode]');
       var valEl = rows[i].querySelector('[data-address-field-validation]');
       var reqEl = rows[i].querySelector('[data-address-field-required]');
-      var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
+      ${editAddressFields ? `var f = JSON.parse(rows[i].addressSpecJson);
+      var shown = rows[i].addressShown;
+      if (kindEl.value !== shown.field) { f.field = kindEl.value; }
+      if (modeEl.value !== shown.mode) { f.mode = modeEl.value; }
+      if (labEl.value !== shown.label) {
+        var label = trimStr(labEl.value);
+        if (label) { f.label = label; } else { delete f.label; }
+      }
+      if (valEl.value !== shown.validation) {
+        if (valEl.value === 'zip5') { f.validation = 'zip5'; }
+        else if (valEl.value === 'custom') { f.validation = { regex: '' }; }
+        else { delete f.validation; }
+      }
+      if (valEl.value === 'custom') {
+        var patEl = rows[i].querySelector('[data-address-field-pattern]');
+        var msgEl = rows[i].querySelector('[data-address-field-pattern-message]');
+        if (patEl.value !== shown.pattern) { f.validation.regex = trimStr(patEl.value); }
+        if (msgEl.value !== shown.message) {
+          var message = trimStr(msgEl.value);
+          if (message) { f.validation.message = message; } else { delete f.validation.message; }
+        }
+      }
+      if (reqEl.checked !== shown.required) {
+        if (reqEl.checked) { f.required = true; } else { delete f.required; }
+      }` : `var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
       if (labEl && trimStr(labEl.value) !== '') { f.label = trimStr(labEl.value); }
       if (valEl && valEl.value === 'zip5') { f.validation = 'zip5'; }
       // R2 P8 M4: the custom rule writes the SAME {regex, message} object
@@ -16002,12 +16905,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         if (msgEl && trimStr(msgEl.value) !== '') { custom.message = trimStr(msgEl.value); }
         f.validation = custom;
       }
-      if (reqEl && reqEl.checked) { f.required = true; }
+      if (reqEl && reqEl.checked) { f.required = true; }`}
       fields.push(f);
     }
+    ${editAddressFields ? `// If the default boxes were only displayed, restoring them restores the original absence, too.
+    var defaults = listEl.addressDefaults;
+    var next = fields.length ? fields : undefined;
+    if (defaults && JSON.stringify(fields) === JSON.stringify(ADDRESS_DEFAULT_FIELDS)) { next = defaults.originalFields; }
+    if (JSON.stringify(next) === JSON.stringify(node.props && node.props.fields)) { return; }
     var props = ensureObj(node, 'props');
+    if (next !== undefined) { props.fields = next; } else {
+      delete props.fields;
+      if (!defaults || !defaults.keepProps) { cleanupEmpty(node, 'props'); }
+    }` : `var props = ensureObj(node, 'props');
     if (fields.length > 0) { props.fields = fields; } else { delete props.fields; }
-    cleanupEmpty(node, 'props');
+    cleanupEmpty(node, 'props');`}
     afterModelChange();
   }
   function collectChoices() {
@@ -16055,9 +16967,22 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (choiceReq.choice_image === true && trimStr(choice.imageMediaId) === '') {
         choice.imageMediaId = '${MEDIA_PENDING_REF}';
         if (trimStr(choice.image_alt) === '') { choice.image_alt = choice.label || 'Image'; }
-      }
+      }${inspector ? `
+      var stored = rows[i].inspectorStoredChoice;
+      if (stored) {
+        // Overlay the Studio result in stored key order. A cleared control
+        // removes its key. Fields this part doesn't draw survive the edit.
+        var kept = cloneJson(stored);
+        for (j = 0; j < inputs.length; j++) {
+          f = inputs[j].getAttribute('data-choice-field');
+          if (!hasOwn(choice, f) && stored[f] !== '') { delete kept[f]; }
+        }
+        if (disabledCb && !disabledCb.checked && stored.disabled !== false) { delete kept.disabled; }
+        if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
+        choice = Object.assign(kept, choice);
+      }` : ""}
       choices.push(choice);
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
     // review 6 (F6-1): the canvas selection follows its ROW through an
     // inspector edit — a removed row drops it; a moved or re-valued row keeps it
@@ -16396,22 +17321,22 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       grid.appendChild(btn);
     }
   }
-  function loadMediaList() {
+  function loadMediaList() {${inspector ? "\n    var requestTarget = mediaPickTarget;" : ""}
     mediaPickerStatus('Loading…');
     fetch('/api/admin/media', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
+      .then(function (res) {${inspector ? "\n        if (requestTarget !== mediaPickTarget) { return; }" : ""}
         if (!res.ok) { mediaPickerStatus('Could not load the Media library.'); return; }
         mediaPickerStatus('');
         renderMediaGrid((res.body && res.body.media) || []);
       })
-      .catch(function () { mediaPickerStatus('Could not load the Media library.'); });
+      .catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Could not load the Media library.'); });
   }
   function openMediaPicker(target) {
     mediaPickTarget = target;
     var overlay = document.getElementById('lg-media-picker');
     if (overlay) { overlay.className = 'lg-media-picker-overlay'; }
-    loadMediaList();
+    ${inspector ? "if (overlay && overlay.openAiPictures) { overlay.openAiPictures(true); }" : "loadMediaList();"}
   }
   function applyMediaPick(storageKey) {
     var target = mediaPickTarget;
@@ -16435,7 +17360,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       renderChoiceEditor(ref.node);
     }
   }
-  function uploadMediaFile() {
+  function uploadMediaFile() {${inspector ? "\n    var requestTarget = mediaPickTarget;" : ""}
     var fileInput = document.getElementById('lg-media-upload-file');
     if (!fileInput || !fileInput.files || fileInput.files.length === 0) { mediaPickerStatus('Choose an image file first.'); return; }
     var fd = new FormData();
@@ -16443,7 +17368,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     mediaPickerStatus('Uploading…');
     fetch('/api/admin/media/upload', { method: 'POST', credentials: 'same-origin', body: fd })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
+      .then(function (res) {${inspector ? "\n        if (requestTarget !== mediaPickTarget) { return; }" : ""}
         if (!res.ok || !res.body || !res.body.item || !res.body.item.storage_key) {
           mediaPickerStatus((res.body && res.body.error) ? res.body.error : 'Upload failed.');
           return;
@@ -16452,13 +17377,15 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         fileInput.value = '';
         applyMediaPick(res.body.item.storage_key);
       })
-      .catch(function () { mediaPickerStatus('Upload failed: network error.'); });
+      .catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Upload failed: network error.'); });
   }
   // FIX 8c (§8.4): "Generate with AI" — the EXISTING admin generation
   // endpoint (POST /api/admin/ai/image writes R2 + the media row); the
   // resulting storage_key flows through the SAME applyMediaPick path an
   // upload takes. The control is server-hidden when the route is unavailable.
-  function generateMediaWithAi() {
+  function generateMediaWithAi() {${inspector ? `
+    var requestTarget = mediaPickTarget;
+    if (!requestTarget || document.getElementById('lg-media-ai-generate').disabled) { return; }` : ""}
     var promptEl = document.getElementById('lg-media-ai-prompt');
     var prompt = promptEl ? trimStr(promptEl.value) : '';
     if (prompt === '') { mediaPickerStatus('Describe the image to generate first.'); return; }
@@ -16470,7 +17397,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       body: JSON.stringify({ prompt: prompt })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
-    }).then(function (res) {
+    }).then(function (res) {${inspector ? "\n      if (requestTarget !== mediaPickTarget) { return; }" : ""}
       if (!res.ok || !res.body || !res.body.storage_key) {
         mediaPickerStatus((res.body && res.body.error) ? res.body.error : 'Image generation failed.');
         return;
@@ -16478,7 +17405,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       mediaPickerStatus('');
       if (promptEl) { promptEl.value = ''; }
       applyMediaPick(res.body.storage_key);
-    }).catch(function () { mediaPickerStatus('Image generation failed: network error.'); });
+    }).catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Image generation failed: network error.'); });
   }
 
   // --- §5.4 Move to funnel layout: the LIVE action -------------------------------
@@ -16525,7 +17452,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       // main Save. confirmSaveMigrationLoss already gated doMoveToFrame
       // before any write began, so by here the operator has consented if the
       // tree contains a retired LogoStrip anywhere.
-      body: JSON.stringify({ content_json: collectSection().content_json })
+      body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
@@ -17061,7 +17988,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (cardEl && el.contains(cardEl) && typeMeta(el.getAttribute('data-component-type')).choice === true &&
           !(typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(el.getAttribute('data-question-id')))) {
         if (typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(el.getAttribute('data-question-id'), choiceKeyOfEl(cardEl))) { canvasBehindRefusal(); return; }
-        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);
+        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
+        if (el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
+          inspectorApi.studio.openMediaPicker({ qid: el.getAttribute('data-question-id'), value: choiceKeyOfEl(cardEl) });
+        }` : ""}
         return;
       }
       // R2 S1-7: skip a same-node re-select. Re-selecting re-runs
@@ -17070,7 +18000,12 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       // dblclick, and the inline placeholder edit (S1-7) would never start. A
       // same-node click is a no-op — the field stays selected, its chrome stable.
       var clickQid = el.getAttribute('data-question-id');
-      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }
+      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }${inspector ? `
+      if (imageBlockChooseBtn && el.getAttribute('data-component-type') === 'ImageBlock' && el.getAttribute('data-source') === 'media' &&
+          (ev.target === el || ev.target.closest('.lg-image-block-img'))) {
+        if (!canvasIsCurrent()) { canvasBehindRefusal(); return; }
+        imageBlockChooseBtn.click();
+      }` : ""}
   }
   // §6.2 inline text editing on double-click: bound/label/helper text writes
   // the bound column or props; a choice card edits its label.
@@ -17954,7 +18889,8 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           collectInspectorField(imageBlockMediaInput);
         },
       });
-    });
+    });${inspector ? `
+    if (imageBlockThumb) { imageBlockThumb.addEventListener('click', function () { imageBlockChooseBtn.click(); }); }` : ""}
   }
 
   // §8.3 Content tab: dedicated Accept select (reuses setAcceptFormat — the
@@ -17983,10 +18919,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   var phoneMaskChipEls = document.querySelectorAll('[data-phone-mask-chip]');
   var pmci;
   for (pmci = 0; pmci < phoneMaskChipEls.length; pmci++) {
-    phoneMaskChipEls[pmci].addEventListener('click', function () {
+    phoneMaskChipEls[pmci].addEventListener('click', function (${editPhoneFields ? "event" : ""}) {
       var el = document.querySelector('[data-phone-mask-pattern]');
       if (el) { el.value = this.getAttribute('data-phone-mask-chip'); }
-      collectPhoneFormat();
+      collectPhoneFormat(${editPhoneFields ? "event" : ""});
     });
   }
   var contentModeEls = document.querySelectorAll('[data-set-continue-mode]');
@@ -18298,8 +19234,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // Media picker chrome.
   var mediaCloseBtn = document.getElementById('lg-media-picker-close');
   if (mediaCloseBtn) { mediaCloseBtn.addEventListener('click', closeMediaPicker); }
-  var mediaUploadBtn = document.getElementById('lg-media-upload-btn');
-  if (mediaUploadBtn) { mediaUploadBtn.addEventListener('click', uploadMediaFile); }
+  var mediaUploadBtn = document.getElementById('${inspector ? "lg-media-upload-file" : "lg-media-upload-btn"}');
+  if (mediaUploadBtn) { mediaUploadBtn.addEventListener('${inspector ? "change" : "click"}', uploadMediaFile); }${inspector ? `
+  var mediaLibraryBtn = document.getElementById('lg-media-library-btn');
+  if (mediaLibraryBtn) { mediaLibraryBtn.addEventListener('click', loadMediaList); }` : ""}
   // FIX 8c: the picker's AI-generation affordance (server-hidden when the
   // route is unavailable — §8.4).
   var mediaAiBtn = document.getElementById('lg-media-ai-generate');
@@ -18308,7 +19246,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (mediaGridEl) {
     mediaGridEl.addEventListener('click', function (ev) {
       var pick = ev.target && ev.target.closest ? ev.target.closest('[data-media-pick]') : null;
-      if (pick) { applyMediaPick(pick.getAttribute('data-media-pick')); }
+      if (pick) { ${inspector ? "inspectorApi.studio." : ""}applyMediaPick(pick.getAttribute('data-media-pick')); }
     });
   }
   // §6.1.3 keyboard: ⌘Z / ⇧⌘Z (typing fields keep their native undo).
@@ -20252,14 +21190,25 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     }
     return false;
   }
-  function confirmSaveMigrationLoss() {
+  function confirmSaveMigrationLoss() {${inspector ? "" : `
     if (state.content && state.content.components && contentHasRetiredLogoStrip(state.content.components)) {
       return window.confirm(LOSSY_LOGOSTRIP_SAVE_CONFIRM);
-    }
+    }`}
     return true;
   }
   // --- Save (POST create / PATCH update) — the UNCHANGED old-island body shape ------------
-  function collectSection() {${dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}
+  function collectSection() {${inspector ? `
+    var node = selectedNode();
+    if (node && inspectorApi.collect) {
+      var collected = inspectorApi.collect(node);
+      if (collected.changed) {
+        var ref = findRef(node.question_id);
+        ref.list[ref.index] = collected.record;
+      }
+    }
+    var sectionEdit = pendingSectionEdit();
+    if (sectionEdit && !sendSectionDraft) { sectionProvider.write(sectionEdit.record, sectionEdit.paths); }
+    var dynFields = inspectorSectionColumns(sectionEdit);` : dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}${inspector ? "" : `
     // v3.1 audit-round G FIX 3b: §5.3-style save rewrite — migrate the legacy
     // props.helper_text to the canonical props.helper (contract §8.1/§11.3),
     // deleting the legacy key when writing the new one. With the load-fallback
@@ -20346,16 +21295,16 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       migrateHelperKey(state.content.components);
       migrateDisclosureLinkKey(state.content.components);
       migrateRetiredNodes(state.content.components);
-    }
+    }`}
     var nameEl = document.getElementById('lg-section-name');
     var actEl = document.getElementById('lg-section-activity');
     var verEl = document.getElementById('lg-section-vertical');
     var headEl = document.getElementById('lg-section-headline');
     var subEl = document.getElementById('lg-section-subheadline');
-    return ${dyn ? "Object.assign(dynFields, " : ""}{
-      section_name: nameEl ? nameEl.value : '',
-      activity: actEl ? actEl.value : '',
-      vertical: verEl ? verEl.value : '',
+    return ${inspector || dyn ? "Object.assign(dynFields, " : ""}{
+      section_name: nameEl ? nameEl.value : ${inspector ? "state.section_name || ''" : "''"},
+      activity: actEl ? actEl.value : ${inspector ? "state.activity || ''" : "''"},
+      vertical: verEl ? verEl.value : ${inspector ? "state.vertical || ''" : "''"},
       headline_text: headEl ? headEl.value : '',
       // an EMPTY subheadline is null (the validator's optional semantics) —
       // sending '' 400s the save (D2 browser-flow catch).
@@ -20367,8 +21316,43 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       selected_offers: state.selected_offers,
       // §9.5: the Section-level role overrides (null clears the column).
       design_overrides: state.design_overrides || null
-    }${dyn ? ")" : ""};
+    }${inspector || dyn ? ")" : ""};
   }
+${inspector ? "" : `
+  // "The editor never writes a value you did not change": a PATCH carries only the columns
+  // that differ from the section as opened, and nothing at all when none do. The opened copy
+  // is read from a clone, so the save-time rewrites in collectSection still run only on Save.
+  var openedSectionBody = null;
+  function sectionAsOpened() {
+    var live = state;
+    state = cloneJson(live);
+    try { return cloneJson(collectSection()); } finally { state = live; }
+  }
+  function submitClassicSection(url, options) {
+    var body = collectSection();
+    var submitted = JSON.stringify(body);
+    if (options.method === 'PATCH' && openedSectionBody) {
+      Object.keys(body).forEach(function (key) {
+        if (JSON.stringify(body[key]) === JSON.stringify(openedSectionBody[key])) { delete body[key]; }
+      });
+      if (!Object.keys(body).length) {
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ public_id: state.public_id }); } });
+      }
+    }
+    options.body = JSON.stringify(body);
+    if (options.method === 'PATCH' && state.revision) {
+      options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision });
+    }
+    return fetch(url, options).then(function (reply) {
+      if (reply.ok) {
+        openedSectionBody = JSON.parse(submitted);
+        var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+        if (tag) { state.revision = tag; }
+      }
+      return reply;
+    });
+  }
+`}
   // §8.2 save-time warning: the (saved) pair matches zero active Offers —
   // non-blocking, but never silent.
   function renderZeroOffersWarning() {
@@ -20567,7 +21551,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     btn.setAttribute('data-continue-to-section', '');
     btn.appendChild(document.createTextNode('Continue to the Section \\u2192'));
     btn.addEventListener('click', function () {
-      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
+      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${inspector ? " + reopenQuery()" : hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
     });
     p.appendChild(btn);
     box.appendChild(p);
@@ -20642,13 +21626,12 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      fetch(url, {
+      ${inspector ? "submitInspectorSection" : "submitClassicSection"}(url, {
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify(collectSection())
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
       }).then(function (r) {
-        return r.json().then(function (j) { return { ok: r.ok, body: j }; });
+        return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
@@ -20656,7 +21639,8 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
-          routeSaveFieldErrors(res.body && res.body.fields);
+          routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
+          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
@@ -20666,7 +21650,16 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         // R4a E3-NEW-1: a first save that MINTS the public_id must be
         // idempotent from here on — a second Save click (before any
         // navigation) PATCHes, never double-POSTs.
-        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }
+        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
+        saveBtn.disabled = true;
+        emitStudioEvent('saved', { body: res.body });
+        return Promise.resolve(ownerSave).then(function (complete) {
+          saveBtn.disabled = false;
+          res.ownersPending = complete === false;
+          return res;
+        });
+      }).then(function (res) {
+        if (!res) { return; }` : ""}
         // §6.1.3: the history is per open editor and cleared on Save.
         historyReset();
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
@@ -20686,7 +21679,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
-        }
+        }${inspector ? "\n        if (res.ownersPending) { return; }" : ""}
         // R4a S3-10 EXPLICIT scope: "the reload redirect stays" — a clean
         // (0-problems) save keeps hard-navigating for BOTH new and existing
         // Sections, exactly as before E3-NEW-1. (Confirmed the hard way: an
@@ -20744,8 +21737,78 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   for (wi = 0; wi < watched.length; wi++) {
     watched[wi].addEventListener('input', markDirty);
     watched[wi].addEventListener('change', markDirty);
+  }${inspector ? `
+  installInspectorSaveGuard();
+  // INT-M18: L1-29/L2's guard captures the opened section when the V2 engine is mounted; otherwise
+  // R1-b2 captures the served form before first paint, selection or any operator input.
+  if (!savedSectionBody && state.section_settings_loaded) { savedSectionBody = cloneJson(collectSection()); }
+  // Save stays off while nothing has changed, as the changes panel says. Some controls
+  // (the headline strip) change the section without marking it dirty, so the served
+  // fields and the section model are also compared with the section as opened.
+  function sectionLooksChanged() {
+    if (!savedSectionBody) { return true; }
+    function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
+    var sub = value('lg-section-subheadline');
+    var now = {
+      section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
+      headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
+      continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      design_overrides: state.design_overrides || null
+    };
+    return Object.keys(now).some(function (key) {
+      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
   }
-
+  var saveOffUnchanged = false;
+  function refreshSaveEnabled() {
+    if (!saveBtn || !state.public_id || saveInFlight) { return; }
+    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+      (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0) || sectionLooksChanged());
+    saveOffUnchanged = saveBtn.disabled;
+    // INT-M18b ruling: an untouched Save is disabled and sends nothing; the guard's
+    // "No changes to save" is the status line shown while it is. Other messages stay.
+    var saveStatus = document.querySelector('[data-insp-save-status]');
+    if (saveStatus) {
+      if (saveBtn.disabled && !saveStatus.textContent) { saveStatus.textContent = 'No changes to save'; saveStatus.hidden = false; }
+      else if (!saveBtn.disabled && saveStatus.textContent === 'No changes to save') { saveStatus.textContent = ''; saveStatus.hidden = true; }
+    }
+  }
+  if (saveBtn && state.public_id) {
+    inspectorApi.studio.on('change', refreshSaveEnabled);
+    if (inspectorApi.on) { inspectorApi.on('changes', refreshSaveEnabled); }
+    // The headline strip edits the section without marking it dirty; the engine's Save
+    // guard reads dirty too.
+    // INT-M18b: with the V2 Save guard the strip is one of the tracked form changes, so a
+    // reverted strip edit is no change at all (no dirty mark).
+    if (!(inspectorApi.studio && inspectorApi.studio.formChanges)) {
+      ['lg-section-headline', 'lg-section-subheadline'].forEach(function (id) {
+        var strip = document.getElementById(id);
+        if (strip) { strip.addEventListener('input', markDirty); }
+      });
+    }
+    // Document listeners run after the control's own handler has updated the model.
+    ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
+      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
+    });
+    refreshSaveEnabled();
+  }` : ""}
+${inspector ? "" : `
+  if (state.public_id) { openedSectionBody = sectionAsOpened(); }${dyn ? `
+  if (hasSectionGroups && !dynSectionReady) {
+    // The section's own columns (pop-up, timing…) arrive after first paint. Add them to
+    // the opened copy once loaded, so an untouched stored setting is never re-sent.
+    var rememberOpenedColumns = rememberDynSection;
+    rememberDynSection = function (section) {
+      rememberOpenedColumns(section);
+      rememberDynSection = rememberOpenedColumns;
+      Promise.resolve().then(function () {
+        if (!openedSectionBody || !dynSectionReady) { return; }
+        var opened = sectionAsOpened();
+        dynSectionKeys.forEach(function (key) { if (key in opened) { openedSectionBody[key] = opened[key]; } });
+      });
+    };
+  }` : ""}`}
   // --- first paint ---------------------------------------------------------------------------
   renderDirtyIndicator();
   updatePendingUi();
@@ -20793,7 +21856,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   }
   (function () {
     var tab = null;
-    try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }
+    try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }${inspector ? `
+    if (tab) {
+      if (reopenedSelectionId()) { inspectorApi.studio.openTab(tab); }
+      return;
+    }` : ""}
     // a tab key is a bare word; anything else in the link is ignored (a quote
     // in it made querySelector throw and stopped the page loading — review m5)
     if (tab && /^[a-z_]+$/.test(tab) && reopenedSelectionId() && document.querySelector('[data-studio-inspector-tab="' + tab + '"]')) { setInspectorTab(tab); }
@@ -20818,12 +21885,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // quote activation preflight's "Open Section Mapping" link) opens the
   // mapping drawer tab directly.
   if (window.location.hash === '#mapping') { setDrawerTab('mapping'); }
-  runPreview();
+  runPreview();${inspector ? `
+  if (savedSectionBody) {
+    // First paint applies the existing auto-advance eligibility rule, before operator input.
+    savedSectionBody.continue_mode = state.continue_mode || 'button';
+    // INT-M18: R1-b2 also captures savedSectionBody without the V2 engine (no refreshChanges there).
+    if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+  }
+  studioBooted = true;
+  Object.keys(studioModulesByKey).forEach(mountStudioModule);` : ""}
 }());
 `;
 
-const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT();
+const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(false);
+const ADDRESS_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(true);
 // The page shell reads this live string immediately after renderSectionStudio
 // returns. It contains only registry code shared by every section in the isolate.
-let studioPageScript = BASE_STUDIO_SCRIPT;
+let studioPageScript = ADDRESS_STUDIO_SCRIPT;
 export { studioPageScript as SECTION_STUDIO_SCRIPT };

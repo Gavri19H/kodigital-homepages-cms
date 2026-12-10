@@ -10,7 +10,7 @@
 //    control (`[data-tm-seg]` -> wireSegments -> patchTheme) and assert the
 //    warning reaches #tm-error — the ONE notice surface this file already
 //    owns (showError, renderTopBar's role="alert" banner) — with no reload,
-//    while a normal (no-warning) 200 still reloads exactly once.
+//    and a normal 200 leaves the editor open with the banner hidden.
 //    FAIL-BEFORE at 1dbf1783: the warning case fails (reloads=1, #tm-error
 //    empty), because the success branch never read the body.
 //
@@ -145,20 +145,20 @@ describe("P8 CLOSE F-A / D-6 — cache_refresh_warning reaches the operator", ()
     expect(d.calls[0]?.body).toEqual({ controls: { corners: "pill" } });
   });
 
-  it("REGRESSION — a normal 200 (no warning) still reloads exactly once and leaves #tm-error empty", async () => {
+  it("REGRESSION — a normal 200 keeps the editor open and leaves #tm-error empty", async () => {
     const d = driveIsland({ ok: true, status: 200, json: () => Promise.resolve({ item: { id: "thm_fa_close" }, items: [] }) });
     d.click();
     await flush();
-    expect(d.reloads(), "unchanged success behaviour").toBe(1);
+    expect(d.reloads()).toBe(0); // L8b-01: no reload after theme save (contract C6, L8b-23)
     expect(d.errorEl.textContent).toBe("");
     expect(d.errorEl.hidden).toBe(true);
   });
 
-  it("REGRESSION — a 200 whose body is not JSON still reloads (nothing to surface)", async () => {
+  it("REGRESSION — a 200 with a non-JSON body keeps the editor open", async () => {
     const d = driveIsland({ ok: true, status: 200, json: () => Promise.reject(new Error("Unexpected end of JSON input")) });
     d.click();
     await flush();
-    expect(d.reloads()).toBe(1);
+    expect(d.reloads()).toBe(0); // L8b-01: no reload after theme save (contract C6, L8b-23)
     expect(d.errorEl.textContent).toBe("");
   });
 

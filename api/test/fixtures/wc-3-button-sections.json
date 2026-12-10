@@ -1,0 +1,397 @@
+{
+ "source": "F/prod-snapshot-3 leadgen_sections.json (quotes 16 walk, 17 walkfit)",
+ "sections": [
+  {
+   "id": 82,
+   "public_id": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+   "section_name": "Walk 38 paywall",
+   "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Stack\",\"question_id\":\"q_mxdwxjoh_acu2\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwwxp5_dcef\",\"props\":{\"role\":\"category_label\",\"text\":\"BLACK FRIDAY DISCOUNT\"}},{\"type\":\"Columns\",\"question_id\":\"q_mxegndso_kcqi\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegneim_3s7r\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"calc:c36\",\"format\":\"two_digits\"}}}}},\"design_overrides\":{\"featureColor\":\"accent\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxegnh8j_knhi\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"calc:c37\",\"format\":\"two_digits\"}}}}},\"design_overrides\":{\"featureColor\":\"accent\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c36\",\"op\":\"gte\",\"value\":\"2\"}},{\"type\":\"Columns\",\"question_id\":\"q_mxegnm13_drgm\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegnm13_2l8w\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"calc:c36\",\"format\":\"two_digits\"}}}}},\"design_overrides\":{\"featureColor\":\"error\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxegnm13_fu5o\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"calc:c37\",\"format\":\"two_digits\"}}}}},\"design_overrides\":{\"featureColor\":\"error\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c36\",\"op\":\"lt\",\"value\":\"2\"}},{\"type\":\"Columns\",\"question_id\":\"q_mxegnr1n_jcr7\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegnrrk_e9yq\",\"props\":{\"role\":\"helper\",\"text\":\"minutes\"},\"design_overrides\":{\"featureColor\":\"text_muted\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxegntog_9lyv\",\"props\":{\"role\":\"helper\",\"text\":\"seconds\"},\"design_overrides\":{\"featureColor\":\"text_muted\"}}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdwxmv0_8gnd\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"motion\":{\"loop\":\"pulse\"}}}}],\"props\":{\"dyn\":{\"stick\":{\"to\":\"top\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwyq5l_ev6x\",\"props\":{\"role\":\"body\",\"text\":\"You can reach your goal of\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwys3h_eyzj\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}} by {{v:s2}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"answer:q_q_mxdwpvrh_6db9\",\"format\":\"unit_visitor\"},\"s2\":{\"var\":\"calc:c8\",\"format\":\"date_md_long\"}}}}},\"design_overrides\":{\"featureColor\":\"brand_primary\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"Visual\",\"question_id\":\"q_mxdwyujh_aoe9\",\"props\":{\"kind\":\"line\",\"fill\":{\"mode\":\"time\",\"seconds\":2,\"show\":\"none\"},\"end\":{\"var\":\"answer:q_q_mxdwpvrh_6db9\"},\"line\":{\"shape\":\"ease_out\",\"points\":4,\"labels\":\"ends\",\"area\":false,\"gradient\":false,\"from_date\":{\"var\":\"ready:today\"},\"to_date\":{\"var\":\"calc:c8\"},\"zone\":{\"after\":\"end\",\"label\":\"Maintain weight\"},\"callout\":{\"point\":\"end\",\"text\":\"Goal\"}},\"axis_ticks\":{\"start_label\":\"NOW\"},\"title\":\"Weight projection line chart\",\"start\":{\"var\":\"answer:q_q_mxdwpvs3_d4dk\"}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwywoe_b9sj\",\"props\":{\"role\":\"helper\",\"text\":\"This chart is for illustrative purposes only\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwyym1_j6lw\",\"props\":{\"role\":\"heading\",\"text\":\"Walk More. Earn Rewards\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"CardPanel\",\"question_id\":\"q_mxeg38zy_angi\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeg39mw_bkxo\",\"props\":{\"role\":\"body\",\"text\":\"🔒 Your 69% discount is reserved\"},\"design_overrides\":{\"featureColor\":\"text_primary\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeg3bhs_igab\",\"props\":{\"role\":\"body\",\"text\":\"{{v:s1}}: {{v:s2}} {{v:s3}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:chosen_plan\"},\"s2\":{\"var\":\"ready:price\"},\"s3\":{\"var\":\"ready:regular_price\"}}},\"highlight\":{\"struck\":[\"{{v:s3}}\"]}}},\"design_overrides\":{\"featureColor\":\"text_primary\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeg3hzs_3kh0\",\"props\":{\"role\":\"helper\",\"text\":\"Expires when the timer hits 0\"},\"design_overrides\":{\"featureColor\":\"text_muted\"}}],\"conditional\":{\"when\":\"dyn:l9:exit_claimed\",\"op\":\"eq\",\"value\":\"yes\"}},{\"type\":\"CardPanel\",\"question_id\":\"q_mxeg3mc3_5dbz\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeg3mzg_2yv8\",\"props\":{\"role\":\"body\",\"text\":\"🏷️ {{v:s1}} — {{v:s2}}% off applied\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:link_code\"},\"s2\":{\"var\":\"ready:discount_pct\"}}}}},\"design_overrides\":{\"featureColor\":\"text_primary\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeg3req_66pk\",\"props\":{\"role\":\"helper\",\"text\":\"Discount applied automatically at checkout\"},\"design_overrides\":{\"featureColor\":\"text_muted\"}}],\"conditional\":{\"when\":\"dyn:l9:coupon_applied\",\"op\":\"eq\",\"value\":\"yes\"}},{\"type\":\"Checkout\",\"question_id\":\"q_mxdxc7fw_ckdf\",\"props\":{\"mode\":\"buy\",\"show\":{\"plans\":true,\"summary\":false,\"payment\":false,\"guarantee\":false},\"plans_look\":\"theme\",\"price_shown\":\"per_day\",\"source\":{\"auction\":\"lga_01M99E4Z152QH9MCMA25KBGB7C\"},\"show_save_line\":false,\"picked_first\":\"4_week\",\"most_popular\":\"12_week\",\"items\":{\"4_week\":{\"note_when\":{\"versions\":[\"B\"],\"other_than\":\"12_week\"},\"note_hide\":[\"exit\",\"code\"],\"note\":\"Balanced commitment\"}},\"picked_first_by_variant\":[{\"label\":\"B\",\"product\":\"12_week\"}]}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdxcanu_c5iq\",\"props\":{\"label\":\"Get My Plan\",\"dyn\":{\"button_action\":{\"do\":\"go_to\",\"screen\":\"lgs_01M99EYGB99H0QRGZ97Z2BN3EJ\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwz0o5_iqeg\",\"props\":{\"role\":\"legal\",\"text\":\"We've applied the discount to your first plan. Afterwards, your subscription will auto-renew at the full price of $29 every 4 weeks until you cancel. To avoid being charged any further, you must cancel at least 1 day before your subscription's renewal date. To cancel, please navigate to the Profile and Subscription Page in the app.\"}},{\"type\":\"CardPanel\",\"question_id\":\"q_mxdwzyuu_skm\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwzzcw_c93y\",\"props\":{\"role\":\"heading\",\"text\":\"Meet your future self.\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxeh58w1_5b5s\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx01m5_hq0m\",\"props\":{\"role\":\"heading\",\"text\":\"Confident in your body\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"not_in\",\"values\":[\"health_energy\",\"clothes_fit\",\"sleep_stress\"]}},{\"type\":\"Stack\",\"question_id\":\"q_mxeh5ca8_b15\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeh51v0_162k\",\"props\":{\"role\":\"heading\",\"text\":\"Full of energy\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"health_energy\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxeh5fo7_fnxb\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeh53rx_3phe\",\"props\":{\"role\":\"heading\",\"text\":\"Fitting into your favorite clothes\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"clothes_fit\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxeh5j3v_j7jr\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeh55oq_3g5p\",\"props\":{\"role\":\"heading\",\"text\":\"Sleeping better & stress-free\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"sleep_stress\"}},{\"type\":\"Columns\",\"question_id\":\"q_mxdx0435_9neh\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx04z6_4bkg\",\"props\":{\"role\":\"category_label\",\"text\":\"Now\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx073u_dnei\",\"props\":{\"role\":\"category_label\",\"text\":\"Your Goal\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"}}]},{\"type\":\"Columns\",\"question_id\":\"q_mxehnl0h_cqbj\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxehns0g_90fb\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxehnov1_2shl\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehnlv2_hnsd\",\"props\":{\"logoMediaId\":\"2026/12/07/6cfd8786-2445-4d26-bd98-12d1fc7d8fe1.png\",\"alt\":\"Your body now\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c1\",\"op\":\"range\",\"from\":18.5,\"to\":29.9}},{\"type\":\"Stack\",\"question_id\":\"q_mxehnw18_1kyw\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehnszy_edef\",\"props\":{\"logoMediaId\":\"2026/12/08/f9f701ea-ec56-4e89-8df1-50d550d46cf9.png\",\"alt\":\"Your body now\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c1\",\"op\":\"lt\",\"value\":\"18.5\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxeho20k_c7bj\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehnyyi_bujz\",\"props\":{\"logoMediaId\":\"2026/12/08/0c2cb29e-83e6-4ff4-ae69-07c8490b7e7a.png\",\"alt\":\"Your body now\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c1\",\"op\":\"gt\",\"value\":\"29.95\"}}]},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxeho4xj_187u\",\"props\":{\"logoMediaId\":\"2026/12/07/c5a87cfa-0f29-476d-9e9b-b2b90dc6b9d7.png\",\"alt\":\"Your goal body\"}}]},{\"type\":\"Columns\",\"question_id\":\"q_mxeh8uyz_2xrw\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeh8vij_jlih\",\"props\":{\"role\":\"body\",\"text\":\"Weight {{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:unitlabel_currentWeightKg\"}}}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeh9p4k_77fv\",\"props\":{\"role\":\"body\",\"text\":\"Weight {{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:unitlabel_goalWeightKg\"}}}}},\"design_overrides\":{\"featureColor\":\"brand_secondary\"}}]},{\"type\":\"Columns\",\"question_id\":\"q_mxehcbc3_cpko\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxehcpsj_alet\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxehce49_hc82\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxehcc60_i2ht\",\"props\":{\"role\":\"body\",\"text\":\"Energy level: Low\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehcerm_jgng\",\"props\":{\"logoMediaId\":\"2026/12/08/a9917b5a-4872-46ee-b0ae-6d2c7f599239.png\",\"alt\":\"Energy bar: 1 of 4 filled\"}}],\"conditional\":{\"match\":\"all\",\"conditions\":[{\"when\":\"dyn:l1:calc_c27\",\"op\":\"eq\",\"value\":\"1\"},{\"when\":\"dyn:l1:calc_c26\",\"op\":\"eq\",\"value\":\"1\"}]}},{\"type\":\"Stack\",\"question_id\":\"q_mxehcspk_8ub4\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxehcqrp_82q7\",\"props\":{\"role\":\"body\",\"text\":\"Energy level: Below average\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehctcy_69i5\",\"props\":{\"logoMediaId\":\"2026/12/08/78b4eab3-6713-41ef-bf13-240a24e5b4cf.png\",\"alt\":\"Energy bar: 2 of 4 filled\"}}],\"conditional\":{\"match\":\"all\",\"conditions\":[{\"when\":\"dyn:l1:calc_c27\",\"op\":\"eq\",\"value\":\"1\"},{\"when\":\"dyn:l1:calc_c26\",\"op\":\"eq\",\"value\":\"0\"}]}},{\"type\":\"Stack\",\"question_id\":\"q_mxehd61w_i67u\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxehd43k_kvzb\",\"props\":{\"role\":\"body\",\"text\":\"Energy level: Below average\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehd6py_5kfk\",\"props\":{\"logoMediaId\":\"2026/12/08/78b4eab3-6713-41ef-bf13-240a24e5b4cf.png\",\"alt\":\"Energy bar: 2 of 4 filled\"}}],\"conditional\":{\"match\":\"all\",\"conditions\":[{\"when\":\"dyn:l1:calc_c27\",\"op\":\"eq\",\"value\":\"0\"},{\"when\":\"dyn:l1:calc_c26\",\"op\":\"eq\",\"value\":\"1\"}]}},{\"type\":\"Stack\",\"question_id\":\"q_mxehdgc4_bu2k\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxehdebx_e2ef\",\"props\":{\"role\":\"body\",\"text\":\"Energy level: Average\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehdgzi_kgjm\",\"props\":{\"logoMediaId\":\"2026/12/08/78b4eab3-6713-41ef-bf13-240a24e5b4cf.png\",\"alt\":\"Energy bar: 2 of 4 filled\"}}],\"conditional\":{\"match\":\"all\",\"conditions\":[{\"when\":\"dyn:l1:calc_c27\",\"op\":\"eq\",\"value\":\"0\"},{\"when\":\"dyn:l1:calc_c26\",\"op\":\"eq\",\"value\":\"0\"}]}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxehdqdo_5exp\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxehdoan_87qd\",\"props\":{\"role\":\"body\",\"text\":\"Energy level: High\"},\"design_overrides\":{\"featureColor\":\"brand_secondary\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehdr18_hv65\",\"props\":{\"logoMediaId\":\"2026/12/08/fc9bebf3-0363-4956-8495-edc563879953.png\",\"alt\":\"Energy bar: 4 of 4 filled\"}}]}]}]},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx4jyn_bd2m\",\"props\":{\"role\":\"helper\",\"text\":\"Over 151,000 5-star ratings from happy members 😍\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxdx4lwj_5et5\",\"props\":{\"logoMediaId\":\"2026/12/07/f99ee6a1-1e84-4b07-8777-98b07eb7c3bf.webp\",\"alt\":\"Map of members walking together around the world\"}},{\"type\":\"Columns\",\"question_id\":\"q_mxehfp03_l04b\",\"children\":[{\"type\":\"CardPanel\",\"question_id\":\"q_mxehfpz9_kcfx\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehfqn4_4iqf\",\"props\":{\"logoMediaId\":\"2026/12/08/90139af1-8661-4bc4-90c5-9b1f2226279b.png\",\"alt\":\"App Store logo\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxehfxa3_4e9m\",\"props\":{\"role\":\"body\",\"text\":\"App Store\"},\"design_overrides\":{\"featureColor\":\"card_background\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxehfzcy_17sw\",\"props\":{\"role\":\"heading\",\"text\":\"4.8\"},\"design_overrides\":{\"featureColor\":\"card_background\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehg1qn_6904\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}}],\"props\":{\"dyn\":{\"card_colour\":{\"colour\":\"brand_primary\",\"strength\":\"solid\"}}}},{\"type\":\"CardPanel\",\"question_id\":\"q_mxehg3u4_45p4\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxehg4hz_c9uo\",\"props\":{\"logoMediaId\":\"2026/12/08/fabfc2e4-6976-4cd4-b57a-084f9a97fe14.png\",\"alt\":\"Google Play logo\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxehgb41_246h\",\"props\":{\"role\":\"body\",\"text\":\"Google Play\"},\"design_overrides\":{\"featureColor\":\"card_background\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxehgd5q_72pa\",\"props\":{\"role\":\"heading\",\"text\":\"4.9\"},\"design_overrides\":{\"featureColor\":\"card_background\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehgf6w_2olh\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}}],\"props\":{\"dyn\":{\"card_colour\":{\"colour\":\"brand_primary\",\"strength\":\"solid\"}}}}]},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx4u4w_fby0\",\"props\":{\"role\":\"heading\",\"text\":\"Customer reviews\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdx4xsl_6192\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx4vui_h6g2\",\"props\":{\"role\":\"heading\",\"text\":\"SM\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx4yrk_a388\",\"props\":{\"role\":\"helper\",\"text\":\"Verified Buyer\"},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehgzs8_398d\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx50ww_b5bl\",\"props\":{\"role\":\"body\",\"text\":\"I never thought walking could make such a difference. After 4 weeks, I've lost 9 lbs and my energy is through the roof. The daily plans make it so easy to follow.\",\"dyn\":{\"clamp\":{\"max\":160,\"unit\":\"characters\",\"more\":\"more\",\"less\":\"less\"}}}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx54jz_4nyl\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx52mg_iz9d\",\"props\":{\"role\":\"heading\",\"text\":\"JK\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx55iw_9otf\",\"props\":{\"role\":\"helper\",\"text\":\"Verified Buyer\"},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehh3b3_3qsw\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx57oa_i18n\",\"props\":{\"role\":\"body\",\"text\":\"The Move Together app has a unique way of staying in touch with me throughout the day. This app not only gives me achievable goals what causes me to push harder every single day.\",\"dyn\":{\"clamp\":{\"max\":160,\"unit\":\"characters\",\"more\":\"more\",\"less\":\"less\"}}}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx5bbv_goyf\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx59dt_84sd\",\"props\":{\"role\":\"heading\",\"text\":\"DR\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx5can_n6m\",\"props\":{\"role\":\"helper\",\"text\":\"Verified Buyer\"},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehh6ti_ibak\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx5egm_4l1w\",\"props\":{\"role\":\"body\",\"text\":\"After menopause, I thought losing weight was impossible. 12 weeks in and I'm down 16 lbs. My doctor is impressed with my bloodwork too.\",\"dyn\":{\"clamp\":{\"max\":160,\"unit\":\"characters\",\"more\":\"more\",\"less\":\"less\"}}}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxegklcs_69h7\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegktxj_9y5o\",\"props\":{\"role\":\"body\",\"text\":\"Read more reviews (2+)\"},\"design_overrides\":{\"featureColor\":\"text_primary\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdx5iaz_bi9o\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx5gcr_isvs\",\"props\":{\"role\":\"heading\",\"text\":\"MT\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx5j9z_i2kj\",\"props\":{\"role\":\"helper\",\"text\":\"Verified Buyer\"},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehhada_dqvi\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx5lhx_f685\",\"props\":{\"role\":\"body\",\"text\":\"I started for the weight loss but stayed for the sleep improvement. I fall asleep faster and wake up feeling actually rested. The walking routine changed my whole day.\",\"dyn\":{\"clamp\":{\"max\":160,\"unit\":\"characters\",\"more\":\"more\",\"less\":\"less\"}}}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxegkmty_7om6\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegkmty_9ia1\",\"props\":{\"role\":\"heading\",\"text\":\"AP\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxegkmty_gady\",\"props\":{\"role\":\"helper\",\"text\":\"Verified Buyer\"},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxehhdwb_2npz\",\"props\":{\"stars\":5,\"colour\":\"accent\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxegkmty_j8sl\",\"props\":{\"role\":\"body\",\"text\":\"I've tried every diet and workout plan out there. This is the first time something actually stuck. The cortisol science makes total sense and the results speak for themselves.\",\"dyn\":{\"clamp\":{\"max\":160,\"unit\":\"characters\",\"more\":\"more\",\"less\":\"less\"}}}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"collapsible\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6dm0_1lkm\",\"props\":{\"role\":\"body\",\"text\":\"Walking in Zone 2 burns fat at a rate of\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6fkc_b2ub\",\"props\":{\"role\":\"heading\",\"text\":\"2.73×\",\"dyn\":{\"motion\":{\"start\":\"scroll\"},\"count_up\":{}}},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6if5_1l3k\",\"props\":{\"role\":\"body\",\"text\":\"compared to speed walking\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6kd6_j60x\",\"props\":{\"role\":\"helper\",\"text\":\"Published in Journal of Sports Medicine, 2024\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6mcl_ga0k\",\"props\":{\"role\":\"heading\",\"text\":\"Everything included in your plan\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"GridContainer\",\"question_id\":\"q_mxdx6oq6_cy7z\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdx6s4i_3egl\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6q70_aw12\",\"props\":{\"role\":\"heading\",\"text\":\"🚶‍♀️ Zone 2 Walking Plans\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6t3o_hguc\",\"props\":{\"role\":\"body\",\"text\":\"Optimized daily walks at your fat-burning pace\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx6x18_ejny\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6v4i_7nax\",\"props\":{\"role\":\"heading\",\"text\":\"👥 Private Community\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx6y00_b1jt\",\"props\":{\"role\":\"body\",\"text\":\"Walk with women who understand your journey\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx71x5_aa85\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx700g_2cms\",\"props\":{\"role\":\"heading\",\"text\":\"🧠 Cortisol Reset Program\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx72vy_6wgy\",\"props\":{\"role\":\"body\",\"text\":\"Break the stress-weight cycle for good\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx76st_j26k\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx74w5_bbz\",\"props\":{\"role\":\"heading\",\"text\":\"🌙 Sleep Optimization\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx77rv_fi7h\",\"props\":{\"role\":\"body\",\"text\":\"Walk patterns proven to improve rest\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx7bxg_ffhi\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx79x2_j2p0\",\"props\":{\"role\":\"heading\",\"text\":\"🍽️ Nutrition Guides\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx7cxu_ahw1\",\"props\":{\"role\":\"body\",\"text\":\"Simple meals that support hormonal balance\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdx7gyj_gpw7\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx7f0b_4vv0\",\"props\":{\"role\":\"heading\",\"text\":\"🏆 Rewards & Streaks\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdx7hxo_ang2\",\"props\":{\"role\":\"body\",\"text\":\"Earn while you walk — stay motivated daily\"}}]}],\"props\":{\"columnsDesktop\":2,\"columnsMobile\":2}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxcfv5_i886\",\"props\":{\"role\":\"heading\",\"text\":\"Walk More. Earn Rewards\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"Checkout\",\"question_id\":\"q_mxdxci6l_el6k\",\"props\":{\"mode\":\"buy\",\"show\":{\"plans\":true,\"summary\":false,\"payment\":false,\"guarantee\":false},\"plans_look\":\"theme\",\"price_shown\":\"per_day\",\"source\":{\"auction\":\"lga_01M99E4Z152QH9MCMA25KBGB7C\"},\"show_save_line\":false,\"picked_first\":\"4_week\",\"most_popular\":\"12_week\",\"items\":{\"4_week\":{\"note_when\":{\"versions\":[\"B\"],\"other_than\":\"12_week\"},\"note_hide\":[\"exit\",\"code\"],\"note\":\"Balanced commitment\"}},\"picked_first_by_variant\":[{\"label\":\"B\",\"product\":\"12_week\"}]}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdxckrf_cw67\",\"props\":{\"label\":\"Get My Plan\",\"dyn\":{\"button_action\":{\"do\":\"go_to\",\"screen\":\"lgs_01M99EYGB99H0QRGZ97Z2BN3EJ\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxclpk_6sfp\",\"props\":{\"role\":\"legal\",\"text\":\"We've applied the discount to your first plan. Afterwards, your subscription will auto-renew at the full price of $29 every 4 weeks until you cancel. To avoid being charged any further, you must cancel at least 1 day before your subscription's renewal date. To cancel, please navigate to the Profile and Subscription Page in the app.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxcnec_nug\",\"props\":{\"role\":\"heading\",\"text\":\"Women like you are seeing real results\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxdfw8_amrf\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdxdak9_c7dc\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxd8n3_blpf\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “After 40, nothing worked anymore. Every diet failed, every program felt impossible. Move Together showed me it wasn't me — it was the method. Walking changed everything.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdbj2_emfc\",\"props\":{\"role\":\"heading\",\"text\":\"Sarah, 42\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxddjl_52em\",\"props\":{\"role\":\"body\",\"text\":\"✓ Lost 15 lbs in 12 weeks\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxdjex_5elf\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdhhz_7257\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “For the first time in years, I don't dread exercise. I look forward to my morning walks. That mindset shift alone is worth it.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdkdl_gsfl\",\"props\":{\"role\":\"heading\",\"text\":\"Michelle, 41\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdmf0_98j7\",\"props\":{\"role\":\"body\",\"text\":\"✓ Down 13 lbs\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxdqhl_gf9m\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdokb_cxei\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “The daily plan takes the thinking out of it. I just open the app and go. No decisions, no guilt. Easiest health decision I've made in years.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdrgf_k9s6\",\"props\":{\"role\":\"heading\",\"text\":\"Laura, 43\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdtgg_7zhi\",\"props\":{\"role\":\"body\",\"text\":\"✓ 10 lbs down, more energy\"},\"design_overrides\":{\"featureColor\":\"success\"}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"slides\"}}},\"conditional\":{\"when\":\"dyn:l1:calc_c35\",\"op\":\"not_in\",\"values\":[\"30-39\",\"50-59\",\"60+\"]}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxe6d0_c51f\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdxe11x_ab3p\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxdz5b_di4m\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “I tried everything — HIIT, keto, intermittent fasting. Walking sounded too easy to work. But the Zone 2 science convinced me to try. Six weeks later, my jeans fit again and I actually stuck with it.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxe20r_35c\",\"props\":{\"role\":\"heading\",\"text\":\"Rachel, 37\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxe40u_406n\",\"props\":{\"role\":\"body\",\"text\":\"✓ Down 2 sizes in 8 weeks\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxe9v2_cgsx\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxe7yn_8rgn\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “The community changed everything for me. Knowing other moms are walking at the same time — it makes me actually put my shoes on every morning.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxeatv_hebe\",\"props\":{\"role\":\"heading\",\"text\":\"Amanda, 36\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxectw_9ffe\",\"props\":{\"role\":\"body\",\"text\":\"✓ Lost 11 lbs\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxegvx_agbj\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxeeyp_4a73\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “I was so skeptical about 'just walking.' But once I understood the cortisol connection, it all clicked. My energy is completely different now.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxehuo_fqrj\",\"props\":{\"role\":\"heading\",\"text\":\"Jessica, 38\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxejuw_89lw\",\"props\":{\"role\":\"body\",\"text\":\"✓ 14 lbs down, sleeping better\"},\"design_overrides\":{\"featureColor\":\"success\"}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"slides\"}}},\"conditional\":{\"when\":\"dyn:l1:calc_c35\",\"op\":\"eq\",\"value\":\"30-39\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxews2_j9qs\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdxerg3_iewn\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxepji_jvsy\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “Perimenopause made weight loss feel impossible. This is the first program that understood what my body is actually going through. Not just 'eat less, move more.'”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxeses_fleq\",\"props\":{\"role\":\"heading\",\"text\":\"Diane, 47\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxeuf3_8q1i\",\"props\":{\"role\":\"body\",\"text\":\"✓ 12 lbs down in 10 weeks\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxf0a7_1c1r\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxeyds_8wpo\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “I was so tired of being told to push harder. Finally something that works WITH my body, not against it. The science behind Zone 2 is real.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxf18u_hn60\",\"props\":{\"role\":\"heading\",\"text\":\"Karen, 46\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxf38x_b7rg\",\"props\":{\"role\":\"body\",\"text\":\"✓ Lost 14 lbs, less joint pain\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxf7af_l8fi\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxf5dy_8jy8\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “When I learned about the cortisol-weight connection, everything made sense. I finally understood WHY I was gaining weight despite trying so hard.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxf895_ho31\",\"props\":{\"role\":\"heading\",\"text\":\"Patricia, 48\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfa97_kqn7\",\"props\":{\"role\":\"body\",\"text\":\"✓ 16 lbs down\"},\"design_overrides\":{\"featureColor\":\"success\"}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"slides\"}}},\"conditional\":{\"when\":\"dyn:l1:calc_c35\",\"op\":\"eq\",\"value\":\"50-59\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxfn70_b66m\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdxfhv7_8fpa\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxffyb_1oq8\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “At my age, I honestly thought my metabolism was done. Walking with this community proved me wrong. I feel ten years younger — and my doctor agrees.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfiu5_fo1e\",\"props\":{\"role\":\"heading\",\"text\":\"Linda, 52\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfkuo_ipqj\",\"props\":{\"role\":\"body\",\"text\":\"✓ Lost 11 lbs in 12 weeks\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxfqxk_98on\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfosp_g3xm\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “My doctor noticed the improvement before I did. Better blood pressure, better bloodwork — just from walking smarter, not harder.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfrwk_hisw\",\"props\":{\"role\":\"heading\",\"text\":\"Barbara, 54\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxftxr_7z0t\",\"props\":{\"role\":\"body\",\"text\":\"✓ Down 9 lbs, improved bloodwork\"},\"design_overrides\":{\"featureColor\":\"success\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxfy04_15wz\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfw2k_2zpt\",\"props\":{\"role\":\"body\",\"text\":\"★★★★★ “No gym, no equipment, no shame. Just walking and a group of women who actually cheer you on. That's genuinely all I needed.”\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxfz0b_4zvt\",\"props\":{\"role\":\"heading\",\"text\":\"Susan, 51\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxg116_bqx0\",\"props\":{\"role\":\"body\",\"text\":\"✓ 13 lbs down\"},\"design_overrides\":{\"featureColor\":\"success\"}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"slides\"}}},\"conditional\":{\"when\":\"dyn:l1:calc_c35\",\"op\":\"eq\",\"value\":\"60+\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxgtkj_k159\",\"props\":{\"role\":\"heading\",\"text\":\"Common questions\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxh0ti_k3rt\",\"children\":[{\"type\":\"Stack\",\"question_id\":\"q_mxdxgxii_bzvk\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxgvkj_kf1e\",\"props\":{\"role\":\"heading\",\"text\":\"How is this different from other fitness apps?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxgyhh_7rzh\",\"props\":{\"role\":\"body\",\"text\":\"Move Together is built on Zone 2 walking science, specifically for women 35+. Unlike high-intensity programs that spike cortisol and fight your hormones, our approach works with your body's natural fat-burning system.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxh4am_dw12\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxh2c9_d0rm\",\"props\":{\"role\":\"heading\",\"text\":\"I've tried everything. Why would this work?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxh59g_766w\",\"props\":{\"role\":\"body\",\"text\":\"Most programs fail because they rely on willpower and calorie restriction — which triggers your body's stress response. Zone 2 walking activates your aerobic fat-burning pathway without spiking cortisol. Research shows 2.73× more fat loss than speed walking for women in this age group.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxh97r_2zz5\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxh7ax_921q\",\"props\":{\"role\":\"heading\",\"text\":\"How much time do I need each day?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxha6l_gmys\",\"props\":{\"role\":\"body\",\"text\":\"45–60 minutes of walking at a conversational pace, 4–5 times per week. Many members split it into a morning and evening walk. It fits around your schedule, not the other way around.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxhe34_3olf\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhc6p_7xsp\",\"props\":{\"role\":\"heading\",\"text\":\"When will I see results?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhf1t_gptk\",\"props\":{\"role\":\"body\",\"text\":\"Most members notice improved energy and sleep within the first 2 weeks. Visible body changes typically appear in weeks 4–8. Unlike crash diets, these results compound and stay.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxhiym_2cvo\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhh26_fni6\",\"props\":{\"role\":\"heading\",\"text\":\"Is it safe for my joints?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhjxi_53dn\",\"props\":{\"role\":\"body\",\"text\":\"Zone 2 walking is one of the lowest-impact exercises there is. No jumping, no running, no strain. It's actually recommended by physical therapists for joint health.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxdxhnuk_j7ci\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhlxx_4vtc\",\"props\":{\"role\":\"heading\",\"text\":\"What if I need to cancel?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxhoth_9ofz\",\"props\":{\"role\":\"body\",\"text\":\"Cancel anytime from your account settings. No hidden fees, no cancellation hoops. We also offer a 30-day money-back guarantee.\"}}]}],\"props\":{\"dyn\":{\"show_as\":{\"mode\":\"collapsible\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxj9ob_780g\",\"props\":{\"role\":\"heading\",\"text\":\"30-Day Money-Back Guarantee\"},\"design_overrides\":{\"featureColor\":\"success\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxjbsu_jlp1\",\"props\":{\"role\":\"helper\",\"text\":\"We believe that our plan will work for you, and you should see visible results in only 4 weeks! We're even ready to return your money if you can demonstrate that you followed the plan but didn't see any results. Find more about applicable limitations in our money-back policy.\"},\"layout\":{\"align\":\"center\"}}]}"
+  },
+  {
+   "id": 103,
+   "public_id": "lgs_01M99FK1ZPBHVYB5G1D8M3V4PQ",
+   "section_name": "Walk P1 paywall exit offer",
+   "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Stack\",\"question_id\":\"q_mxege6lm_j72\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxege4eu_4ahv\",\"props\":{\"role\":\"heading\",\"text\":\"You were this close to feeling confident again.\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"confidence\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxegedeh_7lzu\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegeb2x_6ui9\",\"props\":{\"role\":\"heading\",\"text\":\"You were this close to having real energy every day.\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"health_energy\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxegejz7_evwf\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegehpy_fzun\",\"props\":{\"role\":\"heading\",\"text\":\"You were this close to fitting into those clothes again.\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"clothes_fit\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxegeqo4_4fhm\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegeobd_id06\",\"props\":{\"role\":\"heading\",\"text\":\"You were this close to sleeping better and stressing less.\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"eq\",\"value\":\"sleep_stress\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxegexdn_h9ec\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegev2x_akjs\",\"props\":{\"role\":\"heading\",\"text\":\"You were this close to reaching your goal.\"},\"layout\":{\"align\":\"center\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c23\",\"op\":\"not_in\",\"values\":[\"confidence\",\"health_energy\",\"clothes_fit\",\"sleep_stress\"]}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxvlvn_8005\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvjn4_f06b\",\"props\":{\"role\":\"heading\",\"text\":\"72%\"},\"design_overrides\":{\"featureColor\":\"brand_primary\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvmv3_hlgk\",\"props\":{\"role\":\"body\",\"text\":\"of Move Together members reached their goal with rewards and community support.\"}}]},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvolq_6bwf\",\"props\":{\"role\":\"category_label\",\"text\":\"Your weight journey\"}},{\"type\":\"Visual\",\"question_id\":\"q_mxdxvqq5_55v2\",\"props\":{\"kind\":\"line\",\"fill\":{\"mode\":\"value\",\"seconds\":1,\"show\":\"none\"},\"start\":{\"var\":\"answer:q_q_mxdwpvs3_d4dk\"},\"end\":{\"var\":\"answer:q_q_mxdwpvrh_6db9\"},\"line\":{\"shape\":\"ease_out\",\"points\":4,\"labels\":\"ends\",\"area\":false,\"gradient\":false},\"axis_ticks\":{\"start_label\":\"Today\",\"goal_label\":\"Your target date\"},\"title\":\"Weight journey line\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvs6t_1sfv\",\"props\":{\"role\":\"body\",\"text\":\"{{v:s1}} now\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"answer:q_q_mxdwpvs3_d4dk\",\"format\":\"unit_visitor\"}}}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvtxm_ipg2\",\"props\":{\"role\":\"body\",\"text\":\"{{v:s1}} goal ✓\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"answer:q_q_mxdwpvrh_6db9\",\"format\":\"unit_visitor\"}}}}},\"design_overrides\":{\"featureColor\":\"success\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxdxvxsj_45s2\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvvup_aj66\",\"props\":{\"role\":\"heading\",\"text\":\"69% off — locked in for you\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxvyri_21r3\",\"props\":{\"role\":\"helper\",\"text\":\"Today only\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxw0ua_iczq\",\"props\":{\"role\":\"body\",\"text\":\"4-Week Plan: $9.29  $29.99\"}}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdxw2k3_gbvc\",\"props\":{\"label\":\"Claim My 69% Discount →\",\"dyn\":{\"button_action\":{\"do\":\"price_list\",\"list\":\"exit_discount\",\"close_popup\":true}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdxw45u_7lhi\",\"props\":{\"label\":\"No thanks, I'll pay more\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}}]}"
+  },
+  {
+   "id": 109,
+   "public_id": "lgs_01M99G8N4FXTSFPGW7VTD3SBX2",
+   "section_name": "Walk 43 get_app",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyapa1_6nt0\",\"props\":{\"role\":\"heading\",\"text\":\"Move Together\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyar86_fbxv\",\"props\":{\"role\":\"helper\",\"text\":\"✓ Create account   ✓ Add offer   ③ Get the app\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyat5o_5rpu\",\"props\":{\"role\":\"body\",\"text\":\"Download Move Together and log in to start.\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyav3a_dk52\",\"props\":{\"role\":\"heading\",\"text\":\"1  Download the app\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdyawrw_jxsm\",\"props\":{\"label\":\"App Store\",\"dyn\":{\"button_action\":{\"do\":\"link\",\"links\":{\"ios\":\"https://download.move-club.co/\",\"android\":\"https://download.move-club.co/\",\"other\":\"https://download.move-club.co/\"},\"new_tab\":false}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdyayfx_joze\",\"props\":{\"label\":\"Google Play\",\"dyn\":{\"button_action\":{\"do\":\"link\",\"icon\":{\"name\":\"google-play\",\"place\":\"left\"},\"links\":{\"ios\":\"https://download.move-club.co/\",\"android\":\"https://download.move-club.co/\",\"other\":\"https://download.move-club.co/\"},\"new_tab\":false}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyb03w_c0zt\",\"props\":{\"role\":\"heading\",\"text\":\"2  Log in with these\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyb1sp_im20\",\"props\":{\"role\":\"category_label\",\"text\":\"EMAIL\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdyb3hf_i8wy\",\"props\":{\"label\":\"Copy\",\"dyn\":{\"button_action\":{\"do\":\"copy\",\"copy\":{\"text\":\"{{v:s1}}\",\"spans\":{\"s1\":{\"var\":\"ready:account_email\"}}},\"copied_label\":\"Copied\",\"hide_when_empty\":true}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyb7xe_harn\",\"props\":{\"role\":\"category_label\",\"text\":\"PASSWORD\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyb9n6_d0bn\",\"props\":{\"role\":\"helper\",\"text\":\"Use the password you just created.\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxeg6ke0_77er\",\"props\":{\"label\":\"Copy\",\"dyn\":{\"button_action\":{\"do\":\"copy\",\"copied_label\":\"Copied\",\"hide_when_empty\":true},\"copy_secret\":\"answer:password\"}}}]}"
+  },
+  {
+   "id": 113,
+   "public_id": "lgs_01M99GP6CN327W7BFYB5W7PBW0",
+   "section_name": "Walk P2 payment exit offer",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Stack\",\"question_id\":\"q_mxdykmbi_12f7\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxdykk9z_742y\",\"props\":{\"role\":\"heading\",\"text\":\"72%\"},\"design_overrides\":{\"featureColor\":\"brand_primary\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdyknac_kd42\",\"props\":{\"role\":\"body\",\"text\":\"of Move Together members reached their goal with rewards and community support.\"}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxegia3m_7x9t\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegi85n_cqdd\",\"props\":{\"role\":\"heading\",\"text\":\"$23.99\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c44\",\"op\":\"eq\",\"value\":\"12-Week\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxegi47b_c9dp\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxegi28b_kpf\",\"props\":{\"role\":\"heading\",\"text\":\"$9.29\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c44\",\"op\":\"eq\",\"value\":\"4-Week\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxeghya1_l219\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeghwcy_cada\",\"props\":{\"role\":\"heading\",\"text\":\"$4.92\"}}],\"conditional\":{\"when\":\"dyn:l1:calc_c44\",\"op\":\"eq\",\"value\":\"1-Week\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdykr1h_cz1u\",\"props\":{\"label\":\"Claim My 69% Discount →\",\"dyn\":{\"button_action\":{\"do\":\"price_list\",\"list\":\"exit_discount\",\"close_popup\":true,\"then_screen\":\"lgs_01M99E0ZY56BKHT7B44JAP2DJN\"}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdyks84_ab1z\",\"props\":{\"label\":\"No thanks, I'll pay more\",\"dyn\":{\"button_action\":{\"do\":\"go_to\",\"screen\":\"lgs_01M99E0ZY56BKHT7B44JAP2DJN\"}}}}]}"
+  },
+  {
+   "id": 117,
+   "public_id": "lgs_01M9AX459GZDCCBGJZX383149X",
+   "section_name": "WF 13 paywall",
+   "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Stack\",\"question_id\":\"q_mxeqv8kk_9i93\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqv6n4_67d3\",\"props\":{\"role\":\"body\",\"text\":\"69% discount reserved for:\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqva2y_39f3\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"timer:t1\",\"format\":\"mmss\"}}}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxeqvfyu_38i1\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"button_action\":{\"do\":\"scroll\",\"part\":\"q_mxeqm86s_8hy0\"}}}}],\"props\":{\"dyn\":{\"stick\":{\"to\":\"top\"}}},\"conditional\":{\"when\":\"dyn:l1:timer_t1_ended\",\"op\":\"eq\",\"value\":false}},{\"type\":\"Stack\",\"question_id\":\"q_mxeqz884_2xvp\",\"children\":[{\"type\":\"ImageBlock\",\"question_id\":\"q_mxeqz6sf_9a4f\",\"props\":{\"source\":\"auto_logo\"},\"layout\":{\"width\":\"m\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxeqz9pi_34hh\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"button_action\":{\"do\":\"scroll\",\"part\":\"q_mxeqm86s_8hy0\"}}}}],\"props\":{\"dyn\":{\"stick\":{\"to\":\"top\"}}},\"conditional\":{\"when\":\"dyn:l1:timer_t1_ended\",\"op\":\"eq\",\"value\":true}},{\"type\":\"Columns\",\"question_id\":\"q_mxeqgkzi_738c\",\"children\":[{\"type\":\"CardPanel\",\"question_id\":\"q_mxeqgltk_k773\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqgmmq_jhdo\",\"props\":{\"role\":\"heading\",\"text\":\"Now\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxeqgon9_2clk\",\"props\":{\"logoMediaId\":\"2026/12/08/8c54c34d-3e2b-4bb2-ae2d-2c1febefaf51.webp\",\"alt\":\"Before\"},\"layout\":{\"width\":\"s\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqgrqj_178w\",\"props\":{\"role\":\"helper\",\"text\":\"Body fat\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqgtrl_h51f\",\"props\":{\"role\":\"heading\",\"text\":\"6-14%\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqgvsi_5psz\",\"props\":{\"role\":\"helper\",\"text\":\"Fitness level\"}},{\"type\":\"Visual\",\"question_id\":\"q_mxeqgy83_6cxk\",\"props\":{\"kind\":\"bars\",\"fill\":{\"mode\":\"value\",\"seconds\":1,\"show\":\"none\"},\"bars\":{\"direction\":\"across\",\"items\":[{\"value\":{\"num\":20},\"label\":\"Fitness level\"}],\"shares\":false}}}]},{\"type\":\"CardPanel\",\"question_id\":\"q_mxeqh01h_eg7u\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqh0v8_aix8\",\"props\":{\"role\":\"heading\",\"text\":\"Goal\"}},{\"type\":\"ImageBlock\",\"question_id\":\"q_mxeqh2vx_k521\",\"props\":{\"logoMediaId\":\"2026/12/08/8481e818-b518-4290-bf11-8d13771f3142.webp\",\"alt\":\"After\"},\"layout\":{\"width\":\"s\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqh60c_c4io\",\"props\":{\"role\":\"helper\",\"text\":\"Body fat\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqh81l_afra\",\"props\":{\"role\":\"heading\",\"text\":\"6-14%\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqha2x_5c8k\",\"props\":{\"role\":\"helper\",\"text\":\"Fitness level\"}},{\"type\":\"Visual\",\"question_id\":\"q_mxeqhc3x_4nm5\",\"props\":{\"kind\":\"bars\",\"fill\":{\"mode\":\"value\",\"seconds\":1,\"show\":\"none\"},\"bars\":{\"direction\":\"across\",\"items\":[{\"value\":{\"num\":60},\"label\":\"Fitness level\"}],\"shares\":false}}}]}]},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqi4wa_gfui\",\"props\":{\"role\":\"helper\",\"text\":\"This is not a guarantee or promise of results.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxercsgh_9sd3\",\"props\":{\"role\":\"heading\",\"text\":\"Your Military Walking plan is ready!\",\"dyn\":{\"highlight\":{\"words\":[\"Military Walking\"],\"colours\":{\"Military Walking\":\"success\"}}}}},{\"type\":\"Columns\",\"question_id\":\"q_mxer08ts_5gsa\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxerg6k7_kivd\",\"props\":{\"role\":\"helper\",\"text\":\"Target weight\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxerg8ns_2q1e\",\"props\":{\"role\":\"heading\",\"text\":\"⚖ {{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:unitlabel_target_kg\"}}}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxerh1v4_5zks\",\"props\":{\"role\":\"helper\",\"text\":\"Starting level\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxerh3zf_4igf\",\"props\":{\"role\":\"heading\",\"text\":\"{{v:s1}}\",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"answer:q_q_mxeqsctz_58zw\"}}}}}}]},{\"type\":\"Stack\",\"question_id\":\"q_mxer04mo_g813\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqzyk2_hu58\",\"props\":{\"role\":\"body\",\"text\":\"⏱ This offer ends in {{ minv:s1}}\"}}],\"conditional\":{\"when\":\"dyn:l1:timer_t1_ended\",\"op\":\"eq\",\"value\":false}},{\"type\":\"Stack\",\"question_id\":\"q_mxer7f8k_a8he\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxer7dbm_ccjd\",\"props\":{\"role\":\"heading\",\"text\":\"Your promo code is applied!\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer7g7a_9p89\",\"props\":{\"role\":\"body\",\"text\":\"Exit discount\"}}],\"conditional\":{\"when\":\"dyn:l9:exit_claimed\",\"op\":\"eq\",\"value\":\"yes\"}},{\"type\":\"Checkout\",\"question_id\":\"q_mxeqm86s_8hy0\",\"props\":{\"mode\":\"buy\",\"show\":{\"plans\":true,\"summary\":false,\"payment\":false,\"guarantee\":false},\"plans_look\":\"theme\",\"price_shown\":\"per_day\",\"source\":{\"offer\":\"lgpo_01M9AXBBEF5MZ5FDMPPE4WBSBH\"},\"show_save_line\":false,\"picked_first\":\"4_week\",\"most_popular\":\"4_week\",\"texts\":{\"unit\":\"per day\"},\"items\":{\"4_week\":{\"name\":\"4-WEEK PLAN\",\"summary_name\":\"4-week subscription\"},\"1_week\":{\"name\":\"1-WEEK TRIAL\",\"note\":\"4-WEEK PLAN\",\"summary_name\":\"1-week trial\"},\"12_week\":{\"name\":\"12-WEEK PLAN\",\"summary_name\":\"12-week subscription\",\"ribbon\":\"RECOMMENDED FOR YOU\"}},\"cross_unit\":true,\"timed_list\":{\"list\":\"exit_discount\",\"timer\":\"t1\"},\"popular_text\":\"MOST POPULAR\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer5d5c_as3e\",\"props\":{\"role\":\"heading\",\"text\":\"Start hitting your goals right now\"}},{\"type\":\"Stack\",\"question_id\":\"q_mxer5j7r_ci0h\",\"children\":[{\"type\":\"ContinueButton\",\"question_id\":\"q_mxer5f67_aizi\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"motion\":{\"loop\":\"pulse\"},\"button_action\":{\"do\":\"popup_open\",\"popup\":\"lgs_01M9AXR9R4EM6F1T7H2ZR5D0WQ\"}}}}],\"conditional\":{\"match\":\"any\",\"conditions\":[{\"when\":\"dyn:l9:back_from_payment\",\"op\":\"eq\",\"value\":\"no\"},{\"when\":\"dyn:l9:exit_claimed\",\"op\":\"eq\",\"value\":\"yes\"}]}},{\"type\":\"Stack\",\"question_id\":\"q_mxer5rw5_gaud\",\"children\":[{\"type\":\"ContinueButton\",\"question_id\":\"q_mxer5ntd_cy2n\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"motion\":{\"loop\":\"pulse\"},\"button_action\":{\"do\":\"popup_open\",\"popup\":\"lgs_01M9AXWGR3GEG0SGXSNT83X0CP\"}}}}],\"conditional\":{\"match\":\"all\",\"conditions\":[{\"when\":\"dyn:l9:back_from_payment\",\"op\":\"eq\",\"value\":\"yes\"},{\"when\":\"dyn:l9:exit_claimed\",\"op\":\"eq\",\"value\":\"no\"}]}},{\"type\":\"Stack\",\"question_id\":\"q_mxer7qzt_4wi4\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxer7kim_4i42\",\"props\":{\"role\":\"legal\",\"text\":\"We’ve automatically applied the discount to your first month period. After the first month, your subscription will be automatically renew{{v:s1} per month and will then be continuously renewed every month until you cancel. To cancel, please navigate to the Subscription Page in your account.}ed at the full price of \"}}],\"conditional\":{\"when\":\"dyn:l1:timer_t1_ended\",\"op\":\"eq\",\"value\":false}},{\"type\":\"Stack\",\"question_id\":\"q_mxer80b0_8ano\",\"children\":[{\"type\":\"TextBlock\",\"question_id\":\"q_mxer7txr_40w9\",\"props\":{\"role\":\"legal\",\"text\":\"your subscription cost per month, and it will automatically renew at the same price{{v:s1}}s \",\"dyn\":{\"vars\":{\"spans\":{\"s1\":{\"var\":\"ready:regular_price\",\"format\":\"money\"}}}}}}],\"conditional\":{\"when\":\"dyn:l1:timer_t1_ended\",\"op\":\"eq\",\"value\":true}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer839n_18yk\",\"props\":{\"role\":\"heading\",\"text\":\"What you get\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer84zg_ji6t\",\"props\":{\"role\":\"body\",\"text\":\"According to your goals and personal data, our smart algorithm will create a personalized Military Walking plan designed to help you lose weight while building muscle, improve endurance, and feel stronger.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer86ok_707e\",\"props\":{\"role\":\"body\",\"text\":\"Your plan includes:\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer88do_j1nn\",\"props\":{\"role\":\"body\",\"text\":\"A personalized Military Walking plan tailored to your age, weight, fitness level, and goals\",\"dyn\":{\"icon_list\":{}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8abi_fos\",\"props\":{\"role\":\"body\",\"text\":\"Low-impact, joint-friendly workouts you can do anywhere — no gym, no equipment, no running\",\"dyn\":{\"icon_list\":{}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8c10_1foe\",\"props\":{\"role\":\"body\",\"text\":\"520+ guided workouts — Military Walking plus strength, mobility, and stretching to round out your week\",\"dyn\":{\"icon_list\":{}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8dql_labj\",\"props\":{\"role\":\"body\",\"text\":\"Everything in one mobile app on your device\",\"dyn\":{\"icon_list\":{}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8tkk_51x6\",\"props\":{\"role\":\"heading\",\"text\":\"Over 151,000 5-star ratings from happy members 😍\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8vj4_hu3n\",\"props\":{\"role\":\"body\",\"text\":\"App Store 4.8\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer8xhq_kz69\",\"props\":{\"role\":\"body\",\"text\":\"Google Play 4.9\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxer8zqn_gfnp\",\"props\":{\"label\":\"GET MY PLAN\",\"dyn\":{\"motion\":{\"loop\":\"pulse\"},\"button_action\":{\"do\":\"scroll\",\"part\":\"q_mxeqm86s_8hy0\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer92ca_ibur\",\"props\":{\"role\":\"heading\",\"text\":\"Hear success stories from our users\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer94ck_5fef\",\"props\":{\"role\":\"helper\",\"text\":\"SM · Verified Buyer\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxer96fq_2xtg\",\"props\":{\"stars\":5,\"colour\":\"success\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer978v_7rzp\",\"props\":{\"role\":\"body\",\"text\":\"I never thought walking could make such a difference. After 4 weeks, I've lost 9 lbs and my energy is through the roof. The daily plans make it so easy to follow.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9996_e4bl\",\"props\":{\"role\":\"helper\",\"text\":\"JK · Verified Buyer\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxer9ayp_djk0\",\"props\":{\"stars\":5,\"colour\":\"success\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9brv_c3zi\",\"props\":{\"role\":\"body\",\"text\":\"The Move Together app has a unique way of staying in touch with me throughout the day. This app not only gives me achievable goals what causes me to push harder every single day.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9ds3_364y\",\"props\":{\"role\":\"helper\",\"text\":\"DR · Verified Buyer\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxer9fgz_9xfq\",\"props\":{\"stars\":5,\"colour\":\"success\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9ga4_i6cf\",\"props\":{\"role\":\"body\",\"text\":\"After menopause, I thought losing weight was impossible. 12 weeks in and I'm down 16 lbs. My doctor is impressed with my bloodwork too.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9iar_ewbq\",\"props\":{\"role\":\"helper\",\"text\":\"MT · Verified Buyer\"}},{\"type\":\"Rating\",\"question_id\":\"q_mxer9k1k_hwt6\",\"props\":{\"stars\":5,\"colour\":\"success\",\"show\":\"stars\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9kvf_be3v\",\"props\":{\"role\":\"body\",\"text\":\"I started for the weight loss but stayed for the sleep improvement. I fall asleep faster and wake up feeling actually rested. The walking routine changed my whole day.\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxer9mwj_f02f\",\"props\":{\"label\":\"BEGIN MY JOURNEY\",\"dyn\":{\"motion\":{\"loop\":\"pulse\"},\"button_action\":{\"do\":\"scroll\",\"part\":\"q_mxeqm86s_8hy0\"}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9piy_45dr\",\"props\":{\"role\":\"legal\",\"text\":\"Privacy Notice, Terms of Use, Refund Policy\",\"dyn\":{\"linked_words\":{\"links\":[{\"words\":\"Privacy Notice\",\"url\":\"https://playtrail.net/privacy-policy\"}]}}}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxer9skr_kly0\",\"props\":{\"role\":\"secure_badge\",\"text\":\"Guaranteed Safe Checkout\"}}]}"
+  },
+  {
+   "id": 122,
+   "public_id": "lgs_01M9AXS6A8W666PJ4N1W8SGTT9",
+   "section_name": "WF P3 reward",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqpzwb_3joa\",\"props\":{\"role\":\"heading\",\"text\":\"🎁\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqq1uq_dd45\",\"props\":{\"role\":\"body\",\"text\":\"You won a discount\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqq3sw_cc0\",\"props\":{\"role\":\"heading\",\"text\":\"69% off\",\"dyn\":{\"highlight\":{\"words\":[\"69% off\"]}}},\"layout\":{\"align\":\"center\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxeqq6fc_4kq5\",\"props\":{\"role\":\"helper\",\"text\":\"Applied automatically at checkout\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxeqq8ex_gich\",\"props\":{\"label\":\"GET YOUR REWARD\",\"dyn\":{\"button_action\":{\"do\":\"price_list\",\"list\":\"exit_discount\",\"close_popup\":true,\"then_popup\":\"lgs_01M9AXR9R4EM6F1T7H2ZR5D0WQ\"}}}}]}"
+  },
+  {
+   "id": 131,
+   "public_id": "lgs_01M9AZ5JKRGQCMGCQEWCPNTNM5",
+   "section_name": "WF P4 profile_exists",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mxerlc46_j4kk\",\"props\":{\"role\":\"body\",\"text\":\"We found an account with this email. Continue in the app to pick up where you left off.\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxerle2z_3ws5\",\"props\":{\"label\":\"CONTINUE IN APP\",\"dyn\":{\"button_action\":{\"do\":\"link\",\"links\":{\"ios\":\"https://download.move-club.co/\",\"android\":\"https://download.move-club.co/\",\"other\":\"https://download.move-club.co/\"},\"new_tab\":false}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxerlfj2_gekq\",\"props\":{\"label\":\"ENTER NEW EMAIL\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}}]}"
+  },
+  {
+   "id": 133,
+   "public_id": "lgs_01M9B070HTZ5X67TMQZZR5MCEV",
+   "section_name": "WF P5 loader_q1",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Columns\",\"question_id\":\"q_mxes8v80_h7z5\",\"children\":[{\"type\":\"ContinueButton\",\"question_id\":\"q_mxes8vxw_ycy\",\"props\":{\"label\":\"NO\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxes9yfz_hqh0\",\"props\":{\"label\":\"YES\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}}]}]}"
+  },
+  {
+   "id": 134,
+   "public_id": "lgs_01M9B08VP6VQTQCK4T9P1G27C2",
+   "section_name": "WF P6 loader_q2",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Columns\",\"question_id\":\"q_mxesa5el_8437\",\"children\":[{\"type\":\"ContinueButton\",\"question_id\":\"q_mxesa64a_6bkh\",\"props\":{\"label\":\"NO\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxesa7kr_1a5q\",\"props\":{\"label\":\"YES\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}}]}]}"
+  },
+  {
+   "id": 135,
+   "public_id": "lgs_01M9B098QXZ29N9B9ZHNZQ5EJT",
+   "section_name": "WF P7 loader_q3",
+   "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Columns\",\"question_id\":\"q_mxesafqe_1i2k\",\"children\":[{\"type\":\"ContinueButton\",\"question_id\":\"q_mxesaggj_7id8\",\"props\":{\"label\":\"NO\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxesahxs_1bwx\",\"props\":{\"label\":\"YES\",\"dyn\":{\"button_action\":{\"do\":\"popup_close\"}}}}]}]}"
+  }
+ ],
+ "screens": [
+  {
+   "id": "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2",
+   "name": "Walk 13 height",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DKY7H6JMJFNN00N5V23YD",
+   "name": "Walk 28 commitment_check",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DN1BDZFSS9KST560GTY6F",
+   "name": "Walk 19 walking_history",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DNSEEDA13P9X3YTBNG9EN",
+   "name": "Walk 05 activity",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+   "name": "Walk 15 goal_weight",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DPYQ50MP6X9VECAHENNJS",
+   "name": "Walk 14 current_weight",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DQ73GDM69CEBQPJMJ48N7",
+   "name": "Walk 20 weight_pattern",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DRSJZ7GD929SPN16A42R9",
+   "name": "Walk 16 birth_year",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DSX480MJ2BWV9CBWSZZS2",
+   "name": "Walk 17 target_date",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99DZBP7JAD8ESYSJ6TPH03B",
+   "name": "Walk 32 reward_preference",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E0T97AAKTCEVXEJ258RET",
+   "name": "Walk 22 primary_goal",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+   "name": "Walk 38 paywall",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E1FB77SKJVX73XQ3FMJ30",
+   "name": "Walk 23 main_barrier",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E1RJ2A2A406MGG7TPTZ4Z",
+   "name": "Walk 01 motivation",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E5Y84CB1G8T114X6MBKRE",
+   "name": "Walk 04 age",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99E9JHK9MH0963NEQBNYEHF",
+   "name": "Walk 31 interstitial_rewards",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99EFGF4MBWNQB8QQ04Q7RYR",
+   "name": "Walk 21 interstitial_reframe",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99EPEG3219STT43EY89CPZA",
+   "name": "Walk 33 review_loading",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99EYGB99H0QRGZ97Z2BN3EJ",
+   "name": "Walk 39 payment",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F0QEN73TS7M761VDQAF51",
+   "name": "Walk 30 testimonial_review",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F1BAJV6G0JVQTJ3KRFER3",
+   "name": "Walk 07 stress_symptoms",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F1Q4Z3B4H0F3SWP1QZDPQ",
+   "name": "Walk 27 plan_stages",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F2NYQEEDXN5E3BS5C4MN2",
+   "name": "Walk 08 sleep",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F3X2QB50XRYEYJ6MNDKTK",
+   "name": "Walk 09 interstitial_sleep",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F5W4R1CE1R13VZHHHH4H6",
+   "name": "Walk 06 interstitial_metabolism",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F7894YRXA63WRNY5Z1RXD",
+   "name": "Walk 10 physical_barriers",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F8KAQWAGR4ATZGTB7PNKW",
+   "name": "Walk 11 target_zones",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99F9JZPB2GCSWBMBN2JVPCD",
+   "name": "Walk 03 goals_intro",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FA7Y68ZH5D1KBAK6NNRQ7",
+   "name": "Walk 34 email_capture",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FCSMBYCFZ6J00FWK91R1Z",
+   "name": "Walk 40 create_account",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FH6F3GTB9N63FR1SG0CF9",
+   "name": "Walk 41 coaching_upsell",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FHHXHBKJFNKF59C43PVYS",
+   "name": "Walk 42 exclusive_offer",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FK1ZPBHVYB5G1D8M3V4PQ",
+   "name": "Walk P1 paywall exit offer",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M99FMXGVYGJNB8X65VQP6DYT",
+   "name": "Walk 12 interstitial_science",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FNNQVS9XX0C19HGV1NCDZ",
+   "name": "Walk 35 referral_rewards",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99FTRT7QQSDCPBPDMV3XYG3",
+   "name": "Walk P3 PayPro cover",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M99G4H2C6S9KE7EA7W3QMGYP",
+   "name": "Walk 18 weight_projection",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99G5BJQ85MD96Q6WPT1GMA8",
+   "name": "Walk 02 motivation_intro",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99G8N4FXTSFPGW7VTD3SBX2",
+   "name": "Walk 43 get_app",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99GCY1B7J9D58KXCBKTDSRA",
+   "name": "Walk 36 journey_story",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99GJM85RSJC6EFV4NJC6RTW",
+   "name": "Walk 37 results",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99GNP4X41XEF17DWAV4YQ0R",
+   "name": "Walk 29 expected_results",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99GP6CN327W7BFYB5W7PBW0",
+   "name": "Walk P2 payment exit offer",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M99H08DDZZCMGKF7QDRK5Y5R",
+   "name": "Walk 24 personalized_blockers",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99H687FYVVG9S2C2EXZNAE2",
+   "name": "Walk 25 plan_loading",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M99HSNDCNBADAMY90JDS3C6M",
+   "name": "Walk 26 starting_point",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AX459GZDCCBGJZX383149X",
+   "name": "WF 13 paywall",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXC5PDWWQJCW9N6F60AKMD",
+   "name": "WF 10 email",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXFRD6FAPK9AQZ8XD05HDT",
+   "name": "WF 01 age",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXQ4H4BPZ3N0NKKJQAMW5S",
+   "name": "WF 11 email_consent",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXR9R4EM6F1T7H2ZR5D0WQ",
+   "name": "WF P1 checkout_sheet",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9AXS6A8W666PJ4N1W8SGTT9",
+   "name": "WF P3 reward",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9AXTF9JYHQYDZ44C4NH531H",
+   "name": "WF 02 weight_goal",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXW86DYB749CBSMZRKEJ7E",
+   "name": "WF 04 level",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AXWGR3GEG0SGXSNT83X0CP",
+   "name": "WF P2 scratch_gift",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9AXZJ9JHPHTR3GG147P9QNE",
+   "name": "WF 12 plan_ready",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AY18C03FENCDEWZGB3R2W4",
+   "name": "WF 05 height",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AYJSRH7W97XC6YHWEE4XHQ",
+   "name": "WF 06 current_weight",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AYK5PG57922C8H2F8F2Y0Q",
+   "name": "WF 07 target_weight",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AYM1MEEHVAAFJF2PCEEQWC",
+   "name": "WF 03 body_type",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9AZ5JKRGQCMGCQEWCPNTNM5",
+   "name": "WF P4 profile_exists",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9B02DRBMZ4VQ2PCVJHZFXV9",
+   "name": "WF 08 building_plan",
+   "popup": false
+  },
+  {
+   "id": "lgs_01M9B070HTZ5X67TMQZZR5MCEV",
+   "name": "WF P5 loader_q1",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9B08VP6VQTQCK4T9P1G27C2",
+   "name": "WF P6 loader_q2",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9B098QXZ29N9B9ZHNZQ5EJT",
+   "name": "WF P7 loader_q3",
+   "popup": true
+  },
+  {
+   "id": "lgs_01M9B0AAP38RV7EQFKS6RXQFDM",
+   "name": "WF 09 plan_ring",
+   "popup": false
+  }
+ ]
+}

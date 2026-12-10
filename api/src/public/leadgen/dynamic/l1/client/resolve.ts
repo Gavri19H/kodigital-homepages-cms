@@ -19,43 +19,75 @@ declare const window: Window & {
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 
-// The picker uses the first recorded field of a multi-field question.
+const defaultAddressSlots = ["street", "city", "state", "zip"];
+
+// The picker uses the first recorded field unless the name identifies a sub-field.
 // Address fill names in the public config already reflect sibling field claims.
-function primaryAnswerField({ type, internal_field, question_id, props = {} }: Question): string | undefined {
+function recordedAnswerFields({ type, internal_field, question_id, props = {} }: Question): { slot: string; field: string }[] {
   if (type === "NumberRangeQuestion" && (props.slider_type === "dual_range" || props.slider_type === "from_to")) {
-    return internal_field && internal_field + "_min";
+    const base = internal_field?.trim() || question_id || "range";
+    return ["min", "max"].map(slot => ({ slot, field: base + "_" + slot }));
   }
   const fields = Array.isArray(props.fields) ? props.fields : [];
-  if (type === "NameFieldsGroup") return internal_field || fields.find(field => typeof field === "string" && field.trim()) || "first";
-  if (type === "AddressAutocompleteQuestion") {
-    const base = (internal_field || question_id).trim();
-    const kind = fields[0]?.field || "street";
-    if (kind === "full_address") return base;
-    const maps = props.maps as { fills?: Record<string, unknown> } | undefined;
-    const fill = maps?.fills?.[kind];
-    return typeof fill === "string" && fill.trim() ? fill.trim() : base + "_" + kind;
+  if (type === "NameFieldsGroup" && !internal_field) {
+    // handleInputEvent in runtime/engine.ts records each rendered slot by position.
+    return ["first", "last"].map((slot, i) => ({
+      slot: slot + "_name", field: typeof fields[i] === "string" ? fields[i] : slot,
+    }));
   }
-  return internal_field;
+  if (type === "AddressAutocompleteQuestion") {
+    const base = internal_field?.trim() || question_id || "address";
+    const maps = props.maps as { fills?: Record<string, unknown> } | undefined;
+    const configured = fields.map(spec => spec?.field);
+    // The renderer falls back to the default set when an old list has an invalid row.
+    const slots = configured.length && configured.every(slot => slot === "full_address" || defaultAddressSlots.includes(slot))
+      ? configured : defaultAddressSlots;
+    return slots.map(slot => {
+      if (slot === "full_address") return { slot, field: base };
+      const fill = maps?.fills?.[slot];
+      const field = typeof fill === "string" && fill.trim() ? fill.trim() : base + "_" + slot;
+      return { slot, field };
+    });
+  }
+  return internal_field ? [{ slot: internal_field, field: internal_field }] : [];
 }
 
-function indexQuestions(config: LgPublicConfig) {
+// The calculation pack passes the names the l1 pack publishes, so it bundles no second SHA-1.
+export function indexQuestions(config: LgPublicConfig, refNames: typeof answerRefNames) {
   const byKey = new Map<string, { component: Question; field: string }>();
   const byField = new Map<string, Question>();
   const secretFields = new Set<string>();
   for (const section of config.sections) {
     for (const component of flattenGridChildren(section.components) as Question[]) {
-      const stored = component.internal_field ?? component.question_key;
-      if (stored) byField.set(stored, component);
+      const key = component.question_key;
+      const stored = component.internal_field ?? key;
+      const fields = recordedAnswerFields(component);
+      const primary = fields[0]?.field;
+      const slot = component.type === "NameFieldsGroup" && (key === "first" || key === "last") ? key + "_name" : key;
+      const named = fields.find(binding => binding.field === key) ?? fields.find(binding => binding.slot === slot);
       const secret = component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true);
-      if (secret && stored) secretFields.add(stored);
-      for (const name of answerRefNames(component)) {
-        const explicit = name === component.question_key;
-        const field = explicit ? stored : primaryAnswerField(component);
+      for (const field of [stored, ...fields.map(binding => binding.field)]) {
         if (!field) continue;
-        if (explicit || !byKey.has(name)) byKey.set(name, { component, field });
+        byField.set(field, component);
         if (secret) secretFields.add(field);
       }
+      for (const name of refNames(component)) {
+        const explicit = name === key;
+        const field = explicit ? (named?.field ?? primary ?? stored) : primary;
+        if (!field) continue;
+        if (explicit || !byKey.has(name)) byKey.set(name, { component, field });
+      }
     }
+  }
+  // A group named for either contact slot supplies both profile picks. An
+  // independently named question or recorded field takes precedence over its companion.
+  const namePicks = ["first_name", "last_name"] as const;
+  for (const [slot, name] of namePicks.entries()) {
+    if (byKey.has(name) || byField.has(name)) continue;
+    const group = byKey.get(namePicks[slot === 0 ? 1 : 0])?.component;
+    if (group?.type !== "NameFieldsGroup" || group.internal_field) continue;
+    const field = recordedAnswerFields(group)[slot]?.field;
+    if (field) byKey.set(name, { component: group, field });
   }
   return {
     secretFields,
@@ -70,7 +102,7 @@ const indexes = new WeakMap<LgPublicConfig, ReturnType<typeof indexQuestions>>()
 export function questionsFor(config: LgPublicConfig) {
   let index = indexes.get(config);
   if (!index) {
-    index = indexQuestions(config);
+    index = indexQuestions(config, answerRefNames);
     indexes.set(config, index);
   }
   return index;

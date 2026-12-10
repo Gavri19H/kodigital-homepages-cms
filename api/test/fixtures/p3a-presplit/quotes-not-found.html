@@ -133,6 +133,9 @@ html,body{height:100%;overflow-x:hidden}
 .lg-qtab.active{color:var(--c-primary);border-bottom-color:var(--c-primary)}
 .lg-qpanel{display:none}
 .lg-qpanel.active{display:block}
+.lg-qpanel[data-panel="activation"]:not(.active)+[data-publish-branding]{display:none}
+[data-branding-site] dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+[data-branding-site] dd{margin:0;overflow-wrap:anywhere}
 .lg-scalars{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .lg-section-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--c-border);border-radius:6px;margin-bottom:6px}
 .lg-section-row .lg-grow{flex:1}
@@ -141,6 +144,7 @@ html,body{height:100%;overflow-x:hidden}
 .lg-rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:640px){.lg-rule-grid{grid-template-columns:1fr}}
 .lg-activation-row{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--c-border);flex-wrap:wrap}
+.lg-site-analytics{flex:1 1 21rem;min-width:0}
 .lg-preflight-blocked-title{font-weight:600;color:var(--c-danger,#8a1f11);margin:0 0 8px}
 .lg-preflight-ok-title{font-weight:600;color:var(--c-success,#186a3b);margin:0 0 8px}
 .lg-preflight-block{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--c-danger-bg,#fdecea);color:var(--c-danger,#8a1f11);border:1px solid var(--c-danger,#e5a49a);border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:13px}
@@ -455,10 +459,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         <h1 class="page-title">LeadGen</h1>
         <div class="header-actions"></div>
       </header>
-      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Quotes</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
+      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Funnels</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
 <div class="card"><div class="empty-state">
-  <p>Quote not found.</p>
-  <a href="/admin/leadgen/quotes" class="btn btn-primary">Back to Quotes</a>
+  <p>Funnel not found.</p>
+  <a href="/admin/leadgen/quotes" class="btn btn-primary">Back to Funnels</a>
 </div></div></div>
     </main>
   </div>

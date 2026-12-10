@@ -1,23 +1,36 @@
-import { isPendingMediaRef } from "../../../view-models/media-url";
+import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { LEADGEN_ICONS } from "../../components/icons.generated";
 import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isChoiceType } from "../l2/shared/answer-label";
+import type { PublicMediaItem } from "../l2/shared/media-markup";
+import { L2_CHOICE_TYPES, type AnswerMediaItem } from "../l2/shared/types";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../shared/variables";
+import type { CountUpSpeed } from "./client/count-up-core";
 
 export const L3_TEXT_TYPES = ["TextBlock", "QuestionHeadline", "Subheadline"] as const;
 export const L3_IMAGE_TYPES = ["ImageBlock"] as const;
 export const L3_CONTAINER_TYPES = ["Stack", "GridContainer", "Columns", "CardPanel"] as const;
 export const L3_STICK_TYPES = [...L3_CONTAINER_TYPES, "ContinueButton"] as const;
 
-export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean };
+export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean; speed?: CountUpSpeed };
 export type HighlightOptions = { words?: string[]; struck?: string[]; colours?: Record<string, FunnelTokenRole> };
-export type IconListOptions = { colour?: "success" | "accent" };
+export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
+  colour?: FunnelTokenRole;
+  icon_size?: "small" | "medium" | "large";
+  columns_phones?: 1 | 2;
+  ticks?: "shown" | "tick_one_one";
+  items?: { title: string; line?: string; icon?: Icon }[];
+};
 export type ClampOptions = { max: number; unit?: "lines" | "characters"; more?: string; less?: string };
 export type PublicCountUpOptions = CountUpOptions & { on: true };
 export type MediaOptions =
   | { kind: "video"; video: string; loop?: boolean }
   | { kind: "moving"; video?: string; loop?: boolean };
+type CompareRow = { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" };
 export type CompareOptions = {
   right: string;
+  look?: "slider" | "side_by_side";
   left_caption?: string;
   left_label?: string;
   right_caption?: string;
@@ -27,6 +40,10 @@ export type CompareOptions = {
   gradient?: true;
   spans?: Record<string, VarSpan>;
   start?: number;
+  rows_under_pictures?: CompareRow[];
+  shape?: "square" | "4_3" | "tall_3_4";
+  handle_colour?: FunnelTokenRole;
+  handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
 };
 export type ShowAsOptions =
   | {
@@ -38,30 +55,60 @@ export type ShowAsOptions =
       continue_through?: boolean;
       last_label?: string;
       times?: number[];
-      transition?: "fade" | "up";
+      transition?: "fade" | "up" | "across";
       transition_s?: number;
       scroll_s?: number;
       start_s?: number;
+      // L6a-27 K6a-22 / K6a-23 / K6a-24: absent = today.
+      space_between_slides?: "small" | "medium" | "large";
+      dot_tab_colour?: FunnelTokenRole;
+      pause_while_touched?: true;
     }
-  | { mode: "collapsible"; first_open?: boolean; single_open?: boolean; open_title?: string };
+  | {
+      mode: "collapsible";
+      first_open?: boolean;
+      single_open?: boolean;
+      open_title?: string;
+      open_sign?: "arrow" | "plus_minus";
+      opening?: "instant" | "smooth";
+      fold_look?: "lines" | "cards" | "plain";
+    };
 export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
   tap_order?: string; tap_rows?: Record<string, string>;
 };
-export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
+export type StickOptions = {
+  to: "top" | "bottom" | "bottom_after_first";
+  // L6a-28 K6a-31 / K6a-32 / K6a-33: absent = room is left / Already there / Never (today).
+  leave_room?: false; arrives?: "slides"; hide?: "scrolls_end";
+};
 // T9: where the content sits on the picture (Top unless picked) and what is
 // behind it (the dark gradient unless "card": a theme card hugging the content).
 export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"; backing?: "card" };
 // T9 (d): a CardPanel tinted with a picked theme role (light fill, stronger border).
 // F4: "solid" fills it with the role itself; absent is today's light tint.
-export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid" };
+// T12: "text" (Solid only) is the picked "Text colour on the card"; absent is Automatic (the pairing below).
+export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid"; text?: FunnelTokenRole };
 export type CornerOptions = { at: (typeof CORNERS)[number] };
 export type StepsOptions = { colour?: FunnelTokenRole };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
 // first own picture; "popup" is the pop-up section opened when it is revealed.
 export type ScratchOptions = {
-  cover: FunnelTokenRole | "picture"; text?: string; popup?: string; hint?: true; confetti?: true;
+  cover: FunnelTokenRole | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
+  text?: string; popup?: string; hint?: true; confetti?: true;
+  // L6a-23 K6a-35 / K6a-39: absent = Scratch / the content is simply uncovered.
+  how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
+  // L6a-24 K6a-42: "When revealed" actions, published in run order.
+  on_reveal?: RevealAction[];
+  // L6a-25 K6a-38 / K6a-40: absent = opens at half (today) / nothing sent.
+  reveal_at_percent?: number; saved_as?: string;
+  // L6a-26 K6a-34 / K6a-37: absent = all the container's parts / Full width (today).
+  under_cover?: "text" | "picture"; size?: "small" | "medium";
 };
+// K6a-42: a ButtonAction (l4/shared/types.ts) limited to Turn on Continue, Apply a
+// price list (then go to a screen) and Go to a screen; "Open a pop-up" stays `popup`.
+export type RevealAction =
+  | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
 
 export const CORNERS = ["top_right", "top_left", "bottom_right", "bottom_left"] as const;
 // Picked lists (F6): Studio offers these values only; validation keeps them.
@@ -92,8 +139,9 @@ type L3Pack =
 // Save and projection read the same fields. Old or malformed stored data can
 // publish only the fields the reader accepts, even if it bypassed the save gate.
 function optionGroup<T extends object>(
-  key: string, pack: L3Pack | readonly L3Pack[] | null, forTypes: readonly string[], keys: readonly string[],
+  key: string, pack: L3Pack | readonly L3Pack[] | null, forTypes: DynOptionGroupDef["forTypes"], keys: readonly string[],
   read: (fields: Fields, report: Report, node: Fields) => T | undefined,
+  control = key.replace(/_/g, " "),
 ) {
   return {
     lane: "l3", key, forTypes, packs: pack === null ? [] : typeof pack === "string" ? [pack] : [...pack],
@@ -104,7 +152,7 @@ function optionGroup<T extends object>(
         checkKeys(value, keys, report);
         read(value, report, node);
       } else {
-        report("", `Choose settings for ${key.replace(/_/g, " ")}.`);
+        report("", `Choose settings for ${control}.`);
       }
       return issues;
     },
@@ -127,8 +175,11 @@ const fieldNames = {
   labels: "Slide labels", continue_through: "Continue goes through the slides first",
   last_label: "Continue label on the last slide", ranked: "Ranked list", colour_by_position: "Colour by position",
   first_open: "First item starts open", single_open: "Only one open at a time",
+  open_sign: "Open sign", opening: "Opening", fold_look: "Look",
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
+  space_between_slides: "Space between slides", dot_tab_colour: "Dot and tab colour", pause_while_touched: "Pause while touched",
+  leave_room: "Leave room so nothing is covered",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
   hint: "Show a hand hint", confetti: "Celebrate on reveal: confetti",
 };
@@ -141,18 +192,24 @@ function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Repo
 }
 
 export const countUpOption = optionGroup<PublicCountUpOptions>(
-  "count_up", "l3", L3_TEXT_TYPES, ["from", "seconds", "in_turn"], (fields, report) => {
+  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating", "BigNumber"], ["from", "seconds", "in_turn", "speed"],
+  (fields, report) => {
     const from = numberField(fields, "from", Number.isFinite, "Enter a number for Count up from.", report);
     const seconds = numberField(fields, "seconds", n => n >= 0.3 && n <= 10,
       "Count up time must be between 0.3 and 10 seconds.", report);
     const inTurn = booleanField(fields, "in_turn", report);
-    if (from === undefined && seconds === undefined && inTurn === undefined && Object.keys(fields).length > 0) return undefined;
+    const { speed } = fields;
+    const validSpeed = speed === "steady" || speed === "slows_end";
+    if (speed !== undefined && !validSpeed) report("speed", "For Speed, choose Steady or Slows at the end.");
+    const hasValidField = from !== undefined || seconds !== undefined || inTurn !== undefined || validSpeed;
+    if (!hasValidField && Object.keys(fields).length > 0) return undefined;
 
     // An authored {} switches count-up on. The public config omits empty objects.
     const projected: PublicCountUpOptions = { on: true };
     if (from !== undefined && from !== 0) projected.from = from;
     if (seconds !== undefined && seconds !== 1.5) projected.seconds = seconds;
     if (inTurn) projected.in_turn = true;
+    if (speed === "steady") projected.speed = speed;
     return projected;
   },
 );
@@ -206,17 +263,81 @@ function compareChipList(value: unknown, key: (typeof compareChips)[number], use
   return value.length ? [...value as string[]] : undefined;
 }
 
-function compareSpans(value: unknown, used: Set<string>, report: Report): Record<string, VarSpan> | undefined {
+const maxCompareRows = 12;
+const levelOrSpan = new RegExp(`^(?:[0-5]|${SPAN_TOKEN_RE.source})$`);
+
+function compareRows(value: unknown, spans: unknown, used: Set<string>, report: Report): CompareRow[] | undefined {
+  if (value === undefined) return undefined;
+  const control = "Rows under the pictures";
+  if (!Array.isArray(value) || value.length > maxCompareRows) {
+    report("rows_under_pictures", `Add up to ${maxCompareRows} rows in ${control}.`);
+    return undefined;
+  }
+  const rows: CompareRow[] = [];
+  for (const [index, row] of value.entries()) {
+    const path = `rows_under_pictures[${index}]`;
+    if (!isRecord(row)) {
+      report(path, `Enter a row for ${control}.`);
+      continue;
+    }
+    checkKeys(row, ["label", "left", "right", "shown_as"], key =>
+      report(`${path}.${key}`, `Use only Label, Left, Right and Shown as in ${control}.`));
+    const { label, shown_as } = row;
+    if (typeof label !== "string" || label.length > 120) {
+      report(`${path}.label`, `Enter up to 120 characters for Label in ${control}.`);
+      continue;
+    }
+    if (shown_as !== "text" && shown_as !== "level_bars") {
+      report(`${path}.shown_as`, `Choose Text or Level bars for Shown as in ${control}.`);
+      continue;
+    }
+    const tokens = new Set<string>();
+    function cell(side: "left" | "right"): string | number | undefined {
+      const entry = row[side];
+      const column = side === "left" ? "Left" : "Right";
+      if (shown_as === "level_bars") {
+        if (typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 5) return entry;
+        if (typeof entry !== "string" || !levelOrSpan.test(entry.trim())) {
+          report(`${path}.${side}`, `For ${column} in ${control}, enter a whole number from 0 to 5 or pick one variable.`);
+          return undefined;
+        }
+      }
+      if (typeof entry !== "string" || entry.length > 120) {
+        report(`${path}.${side}`, `Enter up to 120 characters for ${column} in ${control}.`);
+        return undefined;
+      }
+      for (const match of entry.matchAll(SPAN_TOKEN_RE)) {
+        const key = match[1]!;
+        if (!isRecord(spans) || !Object.hasOwn(spans, key)) {
+          report(`${path}.${side}`, `Pick the variable for ${column} in ${control}.`);
+          return undefined;
+        }
+        tokens.add(key);
+      }
+      return entry;
+    }
+    const left = cell("left");
+    const right = cell("right");
+    if (left === undefined || right === undefined) continue;
+    rows.push({ label, left, right, shown_as });
+    for (const token of tokens) used.add(token);
+  }
+  return rows.length ? rows : undefined;
+}
+
+function compareSpans(value: unknown, used: Set<string>, report: Report, hasRows: boolean): Record<string, VarSpan> | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) {
-    report("spans", "Choose variables for the compare captions and labels.");
+    report("spans", hasRows ? "Choose variables for the compare text and Rows under the pictures."
+      : "Choose variables for the compare captions and labels.");
     return undefined;
   }
   const entries: [string, VarSpan][] = [];
   for (const [key, span] of Object.entries(value)) {
     const path = `spans.${key}`;
     if (!used.has(key)) {
-      report(path, `The variable '${key}' must appear in a compare caption or label.`);
+      const where = hasRows ? "a compare caption, label, chip or Rows under the pictures" : "a compare caption or label";
+      report(path, `The variable '${key}' must appear in ${where}.`);
       continue;
     }
     if (!isRecord(span)) {
@@ -238,7 +359,11 @@ function compareSpans(value: unknown, used: Set<string>, report: Report): Record
 }
 
 export const compareOption = optionGroup<CompareOptions>(
-  "compare", "l3-compare", L3_IMAGE_TYPES, ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start"], (fields, report, node) => {
+  "compare", "l3-compare", L3_IMAGE_TYPES,
+  ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint", "look"],
+  (fields, report, node) => {
+    const look = fields.look === "slider" || fields.look === "side_by_side" ? fields.look : undefined;
+    if (fields.look !== undefined && look === undefined) report("look", "For Look, choose Drag handle or Side by side.");
     const props = isRecord(node.props) ? node.props : {};
     const media = isRecord(props.dyn) ? props.dyn.media : undefined;
     if (isRecord(media) && media.kind === "video") {
@@ -254,6 +379,7 @@ export const compareOption = optionGroup<CompareOptions>(
       return undefined;
     }
     const projected: CompareOptions = { right: fields.right };
+    if (look !== undefined) projected.look = look;
     const used = new Set<string>();
     for (const key of compareTexts) {
       const text = fields[key];
@@ -270,20 +396,32 @@ export const compareOption = optionGroup<CompareOptions>(
       if (chips) projected[key] = chips;
     }
     if (booleanField(fields, "gradient", report)) projected.gradient = true;
-    const spans = compareSpans(fields.spans, used, report);
+    const rows = compareRows(fields.rows_under_pictures, fields.spans, used, report);
+    if (rows) projected.rows_under_pictures = rows;
+    const spans = compareSpans(fields.spans, used, report, fields.rows_under_pictures !== undefined);
     if (spans) projected.spans = spans;
     const start = numberField(fields, "start", n => Number.isInteger(n) && n >= 5 && n <= 95,
       "The handle start must be a whole percentage from 5 to 95.", report);
     if (start !== undefined && start !== 50) projected.start = start;
+    const { shape, handle_colour, handle_hint } = fields;
+    if (shape === "square" || shape === "4_3" || shape === "tall_3_4") projected.shape = shape;
+    else if (shape !== undefined) report("shape", "Choose Square, 4:3 or Tall 3:4 for Shape.");
+    if (isFunnelTokenRole(handle_colour)) projected.handle_colour = handle_colour;
+    else if (handle_colour !== undefined) report("handle_colour", "Pick a theme colour for Handle colour.");
+    if (handle_hint === "none" || handle_hint === "slides_once_show_moves" || handle_hint === "wiggles_until_first_touch") {
+      projected.handle_hint = handle_hint;
+    } else if (handle_hint !== undefined) {
+      report("handle_hint", "For Handle hint, choose None, Slides once to show it moves, or Wiggles until first touch.");
+    }
     return projected;
   },
 );
 
 const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
-  "start_s",
+  "start_s", "space_between_slides", "dot_tab_colour", "pause_while_touched",
 ] as const;
-const collapsibleFields = ["first_open", "single_open", "open_title"] as const;
+const collapsibleFields = ["first_open", "single_open", "open_title", "open_sign", "opening", "fold_look"] as const;
 // Continuous scroll moves on its own; the one-at-a-time settings do not apply.
 const stepSlideFields = slideFields.filter(key => key !== "scroll_s");
 
@@ -320,7 +458,7 @@ function pickedNumber(fields: Fields, key: "transition_s" | "scroll_s" | "start_
 }
 
 export const showAsOption = optionGroup<ShowAsOptions>(
-  "show_as", ["l3-containers", "l3-fold"], L3_CONTAINER_TYPES, ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
+  "show_as", ["l3-containers", "l3-fold"], [...L3_CONTAINER_TYPES, "Story"], ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
     const { mode } = fields;
     if (mode !== "slides" && mode !== "collapsible") {
       report("mode", "Choose Slides or Collapsible for the display mode.");
@@ -337,6 +475,13 @@ export const showAsOption = optionGroup<ShowAsOptions>(
       const title = fields.open_title;
       if (typeof title === "string" && title.trim() !== "" && title.length <= 80) projected.open_title = title;
       else if (title !== undefined && title !== "") report("open_title", "Use up to 80 characters for the title while open.");
+      const { open_sign, opening, fold_look } = fields;
+      if (open_sign === "arrow" || open_sign === "plus_minus") projected.open_sign = open_sign;
+      else if (open_sign !== undefined) report("open_sign", "For Open sign, choose Arrow or Plus / minus.");
+      if (opening === "instant" || opening === "smooth") projected.opening = opening;
+      else if (opening !== undefined) report("opening", "For Opening, choose Instant or Smooth.");
+      if (fold_look === "lines" || fold_look === "cards" || fold_look === "plain") projected.fold_look = fold_look;
+      else if (fold_look !== undefined) report("fold_look", "For Look, choose Lines between, Cards or Plain.");
       return projected;
     }
     const projected: ShowAsOptions = { mode };
@@ -351,12 +496,13 @@ export const showAsOption = optionGroup<ShowAsOptions>(
     const times = slideTimes(fields.times, report);
     if (times) projected.times = times;
     const { transition } = fields;
-    if (transition === "fade" || transition === "up") {
+    // L6a-27 K6a-25: "across" (Slide across) is a value of today's Slide change.
+    if (transition === "fade" || transition === "up" || transition === "across") {
       projected.transition = transition;
       const seconds = pickedNumber(fields, "transition_s", SLIDE_CHANGE_TIMES, report);
       if (seconds !== undefined) projected.transition_s = seconds;
     } else {
-      if (transition !== undefined) report("transition", "Choose Fade or Leave upward for the slide change.");
+      if (transition !== undefined) report("transition", "Choose Fade, Slide across or Leave upward for the slide change.");
       if (fields.transition_s !== undefined) report("transition_s", "Choose a slide change before its time.");
     }
     const nav = fields.nav;
@@ -380,6 +526,15 @@ export const showAsOption = optionGroup<ShowAsOptions>(
       if (projected.peek) report("start_s", "Remove the wait before the first slide when the next slide peeks in.");
       else projected.start_s = start;
     }
+    // L6a-27 K6a-22: Small / Medium / Large map to the theme's spacing steps.
+    const { space_between_slides: space, dot_tab_colour: colour } = fields;
+    if (space === "small" || space === "medium" || space === "large") projected.space_between_slides = space;
+    else if (space !== undefined) report("space_between_slides", "Choose Small, Medium or Large for the space between slides.");
+    // K6a-23: one of the theme colours, never a free colour.
+    if (isFunnelTokenRole(colour)) projected.dot_tab_colour = colour;
+    else if (colour !== undefined) report("dot_tab_colour", "Pick a theme colour for the dots and tabs.");
+    // K6a-24: one "Pause while touched" (shared with Reviews and Story: slides-core.ts pausesWhileTouched).
+    if (booleanField(fields, "pause_while_touched", report)) projected.pause_while_touched = true;
     return projected;
   },
 );
@@ -398,9 +553,20 @@ function tapRows(value: unknown, node: Fields, report: Report): Record<string, s
   return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
 }
 
+const containerLimitFields = ["max", "min", "ranked", "colour_by_position", "tap_order", "tap_rows"];
+
 export const limitOption = optionGroup<LimitOptions>(
-  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "min", "reveal", "gap_s", "ranked", "colour_by_position", "tap_order", "tap_rows"],
+  "limit", "l3-layout", [...L3_CONTAINER_TYPES, ...L2_CHOICE_TYPES], ["reveal", "gap_s", ...containerLimitFields],
   (fields, report, node) => {
+    const answers = isChoiceType(node.type);
+    if (answers) {
+      for (const key of containerLimitFields) {
+        if (Object.hasOwn(fields, key)) report(key, "On answers, only how they come in and the gap can be set.");
+      }
+      if (Object.values(fields).every(value => value === undefined)) report("reveal", "Choose One by one to reveal answers.");
+      // Project only reveal settings even when an old entry bypassed validation.
+      fields = { reveal: fields.reveal, gap_s: fields.gap_s };
+    }
     const max = numberField(fields, "max", n => Number.isInteger(n) && n >= 1 && n <= 50,
       "The maximum must be a whole number from 1 to 50.", report);
     const min = numberField(fields, "min", n => Number.isInteger(n) && n >= 1 && n <= (max ?? 50),
@@ -438,7 +604,7 @@ export const limitOption = optionGroup<LimitOptions>(
       if (fields.reveal !== undefined) report("reveal", "Choose One by one to reveal items.");
       if (fields.gap_s !== undefined) report("gap_s", "Choose One by one to set the gap between items.");
     }
-    if (["max", "min", "reveal", "ranked"].every(key => fields[key] === undefined)) {
+    if (!answers && ["max", "min", "reveal", "ranked"].every(key => fields[key] === undefined)) {
       report("max", "Set a maximum or choose how to reveal items.");
     }
     return Object.keys(projected).length ? projected : undefined;
@@ -446,8 +612,29 @@ export const limitOption = optionGroup<LimitOptions>(
 );
 
 export const stickOption = optionGroup<StickOptions>(
-  "stick", "l3-stick", L3_STICK_TYPES, ["to"], ({ to }, report) => {
-    if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to };
+  // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
+  // L6a-37 (gap L1-G4-17): a Timer stores it itself (part-timer › Position); not added to
+  // L3_STICK_TYPES, so the flag-off Studio's stick group keeps today's part list.
+  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote", "Timer"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
+    const { to, arrives, hide } = fields;
+    // L6a-28: the sticky area's room, arrival and hiding; only values other than today's are published.
+    const room = booleanField(fields, "leave_room", report);
+    if (arrives !== undefined && arrives !== "slides" && arrives !== "already_there") {
+      report("arrives", "Choose Already there or Slides in for how it arrives.");
+    }
+    if (hide !== undefined && hide !== "scrolls_end" && hide !== "never") {
+      report("hide", "Choose Never or The visitor scrolls to the end for when it hides.");
+    }
+    const more: Omit<StickOptions, "to"> = {
+      ...(room === false && { leave_room: false as const }),
+      ...(arrives === "slides" && { arrives }),
+      ...(hide === "scrolls_end" && { hide }),
+    };
+    if (node.type === "LegalNote" && to !== "bottom") {
+      report("to", "Place the Legal line after the parts or at the bottom of the screen.");
+      return undefined;
+    }
+    if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to, ...more };
     report("to", "Choose the top or bottom edge to stick to.");
     return undefined;
   },
@@ -465,6 +652,92 @@ const pullUpOption: DynOptionGroupDef = {
   serverAttrs(value, node): Record<string, string> {
     const options = pullUp.project(value, node);
     return options ? { style: `position:relative;z-index:1;margin-block-start:calc(-1 * var(--lg-space-${options.step}))!important` } : {};
+  },
+};
+
+const spaceControl = "Space above and below (overrides the section gap)";
+const partSpaces = {
+  none: "0px",
+  xs: "var(--lg-space-xs)",
+  s: "var(--lg-space-sm)",
+  m: "var(--lg-space-md)",
+  l: "var(--lg-space-lg)",
+  xl: "var(--lg-space-xl)",
+};
+// The server owns the part's initial margins. The placement pack can also
+// reach a row wrapper, the facing margin of a sibling, and a container gutter.
+const spacing = optionGroup<{ space_above_below: keyof typeof partSpaces }>(
+  "spacing", "l3-place", "*", ["space_above_below"], ({ space_above_below }, report) => {
+    if (typeof space_above_below === "string" && Object.hasOwn(partSpaces, space_above_below)) {
+      return { space_above_below: space_above_below as keyof typeof partSpaces };
+    }
+    if (space_above_below !== undefined) {
+      report("space_above_below", `For ${spaceControl}, choose Section gap, None, Extra small, Small, Medium, Large or Extra large.`);
+    }
+    return undefined;
+  }, spaceControl,
+);
+const spacingOption: DynOptionGroupDef = {
+  ...spacing,
+  serverAttrs(value, node): Record<string, string> {
+    const options = spacing.project(value, node);
+    if (!options) return {};
+    const length = partSpaces[options.space_above_below];
+    return { "data-lg-part-space": length, style: `margin-block:${length}!important` };
+  },
+};
+
+type DividerLook = {
+  word_middle_line?: string;
+  line?: "thin" | "thick" | "dashed";
+  line_width?: "full" | "short_centred";
+  line_colour?: FunnelTokenRole;
+};
+const dividerControls = {
+  word_middle_line: "Word in the middle of the line", line: "Line", line_width: "Line width", line_colour: "Line colour",
+} satisfies Record<keyof DividerLook, string>;
+const maxDividerWord = 40;
+
+const dividerLook = optionGroup<DividerLook>(
+  "divider_look", "l3", ["Spacer"], Object.keys(dividerControls), (fields, report, node) => {
+    const { word_middle_line, line, line_width, line_colour } = fields;
+    const word = typeof word_middle_line === "string" ? word_middle_line.trim() : word_middle_line;
+    if (!isRecord(node.props) || node.props.variant !== "line") {
+      for (const [key, label] of Object.entries(dividerControls)) {
+        if (fields[key] !== undefined && !(key === "word_middle_line" && word === "")) {
+          report(key, `Choose Divider line to use ${label}.`);
+        }
+      }
+      return undefined;
+    }
+    const look: DividerLook = {};
+    if (word !== undefined && word !== "") {
+      if (typeof word === "string" && [...word].length <= maxDividerWord) look.word_middle_line = word;
+      else report("word_middle_line", `Enter up to ${maxDividerWord} characters for ${dividerControls.word_middle_line}.`);
+    }
+    if (line === "thin" || line === "thick" || line === "dashed") look.line = line;
+    else if (line !== undefined) report("line", "Choose Thin, Thick or Dashed for Line.");
+    if (line_width === "full" || line_width === "short_centred") look.line_width = line_width;
+    else if (line_width !== undefined) report("line_width", "For Line width, choose Full or Short, centred.");
+    if (isFunnelTokenRole(line_colour)) look.line_colour = line_colour;
+    else if (line_colour !== undefined) report("line_colour", "Pick a theme colour for Line colour.");
+    return Object.keys(look).length ? look : undefined;
+  }, "Divider line",
+);
+const dividerLookOption: DynOptionGroupDef = {
+  ...dividerLook,
+  serverAttrs(value, node): Record<string, string> {
+    const look = dividerLook.project(value, node);
+    const attrs: Record<string, string> = {};
+    if (!look) return attrs;
+    if (look.line_colour) {
+      attrs.class = "lg-divider-colour";
+      attrs.style = `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})`;
+    }
+    if (look.word_middle_line) attrs["data-lg-divider-word"] = look.word_middle_line;
+    if (look.line) attrs["data-lg-divider-line"] = look.line;
+    if (look.line_width) attrs["data-lg-divider-width"] = look.line_width;
+    return attrs;
   },
 };
 
@@ -505,11 +778,16 @@ const LIGHT_CARD_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>(
   "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
 ]);
 const cardColour = optionGroup<CardColourOptions>(
-  "card_colour", null, ["CardPanel"], ["colour", "strength"], ({ colour, strength }, report) => {
+  "card_colour", null, ["CardPanel"], ["colour", "strength", "text"], ({ colour, strength, text }, report) => {
     if (strength !== undefined && strength !== "solid" && strength !== "tint") {
       report("strength", "Choose Light tint or Solid for the card colour strength.");
     }
-    if (isFunnelTokenRole(colour)) return strength === "solid" ? { colour, strength } : { colour };
+    // T12: the operator can pick the text colour on a Solid card (e.g. a dark theme whose text and button text are both light).
+    const pickedText = text === undefined ? undefined : strength === "solid" && isFunnelTokenRole(text) ? text : null;
+    if (pickedText === null) report("text", "Pick a theme colour for the text on a Solid card, or leave it on Automatic.");
+    if (isFunnelTokenRole(colour)) {
+      return strength === "solid" ? { colour, strength, ...(pickedText && { text: pickedText }) } : { colour };
+    }
     report("colour", "Pick a theme colour for the card.");
     return undefined;
   },
@@ -521,7 +799,7 @@ const cardColourOption: DynOptionGroupDef = {
     if (!options) return {};
     const { colour } = options;
     if (options.strength === "solid") {
-      const text = LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text";
+      const text = options.text ?? (LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
       return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})` };
     }
     return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}` };
@@ -533,7 +811,7 @@ const cardColourOption: DynOptionGroupDef = {
 // crossed out; "words" the bold accent ones. Together up to 20 phrases.
 // R3 N-1: "colours" gives a bold phrase another theme colour role.
 export const highlightOption = optionGroup<HighlightOptions>(
-  "highlight", null, ["TextBlock"], ["words", "struck", "colours"], (fields, report) => {
+  "highlight", null, L3_TEXT_TYPES, ["words", "struck", "colours"], (fields, report, node) => {
     const { colours, words } = fields;
     if (colours !== undefined) {
       const bold = Array.isArray(words) ? words : [];
@@ -541,7 +819,9 @@ export const highlightOption = optionGroup<HighlightOptions>(
         report("colours", "Pick a theme colour for a bold highlighted phrase.");
       }
     }
-    const message = "Select words in the Text box and press Highlight (up to 20 phrases).";
+    const box = node.type === "QuestionHeadline" ? "Headline text box"
+      : node.type === "Subheadline" ? "Subheadline text box" : "Text box";
+    const message = `Select words in the ${box} and press Highlight (up to 20 phrases).`;
     const lists = (["words", "struck"] as const).filter(key => fields[key] !== undefined);
     let total = 0;
     let bad = false;
@@ -557,19 +837,185 @@ export const highlightOption = optionGroup<HighlightOptions>(
   },
 );
 
-// W3: Body text "List with icons" (presets.ts iconListText); server-drawn,
-// nothing is published to the page.
-export const iconListOption = optionGroup<IconListOptions>(
-  "icon_list", null, ["TextBlock"], ["colour"], (fields, report, node) => {
-    const role = isRecord(node.props) ? node.props.role : undefined;
-    if (role !== "body") report("", "List with icons is for Body text. Choose Body as the text role.");
-    const { colour } = fields;
-    if (colour !== undefined && colour !== "success" && colour !== "accent") {
-      report("colour", "Choose the success or the accent colour for the icons.");
+const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
+type TextLook = {
+  look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
+  // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
+  background?: "soft_box_theme_colour"; box_shape?: "pill";
+};
+
+// Project the active look so the public shell supplies the band's theme roles.
+const textLook = optionGroup<TextLook>(
+  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock"], ["look", "weight", "background", "box_shape"], (fields, report, node) => {
+    const { look, weight, background, box_shape } = fields;
+    const projected: TextLook = {};
+    const headline = node.type === "QuestionHeadline";
+    const textPart = node.type === "TextBlock";
+    if ((headline && look === "band") || (node.type === "Subheadline" && (look === "small_caps" || look === "strong"))) {
+      projected.look = look;
+    } else if (look !== undefined && look !== "plain") {
+      report("look", headline
+        ? "For Headline look, choose Plain or In a band."
+        : textPart ? "Look is available on the Headline and Subheadline."
+          : "For Subheadline look, choose Muted line, Small capitals or Strong.");
+    }
+    // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
+    if (background !== undefined && background !== "none") {
+      if (!textPart) report("background", "Background is available on the Text part.");
+      else if (background === "soft_box_theme_colour") projected.background = background;
+      else report("background", "For Background, choose None or Soft box in a theme colour.");
+    }
+    if (box_shape !== undefined) {
+      if (box_shape !== "box" && box_shape !== "pill") report("box_shape", "For Shape, choose Box or Pill.");
+      else if (background !== "soft_box_theme_colour") report("box_shape", "Choose Soft box in a theme colour before its shape.");
+      else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
+    }
+    if (weight !== undefined) {
+      if (!headline) report("weight", "Weight is available on the Headline.");
+      else if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
+      else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+    }
+    return Object.keys(projected).length ? projected : undefined;
+  }, "Look",
+);
+const textLookOption: DynOptionGroupDef = {
+  ...textLook,
+  serverAttrs(value, node): Record<string, string> {
+    const options = textLook.project(value, node);
+    const styles: string[] = [];
+    if (options?.look === "band") {
+      styles.push("width:100%;box-sizing:border-box;" +
+        "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
+        "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
+    }
+    // L6a-30 K6a-05 / K6a-06: the Card colour tint (Brand role) box, Box or Pill.
+    if (options?.background === "soft_box_theme_colour") {
+      styles.push(`background:${cardTint("brand_primary", CARD_TINT_FILL)};`
+        + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
+    }
+    if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");
+    // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
+    if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
+    if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
+    return styles.length ? { style: styles.join(";") } : {};
+  },
+};
+
+// L6a-30 K6a-07: part-text › Animation › "Words appear"; Typed out runs in the
+// l3 pack (client/count-up.ts typedHooks). All at once is today and publishes nothing.
+const textMotionOption = optionGroup<{ words_appear: "typed_out" }>(
+  "text_motion", "l3", ["TextBlock"], ["words_appear"], ({ words_appear }, report) => {
+    if (words_appear === "typed_out") return { words_appear };
+    if (words_appear !== undefined && words_appear !== "all_once") {
+      report("words_appear", "Choose All at once or Typed out for how the words appear.");
     }
     return undefined;
+  }, "Words appear",
+);
+
+function iconListMedia(value: unknown, path: string, report: Report): PublicMediaItem | undefined {
+  if (!isRecord(value)) {
+    report(path, "Choose an emoji, an icon or a picture for this item.");
+    return undefined;
+  }
+  checkKeys(value, ["kind", "emoji", "icon", "media"], (key, message) => report(`${path}.${key}`, message));
+  const { kind, emoji, icon, media } = value;
+  const picked = [emoji, icon, media].filter(v => typeof v === "string" ? v.trim() !== "" : v !== undefined);
+  if (picked.length > 1) {
+    report(path, "Choose just one emoji, icon or picture for this item.");
+    return undefined;
+  }
+  switch (kind) {
+    case "emoji":
+      if (typeof emoji === "string" && emoji.trim() && [...emoji].length <= 16) return { kind, emoji };
+      report(`${path}.emoji`, "Enter an emoji of up to 16 characters.");
+      break;
+    case "icon": {
+      const svg = typeof icon === "string" && Object.hasOwn(LEADGEN_ICONS, icon) && LEADGEN_ICONS[icon];
+      if (svg) return { kind, svg };
+      report(`${path}.icon`, "Choose an icon from the library.");
+      break;
+    }
+    case "picture": {
+      const src = isMediaKey(media) && mediaUrl(media);
+      if (src) return { kind, src };
+      report(`${path}.media`, "Choose a picture from the media library.");
+      break;
+    }
+    default:
+      report(`${path}.kind`, "Choose an emoji, an icon or a picture for this item.");
+  }
+  return undefined;
+}
+
+function iconListItems(value: unknown, report: Report): IconListOptions<PublicMediaItem>["items"] {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) {
+    report("items", "Add between 1 and 50 items to the icon list.");
+    return undefined;
+  }
+  const items: NonNullable<IconListOptions<PublicMediaItem>["items"]> = [];
+  for (const [index, row] of value.entries()) {
+    const path = `items[${index}]`;
+    if (!isRecord(row)) {
+      report(path, "Enter an item with a title.");
+      continue;
+    }
+    checkKeys(row, ["title", "line", "icon"], (key, message) => report(`${path}.${key}`, message));
+    const { title, line } = row;
+    if (line !== undefined && typeof line !== "string") report(`${path}.line`, "Enter text for the line under the title.");
+    const icon = row.icon === undefined ? undefined : iconListMedia(row.icon, `${path}.icon`, report);
+    if (typeof title !== "string" || !title.trim()) {
+      report(`${path}.title`, "Enter a title for this item.");
+      continue;
+    }
+    items.push({ title, ...(typeof line === "string" && { line }), ...(icon && { icon }) });
+  }
+  // Rows correspond to text lines by position. Dropping a row would move the following icons.
+  return items.length === value.length ? items : undefined;
+}
+
+const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
+  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "columns_phones", "ticks", "items"], (fields, report, node) => {
+    if (!isRecord(node.props) || node.props.role !== "body") {
+      report("", "List with icons is for Body text. Choose Body as the text role.");
+      return undefined;
+    }
+    const { colour, icon_size, columns_phones, ticks } = fields;
+    const projected: IconListOptions<PublicMediaItem> = {};
+    if (icon_size === "small" || icon_size === "medium" || icon_size === "large") projected.icon_size = icon_size;
+    else if (icon_size !== undefined) report("icon_size", "Choose Small, Medium or Large for the icons.");
+    if (columns_phones === 1 || columns_phones === 2) projected.columns_phones = columns_phones;
+    else if (columns_phones !== undefined) report("columns_phones", "Choose 1 or 2 columns on phones.");
+    if (ticks === "shown" || ticks === "tick_one_one") projected.ticks = ticks;
+    else if (ticks !== undefined) report("ticks", "Choose Shown or Tick in one by one for the ticks.");
+    const items = iconListItems(fields.items, report);
+    if (items) projected.items = items;
+
+    if (isFunnelTokenRole(colour)) {
+      // presets.ts iconListText already draws these colours. Preserve their server-only path.
+      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
+      projected.colour = colour;
+    } else if (colour !== undefined) report("colour", "Pick a theme colour for the icons.");
+    return Object.keys(projected).length ? projected : undefined;
   },
 );
+
+export const iconListOption: DynOptionGroupDef = {
+  ...iconList,
+  packs: ["iconlist"],
+  serverAttrs(value, node): Record<string, string> {
+    const options = iconList.project(value, node);
+    if (!options) return {};
+    return {
+      "data-l3-icons": "",
+      ...(options.colour && { "data-l3-icon-colour": options.colour }),
+      ...(options.icon_size && { "data-l3-icon-size": options.icon_size }),
+      ...(options.columns_phones && { "data-l3-icon-columns-phones": String(options.columns_phones) }),
+      ...(options.ticks && { "data-l3-icon-ticks": options.ticks }),
+    };
+  },
+};
 
 // "Shorten long text with More / Less" (client parts.ts clampHooks, pack l3).
 export const clampOption = optionGroup<ClampOptions>(
@@ -626,12 +1072,12 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "text", "popup", "hint", "confetti"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal", "reveal_at_percent", "saved_as", "under_cover", "size"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
     }
-    const { cover, text, popup } = fields;
+    const { cover, cover_pattern, text, popup } = fields;
     let projected: ScratchOptions | undefined;
     if (cover === "picture") {
       const pictures = (Array.isArray(node.children) ? node.children : [])
@@ -640,6 +1086,11 @@ export const scratchOption = optionGroup<ScratchOptions>(
       else report("cover", "Add a picture to this container to use it as the cover.");
     } else if (isFunnelTokenRole(cover)) projected = { cover };
     else report("cover", "Pick a theme colour or the first picture for the cover.");
+    if (cover_pattern === "stripes" || cover_pattern === "sparkles") {
+      if (projected) projected.cover_pattern = cover_pattern;
+    } else if (cover_pattern !== undefined && cover_pattern !== "plain") {
+      report("cover_pattern", "Choose Stripes, Plain or Sparkles for the cover pattern.");
+    }
     if (text !== undefined && text !== "") {
       if (typeof text === "string" && text.length <= 80) {
         if (projected && text.trim() !== "") projected.text = text;
@@ -652,11 +1103,124 @@ export const scratchOption = optionGroup<ScratchOptions>(
     }
     // T5: a hand moving over the cover until the first touch; a theme-coloured confetti burst on reveal.
     for (const key of ["hint", "confetti"] as const) if (booleanField(fields, key, report) && projected) projected[key] = true;
+    // L6a-23 K6a-35: "How it opens"; Scratch (today) publishes nothing.
+    const { how_opens, gift_appears } = fields;
+    if (how_opens === "tap_flip" || how_opens === "tap_open") {
+      if (projected) projected.how_opens = how_opens;
+    } else if (how_opens !== undefined && how_opens !== "scratch") {
+      report("how_opens", "Choose Scratch, Tap to flip or Tap to open for how it opens.");
+    }
+    // L6a-23 K6a-39: "Gift appears"; absent = the content is simply uncovered.
+    if (gift_appears === "pops" || gift_appears === "fades") {
+      if (projected) projected.gift_appears = gift_appears;
+    } else if (gift_appears !== undefined) {
+      report("gift_appears", "Choose Pops or Fades in for how the gift appears.");
+    }
+    if (fields.on_reveal !== undefined) {
+      const actions = revealActions(fields.on_reveal, report);
+      if (projected && actions.length) projected.on_reveal = actions;
+    }
+    // L6a-25 K6a-38: the compare `start` check (whole percentage), 10-90; 50 is today.
+    const at = numberField(fields, "reveal_at_percent", n => Number.isInteger(n) && n >= 10 && n <= 90,
+      "Opens fully when scratched must be a whole percentage from 10 to 90.", report);
+    if (projected && at !== undefined && at !== 50) projected.reveal_at_percent = at;
+    // L6a-25 K6a-40: "Saved as" names the scratch_revealed moment (like `text` above).
+    const { saved_as } = fields;
+    if (saved_as !== undefined && saved_as !== "") {
+      if (typeof saved_as === "string" && saved_as.length <= 64) {
+        if (projected && saved_as.trim() !== "") projected.saved_as = saved_as;
+      } else report("saved_as", "Use up to 64 characters for Saved as.");
+    }
+    // L6a-26 K6a-34: "Under the cover"; the parts it names must be there (like the cover picture check above).
+    const { under_cover, size } = fields;
+    if (under_cover === "text" || under_cover === "picture") {
+      const own = Array.isArray(node.children) ? node.children.filter(isRecord) : [];
+      const pictures = own.filter(child => child.type === "ImageBlock").length - (cover === "picture" ? 1 : 0);
+      if (under_cover === "picture" && pictures < 1) {
+        report("under_cover", "Add a picture under the cover (not the cover picture) to show a picture.");
+      } else if (under_cover === "text" && !own.some(child => (L3_TEXT_TYPES as readonly unknown[]).includes(child.type))) {
+        report("under_cover", "Add a text part under the cover to show text.");
+      } else if (projected) projected.under_cover = under_cover;
+    } else if (under_cover !== undefined && under_cover !== "parts_i_add") {
+      report("under_cover", "Choose Text, Picture or Parts I add for what is under the cover.");
+    }
+    // L6a-26 K6a-37: "Size"; Full width is today.
+    if (size === "small" || size === "medium") {
+      if (projected) projected.size = size;
+    } else if (size !== undefined && size !== "full_width") {
+      report("size", "Choose Small, Medium or Full width for the size.");
+    }
     return projected;
   },
 );
 
+// L6a-24 K6a-42: "When revealed" (several may be picked). One ButtonAction or a list
+// of them, each action once. The id rule and the fields per action are the
+// button's (l4/button-action.ts:7, :9-19 go_to / price_list, :102-106).
+const REVEAL_ORDER = ["continue", "price_list", "go_to"] as const;
+const REVEAL_FIELDS: Record<RevealAction["do"], readonly string[]> = {
+  continue: [], price_list: ["list", "then_screen"], go_to: ["screen"],
+};
+const PICKED_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function revealActions(value: unknown, report: Report): RevealAction[] {
+  const list = Array.isArray(value) ? value : [value];
+  const at = (i: number, key?: string) => (Array.isArray(value) ? `on_reveal[${i}]` : "on_reveal") + (key ? `.${key}` : "");
+  const picked = new Map<RevealAction["do"], RevealAction>();
+  list.forEach((entry, i) => {
+    if (!isRecord(entry)) return report(at(i), "Choose what happens when it is revealed.");
+    const action = REVEAL_ORDER.find(name => name === entry.do);
+    if (!action) return report(at(i, "do"), "Choose Turn on Continue, Apply a price list or Go to a screen.");
+    if (picked.has(action)) return report(at(i, "do"), "Pick each action once.");
+    let ok = true;
+    for (const key of Object.keys(entry)) {
+      if (key !== "do" && !REVEAL_FIELDS[action].includes(key)) {
+        report(at(i, key), "This setting does not apply to this action.");
+        ok = false;
+      }
+    }
+    const id = (key: string, message: string, optional = false) => {
+      const v = entry[key];
+      if (optional && v === undefined) return undefined;
+      if (typeof v === "string" && PICKED_ID.test(v)) return v;
+      report(at(i, key), message);
+      ok = false;
+      return undefined;
+    };
+    if (action === "continue") {
+      if (ok) picked.set(action, { do: action });
+    } else if (action === "go_to") {
+      const screen = id("screen", "Choose a screen to go to when it is revealed.");
+      if (ok && screen) picked.set(action, { do: action, screen });
+    } else {
+      const listId = id("list", "Choose a price list to apply when it is revealed.");
+      const then = id("then_screen", "Choose a screen to go to next.", true);
+      if (ok && listId) picked.set(action, { do: action, list: listId, ...(then && { then_screen: then }) });
+    }
+  });
+  const go = picked.get("go_to");
+  const listAction = picked.get("price_list");
+  if (go && listAction && "then_screen" in listAction && listAction.then_screen) {
+    report(at(list.findIndex(entry => isRecord(entry) && entry.do === "price_list"), "then_screen"),
+      "Choose one screen to go to when it is revealed.");
+    picked.delete("price_list");
+  }
+  return REVEAL_ORDER.flatMap(name => picked.get(name) ?? []);
+}
+
+// Contact captions and their input IDs are rendered on the server.
+const labelForInputOption: DynOptionGroupDef = {
+  lane: "l3", key: "label_for_input", forTypes: ["EmailInputQuestion", "PhoneInputQuestion"], packs: [],
+  validate(value) {
+    return typeof value === "boolean" ? [] : [
+      { path: "", code: "invalid_l3_option", message: "Choose whether to label the contact field." },
+    ];
+  },
+  project: () => undefined,
+};
+
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
-  highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption,
+  highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
+  spacingOption, dividerLookOption, textLookOption, textMotionOption,
 ];

@@ -36,7 +36,10 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
+import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
+import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -53,11 +56,17 @@ import {
   isIsoDate,
   isLayoutContainerType,
   isQuestionGridType,
+  LEADGEN_GAP_TOKENS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
+  LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_PANEL_PADDINGS,
+  LEADGEN_PANEL_SHADOWS,
+  LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
+  withoutOutlineName,
 } from "./content-schema";
 import type {
   DynamicComponentNode,
@@ -84,6 +93,9 @@ import type {
 import { LEADGEN_ICONS, leadgenIconSvg } from "./icons.generated";
 import {
   baseTokenForRole,
+  followTheme,
+  funnelPartBorder,
+  funnelPartShape,
   isFunnelTokenRole,
   readButtonStyle,
   scaleCssLength,
@@ -96,8 +108,8 @@ import {
 // author-opted case ONLY (selectedMarkStyleBlock below). Import direction is
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
-import { selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss } from "../designs/default-funnel/styles";
-import type { FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
+import { backButtonInk, pictureTileCss, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
+import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
 // storage key (media.storage_key) and the blob is served at GET /media/<key>.
@@ -122,6 +134,7 @@ import {
   type VehicleSourceConfig,
 } from "../../../leadgen/vehicles/props";
 import { cfTransform, srcsetWidths } from "../../templates/responsive-img";
+import { croppedPictureAttrs } from "../dynamic/l2/media";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
 
 // ---------------------------------------------------------------------------
@@ -1058,11 +1071,13 @@ export function renderProgressBar(node: LeadgenComponentNode, design: DefaultFun
 
 function siteLogoImage(
   url: string, alt: string, design: DefaultFunnelDesign, loading: "eager" | "lazy",
-  height = funnelImagePixels(design.header.logoFontSize, 18), mobileHeight = height, dimensions?: LogoDimensions,
+  height = funnelImagePixels(design.header.logoFontSize, 18), mobileHeight = height, dimensions?: LogoDimensions, picture?: ShellLogoNode,
 ): string {
   const mobileSrcset = mobileHeight !== height && url.startsWith("/media/")
     ? densitySrcset(url, "height", mobileHeight) : "";
-  const img = `<img class="lg-logo-img" ${funnelImageAttrs(url, alt, logoWidth(url, height, dimensions), height)}` +
+  const width = logoWidth(url, height, dimensions);
+  const sources = picture && croppedPictureAttrs(picture, url, alt, { width, height });
+  const img = `<img class="lg-logo-img" ${sources ?? funnelImageAttrs(url, alt, width, height)}` +
     ` loading="${loading}" decoding="async"` + style({
       "max-height": design.header.logoFontSize, width: "auto", "object-fit": "contain",
       // When both breakpoints use one file, the frame caps its height at each breakpoint.
@@ -1095,11 +1110,27 @@ export function renderHeaderLogo(node: ShellLogoNode, design: DefaultFunnelDesig
   );
 }
 
-export function renderBackButton(node: LeadgenComponentNode, design: DefaultFunnelDesign): string {
+export function renderBackButton(
+  node: LeadgenComponentNode,
+  design: EffectiveFunnelDesign,
+  surface?: BackButtonSurface,
+): string {
   const label = propStr(node, "label") ?? "Back";
+  let inlineColor = "";
+  if (!followTheme(design)) {
+    inlineColor = style({ color: design.backButton.color });
+  } else if (surface) {
+    const hover = backButtonInk(design, design.backButton.hoverColor, surface);
+    const resting = surface.cardFilled ? hover : backButtonInk(design, design.backButton.color, surface);
+    // Custom properties leave the hover selector in control of its own colour.
+    inlineColor = style({
+      "--lg-back-ink": resting,
+      "--lg-back-hover-ink": hover !== design.backButton.hoverColor ? hover : undefined,
+    });
+  }
   return (
     // 03 §3.3: data-lg-back is the engine's back-navigation hook.
-    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${style({ color: design.backButton.color })} aria-label="${esc(label)}">` +
+    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(label)}">` +
     `<span aria-hidden="true">&#8592;</span> ${esc(label)}` +
     `</button>`
   );
@@ -1214,10 +1245,11 @@ export function renderQuestionHeadline(
   // use; absent override falls to the SAME design.headline.color already
   // unconditionally emitted here (byte-identical when unauthored).
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color }) +
-    `>${esc(text)}</h1>`
+    `>${content}</h1>`
   );
 }
 
@@ -1235,9 +1267,10 @@ export function renderSubheadline(
   );
   // v3.1 R3b E2-C1: wire the pre-existing Style-tab "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color })}>` +
-    `${esc(text)}</p>`
+    `${content}</p>`
   );
 }
 
@@ -2015,7 +2048,7 @@ function renderCardGrid(
           ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
-          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, 32, 32)}` +
+          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
             style({ "object-fit": fit }) +
             ` loading="lazy">`
         : iconSlot(emoji ?? c.icon);
@@ -2083,9 +2116,14 @@ function renderCardGrid(
         ` aria-expanded="false" aria-haspopup="listbox"><span class="lg-card-title"${choiceTextLabelStyle(otherText, "card", design)}>${esc(other.label)}</span>${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
+  const storedTileSize = kind === "image" && vh === undefined ? dynOption(node, "answer_media")?.tile_size : undefined;
+  const tileSize = typeof storedTileSize === "string" && Object.hasOwn(TILE_SIZE_PX, storedTileSize)
+    ? storedTileSize as TileSize : undefined;
+  const imagePixels = tileSize === undefined ? 32 : TILE_SIZE_PX[tileSize];
   const cards = choices.map(card).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
+    (tileSize === undefined ? "" : `<style>${pictureTileCss(tileSize, imagePixels)}</style>`) +
     // Rework §6.6: data-card-select is now "mark" whenever ANY card resolves to
     // mark (theme OR a per-choice/per-node override) — the CSS gate must be
     // OPEN for any card that wants to show its badge, not just when the theme
@@ -3586,6 +3624,7 @@ function renderTextInput(
   ctx?: LeadgenSectionRenderCtx,
   slot = "",
   fallbackPlaceholder?: string,
+  contactLabelHtml?: string,
 ): string {
   const placeholder = propStr(node, "placeholder") ?? fallbackPlaceholder;
   const maxLen = propNum(node, "maxLen");
@@ -3599,7 +3638,7 @@ function renderTextInput(
   // ADDITIVE: absent/empty ⇒ "" ⇒ no <label> node at all, so every field
   // WITHOUT an authored label renders byte-identically to pre-P1b (the fast
   // path below still returns the bare input; the boxed path concatenates "").
-  const fieldLabel = labelLine(node);
+  const fieldLabel = contactLabelHtml ?? labelLine(node);
   // Base border lives in the scoped chrome CSS (.lg-input) — not inline — so
   // the :focus / [aria-invalid] state rules win by cascade (no !important).
   // An authored design_overrides.border_color rides the `--lg-field-border`
@@ -3762,13 +3801,30 @@ export function renderCurrencyInputQuestion(
     fieldHelperLine(node)
   );
 }
+function contactInputLabel(node: LeadgenComponentNode, fallback: "Email" | "Phone") {
+  const dyn = node.props?.dyn;
+  if (typeof dyn !== "object" || dyn === null || !("label_for_input" in dyn) || dyn.label_for_input !== true) return;
+
+  let caption = propStr(node, "label");
+  if (!caption?.trim()) {
+    // A mask scaffold is a typing hint. Only an authored placeholder or name suppresses the fallback.
+    if (propStr(node, "placeholder")?.trim() || propStr(node, "ariaLabel")?.trim()) return;
+    caption = fallback;
+  }
+  // Question IDs are unique within one section. Copied sections can share them on the same page.
+  const inputId = "lg-contact-" + crypto.randomUUID();
+  return { inputId, html: `<label class="lg-label"${attr("for", inputId)}>${esc(caption)}</label>` };
+}
+
 export function renderEmailInputQuestion(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
   ctx?: LeadgenSectionRenderCtx,
   slot = "",
 ): string {
-  return renderTextInput(node, design, "email", ` inputmode="email" autocomplete="email"`, ctx, slot);
+  const label = contactInputLabel(node, "Email");
+  const extra = ` inputmode="email" autocomplete="email"` + attr("id", label?.inputId);
+  return renderTextInput(node, design, "email", extra, ctx, slot, undefined, label?.html);
 }
 // Rework §6.9/M8: the compiled mask scaffold (e.g. "(___) ___-____") + digit
 // count off props.phone_format.mask.pattern — parsed through the SAME
@@ -3795,6 +3851,7 @@ export function renderPhoneInputQuestion(
   slot = "",
 ): string {
   const mask = phoneMaskScaffold(node);
+  const label = contactInputLabel(node, "Phone");
   // Rework §6.9: the compiled scaffold rides as a fallback placeholder (an
   // authored props.placeholder always wins — additive) + two data hooks
   // (scaffold + digit count) S2.3's fill behavior reads directly off the DOM,
@@ -3803,8 +3860,9 @@ export function renderPhoneInputQuestion(
   // fallback argument below is "" / undefined ⇒ byte-identical to pre-§6.9.
   const extra =
     ` inputmode="tel" autocomplete="tel"` +
-    (mask !== undefined ? attr("data-lg-mask-scaffold", mask.scaffold) + attr("data-lg-mask-digits", mask.digitCount) : "");
-  return renderTextInput(node, design, "tel", extra, ctx, slot, mask?.scaffold);
+    (mask !== undefined ? attr("data-lg-mask-scaffold", mask.scaffold) + attr("data-lg-mask-digits", mask.digitCount) : "") +
+    attr("id", label?.inputId);
+  return renderTextInput(node, design, "tel", extra, ctx, slot, mask?.scaffold, label?.html);
 }
 export function renderDateQuestion(
   node: LeadgenComponentNode,
@@ -4588,7 +4646,7 @@ export function renderContinueButton(
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4641,7 +4699,7 @@ export function renderAutoAdvanceButton(
     // carries the same data-lg-continue hook (auto-advance sections advance on
     // answer_click; this button is the explicit fallback, §3.5 step 4).
     `<button type="button" class="lg-btn lg-auto-advance"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     ` data-auto-advance="true">${esc(label)}</button>`
   );
 }
@@ -4831,6 +4889,10 @@ export function sectionLogoUrls(node: LeadgenComponentNode): (string | null)[] {
   if (node.type === "LogoStrip") return logoStripLogos(node).map(logo => mediaUrl(logo.mediaId));
   if (node.type === "HeaderLogo" || (node.type === "ImageBlock" && propStr(node, "source") === "auto_logo")) {
     return [mediaUrl(propStr(node, "logoUrl"))];
+  }
+  if (node.type === "ImageBlock") {
+    const picture = dynOption(node, "picture");
+    if (picture?.crop_to && picture.crop) return [mediaUrl(propStr(node, "logoMediaId"))];
   }
   if (node.type === "HeaderBar") {
     const ref = propStr(node, "logoMediaId");
@@ -5161,6 +5223,7 @@ export function renderTextBlock(
 // caller populates logoUrl/siteName (this function's own existing, unchanged
 // contract), the placeholder branch is bypassed and real branding renders.
 function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesign): string {
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   const logoRef = propStr(node, "logoUrl");
   const logoUrl = mediaUrl(logoRef);
   const siteNameRaw = propStr(node, "siteName");
@@ -5169,19 +5232,20 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   if (logoRef === undefined && siteName === undefined) {
     return (
       `<div class="lg-image-block lg-image-block-logo lg-image-block-placeholder"${hydration(node)} data-source="auto_logo" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor, "font-family": design.header.logoFontFamily }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
+        "font-family": design.header.logoFontFamily, "--lg-dyn-shape-radius": corner }) +
       `>Site logo</div>`
     );
   }
   const inner =
     logoUrl !== null
-      ? siteLogoImage(logoUrl, siteName ?? "", design, "lazy", undefined, undefined, node.logoDimensions)
+      ? siteLogoImage(logoUrl, siteName ?? "", design, "lazy", undefined, undefined, node.logoDimensions, node)
       : `<span class="lg-logo"${style({ color: design.header.logoColor, "font-family": design.header.logoFontFamily })}>${esc(siteName ?? "")}` +
         (accent !== undefined
           ? `<span class="lg-logo-accent"${style({ color: design.header.logoAccentColor })}>${esc(accent)}</span>`
           : "") +
         `</span>`;
-  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo">${inner}</div>`;
+  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo"${style({ "--lg-dyn-shape-radius": corner })}>${inner}</div>`;
 }
 
 // ImageBlock source="media" (default/explicit image — no retired-type
@@ -5192,6 +5256,7 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const mediaId = propStr(node, "logoMediaId");
   const url = mediaUrl(mediaId);
   const alt = propStr(node, "alt") ?? "";
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   // OWNER RULING (2026-08-11): a logo slot the operator has not filled yet takes
   // this SAME labelled placeholder rather than a broken image. The studio seeds
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
@@ -5202,13 +5267,16 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
     // the operator sees exactly where a chosen image will render.
     return (
       `<div class="lg-image-block lg-image-block-placeholder"${hydration(node)} data-source="media" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor, "--lg-dyn-shape-radius": corner }) +
       `>Image</div>`
     );
   }
+  const fit = propStr(node, "image_fit");
+  // An explicit Fit also wins inside a cropped box, whose default is cover.
+  const fitStyle = fit === "cover" || fit === "contain" ? style({ "object-fit": fit + "!important" }) : "";
   return (
-    `<div class="lg-image-block"${hydration(node)} data-source="media">` +
-    `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")} loading="lazy">` +
+    `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
+    `<img class="lg-image-block-img" ${croppedPictureAttrs(node, url, alt) ?? fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
     `</div>`
   );
 }
@@ -5285,6 +5353,7 @@ function cardPanelBackgroundValue(design: DefaultFunnelDesign, token: string | u
   switch (token) {
     case "wash": return p.backgroundWash;
     case "ghost": return p.backgroundGhost;
+    case "outline":
     case "transparent": return p.backgroundTransparent;
     default: return p.backgroundCard;
   }
@@ -5351,9 +5420,34 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
+  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const background = propStr(node, "background");
+  if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
+    stackStyle.background = cardPanelBackgroundValue(design, background);
+    stackStyle.border = design.cardPanel.border;
+    stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
+    stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  } else if (background === "fade") {
+    const stick = stickOption.project(dynOption(node, "stick"), node);
+    if (stick) {
+      const edge = stick.to === "top" ? "top" : "bottom";
+      const page = `var(--lg-dyn-role-page_background,${design.page.backgroundColor})`;
+      stackStyle.background = `linear-gradient(to ${edge},transparent,${page} var(--lg-space-md,1rem))`;
+    }
+  }
+  // L6a-29 K6a-29 / K6a-30: the Card part's shadow and inner space (CardPanel tokens);
+  // absent = today. Only Stacks that store them change.
+  const shadow = propStr(node, "shadow");
+  if (shadow && LEADGEN_PANEL_SHADOWS.some(value => value === shadow)) {
+    stackStyle["box-shadow"] = cardPanelShadowValue(design, shadow);
+  }
+  const padding = propStr(node, "padding");
+  if (padding && LEADGEN_PANEL_PADDINGS.some(value => value === padding)) {
+    stackStyle.padding = cardPanelPaddingValue(design, padding);
+  }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
-    style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
+    style(stackStyle) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
@@ -5389,9 +5483,8 @@ export function renderGridContainer(
   );
 }
 
-// Columns (§8.5): ratio preset + mobile stacking — both data attributes; the
-// grid-template per ratio and the mobile stack collapse live entirely in the
-// scoped chrome CSS (no inline style at all).
+// Ratio, mobile stacking and desktop width use the scoped Columns CSS.
+// Only a picked alignment or gap adds an inline grid declaration.
 export function renderColumns(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5404,8 +5497,11 @@ export function renderColumns(
   const ratio =
     ratioProp === "60/40" || ratioProp === "40/60" || ratioProp === "70/30" ? ratioProp : "50/50";
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
+  const align = LEADGEN_STACK_ALIGNS.find(value => value === node.props?.align);
+  const gap = LEADGEN_GAP_TOKENS.find(value => value === node.props?.gap);
   return (
-    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}">` +
+    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}"` +
+    style({ "align-items": align, gap: gap && stackGapValue(design, gap) }) + ">" +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
@@ -5424,13 +5520,18 @@ export function renderCardPanel(
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const width = propStr(node, "width") ?? "full";
+  const background = propStr(node, "background");
+  const shape = funnelPartShape(design);
+  const radius = propStr(node, "radius");
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
       "max-width": cardPanelWidthValue(design, propStr(node, "width")),
-      background: cardPanelBackgroundValue(design, propStr(node, "background")),
+      background: cardPanelBackgroundValue(design, background),
+      border: background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
-      "border-radius": cardPanelRadiusValue(design, propStr(node, "radius")),
+      "border-radius": radius === undefined && shape?.radius
+        ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius),
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +
@@ -5729,6 +5830,13 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
   });
 }
 
+function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
+  if (state?.ctx?.studio_hidden_buttons !== true) return "";
+  const text = [node.props?.text, node.props?.label, node.props?.title].find(value => typeof value === "string" && value.trim());
+  return `<div data-lg-studio-hidden${attr("data-component-type", node.type)}${attr("data-question-id", node.question_id)} style="opacity:.6">` +
+    `Hidden on this screen${text ? " · " + esc(text) : ""}</div>`;
+}
+
 // Map a component node → its preset markup under the active design. The switch
 // is exhaustive over ComponentType (a new catalog type without a preset fails
 // typecheck at the `never` guard); unknown types are unreachable given
@@ -5744,6 +5852,9 @@ export function renderComponent(
   state?: SectionRenderState,
   partId?: SectionPartId,
 ): string {
+  // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
+  // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
+  if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
 }
 
@@ -5758,7 +5869,8 @@ function renderComponentMarkup(
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
   if (dynamicPart) {
     const id = partId ? partId(raw) : dynPartId(raw, 0);
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(raw) ?? ""}</div>`;
+    const part = withoutOutlineName(raw, { omitEmptyOptions: true });
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(part) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;
@@ -5842,7 +5954,7 @@ function renderComponentMarkup(
       if (state.suppressContinue || state.continueSeen) {
         // Action buttons stay at their authored position even when the section
         // advances on an answer or already has a primary Continue.
-        const dyn = node.props?.dyn;
+        const dyn = withoutOutlineName(node).props?.dyn;
         if (typeof dyn !== "object" || dyn === null || Array.isArray(dyn) || Object.keys(dyn).length === 0) {
           return state.ctx?.studio_hidden_buttons === true ? renderStudioHiddenButton(node, design, state.ctx) : "";
         }
@@ -6307,6 +6419,7 @@ function renderVisibleNodes(
   // (renderPlacedSiblings' fast path === map(renderOne).join("")).
   const renderOne = (node: LeadgenComponentNode): string => {
     if (typeof node !== "object" || node === null) return "";
+    if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
     // R2 P1 §① the QUESTION grid: a real component (unlike a §8.5 layout
     // container it IS projected into /lg/config), but for THIS walk it behaves
     // like one — flattenComponents never yields the container itself, so its
@@ -6321,7 +6434,7 @@ function renderVisibleNodes(
         typeof child === "object" &&
         child !== null &&
         typeof child.question_id === "string" &&
-        visibleIds.has(child.question_id)
+        (visibleIds.has(child.question_id) || (state?.ctx?.studio_hidden_buttons === true && isHiddenPart(child)))
           ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId))
           : "",
       );
@@ -6363,6 +6476,7 @@ function renderContainerWrapper(
   depth: number,
   inner: string,
 ): string {
+  if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
   const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";

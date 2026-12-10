@@ -174,7 +174,10 @@ describe("L1 Variables admin routes", () => {
     await activate("site-b");
     await activate("disabled", quoteId, 0);
     await activate("other-quote", 18);
-    const response = await request("PUT", empty);
+    // INT-F10 ruling: no-op save writes nothing — the empty default on a quote with no row neither writes nor purges.
+    expect((await request("PUT", empty)).status).toBe(200);
+    expect(invalidation.invalidateOnQuoteActivation).not.toHaveBeenCalled();
+    const response = await request("PUT", { ...empty, samples: { "answer:weight": 70 } });
     expect(response.status).toBe(200);
     expect(invalidation.invalidateOnQuoteActivation).toHaveBeenCalledTimes(2);
     for (const site of ["site-a", "site-b"]) {

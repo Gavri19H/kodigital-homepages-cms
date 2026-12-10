@@ -95,8 +95,10 @@ export class InvalidProductOffer extends Error {
   }
 }
 
-function validated(value: unknown): OfferDoc {
-  const { doc, issues } = validateOfferDoc(value);
+type ReadOptions = Parameters<typeof validateOfferDoc>[1];
+
+function validated(value: unknown, options?: ReadOptions): OfferDoc {
+  const { doc, issues } = validateOfferDoc(value, options);
   if (!doc) throw new InvalidProductOffer(issues);
   return doc;
 }
@@ -107,8 +109,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type CatalogRow = { id?: string; key?: string; name: string };
 
-function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
-  if (!isRecord(value) || !Array.isArray(value.products) || !Array.isArray(value.price_lists)) return validated(value);
+function validatedEdit(value: unknown, saved: OfferDoc, options?: ReadOptions): OfferDoc {
+  if (!isRecord(value) || !Array.isArray(value.products) || !Array.isArray(value.price_lists)) return validated(value, options);
   const savedProducts = new Map(saved.products.map(p => [p.id, p]));
   const savedProductsByKey = new Map(saved.products.map(p => [p.key, p]));
   const savedLists = new Map(saved.price_lists.map(l => [l.id, l]));
@@ -138,7 +140,7 @@ function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
     payment_settings: value.payment_settings === undefined ? saved.payment_settings : value.payment_settings,
     label_settings: value.label_settings === undefined ? saved.label_settings : value.label_settings,
   };
-  const { doc, issues } = validateOfferDoc(input);
+  const { doc, issues } = validateOfferDoc(input, options);
   if (doc) return doc;
   if (!removedKeys.size) throw new InvalidProductOffer(issues);
 
@@ -159,7 +161,7 @@ function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
   });
   const remainingIssues = issues.filter(issue => !removedPricePaths.has(issue.path));
   if (remainingIssues.length) throw new InvalidProductOffer(remainingIssues);
-  return validated({ ...input, price_lists: retainedLists });
+  return validated({ ...input, price_lists: retainedLists }, options);
 }
 
 function identifyRows<T extends CatalogRow>(
@@ -185,7 +187,7 @@ function identifyRows<T extends CatalogRow>(
 
 type OfferToWrite = OfferDoc & { id: string };
 
-function identifyOffer(doc: OfferDoc, saved?: OfferDoc): OfferToWrite {
+function identifyOffer(doc: OfferDoc, saved?: OfferDoc, options?: ReadOptions): OfferToWrite {
   const taken = new Set<string>();
   for (const row of [...(saved?.products ?? []), ...(saved?.price_lists ?? [])]) {
     if (row.key !== undefined) taken.add(row.key);
@@ -210,7 +212,7 @@ function identifyOffer(doc: OfferDoc, saved?: OfferDoc): OfferToWrite {
   };
   // An edited key is an alias for its saved row. Restoring it must not give
   // a different row the same key.
-  if (saved) validated(result);
+  if (saved) validated(result, options);
   return result;
 }
 
@@ -224,8 +226,7 @@ function clearPricesAndCodes(db: D1Database, publicId: string, scope: string): D
   ];
 }
 
-async function writeOffer(db: D1Database, doc: OfferToWrite, storedSettings?: string): Promise<boolean> {
-  const settings = JSON.stringify(settingsForStorage(doc));
+async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.stringify(settingsForStorage(doc)), storedSettings?: string): Promise<boolean> {
   const fromLink = Number(doc.codes.from_link);
   // Bound JSON arrays keep the number of bindings constant as the catalog grows.
   const products = JSON.stringify(doc.products);
@@ -292,13 +293,40 @@ export async function createProductOffer(db: D1Database, value: unknown): Promis
   return doc;
 }
 
+function catalogText({ name, provider, mode, status, products, price_lists, codes }: OfferDoc): string {
+  // Product columns have a fixed storage order. Payment fields travel in settings_json.
+  // Keep the order of rows and of the JSON values within each row.
+  const rows = products.map(p => [
+    p.id, p.key, p.name, p.kind, p.addon, p.regular_cents, p.first_cents, p.interval.unit, p.interval.count,
+    p.renews_into, p.trial_days, p.provider_ref, p.labels,
+  ]);
+  return JSON.stringify([name, provider, mode, status, rows, price_lists, codes]);
+}
+
+// INT-M19 gate fix: R2-6 (c00a53be) reads the Save without the coupon rule; L9b-27 (200ef176) compares the bytes
+// that would be stored, so a new key order inside a stored value (e.g. label_settings.static) is a change and writes.
+function untouched(value: unknown, saved: { doc: OfferDoc; storedSettings: string }): boolean {
+  try {
+    const relaxed = { couponRule: false };
+    const doc = identifyOffer(validatedEdit(value, saved.doc, relaxed), saved.doc, relaxed);
+    return JSON.stringify(settingsForStorage(doc)) === saved.storedSettings && catalogText(doc) === catalogText(saved.doc);
+  } catch (error) {
+    if (error instanceof InvalidProductOffer) return false;
+    throw error;
+  }
+}
+
 export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
+    // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
+    // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
+    if (untouched(value, saved)) return saved.doc;
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    const settings = JSON.stringify(settingsForStorage(doc));
     try {
-      return await writeOffer(db, doc, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
+      return await writeOffer(db, doc, settings, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
     } catch (error) {
       const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
       if (!message.includes("NOT NULL constraint failed: leadgen_dyn_product_offers.settings_json")) throw error;

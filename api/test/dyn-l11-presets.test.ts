@@ -323,7 +323,8 @@ it.skipIf(mapText === undefined)(mapText === undefined ? "event-map coverage ski
     const event = columns[1]!.replace(/\s+\(.+\)$/, "").replaceAll("`", "");
     const rawMoment = columns.at(-2)!;
     if (rawMoment === "NO MOMENT") { noMoment.push(event); continue; }
-    const moment = mappedMoment(rawMoment);
+    // contract B1, L9b-24. A4 is the save that produces the account_made event in row 17.
+    const moment = id === "A4" ? "button_tapped" : mappedMoment(rawMoment);
     const cells = (partner: PresetKey) => PRESETS[partner].defaultCells[moment] ?? [];
     const row = "event-map " + id + " " + moment;
     if (section === 1) {

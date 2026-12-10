@@ -17,6 +17,9 @@
 // board (it is outside this slice's file ownership).
 
 import { escapeHtml } from "../../templates/layout";
+import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
+import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -240,18 +243,18 @@ function renderLibraryCard(
 }
 
 
-function renderBoardLibrary(available: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
+function renderBoardLibrary(pageSections: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
   const usage = computeSectionUsage(structure);
   const verticals: string[] = [];
   const seen = new Set<string>();
-  for (const s of available) {
+  for (const s of pageSections) {
     const key = s.vertical.toLowerCase();
     if (key !== "" && !seen.has(key)) { seen.add(key); verticals.push(s.vertical); }
   }
   const filters = [`<button type="button" class="lg-filter-pill active" data-lib-filter="">All</button>`]
     .concat(verticals.map((v) => `<button type="button" class="lg-filter-pill" data-lib-filter="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</button>`))
     .join("");
-  const cards = available.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
+  const cards = pageSections.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
   return `<div class="lg-board-left" data-pin="8.2-left-library">
     <div class="lg-lib-head">
       <div class="lg-lib-title">Section library</div>
@@ -367,7 +370,7 @@ function renderSharedColumn(sharedPage: SharedPageBody | null | undefined): stri
   // and markBoardColumnBlocked all resolve; only its class + position change.
   return `<div class="lg-col-shared" data-shared-col data-page-public-id="${escapeHtml(sharedPage?.page_id ?? "")}" data-pin="8.2-shared-first-page">
     <div class="lg-col-head">
-      <span class="lg-col-tag">${BOARD_ICON.star} Shared · quote-owned</span>
+      <span class="lg-col-tag">${BOARD_ICON.star} Shared across funnels</span>
       <div class="lg-col-title-row"><span class="lg-col-title" title="Shared first page">Shared first page</span></div>
       <div class="lg-col-meta"><span class="lg-col-help">Every visitor sees this first — entry rules only pre-select the funnel.</span></div>
     </div>
@@ -589,10 +592,12 @@ function renderFunnelSettingsDialog(
   const designOptions = designs
     .map((d) => `<option value="${escapeHtml(d.id)}"${currentDesignId === d.id ? " selected" : ""}>${escapeHtml(d.label)}</option>`)
     .join("");
+  const currentAuction = auctions.find(a => a.id === current?.auction_id);
+  const rulesHref = (a: AuctionListItem) => escapeHtml(`/admin/leadgen/auction/${encodeURIComponent(a.public_id)}/edit?tab=rules`);
   const auctionOptions = [`<option value="">— none —</option>`]
     .concat(
       auctions.map(
-        (a) => `<option value="${a.id}"${current !== null && current.auction_id === a.id ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`,
+        (a) => `<option value="${a.id}" data-rules-href="${rulesHref(a)}"${a === currentAuction ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`,
       ),
     )
     .join("");
@@ -606,7 +611,8 @@ function renderFunnelSettingsDialog(
         <div class="form-group"><label class="form-label" for="lg-lander-sub">Lander subheadline</label><input id="lg-lander-sub" class="form-input" value="${escapeHtml(current?.lander_subheadline ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-lander-hero">Lander hero image URL</label><input id="lg-lander-hero" class="form-input" value="${escapeHtml(current?.lander_hero_media_url ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-design">Base visual design</label><select id="lg-funnel-design" class="form-select" aria-label="Funnel design">${designOptions}</select></div>
-        <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction">${auctionOptions}</select></div>
+        <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction">${auctionOptions}</select>
+          <a id="lg-auction-rules"${currentAuction ? ` href="${rulesHref(currentAuction)}"` : " hidden"}>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="${escapeHtml(currentMetaPixel)}" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
@@ -691,9 +697,11 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
 }
 
 
-function boardDataBlob(structure: StructureBody, available: AvailableSection[], templates: FrameTemplateItem[]): string {
+function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[], templates: FrameTemplateItem[]): string {
   const data = {
     quote_public_id: structure.quote.public_id,
+    activity: structure.quote.activity,
+    vertical: structure.quote.verticals_json?.[0] ?? null,
     default_funnel_id: structure.quote.default_funnel_id ?? null,
     shared_page_id: structure.shared_page?.page_id ?? null,
     shared_sections: (structure.shared_page?.sections ?? []).map((s) => s.section_public_id),
@@ -715,22 +723,25 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
       display_order: f.display_order ?? f.id,
       is_default: structure.quote.default_funnel_id === f.id,
       active_variant_public_id: f.active_variant_public_id ?? (primaryVariantOf(f.variants)?.public_id ?? null),
+      ...(f.variants.length > 1 && { variant_public_ids: f.variants.map(v => v.public_id) }),
       arms: f.variants.length,
       frame_template_id: f.frame_template_id ?? null,
       // P3b relocation: the active-variant scalars the kebab "Funnel settings"
       // dialog edits (opening-lander / base design / auction), so the island
       // re-populates the shared dialog per-funnel on open.
       settings: funnelSettingsForBlob(f),
-      pages: (f.active_variant_pages ?? []).map((p) => ({
+      pages_tag: boardPagesTag((f.active_variant_pages ?? []).map(p => [
+        p.page_id, p.name, p.slots.map(s => [s.slot_id, s.slot_revision]),
+      ])),
+      pages: (f.active_variant_pages ?? []).map((p, index) => ({
         page_id: p.page_id,
-        // Full slot detail so a section add/reorder/remove can rebuild the
-        // variant PUT `pages` payload faithfully — ab allocations + ruled
-        // cases are preserved (candidates are index-aligned with allocations
-        // and follow the [unique cases…, default] order the loader emits).
+        name: p.name,
+        saved_index: index,
+        // Retain the stored slot descriptors for a full-board PUT.
         slots: p.slots.map((s) => ({ slot_id: s.slot_id, kind: s.kind, section_ids: s.candidates.map((c) => c.section_id), allocations: s.allocations ?? null, rules: s.rules ?? null })),
       })),
     })),
-    sections: available.map((s) => ({ public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
+    sections: pageSections.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
     templates: templates.map((t) => ({ id: t.id, label: t.label })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -771,10 +782,12 @@ export function renderBuilderPanel(
     ? null
     : (currentFunnel.variants.find((v) => v.public_id === (currentFunnel.active_variant_public_id ?? "")) ?? primaryVariantOf(currentFunnel.variants));
   const funnelCols = funnels.map((f) => renderFunnelColumn(f, structure, templates)).join("");
+  // The library cards and page pickers share these choices. Existing slots come from structure.
+  const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
-    ${renderBoardLibrary(available, structure, currentFunnelPublicId)}
+    ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
       ${renderSharedColumn(structure.shared_page ?? null)}
       <div class="lg-board" data-board data-pin="8.2-board">
@@ -792,7 +805,7 @@ export function renderBuilderPanel(
   ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
-  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, available, templates)}</script>
+  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates)}</script>
 </div>`;
 }
 
@@ -846,7 +859,10 @@ export function renderBuilderPanel(
 // narrative quoting the old copy inside the island is itself a defect.
 // ---------------------------------------------------------------------------
 
-export const QUOTE_EDITOR_SCRIPT = `
+// The empty-registry editor ships the original island. The builder adds its
+// Publish controls at the same per-site write and acknowledgement points.
+function quoteEditorScript(publish: boolean): string {
+  return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
   if (!root) { return; }
@@ -947,7 +963,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     badge.setAttribute('data-publish-warnings', String(warnings));
     clearChildren(badge);
     badge.appendChild(document.createTextNode(publishChipText(errors, warnings)));
-    updatePublishReasons(badge, preflight);
+    updatePublishReasons(badge, preflight);${publish ? "\n    refreshPublishCheck();" : ""}
     syncBoardBlockMarkers(preflight);
   }
 
@@ -983,14 +999,29 @@ export const QUOTE_EDITOR_SCRIPT = `
     return out;
   }
 
-  // R2 P7 FIX-FIRST (owner, D1) — mirrors activation.ts publishFixTarget /
-  // isQuoteEditorSelfLink EXACTLY. A reason points at the CONTROL that clears
-  // it; a fix_url that is this very editor page is dropped, never rendered as
-  // "Open Quote Builder" to an operator already standing in the Quote Builder.
+  // R2 P7 FIX-FIRST (owner, D1). The static targets mirror activation.ts.
+  // Overlap targets resolve the variant against the board shown in this editor.
   function isQuoteEditorSelfLink(fixUrl) {
     return /^\\/admin\\/leadgen\\/quotes\\/[A-Za-z0-9_-]+\\/edit$/.test(String(fixUrl || ''));
   }
   function publishSafeId(id) { return /^[A-Za-z0-9_-]+$/.test(id) ? id : ''; }
+  var OVERLAP_PATH = 'activation.section_overlap.';
+  function overlapFixTarget(path) {
+    if (typeof path !== 'string' || path.indexOf(OVERLAP_PATH) !== 0) { return null; }
+    var variant = publishSafeId(path.slice(OVERLAP_PATH.length));
+    if (!variant) { return null; }
+    // A board column represents the whole funnel, including its other A/B arms.
+    var funnels = (readBlob('lg-board-data') || {}).funnels || [];
+    for (var i = 0; i < funnels.length; i++) {
+      var f = funnels[i];
+      if ((f.variant_public_ids || [f.active_variant_public_id]).indexOf(variant) === -1) { continue; }
+      var col = '[data-funnel-col][data-funnel-public-id="' + publishSafeId(f.public_id) + '"]';
+      var page = col + ' [data-page-card][data-page-index="0"]';
+      return { tab: 'builder', sel: f.pages.length ? page : col, label: 'Open page 1 of this funnel',
+        secondaryArm: variant !== f.active_variant_public_id };
+    }
+    return null;
+  }
   function publishFixTarget(path, fixUrl) {
     var p = String(path || '');
     var pid;
@@ -998,6 +1029,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (p === 'activation.shared_page') {
       return { tab: 'builder', sel: '[data-shared-col] [data-add-shared-section]', label: "Add the shared page's first section" };
     }
+    if (p.indexOf(OVERLAP_PATH) === 0) { return overlapFixTarget(p); }
     if (p.indexOf('activation.funnel.') === 0) {
       pid = publishSafeId(p.slice('activation.funnel.'.length));
       if (pid === '') { return null; }
@@ -1036,7 +1068,7 @@ export const QUOTE_EDITOR_SCRIPT = `
       why = document.createElement('div');
       why.id = 'lg-publish-why';
       why.setAttribute('role', 'group');
-      why.setAttribute('aria-label', 'Why this Quote cannot be published');
+      why.setAttribute('aria-label', 'Why this funnel cannot be published');
       if (badge.parentNode) { badge.parentNode.insertBefore(why, badge.nextSibling); }
     }
     why.className = 'lg-publish-why';
@@ -1145,8 +1177,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     for (i = 0; i < cols.length; i++) { cols[i].removeAttribute('data-col-blocking'); }
   }
 
-  function markBoardColumnBlocked(col, kind) {
-    if (!col || col.querySelector('[data-col-block]')) { return; }
+  function markBoardColumnBlocked(col, kind, message, fix) {
+    if (!col || (!message && col.querySelector('[data-col-block]'))) { return; }
     col.setAttribute('data-col-blocking', '1');
     var head = col.querySelector('.lg-col-head') || col;
     var note = document.createElement('div');
@@ -1159,7 +1191,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     ico.appendChild(document.createTextNode('\\u26a0'));
     note.appendChild(ico);
     var msg = document.createElement('span');
-    msg.appendChild(document.createTextNode(BOARD_BLOCK_COPY[kind] || ''));
+    msg.appendChild(document.createTextNode(message || BOARD_BLOCK_COPY[kind] || ''));
+    if (fix) { msg.appendChild(publishReasonFixNode({ target: fix })); }
     note.appendChild(msg);
     head.appendChild(note);
   }
@@ -1181,6 +1214,14 @@ export const QUOTE_EDITOR_SCRIPT = `
         var pid = publishSafeId(path.slice('activation.funnel.'.length));
         if (pid === '') { continue; }
         markBoardColumnBlocked(document.querySelector('[data-funnel-col][data-funnel-public-id="' + pid + '"]'), 'funnel');
+      } else if (path.indexOf(OVERLAP_PATH) === 0) {
+        var overlap = overlapFixTarget(path);
+        if (overlap && overlap.secondaryArm) {
+          // Only the primary arm's cards are drawn here. The shared placement
+          // is editable on this board for every arm.
+          markBoardColumnBlocked(document.querySelector(overlap.sel), 'section-overlap', p.message,
+            { tab: 'builder', sel: '[data-shared-col] [data-shared-page-card]', label: 'Open the Shared first page' });
+        }
       }
     }
   }
@@ -1228,11 +1269,11 @@ export const QUOTE_EDITOR_SCRIPT = `
     // problemFixLabel -- coordinated so both renders of the SAME problem say
     // the SAME thing.
     if (u.indexOf('/sections/') !== -1) { return 'Edit Section'; }
-    if (u.indexOf('/quotes/') !== -1) { return 'Open Quote Builder'; }
+    if (u.indexOf('/quotes/') !== -1) { return 'Open Funnel Builder'; }
     return 'Fix';
   }
 
-  function problemRowNode(p) {
+  function problemRowNode(p, overlap) {
     var row = document.createElement('div');
     row.className = 'lg-problem-row';
     row.setAttribute('data-problem-severity', p.severity || '');
@@ -1246,7 +1287,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     msg.className = 'lg-problem-msg';
     msg.appendChild(document.createTextNode(p.message || ''));
     row.appendChild(msg);
-    if (p.fix_url) { row.appendChild(preflightFixLink(p.fix_url, problemFixLabel(p.fix_url))); }
+    if (overlap) { row.appendChild(publishReasonFixNode({ target: overlap })); }
+    else if (p.fix_url) { row.appendChild(preflightFixLink(p.fix_url, problemFixLabel(p.fix_url))); }
     return row;
   }
 
@@ -1277,7 +1319,9 @@ export const QUOTE_EDITOR_SCRIPT = `
       title.className = 'lg-problem-group-title';
       title.appendChild(document.createTextNode(PROBLEM_SCOPE_NAMES[scopes[i]] || scopes[i]));
       group.appendChild(title);
-      for (j = 0; j < rows.length; j++) { group.appendChild(problemRowNode(rows[j])); }
+      for (j = 0; j < rows.length; j++) {
+        group.appendChild(problemRowNode(rows[j], overlapFixTarget(rows[j].path)));
+      }
       wrap.appendChild(group);
     }
     panel.appendChild(wrap);
@@ -1316,7 +1360,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var title = document.createElement('p');
     title.className = 'lg-preflight-blocked-title';
-    title.appendChild(document.createTextNode('Cannot activate this Quote.'));
+    title.appendChild(document.createTextNode('Cannot activate this funnel.'));
     panel.appendChild(title);
     var blocks = preflight.blocks || [];
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
@@ -1355,7 +1399,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     function saveRename() {
       var name = (input.value || '').trim();
-      if (name === '') { showMsg('lg-quote-error', 'Quote name cannot be empty.'); return; }
+      if (name === '') { showMsg('lg-quote-error', 'Funnel name cannot be empty.'); return; }
       var saveEl = byId('lg-quote-rename-save');
       if (saveEl) { saveEl.disabled = true; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
@@ -1372,7 +1416,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         clearChildren(title);
         title.appendChild(document.createTextNode((res.body && res.body.quote_name) ? res.body.quote_name : name));
         closeRename();
-        showMsg('lg-quote-ok', 'Quote renamed.');
+        showMsg('lg-quote-ok', 'Funnel renamed.');
       }).catch(function () {
         if (saveEl) { saveEl.disabled = false; }
         showMsg('lg-quote-error', 'Rename failed: network error');
@@ -1468,9 +1512,11 @@ export const QUOTE_EDITOR_SCRIPT = `
   // reload: activate() has already persisted the tab in the hash, so the page
   // comes back on the tab the operator asked for, freshly rendered. Staying on
   // the board — the common case, and the one that was slow — costs nothing.
+  var connectionsAnalyticsStale = false;
   function leaveBoardIfStale(target) {
-    if (!window.__lgPanelsStale) { return; }
     if (target === 'builder') { return; }
+    var refreshConnections = target === 'dyn-connectors' && connectionsAnalyticsStale;
+    if (!window.__lgPanelsStale && !refreshConnections) { return; }
     window.__lgPanelsStale = false;
     window.location.reload();
   }
@@ -1535,26 +1581,29 @@ export const QUOTE_EDITOR_SCRIPT = `
   // slotSectionRefs/seedSlot/switchSlotKind, both sectionList listeners + the
   // within-page drag IIFE, the rules-list block, and collectSections/collectSlot/
   // collectPages/collectRules (the board saves via its own slotToPut chain below).
+  function headerVariantControl(id) {
+    var el = byId(id);
+    return closestAttr(el, 'data-funnel-settings') ? null : el;
+  }
   function collectPayload() {
     // The 4.7 lg-variant-save chain (frame/theme/overrides). §10/§8.9 (S5.3):
     // the pages/rules/sections branches are GONE with the dead structure panel
     // (their DOM — lg-section-list / lg-rule-list — is SSR'd nowhere; the board
     // owns pages/slots via its own PUT, and shared-page slots via saveSharedSlots).
-    // Every remaining field is still included ONLY when its control is present
-    // (the relocated Funnel-settings dialog renders lg-lander-*/lg-funnel-design/
-    // lg-auction-id), so a stray Save can never crash on an absent control.
+    // Controls inside the board dialog belong to the funnel whose kebab opened
+    // it. Only a control outside that dialog can belong to the header's variant.
     var payload = {};
-    var landerEn = byId('lg-lander-enabled');
+    var landerEn = headerVariantControl('lg-lander-enabled');
     if (landerEn) { payload.lander_enabled = landerEn.checked; }
-    var landerHl = byId('lg-lander-headline');
+    var landerHl = headerVariantControl('lg-lander-headline');
     if (landerHl) { payload.lander_headline = landerHl.value; }
-    var landerSub = byId('lg-lander-sub');
+    var landerSub = headerVariantControl('lg-lander-sub');
     if (landerSub) { payload.lander_subheadline = landerSub.value; }
-    var landerHero = byId('lg-lander-hero');
+    var landerHero = headerVariantControl('lg-lander-hero');
     if (landerHero) { payload.lander_hero_media_url = landerHero.value; }
-    var designSel = byId('lg-funnel-design');
+    var designSel = headerVariantControl('lg-funnel-design');
     if (designSel) { payload.funnel_design_id = designSel.value; }
-    var auctionSel = byId('lg-auction-id');
+    var auctionSel = headerVariantControl('lg-auction-id');
     if (auctionSel) { payload.auction_id = auctionSel.value ? Number(auctionSel.value) : null; }
     // 4.5/4.7 — the sparse per-arm overrides ride the SAME variant PUT, and
     // ONLY when the operator touched them (additive contract; {} clears).
@@ -1629,6 +1678,13 @@ export const QUOTE_EDITOR_SCRIPT = `
     e.lgOperatorMessage = msg;
     return e;
   }
+  function askBeforePresetCopy(rec) {
+    var drops = presetCopyDrops(rec);
+    if (drops.length && !window.confirm('Make a copy of the theme for this funnel without ' + drops.join(', ') + '?')) {
+      throw new Error('Theme copy cancelled. Your edit is still unsaved.');
+    }
+    return inlineThemeFromPreset(rec);
+  }
   function normalizedThemePut(funnelBase) {
     return fetch(funnelBase + '/theme', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); })
@@ -1638,12 +1694,17 @@ export const QUOTE_EDITOR_SCRIPT = `
         }
         var current = getRes.body.theme || {};
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
-          // R2 P2 FIX-FIRST-2 (fail-closed): a preset that cannot be read
-          // REJECTS here — the one-Save chain's own catch surfaces the
-          // message, themeDirty stays set, and no theme PUT is ever sent (the
-          // old code turned an unreadable preset into an EMPTY inline theme
-          // and PUT it, wiping the funnel's look with no error).
-          return presetInlineOrAbort(current.theme_id);
+          // Check and copy the same record. A failed read or a cancelled copy
+          // rejects before the PUT, leaving the edit available for the next Save.
+          return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
+            credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          }).then(function (rp) {
+            if (!rp.ok) { throw presetLoadError(); }
+            return rp.json().then(function (pb) {
+              if (!pb || !pb.item) { throw presetLoadError(); }
+              return askBeforePresetCopy(pb.item);
+            }, function () { throw presetLoadError(); });
+          }, function () { throw presetLoadError(); });
         }
         var inline = {};
         var k;
@@ -1677,10 +1738,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // editor's funnel as the default when no target is set. Same guard
   // quotes-tabs/templates.ts's targetFunnelPublicId() uses: a hash pointing
   // at a funnel the board no longer has falls back rather than editing blind.
-  // Step 3 is NOT re-pointed: it is variant-scoped (lander_*/
-  // funnel_design_id/auction_id/frame_overrides_json all belong to the
-  // editor-selected ARM, whose controls are the Funnel-settings dialog's) —
-  // switching which funnel the Templates canvas edits does not move the arm.
+  // Step 3 saves the editor-selected arm. The board dialog saves its own
+  // selected funnel's settings independently.
   function saveTargetFunnelPublicId() {
     var picked = lgHashParam('funnel');
     if (picked === '' || picked === funnelPublicId) { return funnelPublicId; }
@@ -1753,11 +1812,17 @@ export const QUOTE_EDITOR_SCRIPT = `
       saveBtn.disabled = true;
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
+      var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
+        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
       var step1 = frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
+        if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
+          setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
         if (res1.body !== null) { frameDirty = false; }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
@@ -1816,7 +1881,15 @@ export const QUOTE_EDITOR_SCRIPT = `
   // R2 P7 FIX-FIRST (owner, D2): paint the board's blocking markers from the
   // SSR preflight at boot, so the offending column says so on FIRST paint (not
   // only after a save re-renders the chip).
-  syncBoardBlockMarkers(lgData.preflight || null);
+  if (lgData.preflight && (lgData.preflight.problems || []).some(function (p) {
+    return p && String(p.path || '').indexOf(OVERLAP_PATH) === 0;
+  })) {
+    // The initial verdict comes from the server. Bind its overlap links to
+    // the rendered column just as we do after a board save.
+    renderPreflight(lgData.preflight);
+  } else {
+    syncBoardBlockMarkers(lgData.preflight || null);
+  }
   var frameState = lgData.frame || { frame_config: null, effective_frame: null, template_defaults: {}, problems: [] };
   var themeState = lgData.theme || { theme: null, effective_tokens: {}, problems: [] };
   var tokens = themeState.effective_tokens || {};
@@ -1981,11 +2054,19 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   function writeConfigValue(path, value) {
     var group = path.split('.')[0];
-    if (writeTargetFor(group) === 'overrides') {
-      setPath(workingOverrides, path, value);
+    var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
+    if (path === 'mobile.logo_size' && value === null) {
+      if (getPath(target, path) === undefined) { return; }
+      clearPath(target, path);
+      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      // Reopening the tab must not restore the deleted funnel size from the boot projection.
+      if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
+    } else {
+      setPath(target, path, value);
+    }
+    if (target === workingOverrides) {
       overridesDirty = true;
     } else {
-      setPath(workingFrame, path, value);
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
       frameDirty = true;
@@ -2061,6 +2142,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Either way it must not arm an override for an arm this panel is not
     // editing: repaint the honest state and stand down.
     if (!overrideSwitchOfferable()) { syncOverrideSwitches(); return; }
+    if (group === 'footer' && overrideMode[group] !== el.value) { footerBlocksTouched = false; }
     overrideMode[group] = el.value === 'override' ? 'override' : 'inherit';
     if (overrideMode[group] === 'inherit' && workingOverrides[group] !== undefined) {
       delete workingOverrides[group];
@@ -2094,6 +2176,14 @@ export const QUOTE_EDITOR_SCRIPT = `
     var el = ev.target;
     if (!el || !el.getAttribute || el.getAttribute('data-manual-logo') === null) { return; }
     writeConfigValue('header.logo_source', el.checked ? 'manual' : 'site');
+  });
+  root.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-footer-hide-mobile')) { return; }
+    var clearMobile = !el.checked && getPath(clientEffective(), 'mobile.hide_footer') === true;
+    el.setAttribute('data-footer-cleared-mobile', String(clearMobile));
+    writeConfigValue('footer.hide_on_mobile', el.checked);
+    if (clearMobile) { writeConfigValue('mobile.hide_footer', false); }
   });
 
   // --- editable lists (arrays replace whole, §13.2) ---------------------------
@@ -2710,6 +2800,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var manual = root.querySelector('[data-manual-logo]');
     if (manual) { manual.checked = eff.header && eff.header.logo_source === 'manual'; }
+    var hideFooter = root.querySelector('[data-footer-hide-mobile]');
+    if (hideFooter) { hideFooter.checked = getPath(eff, 'footer.hide_on_mobile') === true || getPath(eff, 'mobile.hide_footer') === true; }
     fillList('footer.links', eff.footer ? eff.footer.links : []);
     fillList('trust_strip.logos', eff.trust_strip ? eff.trust_strip.logos : []);
     fillList('benefit_bar.items', eff.benefit_bar ? eff.benefit_bar.items : []);
@@ -2766,6 +2858,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
     workingFrame = deepClone(frameState.frame_config || {});
+    footerBlocksTouched = false;
     workingTheme = {};
     frameDirty = false;
     themeDirty = false;
@@ -3166,6 +3259,16 @@ export const QUOTE_EDITOR_SCRIPT = `
       } else {
         var textEl = row.querySelector('[data-ft-block-text]');
         if (textEl) { textEl.value = values.html || values.text || ''; }
+        var level = row.querySelector('[data-ft-block-level]');
+        if (level && values.type === 'heading' && values.level != null) {
+          if (!selectHasOption(level, String(values.level))) {
+            var kept = document.createElement('option');
+            kept.value = String(values.level);
+            kept.textContent = 'Custom (kept) · ' + kept.value;
+            level.appendChild(kept);
+          }
+          level.value = String(values.level);
+        }
       }
     }
     box.appendChild(row);
@@ -3188,7 +3291,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var text = blockRow.querySelector('[data-ft-block-text]').value;
     if (text === '') { return null; }
-    return { type: type, html: text };
+    var block = { type: type, html: text };
+    var level = blockRow.querySelector('[data-ft-block-level]');
+    if (type === 'heading' && level && level.value !== '') { block.level = Number(level.value); }
+    return block;
   }
   function collectFreeTextBlocks(entryRow) {
     var box = entryRow.querySelector('[data-ft-blocks]');
@@ -3439,10 +3545,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // two collectors can never disagree about what an authored footer IS.
   // R2 P3 FIX-FIRST (BLOCKER-1, structural guard) — a save must NEVER silently
   // replace a non-empty SERVED block set with []. The hydration fix above
-  // removes the cause (the editor now shows what the visitor gets), but the
-  // wipe class must also be unreachable by construction, because the collector
-  // runs on EVERY footer-panel change — including controls that have nothing
-  // to do with blocks (the reviewer's repro was the "Text size" select).
+  // fills the controls from what the visitor sees. The change dispatcher
+  // leaves this list inherited until a block is edited for this target.
   //
   // The invariant: an EMPTY collect is honoured only when the operator has
   // actually touched the block list in this session. 'footerBlocksTouched' is
@@ -3744,6 +3848,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Font family, the palette strips, Show the footer) is NOT, and must
     // never be able to author an empty block set. See collectFooterBlocks.
     if (panel === 'footer' && closestAttr(el, 'data-footer-block-row') !== null) { touchFooterBlocks(); }
+    if (panel === 'footer' && !footerBlocksTouched) { return; }
     writeTplboxList(listKey);
   });
 
@@ -4522,17 +4627,25 @@ export const QUOTE_EDITOR_SCRIPT = `
   function allocInputs() { return root.querySelectorAll('[data-alloc-input]'); }
   function recomputeAllocSum() {
     var inputs = allocInputs();
+    var segments = root.querySelectorAll('[data-alloc-segment]');
     var sumBp = 0;
     var i;
     for (i = 0; i < inputs.length; i++) {
       var pct = parseFloat(inputs[i].value);
-      if (isFinite(pct)) { sumBp += Math.round(pct * 100); }
+      var bp = isFinite(pct) ? Math.round(pct * 100) : 0;
+      sumBp += bp;
+      if (segments[i]) {
+        var label = inputs[i].getAttribute('data-variant-label') + ' · ' + (bp / 100) + ' %';
+        segments[i].style.width = Math.max(0, Math.min(100, bp / 100)) + '%';
+        segments[i].textContent = label;
+        segments[i].setAttribute('title', label);
+      }
     }
     var sumEl = root.querySelector('[data-alloc-sum]');
     var noteEl = root.querySelector('[data-alloc-sum-note]');
-    if (sumEl) { sumEl.textContent = (sumBp / 100).toFixed(2) + '%'; }
+    if (sumEl) { sumEl.textContent = (sumBp / 100) + ' %'; }
     if (noteEl) {
-      noteEl.textContent = sumBp === 10000 ? '(ok — sums to 100%)' : '(must equal 100% to start)';
+      noteEl.textContent = sumBp === 10000 ? '✓' : '(must equal 100 % to start)';
     }
     return sumBp;
   }
@@ -4748,9 +4861,49 @@ export const QUOTE_EDITOR_SCRIPT = `
     var label = row.querySelector('.lg-check');
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
+  var siteOverrides = lgData.site_overrides || Object.create(null);
+  function siteAnalyticsId(overrides) {
+    return overrides && typeof overrides.ga4_measurement_id === 'string' ? overrides.ga4_measurement_id : '';
+  }
+  function siteAnalyticsEdited(input) {
+    return input && input.value !== input.getAttribute('value');
+  }
+  function addSiteAnalyticsField(row, index) {
+    var id = 'lg-site-analytics-' + index;
+    var field = document.createElement('div');
+    field.className = 'lg-site-analytics';
+    var label = document.createElement('label');
+    label.className = 'form-label';
+    label.setAttribute('for', id);
+    label.textContent = 'Analytics ID for this funnel on this site';
+    var input = document.createElement('input');
+    input.className = 'form-input';
+    input.setAttribute('id', id);
+    input.setAttribute('data-site-analytics', '');
+    input.setAttribute('aria-describedby', 'lg-site-analytics-help');
+    input.setAttribute('placeholder', 'Empty = no Google Analytics on this funnel');
+    input.value = siteAnalyticsId(siteOverrides[row.getAttribute('data-site-id')]);
+    input.setAttribute('value', input.value);
+    field.appendChild(label);
+    field.appendChild(input);
+    row.appendChild(field);
+    var actions = row.querySelectorAll('a,button');
+    for (var i = 0; i < actions.length; i++) { row.appendChild(actions[i]); }
+  }
   var activationList = byId('lg-activation-list');
   if (activationList) {
-    activationList.addEventListener('click', function (ev) {
+    if (lgData.site_overrides) {
+      var siteRows = activationList.querySelectorAll('[data-site-id]');
+      for (var siteIndex = 0; siteIndex < siteRows.length; siteIndex++) { addSiteAnalyticsField(siteRows[siteIndex], siteIndex); }
+      if (siteRows.length) {
+        var analyticsHelp = document.createElement('p');
+        analyticsHelp.className = 'form-help';
+        analyticsHelp.setAttribute('id', 'lg-site-analytics-help');
+        analyticsHelp.textContent = 'This is the one home of the funnel’s Google Analytics ID. Funnel connections › Google shows it read-only.';
+        activationList.appendChild(analyticsHelp);
+      }
+    }
+    ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
       var row = el;
@@ -4759,36 +4912,73 @@ export const QUOTE_EDITOR_SCRIPT = `
       var siteId = row.getAttribute('data-site-id');
       var siteName = siteRowName(row) || siteId;
       if (el.hasAttribute('data-save-activation')) {
+        if (el.disabled) { return; }
         var enabled = row.querySelector('[data-site-enabled]').checked;
         var slugEl = row.querySelector('[data-site-slug]');
         var slug = slugEl && slugEl.value ? slugEl.value : null;
-        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+        var payload = { enabled: enabled, slug: slug };
+        var overrides = Object.prototype.hasOwnProperty.call(siteOverrides, siteId) ? siteOverrides[siteId] : null;
+        var analytics = row.querySelector('[data-site-analytics]');
+        var draft = analytics && analytics.value;
+        var analyticsChanged = siteAnalyticsEdited(analytics);
+        if (analyticsChanged) {
+          if (overrides !== null && !isRecordVal(overrides)) {
+            showMsg('lg-quote-error', 'We could not read the saved settings for this site, so you cannot change its Analytics ID here.');
+            return;
+          }
+          var nextId = draft.trim();
+          if (nextId || overrides !== null) {
+            overrides = deepClone(overrides);
+            if (nextId) { overrides.ga4_measurement_id = nextId; } else { delete overrides.ga4_measurement_id; }
+          }
+        }
+        if (overrides !== null) {
+          // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
+          payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
+        }
+        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
+        ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ enabled: enabled, slug: slug })
+          body: JSON.stringify(payload)
         }).then(function (r) {
           return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
         }).then(function (res) {
+          el.disabled = false;
           if (res.ok) {
-            showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
+            var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
+            siteOverrides[siteId] = overrides;
+            if (analyticsChanged) {
+              if (analytics.value === draft) { analytics.value = nextId; }
+              analytics.setAttribute('value', nextId);
+            }
+            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
+            if (idChanged) {
+              // Connections renders its read-only list with the page. Its next visit needs the saved ID.
+              connectionsAnalyticsStale = true;
+              if (lgHashParam('tab') === 'dyn-connectors') { leaveBoardIfStale('dyn-connectors'); }
+            }
             return;
           }
           // 05 5.2 + 14 14.2: the activation gate 409s with the normative
           // report + the additive problems[] (C2 LIVE) — render BOTH in the
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
-            renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });
-            showMsg('lg-quote-error', 'Cannot activate this Quote \\u2014 fix the blocking issues listed in the Activation preflight panel.');
+            renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });${publish ? "\n            openPublishCheck();" : ""}
+            showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
-        });
+        }).catch(function () {
+          el.disabled = false;
+          showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');
+        });${publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {
+      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();\n        publishBusy = true;" : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
@@ -4802,20 +4992,20 @@ export const QUOTE_EDITOR_SCRIPT = `
         }).then(function (res) {
           if (!res.ok) {
             el.disabled = false;
-            showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
+            ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
         }).catch(function (err) {
           el.disabled = false;
-          showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
         });
       }
     });
   }
 
-  // --- analytics panel (§15.6 read-only) ------------------------------------
+  ${publish ? PUBLISH_CONTROLS_SCRIPT + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
   var analyticsLoaded = false;
   function fmtPct(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return (n * 100).toFixed(2) + '%'; }
   function orDash(v) { if (v === null || v === undefined) { return '\\u2014'; } var n = Number(v); return isFinite(n) ? String(n) : '\\u2014'; }
@@ -4948,11 +5138,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // the preview site selectors, the variant switchers, the add-slide picker
   // (the Add button marks dirty itself) and the staged custom-hex pair
   // (persisted only through its Apply button, which marks the theme dirty).
-  // Scope routing: allocation inputs feed ONLY the A/B side-save
-  // (allocDirty); the lander/design/auction fields and anything inside the
-  // section or rules lists are variant-PUT payload (variantDirty); every
-  // other persisted control (activation rows, frame/theme controls — whose
-  // own handlers set their scoped flags) keeps the blanket flag.
+  // The board settings dialog and the A/B allocation inputs have their own
+  // saves. Legacy variant controls outside the dialog still use the header.
   var VARIANT_FIELD_IDS = { 'lg-lander-enabled': 1, 'lg-lander-headline': 1, 'lg-lander-sub': 1, 'lg-lander-hero': 1, 'lg-funnel-design': 1, 'lg-auction-id': 1 };
   // …plus the DEV-60 widgets with their OWN save paths: the quote-rename
   // input PATCHes immediately via its Save-name button; the media-upload file
@@ -4961,12 +5148,13 @@ export const QUOTE_EDITOR_SCRIPT = `
   // elements were removed from the rendered HTML with the P3b board rewrite.
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
-  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
+  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
+    if (closestAttr(el, 'data-funnel-settings')) { return; }
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
-    if (el.getAttribute('data-site-select') !== null) { return; }
+    if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (VARIANT_FIELD_IDS[id] === 1) { markVariantDirty(); return; }
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
@@ -4977,7 +5165,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target); });
   window.addEventListener('beforeunload', function (e) {
-    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty) { e.preventDefault(); e.returnValue = ''; return ''; }
+    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
+    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
@@ -5092,6 +5281,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     BOARD = readBoardBlob(dataEl);
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
+    fsettings = null;
     abDialog = document.querySelector('[data-shared-ab-dialog]');
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
     searchInput = document.querySelector('[data-lib-search]');
@@ -5132,7 +5322,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         if (html === null) { window.location.reload(); return; }
@@ -5183,10 +5373,12 @@ export const QUOTE_EDITOR_SCRIPT = `
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body) {
+  function req(method, url, body, ifMatch) {
+    var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
+    if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -5196,6 +5388,145 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (body && body.fields) { var k; for (k in body.fields) { if (Object.prototype.hasOwnProperty.call(body.fields, k)) { return body.fields[k]; } } }
     return (body && body.error) ? body.error : 'Something went wrong. Please try again.';
   }
+
+  // Like the name editor, the activity chip saves independently of the header Save.
+  // Refresh the board after a change so its section library comes from the saved activity.
+  (function () {
+    var chip = document.querySelector('[data-quote-activity]');
+    var label = chip && chip.querySelector('strong');
+    if (!label) { return; }
+    chip.setAttribute('role', 'button');
+    chip.setAttribute('tabindex', '0');
+    chip.setAttribute('title', 'Change activity');
+    chip.setAttribute('aria-expanded', 'false');
+    chip.style.cursor = 'pointer';
+    var arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '▾';
+    chip.appendChild(arrow);
+
+    var dismiss = null;
+    function togglePicker() {
+      if (dismiss) { dismiss(); return; }
+      var current = label.textContent;
+      var editor = document.createElement('span');
+      editor.className = 'lg-rename-editor';
+      editor.style.flexWrap = 'wrap';
+      function control(tag, classes) {
+        var el = document.createElement(tag);
+        el.className = classes;
+        return editor.appendChild(el);
+      }
+      var select = control('select', 'form-select form-select-sm');
+      select.setAttribute('id', 'lg-quote-activity-select');
+      select.setAttribute('aria-label', 'Activity');
+      select.style.width = 'auto';
+      select.style.maxWidth = '16rem';
+      function option(value, text) {
+        var item = document.createElement('option');
+        item.value = value;
+        item.textContent = text;
+        return select.appendChild(item);
+      }
+      var loading = option(current, 'Loading activities…');
+      var name = control('input', 'form-input form-input-sm lg-hidden');
+      name.setAttribute('id', 'lg-quote-activity-new');
+      name.setAttribute('aria-label', 'New activity name');
+      name.setAttribute('placeholder', 'New activity name');
+      name.style.width = 'auto';
+      var save = control('button', 'btn btn-sm btn-primary');
+      save.type = 'button';
+      save.textContent = 'Save';
+      save.disabled = true;
+      var cancel = control('button', 'btn btn-sm btn-outline');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      var error = control('span', 'form-error');
+      error.setAttribute('role', 'alert');
+      chip.parentNode.insertBefore(editor, chip.nextSibling);
+      chip.setAttribute('aria-expanded', 'true');
+      select.focus();
+
+      function close() {
+        if (cancel.disabled) { return; }
+        editor.parentNode.removeChild(editor);
+        dismiss = null;
+        chip.setAttribute('aria-expanded', 'false');
+        chip.focus();
+      }
+      dismiss = close;
+      cancel.addEventListener('click', close);
+      select.addEventListener('change', function () {
+        error.textContent = '';
+        if (select.value === '') { show(name); name.focus(); } else { hide(name); }
+      });
+      function loadFailed() {
+        loading.textContent = current;
+        error.textContent = 'Could not load activities. Reopen the picker to try again.';
+      }
+      req('GET', API + '/activities').then(function (res) {
+        if (!editor.parentNode) { return; }
+        if (!res.ok || !res.body || !Array.isArray(res.body.items)) { loadFailed(); return; }
+        select.removeChild(loading);
+        var items = res.body.items;
+        if (items.indexOf(current) === -1) { option(current, 'Custom (kept)'); }
+        items.forEach(function (activity) { option(activity, activity); });
+        option('', '+ New activity');
+        select.value = current;
+        save.disabled = false;
+      }, loadFailed);
+
+      function setSaving(on) {
+        select.disabled = name.disabled = save.disabled = cancel.disabled = on;
+      }
+      function saveActivity() {
+        if (save.disabled) { return; }
+        var next = select.value || name.value.trim();
+        if (next === current) { close(); return; }
+        if (!next) { error.textContent = 'Enter an activity name.'; name.focus(); return; }
+        if (!window.confirm('Change the activity from ' + current + ' to ' + next + '? "+ section" will then list ' + next + "'s sections.")) { return; }
+        error.textContent = '';
+        setSaving(true);
+        // The current board can still create and place sections for the old activity.
+        // Its replacement becomes interactive as soon as the new library is mounted.
+        var panel = board.closest('[data-panel="builder"]');
+        var wasInert = panel.hasAttribute('inert');
+        panel.setAttribute('inert', '');
+        function saveFailed(message) {
+          if (!wasInert) { panel.removeAttribute('inert'); }
+          setSaving(false);
+          error.textContent = message;
+        }
+        req('PATCH', API + '/quotes/' + encodeURIComponent(quoteId), { activity: next }).then(function (res) {
+          if (!res.ok) { saveFailed(firstFieldError(res.body)); return; }
+          label.textContent = (res.body && res.body.activity) || next;
+          Promise.resolve(refreshBoard()).then(function () {
+            setSaving(false);
+            if (!panel.parentNode) { close(); return; }
+            // A full reload was requested. If the operator stayed to finish another edit,
+            // keep the stale board inert and give them a way back without a second PATCH.
+            error.textContent = 'Activity saved. Reload to see its sections.';
+            select.disabled = name.disabled = true;
+            save.textContent = 'Reload';
+            save.removeEventListener('click', saveActivity);
+            save.addEventListener('click', function () { window.location.reload(); });
+          });
+        }, function () {
+          saveFailed('Could not save the activity. Try again.');
+        });
+      }
+      save.addEventListener('click', saveActivity);
+      editor.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+        if (ev.key === 'Enter' && ev.target === name) { ev.preventDefault(); saveActivity(); }
+      });
+    }
+    chip.addEventListener('click', togglePicker);
+    chip.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); togglePicker(); }
+    });
+  }());
+
   function funnelByPublic(pub) {
     var fs = BOARD.funnels || []; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { return fs[i]; } }
@@ -5258,21 +5589,24 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
 
   /* ---- variant pages -> PUT pages-array shape (faithful fixed/ab/ruled) ---- */
+  function boardSectionRef(id) {
+    var sections = BOARD.sections || []; var i;
+    for (i = 0; i < sections.length; i++) { if (sections[i].id === id) { return sections[i].public_id; } }
+    // The route accepts stored numeric IDs too, including sections outside the picker.
+    return String(id);
+  }
   function slotToPut(slot) {
     if (slot.kind === 'ab' && slot.allocations) {
       var allocs = []; var k;
-      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: slot.section_ids[k], bp: slot.allocations[k].bp }); }
+      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: boardSectionRef(slot.allocations[k].section_id), bp: slot.allocations[k].bp }); }
       return { kind: 'ab', allocations: allocs };
     }
     if (slot.kind === 'ruled' && slot.rules) {
-      var cs = slot.rules.cases || []; var order = []; var seen = {}; var i;
-      for (i = 0; i < cs.length; i++) { var sid = cs[i].section_id; if (!seen[sid]) { seen[sid] = 1; order.push(sid); } }
+      var cs = slot.rules.cases || [];
       var def = slot.rules.default_section_id;
-      if (def !== null && def !== undefined && !seen[def]) { order.push(def); }
-      var map = {}; var j; for (j = 0; j < order.length; j++) { map[order[j]] = slot.section_ids[j]; }
-      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: map[cs[m].section_id] }); }
+      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: boardSectionRef(cs[m].section_id) }); }
       var out = { kind: 'ruled', cases: cases };
-      if (def !== null && def !== undefined) { out.default_section_id = map[def]; }
+      if (def !== null && def !== undefined) { out.default_section_id = boardSectionRef(def); }
       return out;
     }
     return { kind: 'fixed', section_id: slot.section_ids[0] };
@@ -5280,9 +5614,12 @@ export const QUOTE_EDITOR_SCRIPT = `
   function funnelPagesToPut(funnel) {
     var pages = funnel.pages || []; var out = []; var i, j;
     for (i = 0; i < pages.length; i++) {
-      var slots = []; var ps = pages[i].slots || [];
+      var page = pages[i]; var slots = []; var ps = page.slots || [];
       for (j = 0; j < ps.length; j++) { slots.push(slotToPut(ps[j])); }
-      out.push({ name: null, slots: slots });
+      var entry = { name: page.name, slots: slots };
+      // An existing page moved to another position still owns its original name.
+      if (page.saved_index !== undefined && page.saved_index !== i) { entry.page_id = page.page_id; }
+      out.push(entry);
     }
     return out;
   }
@@ -5318,7 +5655,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
     var putBody = { pages: funnelPagesToPut(funnel) };
     if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
-    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody).then(function (res) {
+    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody, funnel.pages_tag).then(function (res) {
       // P8-2 MAJOR-1 sibling: a rejected save never reloads either, so a
       // 'lib' drop that resolved a target but failed here must not leave the
       // one-shot click guard armed for the next genuine tap to eat.
@@ -5380,6 +5717,14 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
+  function keepStoredChoice(sel, value) {
+    if (!value) { return; }
+    sel.value = value;
+    if (sel.value === value) { return; }
+    var kept = document.createElement('option'); kept.value = value;
+    kept.appendChild(document.createTextNode('Custom (kept)')); sel.appendChild(kept);
+    sel.value = value;
+  }
   function fillSectionSelect(sel, selectedPub, includeBlank) {
     while (sel.firstChild) { sel.removeChild(sel.firstChild); }
     if (includeBlank) { var o0 = document.createElement('option'); o0.value = ''; o0.appendChild(document.createTextNode('Choose a section\\u2026')); sel.appendChild(o0); }
@@ -5390,6 +5735,7 @@ export const QUOTE_EDITOR_SCRIPT = `
       if (secs[i].public_id === selectedPub) { o.selected = true; }
       sel.appendChild(o);
     }
+    keepStoredChoice(sel, selectedPub);
   }
   function showErr(el, msg) { if (el) { el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
 
@@ -5570,17 +5916,24 @@ export const QUOTE_EDITOR_SCRIPT = `
   // fields (never pages/rules/sections) so this save can never wipe the money
   // path -- the field-present hardening collectPayload documents, dedicated path.
   var fsettingsEl = document.querySelector('[data-funnel-settings]');
-  var fsettingsVariant = fsettingsEl ? (fsettingsEl.getAttribute('data-settings-variant') || '') : '';
-  // 0064: the funnel-level Facebook pixel rides its own PATCH /funnels/:id.
-  var fsettingsFunnel = '';
-  var fsettingsPixel = '';
+  var fsettings = null;
   function fsById(id) { return document.getElementById(id); }
+  function updateAuctionRulesLink(select) {
+    var link = fsById('lg-auction-rules');
+    if (!link) { return; }
+    var option = select.value && select.querySelector('option[value="' + select.value + '"]');
+    var href = option && option.getAttribute('data-rules-href');
+    link.hidden = !href;
+    if (href) { link.setAttribute('href', href); } else { link.removeAttribute('href'); }
+  }
+  document.addEventListener('change', function (ev) {
+    if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
+  });
   function openFunnelSettings(pub) {
-    if (!fsettingsEl) { return; }
+    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
-    fsettingsVariant = s.variant_public_id;
     var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }
     var hl = fsById('lg-lander-headline'); if (hl) { hl.value = s.lander_headline || ''; }
     var sub = fsById('lg-lander-sub'); if (sub) { sub.value = s.lander_subheadline || ''; }
@@ -5591,13 +5944,24 @@ export const QUOTE_EDITOR_SCRIPT = `
       des.value = fid;
       if (des.value !== fid) { des.selectedIndex = 0; }
     }
-    var auc = fsById('lg-auction-id'); if (auc) { auc.value = (s.auction_id === null || s.auction_id === undefined) ? '' : String(s.auction_id); }
-    fsettingsFunnel = pub;
-    fsettingsPixel = s.meta_pixel_id || '';
-    var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = fsettingsPixel; }
+    var auc = fsById('lg-auction-id');
+    if (auc) {
+      auc.value = (s.auction_id === null || s.auction_id === undefined) ? '' : String(s.auction_id);
+      updateAuctionRulesLink(auc);
+    }
+    var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', fields: collectFunnelSettings(), saved: s };
+    var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
+    if (save) { save.disabled = false; }
     show(fsettingsEl);
   }
-  function closeFunnelSettings() { hide(fsettingsEl); }
+  function closeFunnelSettings() {
+    if (fsettings && fsettings.writing) { return; }
+    var px = fsById('lg-funnel-meta-pixel');
+    if (fsettings && px) { px.value = fsettings.pixel; }
+    fsettings = null;
+    hide(fsettingsEl);
+  }
   function collectFunnelSettings() {
     var payload = {};
     var en = fsById('lg-lander-enabled'); if (en) { payload.lander_enabled = en.checked; }
@@ -5608,20 +5972,109 @@ export const QUOTE_EDITOR_SCRIPT = `
     var auc = fsById('lg-auction-id'); if (auc) { payload.auction_id = auc.value ? Number(auc.value) : null; }
     return payload;
   }
+  var funnelPixelPattern = ${CLICKOUT_META_DATASET_RE};
+  function savedFunnelConnections() {
+    if (window[${JSON.stringify(L11_AREA_GLOBAL)}]) {
+      // This tab can save or stage edits without reloading the board. Read
+      // the saved connections, so a draft removal cannot hide a warning.
+      return req('GET', API + '/dyn/l11/quotes/' + encodeURIComponent(quoteId) + '/connectors').then(function (res) {
+        if (!res.ok || !res.body || !Array.isArray(res.body.connectors)) { throw new Error(); }
+        return res.body.connectors;
+      });
+    }
+    var node = document.querySelector('[data-l11-area]');
+    if (node) { return JSON.parse(node.textContent).connectors; }
+    if (document.querySelector('[data-panel="dyn-connectors"]')) { throw new Error(); }
+    return [];
+  }
+  function funnelPixelQuestion(connectors, oldPixel, nextPixel) {
+    var ids = [oldPixel.trim(), nextPixel];
+    var facebook = connectors.filter(function (connector) { return connector.kind === 'facebook'; });
+    facebook.forEach(function (connector) {
+      if (connector.facebook) { ids = ids.concat(connector.facebook.pixel_ids); }
+    });
+    var pixels = ids.filter(function (id, index) { return funnelPixelPattern.test(id) && ids.indexOf(id) === index; });
+    var requests = [];
+    // Same scoped request and six-ID limit as the Funnel connections check.
+    for (var i = 0; i === 0 || i < pixels.length; i += 6) {
+      requests.push(req('POST', '/api/admin/conversions/double-count-check', {
+        destination_connection_ids: [], offer_scope: { type: 'all', value: 'all' },
+        product_scope: 'leadgen', pixel_ids: pixels.slice(i, i + 6)
+      }));
+    }
+    return Promise.all(requests).then(function (replies) {
+      var messages = [];
+      replies.forEach(function (res) {
+        if (!res.ok || !res.body || !Array.isArray(res.body.warnings)) { throw new Error(); }
+        res.body.warnings.forEach(function (warning) {
+          if (!warning || !warning.message || typeof warning.message !== 'string') { throw new Error(); }
+          messages.push(warning.message);
+        });
+      });
+      var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
+      if (nextPixel) {
+        question = 'Use Facebook pixel ' + nextPixel + (oldPixel ? ' instead of ' + oldPixel : '') + ' for this funnel?';
+      } else if (facebook.length) {
+        question = 'Clear funnel pixel ' + oldPixel + ' and leave Facebook tracking to Funnel connections?';
+      }
+      return messages.length ? 'Facebook could count the same event twice.\\n' + messages.join('\\n') + '\\n\\n' + question : question;
+    });
+  }
   function saveFunnelSettings() {
-    if (!fsettingsVariant) { showInlineErr(null, 'No funnel selected to save.'); return; }
-    var btn = fsettingsEl ? fsettingsEl.querySelector('[data-funnel-settings-save]') : null;
-    if (btn) { btn.disabled = true; }
-    req('PUT', API + '/variants/' + encodeURIComponent(fsettingsVariant), collectFunnelSettings()).then(function (res) {
-      if (!res.ok) { if (btn) { btn.disabled = false; } showInlineErr(null, firstFieldError(res.body)); return; }
-      var px = fsById('lg-funnel-meta-pixel');
-      var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : fsettingsPixel;
-      if (!fsettingsFunnel || nextPixel === fsettingsPixel) { if (btn) { btn.disabled = false; } reloadPage(); return; }
-      req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: nextPixel === '' ? null : nextPixel }).then(function (pres) {
-        if (btn) { btn.disabled = false; }
-        if (!pres.ok) { showInlineErr(null, firstFieldError(pres.body)); return; }
+    var opened = fsettings;
+    if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
+    var dialog = fsettingsEl;
+    var btn = dialog.querySelector('[data-funnel-settings-save]');
+    if (btn.disabled) { return; }
+    var px = fsById('lg-funnel-meta-pixel');
+    var draft = px && px.value;
+    var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
+    var pixelChanged = draft !== opened.pixel && nextPixel !== opened.pixel;
+    if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
+      showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
+    }
+    var fsettingsFunnel = opened.funnel;
+    var body = dialog.querySelector('.lg-fsettings-body');
+    btn.disabled = true;
+    var checked = pixelChanged ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
+      return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
+    }).catch(function () { throw new Error('Conversions could not check Facebook tracking. Try again.'); }) : Promise.resolve(null);
+    checked.then(function (question) {
+      if (opened !== fsettings || dialog !== fsettingsEl) { return; }
+      if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
+      if (question && !window.confirm(question)) { px.value = opened.pixel; return; }
+      var fields = collectFunnelSettings();
+      var changes = {};
+      Object.keys(fields).forEach(function (key) {
+        if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
+      });
+      var variantChanged = Object.keys(changes).length > 0;
+      if (!variantChanged && !pixelChanged) { closeFunnelSettings(); return; }
+      opened.writing = true;
+      body.setAttribute('inert', '');
+      var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
+        if (!res.ok) { throw new Error(firstFieldError(res.body)); }
+        Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
+        opened.fields = fields;
+      }) : Promise.resolve();
+      return put.then(function () {
+        if (!pixelChanged) { return; }
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: nextPixel === '' ? null : nextPixel }).then(function (res) {
+          if (!res.ok) { throw new Error(firstFieldError(res.body)); }
+          opened.pixel = nextPixel;
+          opened.saved.meta_pixel_id = nextPixel;
+        });
+      }).then(function () {
+        hide(dialog);
         reloadPage();
       });
+    }).catch(function (err) {
+      if (opened === fsettings && dialog === fsettingsEl) { showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.'); }
+    }).then(function () {
+      if (opened !== fsettings || dialog !== fsettingsEl) { return; }
+      opened.writing = false;
+      body.removeAttribute('inert');
+      btn.disabled = false;
     });
   }
 
@@ -5703,9 +6156,38 @@ export const QUOTE_EDITOR_SCRIPT = `
     addSectionToFunnelPage(f, (f.pages.length - 1), sectionPublicId, anchorEl);
   }
   function sectionItems() {
-    var secs = BOARD.sections || []; var out = []; var i;
-    for (i = 0; i < secs.length; i++) { out.push({ label: secs[i].name, value: secs[i].public_id }); }
-    return out;
+    var items = [{ label: '+ New section', value: null }];
+    var secs = BOARD.sections || []; var i;
+    for (i = 0; i < secs.length; i++) { items.push({ label: secs[i].name, value: secs[i].public_id }); }
+    return items;
+  }
+  function openSectionPicker(anchor, addSection) {
+    openPopoverList(anchor, sectionItems(), function (pub) {
+      if (pub !== null) { addSection(pub); return; }
+      if (anchor.getAttribute('aria-busy') === 'true' || boardSaveBlocked(anchor)) { return; }
+      if (!BOARD.activity || !BOARD.vertical) {
+        showInlineErr(anchor, 'Set an activity and a vertical for this funnel before creating a section.');
+        return;
+      }
+      anchor.setAttribute('aria-busy', 'true');
+      var name = 'New section';
+      req('POST', API + '/sections', {
+        section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
+        headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
+      }).then(function (res) {
+        anchor.removeAttribute('aria-busy');
+        var section = res.body;
+        if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
+        // Creation has committed. Keep the section selectable even if placement is refused.
+        if (!BOARD.sections.some(function (s) { return s.public_id === section.public_id; })) {
+          BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
+        }
+        addSection(section.public_id);
+      }, function () {
+        anchor.removeAttribute('aria-busy');
+        showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
+      });
+    }, true);
   }
   /* ============ PREVIEW (POST /variants/:id/preview -> new tab, Blob) ======= */
   function previewFunnel(funnel) {
@@ -5975,7 +6457,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addPage(funnelCol) {
     var f = funnelOfEl(funnelCol); if (!f || !f.model) { return; }
     var before = JSON.stringify(f.model.pages);
-    f.model.pages.push({ page_id: '', slots: [] });
+    f.model.pages.push({ page_id: '', name: null, slots: [] });
     // The operator sees the page NOW; the save settles behind them.
     paintProvisionalPage(funnelCol, f.model.pages.length);
     saveFunnel(f.model, funnelCol, before);
@@ -5983,7 +6465,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addSectionToFunnelPage(funnelModel, pageIndex, sectionPublicId, nearEl) {
     var before = JSON.stringify(funnelModel.pages);
     var page = funnelModel.pages[pageIndex];
-    if (!page) { funnelModel.pages.push({ page_id: '', slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
+    if (!page) { funnelModel.pages.push({ page_id: '', name: null, slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
     page.slots.push({ slot_id: -1, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
     saveFunnel(funnelModel, nearEl, before);
   }
@@ -6093,7 +6575,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         if (boardSaveBlocked(null)) { return; }
         var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
-        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }).then(function (res) {
+        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
             if (onError) { onError(firstFieldError(res.body)); return; }
             showInlineErr(null, firstFieldError(res.body)); return;
@@ -6109,10 +6591,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     abCtx = ctx;
     var slot = ctx.slot;
     var arms = abArmsEl(); while (arms.firstChild) { arms.removeChild(arms.firstChild); }
-    if (slot.kind === 'ab' && slot.section_ids && slot.section_ids.length > 0) {
-      var i; for (i = 0; i < slot.section_ids.length; i++) {
-        var bp = (slot.allocations && slot.allocations[i]) ? slot.allocations[i].bp : 0;
-        arms.appendChild(makeAbArm(slot.section_ids[i], bp / 100));
+    if (slot.kind === 'ab' && slot.allocations) {
+      var saved = slotToPut(slot).allocations; var i;
+      for (i = 0; i < saved.length; i++) {
+        arms.appendChild(makeAbArm(saved[i].section_id, saved[i].bp / 100));
       }
     } else {
       // converting a fixed slot -> its section becomes arm 1, plus one blank arm,
@@ -6166,12 +6648,18 @@ export const QUOTE_EDITOR_SCRIPT = `
 
   function ruledCasesEl() { return ruledDialog ? ruledDialog.querySelector('[data-ruled-cases]') : null; }
   function ruledCases() { var el = ruledCasesEl(); return el ? el.querySelectorAll('[data-ruled-case]') : []; }
-  function makeRuledCase(field, op, value, sectionPub) {
+  function makeRuledCase(field, op, value, sectionPub, storedConditions) {
     var row = document.createElement('div'); row.className = 'lg-ruled-case'; row.setAttribute('data-ruled-case', '1');
     var fSel = document.createElement('select'); fSel.className = 'form-select'; fSel.setAttribute('data-ruled-field', '1'); fSel.setAttribute('aria-label', 'Condition field');
     var i; for (i = 0; i < SLOT_RULE_FIELDS.length; i++) { var o = document.createElement('option'); o.value = SLOT_RULE_FIELDS[i].value; o.appendChild(document.createTextNode(SLOT_RULE_FIELDS[i].label)); if (SLOT_RULE_FIELDS[i].value === field) { o.selected = true; } fSel.appendChild(o); }
     var oSel = document.createElement('select'); oSel.className = 'form-select'; oSel.setAttribute('data-ruled-op', '1'); oSel.setAttribute('aria-label', 'Condition operator');
     for (i = 0; i < SLOT_RULE_OPS.length; i++) { var oo = document.createElement('option'); oo.value = SLOT_RULE_OPS[i].value; oo.appendChild(document.createTextNode(SLOT_RULE_OPS[i].label)); if (SLOT_RULE_OPS[i].value === op) { oo.selected = true; } oSel.appendChild(oo); }
+    keepStoredChoice(fSel, field);
+    keepStoredChoice(oSel, op);
+    if (storedConditions) {
+      row.storedConditions = storedConditions;
+      row.initialCondition = { field: field, op: op, value: value };
+    }
     var vIn = document.createElement('input'); vIn.type = 'text'; vIn.className = 'form-input'; vIn.setAttribute('data-ruled-value', '1'); vIn.setAttribute('aria-label', 'Condition value'); vIn.value = value || '';
     var arrow = document.createElement('span'); arrow.className = 'form-help lg-ruled-arrow'; arrow.appendChild(document.createTextNode(' \\u2192 '));
     var secSel = document.createElement('select'); secSel.className = 'form-select'; secSel.setAttribute('data-ruled-section', '1'); secSel.setAttribute('aria-label', 'Show section'); fillSectionSelect(secSel, sectionPub, true);
@@ -6222,12 +6710,11 @@ export const QUOTE_EDITOR_SCRIPT = `
     var casesEl = ruledCasesEl(); while (casesEl.firstChild) { casesEl.removeChild(casesEl.firstChild); }
     var defSel = ruledDialog.querySelector('[data-ruled-default]');
     if (slot.kind === 'ruled' && slot.rules) {
-      // Reconstruct public-id cases from the blob (rule section_ids are NUMERIC;
-      // slotToPut maps them back through the candidate order to public ids).
+      // Use the same section references as the full-board save.
       var put = slotToPut(slot); var cs = put.cases || []; var i;
       for (i = 0; i < cs.length; i++) {
         var g = (cs[i].conditions && cs[i].conditions.groups && cs[i].conditions.groups[0]) || {};
-        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id));
+        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id, cs[i].conditions));
       }
       fillSectionSelect(defSel, put.default_section_id || '', true);
     } else {
@@ -6250,7 +6737,22 @@ export const QUOTE_EDITOR_SCRIPT = `
       var value = arr[i].querySelector('[data-ruled-value]').value;
       var secPub = arr[i].querySelector('[data-ruled-section]').value;
       if (!secPub) { showErr(err, 'Each case needs a section to show.'); return; }
-      cases.push({ conditions: { groups: [{ field: field, op: op, value: value }] }, section_id: secPub });
+      var edited = { field: field, op: op, value: value };
+      var conditions = { groups: [edited] };
+      if (arr[i].storedConditions) {
+        // The dialog edits only the first group. Preserve other groups, keys
+        // and typed values, including when another case has been removed.
+        conditions = JSON.parse(JSON.stringify(arr[i].storedConditions));
+        var initial = arr[i].initialCondition;
+        if (field !== initial.field || op !== initial.op || value !== initial.value) {
+          var group = conditions.groups[0] || edited;
+          if (field !== initial.field) { group.field = field; }
+          if (op !== initial.op) { group.op = op; }
+          if (value !== initial.value) { group.value = value; }
+          conditions.groups[0] = group;
+        }
+      }
+      cases.push({ conditions: conditions, section_id: secPub });
     }
     if (cases.length === 0) { showErr(err, 'Add at least one case, or revert to a single section.'); return; }
     var defSel = ruledDialog.querySelector('[data-ruled-default]'); var def = defSel ? defSel.value : '';
@@ -6739,12 +7241,28 @@ export const QUOTE_EDITOR_SCRIPT = `
     var addSec = t.closest('[data-add-section]');
     if (addSec) {
       ev.stopPropagation();
-      var f2 = funnelOfEl(addSec); var pi2 = pageIndexOfEl(addSec);
-      if (f2 && f2.model) { openPopoverList(addSec, sectionItems(), function (pub) { addSectionToFunnelPage(f2.model, pi2, pub, addSec); }); }
+      var f2 = funnelOfEl(addSec);
+      var targetPage = f2 && f2.model && f2.model.pages[pageIndexOfEl(addSec)];
+      if (targetPage) {
+        openSectionPicker(addSec, function (pub) {
+          // A save may move or replace the page while the section POST is in flight.
+          var current = funnelByPublic(f2.pub); var i;
+          for (i = 0; current && i < current.pages.length; i++) {
+            var page = current.pages[i];
+            if (page === targetPage || (targetPage.page_id && page.page_id === targetPage.page_id)) {
+              addSectionToFunnelPage(current, i, pub, current === f2.model ? addSec : null);
+              return;
+            }
+          }
+          showInlineErr(null, 'The page changed. Choose the saved section from the menu on the page you want.');
+        });
+      }
       return;
     }
-    var addShared = t.closest('[data-add-shared-section]');
-    if (addShared) { ev.stopPropagation(); openPopoverList(addShared, sectionItems(), function (pub) { addSectionToShared(pub, addShared); }); return; }
+    var fixButton = t.closest('[data-publish-fix-sel]');
+    var fixTarget = fixButton && fixButton.getAttribute('data-publish-fix-sel');
+    var addShared = fixTarget === '[data-shared-col] [data-add-shared-section]' ? document.querySelector(fixTarget) : t.closest('[data-add-shared-section]');
+    if (addShared) { ev.stopPropagation(); openSectionPicker(addShared, function (pub) { addSectionToShared(pub, addShared); }); return; }
     var addPageEl = t.closest('[data-add-page]');
     if (addPageEl) { ev.stopPropagation(); addPage(addPageEl); return; }
     if (t.closest('[data-add-funnel]')) { ev.stopPropagation(); addFunnel(); return; }
@@ -6912,4 +7430,323 @@ export const QUOTE_EDITOR_SCRIPT = `
   window.addEventListener('scroll', function () { if (openMenuEl && openMenuAnchor) { positionAt(openMenuEl, openMenuAnchor); } }, true);
 }());
 `;
+}
+
+const PUBLISH_CONTROLS_SCRIPT = String.raw`
+  var publishSites, publishBusy, pendingPublish, originalOverrides;
+
+  function hasSiteActivationDraft() {
+    return Object.keys(publishSites || {}).some(function (id) {
+      var site = publishSites[id];
+      return site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+    });
+  }
+
+  function publishStatus() { return byId('lg-publish-status').getAttribute('data-effective-status'); }
+
+  function showPublishStatus(status) {
+    var group = byId('lg-publish-status');
+    group.setAttribute('data-effective-status', status);
+    Array.prototype.forEach.call(group.querySelectorAll('[data-publish-status]'), function (button) {
+      var selected = button.getAttribute('data-publish-status') === status;
+      button.setAttribute('aria-pressed', String(selected));
+      button.className = 'btn btn-sm ' + (selected ? 'btn-primary' : 'btn-outline');
+    });
+    var badge = root.querySelector('.lg-editor-head .badge');
+    if (badge) {
+      badge.textContent = status;
+      badge.className = 'badge badge-' + (status === 'active' ? 'published' : status);
+    }
+  }
+
+  function refreshPublishCheck() {
+    var check = byId('lg-publish-check');
+    if (!check) return;
+    var badge = byId('lg-publish-badge');
+    var label = 'Check unavailable';
+    if (badge) {
+      var blocked = badge.getAttribute('data-publish-verdict') === 'blocked';
+      var count = Number(badge.getAttribute(blocked ? 'data-publish-errors' : 'data-publish-warnings'));
+      label = blocked ? 'Blocked' : 'Ready';
+      if (count) label += ' · ' + count + (blocked ? ' error' : ' warning') + (count === 1 ? '' : 's');
+    }
+    check.querySelector('output').textContent = label;
+    byId('lg-publish-confirm').querySelector('[data-publish-anyway]').disabled = !badge || blocked;
+    if (blocked && pendingPublish) { closePublishReview(); openPublishCheck(); }
+  }
+
+  // The v2 inspector moves the original nodes between its catalogue tabs.
+  function revealPublishControl(control) {
+    var entry = control.closest('[data-insp-entry]');
+    var tab = control.closest('[data-insp-tab]');
+    if (entry && tab) {
+      var name = tab.getAttribute('data-insp-tab');
+      Array.prototype.find.call(entry.querySelectorAll('[data-insp-tab-btn]'), function (button) {
+        return button.getAttribute('data-insp-tab-btn') === name;
+      }).click();
+    } else {
+      activate('activation');
+    }
+    control.focus();
+  }
+
+  function openPublishCheck() {
+    revealPublishFixTarget('activation', '#lg-preflight-panel');
+  }
+
+  function checkAllowsPublish() {
+    var check = byId('lg-preflight-panel');
+    if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
+    openPublishCheck();
+    return false;
+  }
+
+  function closePublishReview() {
+    pendingPublish = null;
+    byId('lg-publish-confirm').hidden = true;
+  }
+
+  function acceptSiteActivation(id, saved, analyticsChanged, submittedOverrides) {
+    var site = publishSites[id];
+    if (analyticsChanged) {
+      if (typeof submittedOverrides === 'string') originalOverrides[id] = submittedOverrides;
+      else delete originalOverrides[id];
+    }
+    site.enabled = saved.enabled;
+    site.slug = saved.slug || '';
+    site.link.setAttribute('href', saved.preview_url);
+    site.link.textContent = saved.preview_url;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
+      if (option.value !== id) return;
+      var badge = saved.enabled ? 'Active' : 'Activation off';
+      option.setAttribute('data-badge', badge);
+      option.textContent = site.name + ' — ' + badge;
+    });
+    if (publishStatus() !== 'archived') {
+      var live = Object.keys(publishSites).some(function (key) { return publishSites[key].enabled; });
+      showPublishStatus(live ? 'active' : 'draft');
+    }
+  }
+
+  function patchPublishStatus(status) {
+    // Same two PATCH actions as the Funnels list (ui-quotes.ts:404–432). The response
+    // contains effectiveQuoteStatus, including reactivation with zero live sites.
+    return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
+      method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ status: status })
+    }).then(function (response) {
+      return response.json().then(function (body) {
+        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
+        showPublishStatus(body.status);
+      });
+    });
+  }
+
+  function publishWrite(action) {
+    if (publishBusy) return;
+    publishBusy = true;
+    hideMsg('lg-quote-error');
+    hideMsg('lg-quote-ok');
+    action().catch(function (error) {
+      showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
+    }).then(function () { publishBusy = false; });
+  }
+
+  // Only the top-level Analytics ID belongs to this editor. Keep the other JSON
+  // members verbatim, including numbers beyond the browser's integer precision.
+  function updateOriginalAnalytics(raw, analyticsId) {
+    var tokens = /"(?:\\.|[^"\\])*"|[\[\]{},]/g;
+    var start = raw.indexOf('{') + 1;
+    var members = [], depth = 0, match;
+    while ((match = tokens.exec(raw)) !== null) {
+      var marker = match[0];
+      if (marker === '{' || marker === '[') depth++;
+      if (marker === '}' || marker === ']') depth--;
+      if (!(marker === ',' && depth === 1) && !(marker === '}' && depth === 0)) continue;
+      var member = raw.slice(start, match.index);
+      var key = /^\s*("(?:\\.|[^"\\])*")\s*:/.exec(member);
+      if (key && JSON.parse(key[1]) !== 'ga4_measurement_id') members.push(member);
+      start = tokens.lastIndex;
+    }
+    if (analyticsId) members.push('"ga4_measurement_id":' + JSON.stringify(analyticsId));
+    return '{' + members.join(',') + '}';
+  }
+
+  function keepOriginalOverrides(id, payload, saved, editingAnalytics) {
+    if (!Object.prototype.hasOwnProperty.call(originalOverrides, id)) return;
+    var raw = originalOverrides[id];
+    var decoded = null;
+    try { decoded = JSON.parse(raw); } catch (error) {
+      if (editingAnalytics) throw new Error('The saved site settings cannot be read. Its Analytics ID could not be changed.');
+    }
+    if (JSON.stringify(decoded) !== JSON.stringify(saved)) throw new Error('The site settings changed. Reload to review them.');
+    if (editingAnalytics) {
+      if (isRecordVal(decoded)) payload.settings_overrides = updateOriginalAnalytics(raw, siteAnalyticsId(payload.settings_overrides));
+      return;
+    }
+    // quotes-handlers.ts jsonStringOrNull accepts raw JSON, but maps all whitespace to SQL NULL.
+    if (!raw.trim()) throw new Error('Save cannot preserve the stored settings for ' + publishSites[id].name + '. To turn it off, use Deactivate.');
+    payload.settings_overrides = raw;
+  }
+
+  function reviewSiteSave(id, payload, submit) {
+    if (publishBusy) return;
+    var site = publishSites[id];
+    var analyticsId = site.analytics && site.analytics.value.trim();
+    var analyticsChanged = siteAnalyticsEdited(site.analytics) && analyticsId !== siteAnalyticsId(siteOverrides[id]);
+    var slug = (payload.slug || '').trim();
+    if (site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
+    closePublishReview();
+    try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
+    catch (error) { showMsg('lg-quote-error', error.message); return; }
+    if (!payload.enabled) { publishWrite(submit); return; }
+    if (!checkAllowsPublish()) return;
+
+    var title = byId('lg-quote-title').textContent;
+    var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
+    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
+    if (publishStatus() === 'archived') changes.unshift('Reactivate ' + title + '.');
+    if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Remove the Analytics ID for this site.');
+    // L1's check projects liveChangeRows at activation.check.live_change.*.
+    Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
+      var path = problem.getAttribute('data-problem-path');
+      if (path.indexOf('activation.check.live_change.') !== 0) return;
+      var message = problem.querySelector('.lg-problem-msg').textContent;
+      var sectionPrefix = 'activation.check.live_change.section.';
+      if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
+        var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
+        if (section) message = 'Section “' + section.getAttribute('data-section-name') + '” ' + message.slice('This section '.length);
+      }
+      changes.push(message);
+    });
+    var card = byId('lg-publish-confirm');
+    var list = card.querySelector('[data-publish-changes]');
+    clearChildren(list);
+    changes.forEach(function (message) {
+      var item = document.createElement('li');
+      item.textContent = message;
+      list.appendChild(item);
+    });
+    // The payload and callbacks belong to this row, even after the inspector
+    // returns the inputs to their other tabs at the end of the Save click.
+    var draftId = site.analytics && site.analytics.value;
+    pendingPublish = { site: site, confirm: function () {
+      if (!site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== draftId)) {
+        showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+        return;
+      }
+      if (!checkAllowsPublish()) return;
+      publishWrite(function () {
+        return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
+      });
+    } };
+    card.hidden = false;
+    revealPublishControl(card.querySelector('[data-publish-cancel]'));
+  }
+
+  function makePublishDraft(liveSites) {
+    var names = liveSites.map(function (site) { return site.name; });
+    if (!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
+    publishWrite(function () {
+      var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
+      // PUT replaces the whole activation. Read its saved slug and overrides,
+      // and never include unsaved edits from a Sites or Per site control.
+      return fetch(path, { credentials: 'same-origin' }).then(function (response) {
+        if (!response.ok) throw new Error('Could not read the live sites. Try again.');
+        return response.json();
+      }).then(function (body) {
+        var live = body.sites.filter(function (site) { return site.enabled; });
+        if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
+          throw new Error('The live sites changed. Reload to review them.');
+        }
+        return live.reduce(function (previous, saved) {
+          return previous.then(function () {
+            var payload = { enabled: false, slug: saved.slug };
+            var overrides = saved.settings_overrides_json;
+            if (overrides != null) payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
+            keepOriginalOverrides(saved.site_id, payload, overrides, false);
+            return putJson(path + '/' + encodeURIComponent(saved.site_id), payload).then(function (result) {
+              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
+              var site = publishSites[saved.site_id];
+              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
+              if (site.analytics) {
+                if (!siteAnalyticsEdited(site.analytics)) site.analytics.value = siteAnalyticsId(overrides);
+                site.analytics.setAttribute('value', siteAnalyticsId(overrides));
+              }
+              site.toggle.checked = false;
+              siteOverrides[saved.site_id] = overrides;
+              acceptSiteActivation(saved.site_id, result.body);
+              site.row.setAttribute('data-draft-saved', result.body.slug || '');
+              if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);
+            });
+          });
+        }, Promise.resolve());
+      });
+    });
+  }
+
+  function choosePublishStatus(target) {
+    if (publishBusy || target === publishStatus()) return;
+    closePublishReview();
+    var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
+    if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
+      var archive = target === 'archived';
+      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
+      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
+      return;
+    }
+    if (target === 'draft') {
+      var live = sites.filter(function (site) { return site.enabled; });
+      if (!live.length) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
+      makePublishDraft(live);
+      return;
+    }
+    if (!checkAllowsPublish()) return;
+    // Active is derived from a site. These are the operator's existing site
+    // controls; the preview-site selector never chooses a publication target.
+    var candidates = sites.filter(function (site) { return site.toggle.checked; });
+    if (candidates.length === 1) { candidates[0].save.click(); return; }
+    var first = candidates[0] || sites[0];
+    if (!first) { showMsg('lg-quote-error', 'No sites available.'); return; }
+    showMsg('lg-quote-ok', 'Turn on a site, choose its address, and save to publish.');
+    revealPublishControl(first.toggle);
+  }
+
+  function initPublishControls() {
+    publishSites = Object.create(null);
+    originalOverrides = JSON.parse(byId('lg-publish-status').getAttribute('data-original-overrides'));
+    Array.prototype.forEach.call(activationList.querySelectorAll('[data-site-id]'), function (row) {
+      var toggle = row.querySelector('[data-site-enabled]');
+      var address = row.querySelector('[data-site-slug]');
+      publishSites[row.getAttribute('data-site-id')] = {
+        row: row, name: siteRowName(row), enabled: toggle.checked, slug: address.value,
+        toggle: toggle, address: address, analytics: row.querySelector('[data-site-analytics]'),
+        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')
+      };
+    });
+    var card = byId('lg-publish-confirm');
+    card.querySelector('[data-publish-cancel]').addEventListener('click', function () {
+      if (!pendingPublish) return;
+      var site = pendingPublish.site;
+      closePublishReview();
+      revealPublishControl(site.save);
+    });
+    card.querySelector('[data-publish-anyway]').addEventListener('click', function () {
+      if (!pendingPublish) return;
+      var review = pendingPublish;
+      closePublishReview();
+      revealPublishControl(review.site.save);
+      review.confirm();
+    });
+    byId('lg-publish-status').addEventListener('click', function (event) {
+      var target = event.target.getAttribute('data-publish-status');
+      if (target) choosePublishStatus(target);
+    });
+    refreshPublishCheck();
+  }
+`;
+
+export const QUOTE_EDITOR_SCRIPT = quoteEditorScript(false);
+export const PUBLISH_EDITOR_SCRIPT = quoteEditorScript(true);
 

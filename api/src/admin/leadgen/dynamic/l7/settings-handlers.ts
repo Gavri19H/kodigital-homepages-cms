@@ -2,11 +2,20 @@ import { fieldsOf } from "../../../../leadgen/answers";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import { flattenComponents, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../../../public/leadgen/components/presets";
-import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { parseSectionComponents, projectSectionComponents } from "../../../../public/leadgen/config-dto";
+import type { AfterAnswer, LinkedWords } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import type { ScratchOptions } from "../../../../public/leadgen/dynamic/l3/options";
+import type { ButtonAction } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 import type { RuleBuilderField } from "../../rule-fields";
+
+declare module "hono" {
+  interface ContextVariableMap {
+    l7SavedQuoteId?: number;
+  }
+}
 
 interface PlacementRow {
   id: number;
@@ -35,6 +44,11 @@ async function quoteId(c: AdminContext): Promise<number | null> {
     : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
   ).bind(selector.value).first<{ id: number }>();
   return quote?.id ?? null;
+}
+
+function storedPopupRow(db: D1Database, id: number) {
+  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(id, "popups").first<{ json: string }>();
 }
 
 // Include the quote's shared first page and all of its variants' slot candidates.
@@ -135,7 +149,58 @@ async function quoteSections(db: D1Database, id: number) {
     if (row.display_mode === "popup") placedPopups.set(row.section_public_id, row.section_name);
     else screens.set(row.section_public_id, row);
   }
-  return { screens: [...screens.values()], placedPopups };
+  return { screens: [...screens.values()], placedPopups, placements: results };
+}
+
+type PartScreen = Pick<PlacementRow, "section_public_id" | "section_name" | "content_json">;
+type PartPopup = { popup: string; opened_by: string; screen: string; screen_name: string };
+
+function screenPartPopups(screen: PartScreen): PartPopup[] {
+  const refs: PartPopup[] = [];
+  function add(popup: string | undefined, opened_by: string) {
+    if (popup) refs.push({ popup, opened_by, screen: screen.section_public_id, screen_name: screen.section_name });
+  }
+  // The visitor projection keeps scratch containers and projects a question grid with its children.
+  const parts = projectSectionComponents(parseSectionComponents(screen.content_json ?? ""));
+  for (const part of parts.flatMap(part => part.children ?? [part])) {
+    const dyn = part.dyn;
+    if (!dyn) continue;
+    const links = dyn.linked_words as LinkedWords | undefined;
+    if (links) {
+      for (const popup of new Set(links.links.map(link => link.popup))) add(popup, "Linked words");
+    }
+    const answer = dyn.after_answer as AfterAnswer | undefined;
+    if (answer?.then === "popup") add(answer.popup, "After an answer");
+    const button = dyn.button_action as ButtonAction | undefined;
+    if (button?.do === "popup_open") add(button.popup, "A button");
+    if (button?.do === "price_list") add(button.then_popup, "After a button applies a price list");
+    add((dyn.scratch as ScratchOptions | undefined)?.popup, "A scratch card is revealed");
+  }
+  return refs;
+}
+
+async function partPopupRows(db: D1Database, id: number, placements: PartScreen[], ruleTargets: string[]) {
+  // A part may also sit inside a rule's detached pop-up or a legacy shared-page placement
+  // owned by another variant. Neither is a reason to expand the rule's screen picker.
+  const { results: extra } = await db.prepare(`
+    SELECT s.public_id AS section_public_id, s.section_name, s.content_json FROM leadgen_sections s
+    WHERE (s.display_mode = 'popup' AND s.status = 'active' AND s.public_id IN (SELECT value FROM json_each(?)))
+       OR (s.display_mode IS NOT 'popup' AND s.id IN (
+         SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${onSlotlessSharedPage}
+       ))
+    ORDER BY s.id
+  `).bind(JSON.stringify(ruleTargets), id).all<PartScreen>();
+  const sources = new Map([...placements, ...extra].map(screen => [screen.section_public_id, screen]));
+  const refs = [...sources.values()].flatMap(screenPartPopups);
+  if (!refs.length) return [];
+  // The rule picker is limited to 200 active sections. Resolve every authored target independently.
+  const targets = [...new Set(refs.map(ref => ref.popup))];
+  const { results } = await db.prepare(`
+    SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
+    WHERE public_id IN (SELECT value FROM json_each(?))
+  `).bind(JSON.stringify(targets)).all<PopupItem>();
+  const names = new Map(results.map(item => [item.section_public_id, item.name]));
+  return refs.map(ref => ({ ...ref, name: names.get(ref.popup) ?? "Pop-up no longer available" }));
 }
 
 export async function popupConditionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
@@ -167,45 +232,58 @@ export const getPopupSettingsRoute: DynAdminRoute = {
   lane: "l7", method: "GET", path: "l7/settings",
   async handler(c) {
     const id = await quoteId(c);
-    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const db = c.env.DB;
-    const [stored, { screens, placedPopups: unlistedPlacements }] = await Promise.all([
-      db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-        .bind(id, "popups").first<{ json: string }>(),
+    const [stored, { screens, placedPopups: unlistedPlacements, placements }] = await Promise.all([
+      storedPopupRow(db, id),
       quoteSections(db, id),
     ]);
-    const { rules } = projectPopups(parseJsonColumn(stored?.json ?? null));
-    const { results: library } = await db.prepare(`
-      SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
-      WHERE display_mode = ? AND status = ?
-      ORDER BY (public_id IN (SELECT value FROM json_each(?))) DESC, id DESC
-      LIMIT ?
-    `).bind("popup", "active", JSON.stringify(rules.map(rule => rule.popup)), 200).all<PopupItem>();
+    // The editor round-trips these rules, including any omitted optional settings.
+    const saved = parseJsonColumn(stored?.json ?? null);
+    const rules = validatePopups(saved).length ? [] : (saved as { rules: { popup: string }[] }).rules;
+    const ruleTargets = rules.map(rule => rule.popup);
+    const [{ results: library }, partPopups, questions] = await Promise.all([
+      db.prepare(`
+        SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
+        WHERE display_mode = ? AND status = ?
+        ORDER BY (public_id IN (SELECT value FROM json_each(?))) DESC, id DESC
+        LIMIT ?
+      `).bind("popup", "active", JSON.stringify(ruleTargets), 200).all<PopupItem>(),
+      partPopupRows(db, id, placements, ruleTargets),
+      screenQuestions(screens),
+    ]);
     // Placements outside the picker limit still need removal warnings.
     const popups = library.map(item => ({ ...item, placed: unlistedPlacements.delete(item.section_public_id) }));
     return c.json({
       rules, popups,
+      part_popups: partPopups,
       ...(unlistedPlacements.size ? { otherPlacedPopupNames: [...unlistedPlacements.values()] } : {}),
       screens: screens.map(row => ({ section_public_id: row.section_public_id, name: row.section_name })),
-      questions: await screenQuestions(screens),
+      questions,
     });
   },
 };
 
 export const putPopupSettingsRoute: DynAdminRoute = {
-  lane: "l7", method: "PUT", path: "l7/settings", publicChange: { quoteId },
+  lane: "l7", method: "PUT", path: "l7/settings",
+  publicChange: { quoteId: async c => c.get("l7SavedQuoteId") ?? null },
   async handler(c) {
     const id = await quoteId(c);
-    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
     const issues = validatePopups(body);
     const error = "Check the pop-up rules.";
     if (issues.length) return c.json({ error, issues }, 400);
-    const settings = projectPopups(body);
+    const { rules } = projectPopups(body);
+    const json = JSON.stringify(body);
     const db = c.env.DB;
-    if (!settings.rules.length) {
-      await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-        .bind(id, "popups").run();
+    if (!rules.length) {
+      const stored = await storedPopupRow(db, id);
+      if (stored && stored.json !== json) {
+        const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?")
+          .bind(id, "popups", json).run();
+        if (deletion.meta.changes) c.set("l7SavedQuoteId", id);
+      }
       return c.json({ saved: true });
     }
     const { results } = await db.prepare(`
@@ -214,24 +292,28 @@ export const putPopupSettingsRoute: DynAdminRoute = {
          OR (s.display_mode IS NOT ? AND s.id IN (
            SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${inQuote} OR ${onSlotlessSharedPage}
          ))
-    `).bind("popup", "active", JSON.stringify(settings.rules.map(rule => rule.popup)), "popup", id, id, id)
+    `).bind("popup", "active", JSON.stringify(rules.map(rule => rule.popup)), "popup", id, id, id)
       .all<{ public_id: string; display_mode: string | null }>();
     const isPopup = new Map(results.map(row => [row.public_id, row.display_mode === "popup"]));
-    for (const [i, rule] of settings.rules.entries()) {
+    for (const [i, rule] of rules.entries()) {
       if (isPopup.get(rule.popup) !== true) issues.push({
         path: `rules[${i}].popup`, code: "invalid_popup", message: `Rule ${i + 1}: Choose a pop-up section.`,
       });
-      for (const [j, screen] of rule.where.entries()) {
+      for (const [j, screen] of (rule.where ?? []).entries()) {
         if (isPopup.get(screen) !== false) issues.push({
-          path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this quote.`,
+          path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this funnel.`,
         });
       }
     }
     if (issues.length) return c.json({ error, issues }, 400);
-    await db.prepare(`
-      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
-      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-    `).bind(id, "popups", JSON.stringify(settings)).run();
+    if ((await storedPopupRow(db, id))?.json !== json) {
+      const write = await db.prepare(`
+        INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+        ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
+        WHERE leadgen_dyn_quote_settings.json <> excluded.json
+      `).bind(id, "popups", json).run();
+      if (write.meta.changes) c.set("l7SavedQuoteId", id);
+    }
     return c.json({ saved: true });
   },
 };

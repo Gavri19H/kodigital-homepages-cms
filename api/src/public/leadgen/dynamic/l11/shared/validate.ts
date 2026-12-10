@@ -1,11 +1,12 @@
 import type { DynIssue } from "../../registry";
 import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
-import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, type Connector, type ConnectorKind } from "./model";
+import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText,
+  isRegisterWait, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector, type ConnectorKind } from "./model";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
-type ValidationContext = { secretAnswerKeys?: readonly string[] };
+type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[] };
 const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account"] as const;
 const PRESETS = ["amplitude", "facebook_server", "ga4_server", "loops", "app_account"];
 const OPS = ["event", "identify", "register", "profile", "checkout_opened", "set_password"];
@@ -13,7 +14,7 @@ const GROUPS = ["event", "user", "set", "set_once", "unset", "contact", "custom"
 const TRANSFORMS = ["sha256", "lower", "upper", "trim", "e164", "number", "text", "bool", "iso_date", "unix_s", "unix_ms", "first_word", "after_first_word"];
 const EVENT_FACTS = ["event_id", "event_name", "ts_ms", "ts_s", "ts_iso", "page_url", "referrer", "user_agent", "client_ip", "test"];
 const FLAGS = ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired", "browser_only"];
-const FILTERS = ["screens", "parts", "require", "existing_fields"];
+const FILTERS = ["screens", "parts", "popups", "require", "existing_fields"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 // Same key-name rule as leadgen/dyn-vault.ts, which also imports server-only code.
@@ -153,6 +154,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
   const ids = new Set<string>();
   const keys = new Set<string>();
   const secrets = new Set(ctx?.secretAnswerKeys);
+  const popupIds = ctx?.popupIds && new Set(ctx.popupIds);
   const browserSettings = new Map<ConnectorKind, string>();
   let cellCount = 0;
 
@@ -267,13 +269,17 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     });
   }
 
-  function rules(input: unknown, path: string, kind: unknown, op: unknown, fieldNames: ReadonlySet<string>): void {
+  function rules(input: unknown, path: string, moment: unknown, kind: unknown, op: unknown, fieldNames: ReadonlySet<string>): void {
     if (!object(input, path, ["how_often", "on_existing", ...FLAGS, ...FILTERS])) return;
     for (const key of FLAGS) {
       if (input[key] !== undefined && typeof input[key] !== "boolean") issue(path + "." + key, "invalid_flag", "Choose whether this rule applies.");
     }
     for (const key of FILTERS) {
       if (input[key] !== undefined) list(input[key], path + "." + key, (item, p) => {
+        if (key === "popups") {
+          if (!populated(item) || popupIds?.has(item) === false) issue(p, "invalid_popup", "Choose a pop-up of this funnel.");
+          return;
+        }
         if (typeof item !== "string") issue(p, "invalid_filter", "Choose a text value for this rule.");
         else if (key === "require" && !fieldNames.has(item)) issue(p, "unknown_field", "Choose a required field from this cell.");
         else if (key === "existing_fields" && !fieldNames.has(item)) issue(p, "unknown_field", "Choose a field from this cell.");
@@ -292,19 +298,34 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (input.existing_fields !== undefined && (kind !== "app_account" || op !== "profile")) {
       issue(path + ".existing_fields", "invalid_existing_rule", "Only an app account answers save can choose the fields sent for an existing account.");
     }
-    if (input.on_existing !== undefined && (kind !== "app_account" || op !== "register" || !choice(input.on_existing, ["reset_password", "none"]))) {
+    if (input.on_existing === SKIP_RETURNING_PURCHASE) {
+      if (moment !== "purchase" || kind === "app_account") {
+        issue(path + ".on_existing", "invalid_existing_rule", "Choose this rule for a purchase event.");
+      }
+    } else if (input.on_existing !== undefined && (kind !== "app_account" || op !== "register" || !choice(input.on_existing, ["reset_password", "none"]))) {
       issue(path + ".on_existing", "invalid_existing_rule", "When registering an app account, choose whether to send a password reset.");
     }
   }
 
-  function cell(input: unknown, path: string): void {
-    if (!object(input, path, ["key", "connector_id", "event", "op", "fields", "rules"])) return;
+  function registerMessages(input: unknown, path: string): void {
+    if (!object(input, path, REGISTER_MESSAGE_KEYS)) return;
+    const entries = Object.entries(input);
+    if (!entries.length) issue(path, "empty_messages", "Enter at least one sign-up message.");
+    for (const [key, text] of entries) {
+      const fieldPath = path + "." + key;
+      if (!isRegisterMessageText(text)) issue(fieldPath, "invalid_message", "Enter a message of up to 120 characters.");
+      noVault(text, fieldPath);
+    }
+  }
+
+  function cell(input: unknown, path: string, moment: unknown): void {
+    if (!object(input, path, ["key", "connector_id", "event", "op", "fields", "rules", "messages", "wait_s"])) return;
     if (!populated(input.key)) issue(path + ".key", "invalid_key", "Enter a key for this cell.");
     else if (keys.has(input.key)) issue(path + ".key", "duplicate_key", "Each cell needs its own key.");
     else keys.add(input.key);
     noVault(input.key, path + ".key");
     const target = typeof input.connector_id === "string" ? connectors.get(input.connector_id) : undefined;
-    if (!target) issue(path + ".connector_id", "unknown_connector", "Choose a connector from this quote.");
+    if (!target) issue(path + ".connector_id", "unknown_connector", "Choose a connector from this funnel.");
     else checkDestination(target, path + ".connector_id");
     const kind = target?.kind;
     if (!isCellEvent(input.event, kind, input.op)) {
@@ -312,6 +333,15 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     }
     noVault(input.event, path + ".event");
     if (input.op !== undefined && !choice(input.op, OPS)) issue(path + ".op", "invalid_action", "Choose a supported action.");
+    const register = kind === "app_account" && input.op === "register";
+    if (input.messages !== undefined) {
+      if (register) registerMessages(input.messages, path + ".messages");
+      else issue(path + ".messages", "invalid_messages", "Set sign-up messages only for app account registration.");
+    }
+    if (input.wait_s !== undefined) {
+      if (!register) issue(path + ".wait_s", "invalid_wait", 'Set "Wait at most" only for app account registration.');
+      else if (!isRegisterWait(input.wait_s)) issue(path + ".wait_s", "invalid_wait", "Enter a whole number of seconds from 1 to 120.");
+    }
     if (Array.isArray(input.fields) && input.fields.length > 40) issue(path + ".fields", "field_count", "Use at most 40 fields in a cell.");
     const browserOnlyRule = record(input.rules) && input.rules.browser_only === true;
     const browserOnly = (kind !== undefined && BROWSER_KINDS.has(kind))
@@ -344,7 +374,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const message = pixelFieldIssue(kind, input.event, input.fields);
       if (message) issue(path + ".fields", "missing_pixel_field", message);
     }
-    rules(input.rules, path + ".rules", kind, input.op, fieldNames);
+    rules(input.rules, path + ".rules", moment, kind, input.op, fieldNames);
   }
 
   try {
@@ -365,7 +395,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!object(row, path, ["moment", "cells"])) return;
     if (!choice(row.moment, DYN_MOMENTS)) issue(path + ".moment", "invalid_moment", "Choose a supported moment.");
     if (Array.isArray(row.cells)) cellCount += row.cells.length;
-    list(row.cells, path + ".cells", cell);
+    list(row.cells, path + ".cells", (item, p) => cell(item, p, row.moment));
   });
   if (cellCount > 300) issue("plan", "cell_count", "Use at most 300 cells in the event plan.");
   return issues;

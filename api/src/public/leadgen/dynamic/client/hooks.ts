@@ -28,8 +28,11 @@ export interface LgDynHooks {
 export interface LgDynEngineApi {
   config: LgPublicConfig;
   answers(): Record<string, unknown>;
+  /** Record a visitor action under its authored answer name, attributed to the part's own section. */
+  recordAnswer?(field: string, value: unknown, questionId: string, host: HTMLElement): void;
   goTo(index: number): void;
-  next(): void;
+  /** Continue normally, optionally to the screen with this section public id. */
+  next(destination?: string): void;
   current(): number;
   sectionEl(index: number): HTMLElement | null;
 }

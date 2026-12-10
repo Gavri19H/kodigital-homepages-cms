@@ -1,5 +1,6 @@
 import { l1RuleFields, readL1Settings, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
 import type { quoteSections } from "../../../../public/leadgen/dynamic/l1/samples";
+import type { Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { dynReadyVariables, registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
 import { SPAN_TOKEN_RE, validateCalc, type CalcNode } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { AdminContext } from "../../offers-handlers";
@@ -8,8 +9,14 @@ export const REMOVED_VARIABLES_HEADER = "X-L1-Removed-Variables";
 // Read and save responses carry the stored revision in this header. The editor sends back
 // the revision it loaded; a save over someone else's newer save is refused.
 export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
-export const STALE_SAVE_MESSAGE = "Someone else saved this quote. Reload to see their changes.";
+export const STALE_SAVE_MESSAGE = "Someone else saved this funnel. Reload to see their changes.";
 const MAX_SETTINGS_BYTES = 256 * 1024;
+
+declare module "hono" {
+  interface ContextVariableMap {
+    l1SavedQuoteId?: number;
+  }
+}
 
 async function quoteId(c: AdminContext): Promise<number | null> {
   const { idSelector } = await import("../../offers-handlers");
@@ -25,7 +32,7 @@ async function quoteId(c: AdminContext): Promise<number | null> {
 function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) {
   return async (c: AdminContext) => {
     const id = await quoteId(c);
-    return id === null ? c.json({ error: "Quote not found" }, 404) : handler(c, id);
+    return id === null ? c.json({ error: "Funnel not found" }, 404) : handler(c, id);
   };
 }
 
@@ -163,9 +170,10 @@ function dynRuleVariable(field: string): string | undefined {
   if (timer) return `timer:${timer[1]}`;
 }
 
-async function removalIssues(
+async function checkRemovals(
   db: D1Database, id: number, previous: L1Settings, next: L1Settings, removedInTab: ReadonlySet<string>,
-): Promise<DynIssue[]> {
+): Promise<{ issues: DynIssue[]; withheldSamples: Set<string> }> {
+  const withheldSamples = new Set<string>();
   const remaining = definitions(next);
   const removed = definitions(previous);
   for (const ref of remaining.keys()) {
@@ -206,9 +214,10 @@ async function removalIssues(
     const questions = questionSamples(sections, previous.samples, new Date().toISOString().slice(0, 10));
     for (const ref of questions.hiddenRefs) {
       if (Object.hasOwn(next.samples, ref)) {
-        return [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }];
+        return { issues: [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }], withheldSamples };
       }
-      removed.delete(ref);
+      // GET omitted this stored sample. Its absence from the draft isn't a removal.
+      if (removed.delete(ref)) withheldSamples.add(ref);
     }
     if (removed.size) {
       ruleAnswers = questions.answerRefsByField;
@@ -254,9 +263,10 @@ async function removalIssues(
     }
     visit(calc.tree);
   }
-  return [...uses].map(([ref, places]) => ({
+  const issues = [...uses].map(([ref, places]) => ({
     path: ref, code: "variable_in_use", message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
   }));
+  return { issues, withheldSamples };
 }
 
 async function putVariables(c: AdminContext, id: number): Promise<Response> {
@@ -293,20 +303,86 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   // The editor may reuse an ID after Remove. Preserve that removal intent, even
   // when the submitted list already contains a new calculation or timer with the ID.
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
-  const used = await removalIssues(db, id, previous, settings as L1Settings, removedInTab);
+  const next = settings as L1Settings;
+  const { issues: used, withheldSamples } = await checkRemovals(db, id, previous, next, removedInTab);
   if (used.length) return c.json({ issues: used }, 409);
-  const write = await db.prepare(`
-    INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
-    ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-    WHERE leadgen_dyn_quote_settings.json = ?
-  `).bind(id, variablesArea.area, JSON.stringify(settings), row?.json ?? null).run();
-  if (write.meta.changes === 0) return c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
-  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(JSON.stringify(settings)) });
+  let toStore = next;
+  if (withheldSamples.size) {
+    // Keep surviving keys in stored order so opening and saving yields the same JSON.
+    const retained = Object.entries(previous.samples).filter(([ref]) => withheldSamples.has(ref) || Object.hasOwn(next.samples, ref));
+    toStore = { ...next, samples: { ...Object.fromEntries(retained), ...next.samples } };
+    const issues = variablesArea.validate(toStore);
+    if (issues.length) return c.json({ issues }, 400);
+  }
+  const json = JSON.stringify(toStore);
+  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
+  const unchanged = !row && !toStore.calcs.length && !toStore.timers.length && !Object.keys(toStore.samples).length;
+  if (unchanged) {
+    // Saving the no-row default never creates a row: a stored area turns the
+    // dynamic engine on for a live classic funnel. The revision stays the no-row one.
+  } else if (row?.json === json) {
+    // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
+    if ((await storedRow(db, id))?.json !== json) return conflict();
+  } else {
+    if (withheldSamples.size && new TextEncoder().encode(json).byteLength > MAX_SETTINGS_BYTES) return tooLarge();
+    const write = await db.prepare(`
+      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
+      WHERE leadgen_dyn_quote_settings.json = ?
+    `).bind(id, variablesArea.area, json, row?.json ?? null).run();
+    if (write.meta.changes === 0) return conflict();
+    c.set("l1SavedQuoteId", id);
+  }
+  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(unchanged ? null : json) });
 }
 
 async function example(c: AdminContext, id: number): Promise<Response> {
   const { readJsonBody } = await import("../../offers-handlers");
   const body = (await readJsonBody(c)) ?? {};
+  const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
+  if ("ref" in body && !("tree" in body)) {
+    const { varsOption } = await import("../../../../public/leadgen/dynamic/l1/vars-option");
+    const issues = varsOption.validate({ spans: { preview: { var: body.ref, format: body.format } } }, {});
+    if (issues.length) return c.json({ issues }, 400);
+    const ref = body.ref as string;
+    let format = body.format as string | undefined;
+    const settings = await readL1Settings(c.env.DB, id);
+    const samples = await readVariableSamples(c.env.DB, id, settings, Date.now());
+    const { formatValue } = await import("../../../../public/leadgen/dynamic/l1/formats");
+    const context: Parameters<typeof formatValue>[2] = { locale: "en-US" };
+    const currency = samples.resolve("ready:currency");
+    if (typeof currency === "string") context.currency = currency;
+
+    const source = format === "unit_visitor" ? settings.calcs.find(calc => "calc:" + calc.id === ref)?.unit_from ?? ref : ref;
+    const answer = samples.answersByRef.get(source);
+    if (source.startsWith("answer:") && (!answer || answer.variable.choices || (format === "unit_visitor" && answer.units))) {
+      const { answerQuestionsBySection } = await import("../../../../public/leadgen/dynamic/l1/answer-questions");
+      const questions = answerQuestionsBySection(samples.sections).flatMap(section => section.questions);
+      const name = source.slice("answer:".length);
+      const named = questions.find(q => q.key === name || q.alias === name);
+      const question = named ?? questions.find(q => q.fields.some(field => field.spec.field === name));
+      const field = named ? named.fields[0] : question?.fields.find(field => field.spec.field === name);
+      if (ref === source) {
+        context.choices = field?.rule?.stored_choices?.map(({ stored, label }) => ({ value: stored, label }))
+          ?? field?.rule?.choices;
+      }
+      if (format === "unit_visitor" && question?.node.type === "NumberInputQuestion" && field) {
+        const { groups } = await import("../../../../public/leadgen/dynamic/l2/units");
+        const { UNIT_CHOSEN_PREFIX, unitName } = await import("../../../../public/leadgen/dynamic/l2/shared/units-math");
+        const unitGroup = groups.find(group => group.key === "units")!;
+        const units = unitGroup.project(object(question.node.props?.dyn)?.units, question.node) as
+          (Units & { base: string; alt: string; factor: number }) | undefined;
+        if (units) {
+          const alternate = samples.resolve(UNIT_CHOSEN_PREFIX + field.spec.field) === unitName(units, "b");
+          context.unit = { ...units, chosen: alternate ? "alt" : "base" };
+          // The visitor displays the alternate height as feet and inches (l1/client/fill.ts).
+          if (alternate && units.pair === "cm_ftin") format = "cm_ftin";
+        }
+      }
+    }
+    const value = samples.resolve(ref) ?? null;
+    return c.json({ value, text: formatValue(value, format, context) });
+  }
   const treeIssues = validateCalc(body.tree);
   if (treeIssues.length) return c.json({ issues: treeIssues }, 400);
   const settingsIssues = variablesArea.validate(body.settings);
@@ -316,7 +392,6 @@ async function example(c: AdminContext, id: number): Promise<Response> {
   // Evaluate the draft with the same raw samples, rule fields and result formatting
   // as the saved rows. Saved calculation IDs are c + digits.
   const draft = { id: "preview", label: "Preview", tree: body.tree as CalcNode };
-  const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
   const { calculation } = await readVariableSamples(c.env.DB, id, { ...settings, calcs: [...settings.calcs, draft] }, Date.now());
   const { value, text } = calculation(draft.id);
   return c.json({ value, text });
@@ -325,6 +400,9 @@ async function example(c: AdminContext, id: number): Promise<Response> {
 export function registerL1AdminRoutes(): void {
   const path = "l1/variables";
   registerDynAdminRoute({ lane: "l1", method: "GET", path, handler: withQuote(getVariables) });
-  registerDynAdminRoute({ lane: "l1", method: "PUT", path, handler: withQuote(putVariables), publicChange: { quoteId } });
+  registerDynAdminRoute({
+    lane: "l1", method: "PUT", path, handler: withQuote(putVariables),
+    publicChange: { quoteId: async c => c.get("l1SavedQuoteId") ?? null },
+  });
   registerDynAdminRoute({ lane: "l1", method: "POST", path: `${path}/example`, handler: withQuote(example) });
 }

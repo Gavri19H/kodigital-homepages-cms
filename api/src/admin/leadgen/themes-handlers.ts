@@ -27,6 +27,8 @@ import {
   THEME_RECORD_ROLE_KEYS,
   isThemeRecordFontName,
   readRecordHeadlineType,
+  validateThemeControlsExtras,
+  validateThemeTypographyExtras,
   type ThemeDisplaySizeScale,
   type ThemeRecord,
   type ThemeRecordButtonStyle,
@@ -198,7 +200,7 @@ function mergeThemeDyn(
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values.
-function validateThemeBody(
+export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
 ): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {
@@ -329,7 +331,8 @@ function validateThemeBody(
     // means Theme default and writes nothing, so a body without them saves
     // exactly as before.
     const headlineType = readRecordHeadlineType(typography);
-    Object.assign(errors, headlineType.errors);
+    const typographyExtras = validateThemeTypographyExtras(typography);
+    Object.assign(errors, headlineType.errors, typographyExtras.errors);
     if (
       isThemeRecordFontName(headline) &&
       isThemeRecordFontName(body) &&
@@ -340,7 +343,7 @@ function validateThemeBody(
     ) {
       outTypography = { headline_font: headline, body_font: body, base_px: basePx };
       if (outDisplaySize !== undefined) outTypography.display_size = outDisplaySize;
-      Object.assign(outTypography, headlineType.value);
+      Object.assign(outTypography, headlineType.value, typographyExtras.value);
     }
   }
 
@@ -375,11 +378,14 @@ function validateThemeBody(
     if (!cornersOk) {
       errors["controls.corners"] = mustBeOneOf("Corners", THEME_RECORD_CORNERS, buttonsPane, CORNERS_WORDS);
     }
+    const controlsExtras = validateThemeControlsExtras(controls);
+    Object.assign(errors, controlsExtras.errors);
     if (fieldHeightOk && buttonSizeOk && cornersOk) {
       outControls = {
         field_height: fieldHeight as ThemeRecord["controls"]["field_height"],
         button_size: buttonSize as ThemeRecord["controls"]["button_size"],
         corners: corners as ThemeRecord["controls"]["corners"],
+        ...controlsExtras.value,
       };
     }
   }
@@ -626,6 +632,24 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
+  // The library posts a full source record. Its id is never reused. Refuse
+  // a lossy copy when this version of the validator cannot store a field.
+  if (typeof body.id === "string") {
+    const stored: Record<string, unknown> = value;
+    const missing: string[] = [];
+    for (const [key, group] of Object.entries(body)) {
+      if (key === "id") continue;
+      const saved = stored[key];
+      if (saved === undefined) missing.push(key);
+      else if (isRecord(group) && isRecord(saved)) {
+        for (const field of Object.keys(group)) {
+          if (!Object.hasOwn(saved, field)) missing.push(`${key}.${field}`);
+        }
+      }
+    }
+    if (missing.length) return c.json({ error: `This library cannot copy these settings yet: ${missing.join(", ")}.` }, 400);
+  }
+
   const existing = await readThemeRecords(c.env.CACHE);
   const id = mintThemeId(value.name, new Set(Object.keys(existing)));
   const record: ThemeRecord = { id, ...value };
@@ -649,15 +673,16 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const { value, errors } = validateThemeBody(body, current);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
-  const record: ThemeRecord = { id, ...value };
-  // v3.1 §10.4/§12 (fix round 2): only a REAL content change invalidates
-  // downstream caches — a byte-identical PATCH (re-saving the same values)
-  // is a no-op save, the SAME discipline the funnel/variant PUT no-op-save
-  // guards already apply (frame-handlers.ts / quotes-handlers.ts).
-  const changed = JSON.stringify(current) !== JSON.stringify(record);
+  const record: ThemeRecord = Object.keys(body).length === 1 && body.name !== undefined
+    ? { ...current, name: value.name }
+    : { id, ...value };
+  if (JSON.stringify(current) === JSON.stringify(record)) {
+    return c.json({ item: current, items: Object.values(existing) });
+  }
+
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
-  const warning = changed ? await refreshThemeConsumers(c, id, "leadgen.theme.update") : null;
+  const warning = await refreshThemeConsumers(c, id, "leadgen.theme.update");
   const payload: Record<string, unknown> = { item: record, items: Object.values(next) };
   if (warning !== null) payload["cache_refresh_warning"] = warning;
   return c.json(payload);

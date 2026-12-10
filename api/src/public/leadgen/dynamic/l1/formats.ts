@@ -1,8 +1,14 @@
+import type { VarSpan } from "../shared/variables";
 import { finiteNumber, isoDateMillis, roundNumber } from "./calc";
+
+const ROUND_DIGITS = { whole: 0, dec1: 1, dec2: 2 } as const;
+type SpanRound = keyof typeof ROUND_DIGITS;
+export type ValueSpan = VarSpan & { round?: SpanRound };
 
 type ValueType = "number" | "money" | "date" | "text" | "bool" | "timer" | "choice";
 type FormatContext = {
   locale: string;
+  round?: SpanRound;
   currency?: string;
   choices?: ReadonlyArray<{ value: unknown; label: string }>;
   unit?: { base: string; alt: string; factor: number; chosen: "base" | "alt" };
@@ -39,7 +45,13 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   // The operator's own joining word follows a colon in the stored format: "list: y ".
   { id: "list", label: "A, B and C", for: ["choice"] },
   { id: "list_each", label: "A and B and C", for: ["choice"] },
+  { id: "text_lower", label: "lower case", for: ["text", "choice"] },
+  { id: "text_capitalised", label: "Capitalised", for: ["text", "choice"] },
+  { id: "text_caps", label: "CAPITALS", for: ["text", "choice"] },
 ];
+
+export const SLIDER_FORMAT_IDS: readonly string[] = /* @__PURE__ */ FORMAT_DEFS.flatMap(({ id }) =>
+  ["thousands", "compact", "money", "money_whole"].includes(id) ? [id] : []);
 
 // Only the value of a unit the visitor chose has unit names to spell, so this format is
 // offered where its spellings can be typed ("unit_label:lbs=lb"), not in every text picker.
@@ -63,6 +75,10 @@ export function ownValue<T>(record: Record<string, T>, key: string): T | undefin
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
+export function isSpanRound(value: unknown): value is SpanRound {
+  return typeof value === "string" && ownValue(ROUND_DIGITS, value) !== undefined;
+}
+
 function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (Array.isArray(value)) return value.map(asText).join(", ");
@@ -70,8 +86,29 @@ function asText(value: unknown): string {
   return /^(NaN|-?Infinity|undefined)$/.test(text) ? "" : text;
 }
 
-function roundedWithSuffix(value: number, suffix: string): string {
-  return Number.isFinite(value) ? Math.round(value) + suffix : "";
+export function isLettersFormat(id: string | undefined): boolean {
+  return id === "text_lower" || id === "text_capitalised" || id === "text_caps";
+}
+
+export function formatLetters(text: string, id: string, locale: string): string {
+  try {
+    if (id === "text_lower") return text.toLocaleLowerCase(locale);
+    if (id === "text_caps") return text.toLocaleUpperCase(locale);
+    if (id === "text_capitalised") {
+      return text.replace(/(\p{L})([\p{L}\p{M}\p{N}'\u2019]*)/gu,
+        (_, first: string, rest: string) => first.toLocaleUpperCase(locale) + rest);
+    }
+  } catch (error) {
+    // Keep the displayed words if a stored language tag is malformed.
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return text;
+}
+
+function roundedWithSuffix(value: number, suffix: string, round?: SpanRound): string {
+  if (!Number.isFinite(value)) return "";
+  const text = round ? fixed(value, ROUND_DIGITS[round]) : String(Math.round(value));
+  return text && text + suffix;
 }
 
 function clockTime(seconds: number, withHours: boolean): string {
@@ -95,17 +132,18 @@ const numberFormats: Record<string, (value: number, ctx: FormatContext) => strin
   percent: n => roundedWithSuffix(n * 100, "%"),
   thousands: (n, ctx) => new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 0 }).format(n),
   compact: (n, ctx) => new Intl.NumberFormat(ctx.locale, compactOptions).format(n),
-  kg_lbs: n => roundedWithSuffix(n * 2.205, " lbs"),
-  lbs_kg: n => roundedWithSuffix(n / 2.205, " kg"),
-  cm_in: n => roundedWithSuffix(n / 2.54, " in"),
-  cm_ftin: n => {
-    const inches = Math.round(n / 2.54);
-    return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
+  kg_lbs: (n, { round }) => roundedWithSuffix(n * 2.205, " lbs", round),
+  lbs_kg: (n, { round }) => roundedWithSuffix(n / 2.205, " kg", round),
+  cm_in: (n, { round }) => roundedWithSuffix(n / 2.54, " in", round),
+  cm_ftin: (n, { round }) => {
+    const digits = round ? ROUND_DIGITS[round] : 0;
+    const inches = roundNumber(n / 2.54, digits);
+    return inches === undefined ? "" : `${Math.floor(inches / 12)} ft ${(inches % 12).toFixed(digits)} in`;
   },
-  unit_visitor: (n, { unit }) => {
-    if (!unit) return String(n);
-    if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt);
-    return roundedWithSuffix(n, " " + unit.base);
+  unit_visitor: (n, { unit, round }) => {
+    if (!unit) return round ? fixed(n, ROUND_DIGITS[round]) : String(n);
+    if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt, round);
+    return roundedWithSuffix(n, " " + unit.base, round);
   },
   mmss: n => clockTime(n, false),
   hmmss: n => clockTime(n, true),
@@ -142,8 +180,10 @@ export function formatValue(value: unknown, format: string | undefined, ctx: For
     const joiner = words || " and ";
     return items.length ? items.join(formatId === "list" ? ", " : joiner) + joiner + last : last || "";
   }
-  if (choices && (!formatId || formatId === "words")) {
-    return Array.isArray(value) ? value.map(label).join(", ") : label(value);
+  const letters = isLettersFormat(formatId);
+  if (letters || (choices && (!formatId || formatId === "words"))) {
+    const text = Array.isArray(value) ? value.map(label).join(", ") : label(value);
+    return letters ? formatLetters(text, formatId, ctx.locale) : text;
   }
   if (formatId === "unit_label") {
     // "lbs=lb/kg=kilograms": a unit name the visitor can choose, then the operator's spelling.

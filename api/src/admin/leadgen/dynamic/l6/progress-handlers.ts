@@ -3,6 +3,12 @@ import { progressArea, type ProgressSettings } from "../../../../public/leadgen/
 import type { DynAdminRoute, DynIssue } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 
+declare module "hono" {
+  interface ContextVariableMap {
+    l6SavedQuoteId?: number;
+  }
+}
+
 type Screen = { section_public_id: string; name: string; position: number };
 const path = "l6/progress";
 // Both reads and guarded writes use the same quote (q) and eligible page order.
@@ -24,14 +30,6 @@ const selectSettings = "SELECT json FROM leadgen_dyn_quote_settings WHERE quote_
 function requestedQuote(c: AdminContext) {
   const selector = idSelector("quote", c.req.query("quote") ?? "");
   return selector && { where: selector.column === "id" ? "q.id = ?" : "q.public_id = ?", value: selector.value };
-}
-
-async function resolveQuoteId(c: AdminContext): Promise<number | null> {
-  const target = requestedQuote(c);
-  if (!target) return null;
-  const quote = await c.env.DB.prepare(`SELECT q.id FROM leadgen_quotes q WHERE ${target.where}`)
-    .bind(target.value).first<{ id: number }>();
-  return quote?.id ?? null;
 }
 
 async function readSnapshot(c: AdminContext) {
@@ -58,7 +56,7 @@ function checkMembership(settings: ProgressSettings, screens: Screen[]) {
   function check(ids: string[], field: string, group: string) {
     for (const id of ids) picked.add(id);
     if (ids.some(id => !eligible.has(id))) {
-      issues.push({ path: field, code: "screen_not_in_quote", message: `For ${group}, choose screens from this quote's screen list.` });
+      issues.push({ path: field, code: "screen_not_in_quote", message: `For ${group}, choose screens from this funnel's screen list.` });
     }
   }
   if (settings.sections) {
@@ -79,11 +77,25 @@ function staleSettings(c: AdminContext): Response {
   return c.json({ error: "The progress settings or screens changed. Try saving again." }, 412);
 }
 
+function updateMembership(stored?: string[], requested?: string[]) {
+  if (!stored || !requested) return;
+  const wanted = new Set(requested);
+  for (let i = stored.length - 1; i >= 0; i--) {
+    if (!wanted.has(stored[i]!)) stored.splice(i, 1);
+  }
+  let at = stored.length;
+  for (const id of requested.slice().reverse()) {
+    const found = stored.indexOf(id);
+    if (found === -1) stored.splice(at, 0, id);
+    else at = found;
+  }
+}
+
 export const progressGetRoute: DynAdminRoute = {
   lane: "l6", method: "GET", path,
   async handler(c) {
     const snapshot = await readSnapshot(c);
-    if (!snapshot) return c.json({ error: "Quote not found" }, 404);
+    if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
     c.header("ETag", snapshot.etag);
     return c.json(snapshot.data);
   },
@@ -91,10 +103,10 @@ export const progressGetRoute: DynAdminRoute = {
 
 export const progressPutRoute: DynAdminRoute = {
   lane: "l6", method: "PUT", path,
-  publicChange: { quoteId: resolveQuoteId },
+  publicChange: { quoteId: async c => c.get("l6SavedQuoteId") ?? null },
   async handler(c) {
     const snapshot = await readSnapshot(c);
-    if (!snapshot) return c.json({ error: "Quote not found" }, 404);
+    if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
     const issues = progressArea.validate(body);
     if (issues.length) return invalidSettings(c, issues);
@@ -102,7 +114,11 @@ export const progressPutRoute: DynAdminRoute = {
     const ifMatch = c.req.header("If-Match")?.trim();
     // The quote exists, so its GET representation also exists for If-Match: *.
     const conditional = ifMatch !== undefined && ifMatch !== "*";
-    if (conditional && !ifMatch.split(",").some(tag => tag.trim() === snapshot.etag)) return staleSettings(c);
+    // The tag hashes the screens and settings, not the reply bytes. The edge marks it weak
+    // (W/"...") when it compresses the GET reply, so W/ is ignored here; the write below
+    // still re-checks the exact screens and settings.
+    const matches = (tag: string) => tag.trim().replace(/^W\//, "") === snapshot.etag;
+    if (conditional && !ifMatch.split(",").some(matches)) return staleSettings(c);
     const selection = checkMembership(settings, snapshot.data.screens);
     if (selection.issues.length) return invalidSettings(c, selection.issues);
     // Always check eligibility inside the write. Conditional saves also compare the ordered
@@ -111,17 +127,31 @@ export const progressPutRoute: DynAdminRoute = {
       ? `(${selectScreens}) = ? AND (${selectSettings}) IS ?`
       : `NOT EXISTS (SELECT value FROM json_each(?) EXCEPT SELECT section_public_id FROM (${selectPlacements}))`;
     const expected = conditional ? [snapshot.placements, snapshot.json] : [JSON.stringify(selection.picked)];
+    let json = JSON.stringify(settings);
+    if (conditional && snapshot.json && snapshot.data.settings && snapshot.json !== JSON.stringify(snapshot.data.settings)) {
+      // For membership-only edits, retain valid stored details the GET projects away.
+      const stored = JSON.parse(snapshot.json) as ProgressSettings;
+      if (settings.counter?.hide_on.length) stored.counter ??= { hide_on: [] };
+      updateMembership(stored.counter?.hide_on, settings.counter?.hide_on);
+      updateMembership(stored.sections?.hide_on, settings.sections?.hide_on);
+      settings.sections?.segments.forEach((segment, i) => updateMembership(stored.sections?.segments[i]?.screens, segment.screens));
+      if (JSON.stringify(progressArea.project(stored)) === json) json = JSON.stringify(stored);
+    }
+    // A stored area turns the dynamic engine on for a live classic funnel. Saving the
+    // no-row default (neither style on), or the stored bytes again, never writes.
+    if (snapshot.json === null ? Object.keys(settings).length === 0 : snapshot.json === json) return c.json(settings);
     const result = await c.env.DB.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       SELECT q.id, 'progress', ?, datetime('now') FROM leadgen_quotes q WHERE q.id = ? AND ${guard}
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-    `).bind(JSON.stringify(settings), snapshot.id, ...expected).run();
+    `).bind(json, snapshot.id, ...expected).run();
     if (result.meta.changes === 0) {
       if (conditional) return staleSettings(c);
       return invalidSettings(c, [{
-        path: "", code: "screen_not_in_quote", message: "A screen you picked is no longer available. Choose screens from this quote's current list.",
+        path: "", code: "screen_not_in_quote", message: "A screen you picked is no longer available. Choose screens from this funnel's current list.",
       }]);
     }
+    c.set("l6SavedQuoteId", snapshot.id);
     return c.json(settings);
   },
 };

@@ -3,9 +3,10 @@ import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
+import { loadProductOffer } from "../../l8/store";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
-import type { Product } from "../../shared/product-offer";
+import { planTypeOf, type Product } from "../../shared/product-offer";
 import { base64UrlDecode, base64UrlEncode } from "../../shared/test-visit";
 import {
   firstAcquisitionFromSubscriptions, isFirstTimeFromList, listCustomerSubscriptions, matchesFailedCreate, selectFailedCreateMatch,
@@ -145,7 +146,10 @@ async function readSelection(c: PaymentContext) {
   if (!isRecord(body)) throw new OfferError("VALIDATION_BODY", 400);
   // Standalone mounts may select a regular product. Only an L8 ticket can select a price list.
   const useFallback = body.use_fallback === true;
-  const claims = body.ticket === undefined && !useFallback ? undefined : await checkTicket(c.env, body);
+  // An extra list the ticket did not grant (the quote applies it nowhere) prices at the normal price below.
+  const askedList = body.price_list_id;
+  const claims = body.ticket === undefined && !useFallback ? undefined
+    : await checkTicket(c.env, { ...body, price_list_id: typeof askedList === "string" ? undefined : askedList });
   if (typeof body.quote_id !== "string" || !body.quote_id || typeof body.offer_id !== "string" || !body.offer_id) {
     throw new OfferError("VALIDATION_BODY", 400);
   }
@@ -153,9 +157,13 @@ async function readSelection(c: PaymentContext) {
   const quote = await c.env.DB.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
     .bind(body.quote_id).first<{ id: number }>();
   if (!quote) throw new OfferError("QUOTE_NOT_FOUND", 404);
+  let priceListId = claims && typeof askedList === "string" ? askedList : undefined;
+  if (claims && priceListId !== undefined && !claims.pl.includes(priceListId)) {
+    if (!await ungrantedExtraList(c.env.DB, body.offer_id, priceListId)) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
+    priceListId = undefined;
+  }
   const offer = await loadPaymentOffer(c.env, body.offer_id);
   const product = findProduct(offer, body.product_id);
-  const priceListId = claims && typeof body.price_list_id === "string" ? body.price_list_id : undefined;
   if (priceListId !== undefined && !couponFor(offer, priceListId, product.id)) {
     // A signed list can change after the ticket is issued. Never silently charge the undiscounted price.
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
@@ -171,6 +179,12 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   }
   return { body, quoteId: quote.id, ...mapped };
+}
+
+// An extra list of this offer that the signed ticket left out: the quote never applies it.
+async function ungrantedExtraList(db: D1Database, offerId: string, priceListId: string): Promise<boolean> {
+  const doc = await loadProductOffer(db, offerId);
+  return !!doc?.price_lists.some(list => list.id === priceListId && list.kind === "extra");
 }
 
 export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, product: Product, priceListId?: string) {
@@ -196,17 +210,11 @@ function publicAppBase(base: string | undefined): string | undefined {
   return undefined;
 }
 
-function checkoutPlanType(product: Product, unit = product.period?.unit, count = product.period?.count): string {
-  if (product.plan_type_label !== undefined) return product.plan_type_label;
-  if (product.kind !== "subscription" || unit === undefined || count === undefined) return product.kind;
-  return product.renews_into && product.renews_into !== product.id && unit === "week" && count === 1
-    ? "1_week_trial" : `${count}_${unit}`;
-}
-
 async function preparePrice(env: Env, selection: Selection) {
   const { offer, product, priceListId, regularPriceOnly } = selection;
   const currency = offer.currency_display.toLowerCase();
   const listItem = listItemFor(offer, priceListId, product.id);
+  const offerPlanType = planTypeOf(product);
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
@@ -215,20 +223,21 @@ async function preparePrice(env: Env, selection: Selection) {
       selection.body.mode !== "one_tap" && (product.trial_days ?? 0) > 0;
     return {
       amountCents: trial ? 0 : listItem?.price_cents ?? productPrice,
-      currency, planType: checkoutPlanType(product),
+      currency, planType: offerPlanType,
     };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
   const plans = await requestedPlans(env, offer, product);
-  const { planType } = plans;
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
     static: offer.label_settings, userId: "",
   });
+  // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
+  const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     amountCents: expectedFirstCharge.amount ?? productPrice,
-    currency: expectedFirstCharge.currency.toLowerCase(), planType,
+    currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
   };
 }
 
@@ -413,7 +422,8 @@ async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
-  return { plan, renewalPlan, planType: checkoutPlanType(product, plan.interval, plan.intervalCount), trialDays: product.trial_days };
+  const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
+  return { plan, renewalPlan, planType, trialDays: product.trial_days };
 }
 
 type CheckoutPlans = Awaited<ReturnType<typeof requestedPlans>>;

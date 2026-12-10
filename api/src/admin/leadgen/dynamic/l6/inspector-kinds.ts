@@ -18,7 +18,7 @@ export const cycleChoicesRoute: DynAdminRoute = {
     const quote = id && await db.prepare(id.column === "id"
       ? "SELECT id FROM leadgen_quotes WHERE id = ?" : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
     ).bind(id.value).first<{ id: number }>();
-    if (!quote) return c.json({ error: "Quote not found" }, 404);
+    if (!quote) return c.json({ error: "Funnel not found" }, 404);
 
     // Name each question exactly as the variable picker does: its Analytics ID, else its id
     // name (answer:q_<id>), plus the id name it keeps after an Analytics ID is added.

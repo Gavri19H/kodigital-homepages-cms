@@ -34,6 +34,175 @@ export function placeOnCorner(el: HTMLElement, at: string): void {
 
 const MEDIA = "img,svg,video,canvas,picture";
 
+// These boxes place a part in its parent layout. A real container is a part
+// in its own right: a child's override stops inside that container.
+const spaceWrappers = ".lg-el,.lg-qgrid-q,.lg-field-box,.lg-field-boxed,.lg-continue-slot,[data-selection-wrap]";
+type Edge = "top" | "bottom";
+type Margins = Record<Edge, Map<HTMLElement, string>>;
+
+function layoutRows(parent: HTMLElement) {
+  const items = Array.from(parent.children) as HTMLElement[];
+  const visible = items.filter(item => {
+    if (!item.getClientRects().length) return false;
+    const { position } = window.getComputedStyle(item);
+    return position !== "absolute" && position !== "fixed";
+  });
+  const style = window.getComputedStyle(parent);
+  const grid = style.display.includes("grid");
+  const flex = style.display.includes("flex");
+  const gap = (grid || flex) && parseFloat(style.rowGap) > 0 ? style.rowGap : "";
+  const rows: HTMLElement[][] = [];
+  if (flex && style.flexDirection.startsWith("row")) {
+    // Only horizontal Stacks wrap. The slots of a placement row share one
+    // line on desktop and become separate vertical items on a phone.
+    for (const item of visible) {
+      const row = rows[rows.length - 1];
+      const previous = row?.[row.length - 1];
+      const wraps = previous && style.flexWrap !== "nowrap" &&
+        (style.direction === "rtl" ? item.offsetLeft >= previous.offsetLeft : item.offsetLeft <= previous.offsetLeft);
+      if (!row || wraps) rows.push([item]);
+      else row.push(item);
+    }
+  } else {
+    // Resolved gridTemplateColumns lists one used track width per column,
+    // including after Columns or GridContainer stacks at a breakpoint.
+    const columns = grid ? style.gridTemplateColumns.split(/\s+/).length : 1;
+    for (let i = 0; i < visible.length; i += columns) rows.push(visible.slice(i, i + columns));
+  }
+  return { rows, gap };
+}
+
+function partMargins(parts: HTMLElement[]) {
+  const margins: Margins = { top: new Map(), bottom: new Map() };
+  const layouts = new Map<HTMLElement, ReturnType<typeof layoutRows>>();
+  const rowGaps = new Map<HTMLElement, string>();
+  function layout(parent: HTMLElement) {
+    const cached = layouts.get(parent);
+    if (cached) return cached;
+    const result = layoutRows(parent);
+    layouts.set(parent, result);
+    return result;
+  }
+  function clearFacing(box: HTMLElement, edge: Edge): void {
+    margins[edge].set(box, "0px");
+    // A lone wrapper can collapse with its child's own margin as well.
+    if (box.matches(spaceWrappers) || box.classList.contains("lg-el-row") || box.hasAttribute("data-lg-dyn")) {
+      const { rows } = layout(box);
+      for (const child of rows[edge === "top" ? 0 : rows.length - 1] ?? []) clearFacing(child, edge);
+    }
+  }
+  function setEdge(box: HTMLElement, edge: Edge, length: string): void {
+    const parent = box.parentElement;
+    if (!parent) return;
+    const { rows, gap } = layout(parent);
+    const index = rows.findIndex(row => row.includes(box));
+    if (index < 0) return;
+    const before = edge === "top";
+    const neighbours = rows[index + (before ? -1 : 1)];
+    const placementRow = parent.classList.contains("lg-el-row");
+    // Cells on one line share its outer edge. An unconfigured cell's own
+    // margin can hold the whole row away even after its gutter is removed.
+    if (neighbours || placementRow) {
+      for (const peer of rows[index]!) {
+        if (peer !== box && !margins[edge].has(peer)) clearFacing(peer, edge);
+      }
+    }
+    if (neighbours) {
+      for (const neighbour of neighbours) clearFacing(neighbour, before ? "bottom" : "top");
+      if (gap) rowGaps.set(parent, "0px");
+    } else if (placementRow) {
+      // The section floor falls on the whole row. Each outside-facing slot
+      // supplies its own margin inside it; an interior phone slot doesn't.
+      setEdge(parent, edge, "0px");
+    }
+    if (!box.classList.contains("lg-el-row")) clearFacing(box, edge);
+    margins[edge].set(box, length);
+  }
+  // A joint has one owner. When both parts pick a gap, the following part's
+  // top wins there, just as the section puts its stack margin on the follower.
+  for (const edge of ["bottom", "top"] as const) {
+    for (const part of parts) {
+      let box = part;
+      for (;;) {
+        // Some questions render their caption and helper as siblings of the
+        // hydration root. Keep those with the control when finding its edge.
+        if (edge === "top" && box.previousElementSibling?.classList.contains("lg-label")) {
+          box = box.previousElementSibling as HTMLElement;
+        } else if (edge === "bottom") {
+          while (box.nextElementSibling?.classList.contains("lg-field-help")) box = box.nextElementSibling as HTMLElement;
+        }
+        if (!box.parentElement?.matches(spaceWrappers)) break;
+        margins[edge].set(box, "0px");
+        box = box.parentElement;
+      }
+      setEdge(box, edge, part.getAttribute("data-lg-part-space")!);
+    }
+  }
+  // A grid track cannot shrink below zero. Subtracting a large gutter from
+  // a short part's own margins can therefore leave a gap. Replace the native
+  // row gutter and give it back only at joints that still use the layout gap.
+  for (const parent of rowGaps.keys()) {
+    const { rows, gap } = layout(parent);
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i]!;
+      if (row.some(box => margins.top.has(box)) || rows[i - 1]!.some(box => margins.bottom.has(box))) continue;
+      for (const box of row) {
+        const own = window.getComputedStyle(box).marginTop;
+        margins.top.set(box, parseFloat(own) ? `calc(${own} + ${gap})` : gap);
+      }
+    }
+  }
+  return { "margin-top": margins.top, "margin-bottom": margins.bottom, "row-gap": rowGaps };
+}
+
+const spacedSections = new WeakSet<HTMLElement>();
+function applyPartSpacing(section: HTMLElement): void {
+  if (spacedSections.has(section) || !section.querySelector("[data-lg-part-space]")) return;
+  spacedSections.add(section);
+  const prepared = new WeakSet<HTMLElement>();
+  const original: { box: HTMLElement; property: string; value: string; priority: string }[] = [];
+  function update(): void {
+    if (!section.getClientRects().length) return;
+    // Resolve the layout's own margins and gutter afresh at this breakpoint.
+    // This also restores the edges of neighbours which have hidden or moved.
+    for (const { box, property, value, priority } of original) box.style.setProperty(property, value, priority);
+    original.length = 0;
+    const parts = Array.from(section.querySelectorAll<HTMLElement>("[data-lg-part-space]"));
+    // The server sets the initial margin on the hydration root. From here the
+    // visible slot, label or helper owns the edge, including on viewport changes.
+    for (const part of parts) if (!prepared.has(part)) {
+      part.style.removeProperty("margin-block");
+      prepared.add(part);
+    }
+    const visible = parts.filter(part => part.getClientRects().length > 0);
+    for (const [property, targets] of Object.entries(partMargins(visible))) {
+      for (const [box, value] of targets) {
+        const current = box.style.getPropertyValue(property);
+        const priority = box.style.getPropertyPriority(property);
+        if (current === value && priority === "important") continue;
+        original.push({ box, property, value: current, priority });
+        box.style.setProperty(property, value, "important");
+      }
+    }
+  }
+  update();
+  let pending = false;
+  function schedule(): void {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; update(); });
+  }
+  window.addEventListener("resize", schedule);
+  if (typeof ResizeObserver === "function") new ResizeObserver(schedule).observe(section);
+  if (typeof MutationObserver === "function") {
+    new MutationObserver(records => {
+      if (records.some(record => record.type === "attributes" ||
+        Array.from(record.addedNodes).some(node => node.nodeType === 1) ||
+        Array.from(record.removedNodes).some(node => node.nodeType === 1))) schedule();
+    }).observe(section, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  }
+}
+
 // What a part draws: its picture, else its text, else its box.
 function drawn(part: Element): DOMRect {
   const media = part.querySelector(MEDIA);
@@ -86,6 +255,7 @@ export function drawStepLines(el: HTMLElement, colour = "border"): void {
 }
 
 export const placeHooks: Partial<LgDynHooks> = {
+  decorateSection(_config, el) { applyPartSpacing(el); },
   decorateComponent(comp: PlaceComponent, el) {
     const dyn = comp.dyn;
     if (dyn?.corner?.at) placeOnCorner(el, dyn.corner.at);

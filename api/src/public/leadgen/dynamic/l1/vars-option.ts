@@ -1,5 +1,6 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
-import { parseVarRef, type VarSpan } from "../shared/variables";
+import { parseVarRef } from "../shared/variables";
+import { isSpanRound, type ValueSpan } from "./formats";
 
 const SPAN_KEY = /^[a-z0-9_]{1,32}$/;
 
@@ -32,7 +33,7 @@ function checkFormat(format: unknown): string | undefined {
   return "Only the list and unit name formats take your own words after a colon.";
 }
 
-function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, VarSpan> } | undefined {
+function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, ValueSpan> } | undefined {
   if (!isRecord(value) || !isRecord(value.spans)) {
     issues.push({ path: "spans", code: "invalid_spans", message: "Variable spans must be an object." });
     return undefined;
@@ -40,7 +41,7 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, V
 
   const entries = Object.entries(value.spans);
   if (entries.length === 0) return undefined;
-  const spans: Record<string, VarSpan> = Object.create(null);
+  const spans: Record<string, ValueSpan> = Object.create(null);
   for (const [key, span] of entries) {
     const path = `spans.${key}`;
     if (!SPAN_KEY.test(key)) {
@@ -56,7 +57,23 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, V
       issues.push({ path: `${path}.format`, code: "invalid_span_format", message: formatIssue });
       continue;
     }
-    spans[key] = typeof format === "string" ? { var: span.var, format } : { var: span.var };
+    const projected: ValueSpan = typeof format === "string" ? { var: span.var, format } : { var: span.var };
+    if (span.round !== undefined) {
+      if (!isSpanRound(span.round)) {
+        issues.push({ path: `${path}.round`, code: "invalid_span_round", message: "Choose Whole, 1 decimal or 2 decimals." });
+        continue;
+      }
+      projected.round = span.round;
+    }
+    if (span.fallback !== undefined) {
+      const fallback = typeof span.fallback === "string" ? span.fallback.trim() : "";
+      if (!fallback || [...fallback].length > 60 || fallback.includes("{{")) {
+        issues.push({ path: `${path}.fallback`, code: "invalid_span_fallback", message: 'Use 1 to 60 characters of plain text without "{{".' });
+        continue;
+      }
+      projected.fallback = fallback;
+    }
+    spans[key] = projected;
   }
   return issues.length === 0 ? { spans } : undefined;
 }

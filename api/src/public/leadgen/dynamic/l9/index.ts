@@ -18,7 +18,9 @@ export function register(): void {
     catalog: { category, scope, produces: "", tokenSlots },
     validate: validateCheckout,
     project(node) {
-      return { ...projectCheckout(node), ...(node.conditional !== undefined && { conditional: node.conditional }) };
+      const { props } = projectCheckout(node);
+      if (props.timed_list && props.timed_list.timer === undefined) delete props.timed_list;
+      return { props, ...(node.conditional !== undefined && { conditional: node.conditional }) };
     },
     renderServer: renderCheckoutSkeleton,
     packs: ["l9-memory", "l9-guards", "l9-layout", "l9-payment", "l9", "l9-onetap", "l10"],
@@ -31,7 +33,7 @@ export function register(): void {
     svg: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M6 15h4"/></svg>',
     defaultProps: {
       ...CHECKOUT_DEFAULTS,
-      show: { plans: true, summary: false, payment: false, guarantee: false },
+      show: { plans: true, summary: false, payment: true, guarantee: false },
     },
   });
   const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));

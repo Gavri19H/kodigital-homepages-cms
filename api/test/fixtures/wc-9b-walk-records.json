@@ -1,0 +1,1009 @@
+{
+ "_source": "kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3 (quotes 16 walk, 17 walk-fit); connectors plan omitted to keep the fixture small",
+ "flow": {
+  "16": {
+   "v": 1,
+   "remember": {
+    "days": 365
+   },
+   "links": [
+    {
+     "id": "k1",
+     "section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+     "who": "returning"
+    },
+    {
+     "id": "k2",
+     "section": "lgs_01M99FA7Y68ZH5D1KBAK6NNRQ7",
+     "who": "anyone"
+    }
+   ],
+   "ads": {},
+   "codes": true,
+   "test_all": true,
+   "screens": [
+    {
+     "section": "lgs_01M99E1RJ2A2A406MGG7TPTZ4Z",
+     "report_name": "motivation"
+    },
+    {
+     "section": "lgs_01M99G5BJQ85MD96Q6WPT1GMA8",
+     "report_name": "motivation_intro"
+    },
+    {
+     "section": "lgs_01M99F9JZPB2GCSWBMBN2JVPCD",
+     "report_name": "goals_intro"
+    },
+    {
+     "section": "lgs_01M99E5Y84CB1G8T114X6MBKRE",
+     "report_name": "age"
+    },
+    {
+     "section": "lgs_01M99DNSEEDA13P9X3YTBNG9EN",
+     "report_name": "activity"
+    },
+    {
+     "section": "lgs_01M99F5W4R1CE1R13VZHHHH4H6",
+     "report_name": "interstitial_metabolism"
+    },
+    {
+     "section": "lgs_01M99F1BAJV6G0JVQTJ3KRFER3",
+     "report_name": "stress_symptoms"
+    },
+    {
+     "section": "lgs_01M99F2NYQEEDXN5E3BS5C4MN2",
+     "report_name": "sleep"
+    },
+    {
+     "section": "lgs_01M99F3X2QB50XRYEYJ6MNDKTK",
+     "report_name": "interstitial_sleep"
+    },
+    {
+     "section": "lgs_01M99F7894YRXA63WRNY5Z1RXD",
+     "report_name": "physical_barriers"
+    },
+    {
+     "section": "lgs_01M99F8KAQWAGR4ATZGTB7PNKW",
+     "report_name": "target_zones"
+    },
+    {
+     "section": "lgs_01M99FMXGVYGJNB8X65VQP6DYT",
+     "report_name": "interstitial_science"
+    },
+    {
+     "section": "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2",
+     "report_name": "height"
+    },
+    {
+     "section": "lgs_01M99DPYQ50MP6X9VECAHENNJS",
+     "report_name": "current_weight"
+    },
+    {
+     "section": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+     "report_name": "goal_weight"
+    },
+    {
+     "section": "lgs_01M99DRSJZ7GD929SPN16A42R9",
+     "report_name": "birth_year"
+    },
+    {
+     "section": "lgs_01M99DSX480MJ2BWV9CBWSZZS2",
+     "report_name": "target_date"
+    },
+    {
+     "section": "lgs_01M99G4H2C6S9KE7EA7W3QMGYP",
+     "report_name": "weight_projection",
+     "show_when": {
+      "match": "all",
+      "conditions": [
+       {
+        "when": "targetDateChoice",
+        "op": "eq",
+        "value": "yes"
+       }
+      ]
+     }
+    },
+    {
+     "section": "lgs_01M99DN1BDZFSS9KST560GTY6F",
+     "report_name": "walking_history"
+    },
+    {
+     "section": "lgs_01M99DQ73GDM69CEBQPJMJ48N7",
+     "report_name": "weight_pattern"
+    },
+    {
+     "section": "lgs_01M99EFGF4MBWNQB8QQ04Q7RYR",
+     "report_name": "interstitial_reframe"
+    },
+    {
+     "section": "lgs_01M99E0T97AAKTCEVXEJ258RET",
+     "report_name": "primary_goal"
+    },
+    {
+     "section": "lgs_01M99E1FB77SKJVX73XQ3FMJ30",
+     "report_name": "main_barrier"
+    },
+    {
+     "section": "lgs_01M99H08DDZZCMGKF7QDRK5Y5R",
+     "report_name": "personalized_blockers"
+    },
+    {
+     "section": "lgs_01M99H687FYVVG9S2C2EXZNAE2",
+     "report_name": "plan_loading"
+    },
+    {
+     "section": "lgs_01M99HSNDCNBADAMY90JDS3C6M",
+     "report_name": "starting_point"
+    },
+    {
+     "section": "lgs_01M99F1Q4Z3B4H0F3SWP1QZDPQ",
+     "report_name": "plan_stages"
+    },
+    {
+     "section": "lgs_01M99DKY7H6JMJFNN00N5V23YD",
+     "report_name": "commitment_check"
+    },
+    {
+     "section": "lgs_01M99GNP4X41XEF17DWAV4YQ0R",
+     "report_name": "expected_results"
+    },
+    {
+     "section": "lgs_01M99F0QEN73TS7M761VDQAF51",
+     "report_name": "testimonial_review"
+    },
+    {
+     "section": "lgs_01M99E9JHK9MH0963NEQBNYEHF",
+     "report_name": "interstitial_rewards"
+    },
+    {
+     "section": "lgs_01M99DZBP7JAD8ESYSJ6TPH03B",
+     "report_name": "reward_preference"
+    },
+    {
+     "section": "lgs_01M99EPEG3219STT43EY89CPZA",
+     "report_name": "review_loading"
+    },
+    {
+     "section": "lgs_01M99FA7Y68ZH5D1KBAK6NNRQ7",
+     "report_name": "email_capture"
+    },
+    {
+     "section": "lgs_01M99FNNQVS9XX0C19HGV1NCDZ",
+     "report_name": "referral_rewards",
+     "show_when": {
+      "match": "all",
+      "conditions": [
+       {
+        "when": "dyn:l11:already_customer",
+        "op": "neq",
+        "value": "true"
+       }
+      ]
+     }
+    },
+    {
+     "section": "lgs_01M99GCY1B7J9D58KXCBKTDSRA",
+     "report_name": "journey_story",
+     "show_when": {
+      "match": "all",
+      "conditions": [
+       {
+        "when": "dyn:l11:already_customer",
+        "op": "neq",
+        "value": "true"
+       }
+      ]
+     }
+    },
+    {
+     "section": "lgs_01M99GJM85RSJC6EFV4NJC6RTW",
+     "report_name": "results",
+     "show_when": {
+      "match": "all",
+      "conditions": [
+       {
+        "when": "dyn:l12:opened_with_back",
+        "op": "eq",
+        "value": "yes"
+       }
+      ]
+     }
+    },
+    {
+     "section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+     "report_name": "paywall"
+    },
+    {
+     "section": "lgs_01M99EYGB99H0QRGZ97Z2BN3EJ",
+     "report_name": "payment"
+    },
+    {
+     "section": "lgs_01M99FCSMBYCFZ6J00FWK91R1Z",
+     "back": "lgs_01M99GJM85RSJC6EFV4NJC6RTW",
+     "report_name": "create_account"
+    },
+    {
+     "section": "lgs_01M99FH6F3GTB9N63FR1SG0CF9",
+     "report_name": "coaching_upsell"
+    },
+    {
+     "section": "lgs_01M99FHHXHBKJFNKF59C43PVYS",
+     "report_name": "exclusive_offer"
+    },
+    {
+     "section": "lgs_01M99G8N4FXTSFPGW7VTD3SBX2",
+     "report_name": "get_app"
+    }
+   ],
+   "ab_names": [
+    {
+     "variant": "lgn_01M99DB8M0R6TJ3R8Q7C8YP40A",
+     "name": "control"
+    },
+    {
+     "variant": "lgn_01M9AHFZB8KW7CNE2BDYK8BNWT",
+     "name": "twelve_default"
+    }
+   ],
+   "prefill": [
+    {
+     "param": "email",
+     "question": "answer:q_q_mxdxpmyx_k5us"
+    }
+   ]
+  },
+  "17": {
+   "v": 1,
+   "remember": {
+    "days": 30
+   },
+   "test_all": true,
+   "screens": [
+    {
+     "section": "lgs_01M9AXFRD6FAPK9AQZ8XD05HDT",
+     "report_name": "age"
+    },
+    {
+     "section": "lgs_01M9AXTF9JYHQYDZ44C4NH531H",
+     "report_name": "weight_goal"
+    },
+    {
+     "section": "lgs_01M9AYM1MEEHVAAFJF2PCEEQWC",
+     "report_name": "body_type"
+    },
+    {
+     "section": "lgs_01M9AXW86DYB749CBSMZRKEJ7E",
+     "report_name": "level"
+    },
+    {
+     "section": "lgs_01M9AY18C03FENCDEWZGB3R2W4",
+     "report_name": "height"
+    },
+    {
+     "section": "lgs_01M9AYJSRH7W97XC6YHWEE4XHQ",
+     "report_name": "current_weight"
+    },
+    {
+     "section": "lgs_01M9AYK5PG57922C8H2F8F2Y0Q",
+     "report_name": "target_weight"
+    },
+    {
+     "section": "lgs_01M9B02DRBMZ4VQ2PCVJHZFXV9",
+     "report_name": "building_plan"
+    },
+    {
+     "section": "lgs_01M9B0AAP38RV7EQFKS6RXQFDM",
+     "report_name": "plan_ring"
+    },
+    {
+     "section": "lgs_01M9AXC5PDWWQJCW9N6F60AKMD",
+     "report_name": "email"
+    },
+    {
+     "section": "lgs_01M9AXQ4H4BPZ3N0NKKJQAMW5S",
+     "stay": true,
+     "report_name": "email_consent"
+    },
+    {
+     "section": "lgs_01M9AXZJ9JHPHTR3GG147P9QNE",
+     "stay": true,
+     "report_name": "plan_ready"
+    },
+    {
+     "section": "lgs_01M9AX459GZDCCBGJZX383149X",
+     "stay": true,
+     "report_name": "paywall",
+     "address": "payment"
+    }
+   ]
+  }
+ },
+ "connectors": {
+  "16": {
+   "v": 1,
+   "connectors": [
+    {
+     "id": "a0a137ea-0f56-4e7b-8046-900800197092",
+     "name": "Amplitude",
+     "kind": "web",
+     "web": {
+      "method": "POST",
+      "url": "https://api2.amplitude.com/2/httpapi",
+      "headers": [],
+      "body": "json"
+     },
+     "preset": "amplitude"
+    },
+    {
+     "id": "e01fd7fd-5d51-44bf-949f-e599ac6c1f22",
+     "name": "Facebook",
+     "kind": "facebook",
+     "web": {
+      "method": "POST",
+      "url": "https://graph.facebook.com",
+      "headers": [],
+      "body": "json"
+     },
+     "facebook": {
+      "pixel_ids": [
+       "858047089973360",
+       "997476949412730"
+      ],
+      "browser": true,
+      "server": true,
+      "api_version": "v20.0"
+     },
+     "preset": "facebook_server"
+    },
+    {
+     "id": "9b8b363b-3412-4a69-9324-6a3cd401b45d",
+     "name": "Google Analytics",
+     "kind": "web",
+     "web": {
+      "method": "POST",
+      "url": "https://gtm-tagging-server-830801146263.us-central1.run.app/g/collect",
+      "body": "query",
+      "headers": [
+       {
+        "name": "Content-Type",
+        "value": "text/plain;charset=UTF-8"
+       }
+      ]
+     },
+     "preset": "ga4_server"
+    },
+    {
+     "id": "97df4b67-2569-4bc0-915d-9f3ea79f965f",
+     "name": "Loops",
+     "kind": "web",
+     "web": {
+      "method": "POST",
+      "url": "https://app.loops.so/api/v1/events/send",
+      "headers": [
+       {
+        "name": "Authorization",
+        "value": "Bearer {{vault:api_key}}"
+       }
+      ],
+      "body": "json",
+      "test_addresses_only": false
+     },
+     "preset": "loops"
+    },
+    {
+     "id": "b583530b-7f7a-47cd-806f-d1955fedfdb1",
+     "name": "App account",
+     "kind": "app_account",
+     "app_account": {
+      "base_url": "https://z8iezngw0e.execute-api.us-east-2.amazonaws.com"
+     },
+     "preset": "app_account"
+    },
+    {
+     "id": "32d71f2a-8971-4993-975f-57a9706142c0",
+     "name": "Google Ads",
+     "kind": "google_ads",
+     "google_ads": {
+      "tag_id": "AW-18395166308"
+     }
+    },
+    {
+     "id": "3eeb06d4-5018-483e-a47c-1f321119eb11",
+     "name": "AppLovin",
+     "kind": "applovin",
+     "applovin": {
+      "event_key": "f78dcc9b-8e56-4121-8424-7b289b41bba0"
+     }
+    }
+   ],
+   "plan": [],
+   "secret_answers": [
+    "q_q_mxdxrkhw_dir7",
+    "q_q_mxdxrmhm_3eiw"
+   ]
+  },
+  "17": {
+   "v": 1,
+   "connectors": [
+    {
+     "id": "5f2c2aaf-aaad-4dda-978d-b241a5a7351a",
+     "name": "App account",
+     "kind": "app_account",
+     "app_account": {
+      "base_url": "https://z8iezngw0e.execute-api.us-east-2.amazonaws.com"
+     },
+     "preset": "app_account"
+    }
+   ],
+   "plan": [],
+   "secret_answers": []
+  }
+ },
+ "leadgen_dyn_product_offers": [
+  {
+   "id": 1,
+   "public_id": "lgpo_01M99DVSW67CJ1G9PV05X9EWEV",
+   "name": "Walk Stripe",
+   "provider": "stripe",
+   "mode": "test",
+   "status": "active",
+   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"price_1UAPMEAErIgM2IHRsscTOfmJ\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
+   "codes_from_link": 1,
+   "created_at": "2026-12-07 23:36:44",
+   "updated_at": "2026-12-08 10:01:40"
+  },
+  {
+   "id": 2,
+   "public_id": "lgpo_01M99E3Y6D6ZSPSMBBEJ06ZQ3E",
+   "name": "Walk PayPro",
+   "provider": "paypro",
+   "mode": "test",
+   "status": "active",
+   "settings_json": "{\"wallets\":{\"apple_pay\":false,\"google_pay\":false},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\",\"test_user_ids\":[\"6a67273ce01e70ffe8e7fa6d\",\"6aba7c609ffdc237c85c72e3\"],\"paypro\":{\"delivery\":\"iframe\"},\"fallback_offer_id\":\"lgpo_01M99DVSW67CJ1G9PV05X9EWEV\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"coaching_upsell\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"bundle\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"sleep\"},\"belly_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"belly\"}}}",
+   "codes_from_link": 1,
+   "created_at": "2026-12-07 23:41:10",
+   "updated_at": "2026-12-08 10:01:50"
+  },
+  {
+   "id": 3,
+   "public_id": "lgpo_01M9AXBBEF5MZ5FDMPPE4WBSBH",
+   "name": "Walk-fit Stripe",
+   "provider": "stripe",
+   "mode": "test",
+   "status": "active",
+   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true,\"paypal\":true,\"layout\":\"choice\"},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
+   "codes_from_link": 1,
+   "created_at": "2026-12-08 13:26:36",
+   "updated_at": "2026-12-08 13:27:03"
+  }
+ ],
+ "leadgen_dyn_products": [
+  {
+   "id": 1,
+   "public_id": "lgpi_01M99DVSW6C8T6QABTPA1DSB0W",
+   "product_offer_id": 1,
+   "key": "4_week",
+   "name": "4-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 2999,
+   "first_cents": 2195,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1UAOifAErIgM2IHR4ga0FM4H",
+   "labels_json": "[]",
+   "position": 0
+  },
+  {
+   "id": 2,
+   "public_id": "lgpi_01M99DVSW6ZM4ZYYC47TEGVADN",
+   "product_offer_id": 1,
+   "key": "1_week",
+   "name": "1-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 1590,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 1,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "price_1UAOieAErIgM2IHRSYTB88EX",
+   "labels_json": "[]",
+   "position": 1
+  },
+  {
+   "id": 3,
+   "public_id": "lgpi_01M99DVSW6F1TPQT3JVXJA1D95",
+   "product_offer_id": 1,
+   "key": "12_week",
+   "name": "12-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 7790,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 12,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "price_1UAOifAErIgM2IHRYe9C3O5D",
+   "labels_json": "[]",
+   "position": 2
+  },
+  {
+   "id": 4,
+   "public_id": "lgpi_01M99DVSW6GXA16243DZQJHAK8",
+   "product_offer_id": 1,
+   "key": "personalized_coaching",
+   "name": "Personalized coaching",
+   "kind": "subscription",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": 7,
+   "provider_ref": "price_1TWCjyAErIgM2IHRkuzWlATn",
+   "labels_json": "[]",
+   "position": 3
+  },
+  {
+   "id": 5,
+   "public_id": "lgpi_01M99DVSW6MWG4TGMY140TNJF3",
+   "product_offer_id": 1,
+   "key": "reset_bundle",
+   "name": "Reset Bundle",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiKAErIgM2IHRSSrng8sF",
+   "labels_json": "[]",
+   "position": 4
+  },
+  {
+   "id": 6,
+   "public_id": "lgpi_01M99DVSW6MFA7VS367SCNMYCX",
+   "product_offer_id": 1,
+   "key": "sleep_reset_protocol",
+   "name": "Sleep Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiLAErIgM2IHREegnVxmr",
+   "labels_json": "[]",
+   "position": 5
+  },
+  {
+   "id": 7,
+   "public_id": "lgpi_01M99DVSW6V59EWAGFC508M472",
+   "product_offer_id": 1,
+   "key": "belly_reset_protocol",
+   "name": "Belly Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiNAErIgM2IHRLorP1Y45",
+   "labels_json": "[]",
+   "position": 6
+  },
+  {
+   "id": 15,
+   "public_id": "lgpi_01M99E3Y6DTEDNWN4Q13MNXM98",
+   "product_offer_id": 2,
+   "key": "4_week",
+   "name": "4-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 2999,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "138430",
+   "labels_json": "[]",
+   "position": 0
+  },
+  {
+   "id": 16,
+   "public_id": "lgpi_01M99E3Y6DHXSCMMP59FAV29TB",
+   "product_offer_id": 2,
+   "key": "1_week",
+   "name": "1-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 1590,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 1,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "138431",
+   "labels_json": "[]",
+   "position": 1
+  },
+  {
+   "id": 17,
+   "public_id": "lgpi_01M99E3Y6DGPMXX48P2NN8G4WT",
+   "product_offer_id": 2,
+   "key": "12_week",
+   "name": "12-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 7790,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 12,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "138409",
+   "labels_json": "[]",
+   "position": 2
+  },
+  {
+   "id": 18,
+   "public_id": "lgpi_01M99E3Y6D6K3DDMS3TWBKWJWM",
+   "product_offer_id": 2,
+   "key": "personalized_coaching",
+   "name": "Personalized coaching",
+   "kind": "subscription",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": 7,
+   "provider_ref": "138585",
+   "labels_json": "[]",
+   "position": 3
+  },
+  {
+   "id": 19,
+   "public_id": "lgpi_01M99E3Y6D241A68TM4EM898H4",
+   "product_offer_id": 2,
+   "key": "reset_bundle",
+   "name": "Reset Bundle",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "138581",
+   "labels_json": "[]",
+   "position": 4
+  },
+  {
+   "id": 20,
+   "public_id": "lgpi_01M99E3Y6DVFT1MHPB9BD6A30Y",
+   "product_offer_id": 2,
+   "key": "sleep_reset_protocol",
+   "name": "Sleep Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "138579",
+   "labels_json": "[]",
+   "position": 5
+  },
+  {
+   "id": 21,
+   "public_id": "lgpi_01M99E3Y6DA9J5KE48B7KFS79H",
+   "product_offer_id": 2,
+   "key": "belly_reset_protocol",
+   "name": "Belly Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "138580",
+   "labels_json": "[]",
+   "position": 6
+  },
+  {
+   "id": 50,
+   "public_id": "lgpi_01M9AXBBEFF5CT2SQGS3N5WEW9",
+   "product_offer_id": 3,
+   "key": "4_week",
+   "name": "4-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 2999,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1UAOifAErIgM2IHR4ga0FM4H",
+   "labels_json": "[]",
+   "position": 0
+  },
+  {
+   "id": 51,
+   "public_id": "lgpi_01M9AXBBEFQJNRYE266Y182KEF",
+   "product_offer_id": 3,
+   "key": "1_week",
+   "name": "1-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 1590,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 1,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "price_1UAOieAErIgM2IHRSYTB88EX",
+   "labels_json": "[]",
+   "position": 1
+  },
+  {
+   "id": 52,
+   "public_id": "lgpi_01M9AXBBEFMNVH1PK12MVN5DEC",
+   "product_offer_id": 3,
+   "key": "12_week",
+   "name": "12-Week",
+   "kind": "subscription",
+   "addon": 0,
+   "regular_cents": 7790,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 12,
+   "renews_into_key": "4_week",
+   "trial_days": null,
+   "provider_ref": "price_1UAOifAErIgM2IHRYe9C3O5D",
+   "labels_json": "[]",
+   "position": 2
+  },
+  {
+   "id": 53,
+   "public_id": "lgpi_01M9AXBBEFTNNMRVXX3Z2ZJZ3H",
+   "product_offer_id": 3,
+   "key": "personalized_coaching",
+   "name": "Personalized coaching",
+   "kind": "subscription",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "week",
+   "interval_count": 4,
+   "renews_into_key": null,
+   "trial_days": 7,
+   "provider_ref": "price_1TWCjyAErIgM2IHRkuzWlATn",
+   "labels_json": "[]",
+   "position": 3
+  },
+  {
+   "id": 54,
+   "public_id": "lgpi_01M9AXBBEFZPFN780T7T7KWS3G",
+   "product_offer_id": 3,
+   "key": "reset_bundle",
+   "name": "Reset Bundle",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 3000,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiKAErIgM2IHRSSrng8sF",
+   "labels_json": "[]",
+   "position": 4
+  },
+  {
+   "id": 55,
+   "public_id": "lgpi_01M9AXBBEF2RN6XWH2FXZMFHS2",
+   "product_offer_id": 3,
+   "key": "sleep_reset_protocol",
+   "name": "Sleep Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiLAErIgM2IHREegnVxmr",
+   "labels_json": "[]",
+   "position": 5
+  },
+  {
+   "id": 56,
+   "public_id": "lgpi_01M9AXBBEFZ9QXG3MHCRNJPQQD",
+   "product_offer_id": 3,
+   "key": "belly_reset_protocol",
+   "name": "Belly Reset Protocol",
+   "kind": "one_time",
+   "addon": 1,
+   "regular_cents": 2400,
+   "first_cents": null,
+   "interval_unit": "once",
+   "interval_count": 1,
+   "renews_into_key": null,
+   "trial_days": null,
+   "provider_ref": "price_1TdpiNAErIgM2IHRLorP1Y45",
+   "labels_json": "[]",
+   "position": 6
+  }
+ ],
+ "leadgen_dyn_price_lists": [
+  {
+   "id": 1,
+   "public_id": "lgpr_01M99E2EAZPJFMEE33P8N5G270",
+   "product_offer_id": 1,
+   "key": "black_friday",
+   "name": "Black Friday",
+   "kind": "sale",
+   "label": "SAVE {%}",
+   "starts_at": null,
+   "ends_at": null,
+   "position": 0
+  },
+  {
+   "id": 2,
+   "public_id": "lgpr_01M99E2EAZS9Z93A08MNCSR31Y",
+   "product_offer_id": 1,
+   "key": "exit_discount",
+   "name": "Exit discount",
+   "kind": "extra",
+   "label": "SAVE {%}",
+   "starts_at": null,
+   "ends_at": null,
+   "position": 1
+  },
+  {
+   "id": 3,
+   "public_id": "lgpr_01M99E4704R64S70HQBDYBP2JY",
+   "product_offer_id": 2,
+   "key": "black_friday",
+   "name": "Black Friday",
+   "kind": "sale",
+   "label": "SAVE {%}",
+   "starts_at": null,
+   "ends_at": null,
+   "position": 0
+  },
+  {
+   "id": 4,
+   "public_id": "lgpr_01M99E47048HJBSZT3JVJPNA1G",
+   "product_offer_id": 2,
+   "key": "exit_discount",
+   "name": "Exit discount",
+   "kind": "extra",
+   "label": "SAVE {%}",
+   "starts_at": null,
+   "ends_at": null,
+   "position": 1
+  },
+  {
+   "id": 12,
+   "public_id": "lgpr_01M9AXBBEF3Y6E8AM267Z7HJ0N",
+   "product_offer_id": 3,
+   "key": "exit_discount",
+   "name": "Exit discount",
+   "kind": "extra",
+   "label": "SAVE {%}",
+   "starts_at": null,
+   "ends_at": null,
+   "position": 0
+  }
+ ],
+ "leadgen_dyn_price_list_items": [
+  {
+   "price_list_id": 1,
+   "product_id": 1,
+   "price_cents": 1169,
+   "provider_ref": "MTW_BF26_4W"
+  },
+  {
+   "price_list_id": 1,
+   "product_id": 2,
+   "price_cents": 620,
+   "provider_ref": "MTW_BF26_1W"
+  },
+  {
+   "price_list_id": 1,
+   "product_id": 3,
+   "price_cents": 2999,
+   "provider_ref": "MTW_BF26_12W"
+  },
+  {
+   "price_list_id": 2,
+   "product_id": 1,
+   "price_cents": 929,
+   "provider_ref": "MTW_BF26_EXIT_4W"
+  },
+  {
+   "price_list_id": 2,
+   "product_id": 2,
+   "price_cents": 492,
+   "provider_ref": "MTW_BF26_EXIT_1W"
+  },
+  {
+   "price_list_id": 2,
+   "product_id": 3,
+   "price_cents": 2399,
+   "provider_ref": "MTW_BF26_EXIT_12W"
+  },
+  {
+   "price_list_id": 3,
+   "product_id": 15,
+   "price_cents": 1169,
+   "provider_ref": ""
+  },
+  {
+   "price_list_id": 3,
+   "product_id": 16,
+   "price_cents": 620,
+   "provider_ref": ""
+  },
+  {
+   "price_list_id": 3,
+   "product_id": 17,
+   "price_cents": 2999,
+   "provider_ref": ""
+  },
+  {
+   "price_list_id": 4,
+   "product_id": 15,
+   "price_cents": 929,
+   "provider_ref": "MT-EXIT-4W"
+  },
+  {
+   "price_list_id": 4,
+   "product_id": 16,
+   "price_cents": 492,
+   "provider_ref": "MT-EXIT-1W"
+  },
+  {
+   "price_list_id": 4,
+   "product_id": 17,
+   "price_cents": 2399,
+   "provider_ref": "MT-EXIT-12W"
+  },
+  {
+   "price_list_id": 12,
+   "product_id": 50,
+   "price_cents": 929,
+   "provider_ref": "MTW_BF26_EXIT_4W"
+  },
+  {
+   "price_list_id": 12,
+   "product_id": 52,
+   "price_cents": 2399,
+   "provider_ref": "MTW_BF26_EXIT_12W"
+  }
+ ]
+}

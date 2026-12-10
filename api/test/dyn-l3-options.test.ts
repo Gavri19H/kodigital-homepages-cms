@@ -31,14 +31,18 @@ const slides = {
   mode: "slides", nav: "tabs", peek: true, autoplay_s: 1.25, labels: ["Start", "", "Finish"], continue_through: true,
 };
 const fixtures = [
-  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], value: { from: -3.5, seconds: 2.75 } },
+  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], additionalTypes: ["Visual", "Rating", "BigNumber"], // contract part-big-number, L6b-13
+    value: { from: -3.5, seconds: 2.75 } },
   { key: "media", pack: "l3", types: ["ImageBlock"], value: { kind: "video", video, loop: false } },
   // R5: Compare has its own pack.
   { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
   // R3: the collapsible container has its own pack; Show as loads both.
-  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, value: slides },
-  { key: "limit", pack: "l3-layout", types: containers, value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
-  { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story"], value: slides }, // contract K6a-24, L6a-39
+  { key: "limit", pack: "l3-layout", types: containers,
+    additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"],
+    value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
+  { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"],
+    additionalTypes: ["LegalNote", "Timer"], value: { to: "bottom" } }, // contract K6a-18, L6a-22; gap L1-G4-17, L6a-37
   { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
   { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
   { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
@@ -48,7 +52,7 @@ const fixtures = [
   { key: "scratch", pack: "l3-scratch", types: containers, value: { cover: "success", text: "Scratch to get your gift!", popup: "woohoo1" } },
   // T9 (d): Card colour is drawn by the server on the Card part; no pack.
   { key: "card_colour", pack: null, types: ["CardPanel"], value: { colour: "success" } },
-] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; value: Fields }[];
+] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; additionalTypes?: string[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {
   const copy = ["TextBlock", "QuestionHeadline", "Subheadline"].includes(type) ? { text: "Day 12" } : {};
@@ -77,16 +81,20 @@ afterEach(__resetDynamicRegistryForTests);
 describe("registered L3 options on existing parts", () => {
   it("registers the L3 groups", () => {
     const keys = dynOptionGroups().filter(group => group.lane === "l3").map(group => group.key);
-    // highlight and icon_list (W3) are drawn by the server renderer only, so they have no projection fixture.
-    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list"].sort());
+    // contract A17, L6a-08. These three options render on the server and have no projection fixture.
+    // contract C03, L6a-15. Every part can override the section gap.
+    // contract part-divider, L6a-16. A line divider can pick a theme colour.
+    // contract K6a-04, L6a-20. Headline looks render through server attributes.
+    // contract K6a-07, L6a-30. Words appear (Typed out) is its own Text part group.
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing", "divider_look", "text_look", "text_motion"].sort());
   });
 
-  for (const { key, pack, types, value } of fixtures) {
+  for (const { key, pack, types, additionalTypes = [], value } of fixtures) {
     const expected = key === "count_up" ? { ...value, on: true } : value;
 
     it(`saves and projects ${key} on each supported part`, () => {
       const group = definition(key);
-      expect(group.forTypes).toEqual(types);
+      expect(group.forTypes).toEqual([...types, ...additionalTypes]);
       expect(group.packs).toEqual(pack === null ? [] : [pack].flat());
       for (const type of types) {
         const node = part(type, { [key]: value });
@@ -417,7 +425,9 @@ describe("text gap options: count up in turn, highlight, shorten (rows 8, 10, 14
     expectIssue(part("TextBlock", { clamp: { max: 3, more: "" } }), "clamp", "more");
     expectIssue(part("TextBlock", { highlight: { words: [] } }), "highlight", "words");
     expectIssue(part("TextBlock", { highlight: { words: [" "] } }), "highlight", "words");
-    expectIssue(part("Subheadline", { highlight: { words: ["x"] } }), "highlight");
+    // contract E03, L6a-20. Subheadline now accepts highlights. Spacer still rejects them.
+    expect(validateSectionContent({ components: [part("Subheadline", { highlight: { words: ["x"] } })] }).errors).toEqual([]);
+    expectIssue(part("Spacer", { highlight: { words: ["x"] } }), "highlight");
     expect(toPublicComponent(part("TextBlock", { clamp: { max: 0 } })).dyn).toBeUndefined();
   });
 

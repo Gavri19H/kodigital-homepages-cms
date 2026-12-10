@@ -257,7 +257,8 @@ describeDb("P3b board SSR — real /structure projection -> renderBuilderPanel (
     expect(funnelIdx).toBeGreaterThan(-1);
     expect(sharedIdx).toBeLessThan(funnelIdx);
     expect(html).toContain("Shared first page");
-    expect(html).toContain("Shared · quote-owned");
+    // contract C28, L10-02
+    expect(html).toContain("Shared across funnels");
   });
 
   it("funnel columns render by display_order (funnel A's column before the appended funnel's)", () => {

@@ -1,0 +1,122 @@
+import { CATALOGUE } from "../../catalogue.generated";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import { controlId, type EntrySpecPart } from "./shared";
+
+const entry = "scr-product-offer";
+const tab = (name: string) => (label: string) => controlId(entry, name, label);
+const plans = tab("Plans");
+const prices = tab("Prices");
+const payment = tab("Payment");
+const keys = tab("Keys and test");
+
+function group(id: string) {
+  const children = CATALOGUE.find(item => item.id === entry)!.controls.find(control => control.id === id)!.items!;
+  return (label: string) => {
+    const child = children.find(control => control.label === label);
+    if (!child) throw new Error(`Missing catalogue control in ${id}: ${label}`);
+    return child.id;
+  };
+}
+
+const plan = group(plans("One plan, more settings (1-week)"));
+const domain = group(payment("Apple Pay domain file, per site"));
+const paypro = group(payment("PayPro"));
+const forecast = group(payment("Value forecast and labels"));
+const provider = plans("Provider");
+
+function field(path: string, choices: Pick<ScalarBinding, "absentOption" | "valueMap"> = {}): ScalarBinding {
+  return { kind: "scalar", owner: "offer", key: "existing:" + path, path, ...choices };
+}
+
+// Paths are relative to OfferDoc (public/leadgen/dynamic/l8/model.ts:108–117).
+export const productOfferScalars: Readonly<Record<string, ScalarBinding>> = {
+  // validateOfferDoc, model.ts:518–520. The offer save reads these three in ui-offer-script.ts:570–572.
+  [plans("Offer name")]: field("name"),
+  [provider]: field("provider", { valueMap: [
+    { option: "Stripe", stored: "stripe" }, { option: "PayPro", stored: "paypro" },
+  ] }),
+  [plans("Mode")]: field("mode", { valueMap: [
+    { option: "Test", stored: "test" }, { option: "Live", stored: "live" },
+  ] }),
+  // model.ts:360–363. Older records can omit the entire payment_settings object.
+  [payment("Plan source")]: field("payment_settings.plan_source", { absentOption: "This offer", valueMap: [
+    { option: "This offer", stored: "offer" }, { option: "App account", stored: "app_account" },
+  ] }),
+  [payment("Buyer identity")]: field("payment_settings.identity", { absentOption: "Email address", valueMap: [
+    { option: "Email address", stored: "email" }, { option: "App account", stored: "app_account" },
+  ] }),
+  [payment("App API base URL")]: field("payment_settings.app_api_base"),
+};
+
+function block(selector: string, owns: readonly string[], covers: readonly [string, ...string[]],
+  container?: string): Record<string, WidgetBinding> {
+  return {
+    [covers[0]]: {
+      kind: "widget", widget: "offers-legacy", owner: "offer", owns, covers,
+      config: container ? { selector, container } : { selector },
+    },
+  };
+}
+
+export const part: EntrySpecPart = {
+  entry,
+  bindings: {
+    // Check 4 validates these on a saved product offer with validateOfferDoc (contract scr-product-offer, WC-9b).
+    ...productOfferScalars,
+
+    // productCard renders the planRuleLines verdict beside each row (ui-offers.ts:145,195,208).
+    // Retain its ID pickers, row error targets, add/remove buttons and product labels.
+    ...block("#l8-products", ["products"], [plans("Plans"),
+      ...["Kind", "Add-on", "Stripe price ID", "Intro price ID (Stripe)", "App plan ID",
+        "Lists from Stripe, PayPro and the app", "Trial days", "Renews into", "Period unit", "Add-on route",
+        "Plan type label", "PayPro variant", "Product labels"].map(plan),
+    ], "section"),
+    // Each list contains one price and provider reference per participating plan (ui-offers.ts:165–176).
+    ...block("#l8-pricelists", ["price_lists"], [prices("Price lists"), prices('Prices in "Timer discount"')], "section"),
+    ...block("#l8-codes", ["codes.items", "codes.from_link", "settings.promo_from_link"], [
+      prices("Codes"), prices("Codes from the link"), prices("Accept any promotion code from the link"),
+    ], "section"),
+
+    // readSettings scopes its lookups to this element (ui-offer-script.ts:510–535).
+    // Pulling a rate or purchase-label table out of this ancestor would empty the next save.
+    ...block("[data-l8-settings]", ["settings.wallets", "settings.currency", "settings.labels", "settings.ltv"], [
+      payment("Apple Pay"), payment("Google Pay"), payment("PayPal"), payment("Payment methods layout"),
+      prices("Offer currency"), prices("Show prices in"), prices("Exchange rates"),
+      forecast("Cache"), forecast("Wait at most"), forecast("Purchase labels"),
+    ]),
+    // Keep the quote selector and both variable pickers under their shared data-lg-quote-id ancestor.
+    // This same editor supplies saved offer choices, parses the test IDs into an array and clears
+    // dependent PayPro/forecast settings as a unit (ui-offer-settings.ts:127–173, ui-offer-script.ts:538–551).
+    ...block("#l8-offer [data-lg-quote-id]", [
+      "payment_settings.fallback_offer_id", "payment_settings.paypro", "payment_settings.test_user_ids",
+      "payment_settings.ltv", "payment_settings.predicted_value_var", "label_settings",
+    ], [
+      payment("Fallback offer"), paypro("PayPro delivery"), paypro("PayPro page template"),
+      paypro("PayPro parent domain"), paypro("Test user IDs (PayPro test mode)"),
+      forecast("Payment value forecast"), forecast("Payment forecast address"), forecast("Variables from quote"),
+      forecast("Predicted value variable"), forecast("A/B version variable"), forecast("Static labels"),
+    ]),
+
+    // The saved provider and mode guard the vault controls. Their existing write-only editor
+    // submits the value directly to its vault slot (ui-offer-keys.ts:10–25, ui-offer-script.ts:325–351).
+    // The same card's Check button runs checkIds against the saved offer (ui-offer-script.ts:422–429).
+    ...block("[data-l8-keys]", [], [
+      keys("Publishable key"), keys("Secret key"), keys("App internal key"), keys("ID check"),
+      keys("Check every ID with Stripe, PayPro and the app"),
+    ]),
+  },
+  pendingReasons: {
+    // GET /dyn/l8/offers/:id supplies split[].offers and split[].gaps (offers-handlers.ts:91–102).
+    [prices("Other offers in the same traffic split")]: "NEEDS: product-offer split rows provider for peers and missing price lists",
+    // The site form and its PUT live on the separate Apple Pay page (l10/apple-pay.ts:80–97,121).
+    ...Object.fromEntries(["Sites", "Serve on this site", "File text from Stripe", ""].map(label => [
+      domain(label), "NEEDS: embed the Apple Pay site-file editor on Product offer",
+    ])),
+    [keys("Keys for")]: "NEEDS: key-mode picker on Product offer (the vault card displays the saved offer mode)",
+    // Each verdict is one catalogue control. The email row is inside the readiness list.
+    [keys("Ready to go live?")]: "NEEDS: L1-23 merge",
+    // The existing maker reads the parent quote and writes its returned URL on the Flow tab (l12/flow-tab.ts:473–481).
+    [keys("Force this offer")]: "NEEDS: product-offer action to make and copy a forced test link for a selected quote",
+    [keys("Test link")]: "NEEDS: product-offer result from the selected quote's test-link action",
+  },
+};

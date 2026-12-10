@@ -62,6 +62,7 @@ import {
   computeTrafficQuality,
 } from "./listicle-quality";
 import { enrichTrackEvents } from "./leadgen-enrich";
+import { testVisitSecret, verifyTestToken } from "../public/leadgen/dynamic/shared/test-visit-server";
 
 const ALLOWED_TYPES: ReadonlySet<string> = new Set(LEADGEN_EVENT_TYPES);
 
@@ -125,6 +126,55 @@ function safeExecutionCtx(c: { executionCtx: WaitUntilContext }): WaitUntilConte
   }
 }
 
+// The same test-visit rule as the partner events (dynamic/l11/server/events.ts):
+// the visit's signed token for THIS quote, or the quote's "every visit is a
+// test" flow setting. Any failure leaves the event counted as a real visit.
+async function confirmedTestVisits(env: Env, claims: Map<LeadgenEvent, string>, now: number): Promise<Map<LeadgenEvent, boolean>> {
+  const out = new Map<LeadgenEvent, boolean>();
+  if (claims.size === 0) return out;
+  const quotes = new Map<string, Promise<{ id: number; testAll: boolean } | null>>();
+  const tokens = new Map<string, Promise<{ q: number; test: boolean } | null>>();
+  let secret: Promise<string | null> | undefined;
+  const quoteOf = (publicId: string) => {
+    let hit = quotes.get(publicId);
+    if (!hit) {
+      hit = env.DB.prepare(`SELECT q.id, f.json AS flow_json FROM leadgen_quotes q
+          LEFT JOIN leadgen_dyn_quote_settings f ON f.quote_id = q.id AND f.area = 'flow'
+          WHERE q.public_id = ?`).bind(publicId).first<{ id: number; flow_json: string | null }>()
+        .then(row => row && { id: row.id, testAll: flowTestsAll(row.flow_json) })
+        .catch(() => null);
+      quotes.set(publicId, hit);
+    }
+    return hit;
+  };
+  const claimsOf = (token: string) => {
+    let hit = tokens.get(token);
+    if (!hit) {
+      secret ??= testVisitSecret(env).catch(() => null);
+      hit = secret.then(key => key ? verifyTestToken(key, token, Math.floor(now / 1000)) : null).catch(() => null);
+      tokens.set(token, hit);
+    }
+    return hit;
+  };
+  for (const [event, token] of claims) {
+    if (event.quote_id === "") continue;
+    const quote = await quoteOf(event.quote_id);
+    if (!quote) continue;
+    const signed = token === "" ? null : await claimsOf(token);
+    out.set(event, quote.testAll || (signed?.q === quote.id && signed.test === true));
+  }
+  return out;
+}
+
+function flowTestsAll(flow: string | null): boolean {
+  if (flow === null) return false;
+  try {
+    return JSON.parse(flow)?.test_all === true;
+  } catch {
+    return false;
+  }
+}
+
 const leadgenTrackRouter = new Hono<{ Bindings: Env }>();
 
 leadgenTrackRouter.post("/lg/track", async (c) => {
@@ -174,6 +224,9 @@ leadgenTrackRouter.post("/lg/track", async (c) => {
   // The client's internal_field per event — a HINT for picking among the
   // server-known answer keys of the resolved question (never stored as-is).
   const fieldHints = new Map<LeadgenEvent, string>();
+  // Events whose page says this is a test visit: the signed test token, or ""
+  // when the page only says the quote marks every visit.
+  const testClaims = new Map<LeadgenEvent, string>();
 
   const deadLetter = (eventId: string, payload: unknown, reason: string): void => {
     let json = "";
@@ -260,6 +313,15 @@ leadgenTrackRouter.post("/lg/track", async (c) => {
 
     accepted.push(event);
     fieldHints.set(event, asString(payload["internal_field"]));
+    const test = payload["test"];
+    if (test === true || (typeof test === "string" && test !== "")) testClaims.set(event, test === true ? "" : test);
+  }
+
+  // INT-F11b (D13): a test visit's events are stored with the quality flag
+  // "test", which every report view leaves out (they count only 'clean').
+  // Only a claim the server can confirm counts; other traffic pays nothing.
+  for (const [event, test] of await confirmedTestVisits(c.env, testClaims, now)) {
+    if (test) event.traffic_quality_flag = "test";
   }
 
   // §22.5 KV seen-set: drop immediate replays pre-Firehose. Best-effort — a KV

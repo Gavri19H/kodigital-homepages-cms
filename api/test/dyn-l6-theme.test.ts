@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -67,7 +68,9 @@ it("emits exactly eight raw CSS variables, preserving hex case and palette names
 
 it("emits all eight defaults in dynamic CSS for a theme without Visuals settings", () => {
   const css = dynThemeCss(theme);
-  const declarations = Object.entries(defaultVars).map(([key, value]) => `${key}:${value}`);
+  // theme roles on charts (contract A1/G-23, L8a-04a)
+  const pageDefaults = { ...defaultVars, "--lg-dyn-visuals-fill": "var(--lg-dyn-ink-wash,primary-wash)" };
+  const declarations = Object.entries(pageDefaults).map(([key, value]) => `${key}:${value}`);
   expect(css.match(/--lg-dyn-visuals-[^;}]+/g)?.sort()).toEqual(declarations.sort());
 });
 
@@ -167,13 +170,35 @@ it("saves a custom colour through the existing form and switches back to a palet
     expect(swatch.style.backgroundColor).toBe(hex);
   }
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "#020305" } } });
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("#020305"));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
+  const stored = await getThemeRecord(kv, theme.id);
+  // contract red line 8, L4-40; contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(stored).toStrictEqual({ ...theme, dyn: { visuals: { fill: "#020305" } } });
+  expect(visualsThemeGroup.cssVars(stored!.dyn!.visuals!))
+    .toEqual(visualsThemeGroup.cssVars({ ...defaults, fill: "#020305" }));
   select.value = "text";
   select.fire("change");
   expect(picker.hidden).toBe(true);
   expect(swatch.style.backgroundColor).toBe(theme.roles.text);
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "text" } } });
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("text"));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
+  // contract red line 8, L4-40; contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(await getThemeRecord(kv, theme.id)).toStrictEqual({ ...theme, dyn: { visuals: { fill: "text" } } });
+});
+
+it("submits the untouched Visuals form without a request and preserves the stored theme", async () => {
+  const { request, kv, editor } = await createTestTheme();
+  const before = await getThemeRecord(kv, theme.id);
+  const document = await editor();
+  const fetch = vi.fn(request);
+  const script = document.querySelectorAll("script").find(el => el.textContent.includes(visualsThemeTab.script!))!;
+  runInNewContext(script.textContent, { document, window: { location: { hash: "" } }, fetch });
+  document.getElementById("tm-tab-visuals")!.click();
+  const form = document.querySelector('#tm-panel-visuals form[data-tm-dyn="visuals"]')!;
+  expect(form.fire("submit").defaultPrevented).toBe(true);
+  await nextTurn();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await getThemeRecord(kv, theme.id)).toEqual(before);
 });

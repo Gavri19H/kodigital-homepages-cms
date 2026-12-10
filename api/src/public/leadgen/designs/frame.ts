@@ -59,6 +59,7 @@ import {
 } from "../components/presets";
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
+import type { ProgressSettings } from "../dynamic/l6/progress-types";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
 import { FUNNEL_DESIGN_SCOPE_ATTR, frameBackExtrasRules, frameProgressStickyRules } from "./default-funnel/styles";
 import type { FunnelDesign } from "./registry";
@@ -67,10 +68,9 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { THEME_RECORD_FONT_STACKS } from "./theme";
+import { baseTokenForRole, followTheme, isFunnelTokenRole, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
-  FrameBackConfig,
   FrameBackgroundConfig,
   FrameBenefitBarConfig,
   FrameBrandLogosConfig,
@@ -93,7 +93,7 @@ import type {
 // R2 P3 (element J, contract R2 minor-6) — the ONE SAFE_HREF_RE instance
 // (frames.ts's STORE-time gate); every footer href THIS module renders
 // re-checks it too (defense in depth), never a re-declared copy.
-import { FRAME_FOOTER_BLOCK_GAPS, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
+import { FRAME_FOOTER_BLOCK_GAPS, isFramePixelCount, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
 import type { FunnelSiteBranding as SiteBranding } from "../resolver";
 
 // ---------------------------------------------------------------------------
@@ -186,21 +186,11 @@ export interface RenderQuoteFrameInput {
   // Progress total = the Funnel Variant's section-order length (11 §11.1 —
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
+  progressCounter?: ProgressSettings["counter"];
   root: FrameRootIdentity;
-  // Round-4 P5a (10B) / Rework §8.8: the admin preview passes this so frame.ts
-  // can emit the admin-only "Open Site settings" link affordance alongside
-  // the (now ALWAYS-rendered-when-no-logo) fallback chip. ABSENT/false on the
-  // live serve path → the link never emits, so the cached public shell only
-  // ever varies by this flag for that ONE link, never for the chip's own
-  // text (§8.8: "never a bare site-name text" is a live-rendering fix, not an
-  // admin-preview-only cosmetic — see renderLogoFallbackChip's doc comment).
+  // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
-  // Rework §8.8: an optional deep link to this site's Site-settings surface,
-  // shown ONLY beside the fallback chip in admin preview (adminPreview must
-  // also be true). ABSENT (every current caller — none is wired yet; that is
-  // caller-file territory outside this slice) → the chip still renders with
-  // its verbatim text, just without the link, never a fabricated/guessed
-  // href. Additive/optional: no existing caller needs to change.
+  // An admin preview can supply the site's settings URL alongside the chip.
   siteSettingsHref?: string | null;
 }
 
@@ -336,7 +326,7 @@ function region(
 function logoNodeProps(
   header: FrameHeaderConfig,
   branding: SiteBranding | null,
-): Record<string, unknown> {
+): { logoUrl?: string; siteName: string; logoMediaId?: string } {
   if (header.logo_source === "cms_fallback") {
     return { siteName: CMS_FALLBACK_LOGO_TEXT };
   }
@@ -365,6 +355,36 @@ function logoNodeProps(
 // ---------------------------------------------------------------------------
 // Region renderers (config → synthesized preset nodes)
 // ---------------------------------------------------------------------------
+
+function renderHeaderBackgroundStyle(header: FrameHeaderConfig): string {
+  if (!header.enabled || !isFunnelTokenRole(header.background_role)) return "";
+  const band = "#lg-funnel-root .lg-frame-header";
+  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:var(--lg-role-${header.background_role})}</style>`;
+}
+
+function renderHeaderBrandName(
+  stored: string | undefined,
+  branding: SiteBranding | null,
+  logo: ReturnType<typeof logoNodeProps>,
+): string {
+  if (typeof stored !== "string") return "";
+  const siteName = branding?.site_name;
+  const name = stored || (isNonEmptyStr(siteName) ? siteName : CMS_FALLBACK_LOGO_TEXT);
+  // HeaderLogo uses mediaUrl to choose its image or text mark (presets.ts:1085).
+  // A missing URL takes the frame's separate preview-chip path below.
+  if (logo.logoUrl !== undefined && mediaUrl(logo.logoUrl) === null && logo.siteName === name) return "";
+  return `<span class="lg-frame-brand-name">${escapeHtml(name)}</span>`;
+}
+
+function renderHeaderBrandNameStyle(header: FrameHeaderConfig, design: DefaultFunnelDesign): string {
+  const row = "#lg-funnel-root .lg-frame-header > .lg-header > .lg-header-inner";
+  const align = { left: "flex-start", center: "center", right: "flex-end" }[header.logo_align];
+  const { logoColor, logoFontFamily, logoFontWeight } = design.header;
+  return `<style>${row}{min-width:0;flex-wrap:nowrap;justify-content:${align};gap:${design.spacing.sm}}` +
+    `${row}>:not(:last-child){min-width:0;max-width:50%;overflow:hidden}${row}>picture img{max-width:100%}` +
+    `${row}>.lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;` +
+    `color:${logoColor};font-family:${logoFontFamily};font-weight:${logoFontWeight}}</style>`;
+}
 
 // Header call-CTA (§3.3 header.cta {label, href|tel}) — href derivation
 // mirrors renderHeaderBar's CTA leg (tel: prefixed when the raw tel lacks it);
@@ -405,27 +425,74 @@ function disclosureNode(d: FrameDisclosureConfig, design: DefaultFunnelDesign): 
   );
 }
 
-function renderHeaderRegion(
-  frame: EffectiveFrameConfig,
-  design: DefaultFunnelDesign,
-  branding: SiteBranding | null,
-  adminPreview: boolean,
-  siteSettingsHref: string | null,
-): string {
+function renderHeaderCounter({ frame, progressCounter, sectionCount }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
+  if (progressCounter?.place !== "header" || !progressCounter.format ||
+      frame.progress.style === "numbered" || frame.progress.show_label) return;
+
+  const total = Math.max(1, Math.round(sectionCount));
+  const stepText = `Step 1 of ${total}`;
+  const numeric = progressCounter.format === "number";
+  const side = progressCounter.side === "left" ? "left" : "right";
+  const bandClass = `lg-frame-header--counter-${side}`;
+  const band = `.${bandClass}`;
+  const counter = ".lg-frame-header-counter";
+  const centered = frame.header.logo_align === "center";
+  const otherEdge = centered ? "." : "";
+  const areas = (side === "left" ? `counter logo ${otherEdge}` : `${otherEdge} logo counter`).trim();
+  // Equal side tracks keep a centered logo in the middle of the header when space permits.
+  const tracks = centered ? "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)"
+    : side === "left" ? "auto minmax(0,1fr)" : "minmax(0,1fr) auto";
+  // render.ts updateProgress stamps both attributes and sends its step wording to the label if present.
+  const label = numeric ? '<span data-lg-progress-label hidden></span>' : stepText;
+  const html = `<span class="lg-frame-header-counter lg-progress-text" data-lg-progress data-mode="step"` +
+    ` data-lg-progress-current="1" data-lg-progress-total="${total}" role="progressbar" aria-label="Progress"` +
+    ` aria-valuemin="0" aria-valuenow="1" aria-valuemax="${total}" aria-valuetext="${stepText}">${label}</span>`;
+
+  // Screen ids come from the quote. Escape them for a CSS string in inline HTML (l5/theme-motion.ts:93).
+  const hiddenScreens = progressCounter.hide_on.map(id => {
+    const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
+    return `[data-lg-section-id="${cssId}"]:not([hidden])`;
+  });
+  const hiddenCounter = hiddenScreens.length
+    // Once Counter + bar is mounted, its region follows the engine's current section even on a multi-section page.
+    ? `#lg-funnel-root:not(:has(.lg-frame-progress--dyn_counter [data-lg-dyn-counter])):has(${hiddenScreens.join(",")}) ${counter},` +
+      `#lg-funnel-root:has(.lg-frame-progress--dyn_counter[hidden]) ${counter}{display:none}`
+    : "";
+  const style = `<style>${band}{display:grid;grid-template:"${areas}" / ${tracks};background-color:${design.header.backgroundColor}}` +
+    `${band}>*{grid-column:1/-1}${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
+    `${band}>${counter}{grid-area:counter;align-self:center;margin:0;padding:0 ${design.header.paddingX};white-space:nowrap}` +
+    (numeric ? `${band}>${counter}::before{content:attr(data-lg-progress-current) " / " attr(data-lg-progress-total)}` : "") +
+    // The Counter + bar pack draws its number inside this child (l6/client/progress.ts:101). Keep the bar.
+    `#lg-funnel-root .lg-frame-progress--dyn_counter [data-lg-dyn-counter]{display:none}` +
+    hiddenCounter + "</style>";
+  return { bandClass, style, html };
+}
+
+function renderHeaderRegion(input: RenderQuoteFrameInput, design: DefaultFunnelDesign, branding: SiteBranding | null): string {
+  const { frame, effectiveTokens } = input;
   const h = frame.header;
   if (!h.enabled) return "";
   const logoProps = logoNodeProps(h, branding);
   const heights = { s: 24, m: funnelImagePixels(design.headerBar.logoMaxHeight, 32), l: 44 };
-  const logo =
-    logoProps["logoUrl"] !== undefined
+  let logo =
+    logoProps.logoUrl !== undefined
       ? renderHeaderLogo(
           { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
-      : renderLogoFallbackChip(adminPreview, siteSettingsHref);
+      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
+  const brandName = renderHeaderBrandName(h.brand_name, branding, logoProps);
+  if (brandName !== "") {
+    // Insert into HeaderLogo's flex row after its complete image or picture.
+    // The fallback has no header shell. Keep its chip and settings link together.
+    logo = logoProps.logoUrl !== undefined
+      ? logo.replace("</div></header>", () => brandName + "</div></header>")
+      : `<div class="lg-header"><div class="lg-header-inner">${logo ? `<div>${logo}</div>` : ""}${brandName}</div></div>`;
+  }
   const extras: string[] = [];
-  if (h.tagline !== null && h.tagline.trim() !== "") {
-    extras.push(`<p class="lg-frame-tagline">${escapeHtml(h.tagline)}</p>`);
+  const tagline = h.tagline_source === "site" ? branding?.tagline : h.tagline;
+  if (isNonEmptyStr(tagline)) {
+    extras.push(`<p class="lg-frame-tagline">${escapeHtml(tagline)}</p>`);
   }
   if (h.secure_badge.enabled) {
     const text =
@@ -461,11 +528,15 @@ function renderHeaderRegion(
   // header_right cta_slots) → headerRightHtml is "" and the class is unchanged.
   const headerRight = renderCtasAtSlot(frame, "header_right");
   const headerRightHtml = headerRight !== "" ? `<div class="lg-frame-header-right">${headerRight}</div>` : "";
+  const counter = renderHeaderCounter(input, design);
   const classes =
     `lg-frame-header lg-frame-header--${h.logo_align} lg-frame-header--logo-${h.logo_size}` +
+    (counter ? ` ${counter.bandClass}` : "") +
     (headerRight !== "" ? " lg-frame-header--has-right" : "") +
     (h.sticky ? " lg-frame-header--sticky" : " lg-frame-header--static");
-  return region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + extrasHtml + headerRightHtml);
+  const brandStyle = brandName !== "" ? renderHeaderBrandNameStyle(h, design) : "";
+  return brandStyle + (counter?.style ?? "") +
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + (counter?.html ?? "") + extrasHtml + headerRightHtml);
 }
 
 // 11 §11.1 progress — rendered ONCE at frame_config.progress.position; style
@@ -634,9 +705,27 @@ function brandingMarkUrl(branding: SiteBranding | null): string | null {
 // (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
 // Section — unchanged engine behavior, proven in the integration slice).
 // history_fallback rides as a data attribute for the engine's additive tweak.
-function renderBackRegion(back: FrameBackConfig, design: DefaultFunnelDesign): string {
+function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens): string {
+  const { back, background, footer, progress } = frame;
   if (back.style === "hidden") return "";
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design);
+  const { design } = tokens;
+  let surface;
+  if (followTheme(tokens)) {
+    // Even in_card is outside the question card. The frame's background
+    // layer shows through unless the containing region paints its own fill.
+    const role = background.style === "flat" ? background.role : "brand_primary";
+    const backgrounds = [baseTokenForRole(design, role)];
+    if (back.position === "beside_progress" && progress.style !== "hidden" && progress.sticky) {
+      backgrounds.push(design.page.backgroundColor);
+    }
+    if (back.position === "footer" && footer.enabled && footer.show_on !== "never" &&
+        (footer.blocks?.length || footer.palette_scope || footer.typography_scope)) {
+      const palette = themeFooterPalette(tokens.roles, footer.palette_scope);
+      backgrounds.push(baseTokenForRole(design, palette.background));
+    }
+    surface = { backgrounds, roles: tokens.roles, cardFilled: back.style === "button" || back.style === "round_icon" };
+  }
+  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
@@ -744,6 +833,7 @@ function renderFooterRegion(
   branding: SiteBranding | null,
   extraInner: string,
   sectionCount: number,
+  themePalette?: FrameFooterConfig["palette_scope"],
 ): string {
   const f = frame.footer;
   if (!f.enabled || f.show_on === "never") return "";
@@ -751,7 +841,7 @@ function renderFooterRegion(
   // model with its own palette/typography scope. ABSENT → the legacy FooterBar
   // composition below is byte-identical.
   if ((f.blocks ?? []).length > 0 || f.palette_scope !== undefined || f.typography_scope !== undefined) {
-    return renderFooterV2(frame, design, branding, extraInner, sectionCount);
+    return renderFooterV2(frame, design, branding, extraInner, sectionCount, footerScopeStyle(f, themePalette));
   }
   const hideMobile = f.hide_on_mobile || frame.mobile.hide_footer === true;
   const classes =
@@ -761,7 +851,7 @@ function renderFooterRegion(
     "footer",
     classes,
     renderFooterLegacyInner(f, design, branding) + extraInner,
-    ` data-show-on="${f.show_on}"${bakedHidden}`,
+    ` data-show-on="${f.show_on}"${bakedHidden}${themePalette ? footerScopeStyle(f, themePalette) : ""}`,
   );
 }
 
@@ -808,6 +898,33 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
     `<div class="lg-frame-background lg-frame-bg-role-${bg.role} lg-frame-bg-style-${bg.style}"` +
     ` data-frame-region="background" aria-hidden="true">${img}</div>`
   );
+}
+
+// Only the card's padding changes. Its side margins cancel the content inset at each breakpoint.
+function renderSlotPaddingStyle(frame: EffectiveFrameConfig): string {
+  if (frame.section_slot.padding !== "none") return "";
+  return "<style>#lg-funnel-root .lg-frame-slot--pad-none .lg-question-card{padding:0}</style>";
+}
+
+function renderSlotSizeStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
+  const width = frame.section_slot.max_width_px;
+  const margin = frame.mobile.side_margin_px;
+  const slot = "#lg-funnel-root .lg-frame-slot";
+  const content = `${slot} > .lg-content`;
+  let rules = "";
+  if (isFramePixelCount(width, 1)) {
+    // Both the size class on the slot and the cap on the inner main limit the card.
+    rules += `@media (min-width: ${design.breakpoints.desktopMin}){` +
+      `${slot},${content}{max-width:${width}px}}`;
+  }
+  if (isFramePixelCount(margin, 0)) {
+    // Inset the centered slot so the gutter survives the card's padding cancellation.
+    rules += `@media (max-width: ${design.breakpoints.mobileMax}){` +
+      `${slot}{max-width:calc(100% - 2 * ${margin}px)}` +
+      `${content}{padding-left:${margin}px;padding-right:${margin}px}` +
+      `${content} .lg-question-card{margin-left:${-margin}px;margin-right:${-margin}px}}`;
+  }
+  return rules === "" ? "" : `<style>${rules}</style>`;
 }
 
 // §3.3 section_slot — the swapped-section area: config classes on the wrapper,
@@ -1107,9 +1224,8 @@ function renderDisclosureEntriesAt(d: FrameDisclosureConfig, location: "top" | "
 // 10H footer v2 — block model with an own palette/typography SCOPE (CSS custom
 // properties on the footer element only). Renders when footer.blocks is present;
 // the legacy FooterBar composition (renderFooterRegion) is untouched otherwise.
-function footerScopeStyle(f: FrameFooterConfig): string {
+function footerScopeStyle(f: FrameFooterConfig, ps = f.palette_scope): string {
   const pairs: string[] = [];
-  const ps = f.palette_scope;
   if (ps?.background !== undefined) pairs.push(`--lg-footer-bg:var(--lg-role-${ps.background})`);
   if (ps?.text !== undefined) pairs.push(`--lg-footer-fg:var(--lg-role-${ps.text})`);
   if (ps?.link !== undefined) pairs.push(`--lg-footer-link:var(--lg-role-${ps.link})`);
@@ -1280,6 +1396,11 @@ function renderFooterBlock(block: FrameFooterBlock, branding: SiteBranding | nul
       return `<div class="lg-frame-footer2-links"${alignA}>${anchors}</div>`;
     }
     case "socials":
+      if (block.socials_source === "site" && branding?.social_links?.length) {
+        const socials = branding.social_links.map(({ label, href }) => ({ platform: label, url: href }));
+        const siteHtml = renderSocials({ ...block, socials }, alignA);
+        if (siteHtml) return siteHtml;
+      }
       return renderSocials(block, alignA);
     default:
       return "";
@@ -1306,6 +1427,7 @@ function renderFooterV2(
   branding: SiteBranding | null,
   extraInner: string,
   sectionCount: number,
+  scopeStyle: string,
 ): string {
   const f = frame.footer;
   if (!f.enabled || f.show_on === "never") return "";
@@ -1340,33 +1462,16 @@ function renderFooterV2(
   const bakedHidden = f.show_on === "final" && sectionCount > 1 ? " hidden" : "";
   return (
     `<div class="lg-frame-region ${classes}" data-frame-region="footer"` +
-    ` data-show-on="${f.show_on}"${bakedHidden}${footerScopeStyle(f)}>` +
+    ` data-show-on="${f.show_on}"${bakedHidden}${scopeStyle}>` +
     inner +
     extraInner +
     `</div>`
   );
 }
 
-// Rework §8.8 (#11A), Appendix A-8: SUPERSEDES the old 10B admin-preview-only
-// "no logo" hint (which used to sit ALONGSIDE the still-bare site_name text
-// and only ever rendered when adminPreview was true — "so the live serve
-// shell is byte-identical"). Ground truth #11A found the bare-text fallback
-// itself to be the REAL, LIVE defect ("'cc' is the site's name" on an actual
-// page) — a data + fallback-presentation bug, not an admin-only cosmetic
-// gap — so the chip is now the UNCONDITIONAL floor-leg rendering (live AND
-// preview, ONE composition path, never a fork): deterministic per funnel/
-// site state, so the cached public shell stays byte-identical FOR A GIVEN
-// site regardless of who's viewing it — it simply now shows the honest
-// chip instead of the misleading bare name for a site with no resolvable
-// logo. The "Open Site settings" link stays admin-preview-only (mirrors the
-// retired hint's OWN invariant for that one affordance): a live visitor has
-// no reason or access to follow an admin link, and no concrete href is
-// contract/pack-pinned (studio-panels.html's own mock uses "#0") — so the
-// link renders ONLY when the caller supplies BOTH adminPreview and a real
-// siteSettingsHref (see RenderQuoteFrameInput's doc comment); no caller
-// wires siteSettingsHref today (out of this slice), so in practice the link
-// does not yet appear anywhere — the chip's verbatim text does, everywhere.
-function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null): string {
+// A5 reserves the §8.8 chip for admin previews on frames that follow the theme.
+function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null, effectiveTokens: EffectiveTokens): string {
+  if (!adminPreview && followTheme(effectiveTokens)) return "";
   const icon =
     `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">` +
     `<rect x="3" y="6" width="18" height="13" rx="2" stroke="#8A93A3" stroke-width="1.8"/>` +
@@ -1471,7 +1576,6 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   // back onto the literal shape the frozen preset signatures declare.
   const design = effectiveTokens.design as FunnelDesign;
   const branding = input.siteBranding ?? null;
-  const adminPreview = input.adminPreview === true;
 
   // Round-4 P5a — authorable element slots (all "" when unauthored → the
   // composition below is byte-identical for a pre-P5a frame).
@@ -1500,7 +1604,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     footer: "",
     beside_progress: "",
   };
-  const backHtml = renderBackRegion(frame.back, design);
+  const backHtml = renderBackRegion(frame, effectiveTokens);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.
@@ -1551,6 +1655,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     branding,
     trustAt.footer + discFooter + backAt.footer + ctaFooter,
     sectionCount,
+    followTheme(effectiveTokens) ? themeFooterPalette(effectiveTokens.roles, frame.footer.palette_scope) : undefined,
   );
   // A footer-positioned back/trust must not vanish with a disabled footer —
   // exactly one affordance per config (§11.2): fall back to standalone regions
@@ -1565,14 +1670,17 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-quote-id="${escapeHtml(root.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
+    renderHeaderBackgroundStyle(frame.header) +
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
+    renderSlotPaddingStyle(frame) +
+    renderSlotSizeStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +
     progressAt.top +
     aboveHeaderEls +
-    renderHeaderRegion(frame, design, branding, adminPreview, input.siteSettingsHref ?? null) +
+    renderHeaderRegion(input, design, branding) +
     progressAt.under_header +
     ctaUnderHeader +
     backAt.under_header_left +

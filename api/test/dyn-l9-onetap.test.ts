@@ -72,7 +72,8 @@ describe("the exclusive-offer choices and charge", () => {
     const req = oneTapRequest(walk, sleep, productPrice(walk, sleep), config);
     expect(req).toEqual({
       mode: "one_tap", offerId: walk.offer.id, planId: sleep.id, productKey: sleep.key, ticket: walk.ticket,
-      quote: config.quote_id, variantLabel: config.variant_label, currency: "USD", amountCents: 2400, emit_moments: false,
+      // contract B3, L9a-41
+      quote: config.quote_id, variantLabel: config.variant_label, currency: "USD", amountCents: 2400, emit_moments: true, checkoutSource: walk.offer.id,
     });
     expect(oneTapRequest(walk, sleep, productPrice(walk, sleep, "extra"), config)).toMatchObject({
       planId: sleep.id, priceListId: "lgpr_extra", amountCents: 0,

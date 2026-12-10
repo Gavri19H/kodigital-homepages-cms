@@ -150,7 +150,23 @@ type WidenLeaves<T> = T extends string
       ? boolean
       : { -readonly [K in keyof T]: WidenLeaves<T[K]> };
 
-export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign>;
+export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
+  readonly funnelShape?: { radius?: string; borderWidth?: string };
+  readonly numberedStepInk?: string;
+  readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
+  readonly [FONT_MEDIA_STASH]?: string;
+  readonly [TEXT_STYLE_STASH]?: ThemeTextStyle;
+};
+
+export function funnelPartShape(design: EffectiveFunnelDesign) {
+  return design.funnelShape;
+}
+
+export function funnelPartBorder(design: EffectiveFunnelDesign, border: string): string {
+  // An inline outline must keep its colour and style while its width inherits.
+  return design.funnelShape?.borderWidth
+    ? border.replace(/^[\d.]+px\b/, `var(${THEME_SHAPE_BORDER_VAR},$&)`) : border;
+}
 
 // Runtime read of a role's base token value. For a conforming design (which
 // the compile-time mapping guarantees) this always yields a non-empty string;
@@ -247,6 +263,8 @@ export const THEME_FONT_IDS = [
   "dm_sans",
   "work_sans",
   "lexend",
+  // T12 (walk-fit GAP-W4): self-hosted the same way, appended so every stored id keeps its place.
+  "roboto",
 ] as const;
 export type ThemeFontId = (typeof THEME_FONT_IDS)[number];
 
@@ -271,6 +289,7 @@ export const THEME_FONT_STACKS: Record<ThemeFontId, string> = {
   dm_sans: "'DM Sans',system-ui,Arial,sans-serif",
   work_sans: "'Work Sans',system-ui,Arial,sans-serif",
   lexend: "'Lexend',system-ui,Arial,sans-serif",
+  roboto: "'Roboto',system-ui,Arial,sans-serif",
 };
 
 export const THEME_SIZE_SCALES = ["s", "m", "l"] as const;
@@ -648,6 +667,18 @@ export function readButtonStyle(
     : undefined;
 }
 
+const FIELD_DEFAULTS_STASH = Symbol("lgFieldDefaults");
+
+interface EffectiveFieldDefaults {
+  look?: ThemeRecordFieldLook;
+  label?: ThemeRecordFieldLabel;
+  focusRole?: FunnelTokenRole;
+}
+
+export function readFieldDefaults(design: FunnelDesign | EffectiveFunnelDesign): EffectiveFieldDefaults | undefined {
+  return FIELD_DEFAULTS_STASH in design ? design[FIELD_DEFAULTS_STASH] : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // theme_json contract (§3.2 storage, §9.3 editor groups). All keys optional —
 // absent keys inherit from the base design (`funnel_design_id`).
@@ -744,6 +775,9 @@ export interface ThemeCardDefaults {
 // `.lg-input` box, byte-identical to before this axis existed.
 export interface ThemeFieldDefaults {
   min_height?: ThemeFieldMinHeight;
+  focus_role?: FunnelTokenRole;
+  look?: ThemeRecordFieldLook;
+  label?: ThemeRecordFieldLabel;
 }
 
 // Palette values: a #hex colour literal (allowed, but flagged as a warning —
@@ -927,6 +961,57 @@ export type ThemeRecordButtonSize = (typeof THEME_RECORD_BUTTON_SIZES)[number];
 export const THEME_RECORD_CORNERS = ["sharp", "rounded", "pill"] as const;
 export type ThemeRecordCorners = (typeof THEME_RECORD_CORNERS)[number];
 
+// K8a-20. The radii are the five pictures in the catalogue's Shapes tab.
+export const THEME_SHAPE_RADIUS_VAR = "--lg-dyn-shape-radius";
+export const THEME_SHAPE_BORDER_VAR = "--lg-dyn-shape-border-width";
+const shapeCornersPx = { square: 0, soft: 4, rounded: 7, round: 9, pill: 999 } as const;
+const shapeBorders = ["none", "thin", "medium", "thick"] as const;
+type FunnelShape = {
+  corners?: keyof typeof shapeCornersPx;
+  radius_px?: number;
+  border?: (typeof shapeBorders)[number];
+};
+
+function readThemeShape(value: unknown): FunnelShape {
+  const shape: FunnelShape = {};
+  if (!isRecord(value)) return shape;
+  const { corners, radius_px, border } = value;
+  if (typeof corners === "string" && Object.prototype.hasOwnProperty.call(shapeCornersPx, corners)) {
+    shape.corners = corners as keyof typeof shapeCornersPx;
+  }
+  if (typeof radius_px === "number" && radius_px >= 0 && radius_px <= 48) shape.radius_px = radius_px;
+  const matchedBorder = shapeBorders.find(choice => choice === border);
+  if (matchedBorder !== undefined) shape.border = matchedBorder;
+  return shape;
+}
+
+export function validateThemeShape(value: unknown) {
+  if (!isRecord(value)) return [{ path: "", code: "invalid_shape", message: "Enter the Shapes settings as a group." }];
+  const messages = {
+    corners: "Choose Square, Soft, Rounded, Round or Pill.",
+    radius_px: "Enter a corner radius between 0 and 48 pixels.",
+    border: "Choose None, Thin, Medium or Thick.",
+  } satisfies Record<keyof FunnelShape, string>;
+  const validKeys = Object.keys(readThemeShape(value));
+  return Object.keys(value).filter(path => !validKeys.includes(path)).map(path => ({
+    path,
+    code: "invalid_shape",
+    message: Object.prototype.hasOwnProperty.call(messages, path)
+      ? messages[path as keyof FunnelShape] : "Remove this unrecognised Shapes setting.",
+  }));
+}
+
+export function themeShapeLengths(value: unknown, base: FunnelDesign) {
+  const shape = readThemeShape(value);
+  const radius = shape.radius_px ?? (shape.corners === undefined ? undefined : shapeCornersPx[shape.corners]);
+  // Use the widths already painted by the card, field and range thumb.
+  const borders = { none: "0px", thin: base.questionCard.border, medium: base.input.border, thick: base.rangeQuestion.thumbBorder };
+  return {
+    radius: radius === undefined ? undefined : px(radius),
+    borderWidth: shape.border === undefined ? undefined : px(Number.parseFloat(borders[shape.border])),
+  };
+}
+
 // R2 F-1 — the record path's corner vocabulary bridged onto the §9.3 radius
 // SCALE, exactly the way THEME_RECORD_ROLE_TO_TOKEN_ROLE bridges the record's
 // colour roles onto FUNNEL_TOKEN_ROLES.
@@ -1078,6 +1163,77 @@ export interface ThemeRecordControls {
   field_height: ThemeRecordFieldHeight;
   button_size: ThemeRecordButtonSize;
   corners: ThemeRecordCorners;
+  field_look?: ThemeRecordFieldLook;
+  field_label?: ThemeRecordFieldLabel;
+  field_focus_role?: FunnelTokenRole;
+}
+
+export const THEME_RECORD_FIELD_LOOKS = ["outline", "filled", "underline"] as const;
+export type ThemeRecordFieldLook = (typeof THEME_RECORD_FIELD_LOOKS)[number];
+export const THEME_RECORD_FIELD_LABELS = ["above_field", "inside_field"] as const;
+export type ThemeRecordFieldLabel = (typeof THEME_RECORD_FIELD_LABELS)[number];
+export { FUNNEL_TOKEN_ROLES as THEME_RECORD_FIELD_FOCUS_ROLES };
+
+type FieldControlExtras = Pick<ThemeRecordControls, "field_look" | "field_label" | "field_focus_role">;
+
+// Like readRecordHeadlineType, return only the authored picks and per-control
+// messages the save handler can show directly. A null pick clears that control.
+export function validateThemeControlsExtras(raw: unknown) {
+  const value: FieldControlExtras = {};
+  const errors: Record<string, string> = {};
+  if (!isRecord(raw)) {
+    errors.controls = "Choose the field settings under Buttons & inputs.";
+    return { value, errors };
+  }
+  if (raw.field_look != null) {
+    const look = THEME_RECORD_FIELD_LOOKS.find(choice => choice === raw.field_look);
+    if (look !== undefined) value.field_look = look;
+    else errors["controls.field_look"] = "Choose Outline, Filled or Underline for the field look.";
+  }
+  if (raw.field_label != null) {
+    const label = THEME_RECORD_FIELD_LABELS.find(choice => choice === raw.field_label);
+    if (label !== undefined) value.field_label = label;
+    else errors["controls.field_label"] = "Choose Above the field or Inside the field for the label.";
+  }
+  const focusRole = raw.field_focus_role;
+  if (focusRole != null) {
+    if (isFunnelTokenRole(focusRole)) value.field_focus_role = focusRole;
+    else errors["controls.field_focus_role"] = "Choose a theme colour for the focused field.";
+  }
+  return { value, errors };
+}
+
+function applyRecordFieldDefaults(
+  design: EffectiveFunnelDesign,
+  roles: EffectiveTokens["roles"],
+  controls: ThemeRecordControls,
+): ThemeRecordControls {
+  if (controls?.field_look === undefined && controls?.field_label === undefined && controls?.field_focus_role === undefined) {
+    return controls;
+  }
+  const { field_look, field_label, field_focus_role, ...otherControls } = controls;
+  return { ...otherControls, ...applyFieldDefaults(design, roles, { field_look, field_label, field_focus_role }) };
+}
+
+function applyFieldDefaults(
+  design: EffectiveFunnelDesign,
+  roles: EffectiveTokens["roles"],
+  controls: FieldControlExtras,
+): FieldControlExtras {
+  const { value } = validateThemeControlsExtras(controls);
+  const defaults: EffectiveFieldDefaults = {};
+  if (value.field_look !== undefined) {
+    defaults.look = value.field_look;
+    // An explicit Outline draws and serializes exactly like the inherited look.
+    if (value.field_look === "outline") delete value.field_look;
+  }
+  if (value.field_label !== undefined) defaults.label = value.field_label;
+  if (value.field_focus_role !== undefined) {
+    defaults.focusRole = value.field_focus_role;
+    design.input.focusBorderColor = roles[value.field_focus_role];
+  }
+  if (Object.keys(defaults).length) Object.defineProperty(design, FIELD_DEFAULTS_STASH, { value: defaults });
+  return value;
 }
 
 // P0 STORED-XSS FIX (adversarial review): headline_font/body_font used to be
@@ -1125,6 +1281,8 @@ export const THEME_RECORD_FONT_NAMES = [
   "DM Sans",
   "Work Sans",
   "Lexend",
+  // T12 (walk-fit GAP-W4): appended; 'Roboto' never matches the quoted 'Roboto Mono' family.
+  "Roboto",
 ] as const;
 export type ThemeRecordFontName = (typeof THEME_RECORD_FONT_NAMES)[number];
 
@@ -1132,8 +1290,8 @@ export function isThemeRecordFontName(value: unknown): value is ThemeRecordFontN
   return typeof value === "string" && (THEME_RECORD_FONT_NAMES as readonly string[]).includes(value);
 }
 
-// The ONLY CSS font-family values a theme record's typography may ever
-// produce — closed, pre-vetted, no interpolation of the stored name itself.
+// The fallback stacks for a theme record's font picks are closed and
+// pre-vetted, with no interpolation of the stored family name itself.
 // P6: the 8 new entries REUSE THEME_FONT_STACKS' values verbatim (not
 // re-typed literals) so the record path and the inline path produce
 // byte-IDENTICAL stack strings for the same family — preset-vs-inline parity,
@@ -1151,12 +1309,19 @@ export const THEME_RECORD_FONT_STACKS: Record<ThemeRecordFontName, string> = {
   "DM Sans": THEME_FONT_STACKS.dm_sans,
   "Work Sans": THEME_FONT_STACKS.work_sans,
   Lexend: THEME_FONT_STACKS.lexend,
+  Roboto: THEME_FONT_STACKS.roboto,
 };
+
+export const THEME_RECORD_LINE_HEIGHTS = ["tight", "normal", "airy"] as const;
+export const THEME_RECORD_SMALL_LABELS = ["as_written", "capitals_spaced"] as const;
 
 export interface ThemeRecordTypography {
   headline_font: ThemeRecordFontName;
   body_font: ThemeRecordFontName;
   base_px: number;
+  font_media?: string;
+  line_height?: (typeof THEME_RECORD_LINE_HEIGHTS)[number];
+  small_labels?: (typeof THEME_RECORD_SMALL_LABELS)[number];
   // P6 THEME v2 (follow-on ruling) — mirrors inline theme_json.typography.
   // display_size exactly (the SAME THEME_DISPLAY_SIZE_SCALES/_FACTORS table,
   // SAME scaleDisplayFontSizes call — resolveTokens below). OPTIONAL; absent
@@ -1172,6 +1337,71 @@ export interface ThemeRecordTypography {
   // base design's weight decide, byte-identical to every existing record.
   headline_px?: (typeof THEME_HEADLINE_PX_OPTIONS)[number];
   headline_weight?: (typeof THEME_HEADLINE_WEIGHTS)[number];
+}
+
+export const THEME_OWN_FONT_FAMILY = '"lg-own-font"';
+const FONT_MEDIA_STASH = Symbol("lgFontMedia");
+const TEXT_STYLE_STASH = Symbol("lgTextStyle");
+type ThemeTextStyle = Pick<ThemeRecordTypography, "line_height" | "small_labels">;
+const FONT_MEDIA_FORMATS = new Map([
+  [".woff2", "woff2"],
+  [".woff", "woff"],
+  [".ttf", "truetype"],
+  [".otf", "opentype"],
+]);
+
+// mediaUrl also accepts external and rooted URLs. Only a library key (or
+// its /media/ path) is safe to insert into an unquoted CSS url().
+function parseFontMedia(ref: unknown) {
+  if (typeof ref !== "string" || /[^A-Za-z0-9/_.-]/.test(ref)) return;
+  const key = ref.startsWith("/media/") ? ref.slice("/media/".length) : ref;
+  if (key.split("/").some(segment => segment === "" || segment === "." || segment === "..")) return;
+  const format = FONT_MEDIA_FORMATS.get(key.slice(key.lastIndexOf(".")).toLowerCase());
+  if (format !== undefined) return { ref, format };
+}
+
+export function validateThemeTypographyExtras(raw: unknown) {
+  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels"> = {};
+  const errors: Record<string, string> = {};
+  if (!isRecord(raw)) {
+    errors.typography = "Choose the font settings under Typography.";
+    return { value, errors };
+  }
+  if (raw.font_media != null) {
+    const font = parseFontMedia(raw.font_media);
+    if (font) value.font_media = font.ref;
+    else errors["typography.font_media"] = "Choose a font file from the media library.";
+  }
+  if (raw.line_height != null) {
+    const height = THEME_RECORD_LINE_HEIGHTS.find(choice => choice === raw.line_height);
+    if (height !== undefined) value.line_height = height;
+    else errors["typography.line_height"] = "Choose Tight, Normal or Airy for line height.";
+  }
+  if (raw.small_labels != null) {
+    const labels = THEME_RECORD_SMALL_LABELS.find(choice => choice === raw.small_labels);
+    if (labels !== undefined) value.small_labels = labels;
+    else errors["typography.small_labels"] = "Choose As written or CAPITALS, spaced for small labels.";
+  }
+  return { value, errors };
+}
+
+export function readThemeFontMedia(design: FunnelDesign | EffectiveFunnelDesign) {
+  return FONT_MEDIA_STASH in design ? parseFontMedia(design[FONT_MEDIA_STASH]) : undefined;
+}
+
+export function readThemeTextStyle(design: FunnelDesign | EffectiveFunnelDesign) {
+  return TEXT_STYLE_STASH in design ? design[TEXT_STYLE_STASH] : undefined;
+}
+
+function applyRecordTextStyle(design: EffectiveFunnelDesign, typography: ThemeRecordTypography): ThemeRecordTypography {
+  if (typography.line_height === undefined && typography.small_labels === undefined) return typography;
+  const { line_height, small_labels, ...other } = typography;
+  const { value } = validateThemeTypographyExtras({ line_height, small_labels });
+  // Explicit defaults have the same public bytes as an inherited choice.
+  if (value.line_height === "normal") delete value.line_height;
+  if (value.small_labels === "capitals_spaced") delete value.small_labels;
+  if (value.line_height || value.small_labels) Object.defineProperty(design, TEXT_STYLE_STASH, { value });
+  return { ...other, ...value };
 }
 
 // Gap-fix G row 3 - the closed pick lists behind headline_px/headline_weight.
@@ -1222,8 +1452,10 @@ export function readRecordHeadlineType(typography: Record<string, unknown>): {
 // which validateThemeBody + isThemeRecordShape should already have made
 // unreachable — degrades to a safe generic stack rather than ever letting
 // the raw value reach a CSS string.
-function safeThemeRecordFontStack(value: string): string {
-  return isThemeRecordFontName(value) ? THEME_RECORD_FONT_STACKS[value] : "inherit";
+function safeThemeRecordFontStack(value: string, hasOwnFont: boolean): string {
+  if (!isThemeRecordFontName(value)) return hasOwnFont ? THEME_OWN_FONT_FAMILY : "inherit";
+  const stack = THEME_RECORD_FONT_STACKS[value];
+  return hasOwnFont ? `${THEME_OWN_FONT_FAMILY},${stack}` : stack;
 }
 
 // §10.4 "Spacing PROPOSED … storage key reserved" — a free-form density
@@ -1251,6 +1483,7 @@ export interface ThemeRecord {
   roles: ThemeRecordRoles;
   typography: ThemeRecordTypography;
   controls: ThemeRecordControls;
+  dyn?: Record<string, Record<string, unknown>> & { shape?: FunnelShape };
   spacing?: ThemeRecordSpacing;
   // P6 THEME v2 (follow-on ruling — "save-as-preset must carry the SAME
   // richness as inline theme_json; a resolved ThemeRecord must not drop the
@@ -1326,7 +1559,10 @@ export interface EffectiveCardDefaults {
   shadow: string;
 }
 
+const FOLLOW_THEME_STASH = Symbol("lgFollowTheme");
+
 export interface EffectiveTokens {
+  readonly [FOLLOW_THEME_STASH]?: boolean;
   design: EffectiveFunnelDesign;
   roles: Record<FunnelTokenRole, string>;
   typography: EffectiveTypography;
@@ -1343,6 +1579,34 @@ export interface EffectiveTokens {
   // shapes — strictly additive, no existing reader is affected).
   theme_controls?: ThemeRecordControls;
   theme_typography?: ThemeRecordTypography;
+}
+
+export function followTheme(source: EffectiveTokens | EffectiveFunnelDesign): boolean {
+  return FOLLOW_THEME_STASH in source && source[FOLLOW_THEME_STASH] === true;
+}
+
+function readableOn(ink: string, ...backgrounds: string[]): boolean {
+  return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
+}
+
+interface FramePaletteScope {
+  background?: FunnelTokenRole;
+  text?: FunnelTokenRole;
+  link?: FunnelTokenRole;
+}
+
+// Both footer renderers use these defaults. An authored footer scope takes
+// precedence, including when only its background was picked.
+export function themeFooterPalette(
+  roles: EffectiveTokens["roles"],
+  scope: FramePaletteScope = {},
+): Required<FramePaletteScope> {
+  const readableWash = readableOn(roles.text_muted, roles.surface_wash) || readableOn(roles.text_primary, roles.surface_wash);
+  const background = scope.background ?? (readableWash ? "surface_wash" : "page_background");
+  const inks = ["text_muted", "text_primary", "page_background", "card_background"] as const;
+  const text = scope.text ?? inks.find(role => readableOn(roles[role], roles[background])) ?? "text_primary";
+  const link = scope.link ?? (readableOn(roles.brand_primary, roles[background]) ? "brand_primary" : text);
+  return { background, text, link };
 }
 
 // ---------------------------------------------------------------------------
@@ -1434,6 +1698,7 @@ export function resolveTokens(
       roles[role] = baseTokenForRole(baseDesign, role);
     }
   }
+  const followsTheme = record !== null || isDarkPage(roles.page_background);
 
   // R2 P8 M2 / S3.6 — TWO ROLES THAT DID NOT PAINT WHAT THEY NAME.
   //
@@ -1558,8 +1823,9 @@ export function resolveTokens(
   // ONLY the display font-size tokens, so a display-XXL headline never enlarges
   // body copy. `m` (absent) is the identity ⇒ byte-identical to pre-P6.
   const displaySizeScale: ThemeDisplaySizeScale = theme.typography?.display_size ?? "m";
-  const displayId = theme.typography?.display;
-  const bodyId = theme.typography?.body;
+  const ownFont = parseFontMedia(record?.typography.font_media);
+  const displayId = ownFont ? undefined : theme.typography?.display;
+  const bodyId = ownFont ? undefined : theme.typography?.body;
   if (displayId !== undefined) applyDisplayFont(design, THEME_FONT_STACKS[displayId]);
   if (bodyId !== undefined) applyBodyFont(design, THEME_FONT_STACKS[bodyId]);
   if (THEME_SIZE_FACTORS[sizeScale] !== 1) {
@@ -1579,8 +1845,9 @@ export function resolveTokens(
     // P0 stored-XSS fix: NEVER the raw record string — always the closed
     // whitelist lookup (safeThemeRecordFontStack), so a corrupted/bypassed-
     // validation record can never inject through this path either.
-    applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font));
-    applyBodyFont(design, safeThemeRecordFontStack(record.typography.body_font));
+    if (ownFont) Object.defineProperty(design, FONT_MEDIA_STASH, { value: ownFont.ref });
+    applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font, !!ownFont));
+    applyBodyFont(design, safeThemeRecordFontStack(record.typography.body_font, !!ownFont));
 
     // R5 SEAM-1 (base_px consumer): record.typography.base_px was validated
     // at write time (themes-handlers.ts: finite number, 10-24) and round-
@@ -1652,6 +1919,14 @@ export function resolveTokens(
     }
     const headlineWeight = record.typography.headline_weight;
     if (isHeadlineWeight(headlineWeight)) design.headline.fontWeight = String(headlineWeight);
+  }
+
+  // contract A20 (text boxes zoom phones), L6a-10
+  if (followsTheme) {
+    const fieldSize = /^(\d*\.?\d+)(rem|px)$/.exec(design.input.fontSize);
+    if (fieldSize && Number(fieldSize[1]) < (fieldSize[2] === "rem" ? 1 : 16)) {
+      design.input.fontSize = "16px";
+    }
   }
 
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
@@ -1884,13 +2159,82 @@ export function resolveTokens(
     card_defaults,
   };
   if (record !== null) {
-    result.theme_controls = record.controls;
+    result.theme_controls = applyRecordFieldDefaults(design, roles, record.controls);
     result.theme_typography = record.typography;
+    if (record.typography.font_media !== undefined && !ownFont) {
+      const { font_media, ...typography } = record.typography;
+      result.theme_typography = typography;
+    }
+    result.theme_typography = applyRecordTextStyle(design, result.theme_typography);
   } else {
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
     // inherit-default the preset published — see inlineThemeControls.
-    const inlineControls = inlineThemeControls(theme);
+    const fields = theme.field_defaults;
+    const extras = fields ? applyFieldDefaults(design, roles, {
+      field_focus_role: fields.focus_role, field_look: fields.look, field_label: fields.label,
+    }) : {};
+    const inlineControls = inlineThemeControls(theme, extras);
     if (inlineControls !== undefined) result.theme_controls = inlineControls;
+  }
+  // Keep the renderer's decision on the resolved tokens, outside the public JSON.
+  Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
+  const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
+  const textSurfaces = [page, card, design.questionCard.background];
+  // Inside-field captions use the subheadline ink, including on a light inline copy.
+  if (followsTheme || readFieldDefaults(design)?.label === "inside_field") {
+    design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
+  }
+  if (followTheme(result)) {
+    // Inline part styles need to distinguish an inherited corner from a fixed
+    // step. Keep that decision off the public design_tokens JSON.
+    if (record?.dyn?.shape) {
+      const shape = themeShapeLengths(record.dyn.shape, baseDesign);
+      if (shape.radius !== undefined || shape.borderWidth !== undefined) {
+        Object.defineProperty(design, "funnelShape", { value: shape });
+      }
+    }
+    design.headline.color = text;
+
+    // The Back preset reads the gate from the design so its hover colour can come from CSS.
+    Object.defineProperty(design, FOLLOW_THEME_STASH, { value: true });
+    design.backButton.color = muted;
+    design.backButton.hoverColor = text;
+
+    // Answer buttons and picture/multi-choice cards share their state colours.
+    // Their labels use primary text and their descriptions use muted text.
+    const answerSurface = (preferred: string) => {
+      const surfaces = [preferred, card, page];
+      return surfaces.find(bg => readableOn(text, bg) && readableOn(muted, bg))
+        ?? surfaces.find(bg => readableOn(text, bg)) ?? preferred;
+    };
+    const wash = answerSurface(roles.surface_wash);
+    const ghost = answerSurface(roles.button_secondary_bg);
+    design.iconCard.background = card;
+    design.iconCard.titleColor = text;
+    design.iconCard.iconColor = readableOn(roles.brand_primary, card, wash, ghost) ? roles.brand_primary : text;
+    design.iconCard.hoverBackground = ghost;
+    design.iconCard.hoverBorderColor = roles.brand_primary;
+    design.iconCard.selectedBackground = wash;
+    design.iconCard.selectedBorderColor = roles.brand_primary;
+    design.cardPanel.backgroundCard = card;
+    design.cardPanel.backgroundWash = wash;
+    design.cardPanel.backgroundGhost = ghost;
+
+    const footer = themeFooterPalette(roles);
+    design.footerBar.background = roles[footer.background];
+    design.footerBar.textColor = roles[footer.text];
+    design.footerBar.trustColor = roles[footer.text];
+    design.footerBar.linkColor = roles[footer.link];
+    design.footerBar.borderTop = `1px solid ${roles.border}`;
+    // Footer disclosures and field helpers read the same token.
+    design.validation.helperColor = readableOn(muted, ...textSurfaces, design.footerBar.background) ? muted : text;
+
+    design.progress.trackColor = roles.border;
+    design.progress.fillColor = roles.brand_primary;
+    design.progress.textColor = text;
+    // A button's own text_role can already have changed primaryButton.color.
+    // The number uses the palette's Button text even in that case.
+    Object.defineProperty(design, "numberedStepInk", { value: roles.button_primary_text });
   }
   return result;
 }
@@ -2234,13 +2578,13 @@ function inlineFieldMinHeight(theme: ThemeJson): string | undefined {
 // design_overrides.size omits the height key keeps inheriting the operator's
 // chosen step after the fork. Absent inline axes ⇒ undefined ⇒ byte-identical
 // to before (the node tier's own DEFAULT_SIZE_THEME_CONTROLS still applies).
-function inlineThemeControls(theme: ThemeJson): ThemeRecordControls | undefined {
+function inlineThemeControls(theme: ThemeJson, extras: FieldControlExtras): ThemeRecordControls | undefined {
   const field: unknown = theme.field_defaults?.min_height;
   const button: unknown = theme.button_defaults?.min_height;
   const known =
     (typeof field === "string" && (THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(field)) ||
     (typeof button === "string" && (THEME_BUTTON_MIN_HEIGHTS as readonly string[]).includes(button));
-  if (!known) return undefined;
+  if (!known && Object.keys(extras).length === 0) return undefined;
   return {
     field_height: (typeof field === "string" && (THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(field)
       ? field
@@ -2249,6 +2593,7 @@ function inlineThemeControls(theme: ThemeJson): ThemeRecordControls | undefined 
       ? button
       : "m") as ThemeRecordButtonSize,
     corners: "rounded",
+    ...extras,
   };
 }
 
@@ -2540,6 +2885,19 @@ function channelLuminance(byte: number): number {
   return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
+function relativeLuminance(rgb: [number, number, number]): number {
+  return (
+    0.2126 * channelLuminance(rgb[0]) +
+    0.7152 * channelLuminance(rgb[1]) +
+    0.0722 * channelLuminance(rgb[2])
+  );
+}
+
+export function isDarkPage(background: string): boolean {
+  const rgb = parseHexColor(background);
+  return rgb !== null && relativeLuminance(rgb) < 0.4;
+}
+
 export interface ContrastVerdict {
   ratio: number; // e.g. 4.52 (rounded to 2 decimals)
   passes: boolean; // ratio >= WCAG_AA_MIN_CONTRAST
@@ -2549,16 +2907,14 @@ export function contrastRatioAA(fg: string, bg: string): ContrastVerdict | null 
   const f = parseHexColor(fg);
   const b = parseHexColor(bg);
   if (f === null || b === null) return null;
-  const lum = (rgb: [number, number, number]): number =>
-    0.2126 * channelLuminance(rgb[0]) +
-    0.7152 * channelLuminance(rgb[1]) +
-    0.0722 * channelLuminance(rgb[2]);
-  const lf = lum(f);
-  const lb = lum(b);
+  const lf = relativeLuminance(f);
+  const lb = relativeLuminance(b);
   const ratio = (Math.max(lf, lb) + 0.05) / (Math.min(lf, lb) + 0.05);
   const rounded = Math.round(ratio * 100) / 100;
   return { ratio: rounded, passes: rounded >= WCAG_AA_MIN_CONTRAST };
 }
+
+export { compositeHexOver, parseHexColor, relativeLuminance };
 
 // ---------------------------------------------------------------------------
 // validateTheme — server-side gate for PUT /funnels/:id/theme (§4.8). Unknown
@@ -2703,6 +3059,7 @@ const THEME_FONT_LABELS: Readonly<Record<ThemeFontId, string>> = {
   dm_sans: "DM Sans",
   work_sans: "Work Sans",
   lexend: "Lexend",
+  roboto: "Roboto",
 };
 // Shared by typography.size (THEME_SIZE_SCALES) and the button/field
 // min_height defaults (THEME_BUTTON_MIN_HEIGHTS) — both s/m/l.
@@ -2912,7 +3269,10 @@ export function validateTheme(raw: unknown): ThemeValidation {
   // than its two siblings.
   validateComponentDefaults(raw["field_defaults"], "theme.field_defaults", "field", push, {
     min_height: "field_min_height",
-  });
+    focus_role: "role",
+    look: "field_look",
+    label: "field_label",
+  } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
 
   const hasErrors = problems.some((p) => p.severity === "error");
   return { theme: hasErrors ? null : (raw as ThemeJson), problems };
@@ -2924,6 +3284,8 @@ type DefaultsFieldKind =
   | "shadow_step"
   | "min_height"
   | "field_min_height"
+  | "field_look"
+  | "field_label"
   | "casing"
   | "btn_fill"
   | "btn_layout"
@@ -2991,6 +3353,14 @@ function validateComponentDefaults(
     } else if (kind === "field_min_height") {
       if (!(THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(value as string)) {
         push("error", path, `The ${label} ${human} must be one of: ${THEME_FIELD_MIN_HEIGHTS.join(", ")}.`);
+      }
+    } else if (kind === "field_look") {
+      if (!(THEME_RECORD_FIELD_LOOKS as readonly string[]).includes(value as string)) {
+        push("error", path, "Choose Outline, Filled or Underline for the field look.");
+      }
+    } else if (kind === "field_label") {
+      if (!(THEME_RECORD_FIELD_LABELS as readonly string[]).includes(value as string)) {
+        push("error", path, "Choose Above the field or Inside the field for the label.");
       }
     } else if (kind === "btn_fill") {
       if (!(THEME_BUTTON_STYLES as readonly string[]).includes(value as string)) {

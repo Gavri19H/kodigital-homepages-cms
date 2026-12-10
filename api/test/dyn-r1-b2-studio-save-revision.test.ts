@@ -1,0 +1,287 @@
+import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showAsGroup } from "../src/admin/leadgen/dynamic/l7/show-as";
+import * as slots from "../src/admin/leadgen/dynamic/slots";
+import admin from "../src/admin/router";
+import { miniDocument, type MiniEvent } from "./helpers/mini-dom";
+import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+// R1 b2: "The editor never writes a value you did not change" (open + save without edits = no write;
+// one edit = one path), and a save made over another operator's newer save is refused, never
+// overwrites it. Driven on the real served Studio island (?inspector=2) against the real admin API
+// on walk / walk-fit section rows from the read-only production snapshot.
+const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json";
+type Row = Record<string, string | number | null> & { public_id: string; section_name: string };
+const rows: Row[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
+// WF 09 plan_ring stores continue_timing {"mode":"visual"} (minor 13); Walk 06 stores a timer.
+// Car · ZIP is a live Car Insurance section.
+const picks = ["WF 09 plan_ring", "Walk 06 interstitial_metabolism", "Car · ZIP"];
+// The flag-on Studio with every lane's section groups, and with the classic "Show as" group only.
+const cases = picks.flatMap(name => [[name, "every lane group"], [name, "Show as group only"]] as const);
+const columns = ["public_id", "section_name", "activity", "vertical", "headline_text", "subheadline_text", "image_json",
+  "content_json", "content_html", "continue_mode", "design_overrides_json", "address_validation_enabled",
+  "section_mapping_version", "content_version", "status", "created_by", "created_at", "updated_at",
+  "display_mode", "continue_timing_json", "dyn_json"];
+
+const TAG = /^"s-[0-9a-f]{8}(\.[0-9a-f]{8}){14}"$/;
+const REFUSED = "Someone else saved this section after you opened it, so nothing was saved. Reload to see their change, then make your edit again.";
+let db: SqliteDb;
+// Another operator's save through the real API.
+async function otherSave(publicId: string, body: object) {
+  const reply = await admin.request("/api/admin/leadgen/sections/" + publicId, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }, env(db));
+  expect(reply.status, await reply.clone().text()).toBe(200);
+}
+beforeEach(() => { db = createDb(); });
+afterEach(() => { vi.restoreAllMocks(); db.close(); });
+
+function seed(row: Row) {
+  db.prepare(`INSERT INTO leadgen_sections (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+    .run(...columns.map(key => row[key] ?? null));
+}
+function stored(publicId: string) {
+  return db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(publicId) as Record<string, unknown>;
+}
+
+async function openStudio(publicId: string, groups: string, inspector = true) {
+  if (groups !== "every lane group") vi.spyOn(slots, "dynInspectorGroups").mockReturnValue([showAsGroup]);
+  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + publicId + "/edit" + (inspector ? "?inspector=2" : "")));
+  const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env(db)));
+  const save = document.getElementById("lg-section-save")!;
+  const clicks = new EventTarget();
+  save.addEventListener = (type, listener, capture = false) => {
+    clicks.addEventListener(type, event => listener.call(save, event as unknown as MiniEvent), capture);
+  };
+  // INT-M18b ruling: the harness clicks the real Save button. A disabled button dispatches nothing,
+  // as in the browser; the L1-29 guard's own re-click after its usage check goes the same way.
+  save.click = () => {
+    const event = new Event("click", { cancelable: true });
+    if (!save.disabled) clicks.dispatchEvent(event);
+    return event as unknown as MiniEvent;
+  };
+  const script = document.querySelectorAll("script").at(-1)!.textContent;
+  const start = script.indexOf("(function () {\n  var dataEl =");
+  const end = script.indexOf("  renderDirtyIndicator();\n  updatePendingUi();", start);
+  if (start < 0 || end < 0) throw new Error("Missing Studio bootstrap");
+  const location = { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" };
+  runInNewContext(script.slice(start, end) + "}());", {
+    document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+    window: { location, addEventListener() {} },
+  });
+  const writes = () => fetch.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET");
+  return {
+    document, fetch, save, writes, location,
+    // Click Save; where the section is live the guard asks first, answered with "Change it everywhere".
+    async clickSave() {
+      save.click();
+      const status = document.querySelector("[data-insp-save-status]");
+      await vi.waitFor(() => expect(status?.textContent ?? "").not.toBe("Checking where this section is used…"), { interval: 1 });
+      await new Promise(resolve => setImmediate(resolve));
+      const saveAll = document.querySelector("[data-insp-save-all]");
+      if (saveAll && !saveAll.hidden) saveAll.click();
+    },
+    rename(value: string) {
+      const input = document.getElementById("lg-section-name")!;
+      input.value = value;
+      input.fire("input");
+    },
+  };
+}
+
+// INT-M19 gate fix: each test parses the real Studio page in mini-dom (~1.3-4.8 s alone), past the 5 s default under a parallel run.
+describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", { timeout: 30_000 }, (name, groups) => {
+  const row = () => rows.find(item => item.section_name === name)!;
+
+  it("keeps Save off and writes nothing when the section is opened and saved without an edit", async () => {
+    seed(row());
+    const before = stored(row().public_id);
+    const studio = await openStudio(row().public_id, groups);
+    expect(studio.save.disabled).toBe(true);
+    // INT-M18b ruling: clicking the disabled Save sends nothing and it stays off.
+    await studio.clickSave();
+    expect(studio.save.disabled).toBe(true);
+    expect(studio.writes()).toEqual([]);
+    expect(stored(row().public_id)).toEqual(before);
+  });
+
+  it("sends one edit as one column, with the opened revision, and touches nothing else", async () => {
+    seed(row());
+    const before = stored(row().public_id);
+    const studio = await openStudio(row().public_id, groups);
+    studio.rename(name + " renamed");
+    expect(studio.save.disabled).toBe(false);
+    await studio.clickSave();
+    await vi.waitFor(() => expect(studio.writes()).toHaveLength(1));
+    const [url, init] = studio.writes()[0]!;
+    expect([url, init!.method]).toEqual(["/api/admin/leadgen/sections/" + row().public_id, "PATCH"]);
+    expect(Object.keys(JSON.parse(init!.body as string))).toEqual(["section_name"]);
+    expect((init!.headers as Record<string, string>)["If-Match"]).toMatch(TAG);
+    await vi.waitFor(() => expect(stored(row().public_id).section_name).toBe(name + " renamed"));
+    const after = stored(row().public_id);
+    for (const key of columns.filter(key => !["section_name", "updated_at"].includes(key))) {
+      expect([key, after[key]]).toEqual([key, before[key]]);
+    }
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
+  });
+
+  it("keeps another operator's newer save: Save without an edit writes nothing and an edit to another column merges", async () => {
+    seed(row());
+    const studio = await openStudio(row().public_id, groups);
+    await otherSave(row().public_id, { headline_text: "Another operator's headline" });
+    const theirs = stored(row().public_id);
+    // INT-M18b ruling: the untouched Save stays disabled and sends nothing.
+    await studio.clickSave();
+    expect(studio.save.disabled).toBe(true);
+    expect(studio.writes()).toEqual([]);
+    expect(stored(row().public_id)).toEqual(theirs);
+    studio.rename(name + " renamed");
+    await studio.clickSave();
+    await vi.waitFor(() => expect(stored(row().public_id).section_name).toBe(name + " renamed"));
+    expect(stored(row().public_id).headline_text).toBe("Another operator's headline");
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
+  });
+
+  it("refuses an edit to a column another operator saved since it was opened, with a plain message", async () => {
+    seed(row());
+    const studio = await openStudio(row().public_id, groups);
+    await otherSave(row().public_id, { section_name: "Their name" });
+    const theirs = stored(row().public_id);
+    studio.rename(name + " stale rename");
+    await studio.clickSave();
+    await vi.waitFor(() => expect(studio.document.getElementById("lg-section-error")!.hidden).toBe(false));
+    expect(studio.document.getElementById("lg-section-error")!.textContent).toBe(REFUSED);
+    expect(studio.writes().map(([url, init]) => [url, init!.method]))
+      .toEqual([["/api/admin/leadgen/sections/" + row().public_id, "PATCH"]]);
+    expect(stored(row().public_id)).toEqual(theirs);
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
+  });
+});
+
+it("serves the section revision on GET and refuses a stale If-Match on PATCH", async () => {
+  const row = rows.find(item => item.section_name === picks[0]) ?? rows[0];
+  if (!row) return;
+  seed(row);
+  const url = "/api/admin/leadgen/sections/" + row.public_id;
+  const tag = (await admin.request(url, {}, env(db))).headers.get("ETag")!;
+  expect(tag).toMatch(TAG);
+  const patch = (body: object, ifMatch?: string) => admin.request(url, {
+    method: "PATCH", headers: { "Content-Type": "application/json", ...(ifMatch && { "If-Match": ifMatch }) },
+    body: JSON.stringify(body),
+  }, env(db));
+  const first = await patch({ headline_text: "First" }, tag);
+  expect(first.status, await first.clone().text()).toBe(200);
+  const next = first.headers.get("ETag")!;
+  expect(next).not.toBe(tag);
+  expect((await patch({ headline_text: "Stale" }, tag)).status).toBe(412);
+  expect(stored(row.public_id).headline_text).toBe("First");
+  expect((await patch({ headline_text: "Second" }, "W/" + next)).status).toBe(200);
+  // A column the client did not change merges even though the section moved on.
+  expect((await patch({ section_name: "Renamed on an old copy" }, tag)).status).toBe(200);
+  expect(stored(row.public_id)).toMatchObject({ section_name: "Renamed on an old copy", headline_text: "Second" });
+  // No If-Match keeps today's behavior for every other caller.
+  expect((await patch({ headline_text: "Third" })).status).toBe(200);
+});
+
+describe.skipIf(rows.length === 0)("a save racing another write between its check and its write", () => {
+  // The other operator's write lands after this PATCH has checked its tag and before its batch runs.
+  async function racedPatch(publicId: string, body: object, theirs: string) {
+    const url = "/api/admin/leadgen/sections/" + publicId;
+    const tag = (await admin.request(url, {}, env(db))).headers.get("ETag")!;
+    const bindings = env(db);
+    const batch = bindings.DB.batch.bind(bindings.DB);
+    let raced = false;
+    bindings.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!raced) {
+        raced = true;
+        db.prepare("UPDATE leadgen_sections SET " + theirs + " = 'Theirs', updated_at = updated_at + 1 WHERE public_id = ?").run(publicId);
+      }
+      return batch(statements);
+    }) as typeof bindings.DB.batch;
+    const reply = await admin.request(url, {
+      method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": tag }, body: JSON.stringify(body),
+    }, bindings);
+    expect(raced).toBe(true);
+    return reply;
+  }
+
+  it.each(picks)("refuses the write when the raced column is one it changes (%s)", async name => {
+    const row = rows.find(item => item.section_name === name)!;
+    seed(row);
+    const variants = db.prepare("SELECT id, content_version FROM leadgen_funnel_variants ORDER BY id").all();
+    const reply = await racedPatch(row.public_id, { section_name: "Mine" }, "section_name");
+    expect([reply.status, (await reply.json() as { error: string }).error]).toEqual([412, REFUSED]);
+    expect(stored(row.public_id).section_name).toBe("Theirs");
+    expect(db.prepare("SELECT id, content_version FROM leadgen_funnel_variants ORDER BY id").all()).toEqual(variants);
+  });
+
+  // The write rewrites the row it read, so inside that window any raced column is refused, never lost.
+  it.each(picks)("refuses rather than overwrite when the raced column is a different one (%s)", async name => {
+    const row = rows.find(item => item.section_name === name)!;
+    seed(row);
+    const reply = await racedPatch(row.public_id, { section_name: "Mine" }, "headline_text");
+    expect([reply.status, (await reply.json() as { error: string }).error]).toEqual([412, REFUSED]);
+    expect(stored(row.public_id)).toMatchObject({ section_name: row.section_name, headline_text: "Theirs" });
+  });
+});
+
+// The classic (flag-off) Studio sent the whole section on every Save, too.
+// INT-M19 gate fix: each test parses the real Studio page in mini-dom (~1.3-4.8 s alone), past the 5 s default under a parallel run.
+describe.skipIf(rows.length === 0).each(cases)("classic Studio save on %s (%s)", { timeout: 30_000 }, (name, groups) => {
+  const row = () => rows.find(item => item.section_name === name)!;
+  const done = (studio: Awaited<ReturnType<typeof openStudio>>) =>
+    vi.waitFor(() => expect(studio.location.href).toContain("/sections/" + row().public_id + "/edit"));
+
+  it("writes nothing on a Save without an edit, even after the section columns load", async () => {
+    seed(row());
+    const before = stored(row().public_id);
+    const studio = await openStudio(row().public_id, groups, false);
+    // The classic Studio reads the section's own columns (timing, pop-up) after first paint.
+    expect(studio.fetch.mock.calls.map(([url]) => url)).toContain("/api/admin/leadgen/sections/" + row().public_id);
+    await Promise.all(studio.fetch.mock.results.map(result => result.value));
+    await new Promise(resolve => setImmediate(resolve));
+    studio.clickSave();
+    await done(studio);
+    expect(studio.writes()).toEqual([]);
+    expect(stored(row().public_id)).toEqual(before);
+  });
+
+  it("sends one edit as one column with the opened revision", async () => {
+    seed(row());
+    const before = stored(row().public_id);
+    const studio = await openStudio(row().public_id, groups, false);
+    await new Promise(resolve => setImmediate(resolve));
+    studio.rename(name + " renamed");
+    studio.clickSave();
+    await done(studio);
+    expect(studio.writes()).toHaveLength(1);
+    const [, init] = studio.writes()[0]!;
+    expect(Object.keys(JSON.parse(init!.body as string))).toEqual(["section_name"]);
+    expect((init!.headers as Record<string, string>)["If-Match"]).toMatch(TAG);
+    const after = stored(row().public_id);
+    expect(after.section_name).toBe(name + " renamed");
+    for (const key of columns.filter(key => !["section_name", "updated_at"].includes(key))) {
+      expect([key, after[key]]).toEqual([key, before[key]]);
+    }
+  });
+
+  it("refuses an edit to a column another operator saved since it was opened, and merges another column", async () => {
+    seed(row());
+    const studio = await openStudio(row().public_id, groups, false);
+    await otherSave(row().public_id, { section_name: "Their name" });
+    const theirs = stored(row().public_id);
+    studio.rename(name + " stale rename");
+    studio.clickSave();
+    await vi.waitFor(() => expect(studio.document.getElementById("lg-section-error")!.hidden).toBe(false));
+    expect(studio.document.getElementById("lg-section-error")!.textContent).toBe(REFUSED);
+    expect(stored(row().public_id)).toEqual(theirs);
+
+    const fresh = await openStudio(row().public_id, groups, false);
+    await otherSave(row().public_id, { headline_text: "Another operator's headline" });
+    fresh.rename(name + " renamed");
+    fresh.clickSave();
+    await done(fresh);
+    expect(stored(row().public_id)).toMatchObject({ section_name: name + " renamed", headline_text: "Another operator's headline" });
+  });
+});

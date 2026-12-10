@@ -2,10 +2,12 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, GLOBAL_ACCOUNT, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
 import { DYN_MOMENTS, newEventId, type DynEventEnvelope, type DynMoment } from "../../shared/moments";
+import { SKIP_RETURNING_PURCHASE, skipsReturningPurchase } from "../shared/model";
 import type { PickFormatContext } from "../shared/picks";
 import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import { createEmitters } from "./emitters";
-import { serverFormatContext } from "./picks";
+import type { PartWatcher } from "./parts";
+import type { serverFormatContext } from "./picks";
 
 type Props = Record<string, unknown>;
 interface Account {
@@ -29,8 +31,15 @@ interface RunnerContext {
 export interface Runners {
   account(cell: ProjectedCell, ctx: RunnerContext & {
     quotePublicId: string; emit: LgDynRuntime["emit"]; answers: LgDynEngineApi["answers"];
-  }): Promise<void> | void;
+  }): Promise<true | void> | void;
   pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean }): string[];
+  // Shipped by the account pack, which the connectors area always loads with this one:
+  // the main pack has no bytes left within its budget.
+  format?: typeof serverFormatContext;
+  // Shipped by the pixel pack (parts.ts), for the same reason.
+  parts?: PartWatcher;
+  // Account pack: back to the email screen after a sign-up that truly failed.
+  signup?: { boot(engine: LgDynEngineApi): void; beforeNext(index: number): void };
 }
 
 export const ACCOUNT_PACK = "l11-account";
@@ -46,6 +55,7 @@ interface Delivery {
 }
 
 const endpoint = "/lg/dyn/events";
+const popupMoments: readonly DynMoment[] = ["popup_shown", "popup_answered", "popup_closed", "popup_converted"];
 function stored(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
@@ -157,6 +167,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     return id;
   }
   ready["ready:session_id"] = session;
+  ready["ready:ga4_measurement_id"] = engine.config.ga4_measurement_id;
   deviceId();
   function token() {
     const value = win[GLOBAL_TEST_TOKEN] || win[DYN_READY_GLOBAL]?.["ready:test_token"];
@@ -164,7 +175,9 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
   }
   const queue = deliveryQueue(quote, token);
   const pageOnce = new Set<string>();
+  let formFailureReported = false;
   const pending = new Set<() => void>();
+  const reportAcquisition = plan.m.purchase?.some(cell => cell.r?.on_existing === SKIP_RETURNING_PURCHASE);
   // The engine has already advanced current() when it hides an old screen.
   // Carry the emitting section through the synchronous CustomEvent dispatch.
   let origin: { props: Props; index: number; partId?: string } | undefined;
@@ -172,7 +185,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     const previous = origin;
     origin = { props, index, partId };
     try { runtime.emit(moment, props); } finally { origin = previous; }
-  });
+  }, runners);
   const privateRefs = new Set([...emitters.secretKeys].map(key => "answer:" + key));
   privateRefs.add("ready:test_token");
 
@@ -199,7 +212,14 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     }
     publish(props);
     const cells = plan.m[moment] ?? [];
+    if (moment === "payment_retried") formFailureReported = false;
     if (!cells.length) return;
+    // Walk 6620ff0 controller.ts:314 and analytics.ts:1715–1716 report each loader callback.
+    // B13 counts the callbacks before a shopper retry as one form load failure.
+    if (moment === "payment_form_failed") {
+      if (formFailureReported) return;
+      formFailureReported = true;
+    }
     const eventId = transactionMoment ? props.transaction_id : newEventId();
     if (typeof eventId !== "string" || !eventId) return;
     const page = { url: reportingUrl(window.location.href), referrer: reportingUrl(document.referrer) };
@@ -212,10 +232,15 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     function allowed(cell: ProjectedCell) {
       const rules = cell.r;
       if (!rules) return true;
-      if (rules.screens?.length && (!screen || !rules.screens.includes(screen))) return false;
+      const cellScreen = moment === "button_tapped" && cell.op === "set_password" && typeof props.section === "string"
+        ? props.section : screen;
+      if (rules.screens?.length && (!cellScreen || !rules.screens.includes(cellScreen))) return false;
+      if (rules.popups && popupMoments.includes(moment)
+          && (typeof props.popup !== "string" || !rules.popups.includes(props.popup))) return false;
       const part = props.part_name ?? props.part ?? props.question_key;
       if (rules.parts?.length && !rules.parts.some(id => id === part || id === source?.partId)) return false;
       if (rules.first_purchase_only && props.first_purchase !== "first") return false;
+      if (skipsReturningPurchase(rules, moment, props.first_purchase)) return false;
       if (rules.plans_only && props.kind !== "plan") return false;
       if (rules.new_accounts_only && ready["ready:already_customer"] === true) return false;
       const frequency = rules.how_often;
@@ -246,6 +271,12 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     }
     const fired = new Set<string>();
     function deliver(send: boolean) {
+      // Live analytics.ts:450–453,1186–1196. Keep a successful Google send, including one from another configured cell.
+      if (moment === "purchase" && reportAcquisition && props.google_conversion === "withheld_unknown") {
+        if (props.kind !== "plan") props.google_conversion = "not_eligible";
+        else if (props.first_purchase === "returning") props.google_conversion = "withheld_returning";
+        if (published === props) ready["ready:m_google_conversion"] = props.google_conversion;
+      }
       const servers = cells.filter(cell => cell.c === "s" && allowed(cell));
       if (!servers.length) return;
       const picked: Props = Object.create(null);
@@ -255,44 +286,68 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
           if (!(ref in picked) && !privateRefs.has(ref)) picked[ref] = values(ref);
         }
         for (const ref of cell.formatRefs ?? []) {
-          if (picked[ref] === undefined || formatContexts?.[ref]) continue;
+          if (picked[ref] === undefined || formatContexts?.[ref] || !runners.format) continue;
           formatContexts ??= {};
-          formatContexts[ref] = serverFormatContext(picked[ref], values, emitters.pickedQuestion(ref));
+          formatContexts[ref] = runners.format(picked[ref], values, emitters.pickedQuestion(ref));
         }
       }
       props.attribution = attribution;
       queue.add({ envelope, cells: servers.map(cell => cell.k), values: picked, formatContexts, fb_fired: [...fired], page }, send);
     }
-    // If navigation interrupts an account request, preserve the server
-    // envelope with just the pixels that actually fired before pagehide.
-    const onHide = () => deliver(false);
+    let dispatched = false;
+    const onHide = () => { if (!dispatched) deliver(false); };
     pending.add(onHide);
+    const dispatchPartners = () => {
+      if (!token() && ready["ready:test_visit"] !== true) {
+        for (const cell of cells) {
+          if (cell.c === "s" || cell.c === "app" || !allowed(cell)) continue;
+          try {
+            for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false })) fired.add(id);
+          } catch { /* A blocked browser pixel cannot suppress the server post. */ }
+          if (moment === "purchase" && cell.c === "gads" && published === props) {
+            ready["ready:m_google_conversion"] = props.google_conversion;
+          }
+        }
+      }
+      dispatched = true;
+      if (pending.has(onHide)) deliver(true);
+    };
     let cap: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       for (const cell of cells) {
         if (cell.c !== "app" || !allowed(cell)) continue;
         cap ??= new Promise<void>(resolve => { timer = setTimeout(resolve, 6000); });
+        let registerTimer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await Promise.race([runners.account(cell, {
+          const seconds = cell.wait_s;
+          const deadline = cell.op === "register" && seconds !== undefined
+            ? new Promise<void>(resolve => { registerTimer = setTimeout(resolve, seconds * 1000); })
+            : cap;
+          let action = runners.account(cell, {
             plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
-          }), cap]);
+          });
+          if (moment === "button_tapped" && cell.op === "set_password" && cell.r?.how_often === "page") {
+            // Walk controller.ts:3245,3252–3258 unlocks the form after a rejected save.
+            // Keep the claim through the actual request, even if the dispatch deadline expires.
+            action = Promise.resolve(action).catch(() => undefined).then(saved => {
+              if (!saved) pageOnce.delete(cell.k);
+            });
+          }
+          const account = Promise.race([action, deadline]);
+          // Walk 6620ff0 controller.ts:1495,1523–1526 and analytics.ts:1750–1771.
+          // Start sign-up and dispatch the lead and identifies before opening the next screen.
+          if (moment === "email_given" && !dispatched) dispatchPartners();
+          await account;
         } catch { /* One failed account action does not block other cells. */ }
+        finally { if (registerTimer !== undefined) clearTimeout(registerTimer); }
         if (!pending.has(onHide)) return;
       }
-    } finally { clearTimeout(timer); }
-    if (!token() && ready["ready:test_visit"] !== true) {
-      for (const cell of cells) {
-        if (cell.c === "s" || cell.c === "app" || !allowed(cell)) continue;
-        try {
-          for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false })) fired.add(id);
-        } catch { /* A blocked browser pixel cannot suppress the server post. */ }
-        if (moment === "purchase" && cell.c === "gads" && published === props) {
-          ready["ready:m_google_conversion"] = props.google_conversion;
-        }
-      }
+      if (!dispatched) dispatchPartners();
+    } finally {
+      clearTimeout(timer);
+      pending.delete(onHide);
     }
-    if (pending.delete(onHide)) deliver(true);
   }
 
   for (const moment of DYN_MOMENTS) {

@@ -18782,6 +18782,41 @@ if (!document.getElementById('toast-animations')) {
       design_overrides: state.design_overrides || null
     };
   }
+
+  // "The editor never writes a value you did not change": a PATCH carries only the columns
+  // that differ from the section as opened, and nothing at all when none do. The opened copy
+  // is read from a clone, so the save-time rewrites in collectSection still run only on Save.
+  var openedSectionBody = null;
+  function sectionAsOpened() {
+    var live = state;
+    state = cloneJson(live);
+    try { return cloneJson(collectSection()); } finally { state = live; }
+  }
+  function submitClassicSection(url, options) {
+    var body = collectSection();
+    var submitted = JSON.stringify(body);
+    if (options.method === 'PATCH' && openedSectionBody) {
+      Object.keys(body).forEach(function (key) {
+        if (JSON.stringify(body[key]) === JSON.stringify(openedSectionBody[key])) { delete body[key]; }
+      });
+      if (!Object.keys(body).length) {
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ public_id: state.public_id }); } });
+      }
+    }
+    options.body = JSON.stringify(body);
+    if (options.method === 'PATCH' && state.revision) {
+      options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision });
+    }
+    return fetch(url, options).then(function (reply) {
+      if (reply.ok) {
+        openedSectionBody = JSON.parse(submitted);
+        var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+        if (tag) { state.revision = tag; }
+      }
+      return reply;
+    });
+  }
+
   // §8.2 save-time warning: the (saved) pair matches zero active Offers —
   // non-blocking, but never silent.
   function renderZeroOffersWarning() {
@@ -19055,11 +19090,10 @@ if (!document.getElementById('toast-animations')) {
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      fetch(url, {
+      submitClassicSection(url, {
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify(collectSection())
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; });
       }).then(function (res) {
@@ -19159,6 +19193,7 @@ if (!document.getElementById('toast-animations')) {
     watched[wi].addEventListener('change', markDirty);
   }
 
+  if (state.public_id) { openedSectionBody = sectionAsOpened(); }
   // --- first paint ---------------------------------------------------------------------------
   renderDirtyIndicator();
   updatePendingUi();

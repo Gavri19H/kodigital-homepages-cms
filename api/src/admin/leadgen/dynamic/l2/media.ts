@@ -69,11 +69,26 @@ const script = String.raw`
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  function selectStored(select, value) {
+    var old = select.querySelector('[data-media-custom]');
+    if (old) { select.removeChild(old); }
+    select.value = value;
+    if (value && select.value !== value) {
+      var option = select.querySelector('option').cloneNode(false);
+      option.value = value;
+      option.textContent = 'Custom (kept)';
+      option.disabled = true;
+      option.setAttribute('data-media-custom', '');
+      select.appendChild(option);
+      select.value = value;
+    }
+  }
+
   function fillRow(row, choice, item) {
     row.setAttribute('data-value', String(choice.value));
     control(row, 'label').textContent = choice.label || 'Answer';
     var kind = control(row, 'kind');
-    kind.value = item.kind || '';
+    selectStored(kind, item.kind || '');
     function showKind() {
       row.querySelectorAll('[data-media-fields]').forEach(function (fields) {
         fields.hidden = fields.getAttribute('data-media-fields') !== kind.value;
@@ -95,7 +110,7 @@ const script = String.raw`
       });
       palette.appendChild(button);
     });
-    if (item.icon) { control(row, 'icon').value = item.icon; }
+    if (item.icon) { selectStored(control(row, 'icon'), item.icon); }
 
     var key = control(row, 'key');
     key.value = item.media || '';
@@ -116,6 +131,45 @@ const script = String.raw`
     });
   }
 
+  // New editor only (WC-3): this editor sits in the catalogue's Place row. The Size chips and the
+  // edge switch drawn in their own covered rows drive the select and checkbox hidden here.
+  function catalogueRows(root) {
+    var host = root.closest && root.closest('[data-insp-control]');
+    var panel = host && root.closest('[data-insp-entry]');
+    if (!panel || root.mediaRows) { return root.mediaRows || null; }
+    var size = control(root, 'size');
+    var bleed = control(root, 'bleed');
+    var rows = root.mediaRows = { chips: [], edge: null };
+    size.closest('label').hidden = true;
+    bleed.closest('label').hidden = true;
+    panel.querySelectorAll('[data-insp-covered-by="' + host.getAttribute('data-insp-control') + '"]').forEach(function (row) {
+      var type = row.getAttribute('data-insp-type');
+      if (type === 'chips') {
+        rows.chips = Array.prototype.slice.call(row.querySelectorAll('[data-insp-option]'));
+        rows.chips.forEach(function (chip, index) {
+          chip.addEventListener('click', function () { size.value = size.querySelectorAll('option')[index].value; });
+        });
+      } else if (type === 'toggle') {
+        rows.edge = row.querySelector('input[type="checkbox"]');
+        ['click', 'change'].forEach(function (type) {
+          rows.edge.addEventListener(type, function () { bleed.checked = rows.edge.checked; });
+        });
+      }
+    });
+    return rows;
+  }
+
+  function paintCatalogueRows(root) {
+    var rows = catalogueRows(root);
+    if (!rows) { return; }
+    var size = control(root, 'size');
+    var sizes = size.querySelectorAll('option');
+    rows.chips.forEach(function (chip, index) {
+      chip.setAttribute('aria-pressed', String(!!sizes[index] && sizes[index].value === size.value));
+    });
+    if (rows.edge) { rows.edge.checked = control(root, 'bleed').checked; }
+  }
+
   function populate(node, root) {
     // Removing a focused, edited field fires its change event. Commit that
     // edit to the previous answer group before these controls are reused.
@@ -126,13 +180,27 @@ const script = String.raw`
     // An existing card grid has its own layout until a place is chosen.
     // In particular, explicitly placing its native media on the left is an edit.
     var place = saved.place || (nativeMedia ? '' : 'left');
+    var custom = root.querySelector('[data-media-custom-place]');
+    if (custom) { custom.parentNode.removeChild(custom); }
+    if (place && ['left', 'right', 'top', 'background'].indexOf(place) < 0) {
+      var first = control(root, 'place');
+      var label = first.parentNode.cloneNode(false);
+      var radio = first.cloneNode(false);
+      radio.value = place;
+      radio.disabled = true;
+      label.setAttribute('data-media-custom-place', '');
+      label.textContent = 'Custom (kept)';
+      label.appendChild(radio);
+      first.parentNode.parentNode.appendChild(label);
+    }
     root.querySelectorAll('[data-l2="media-place"]').forEach(function (radio) {
       radio.checked = radio.value === place;
       radio.removeAttribute('data-implicit-place');
     });
-    control(root, 'size').value = saved.size || 'm';
+    selectStored(control(root, 'size'), saved.size || 'm');
     control(root, 'bleed').checked = saved.bleed === true;
     control(root, 'note').hidden = !nativeMedia;
+    paintCatalogueRows(root);
     var rows = control(root, 'rows');
     rows.textContent = '';
     rows.hidden = nativeMedia;
@@ -147,7 +215,7 @@ const script = String.raw`
     });
   }
 
-  function readItem(row) {
+  function readItem(row, previous) {
     var kind = control(row, 'kind').value;
     if (kind === 'picture') {
       var key = control(row, 'key').value;
@@ -162,7 +230,33 @@ const script = String.raw`
         return item;
       }
     }
-    return null;
+    // An unfamiliar kind has no editable detail fields in this panel.
+    return previous && kind === (previous.kind || '') && kind !== 'emoji' && kind !== 'icon' ? previous : null;
+  }
+
+  function collectItems(node, root, media) {
+    var items = media.items || Object.create(null);
+    var kept = Object.create(null);
+    // The Answers editor can remove an answer before this block repopulates.
+    var values = (node.choices || []).map(function (choice) { return String(choice.value); });
+    root.querySelectorAll('[data-l2="media-row"]').forEach(function (row) {
+      var value = row.getAttribute('data-value');
+      if (values.indexOf(value) === -1) { return; }
+      var previous = Object.prototype.hasOwnProperty.call(items, value) ? items[value] : null;
+      var item = readItem(row, previous);
+      if (!item) { return; }
+      kept[value] = true;
+      if (previous && item !== previous) {
+        if (previous.kind !== item.kind) {
+          ['emoji', 'icon', 'media', 'alt'].forEach(function (key) { delete previous[key]; });
+        }
+        Object.assign(previous, item);
+      } else if (!previous) {
+        Object.defineProperty(items, value, { value: item, writable: true, enumerable: true, configurable: true });
+      }
+    });
+    Object.keys(items).forEach(function (value) { if (!kept[value]) delete items[value]; });
+    return Object.keys(items).length ? items : null;
   }
 
   function collect(node, root) {
@@ -174,26 +268,27 @@ const script = String.raw`
     if (!left.checked) { left.removeAttribute('data-implicit-place'); }
     var size = control(root, 'size').value;
     var bleed = control(root, 'bleed').checked;
-    var items = Object.create(null);
+    var media = node.props && node.props.dyn && node.props.dyn.answer_media || {};
     var nativeMedia = usesCardMedia(node);
-    if (!nativeMedia) {
-      // The Answers editor can remove an answer before this block repopulates.
-      var values = (node.choices || []).map(function (choice) { return String(choice.value); });
-      root.querySelectorAll('[data-l2="media-row"]').forEach(function (row) {
-        var value = row.getAttribute('data-value');
-        if (values.indexOf(value) === -1) { return; }
-        var item = readItem(row);
-        if (item) { items[value] = item; }
-      });
+    var items = nativeMedia ? null : collectItems(node, root, media);
+    if (!nativeMedia && !items) { delete media.items; }
+    // With a tile size, place and size may each be absent. Displaying a
+    // default while editing an item must not materialize either layout field.
+    if (media.tile_size !== undefined && place === (media.place || (nativeMedia ? '' : 'left')) &&
+        size === (media.size || 'm') && bleed === (media.bleed === true)) {
+      if (items) { media.items = items; }
+      return;
     }
-    var hasItems = Object.keys(items).length > 0;
     var placed = place !== '' && (place !== 'left' || (nativeMedia && !left.hasAttribute('data-implicit-place')));
-    if (!hasItems && !placed && size === 'm' && !bleed) {
+    if (!items && !placed && size === 'm' && !bleed) {
       if (nativeMedia) {
         left.checked = false;
         left.removeAttribute('data-implicit-place');
       }
-      if (node.props && node.props.dyn) { delete node.props.dyn.answer_media; }
+      delete media.place;
+      delete media.size;
+      delete media.bleed;
+      if (!Object.keys(media).length && node.props && node.props.dyn) { delete node.props.dyn.answer_media; }
       return;
     }
     if (!place) {
@@ -202,9 +297,10 @@ const script = String.raw`
       left.checked = true;
       left.setAttribute('data-implicit-place', '');
     }
-    var media = { place: place, size: size };
-    if (bleed) { media.bleed = true; }
-    if (hasItems) { media.items = items; }
+    media.place = place;
+    media.size = size;
+    if (bleed) { media.bleed = true; } else { delete media.bleed; }
+    if (items) { media.items = items; }
     node.props = node.props || {};
     node.props.dyn = node.props.dyn || {};
     node.props.dyn.answer_media = media;

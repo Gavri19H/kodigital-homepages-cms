@@ -133,6 +133,9 @@ html,body{height:100%;overflow-x:hidden}
 .lg-qtab.active{color:var(--c-primary);border-bottom-color:var(--c-primary)}
 .lg-qpanel{display:none}
 .lg-qpanel.active{display:block}
+.lg-qpanel[data-panel="activation"]:not(.active)+[data-publish-branding]{display:none}
+[data-branding-site] dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+[data-branding-site] dd{margin:0;overflow-wrap:anywhere}
 .lg-scalars{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .lg-section-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--c-border);border-radius:6px;margin-bottom:6px}
 .lg-section-row .lg-grow{flex:1}
@@ -141,6 +144,7 @@ html,body{height:100%;overflow-x:hidden}
 .lg-rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:640px){.lg-rule-grid{grid-template-columns:1fr}}
 .lg-activation-row{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--c-border);flex-wrap:wrap}
+.lg-site-analytics{flex:1 1 21rem;min-width:0}
 .lg-preflight-blocked-title{font-weight:600;color:var(--c-danger,#8a1f11);margin:0 0 8px}
 .lg-preflight-ok-title{font-weight:600;color:var(--c-success,#186a3b);margin:0 0 8px}
 .lg-preflight-block{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--c-danger-bg,#fdecea);color:var(--c-danger,#8a1f11);border:1px solid var(--c-danger,#e5a49a);border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:13px}
@@ -471,11 +475,11 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         <h1 class="page-title">LeadGen</h1>
         <div class="header-actions"></div>
       </header>
-      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Quotes</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
+      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Funnels</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
 
 <div class="toolbar">
-  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a Quote</a>
-  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search quotes…" value="" aria-label="Search quotes" /></div>
+  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a funnel</a>
+  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="" aria-label="Search funnels" /></div>
   <div class="toolbar-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option><option value="quote_funnel">quote_funnel</option></select>
     <select name="status" class="form-select" aria-label="Status"><option value="">All statuses</option><option value="draft">draft</option><option value="active">active</option><option value="archived">archived</option></select>
@@ -496,7 +500,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
 </div>
 <div class="card">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Quotes list" data-lg-analytics data-analytics-from="2026-10-11" data-analytics-to="2026-11-09">
+    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="2026-10-11" data-analytics-to="2026-11-09">
       <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Verticals</th><th scope="col" class="lg-num">Variants</th><th scope="col">A/B status</th><th scope="col" class="lg-num">Active sites</th><th scope="col" class="lg-num">Visits</th><th scope="col" class="lg-num">Completion rate</th><th scope="col" class="lg-num">Avg RPS</th><th scope="col" class="lg-num">Unfilled rate</th><th scope="col" class="lg-num">Revenue</th><th scope="col">Actions</th></tr></thead>
       <tbody><tr data-entity-id="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">
   <td>&lt;img src=x onerror=alert(1)&gt;</td>
@@ -514,7 +518,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   <td><div class="table-actions">
     <a href="/admin/leadgen/quotes/lgq_01M70PGP68HPW1B7NFN4NHBYTM/edit" class="btn btn-sm btn-secondary">Edit</a>
     <div class="lg-kebab" data-kebab><button type="button" class="btn btn-sm btn-outline lg-kebab-btn" data-kebab-toggle data-kebab-target="lg-kebab-menu-1" aria-haspopup="true" aria-expanded="false" aria-label="More actions for &amp;lt;img src=x onerror=alert(1)&amp;gt;">&#8942;</button><div class="lg-kebab-menu" id="lg-kebab-menu-1" data-kebab-menu hidden role="menu"><button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Duplicate</button>
-    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="lgq_01M70PGP68HPW1B7NFN4NHBYTM" title="The copy gets its own screens, so editing it never changes this quote">Duplicate with its own screens</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="lgq_01M70PGP68HPW1B7NFN4NHBYTM" title="The copy gets its own screens, so editing it never changes this funnel">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="lgq_01M70PGP68HPW1B7NFN4NHBYTM" aria-expanded="false">Usage</button>
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Archive</button>
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Delete</button></div></div>
@@ -885,7 +889,7 @@ if (!document.getElementById('toast-animations')) {
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this Quote?')) { return; }
+      if (!window.confirm('Archive this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -901,7 +905,7 @@ if (!document.getElementById('toast-animations')) {
     var reactivateId = el.getAttribute('data-quote-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this Quote?')) { return; }
+      if (!window.confirm('Reactivate this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(reactivateId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -917,7 +921,7 @@ if (!document.getElementById('toast-animations')) {
     var deleteId = el.getAttribute('data-quote-delete');
     if (deleteId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      var deleteName = el.getAttribute('data-entity-name') || 'this quote';
+      var deleteName = el.getAttribute('data-entity-name') || 'this funnel';
       if (!window.confirm('Delete ' + deleteName + '?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(deleteId), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }

@@ -1,4 +1,6 @@
 import type { LeadgenConditionOp } from "../../../../admin/leadgen/db-types";
+import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { LG_DYN_PACKS } from "../packs.generated";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { CLICK_ID_PARAMS } from "../shared/attribution";
@@ -19,9 +21,18 @@ export type L12Settings = {
 
 // Per-screen Flow choices: where Back goes (another screen, or stay on this
 // screen), the screen's name in reports, its address name (?screen=<name>) and
-// "Show this screen only when" (show_when).
+// "Show this screen only when" (show_when) and "The quiz ends after this screen"
+// (quiz_end: Quote completed is sent when the visitor moves on from it).
+// Header, logo, background and keep-on-top overrides apply to this screen only.
 export type L12Screen = {
   section: string; back?: string; stay?: true; report_name?: string; address?: string; show_when?: L12ScreenRule;
+  quiz_end?: true;
+  header?: "hide";
+  logo?: "hide";
+  background?: "role" | "image";
+  background_role?: FunnelTokenRole;
+  background_media?: string;
+  keep_on_top?: "none" | "progress" | "timer_bar";
 };
 // "Show this screen only when": picked conditions joined by Match ALL / ANY, the
 // same rows, operators and values as a part's show-when. The page config adds it
@@ -32,9 +43,13 @@ export type L12ScreenCondition = {
   when: string; op: LeadgenConditionOp; value?: RuleScalar; values?: RuleScalar[]; from?: number; to?: number;
 };
 export type L12ScreenRule = { match: "all" | "any"; conditions: L12ScreenCondition[] };
-// The public Flow settings also name the pack that keeps a visitor on a "Stay"
-// screen and writes screen addresses. It loads only for a quote that uses them.
-export type L12PublicSettings = L12Settings & { nav_pack?: string };
+// Public Flow settings resolve picked images and name the packs these screens use.
+export type L12PublicSettings = Omit<L12Settings, "screens"> & {
+  screens?: Array<Omit<L12Screen, "background_media"> & { background_url?: string }>;
+  nav_pack?: string;
+  progress_pack?: string;
+  stick_pack?: string;
+};
 export const L12_NAV_PACK = "l12-nav";
 // Flow > "A/B version names in reports": the name partners receive for one A/B version.
 export type L12AbName = { variant: string; name: string };
@@ -43,7 +58,10 @@ export type L12AbName = { variant: string; name: string };
 export type L12Prefill = { param: string; question: string };
 
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
-const screenKeys = new Set(["section", "back", "stay", "report_name", "address", "show_when"]);
+const screenKeys = new Set([
+  "section", "back", "stay", "report_name", "address", "show_when", "quiz_end",
+  "header", "logo", "background", "background_role", "background_media", "keep_on_top",
+]);
 const ruleKeys = new Set(["match", "conditions"]);
 const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
 const RULE_OPS: ReadonlySet<string> = new Set<LeadgenConditionOp>(["eq", "neq", "gt", "lt", "gte", "lte", "range", "in", "not_in"]);
@@ -269,6 +287,41 @@ function projectScreenRule({ match, conditions }: L12ScreenRule): L12ScreenRule 
   };
 }
 
+// The same storage-key rule as isMediaKey in l3/options.ts.
+function isMediaKey(value: unknown): value is string {
+  if (typeof value !== "string" || value.trim() !== value || isPendingMediaRef(value)) return false;
+  return !/^[a-z][a-z\d+.-]*:/i.test(value) && !/[\\?#]/.test(value)
+    && value.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..");
+}
+
+function validateScreenLook(screen: Record<string, unknown>, path: string): DynIssue[] {
+  const { header, logo, background, background_role, background_media, keep_on_top } = screen;
+  const issues: DynIssue[] = [];
+  function report(field: string, instruction: string) {
+    const label = validScreenId(screen.section) ? `screen "${screen.section}"` : "this screen";
+    issues.push(issue(`${path}.${field}`, `invalid_screen_${field}`, `For ${label}, ${instruction}.`));
+  }
+  if (header !== undefined && header !== "hide") report("header", "choose Theme or Hide on this screen for Header");
+  if (logo !== undefined && logo !== "hide") report("logo", "choose Theme or Hide on this screen for Logo");
+  if (background !== undefined && background !== "role" && background !== "image") {
+    report("background", "choose Theme, A theme colour or An image for Background");
+  }
+  if (background === "role" && !isFunnelTokenRole(background_role)) {
+    report("background_role", "pick a theme colour for the background");
+  } else if (background !== "role" && background_role !== undefined) {
+    report("background_role", "choose A theme colour to use a background colour");
+  }
+  if (background === "image" && !isMediaKey(background_media)) {
+    report("background_media", "pick a background image from the media library");
+  } else if (background !== "image" && background_media !== undefined) {
+    report("background_media", "choose An image to use a background image");
+  }
+  if (keep_on_top !== undefined && keep_on_top !== "none" && keep_on_top !== "progress" && keep_on_top !== "timer_bar") {
+    report("keep_on_top", "choose Funnel setting, Nothing, Progress or Timer bar for Keep on top");
+  }
+  return issues;
+}
+
 function validateScreens(screens: unknown): DynIssue[] {
   if (!Array.isArray(screens)) return [issue("screens", "invalid_screens", "Enter screen settings as a list.")];
   if (screens.length > MAX_FLOW_SCREENS) {
@@ -277,16 +330,22 @@ function validateScreens(screens: unknown): DynIssue[] {
   const issues: DynIssue[] = [];
   const sections = new Set<string>();
   const addresses = new Set<string>();
+  let quizEnd = false;
   for (const [index, screen] of screens.entries()) {
     const path = `screens[${index}]`;
     if (!isRecord(screen)) {
       issues.push(issue(path, "invalid_screen", "Enter a screen with its Back choice or its name in reports."));
       continue;
     }
+    let hasSetting = false;
     for (const key of Object.keys(screen)) {
-      if (!screenKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
+      if (!screenKeys.has(key)) {
+        issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
+      } else if (key !== "section" && screen[key] !== undefined) {
+        hasSetting = true;
+      }
     }
-    const { section, back, stay, report_name: name, address, show_when: showWhen } = screen;
+    const { section, back, stay, report_name: name, address, show_when: showWhen, quiz_end: quizEndsHere } = screen;
     if (!validScreenId(section)) {
       issues.push(issue(`${path}.section`, "invalid_screen_section", "Choose a screen with an id of 1 to 64 characters."));
     } else if (sections.has(section)) {
@@ -321,7 +380,15 @@ function validateScreens(screens: unknown): DynIssue[] {
       }
     }
     if (showWhen !== undefined) issues.push(...validateScreenRule(showWhen, `${path}.show_when`));
-    if (back === undefined && name === undefined && stay === undefined && address === undefined && showWhen === undefined) {
+    if (quizEndsHere !== undefined && quizEndsHere !== true) {
+      issues.push(issue(`${path}.quiz_end`, "invalid_quiz_end", "Set The quiz ends after this screen to true, or leave this setting out."));
+    } else if (quizEndsHere && quizEnd) {
+      issues.push(issue(`${path}.quiz_end`, "duplicate_quiz_end", "Choose one screen after which the quiz ends."));
+    } else if (quizEndsHere) {
+      quizEnd = true;
+    }
+    issues.push(...validateScreenLook(screen, path));
+    if (!hasSetting) {
       issues.push(issue(path, "empty_screen", "Choose where Back goes or a name in reports, or remove this screen."));
     }
   }
@@ -378,14 +445,30 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.codes) projected.codes = true;
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
-      projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when }) => ({
-        section, ...(back !== undefined && { back }), ...(stay && { stay }),
-        ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
-        ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
-      }));
+      projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when, quiz_end,
+        header, logo, background, keep_on_top, background_role, background_media }) => {
+        const backgroundUrl = background === "image" ? mediaUrl(background_media) : null;
+        return {
+          section, ...(back !== undefined && { back }), ...(stay && { stay }),
+          ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
+          ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
+          ...(quiz_end && { quiz_end }),
+          ...(header && { header }), ...(logo && { logo }),
+          ...(background && { background }), ...(background === "role" && { background_role }),
+          ...(backgroundUrl && { background_url: backgroundUrl }), ...(keep_on_top && { keep_on_top }),
+        };
+      });
       const pack = LG_DYN_PACKS[L12_NAV_PACK];
       if (pack && value.screens.some(screen => screen.stay || screen.address !== undefined)) {
         projected.nav_pack = "/lg/runtime/dyn/" + pack.file;
+      }
+      const progressPack = LG_DYN_PACKS["l6-progress"];
+      if (progressPack && value.screens.some(screen => screen.header || screen.logo)) {
+        projected.progress_pack = "/lg/runtime/dyn/" + progressPack.file;
+      }
+      const stickPack = LG_DYN_PACKS["l3-stick"];
+      if (stickPack && value.screens.some(screen => screen.background || screen.keep_on_top)) {
+        projected.stick_pack = "/lg/runtime/dyn/" + stickPack.file;
       }
     }
     if (value.ab_names?.length) projected.ab_names = value.ab_names.map(({ variant, name }) => ({ variant, name }));

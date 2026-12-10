@@ -1134,7 +1134,8 @@ describe("P8-6 Q10-A — a container-prop save error speaks the words the Studio
       what: "CardPanel background",
       node: { type: "CardPanel", props: { background: "chartreuse" } },
       path: ".props.background",
-      list: "Card background, Soft fill, Faint fill or Transparent",
+      // contract ENGINE-EXT L1-G4-9, L6a-36
+      list: "Card background, Soft fill, Faint fill, Transparent or Outline only",
     },
     {
       what: "CardPanel shadow",

@@ -31,6 +31,7 @@ export interface MiniEvent {
   defaultPrevented: boolean;
   preventDefault(): void;
   stopPropagation(): void;
+  stopImmediatePropagation?(): void;
 }
 
 export class MiniNode {
@@ -174,15 +175,17 @@ export class MiniNode {
     return out;
   }
   querySelectorAll(selector: string): MiniNode[] {
-    return this.all().filter((n) => matches(n, selector, this));
+    const chains = parseSelector(selector);
+    return this.all().filter((n) => matches(n, chains, this));
   }
   querySelector(selector: string): MiniNode | null {
     return this.querySelectorAll(selector)[0] ?? null;
   }
   closest(selector: string): MiniNode | null {
+    const chains = parseSelector(selector);
     let n: MiniNode | null = this;
     while (n && n.nodeType === 1) {
-      if (matches(n, selector, null)) return n;
+      if (matches(n, chains, null)) return n;
       n = n.parentNode;
     }
     return null;
@@ -246,17 +249,23 @@ export class MiniNode {
   // Fires the event on this node, then bubbles it up to the document.
   fire(type: string, extra: Partial<MiniEvent> = {}): MiniEvent {
     let stopped = false;
+    let stoppedNow = false;
     const ev: MiniEvent = {
       type,
       target: this,
       defaultPrevented: false,
       preventDefault() { ev.defaultPrevented = true; },
       stopPropagation() { stopped = true; },
+      // INT-M18b ruling: the real DOM event has it; the Studio's Save guard calls it.
+      stopImmediatePropagation() { stopped = stoppedNow = true; },
       ...extra,
     } as MiniEvent;
     let n: MiniNode | null = this;
     while (n && !stopped) {
-      for (const fn of n.listeners.get(type) ?? []) fn.call(n, ev);
+      for (const fn of n.listeners.get(type) ?? []) {
+        fn.call(n, ev);
+        if (stoppedNow) break;
+      }
       n = n.parentNode;
     }
     return ev;
@@ -266,6 +275,32 @@ export class MiniNode {
     return this.fire("click");
   }
 }
+
+// The VM uses this prototype method. Some fixture subclasses supply their own
+// replaceChild (including a void-returning one), so keep their base type open.
+const parentMethods = {
+  replaceChild(this: MiniNode, newChild: MiniNode, oldChild: MiniNode): MiniNode {
+    if (oldChild.parentNode !== this) {
+      throw new DOMException("The node to replace is not a child of this parent.", "NotFoundError");
+    }
+    if (newChild === oldChild) return oldChild;
+    for (let ancestor: MiniNode | null = this; ancestor; ancestor = ancestor.parentNode) {
+      if (ancestor === newChild) throw new DOMException("The replacement would create a cycle.", "HierarchyRequestError");
+    }
+
+    const replacements = newChild.nodeType === 11 ? [...newChild.childNodes] : [newChild];
+    for (const node of replacements) {
+      node.parentNode?.removeChild(node);
+      node.parentNode = this;
+    }
+    // Detaching an earlier sibling can change the old child's index.
+    this.childNodes.splice(this.childNodes.indexOf(oldChild), 1, ...replacements);
+    oldChild.parentNode = null;
+    return oldChild;
+  },
+};
+Object.assign(MiniNode.prototype, parentMethods);
+export type MiniParentNode = MiniNode & typeof parentMethods;
 
 // --- selectors ------------------------------------------------------------------
 
@@ -302,13 +337,29 @@ function matchesSimple(n: MiniNode, s: Simple): boolean {
   return true;
 }
 
-function matches(n: MiniNode, selector: string, scope: MiniNode | null): boolean {
-  return selector.split(",").some((part) => {
-    const chain = part.trim().split(/\s+/).map(parseSimple);
-    const last = chain.pop();
+function parseSelector(selector: string): Simple[][] {
+  let chain: Simple[] = [];
+  const chains = [chain];
+  // Keep quoted attribute values together. Outside quotes, whitespace separates
+  // descendants and a comma starts a new selector.
+  const tokens = selector.match(/,|(?:[^\s,"']|"[^"]*"|'[^']*')+/g) ?? [];
+  for (const token of tokens) {
+    if (token === ",") {
+      chain = [];
+      chains.push(chain);
+    } else {
+      chain.push(parseSimple(token));
+    }
+  }
+  return chains;
+}
+
+function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boolean {
+  return chains.some((chain) => {
+    const last = chain[chain.length - 1];
     if (!last || !matchesSimple(n, last)) return false;
     let anc = n.parentNode;
-    for (let i = chain.length - 1; i >= 0; i--) {
+    for (let i = chain.length - 2; i >= 0; i--) {
       while (anc && anc !== scope?.parentNode && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
       if (!anc || anc.nodeType !== 1) return false;
       anc = anc.parentNode;

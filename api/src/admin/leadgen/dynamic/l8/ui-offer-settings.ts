@@ -1,9 +1,74 @@
 import { escapeHtml } from "../../../templates/layout";
-import { PURCHASE_FACTS, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings } from "../../../../public/leadgen/dynamic/l8/model";
+import {
+  DEFAULT_OFFER_SETTINGS, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
+} from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
 import { apiJsonAll, type UiContext } from "../../ui";
 import { renderVarPickerButton } from "../var-picker";
 import type { Choice, OfferControls } from "./ui-offers";
+
+export function offerPriceAmount(cents?: number): string {
+  if (cents === undefined) return "";
+  const digits = String(cents).padStart(3, "0");
+  return digits.slice(0, -2) + "." + digits.slice(-2);
+}
+
+function periodWords({ count, unit }: OfferProduct["interval"]): string {
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string): string {
+  const price = (cents: number) => (currency ? currency + " " : "") + offerPriceAmount(cents);
+  const first = product.first_cents ?? product.regular_cents;
+  const when = product.trial_days ? `After a ${product.trial_days}-day trial` : "Today";
+  const next = renewal ?? (product.interval.unit === "once" ? undefined : product);
+  let words = product.interval.unit === "once"
+    ? `${when}, the one-time charge is ${price(first)}.`
+    : `${when}, the first charge is ${price(first)} for ${periodWords(product.interval)}.`;
+  if (first !== product.regular_cents && next !== product) {
+    words += ` The regular price is ${price(product.regular_cents)}.`;
+  }
+  if (next) {
+    const target = next === product ? "the same plan" : next.name;
+    const frequency = next.interval.unit === "once" ? "once" : "every " + periodWords(next.interval);
+    words += ` It then renews into ${target} at ${price(next.regular_cents)} ${frequency}.`;
+  }
+  if (product.addon_route) words += ` It uses the ${product.addon_route.replace("_", " ")} add-on route.`;
+  if (product.app_plan_id?.trim()) words += ` App plan ID ${product.app_plan_id}.`;
+  return words;
+}
+
+type PlanRuleContext = Pick<OfferDoc, "provider" | "payment_settings"> & Partial<Pick<OfferDoc, "settings">>;
+
+export function planRuleLines(products: readonly OfferProduct[], doc: PlanRuleContext): string[] {
+  // Read the model's product issues (model.ts:535–562) once for all rows, including renewal references.
+  const { issues } = validateOfferDoc({
+    name: "Product offer", mode: "test", price_lists: [], codes: { from_link: false, items: [] },
+    settings: DEFAULT_OFFER_SETTINGS, ...doc, products,
+  });
+  const byKey = new Map(products.map(product => [product.key, product]));
+  return products.map((product, index) => {
+    const path = `products[${index}]`;
+    const issue = issues.find(issue => issue.path === path || issue.path.startsWith(path + "."));
+    if (issue) return issue.message;
+    const renewal = product.renews_into === undefined ? undefined : byKey.get(product.renews_into);
+    return describePlan(product, renewal, doc.settings?.currency.code);
+  });
+}
+
+export function planRuleWords(
+  product: OfferProduct, products: readonly OfferProduct[], doc: Pick<OfferDoc, "provider" | "payment_settings">,
+): string {
+  const rows = [...products];
+  let index = rows.indexOf(product);
+  if (index < 0) {
+    index = rows.findIndex(row => product.id !== undefined
+      ? row.id === product.id : product.key !== undefined && row.key === product.key);
+    if (index < 0) index = rows.length;
+    rows[index] = product;
+  }
+  return planRuleLines(rows, doc)[index]!;
+}
 
 function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number]): string {
   return `<div class="l8-entry l8-grid" data-l8-rate>
@@ -79,7 +144,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
   const ltv = payment?.ltv;
   const paypro = payment?.paypro;
   return `<div data-lg-quote-id="${escapeHtml(quoteId)}">
-    <section class="card">
+    <section class="card" data-l8-issue-path="payment_settings">
       <h2 class="card-title">Payment settings</h2>
       <div class="l8-grid">
         ${ui.select("Plan source", "plan_source", [["offer", "This offer"], ["app_account", "App account"]], payment?.plan_source ?? "offer")}
@@ -99,7 +164,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
         ${variableField("Predicted value variable", "predicted_value_var", payment?.predicted_value_var)}
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="label_settings">
       <div class="l8-header"><h2 class="card-title">Static labels</h2>${ui.button("Add static label", "add-static-label")}</div>
       <p class="form-help">For example, set origin to movetogether-payment.</p>
       <div id="l8-static-labels">${Object.entries(doc.label_settings?.static ?? {}).map(([name, value]) => staticLabelRow(ui, name, value)).join("")}</div>
@@ -110,8 +175,8 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
 
 // PayPal and the method layout act only through Stripe. A PayPro offer hides them and keeps their values.
 export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings, provider?: string): string {
-  return `<div data-l8-settings>
-    <section class="card">
+  return `<div data-l8-settings data-l8-issue-path="settings">
+    <section class="card" data-l8-issue-path="settings.wallets">
       <h2 class="card-title">Wallets</h2>
       <div class="l8-choices">
         ${ui.checkbox("Apple Pay", "apple_pay", wallets.apple_pay)}
@@ -123,7 +188,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         <p class="form-help">PayPal shows only when the Stripe account has PayPal turned on. Otherwise checkout offers the card.</p>
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="settings.currency">
       <div class="l8-header"><h2 class="card-title">Currency display</h2>${ui.button("Add rate", "add-rate")}</div>
       <div class="l8-grid">
         ${ui.input("Offer currency", "offer_currency", currency.code, 'type="text" maxlength="3"')}
@@ -139,7 +204,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         <tbody id="l8-labels">${labels.map(label => purchaseLabelRow(ui, label)).join("")}</tbody>
       </table></div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="settings.ltv">
       <h2 class="card-title">Value forecast</h2>
       <div class="form-group">${ui.checkbox("Use the value forecast", "use_forecast", ltv.enabled)}</div>
       <div class="l8-grid">

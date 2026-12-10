@@ -1,7 +1,12 @@
 import { FORMAT_DEFS, UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
+import { CATALOGUE } from "../../inspector/catalogue.generated";
 import { registerDynInspectorGroup } from "../slots";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
+
+const formatControls = CATALOGUE.find(entry => entry.id === "fn-values-picker")!.controls
+  .filter(control => control.tab === "Format")
+  .map(({ label, options, placeholder }) => ({ label, options: options?.map(option => option.label), placeholder }));
 
 // The Studio replaces the contents of this same-origin frame on every preview
 // paint. Decorate its text nodes in place so selection and inline editing keep
@@ -109,6 +114,7 @@ function groupScript(key: "vars" | "vars_section"): string {
   var key = ${JSON.stringify(key)};
   var section = key === 'vars_section';
   var formats = ${JSON.stringify([...FORMAT_DEFS, UNIT_LABEL_FORMAT])};
+  var formatControls = ${JSON.stringify(formatControls)};
   var tokenPattern = ${SPAN_TOKEN_RE};
   var inspector = document.getElementById('lg-studio-inspector');
   var frameQuote = document.querySelector('[data-frame-pick-quote]');
@@ -117,18 +123,38 @@ function groupScript(key: "vars" | "vars_section"): string {
   var buttons = new Map();
   var previews = new Map();
   var urlFallbacks = new WeakSet();
+  var listeningToInspector;
   var view;
   var pendingHeadline;
   var refreshCanvas;
 
+  function controlId(field) {
+    var control = field.closest('[data-insp-control]');
+    return control && control.getAttribute('data-insp-control');
+  }
+
+  function freeTextName(name) {
+    return !/(Icon|MediaId|Url)$/i.test(name) && name !== 'currency' && name !== 'image_fit';
+  }
+
   function fields() {
     if (section) return Array.from(document.querySelectorAll('#lg-section-headline, #lg-section-subheadline'));
-    return Array.from(inspector.querySelectorAll('[data-inspector-field]')).filter(function (field) {
+    var classic = Array.from(inspector.querySelectorAll('[data-inspector-field]')).filter(function (field) {
       var name = field.getAttribute('data-inspector-field');
       var text = field.tagName === 'TEXTAREA' || (field.tagName === 'INPUT' && field.type === 'text');
-      return text && !/(Icon|MediaId|Url)$/i.test(name) && name !== 'currency' && name !== 'image_fit' &&
-        !field.closest('[hidden]') && field.getClientRects().length > 0;
+      return text && freeTextName(name) && !field.closest('[hidden]') && field.getClientRects().length > 0;
     });
+    var engine = window.__LG_INSPECTOR__;
+    if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;
+    return classic.concat(engine.textFields().filter(function (field) {
+      var id = controlId(field);
+      if (!id) return false;
+      var name = id.split('/').pop();
+      var setting = /(^|[-_])(icon|media|url|currency|image[-_]fit)([-_]|$)/i.test(name);
+      // The catalogue names URL destinations "iPhone link" and "Link on iPhone".
+      var link = /(^|-)link$|^link-(on|elsewhere)-/.test(name);
+      return freeTextName(name) && !setting && !link;
+    }));
   }
 
   function quoteFor(element) {
@@ -151,7 +177,11 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   function decorate(field) {
     if (buttons.has(field)) return;
-    if (!field.id) field.setAttribute('id', 'lg-l1-f-' + field.getAttribute('data-inspector-field'));
+    var name = field.getAttribute('data-inspector-field');
+    if (!field.id) {
+      var id = name !== null ? 'lg-l1-f-' + name : 'lg-l1-v2-' + controlId(field).replace(/[^a-z0-9-]/g, '-');
+      field.setAttribute('id', id);
+    }
     var button = document.createElement('button');
     button.setAttribute('type', 'button');
     button.className = 'btn btn-secondary btn-sm';
@@ -160,7 +190,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     button.setAttribute('aria-controls', 'lg-dyn-var-picker');
     button.setAttribute('aria-expanded', 'false');
     button.textContent = '+ Variable';
-    field.setAttribute('data-l1-variable-field', '');
+    if (section || name !== null) field.setAttribute('data-l1-variable-field', '');
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
     if (section) button.addEventListener('click', function (event) {
@@ -199,7 +229,8 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (!quote || !item || typeof ref !== 'string' || ref.indexOf('answer:') !== 0) return item;
     return catalogueAt(answerRefsUrl(quote)).ready.then(function (answers) {
       var answer = answers.get(ref);
-      return answer && answer.multiChoice === true ? Object.assign({}, item, { multiChoice: true }) : item;
+      return answer ? Object.assign({}, item, { multiChoice: item.multiChoice === true || answer.multiChoice === true,
+        questionId: answer.questionId || item.questionId, units: answer.units || item.units || null }) : item;
     }, function () { return item; });
   }
 
@@ -242,28 +273,33 @@ function groupScript(key: "vars" | "vars_section"): string {
   }
 
   // A stored format can carry the operator's words after a colon: "list: y ", "unit_label:lbs=lb".
-  function formatId(format) { return (format || '').split(':')[0]; }
+  function formatId(format) { return typeof format === 'string' ? format.split(':')[0] : ''; }
   function formatWords(format) {
-    var at = (format || '').indexOf(':');
+    var at = typeof format === 'string' ? format.indexOf(':') : -1;
     return at < 0 ? '' : format.slice(at + 1);
+  }
+
+  function questionUnits(ref, item) {
+    var units = item && item.units;
+    walkTree(state.content.components, 1, function (node) {
+      if (item && item.questionId ? node.question_id === item.questionId : node.question_key === ref.slice(7)) {
+        units = node.props && node.props.dyn && node.props.dyn.units || null;
+      }
+    });
+    return units;
   }
 
   function chipFormat(span, item) {
     var def = formats.find(function (format) { return format.id === (formatId(span.format) || 'as_is'); });
     if (span.format === 'unit_visitor' && span.var.indexOf('answer:') === 0) {
-      var units = item && item.units;
-      walkTree(state.content.components, 1, function (node) {
-        if (item && item.questionId ? node.question_id === item.questionId : node.question_key === span.var.slice(7)) {
-          units = node.props && node.props.dyn && node.props.dyn.units;
-        }
-      });
+      var units = questionUnits(span.var, item);
       if (units && units.pair === 'kg_lbs') return 'kg or lbs';
       if (units && units.pair === 'cm_ftin') return 'cm or ft + in';
       if (units && units.pair === 'custom' && units.custom && units.custom.a && units.custom.b) {
         return units.custom.a + ' or ' + units.custom.b;
       }
     }
-    return def ? def.label : 'As is';
+    return def ? def.label : 'Custom (kept)';
   }
 
   function nameChips(root, quote, spansFor) {
@@ -333,7 +369,7 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   // The unit names a visitor can choose come from the quote's Variables catalogue.
   var unitCatalogues = new Map();
-  function unitNames(quote, ref) {
+  function unitCatalogue(quote) {
     var url = '/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(quote);
     if (!unitCatalogues.has(url)) {
       unitCatalogues.set(url, fetch(url).then(function (response) {
@@ -344,9 +380,21 @@ function groupScript(key: "vars" | "vars_section"): string {
         throw error;
       }));
     }
-    return unitCatalogues.get(url).then(function (data) {
+    return unitCatalogues.get(url);
+  }
+  function unitNames(quote, ref) {
+    return unitCatalogue(quote).then(function (data) {
       var item = (data.ready || []).find(function (entry) { return entry.id === ref; });
       return item && Array.isArray(item.choices) ? item.choices.map(function (choice) { return String(choice.value); }) : [];
+    });
+  }
+  function calculationUnits(quote, ref) {
+    return unitCatalogue(quote).then(function (data) {
+      var calc = data.settings.calcs.find(function (entry) { return 'calc:' + entry.id === ref; });
+      if (!calc || !calc.unit_from) return null;
+      return catalogueAt(answerRefsUrl(quote)).ready.then(function (answers) {
+        return questionUnits(calc.unit_from, answers.get(calc.unit_from));
+      });
     });
   }
 
@@ -359,6 +407,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     input.setAttribute(attribute, name);
     input.className = 'form-control form-control-sm';
     input.value = value;
+    input.defaultValue = input.value;
     label.appendChild(input);
     box.appendChild(label);
   }
@@ -407,13 +456,147 @@ function groupScript(key: "vars" | "vars_section"): string {
     var units = Array.from(box.querySelectorAll('[data-l1-unit]'));
     // Unit names still loading keep the saved spellings.
     if (!units.length) return id === 'unit_label' && box.getAttribute('data-l1-words') ? id + ':' + box.getAttribute('data-l1-words') : id;
-    var pairs = [];
+    var spellings = new Map();
     units.forEach(function (input) {
+      if (input.value === input.defaultValue) return;
       var name = input.getAttribute('data-l1-unit');
       var spelled = input.value.replace(/[\/=]/g, '').trim();
-      if (spelled && spelled !== name && !/[\/=]/.test(name)) pairs.push(name + '=' + spelled);
+      if (!/[\/=]/.test(name)) spellings.set(name, spelled && spelled !== name ? name + '=' + spelled : '');
     });
+    // A unit may have left the quote since this spelling was saved.
+    var pairs = [];
+    var previous = box.getAttribute('data-l1-words');
+    if (previous) previous.split('/').forEach(function (pair) {
+      var name = pair.slice(0, pair.indexOf('='));
+      if (!spellings.has(name)) pairs.push(pair);
+      else {
+        if (spellings.get(name)) pairs.push(spellings.get(name));
+        spellings.set(name, '');
+      }
+    });
+    spellings.forEach(function (pair) { if (pair) pairs.push(pair); });
     return pairs.length ? id + ':' + pairs.join('/') : id;
+  }
+
+  // Each catalogue combination names one visitor format. The exact-format
+  // select still owns list joiners, unit spellings and the other named formats.
+  function combination(id, show, unit, letters) {
+    return { id: id, 'Show it as': show, Unit: unit || 'None', Letters: letters || 'As answered' };
+  }
+  var chipFormats = [
+    combination('as_is', 'As answered'), combination('whole', 'Number'),
+    combination('unit_visitor', 'Number', 'In the visitor’s unit'), combination('date_md_long', 'Date'),
+    combination('words', 'Words'), combination('text_lower', 'As answered', 'None', 'lower case'),
+    combination('text_capitalised', 'As answered', 'None', 'Capitalised'),
+    combination('text_caps', 'As answered', 'None', 'CAPITALS')
+  ];
+  var formatAxes = ['Show it as', 'Unit', 'Letters'];
+  var roundIds = { 'Don’t round': '', 'Whole': 'whole', '1 decimal': 'dec1', '2 decimals': 'dec2' };
+  var unitFormats = ['kg_lbs', 'lbs_kg', 'cm_in', 'cm_ftin', 'unit_visitor'];
+
+  // formats.ts:108–150. Currency and compact notation can have variable
+  // precision. The visitor unit without a unit source displays the raw number.
+  function implicitRound(id, units) {
+    if (id === 'unit_visitor') return units === undefined ? null : units ? 'whole' : '';
+    if (id === 'dec1' || id === 'dec2') return id;
+    if (unitFormats.indexOf(id) !== -1 ||
+        ['whole', 'two_digits', 'percent', 'thousands', 'money_whole', 'mmss', 'hmmss', 'minutes'].indexOf(id) !== -1) return 'whole';
+    if (id === 'money' || id === 'compact') return null;
+    return '';
+  }
+
+  function chipGroup(row, control, choose) {
+    var field = document.createElement('div');
+    field.className = 'form-group';
+    var caption = document.createElement('span');
+    caption.className = 'form-label';
+    caption.textContent = control.label;
+    field.appendChild(caption);
+    var group = document.createElement('div');
+    group.className = 'studio-segmented lg-insp-chips';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', control.label);
+    field.appendChild(group);
+    row.appendChild(field);
+    function button(label) {
+      var el = document.createElement('button');
+      el.setAttribute('type', 'button');
+      el.textContent = label;
+      el.addEventListener('click', function () { if (!el.disabled) choose(label); });
+      group.appendChild(el);
+      return el;
+    }
+    var buttons = control.options.map(button);
+    var custom;
+    var note;
+    return function (selected, unavailable, hint) {
+      if (hint && !note) {
+        note = document.createElement('small');
+        note.className = 'form-help';
+        field.appendChild(note);
+      }
+      if (note) { note.hidden = !hint; note.textContent = hint || ''; }
+      if (selected === 'Custom (kept)' && !custom) {
+        custom = button(selected);
+        custom.disabled = true;
+        custom.className = 'active';
+        custom.setAttribute('aria-pressed', 'true');
+      } else if (selected !== 'Custom (kept)' && custom) {
+        group.removeChild(custom);
+        custom = null;
+      }
+      buttons.forEach(function (el) {
+        var reason = unavailable(el.textContent);
+        el.disabled = !!reason;
+        if (reason) el.setAttribute('title', reason);
+        else el.removeAttribute('title');
+        var pressed = el.textContent === selected;
+        el.setAttribute('aria-pressed', String(pressed));
+        el.className = pressed ? 'active' : '';
+      });
+    };
+  }
+
+  function fallbackField(row, control, span) {
+    var field = document.createElement('label');
+    field.className = 'form-label';
+    field.textContent = control.label;
+    var input = document.createElement('input');
+    input.setAttribute('type', 'text');
+    input.className = 'form-input';
+    input.setAttribute('aria-label', control.label);
+    input.setAttribute('placeholder', control.placeholder);
+    var kept = span.fallback;
+    input.value = kept === undefined ? '' : kept;
+    var initial = input.value;
+    field.appendChild(input);
+    row.appendChild(field);
+    var error = document.createElement('span');
+    error.className = 'form-help';
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    row.appendChild(error);
+    function read() {
+      var value = input.value.trim();
+      // vars-option.ts:68–74 counts Unicode code points after trimming.
+      var invalid = input.value !== initial && (Array.from(value).length > 60 || value.indexOf('{{') !== -1);
+      error.hidden = !invalid;
+      if (invalid) {
+        error.textContent = 'Use 1 to 60 characters of plain text without "{{".';
+        input.setAttribute('aria-invalid', 'true');
+      } else {
+        input.removeAttribute('aria-invalid');
+        kept = input.value === initial ? span.fallback : value || undefined;
+      }
+      return kept;
+    }
+    function edited(event) {
+      read();
+      if (!error.hidden) event.stopPropagation();
+    }
+    input.addEventListener('input', edited);
+    input.addEventListener('change', edited);
+    return read;
   }
 
   function fillRow(row, span, item, quote) {
@@ -423,22 +606,136 @@ function groupScript(key: "vars" | "vars_section"): string {
     select.setAttribute('aria-label', 'Format for ' + label);
     // A multi-choice answer holds a list of picks, so the list formats apply to it.
     var types = item ? [item.valueType].concat(item.multiChoice === true ? ['choice'] : []) : [];
+    var offered = new Set();
     formats.forEach(function (def) {
       if (item && def.id !== 'as_is' && !def.for.some(function (type) { return types.indexOf(type) !== -1; })) return;
       // Only the unit a visitor chose has unit names to spell.
       if (def.id === 'unit_label' && span.var.indexOf('ready:unitlabel_') !== 0 && current !== def.id) return;
+      offered.add(def.id);
       var option = document.createElement('option');
       option.value = def.id === 'as_is' ? '' : def.id;
       option.textContent = def.label;
       select.appendChild(option);
       if (def.id === current) select.value = option.value;
     });
+    if (span.format !== undefined && span.format !== '' && !offered.has(current)) {
+      var custom = document.createElement('option');
+      custom.value = current || 'custom-kept';
+      custom.textContent = 'Custom (kept)';
+      custom.disabled = true;
+      select.appendChild(custom);
+      select.value = custom.value;
+    }
+    var initial = select.value;
     row.textContent = label;
-    row.appendChild(select);
+    var choices = chipFormats.filter(function (choice) { return offered.has(choice.id); });
+    var round = span.round;
+    var units;
+    var calcRequested = false;
+    function unitSource() {
+      if (span.var.indexOf('answer:') === 0) return questionUnits(span.var, item);
+      if (span.var.indexOf('calc:') !== 0) return null;
+      if (quote && !calcRequested) {
+        calcRequested = true;
+        calculationUnits(quote, span.var).then(function (source) { units = source; paint(); }, function () {});
+      }
+      return units;
+    }
+    function matching(axis, label) {
+      var id = select.value || 'as_is';
+      var active = choices.find(function (choice) { return choice.id === id; });
+      if (!active && axis !== 'Show it as') return;
+      var base = active || chipFormats[0];
+      return choices.find(function (choice) {
+        return formatAxes.every(function (key) { return choice[key] === (key === axis ? label : base[key]); });
+      });
+    }
+    var groups = {};
+    var readFallback;
+    formatControls.forEach(function (control) {
+      var axis = control.label;
+      if (!control.options) { readFallback = fallbackField(row, control, span); return; }
+      if (axis === 'Round to' && !offered.has('whole')) return;
+      groups[axis] = chipGroup(row, control, function (label) {
+        if (axis === 'Round to') {
+          var picked = roundIds[label] || undefined;
+          if (round === picked) return;
+          round = picked;
+          paint();
+          row.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          var choice = matching(axis, label);
+          var id = choice.id === 'as_is' ? '' : choice.id;
+          if (id === select.value) return;
+          select.value = id;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    });
+    function paint() {
+      var id = select.value || 'as_is';
+      var active = choices.find(function (choice) { return choice.id === id; });
+      formatAxes.forEach(function (axis) {
+        groups[axis](active ? active[axis] : axis === 'Show it as' ? 'Custom (kept)' : null, function (label) {
+          if (matching(axis, label)) return '';
+          return label === 'From the question' ? 'Requires a format for the question’s base unit.'
+            : 'Unavailable with these format choices.';
+        });
+      });
+      if (!groups['Round to']) return;
+      var implicit = implicitRound(id, id === 'unit_visitor' ? unitSource() : null);
+      var label = Object.keys(roundIds).find(function (name) {
+        return round === undefined ? roundIds[name] === implicit : roundIds[name] && roundIds[name] === round;
+      });
+      var hint = round === undefined && implicit === null
+        ? (id === 'unit_visitor' ? 'The default depends on the source question’s unit.' : 'This format sets its own precision.') : '';
+      if (round !== undefined && label && unitFormats.indexOf(id) === -1) {
+        hint = 'This format sets its own precision. The saved rounding applies to unit formats.';
+      }
+      groups['Round to'](label || (round === undefined ? null : 'Custom (kept)'), function (name) {
+        return name === 'Don’t round' && implicit !== '' ? 'This format can round when no precision is set.' : '';
+      }, hint);
+    }
+    // Keep the classic Studio select available in place. The catalogue widget
+    // puts the exact formats under a disclosure after its five controls.
+    var exact = row;
+    if (view.widgetControl) {
+      exact = document.createElement('details');
+      var summary = document.createElement('summary');
+      summary.textContent = 'More formats';
+      exact.appendChild(summary);
+      row.appendChild(exact);
+    }
+    exact.appendChild(select);
     var box = document.createElement('span');
-    row.appendChild(box);
-    fillWords(box, select, span, quote);
-    select.addEventListener('change', function () { fillWords(box, select, span, quote); });
+    exact.appendChild(box);
+    function formatChanged() {
+      fillWords(box, select, span, quote);
+      paint();
+    }
+    formatChanged();
+    select.addEventListener('change', formatChanged);
+    select.addEventListener('input', formatChanged);
+    var collected = { format: span.format, round: span.round, fallback: span.fallback };
+    row.l1Collect = function (saved) {
+      var wordsEdited = Array.from(box.querySelectorAll('input')).some(function (el) { return el.value !== el.defaultValue; });
+      var format = select.value === initial && !wordsEdited ? span.format : rowFormat(row, select) || undefined;
+      var next = { format: format, round: round, fallback: readFallback() };
+      var changed = Object.keys(next).filter(function (name) { return next[name] !== collected[name]; });
+      if (!changed.length) return saved;
+      collected = next;
+      changed.forEach(function (name) {
+        if (next[name] === undefined) delete saved[name];
+        else saved[name] = next[name];
+      });
+      // Restoring a cleared field also restores its key position. The inspector
+      // compares JSON bytes when deciding whether the operator changed the part.
+      var ordered = Object.create(null);
+      Object.keys(span).forEach(function (name) {
+        if (Object.prototype.hasOwnProperty.call(saved, name)) ordered[name] = saved[name];
+      });
+      return Object.assign(ordered, saved);
+    };
   }
 
   function render() {
@@ -474,7 +771,9 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   function writeSpans() {
     var json = JSON.stringify(view.spans);
-    buttons.forEach(function (button, field) { field.setAttribute('data-dyn-spans', json); });
+    buttons.forEach(function (button, field) {
+      if (field.getAttribute('data-dyn-spans') !== json) field.setAttribute('data-dyn-spans', json);
+    });
   }
 
   function syncSpans() {
@@ -488,16 +787,12 @@ function groupScript(key: "vars" | "vars_section"): string {
       var span = spans[id];
       if (!Object.prototype.hasOwnProperty.call(view.spans, id) && span && !span.format &&
           typeof span.var === 'string' && span.var.indexOf('timer:') === 0) {
-        spans[id] = { var: span.var, format: 'mmss' };
+        spans[id] = Object.assign({}, span, { format: 'mmss' });
       }
     });
     view.list.querySelectorAll('[data-l1-span]').forEach(function (row) {
       var id = row.getAttribute('data-l1-span');
-      var select = row.querySelector('select');
-      if (!select || !spans[id]) return;
-      var span = { var: spans[id].var };
-      if (select.value) span.format = rowFormat(row, select);
-      spans[id] = span;
+      if (row.l1Collect && spans[id]) spans[id] = row.l1Collect(spans[id]);
     });
     view.spans = spans;
     writeSpans();
@@ -518,19 +813,30 @@ function groupScript(key: "vars" | "vars_section"): string {
     var text = section ? view.fields.map(function (field) { return field.value; }) : owner;
     var spans = Object.create(null);
     Object.keys(view.spans).forEach(function (id) {
-      if (usesToken(text, '{{v:' + id + '}}')) spans[id] = view.spans[id];
+      if (usesToken(text, '{{v:' + id + '}}')) {
+        if (view.unreferenced) view.unreferenced.delete(id);
+        spans[id] = view.spans[id];
+      } else if (view.unreferenced && view.unreferenced.has(id)) spans[id] = view.spans[id];
     });
+    var saved = owner.dyn && owner.dyn[key];
+    if (saved && JSON.stringify(saved.spans) === JSON.stringify(spans)) return;
     if (Object.keys(spans).length) {
       if (!owner.dyn) owner.dyn = {};
-      owner.dyn[key] = { spans: spans };
+      if (saved) saved.spans = spans;
+      else owner.dyn[key] = { spans: spans };
     } else if (owner.dyn) {
       delete owner.dyn[key];
     }
   }
 
+  function fieldTokens(field) {
+    return (field.value.match(tokenPattern) || []).join('');
+  }
+
   function bindFields(visible) {
     view.fields = visible;
     visible.forEach(decorate);
+    if (view.widgetControl) visible.forEach(function (field) { view.tokens.set(field, fieldTokens(field)); });
     buttons.forEach(function (button, field) {
       var hide = visible.indexOf(field) === -1;
       if (button.hidden !== hide) button.hidden = hide;
@@ -543,7 +849,32 @@ function groupScript(key: "vars" | "vars_section"): string {
     var owner = section ? node : node.props;
     var saved = owner && owner.dyn && owner.dyn[key];
     view = { node: node, root: root, list: root.querySelector('[data-l1-spans]'), spans: saved && saved.spans || {} };
-    bindFields(fields());
+    // Studio loads the groups before it installs the V2 engine.
+    var engine = !section && window.__LG_INSPECTOR__;
+    if (engine && typeof engine.on === 'function') {
+      view.widgetControl = root.getAttribute('data-insp-covers');
+      if (view.widgetControl) view.tokens = new Map();
+      if (listeningToInspector !== engine) {
+        listeningToInspector = engine;
+        // The full sentence preview already shows each inserted chip.
+        var style = document.createElement('style');
+        style.textContent = '[data-insp-input] + [aria-label="Inserted variables"]:has(~ [data-l1-preview-for]){display:none}';
+        (document.head || document.body).appendChild(style);
+        engine.on('populate', function () {
+          if (view && !view.root.hidden) bindFields(fields());
+        });
+      }
+    }
+    var visible = fields();
+    // Keep spans that already lacked a token when the operator opened this
+    // editor. The classic Studio also calls the hidden group for its own cleanup.
+    if (!root.hidden || view.widgetControl) {
+      var initialText = section ? visible.map(function (el) { return el.value; }) : owner;
+      view.unreferenced = new Set(Object.keys(view.spans).filter(function (id) {
+        return !usesToken(initialText, '{{v:' + id + '}}');
+      }));
+    }
+    bindFields(visible);
     if (section && pendingHeadline && !root.hidden) {
       var button = pendingHeadline;
       pendingHeadline = null;
@@ -563,9 +894,17 @@ function groupScript(key: "vars" | "vars_section"): string {
     var target = event.target;
     if (view && target === frameQuote) { render(); return; }
     if (view && (section || !view.root.hidden) && view.fields.indexOf(target) !== -1) {
-      // The Studio field listener has updated the text before the event
-      // bubbles here. Collect the picker's span map before painting it.
-      collect(view.node, view.root);
+      if (view.widgetControl && target.hasAttribute('data-insp-input')) {
+        // The engine has touched the text binding. When tokens change, collect
+        // the span widget after the text, including on the picker's final change.
+        if (view.tokensEdited || fieldTokens(target) !== view.tokens.get(target)) {
+          view.tokensEdited = true;
+          syncSpans();
+          window.__LG_INSPECTOR__.onInput(view.widgetControl);
+        }
+      } else {
+        collect(view.node, view.root);
+      }
       render();
       return;
     }
@@ -592,13 +931,21 @@ function groupScript(key: "vars" | "vars_section"): string {
       }
       whenLoaded(50);
     });
-  } else new MutationObserver(function () {
-    if (!view || view.root.hidden) return;
-    var visible = fields();
-    if (visible.length !== view.fields.length || visible.some(function (field, i) { return field !== view.fields[i]; })) {
-      bindFields(visible);
-    }
-  }).observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  } else {
+    var observer = new MutationObserver(function () {
+      if (!view || view.root.hidden) return;
+      var visible = fields();
+      if (visible.length !== view.fields.length || visible.some(function (field, i) { return field !== view.fields[i]; })) {
+        bindFields(visible);
+      }
+    });
+    observer.observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    // Tabs and disclosures can reveal a field without populating another part.
+    var panel = document.querySelector('[data-insp-root]');
+    if (panel) observer.observe(panel, {
+      subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
+    });
+  }
 
   window.__LG_STUDIO_DYN__.group(key, { populate: populate, collect: collect });
 }());`;

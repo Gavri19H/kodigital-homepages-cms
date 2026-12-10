@@ -1,6 +1,8 @@
 import { escapeHtml } from "../../templates/layout";
 import { dynComponents } from "../../../public/leadgen/dynamic/registry";
 import { dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
+import type { DynLibraryTile } from "./slots";
+import { ADD_PART_TYPES, searchParts } from "../studio/add-part";
 
 export function studioDynLibraryGroups() {
   const tiles = dynLibraryTiles();
@@ -8,6 +10,16 @@ export function studioDynLibraryGroups() {
     key: "dynamic", label: "Dynamic", defaultOpen: false,
     subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles,
   }] : [];
+}
+
+export function studioDynTilesByGroup(): Record<string, DynLibraryTile[]> {
+  const groups: Record<string, DynLibraryTile[]> = {};
+  for (const { group } of searchParts("")) groups[group] ??= [];
+  for (const tile of dynLibraryTiles()) {
+    const entry = searchParts(tile.label).find(({ entryId }) => ADD_PART_TYPES[entryId]?.type === tile.defaultType);
+    if (entry) groups[entry.group]!.push(tile);
+  }
+  return groups;
 }
 
 // The live issues list and selection header read the same metadata as the
@@ -43,7 +55,7 @@ export const STUDIO_DYN_RULE_FIELDS = `
       choices = field.stored_choices.map(function (choice) { return { value: choice.stored, label: choice.label }; });
     }
     var numeric = choices.length ? choices.every(function (choice) { return typeof choice.value === 'number'; })
-      : field.input === 'date' || field.input === 'time';
+      : field.input === 'date' || field.input === 'time' || field.value_type === 'number';
     dynRuleInfo[field.internal_field] = { label: field.label, type: numeric ? 'number' : 'string', choices: choices.length ? choices : null };
   });
 
@@ -112,7 +124,7 @@ export function studioDynInspectorPanels() {
 
 // Inserted inside the Studio island, after it reads the section and before its
 // first selection. Only registered lane code goes into this script.
-export function studioDynClient() {
+export function studioDynClient(inspectorEnabled = false) {
   const groups = dynInspectorGroups();
   if (!groups.length) return undefined;
   const scripts = groups.map(group => {
@@ -229,10 +241,11 @@ ${group.script.replace(/<\/script/gi, "<\\/script")}
   var dynSectionKeys = ['dyn', 'display_mode', 'continue_timing'];
   var dynSavedKeys = [];
   var hasSectionGroups = dynBlocks.some(function (block) { return block.section; });
-  var dynSectionReady = hasSectionGroups && !state.public_id;
+  var dynSectionReady = hasSectionGroups && ${inspectorEnabled ? "(!state.public_id || state.section_settings_loaded === true)" : "!state.public_id"};
   function rememberDynSection(section) {
     dynSavedKeys = dynSectionKeys.filter(function (key) { return section[key] != null; });
-  }
+  }${inspectorEnabled ? `
+  if (dynSectionReady) { rememberDynSection(state); }` : ""}
   // The legacy SSR bootstrap contains the component tree. Read the optional
   // section columns from the existing detail endpoint only for a section slot.
   if (hasSectionGroups && !dynSectionReady) {

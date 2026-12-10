@@ -131,8 +131,13 @@ describe("section shells", () => {
     ["continue mode", { continue_mode: "auto_advance" }],
     ["appearance", { design_overrides: { columnsDefault: 3 } }],
     ["address validation", { address_validation_enabled: true }],
-    ["answer maps", { answer_maps: [] }],
-    ["offer selection", { selected_offers: [] }],
+    ["answer maps", async () => {
+      const offer = addOffer();
+      const field = { path: "data.insured", name: "insured", type: "boolean", source: "answer", internal_field: "insured", required: true };
+      await write("POST", `offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: [field] } } }, 201);
+      return { answer_maps: [{ question_id: "q1", offer_id: offer.id, offer_payload_field_path: field.path, provider_expected_type: field.type }] };
+    }],
+    ["offer selection", () => ({ selected_offers: [addOffer().id] })],
   ] as const)("changing %s refreshes direct and shared consumers once", async (_field, body) => {
     const direct = consumer();
     const shared = consumer();
@@ -149,13 +154,28 @@ describe("section shells", () => {
     const variants = [direct.variant, shared.variant, second];
     const atPurge: number[][] = [];
     change.mockImplementation(async () => { atPurge.push(variants.map(version)); });
-    await write("PATCH", "sections/" + id, body);
+    await write("PATCH", "sections/" + id, typeof body === "function" ? await body() : body);
     expectChange({ variantIds: variants });
     expect(atPurge).toEqual([[2, 2, 2]]);
     expect([unrelated.variant, archived.variant].map(version)).toEqual([1, 1]);
   });
 
-  it("refreshes a mapped section when a rename replaces its answer-map IDs", async () => {
+  it("saving the same empty mapping preserves all three consumer versions without a public change", async () => {
+    const direct = consumer();
+    const shared = consumer();
+    const second = addVariant(shared.funnel);
+    const id = await addSection();
+    attachSection(id, direct.variant);
+    attachSection(id, shared.variant);
+    db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, ?, 0)")
+      .run(shared.quote, id);
+
+    await write("PATCH", "sections/" + id, { answer_maps: [], selected_offers: [] });
+    expect(change).not.toHaveBeenCalled();
+    expect([direct.variant, shared.variant, second].map(version)).toEqual([1, 1, 1]);
+  });
+
+  it("refreshes a mapped section on rename and keeps its answer-map IDs", async () => {
     const { variant } = consumer();
     const offer = addOffer();
     const field = { path: "data.insured", name: "insured", type: "boolean", required: true, source: "answer", internal_field: "insured" };
@@ -167,7 +187,8 @@ describe("section shells", () => {
       .get(id) as { marker: number }).marker;
     const before = marker();
     await write("PATCH", "sections/" + id, { section_name: "New library name" });
-    expect(marker()).toBeGreaterThan(before);
+    // contract C22, L10-05c: renaming the section preserves every map.
+    expect(marker()).toBe(before);
     expectChange({ variantIds: [variant] });
   });
 

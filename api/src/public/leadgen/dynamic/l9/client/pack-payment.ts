@@ -1,9 +1,11 @@
 import type { LgDynEngineApi, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
+import type { Returned } from "./guards";
 import { offerUnavailable, type OfferState } from "./offer";
-import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, paymentState, recordPurchase } from "./pay";
+import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, nextAfterPayment, paymentState, recordPurchase, returnedDestination, type PaymentSuccess } from "./pay";
 import { appendElement } from "./style";
+import { formatMoney, type OfferCurrency } from "./price";
 import { buildSummaryLines } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
@@ -30,12 +32,36 @@ function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render
   return (leaving?: boolean) => leaving ? render(true) : afterVisibility();
 }
 
+// "Count to the new price": a drawn amount runs from the old to the new value and ends on its exact text.
+// It ships here with the summary to keep the base Checkout pack within its budget.
+function countAmount(node: HTMLElement, from: number, to: number, currency: OfferCurrency, start: number,
+  draw?: (cents: number) => void): void {
+  const progress = () => (Date.now() - start) / 600;
+  const initial = progress();
+  if (initial >= 1 || (typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+  const end = node.textContent;
+  function frame(t: number, done = false): void {
+    const cents = done ? to : Math.round(from + (to - from) * t * (2 - t));
+    if (draw) draw(cents);
+    else node.textContent = done ? end : formatMoney(cents, currency);
+  }
+  const timer = setInterval(() => {
+    const t = progress();
+    const done = t >= 1 || !node.isConnected;
+    frame(t, done);
+    if (done) clearInterval(timer);
+  }, 32);
+  frame(initial);
+}
+
 function paymentServices(engine: LgDynEngineApi) {
   const resolvedAddons = new WeakSet<HTMLElement>();
   type OfferView = { host: HTMLElement; index: number; source?: OfferState };
   const offers: OfferView[] = [];
   let lastOffer: OfferView | undefined;
   let status: "available" | "none" | undefined;
+  let returned: { receipt: Returned; planKey: string } | undefined;
+  let destination: string | undefined;
 
   function visible(host: Element, section: HTMLElement | null): boolean {
     // screenEnter runs immediately before the engine unhides the section.
@@ -64,7 +90,17 @@ function paymentServices(engine: LgDynEngineApi) {
   return {
     // The order summary ships here to keep the base Checkout pack within its budget.
     bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest, summary: buildSummaryLines,
-    props: buildPurchaseProps, record: recordPurchase, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
+    props: buildPurchaseProps, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility, count: countAmount,
+    record(receipt: PaymentSuccess, planKey: string, quote: string) {
+      // This entry point is used only after the return guard matches the receipt.
+      const status = recordPurchase(receipt, planKey, quote);
+      if (status) {
+        const result = receipt as Returned;
+        returned = result.mode === "buy" ? { receipt: result, planKey } : undefined;
+        destination = undefined;
+      }
+      return status;
+    },
     observeOffer(host: HTMLElement, index: number, source?: OfferState) { offers.push({ host, index, source }); },
     offerRule(id: string) {
       if (id === OFFER_AVAILABLE && status) return status === "available" ? "yes" : "no";
@@ -91,7 +127,11 @@ function paymentServices(engine: LgDynEngineApi) {
     nextAfterReturn() {
       // Only the guard's verified redirect receipt reaches this entry point.
       engine.sectionEl(engine.current())?.querySelectorAll<HTMLElement>(addonSelector).forEach(allowAddon);
-      engine.next();
+      if (returned) {
+        destination = returnedDestination(engine, returned.receipt, returned.planKey);
+        returned = undefined; // The guard can retry this same advance after plan hydration.
+      }
+      nextAfterPayment(engine, destination);
     },
   };
 }

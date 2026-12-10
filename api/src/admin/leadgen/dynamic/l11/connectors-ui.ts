@@ -1,5 +1,6 @@
 import type { Connector, ConnectorKind, PresetKey } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
+import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { escapeHtml } from "../../../templates/layout";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
@@ -29,6 +30,10 @@ const choices: Choice[] = [
   { key: "applovin", kind: "applovin", label: "AppLovin", settings: { applovin: { event_key: "" } } },
 ];
 
+const callNames = {
+  register: "Register", profile: "Save profile", checkout_opened: "Checkout opened", set_password: "Set password",
+} satisfies Record<keyof NonNullable<typeof PRESETS.app_account.operations>, string>;
+
 function card(id: string, name: string, kindLabel: string): string {
   return `<article class="card" data-l11-card="${escapeHtml(id)}">
     <h3 class="card-title" data-l11-name>${escapeHtml(name)}</h3>
@@ -38,7 +43,10 @@ function card(id: string, name: string, kindLabel: string): string {
   </article>`;
 }
 
-export function renderConnectorControls(connectors: readonly Connector[]): string {
+export function renderConnectorControls(
+  connectors: readonly Connector[],
+  measurementIds: ReadonlyArray<{ label: string; id: string | null }> = [],
+): string {
   const cards = connectors.map(connector => {
     const choice = choices.find(item => item.key === (connector.preset ?? connector.kind))
       ?? choices.find(item => item.kind === connector.kind);
@@ -50,8 +58,25 @@ export function renderConnectorControls(connectors: readonly Connector[]): strin
       ${help ? `<p class="form-help" id="${helpId}">${escapeHtml(help)}</p>` : ""}</div>`;
   });
   const dialogStyle = "margin:auto;width:min(34rem,92vw);max-height:90vh;overflow:auto";
+  const siteRows = measurementIds.map(({ label, id }) =>
+    `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(id ?? "none: no Google Analytics on this funnel there")}</td></tr>`);
+  const callRows = Object.entries(PRESETS.app_account.operations!).map(([op, call]) =>
+    `<tr data-l11-call="${escapeHtml(op)}"><th scope="row" title="${escapeHtml(call.method + " " + call.path)}">${callNames[op as keyof typeof callNames]}</th><td data-l11-when></td><td data-l11-sends></td></tr>`);
   return `<div data-l11-list>${cards.join("")}</div>
     <template data-l11-card-template>${card("", "", "")}</template>
+    <template data-l11-account-calls>
+      <table class="table"><caption>Calls</caption>
+        <thead><tr><th scope="col">Call</th><th scope="col">When</th><th scope="col">Sends</th></tr></thead>
+        <tbody>${callRows.join("")}</tbody>
+      </table>
+    </template>
+    <template data-l11-measurement-ids>
+      <table class="table"><caption>Measurement ID (from Publish › Per site, read-only)</caption>
+        <thead><tr><th scope="col">Site</th><th scope="col">Measurement ID</th></tr></thead>
+        <tbody>${siteRows.join("") || '<tr><td colspan="2">No sites linked to this funnel.</td></tr>'}</tbody>
+      </table>
+      <p class="form-help">One home: the per-site Analytics ID in Publish › Per site. Empty there means no Google Analytics on the funnel; there is no fallback to the site. <a href="#tab=activation" target="_blank" rel="noopener">Edit it in Publish ›</a></p>
+    </template>
     <dialog class="card" style="${dialogStyle}" data-l11-picker aria-labelledby="l11-picker-title">
       <h3 class="card-title" id="l11-picker-title">Choose a connector</h3>${buttons.join("")}
       <button type="button" class="btn btn-outline" data-l11-cancel>Cancel</button>
@@ -70,7 +95,9 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   if (!panel) return;
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
+  var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
+  var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
@@ -409,7 +436,14 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       showSource();
       source.addEventListener('change', showSource);
-      readers.set(row, function () { return read(); });
+      var initial = read();
+      readers.set(row, function () {
+        var next = read();
+        if (next.value === initial.value && next.vault === initial.vault) {
+          return next.name === initial.name ? header : Object.assign({}, header, { name: next.name });
+        }
+        return ('vault' in next) === ('vault' in header) ? Object.assign({}, header, next) : next;
+      });
       button(row, 'Remove header', function () {
         if (keyControl) keyControl.remove();
         readers.delete(row);
@@ -426,13 +460,74 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     function add(value) {
       var row = element(rows, 'div', 'form-group');
       field(row, 'Pixel ID', 'pixel_id', 'text', value);
-      button(row, 'Remove pixel ID', function () { rows.removeChild(row); });
+      button(row, 'Remove pixel ID', function () { rows.removeChild(row); check(); });
     }
     (ids.length ? ids : ['']).forEach(add);
     button(parent, 'Add pixel ID', function () { add(''); });
-    return function () {
+    var funnelPixel = element(parent, 'dl', 'form-group');
+    element(funnelPixel, 'dt', 'form-label', 'Funnel pixel (from Funnels board \u203a Funnel settings)');
+    element(funnelPixel, 'dd', '', pixelIds.join(', ') || 'None');
+    var warnings = element(parent, 'div');
+    warnings.setAttribute('aria-live', 'polite');
+    var sequence = 0;
+    function read() {
       return Array.from(rows.querySelectorAll('[name="pixel_id"]'), function (input) { return input.value.trim(); }).filter(Boolean);
-    };
+    }
+    function check() {
+      var current = ++sequence;
+      warnings.textContent = '';
+      // Funnel settings and the connector both accept pixel IDs of 5 to 20 digits.
+      var pixels = Array.from(new Set(pixelIds.concat(read()).filter(function (id) { return /^\d{5,20}$/.test(id); })));
+      var requests = [];
+      // The Conversions check accepts six IDs. Cover every pixel of a larger quote.
+      for (var i = 0; i < pixels.length; i += 6) {
+        requests.push(fetch('/api/admin/conversions/double-count-check', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ destination_connection_ids: [], offer_scope: { type: 'all', value: 'all' },
+            product_scope: 'leadgen', pixel_ids: pixels.slice(i, i + 6) })
+        }).then(function (response) {
+          if (!response.ok) throw new Error();
+          return response.json();
+        }));
+      }
+      Promise.all(requests).then(function (replies) {
+        if (current !== sequence) return;
+        var matches = replies.flatMap(function (reply) { return reply && Array.isArray(reply.warnings) ? reply.warnings : []; })
+          .filter(function (match) { return match && typeof match.message === 'string' && match.message; });
+        if (!matches.length) return;
+        element(warnings, 'strong', '', 'Facebook may count the same event twice');
+        var list = element(warnings, 'ul');
+        matches.forEach(function (match) { element(list, 'li', '', match.message); });
+      }).catch(function () { /* The advisory check is optional for this editor. */ });
+    }
+    rows.addEventListener('change', check);
+    check();
+    return read;
+  }
+
+  function accountCalls(parent, connectorId) {
+    var table = document.importNode(find('[data-l11-account-calls]').content, true);
+    table.querySelectorAll('[data-l11-call]').forEach(function (tr) {
+      var op = tr.getAttribute('data-l11-call');
+      var moments = new Set();
+      var names = new Set();
+      area.plan.forEach(function (row) {
+        row.cells.forEach(function (cell) {
+          if (cell.connector_id !== connectorId || cell.op !== op) return;
+          moments.add(momentLabels[row.moment]);
+          cell.fields.forEach(function (field) { names.add(field.name); });
+        });
+      });
+      tr.querySelector('[data-l11-when]').textContent = Array.from(moments).join(', ') || 'not in the event plan';
+      tr.querySelector('[data-l11-sends]').textContent = Array.from(names).join(', ') || '\u2014';
+    });
+    parent.appendChild(table);
+  }
+
+  function purchaseCells(plan, connectorId) {
+    return plan.filter(function (row) { return row.moment === 'purchase'; }).flatMap(function (row) {
+      return row.cells.filter(function (cell) { return cell.connector_id === connectorId; });
+    });
   }
 
   function edit(draft, choice, isNew) {
@@ -440,19 +535,29 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     editorStatus.textContent = '';
     editor.querySelector('h3').textContent = choice.label;
     var name = field(fields, 'Name', 'name', 'text', draft.name);
+    var initialName = name.value;
     var readers = [];
+    var label;
+    var originalLabel;
+    if (draft.preset === 'ga4_server' || draft.kind === 'google_ads') {
+      fields.appendChild(document.importNode(find('[data-l11-measurement-ids]').content, true));
+    }
     var facebook = draft.kind === 'facebook';
+    var original = isNew ? undefined : JSON.stringify(draft);
     var web = facebook ? draft.web || clone(choice.settings.web)
       : draft.kind === 'web' ? draft.web : undefined;
     if (draft.preset === 'loops') {
       var only = field(fields, 'Test mode: only send for test email addresses', 'test_addresses_only', 'checkbox', web.test_addresses_only);
-      var endings = field(fields, 'Test email endings', 'test_address_pattern', 'text', web.test_address_pattern);
+      var pattern = web.test_address_pattern;
+      var endings = field(fields, 'Test email endings', 'test_address_pattern', 'text', endingLabels.has(pattern) ? endingLabels.get(pattern) : pattern);
+      var initialEndings = endings.value;
       endings.placeholder = '@example.com, @test.com';
       var help = element(endings.parentNode, 'p', 'form-help', 'Separate endings with commas, for example @walk.invalid, @example.com.');
       help.setAttribute('id', endings.id + '-help');
       endings.setAttribute('aria-describedby', help.id);
       readers.push(function () {
         if (only.checked || web.test_addresses_only !== undefined) web.test_addresses_only = only.checked;
+        if (endings.value === initialEndings) return;
         if (endings.value.trim()) web.test_address_pattern = endings.value.trim();
         else delete web.test_address_pattern;
       });
@@ -472,7 +577,17 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         readers.push(function () { web.method = method.value; web.body = body.value; });
       }
       var headers = headerRows(fields, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
-      readers.push(function () { draft.web = Object.assign(web, { url: url.value, headers: headers() }); });
+      // Read-only tracking details must preserve an omitted web spec and the saved header encoding.
+      var initialHeaders = JSON.stringify(headers());
+      var initialUrl = url.value;
+      readers.push(function () {
+        var nextHeaders = headers();
+        var headersChanged = JSON.stringify(nextHeaders) !== initialHeaders;
+        if (!headersChanged && url.value === initialUrl) return;
+        if (headersChanged) web.headers = nextHeaders;
+        if (url.value !== initialUrl) web.url = url.value;
+        draft.web = web;
+      });
     }
     if (draft.kind === 'facebook') {
       var fb = draft.facebook;
@@ -484,23 +599,49 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (draft.kind === 'google_ads') {
       var tag = field(fields, 'Tag ID', 'tag_id', 'text', draft.google_ads.tag_id);
       readers.push(function () { draft.google_ads.tag_id = tag.value; });
+      var labels = new Set(purchaseCells(area.plan, draft.id).map(function (cell) { return cell.event; }));
+      label = field(fields, 'Conversion label', 'conversion_label', 'text', labels.size === 1 ? Array.from(labels)[0] : '');
+      originalLabel = label.value;
+      label.setAttribute('maxlength', '60');
+      if (labels.size > 1) label.setAttribute('placeholder', 'Custom (kept)');
+      if (!labels.size) {
+        label.disabled = true;
+        element(label.parentNode, 'p', 'form-help', 'Add a Purchase cell for this connector in the event plan to set its conversion label.');
+      }
     }
     if (draft.kind === 'applovin') {
       var key = field(fields, 'Event key', 'event_key', 'text', draft.applovin.event_key);
-      readers.push(function () { draft.applovin.event_key = key.value; });
+      var initialKey = key.value;
+      readers.push(function () { if (key.value !== initialKey) draft.applovin.event_key = key.value; });
     }
     if (draft.kind === 'app_account') {
       var base = field(fields, 'Address of the app account system', 'base_url', 'url', draft.app_account.base_url);
-      readers.push(function () { draft.app_account.base_url = base.value; });
+      var initialBase = base.value;
+      readers.push(function () { if (base.value !== initialBase) draft.app_account.base_url = base.value; });
+      accountCalls(fields, draft.id);
     }
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
-      draft.name = name.value;
+      var plan = area.plan;
+      if (label && !label.disabled && label.value !== originalLabel) {
+        if (!label.value.trim() || label.value.length > 60) {
+          editorStatus.textContent = 'Enter a conversion label of 1 to 60 characters.';
+          label.focus();
+          return false;
+        }
+        plan = clone(plan);
+        purchaseCells(plan, draft.id).forEach(function (cell) { cell.event = label.value; });
+      }
+      if (name.value !== initialName) draft.name = name.value;
       readers.forEach(function (read) { read(); });
+      if (!isNew && plan === area.plan && JSON.stringify(draft) === original) {
+        closeDialog(editor);
+        return true;
+      }
       var connectors = isNew ? area.connectors.concat(draft) : area.connectors.map(function (item) {
         return item.id === draft.id ? draft : item;
       });
-      access.set(Object.assign({}, area, { connectors: connectors }));
+      access.set(Object.assign({}, area, { connectors: connectors, plan: plan }));
       closeDialog(editor);
       return true;
     };
@@ -562,6 +703,11 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (!keysReady()) return;
     var sentRevision = revision;
     var submitted = access.get();
+    // A populated saved area has nothing to write after viewing its settings.
+    if (submitted.connectors.length && sentRevision === savedRevision) {
+      showStatus('Saved');
+      return;
+    }
     var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {

@@ -3075,7 +3075,7 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
     .join("");
   const feedListId = "lg-qr-feeds";
   const feedOpts = data.feed_values.map((v) => `<option value="${escapeHtml(v)}"></option>`).join("");
-  const feedHelp = data.feed_values.length > 0 ? `Used in this quote: ${escapeHtml(data.feed_values.join(" · "))}` : "No traffic tags used yet.";
+  const feedHelp = data.feed_values.length > 0 ? `Used in this funnel: ${escapeHtml(data.feed_values.join(" · "))}` : "No traffic tags used yet.";
 
   return (
     `<div data-pin="4.3-9-actions">` +
@@ -4011,6 +4011,8 @@ export interface RelocatedRulesPanelData {
   // pre-selected so the common case (this auction's own quote) needs no
   // picking, while any quote remains reachable for cross-quote sharing.
   default_quote_public_id: string | null;
+  // A funnel link can supply the initial quote above and a version belonging to it.
+  default_version_public_id?: string;
 }
 
 // Rework M3 (§5-M3, §4.3-9, D5): leadgen_funnel_rules' CHECK is tightened, via
@@ -4065,7 +4067,11 @@ export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): strin
   const typeOpts = ROUTING_RULE_TYPES.map(
     (t) => `<option value="${t}">${escapeHtml(RELOCATED_RULE_TYPE_LABELS[t] ?? t)}</option>`,
   ).join("");
-  const blob = { quotes: data.quotes, default_quote_public_id: data.default_quote_public_id };
+  const blob = {
+    quotes: data.quotes,
+    default_quote_public_id: data.default_quote_public_id,
+    default_version_public_id: data.default_version_public_id,
+  };
   const blobJson = JSON.stringify(blob).replace(/</g, "\\u003c");
 
   return (
@@ -4148,7 +4154,12 @@ export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): strin
 // literals/backticks — L-185 / the layout.ts inline-script constraint). DOM
 // writes use createElement/textContent/setAttribute only (no innerHTML).
 // ---------------------------------------------------------------------------
-export const RELOCATED_RULES_SCRIPT = `(function () {
+function renderRelocatedRulesScript(withVersion: boolean): string {
+  // A rule list opened by the link can arrive after the operator has moved on.
+  const ignoreDepartedVersion = withVersion
+    ? "if (loadingLinkedVersion && currentVariantPub !== boot.default_version_public_id) { return; } "
+    : "";
+  return `(function () {
   'use strict';
 
   var API = '/api/admin/leadgen';
@@ -4170,7 +4181,7 @@ export const RELOCATED_RULES_SCRIPT = `(function () {
   var quotes = isArr(boot.quotes) ? boot.quotes : [];
   // Per-quote cache: { funnels: [...with nested .variants...], fields: [...], offers: [...] }
   var quoteCache = {};
-  var currentQuotePub = '';
+  var currentQuotePub = '';${withVersion ? "\n  var latestQuoteRequest = 0;" : ""}
   var currentFunnel = null;   // the selected funnel object (from quoteCache[...].funnels)
   var currentVariantPub = '';
   var currentRules = [];
@@ -4272,7 +4283,7 @@ export const RELOCATED_RULES_SCRIPT = `(function () {
     if (emptyMsg) { emptyMsg.hidden = on; }
   }
 
-  function onQuoteChange() {
+  function onQuoteChange() {${withVersion ? "\n    var request = ++latestQuoteRequest;" : ""}
     showTopError('');
     currentFunnel = null;
     currentVariantPub = '';
@@ -4283,8 +4294,20 @@ export const RELOCATED_RULES_SCRIPT = `(function () {
     currentQuotePub = quoteSel.value;
     if (currentQuotePub === '') { return; }
     loadQuote(currentQuotePub, function (entry) {
-      if (!entry) { return; }
-      populateFunnelSelect(entry.funnels);
+      if (!entry${withVersion ? " || request !== latestQuoteRequest" : ""}) { return; }
+      populateFunnelSelect(entry.funnels);${withVersion ? `
+      var version = boot.default_version_public_id;
+      if (request !== 1 || currentQuotePub !== boot.default_quote_public_id || !version) { return; }
+      for (var i = 0; i < entry.funnels.length; i++) {
+        var funnel = entry.funnels[i];
+        if (isArr(funnel.variants) && funnel.variants.some(function (v) { return v.public_id === version; })) {
+          funnelSel.value = funnel.public_id;
+          onFunnelChange();
+          variantSel.value = version;
+          onVariantChange();
+          return;
+        }
+      }` : ""}
     });
   }
   function onFunnelChange() {
@@ -4336,14 +4359,14 @@ export const RELOCATED_RULES_SCRIPT = `(function () {
 
   // ---- rules list + table -----------------------------------------------------
 
-  function refetchRules() {
+  function refetchRules() {${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
       .then(function (r) { return r.json(); })
       .then(function (body) {
-        currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreDepartedVersion}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
-      }, function () { showTopError('Could not load this variant\\u2019s rules.'); });
+      }, function () { ${ignoreDepartedVersion}showTopError('Could not load this variant\\u2019s rules.'); });
   }
   function sortedRules() {
     var copy = currentRules.slice();
@@ -4663,3 +4686,7 @@ export const RELOCATED_RULES_SCRIPT = `(function () {
   if (deleteBtn) { deleteBtn.addEventListener('click', deleteFromModal); }
 })();
 `;
+}
+
+export const RELOCATED_RULES_SCRIPT = renderRelocatedRulesScript(false);
+export const RELOCATED_RULES_SCRIPT_WITH_VERSION = renderRelocatedRulesScript(true);

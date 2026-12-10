@@ -506,9 +506,10 @@ test.describe("P1d AC-3 — guarded quote Delete surfaces the plain-language 409
     // page.locator(the exact public-id value), not row-scoped.
     await page.locator(`[data-quote-delete="${quote.public_id}"]`).click();
 
+    // contract C28, L10-02
     await expect
       .poll(() => alertMessage, { timeout: 10_000, message: "the 409 alert must have fired" })
-      .toBe("This quote has live history — archive it instead");
+      .toBe("This funnel has live history — archive it instead");
   });
 });
 

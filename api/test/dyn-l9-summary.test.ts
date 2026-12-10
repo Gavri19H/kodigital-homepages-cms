@@ -68,7 +68,7 @@ it("right-aligns amounts and savings and paints the discount amount with the the
     expect(declarations(selector)).toMatch(/text-align:\s*(?:end|right)/);
   }
   for (const selector of ["[data-l9-discount] [data-l9-amount]", "[data-l9-save]"]) {
-    expect(declarations(selector)).toMatch(/color:\s*var\(--lg-role-error(?:,\s*var\(--lg-dyn-role-error\))?\)/);
+    expect(declarations(selector)).toContain("color:var(--lg-dyn-ink-checkout-discount,var(--lg-role-error,var(--lg-dyn-role-error)))");
   }
 });
 

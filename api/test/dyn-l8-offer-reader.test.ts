@@ -128,7 +128,7 @@ describe("L8 payment offers", () => {
     expect(saved.payment_settings).toStrictEqual(input.payment_settings);
     expect(saved.label_settings).toStrictEqual(input.label_settings);
     expect(saved.settings).toStrictEqual(input.settings);
-    expect(await request("GET", "/" + saved.id, 200)).toStrictEqual(saved);
+    expect(await request("GET", "/" + saved.id, 200)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
 
     const row = await bindings.DB.prepare("SELECT settings_json FROM leadgen_dyn_product_offers WHERE public_id = ?")
       .bind(saved.id).first<{ settings_json: string }>();
@@ -145,7 +145,7 @@ describe("L8 payment offers", () => {
       products: saved.products.map(product => ({ ...product, id: productId })),
       price_lists: saved.price_lists.map(list => ({ ...list, id: expect.stringMatching(/^lgpr_/) })),
     });
-    expect(await request("GET", "/" + copy.id, 200)).toStrictEqual(copy);
+    expect(await request("GET", "/" + copy.id, 200)).toStrictEqual({ ...copy, split: [] }); // contract C8, L10-20
     const copyIds = copy.products.map(product => product.id);
     expect(copyIds.every(id => saved.products.every(product => product.id !== id))).toBe(true);
     const copiedPayment = await read(copy.id!);
@@ -229,7 +229,7 @@ describe("L8 payment offers", () => {
       })),
     };
     const updated = await request("PUT", path, 200, edit);
-    expect(await request("GET", path, 200)).toStrictEqual(expected);
+    expect(await request("GET", path, 200)).toStrictEqual({ ...expected, split: [] }); // contract C8, L10-20
     expect(updated).toStrictEqual(expected);
   });
 
@@ -267,7 +267,7 @@ describe("L8 payment offers", () => {
 
     const name = "Weekend membership";
     const updated = await request("PUT", path, 200, { ...saved, name });
-    expect(await request("GET", path, 200)).toStrictEqual({ ...configured, name });
+    expect(await request("GET", path, 200)).toStrictEqual({ ...configured, name, split: [] }); // contract C8, L10-20
     expect(updated).toStrictEqual({ ...configured, name });
   });
 

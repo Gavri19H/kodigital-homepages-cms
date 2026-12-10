@@ -222,7 +222,10 @@ describe("lane registration", () => {
     expect(registry.dynProductOfferReader()).toBeUndefined();
     collide = false;
     ensureDynamicRegistered();
-    expect(slots.dynLibraryTiles()).toEqual([tile]);
+    // L7b-08: new inpage-progress tile (contract L7b-08, L7b-08f).
+    const tiles = slots.dynLibraryTiles();
+    expect(tiles.filter(entry => entry.dataName === tile.dataName)).toStrictEqual([tile]);
+    expect(new Set(tiles.map(entry => entry.dataName)).size).toBe(tiles.length);
     expect(slots.dynThemeTabs()).toEqual([tab]);
     expect(slots.dynThemeTabSections()).toHaveLength(1);
     expect(registry.dynProductOfferReader()).toBe(reader);

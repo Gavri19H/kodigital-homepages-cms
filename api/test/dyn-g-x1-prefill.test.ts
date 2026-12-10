@@ -142,7 +142,8 @@ describe("Flow tab: the Fill answers from the link rows", () => {
   it("adds a row: the operator types the link's parameter name and picks the question; Save sends prefill", async () => {
     const { panel, puts, script } = await openTab({ v: 1 });
     expect(/^[\x00-\x7f]*$/.test(script)).toBe(true);
-    expect(panel.textContent).toContain("Fill answers from the link");
+    // contract fn-visits, L10-19
+    expect(panel.textContent).toContain("Answers from the link");
     buttonNamed(panel, "Add a link answer").click();
     const row = panel.querySelector("[data-l12-prefill-row]")!;
     const select = row.querySelector('select[name="prefill_question"]')!;
@@ -151,6 +152,7 @@ describe("Flow tab: the Fill answers from the link rows", () => {
     ]);
     row.querySelector('input[name="prefill_param"]')!.value = " email ";
     select.value = "answer:email";
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     buttonNamed(panel, "Save flow settings").click();
     await settleRequests();
     expect(puts()).toEqual([{ v: 1, prefill: [{ param: "email", question: "answer:email" }] }]);
@@ -162,6 +164,7 @@ describe("Flow tab: the Fill answers from the link rows", () => {
     expect(row.querySelector('input[name="prefill_param"]')!.value).toBe("email");
     expect(row.querySelector('select[name="prefill_question"]')!.value).toBe("answer:email");
     buttonNamed(row, "Remove").click();
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     buttonNamed(panel, "Save flow settings").click();
     await settleRequests();
     expect(puts()).toEqual([{ v: 1 }]);

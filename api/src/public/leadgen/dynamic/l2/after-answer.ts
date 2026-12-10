@@ -1,7 +1,9 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
-import { stripVarTokens } from "./shared/after-answer-plan";
+import { acceptsValidMessage, AFTER_ANSWER_TYPED_TYPES, stripVarTokens } from "./shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer, type SpanMap, type SpanText } from "./shared/types";
+
+const SECTION_PUBLIC_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,15 +52,35 @@ function readMessage(raw: unknown, path: string): SpanText | DynIssue {
 
 function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnswer | DynIssue {
   if (!isRecord(raw)) return invalid("", "Choose what happens after an answer.");
-  const { then, delay_ms, messages, popup, popup_for } = raw;
-  if (then !== "move_after" && then !== "message_move" && then !== "message_stay" && then !== "popup") {
+  const { then, delay_ms, messages, message_valid, popup, popup_for, go_to, icon } = raw;
+  const typed = typeof node.type === "string" && AFTER_ANSWER_TYPED_TYPES.includes(node.type);
+  if (message_valid !== undefined) {
+    const tickBox = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn[L2_KEYS.tickBox] : undefined;
+    if (!acceptsValidMessage(node.type, tickBox)) {
+      return invalid("message_valid", "For a choice question, enter a message per answer.");
+    }
+  }
+  const canWait = typed || message_valid !== undefined;
+  if (go_to !== undefined && then !== "go_to") {
+    return invalid("go_to", 'Pick "Go to a screen" to use Next screen per answer.');
+  }
+  if (canWait && then !== undefined && then !== "go_to") {
+    return invalid("then", "Choose Wait for Continue or Go to a screen.");
+  }
+  if (then !== "go_to" && then !== "move_after" && then !== "message_move" && then !== "message_stay" && then !== "popup" &&
+      !(canWait && then === undefined)) {
     return invalid("then", "Choose a delay, a message or a pop-up.");
   }
   const moves = then === "move_after" || then === "message_move";
   if (moves && node.type === "MultiChoiceCardGroup") {
     return invalid("then", "A multi-choice question waits for Continue; choose a message or a pop-up.");
   }
-  const config: AfterAnswer = { then };
+  const config: AfterAnswer = then === undefined ? {} : { then };
+  if (message_valid !== undefined) {
+    const message = readMessage(message_valid, "message_valid");
+    if ("code" in message) return message;
+    config.message_valid = message;
+  }
   if (moves || delay_ms !== undefined) {
     if (typeof delay_ms !== "number" || !Number.isInteger(delay_ms) || delay_ms < 100 || delay_ms > 10000) {
       return invalid("delay_ms", "Choose a delay from 100 to 10000 milliseconds in whole milliseconds.");
@@ -67,6 +89,27 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
   }
 
   const allowed = answerValues(node);
+  if (then === "go_to" && allowed.has("*")) {
+    return invalid("go_to", 'This question already uses the saved value "*" reserved for Any answer.');
+  }
+  if (go_to !== undefined) {
+    if (!isRecord(go_to)) return invalid("go_to", "Choose the next screen for each answer.");
+    const targets: Record<string, string> = Object.create(null);
+    for (const [key, target] of Object.entries(go_to)) {
+      const path = `go_to.${key}`;
+      if (key !== "*") {
+        if (typed || node.type === "MultiChoiceCardGroup") return invalid(path, "Choose one screen for Any answer.");
+        if (!allowed.has(key)) return invalid(path, `No answer on this question has the saved value "${key}".`);
+      }
+      if (typeof target !== "string" || !SECTION_PUBLIC_ID.test(target)) return invalid(path, "Choose a screen.");
+      targets[key] = target;
+    }
+    if (Object.keys(targets).length) config.go_to = targets;
+  }
+  if (icon !== undefined) {
+    if (icon !== "message" && icon !== "tick" && icon !== "none") return invalid("icon", "Choose From the message, Tick or None.");
+    config.icon = icon;
+  }
   if (messages !== undefined) {
     if (!isRecord(messages)) return invalid("messages", "Set messages by answer.");
     const entries: Record<string, SpanText> = Object.create(null);
@@ -83,7 +126,7 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
     return invalid("messages", "Enter a message for at least one answer.");
   }
   if (then === "popup" || (popup !== undefined && popup !== "")) {
-    if (typeof popup !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(popup)) {
+    if (typeof popup !== "string" || !SECTION_PUBLIC_ID.test(popup)) {
       return invalid("popup", "Choose a pop-up section.");
     }
     config.popup = popup;
@@ -106,6 +149,7 @@ export const groups: DynOptionGroupDef[] = [
     key: L2_KEYS.afterAnswer,
     forTypes: [
       "ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "TwoButtonYesNo", "MultiChoiceCardGroup",
+      "DropdownQuestion", "SearchableDropdownQuestion", ...AFTER_ANSWER_TYPED_TYPES,
     ],
     packs: ["l1", "l2"],
     validate(value, node) {

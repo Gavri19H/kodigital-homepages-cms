@@ -38,7 +38,10 @@ const defaultVars = {
 const roleOptions = FUNNEL_TOKEN_ROLES.map(role => [role, FUNNEL_TOKEN_ROLE_LABELS[role]]);
 const fields = [
   { key: "plans", label: "Plan cards", options: [["cards", "Cards"], ["list", "List"], ["tabs", "Tabs"]] },
-  { key: "selected", label: "Selected plan", options: [["outline", "Outline"], ["filled", "Filled"], ["tick", "Tick"]] },
+  // contract plan-picked-circle, L9a-31
+  { key: "selected", label: "Selected plan", options: [
+    ["outline", "Outline"], ["filled", "Filled"], ["tick", "Tick"], ["circle_left", "Circle on the left"],
+  ] },
   { key: "badge", label: "Badge colour", options: roleOptions },
   { key: "crossed", label: "Crossed price", options: [
     ["strike", "Struck through"], ["strike_muted", "Struck through, muted"], ["strike_colour", "Struck through in a colour"],
@@ -167,9 +170,11 @@ it("submits all five selects through the theme manager and saves their flat valu
   const form = document.querySelector('form[data-tm-dyn="checkout"]')!;
   for (const { key } of fields) form.querySelector(`select[name="${key}"]`)!.value = authored[key];
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!)).toEqual(authored));
+  expect(reload).not.toHaveBeenCalled(); // contract C6, L8b-01
   const dyn = { checkout: authored };
-  expect(send).toHaveBeenCalledOnce();
+  // contract C6, L8b-01
+  await vi.waitFor(() => expect(send.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
   const [url, init] = send.mock.calls[0]!;
   expect(url).toBe("/api/admin/leadgen/themes/" + theme.id);
   expect(init.method).toBe("PATCH");

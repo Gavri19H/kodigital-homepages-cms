@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { studioDynLibraryGroups } from "../src/admin/leadgen/dynamic/studio-slots";
+import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { renderSectionComponents } from "../src/public/leadgen/components/presets";
+import { toPublicComponent, type LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import * as iconlist from "../src/public/leadgen/dynamic/iconlist";
+import * as l1 from "../src/public/leadgen/dynamic/l1";
+import * as l3 from "../src/public/leadgen/dynamic/l3";
+import { __resetDynamicRegistryForTests, packsFor, registerDynamicLanes, usesDynamic } from "../src/public/leadgen/dynamic/registry";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
+
+const { revealTimes } = await vi.importActual<{ revealTimes(count: number, gap?: number): number[] }>(
+  "../src/public/leadgen/dynamic/l3/client/limit",
+);
+const items = [
+  { icon: { kind: "emoji", emoji: "🚶" }, title: "Walk <em>daily</em>", line: "At your pace & in your time" },
+  { title: "Community", line: "<b>Meet your group</b>" },
+  { icon: { kind: "icon", icon: "trophy" }, title: "Rewards" },
+  { icon: { kind: "picture", media: "pictures/moon.webp" }, title: "Sleep", line: "Rest well" },
+];
+
+function part(icon_list: Record<string, unknown>, text?: string, vars?: object): LeadgenComponentNode {
+  return { type: "TextBlock", question_id: "benefits", props: {
+    role: "body", ...(text !== undefined && { text }), dyn: { icon_list, ...(vars && { vars }) },
+  } };
+}
+
+beforeEach(() => {
+  __resetDynamicRegistryForTests();
+  registerDynamicLanes([l1, l3, iconlist]);
+});
+afterEach(() => {
+  __resetDynamicRegistryForTests();
+  vi.unstubAllGlobals();
+});
+
+it("registers one searchable Body text tile with the catalogue's four editable rows", () => {
+  const tiles = studioDynLibraryGroups().flatMap(group => group.tiles);
+  const tile = tiles.find(entry => entry.label === "Icon list");
+  expect(tile).toBeDefined();
+  for (const term of ["benefits", "checklist"]) {
+    expect(tiles.filter(entry => entry.dataName.includes(term))).toContain(tile);
+  }
+  expect(tile).toMatchObject({ lane: "iconlist", defaultType: "TextBlock", defaultProps: {
+    role: "body", dyn: { icon_list: { columns_phones: 2, items: [
+      { icon: { kind: "emoji", emoji: "🚶" }, title: "Zone 2 walking plans", line: "Daily walks at your fat-burning pace" },
+      { icon: { kind: "emoji", emoji: "👥" }, title: "Private community", line: "Walk with people who get it" },
+      { icon: { kind: "emoji", emoji: "🌙" }, title: "Sleep tips", line: "Walks proven to improve rest" },
+      { icon: { kind: "emoji", emoji: "🏆" }, title: "Rewards", line: "Earn while you walk" },
+    ] } },
+  } });
+  expect(validateSectionContent({ components: [{ type: tile!.defaultType, question_id: "benefits", props: tile!.defaultProps }] }).errors).toEqual([]);
+  expect(iconlist.register).toThrow(/duplicate dynamic library tile/i);
+});
+
+// Run the real pack dispatcher against the server's list. L1 may load on either side of the list pack.
+async function visit(node: LeadgenComponentNode, values?: "first" | "later") {
+  const html = renderSectionComponents([node], defaultFunnelDesign);
+  const document = miniDocument(`<html><head></head><body><section>${html}</section></body></html>`);
+  const list = document.querySelector("p.lg-text-list")!;
+  const original = list.innerHTML;
+  Object.assign(list, { dataset: {} });
+  const window = new EventTarget() as EventTarget & { __LG_DYN__: { c(name: string, ...args: unknown[]): unknown } };
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("CSS", { escape: (id: string) => id });
+  vi.stubGlobal("Element", MiniNode);
+  vi.stubGlobal("Node", Object.assign(MiniNode, { TEXT_NODE: 3 }));
+  vi.resetModules();
+  await vi.importActual("../src/public/leadgen/dynamic/client/registry");
+  if (values === "first") await vi.importActual("../src/public/leadgen/dynamic/l1/client/pack");
+  await vi.importActual("../src/public/leadgen/dynamic/iconlist/client/pack");
+
+  const component = toPublicComponent(node);
+  const config = { sections: [{ components: [component] }] } as LeadgenPublicConfig;
+  const answers: Record<string, unknown> = { name: "Cam & Jo" };
+  const runtime = window.__LG_DYN__;
+  runtime.c("boot", { config, answers: () => answers, current: () => 0, sectionEl: () => document.querySelector("section") });
+  if (values === "later") await vi.importActual("../src/public/leadgen/dynamic/l1/client/pack");
+  await Promise.resolve();
+  return { document, list, original, component, config, answers, runtime, rows: list.querySelectorAll('[role="listitem"]') };
+}
+
+it("draws the saved items in order using projected media, the themed fallback tick and literal text", async () => {
+  const { list, rows, component, runtime } = await visit(part({ items, colour: "accent", columns_phones: 2 }, "Old body"));
+  expect(component.dyn?.icon_list).toMatchObject({ items: [
+    items[0], items[1], { icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
+    { icon: { kind: "picture", src: "/media/pictures/moon.webp" } },
+  ] });
+  expect(list.getAttribute("data-l3-icon-columns-phones")).toBe("2");
+  expect(rows.map(row => row.querySelector("strong")?.textContent)).toEqual(items.map(item => item.title));
+  expect(rows.map(row => row.children[1]!.textContent)).toEqual(items.map(item => item.title + (item.line ?? "")));
+  expect(rows.map(row => row.children[0]!.getAttribute("aria-hidden"))).toEqual(items.map(() => "true"));
+  expect(rows[0]!.children[0]!.textContent).toBe("🚶");
+  expect(rows[1]!.children[0]!.getAttribute("stroke")).toBe(defaultFunnelDesign.color.accent);
+  expect(rows[2]!.children[0]!.querySelector("svg path")).toBeTruthy();
+  expect(rows[3]!.querySelector("img")?.getAttribute("src")).toBe("/media/pictures/moon.webp");
+  expect(list.querySelector("em,b")).toBeNull();
+  runtime.c("decorateComponent", component, list);
+  expect(list.children[0]).toBe(rows[0]);
+});
+
+it("discards surplus Body text rows when the saved table has just one item", async () => {
+  const { rows } = await visit(part({ items: [{ title: "Only item" }] }, "Before\nAnother\nLast"));
+  expect(rows.map(row => row.textContent)).toEqual(["Only item"]);
+  expect(rows[0]!.children[0]!.querySelector("path")?.getAttribute("d")).toBe("M5 12l5 5L20 7");
+});
+
+it.each(["first", "later"] as const)("keeps picked answers live in titles and lines when the variable pack loads %s", async order => {
+  const row = { title: "Walk with {{v:who}}", line: "For {{v:who}}" };
+  const vars = { spans: { who: { var: "answer:name", fallback: "you" } } };
+  const { list, answers, runtime } = await visit(part({ items: [row] }, "Old body", vars), order);
+  const title = list.querySelector("strong");
+  expect(title?.textContent).toBe("Walk with Cam & Jo");
+  expect(list.textContent).toBe("Walk with Cam & JoFor Cam & Jo");
+  answers.name = "<i>Jo</i>";
+  runtime.c("answer", "name", answers.name);
+  expect(list.textContent).toBe("Walk with <i>Jo</i>For <i>Jo</i>");
+  expect(list.querySelector("i")).toBeNull();
+  delete answers.name;
+  runtime.c("answer", "name", undefined);
+  expect(title!.textContent).toBe("Walk with you");
+});
+
+it.each([true, false])("staggers just the icon at the existing reveal offsets (item table %s)", async withTable => {
+  const { rows, list, document } = await visit(part(
+    { ticks: "tick_one_one", ...(withTable && { items }) }, "One\nTwo\nThree\nFour",
+  ));
+  expect(list.getAttribute("data-l3-icon-ticks")).toBe("tick_one_one");
+  const offsets = revealTimes(4);
+  expect(rows.map(row => row.children[0]!.style.animationDelay)).toEqual(offsets.map(ms => ms + "ms"));
+  expect(rows.every(row => !row.style.animationDelay && !row.children[1]!.style.animationDelay)).toBe(true);
+  const motion = document.head!.querySelectorAll("style").find(sheet =>
+    sheet.getAttribute("media") === "(prefers-reduced-motion: no-preference)");
+  expect(motion?.textContent).toContain("lg-dyn-enter");
+  expect(motion?.textContent).toMatch(/from\s*\{\s*visibility:\s*hidden/);
+});
+
+it("leaves every icon visible at once under reduced motion", async () => {
+  const { rows, document } = await visit(part({ items, ticks: "tick_one_one" }));
+  const sheets = document.head!.querySelectorAll("style");
+  const appliesUnderReduce = (sheet: MiniNode) => !sheet.hasAttribute("media") ||
+    sheet.getAttribute("media") === "(prefers-reduced-motion: reduce)";
+  expect(rows).toHaveLength(4);
+  for (const row of rows) {
+    const marker = row.children[0]!;
+    expect(marker.hidden).toBe(false);
+    expect(marker.style.visibility).not.toBe("hidden");
+    expect(marker.style.opacity).not.toBe("0");
+  }
+  expect(sheets.filter(appliesUnderReduce).map(sheet => sheet.textContent).join("")).not.toMatch(/animation:|visibility:\s*hidden/);
+});
+
+it.each(["shown", undefined])("keeps item icons static with ticks %s", async ticks => {
+  const { document, rows } = await visit(part({ items, ticks }));
+  expect(rows).toHaveLength(4);
+  expect(rows.every(row => !row.children[0]!.style.animationDelay)).toBe(true);
+  expect(document.head!.querySelector("style[media]")).toBeNull();
+});
+
+it("leaves a classic list's server rows intact even on a page where the pack is present", async () => {
+  const { original, list, config, component } = await visit(part({ colour: "accent" }, "One\nTwo"));
+  expect(component.dyn).toBeUndefined();
+  expect(usesDynamic(config)).toBe(false);
+  expect(packsFor(config)).toEqual({ first: [], later: [] });
+  expect(list.hasAttribute("data-l3-icons")).toBe(false);
+  expect(list.innerHTML).toBe(original);
+});

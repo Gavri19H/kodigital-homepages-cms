@@ -3,15 +3,18 @@ import { readEnvSecret, type Env } from "../../../../env";
 import { evaluateOfferRules, type OfferRuleInput } from "../../../../leadgen/auction-rules";
 import { deriveOs } from "../../resolver";
 import type { LinkCodes } from "../shared/attribution";
+import { planTypeOf } from "../shared/product-offer";
 import type { TestTokenClaims } from "../shared/test-visit";
 import { verifyTestToken } from "../shared/test-visit-server";
 import { LINK_PROMO_LIST_KEY, linkPromoCents, linkPromoListId, lookupLinkPromo, type LinkPromo } from "../l10/server/promo";
 import type { OfferCode, OfferDoc } from "./model";
-import { quoteHasCheckout, type CheckoutSource } from "./quote-sources";
+import { quoteExtraListKeys, quoteHasCheckout, type CheckoutSource } from "./quote-sources";
 import { pickBySplit } from "./split";
 import { loadProductOffer } from "./store";
 import { testVisitSecret } from "./test-link";
 import { mintOfferTicket, OFFER_TICKET_TTL_SECONDS } from "./ticket";
+
+export const TEST_VISIT_RETENTION_SECONDS = 7 * 24 * 60 * 60;
 
 type Arm = "fixed" | "split" | "only_one" | "forced";
 type Choice = { id: string; arm: Arm };
@@ -22,6 +25,7 @@ type CheckoutInput = {
   test?: string;
   force?: string;
   codes?: LinkCodes;
+  visit?: { id: string; variant_id: string; answers: Record<string, unknown> };
   cf: { country?: string; regionCode?: string };
   userAgent?: string;
 };
@@ -57,6 +61,27 @@ async function verifiedLinks(env: Env, input: CheckoutInput, quoteId: number, no
   if (secret === null) return [];
   const claims = await Promise.all(tokens.map(token => verifyTestToken(secret, token, nowSec)));
   return claims.filter((claim): claim is TestTokenClaims => claim !== null && claim.q === quoteId);
+}
+
+async function saveReachedOffer(db: D1Database, quoteId: number, visit: unknown, nowSec: number) {
+  if (!isRecord(visit) || typeof visit.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(visit.id)
+      || typeof visit.variant_id !== "string" || !isRecord(visit.answers)) {
+    return { status: 400, error: "bad_test_visit" } as const;
+  }
+  const variant = await db.prepare(`
+    SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE v.public_id = ? AND f.quote_id = ?
+  `).bind(visit.variant_id, quoteId).first<{ id: number }>();
+  if (!variant) return { status: 400, error: "bad_test_visit" } as const;
+
+  await db.batch([
+    db.prepare("DELETE FROM leadgen_test_visits WHERE created_at < ?").bind(nowSec - TEST_VISIT_RETENTION_SECONDS),
+    db.prepare(`
+      INSERT INTO leadgen_test_visits (id, quote_id, variant_id, answers_json, reached_offer_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
+    `).bind(visit.id, quoteId, variant.id, JSON.stringify(visit.answers), nowSec, nowSec),
+  ]);
+  return { status: 204 } as const;
 }
 
 function readableCondition(group: unknown): group is LeadgenRuleConditionGroup {
@@ -145,10 +170,13 @@ function matchedCode(codes: OfferDoc["codes"], input?: LinkCodes): OfferCode | u
   }
 }
 
-function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, promo?: LinkPromo) {
+function publicOffer(
+  doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, granted: ReadonlySet<string>, promo?: LinkPromo,
+) {
   const code = matchedCode(doc.codes, codes);
   const visibleLists = doc.price_lists.filter(list => {
-    if (list.kind === "extra") return true;
+    // An extra list is only on offer where this quote's screens or pop-ups apply it.
+    if (list.kind === "extra") return granted.has(list.key!);
     if (list.kind === "code") return code?.list !== undefined && code.list === list.key;
     return (list.starts_at === undefined || nowMs >= boundMillis(list.starts_at))
       && (list.ends_at === undefined || nowMs < boundMillis(list.ends_at));
@@ -186,7 +214,7 @@ function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCode
       decimals: new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
     },
     products: doc.products.map(p => ({
-      id: p.id!, key: p.key!, name: p.name, kind: p.kind, addon: p.addon,
+      id: p.id!, key: p.key!, name: p.name, kind: p.kind, plan_type: planTypeOf(p), addon: p.addon,
       regular_cents: p.regular_cents,
       ...(p.first_cents !== undefined && { first_cents: p.first_cents }),
       interval: { unit: p.interval.unit, count: p.interval.count },
@@ -227,6 +255,8 @@ export async function resolveCheckoutOffer(
   const nowSec = Math.floor(nowMs / 1000);
   const links = await verifiedLinks(env, input, quote.id, nowSec);
   const testVisit = links.some(link => link.test);
+  const reportVisit = audience === "public" && input.visit !== undefined;
+  if (reportVisit && !testVisit) return { status: 403, error: "test_link_required" } as const;
   const source = input.source;
   const context = visitorContext(input.cf, input.userAgent);
   const choice: Choice | null = "auction" in source
@@ -239,11 +269,56 @@ export async function resolveCheckoutOffer(
   }
   const doc = await loadProductOffer(db, choice.id);
   if (doc?.status !== "active") return { status: 404, error: "no_offer" } as const;
+  // The checkout preloads hidden screens. Only its visible offer supplies the visit snapshot.
+  if (reportVisit) return saveReachedOffer(db, quote.id, input.visit, nowSec);
   const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
-  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, promo);
+  const granted = doc.price_lists.some(list => list.kind === "extra") ? await quoteExtraListKeys(db, quote.id) : new Set<string>();
+  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, granted, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
     t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,
   }, nowSec);
-  return { status: 200, body: { ...projection, arm: choice.arm, ticket } } as const;
+  return { status: 200, body: {
+    ...projection, arm: choice.arm, ticket,
+    ...(audience === "public" && testVisit && { test_visit: true }),
+  } } as const;
+}
+
+// For the test-link warning, check every placed Checkout in one snapshot.
+// As in chooseAuctionOffer, the split may belong to another quote and a zero-share member can be forced.
+export async function forceOfferScreens(db: D1Database, quoteId: number, offer: string) {
+  const { results } = await db.prepare(`
+    WITH member_splits AS (
+      SELECT a.public_id
+      FROM leadgen_dyn_auction_members m
+      JOIN leadgen_auctions a ON a.id = m.auction_id
+      JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+      WHERE o.public_id = ?2 AND o.status = 'active' AND a.status = 'active'
+    ), checkouts AS (
+      SELECT s.id, s.section_name, p.variant_id, p.position,
+        s.content_json -> (node.path || '.props.source') AS source
+      FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_sections s ON s.id = p.section_id
+      JOIN json_tree(CASE WHEN json_valid(s.content_json) THEN s.content_json END, '$.components') node
+      WHERE (p.quote_id = ?1 OR p.variant_id IN (
+        SELECT v.id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?1
+      )) AND node.key = 'type' AND node.atom = 'Checkout'
+        -- Same component paths as quoteHasCheckout, including nested layout children.
+        AND trim(replace(replace(node.path, '$.components[', ''), '].children[', ''), '0123456789]') = ''
+    ), outcomes AS (
+      SELECT id, section_name, variant_id, position, CASE
+        WHEN (SELECT COUNT(*) FROM json_each(source)) <> 1 THEN 'choose_offer'
+        WHEN json_extract(source, '$.offer') = ?2 THEN 'forced'
+        WHEN json_extract(source, '$.auction') IN (SELECT public_id FROM member_splits) THEN 'forced'
+        WHEN json_type(source, '$.auction') = 'text' THEN 'choose_split'
+        ELSE 'choose_offer'
+      END AS outcome FROM checkouts
+    )
+    SELECT section_name AS name, MAX(outcome = 'forced') AS can_force,
+      MAX(outcome = 'choose_offer') AS choose_offer, MAX(outcome = 'choose_split') AS choose_split
+    FROM outcomes GROUP BY id
+    ORDER BY MIN(variant_id IS NOT NULL), MIN(variant_id), MIN(position), id
+  `).bind(quoteId, offer).all<{ name: string; can_force: number; choose_offer: number; choose_split: number }>();
+  return results;
 }

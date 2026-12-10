@@ -72,7 +72,7 @@ it("adds the quote's calculations and timer-end choices to the rule picker, with
   await saveSettings(db, 17, JSON.stringify(variables(mintPublicId("section")), null, 2));
   const fields = await questionRuleFields([], { db, quoteId: 17 });
   expect(fields).toEqual([
-    { internal_field: "dyn:l1:calc_c1", label: "Walks (calculation)", group: "question" },
+    { internal_field: "dyn:l1:calc_c1", label: "Walks (calculation)", group: "question", value_type: "number" },
     {
       internal_field: "dyn:l1:timer_t1_ended", label: "Countdown 1 has ended", group: "question",
       choices: [{ value: "true", label: "Yes" }, { value: "false", label: "No" }],

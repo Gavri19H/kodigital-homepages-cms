@@ -147,6 +147,6 @@ describe("the built L1 pack", () => {
 
     answers.picked_choice = 0;
     expect(runtime.c("formatText", rawText, sections[1]!.components[0])).toBe("You picked 0");
-    expect(runtime.c("formatText", rawText, sections[0]!.components[0])).toBe(rawText);
+    expect(runtime.c("formatText", rawText, sections[0]!.components[0])).toBe("You picked "); // L5b-04: no raw token reaches the visitor
   });
 });

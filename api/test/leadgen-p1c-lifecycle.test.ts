@@ -987,7 +987,8 @@ describeDb("Quote archive->reactivate lifecycle + guarded DELETE (D-8)", () => {
     const del = await admin.request(`${API}/quotes/${quote.public_id}`, { method: "DELETE" }, env);
     expect(del.status).toBe(409);
     const body = (await del.json()) as { error: string };
-    expect(body.error).toBe("This quote has live history — archive it instead");
+    // contract C28, L10-02
+    expect(body.error).toBe("This funnel has live history — archive it instead");
 
     const stillActive = await admin.request(`${API}/quotes/${quote.public_id}`, {}, env);
     expect((await stillActive.json() as QuoteJson).status).not.toBe("archived");
@@ -1000,7 +1001,8 @@ describeDb("Quote archive->reactivate lifecycle + guarded DELETE (D-8)", () => {
 
     const del = await admin.request(`${API}/quotes/${quote.public_id}`, { method: "DELETE" }, env);
     expect(del.status).toBe(409);
-    expect((await del.json() as { error: string }).error).toBe("This quote has live history — archive it instead");
+    // contract C28, L10-02
+    expect((await del.json() as { error: string }).error).toBe("This funnel has live history — archive it instead");
   });
 });
 

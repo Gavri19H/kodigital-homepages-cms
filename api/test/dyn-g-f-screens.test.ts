@@ -120,8 +120,9 @@ describe("Flow screen settings: saving and quote copies", () => {
     expect(JSON.parse((await stored(quote.id))!)).toEqual(settings);
     const bad = { v: 1, screens: [{ section: "lgs_elsewhere", back: "lgs_gone" }] };
     expect(await request("PUT", path, bad, 400)).toEqual({ issues: [
-      { path: "screens[0].section", code: "unknown_screen_section", message: "Choose a screen from this quote for screen row 1." },
-      { path: "screens[0].back", code: "unknown_back_screen", message: "Choose a screen from this quote for Back on screen row 1." },
+      // contract C28, L10-02
+      { path: "screens[0].section", code: "unknown_screen_section", message: "Choose a screen from this funnel for screen row 1." },
+      { path: "screens[0].back", code: "unknown_back_screen", message: "Choose a screen from this funnel for Back on screen row 1." },
     ] });
   });
 
@@ -182,6 +183,7 @@ describe("Flow tab screen rows", () => {
     expect(rows[1]!.querySelector('[name="report_name"]')!.value).toBe("paywall");
     const name = rows[0]!.querySelector('[name="report_name"]')!;
     name.value = " results ";
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
     await settleRequests();
     const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;

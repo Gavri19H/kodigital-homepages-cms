@@ -1,0 +1,225 @@
+// L2-18 (contract C23, fn-outline Section tab): a section shared by live funnels
+// asks before Save. The question and both choices are the Save guard's (L1-29,
+// ui-section-studio.ts installInspectorSaveGuard); the Outline's Section tab lists
+// "Used in" from the same usage reply. Usage, duplicate and Save reach the real
+// admin handlers on a quote whose three funnels are live.
+import { runInNewContext } from "node:vm";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
+import admin from "../src/admin/router";
+import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
+import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const api = "/api/admin/leadgen";
+const usedIn = '[data-insp-control="fn-outline/section/used-in-same-usage-data-as-today-s-used-in-n-quotes"]';
+type Entity = { id: number; public_id: string };
+type Funnel = Entity & { funnel_name?: string; variants: Entity[] };
+type Quote = Entity & { funnels: Funnel[] };
+type Duplicate = Entity & { swapped: { variant_public_id: string; placements: number; rules: number } };
+type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
+let db: SqliteDb;
+let read: Fetch;
+
+beforeAll(() => {
+  // The legacy widget adapter replaces its mirrored inputs during real first paint.
+  Object.assign(MiniNode.prototype, {
+    replaceChild(this: MiniNode, next: MiniNode, old: MiniNode) {
+      next.parentNode?.removeChild(next);
+      const index = this.childNodes.indexOf(old);
+      if (index < 0) throw new Error("Missing child");
+      this.childNodes[index] = next;
+      next.parentNode = this;
+      old.parentNode = null;
+      return old;
+    },
+    // Opening the Outline's settings view moves its panel header (engine.ts populate).
+    insertBefore(this: MiniNode, next: MiniNode, ref: MiniNode | null) {
+      if (!ref) return this.appendChild(next);
+      next.parentNode?.removeChild(next);
+      const index = this.childNodes.indexOf(ref);
+      if (index < 0) throw new Error("Missing child");
+      this.childNodes.splice(index, 0, next);
+      next.parentNode = this;
+      return next;
+    },
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(MiniNode.prototype, "replaceChild");
+  Reflect.deleteProperty(MiniNode.prototype, "insertBefore");
+});
+beforeEach(() => {
+  db = createDb();
+  const bindings = env(db);
+  Object.assign(bindings.MEDIA, { get: async () => null });
+  read = async (path, init) => admin.request(path, init, bindings);
+});
+afterEach(() => { vi.restoreAllMocks(); db.close(); });
+
+async function write<T = Entity>(path: string, body: unknown, method = "POST") {
+  const res = await read(api + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await res.text();
+  expect(res.ok, path + " " + text.slice(0, 300)).toBe(true);
+  return JSON.parse(text) as T;
+}
+function section(name: string) {
+  return write("/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
+    content_json: { components: [{ type: "ContinueButton", question_id: "next", props: { label: "Continue" } }] } });
+}
+// One quote, three funnels, each funnel's own page carrying the section, the quote live on one site.
+async function threeLiveFunnels() {
+  addSite(db, "main", "Main", "finance");
+  const intro = await section("Intro"), s = await section("Shared offer");
+  const q = await write<Quote>("/quotes", { quote_name: "Cover", funnel_name: "Car", activity: "quote_funnel", verticals: ["finance"] });
+  const funnels: Funnel[] = [{ ...q.funnels[0]!, funnel_name: "Car" }];
+  for (const name of ["Home", "Life"]) funnels.push({ ...await write<Funnel>("/quotes/" + q.public_id + "/funnels", { funnel_name: name }), funnel_name: name });
+  await write("/quotes/" + q.id + "/shared-page", { sections: [{ section_id: intro.id }] }, "PUT");
+  for (const f of funnels) await write("/variants/" + f.variants[0]!.id, { sections: [{ section_id: s.id }] }, "PUT");
+  await write("/quotes/" + q.id + "/activation/main", { enabled: true, slug: "cover-" + q.id }, "PUT");
+  return { s, q, funnels };
+}
+function region(text: string, start: string, end: string) {
+  const from = text.indexOf(start);
+  const to = text.indexOf(end, from + start.length);
+  if (from < 0 || to < 0) throw new Error("Missing Studio region " + start);
+  return text.slice(from, to);
+}
+
+async function open(id: string, search: string) {
+  const reply = await read("/admin/leadgen/sections/" + id + "/edit?inspector=2");
+  expect(reply.status).toBe(200);
+  const html = await reply.text();
+  const outline = '<div data-studio-module-region="left" data-studio-module="outline">';
+  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<p class="studio-maps-banner"') +
+    region(html, outline, "</section>") + "</section></div>" +
+    region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
+    region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
+    ["lg-inspector-bootstrap", "lg-section-data", "lg-studio-meta"].map(key => {
+      const tag = '<script type="application/json" id="' + key + '">';
+      return region(html, tag, "</script>") + "</script>";
+    }).join("") + '<p id="lg-section-error" hidden></p></body>');
+  const save = document.getElementById("lg-section-save")!;
+  // mini-dom bubbles only. A native target implements the Save guard's capture-phase cancellation.
+  const clicks = new EventTarget();
+  save.addEventListener = (type, fn, capture = false) => clicks.addEventListener(type, fn as unknown as EventListener, capture);
+  save.click = () => {
+    const event = new Event("click", { cancelable: true });
+    if (!save.disabled) clicks.dispatchEvent(event);
+    return event as unknown as MiniEvent;
+  };
+  const replies: { path: string; body: unknown }[] = [];
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    const response = await read(path, init);
+    if (init?.method && init.method !== "GET") replies.push({ path, body: await response.clone().json() });
+    return response;
+  });
+  const location = { search, hash: "", href: "", reload: vi.fn() };
+  const window = { location, addEventListener() {} };
+  // The real island through first paint, then the real module mount (ui-section-studio.ts mountStudioModule).
+  const { ready } = runInNewContext(region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
+    "studioBooted = true; mountStudioModule('outline');" +
+    "return { ready: loadUsage() }; }());", {
+    document, window, URL, URLSearchParams, fetch, crypto, TextEncoder, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+  }) as { ready: Promise<void> };
+  const el = (selector: string) => document.querySelector(selector)!;
+  const field = (selector: string, value: string) => {
+    const input = el(selector);
+    input.value = value;
+    input.fire("input");
+  };
+  const writes = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
+    .map(([path, init]) => ({ path, method: init!.method, body: JSON.parse(String(init!.body)) as Record<string, unknown> }));
+  // The operator opens the Outline's own settings (Section tab) from its header button.
+  const usedInRows = () => {
+    el("[data-outline-settings]").click();
+    return el(usedIn).querySelectorAll("li").map(li => li.textContent).sort();
+  };
+  return { ready: ready.then(() => new Promise<void>(resolve => setImmediate(resolve))), save, fetch, location, el, field, writes, replies, usedInRows };
+}
+
+const sectionRow = (id: number) => db.prepare("SELECT * FROM leadgen_sections WHERE id=?").get(id);
+const placedOn = (variantId: number) =>
+  (db.prepare("SELECT section_id FROM leadgen_funnel_variant_sections WHERE variant_id=? ORDER BY position").all(variantId) as { section_id: number }[])
+    .map(row => row.section_id);
+const totalChanges = () => db.prepare("SELECT total_changes() AS n").get();
+
+it("lists the three live funnels in Used in and asks before Save; Cancel writes nothing", async () => {
+  const { s, q, funnels } = await threeLiveFunnels();
+  const usage = await (await read(api + "/sections/" + s.public_id + "/usage")).json() as { live_funnels: number };
+  expect(usage.live_funnels).toBe(3);
+  const ui = await open(s.public_id, "?inspector=2&funnel=" + funnels[0]!.public_id + "&quote_id=" + q.public_id);
+  await ui.ready;
+  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Car · this funnel", "Home · live", "Life · live"]));
+  const notice = ui.el("[data-insp-live-notice]");
+  expect(notice.hidden).toBe(false);
+  expect(ui.el("[data-insp-live-text]").textContent).toMatch(/^This section is used in 3 live funnels: /);
+  expect(ui.el("[data-insp-edit-copy]").textContent).toBe("Edit a copy for this funnel only");
+  const before = sectionRow(s.id), writesBefore = totalChanges();
+  ui.fetch.mockClear();
+  ui.field("#lg-section-headline", "Changed everywhere?");
+  ui.save.click();
+  // Save asks first, in the catalogue's words, and nothing has been sent.
+  expect(ui.el("[data-insp-save-all]").hidden).toBe(false);
+  expect(ui.el("[data-insp-save-all]").textContent).toBe("Change it everywhere");
+  expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false);
+  expect(ui.el("[data-insp-save-cancel]").textContent).toBe("Cancel");
+  ui.el("[data-insp-save-cancel]").click();
+  expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
+  expect(ui.el("[data-insp-save-cancel]").hidden).toBe(true);
+  // Cancel from the copy picker closes it too.
+  ui.el("[data-insp-edit-copy]").click();
+  expect(ui.el("[data-insp-copy-picker]").hidden).toBe(false);
+  ui.el("[data-insp-save-cancel]").click();
+  expect(ui.el("[data-insp-copy-picker]").hidden).toBe(true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(ui.writes()).toEqual([]);
+  expect(ui.location.href).toBe("");
+  expect((ui.el("#lg-section-headline") as unknown as { value: string }).value).toBe("Changed everywhere?");
+  expect(sectionRow(s.id)).toEqual(before);
+  expect(totalChanges()).toEqual(writesBefore);
+}, 60_000);
+
+it("Edit a copy saves the unsaved edits into the copy only, points only this funnel version at it, and leaves the original row byte-equal", async () => {
+  const { s, q, funnels } = await threeLiveFunnels();
+  const [car, home, life] = funnels.map(f => f.variants[0]!);
+  const ui = await open(s.public_id, "?inspector=2&funnel=" + funnels[1]!.public_id + "&quote_id=" + q.public_id);
+  await ui.ready;
+  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Car · live", "Home · this funnel", "Life · live"]));
+  const before = sectionRow(s.id);
+  ui.fetch.mockClear();
+  ui.field("#lg-section-headline", "Only for Home");
+  ui.save.click();
+  ui.el("[data-insp-edit-copy]").click();
+  const pick = ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes(" · Home · "))!;
+  pick.click();
+  await vi.waitFor(() => expect(ui.location.href).toContain("/edit?"));
+  const copy = ui.replies.find(reply => reply.path.endsWith("/duplicate"))!.body as Duplicate;
+  expect(ui.writes()).toEqual([
+    { method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: home!.public_id } },
+    { method: "PATCH", path: api + "/sections/" + copy.public_id, body: { headline_text: "Only for Home" } },
+  ]);
+  expect(db.prepare("SELECT headline_text FROM leadgen_sections WHERE id=?").get(copy.id)).toEqual({ headline_text: "Only for Home" });
+  expect(copy.swapped.variant_public_id).toBe(home!.public_id);
+  expect(copy.swapped.placements).toBeGreaterThanOrEqual(1);
+  console.info("L2-18 swapped:", JSON.stringify(copy.swapped));
+  expect(sectionRow(s.id)).toEqual(before);
+  expect(placedOn(home!.id)).toEqual([copy.id]);
+  expect(placedOn(car!.id)).toEqual([s.id]);
+  expect(placedOn(life!.id)).toEqual([s.id]);
+  expect(ui.location.href).toContain("/admin/leadgen/sections/" + copy.public_id + "/edit?");
+}, 60_000);
+
+it("shows no question when no funnel using the section is live", async () => {
+  const s = await section("Draft only");
+  const q = await write<Quote>("/quotes", { quote_name: "Draft", funnel_name: "Draft", activity: "quote_funnel", verticals: ["finance"] });
+  await write("/variants/" + q.funnels[0]!.variants[0]!.id, { sections: [{ section_id: s.id }] }, "PUT");
+  const ui = await open(s.public_id, "?inspector=2&quote_id=" + q.public_id);
+  await ui.ready;
+  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Draft · not live"]));
+  expect(ui.el("[data-insp-live-notice]").hidden).toBe(true);
+  ui.fetch.mockClear();
+  ui.field("#lg-section-headline", "Draft headline");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
+  expect(ui.writes()).toEqual([{ method: "PATCH", path: api + "/sections/" + s.public_id, body: { headline_text: "Draft headline" } }]);
+}, 60_000);

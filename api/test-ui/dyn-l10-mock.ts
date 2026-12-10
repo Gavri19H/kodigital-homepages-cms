@@ -443,7 +443,7 @@ export async function startL10Mock() {
 }
 
 // Serve a script, so early injection of Stripe.js remains observable on the browser network.
-const stripeJs = `
+export const stripeJs = `
 window.__L10_ELEMENT_MOUNTS__ ??= [];
 window.Stripe = function Stripe(pk) {
   const secrets = new WeakMap();
@@ -454,7 +454,11 @@ window.Stripe = function Stripe(pk) {
     const fire = (name, detail) => (listeners.get(name) ?? []).forEach(listener => listener(detail));
     return {
       on(name, listener) {
-        if (!["ready", "loaderror", "confirm", "change"].includes(name)) throw new Error("Unexpected Stripe Element event");
+        // Stripe.js Element events the checkout listens to; availablepaymentmethodschange is the Express Checkout
+        // Element's availability event and also fires on its first render.
+        if (!["ready", "loaderror", "confirm", "change", "availablepaymentmethodschange"].includes(name)) {
+          throw new Error("Unexpected Stripe Element event");
+        }
         if (!listeners.has(name)) listeners.set(name, []);
         listeners.get(name).push(listener);
       },
@@ -476,6 +480,9 @@ window.Stripe = function Stripe(pk) {
         host.append(root);
         setTimeout(() => {
           fire("ready", kind === "expressCheckout" ? { availablePaymentMethods: { applePay: applePayAvailable } } : {});
+          if (kind === "expressCheckout") fire("availablepaymentmethodschange", { paymentMethods: {
+            applePay: { available: applePayAvailable }, googlePay: { available: false }, paypal: { available: false },
+          } });
           if (kind === "payment") fire("change", { complete: true, value: { type: "card" } });
         }, 0);
       },

@@ -42,6 +42,10 @@ export const motionInspectorGroup: DynInspectorGroup = {
   var panel = document.querySelector('[data-dyn-group="motion"]');
   var loopSelector = 'input[name="lg-l5-motion-loop"]';
 
+  function storedMotion(node) {
+    return (node.props && node.props.dyn && node.props.dyn.motion) || {};
+  }
+
   function syncDelay(root) {
     root.querySelector('#lg-l5-motion-delay').disabled = root.querySelector('#lg-l5-motion-start').value === 'show';
   }
@@ -54,7 +58,7 @@ export const motionInspectorGroup: DynInspectorGroup = {
 
   window.__LG_STUDIO_DYN__.group('motion', {
     populate: function (node, root) {
-      var motion = (node.props && node.props.dyn && node.props.dyn.motion) || {};
+      var motion = storedMotion(node);
       root.querySelector('#lg-l5-motion-enter').value = motion.enter || 'theme';
       root.querySelector('#lg-l5-motion-start').value = motion.start || 'show';
       root.querySelector('#lg-l5-motion-delay').value = motion.delay_s == null ? '0' : String(motion.delay_s);
@@ -65,19 +69,43 @@ export const motionInspectorGroup: DynInspectorGroup = {
       }
     },
     collect: function (node, root) {
-      var motion = {};
-      var enter = root.querySelector('#lg-l5-motion-enter').value;
-      if (enter !== 'theme') { motion.enter = enter; }
-      var start = root.querySelector('#lg-l5-motion-start').value;
-      if (start !== 'show') {
-        motion.start = start;
-        var delay = Number(root.querySelector('#lg-l5-motion-delay').value);
-        if (delay !== 0) { motion.delay_s = delay; }
+      var saved = storedMotion(node);
+      var motion;
+      function write(key, value) {
+        if (saved[key] === value) { return; }
+        // Other controls own siblings in this group. Copy them in their stored order.
+        if (!motion) { motion = JSON.parse(JSON.stringify(saved)); }
+        if (value === undefined) { delete motion[key]; } else { motion[key] = value; }
+      }
+      function collectSelect(key, fallback) {
+        var selected = root.querySelector('#lg-l5-motion-' + key).value;
+        // Select values are strings. An unmatched stored choice leaves the select empty.
+        if (selected && selected !== String(saved[key] || fallback)) {
+          write(key, selected === fallback ? undefined : selected);
+        }
+        return selected;
+      }
+      collectSelect('enter', 'theme');
+      var start = collectSelect('start', 'show');
+      if (start === 'show' && start !== String(saved.start || 'show')) {
+        // A delay cannot accompany screen show (motion-option.ts:27).
+        write('delay_s', undefined);
+      } else if (start && start !== 'show') {
+        var raw = root.querySelector('#lg-l5-motion-delay').value;
+        var delay = Number(raw);
+        // A number input displays an unrecognised stored value as an empty string.
+        if ((raw !== '' || typeof saved.delay_s === 'number') && isFinite(delay) && delay !== Number(saved.delay_s || 0)) {
+          write('delay_s', delay === 0 ? undefined : delay);
+        }
       }
       var radios = root.querySelectorAll(loopSelector);
       for (var i = 0; i < radios.length; i++) {
-        if (radios[i].checked && radios[i].value !== 'none') { motion.loop = radios[i].value; }
+        var loop = radios[i].value;
+        if (radios[i].checked && loop !== (saved.loop || 'none')) {
+          write('loop', loop === 'none' ? undefined : loop);
+        }
       }
+      if (!motion) { return; }
       if (Object.keys(motion).length) {
         node.props = node.props || {};
         node.props.dyn = node.props.dyn || {};

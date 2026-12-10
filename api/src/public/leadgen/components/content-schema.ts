@@ -15,6 +15,7 @@
 
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
+import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
@@ -982,6 +983,52 @@ export interface LeadgenSectionContent {
   continue_visible_when?: LeadgenComponentConditional;
 }
 
+// K2-02 belongs to the editor. Registered parts can derive settings when
+// no options were authored. An old empty bag and a sole name both mean that.
+export function withoutOutlineName<T extends Record<string, unknown>>(node: T, { omitEmptyOptions = false } = {}): T {
+  if (!isRecord(node.props) || !isRecord(node.props.dyn)) return node;
+  if (!Object.hasOwn(node.props.dyn, "name") && !(omitEmptyOptions && Object.keys(node.props.dyn).length === 0)) return node;
+  const props = { ...node.props };
+  const dyn = { ...node.props.dyn };
+  delete dyn.name;
+  if (Object.keys(dyn).length) props.dyn = dyn;
+  else delete props.dyn;
+  if (Object.keys(props).length) return { ...node, props };
+  const copy = { ...node };
+  delete copy.props;
+  return copy;
+}
+
+// A name-only save must keep the versions embedded in the visitor shell.
+// Compare every other authored field (including section rules and nested
+// parts). Only naming a part can create its otherwise absent props bag.
+export function onlyOutlineNamesChanged(before: unknown, after: LeadgenSectionContent, equal: (a: unknown, b: unknown) => boolean): boolean {
+  if (!isRecord(before) || !Array.isArray(before.components)) return false;
+  let renamed = false;
+  function name(node: Record<string, unknown>): unknown {
+    return isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn.name : undefined;
+  }
+  function samePart(left: unknown, right: unknown): boolean {
+    if (!isRecord(left) || !isRecord(right)) return equal(left, right);
+    const nameChanged = name(left) !== name(right);
+    const { children: oldChildren, ...oldPart } = nameChanged ? withoutOutlineName(left, { omitEmptyOptions: true }) : left;
+    const { children: newChildren, ...newPart } = nameChanged ? withoutOutlineName(right, { omitEmptyOptions: true }) : right;
+    if (nameChanged) {
+      renamed = true;
+      if (oldPart.props === undefined) oldPart.props = {};
+      if (newPart.props === undefined) newPart.props = {};
+    }
+    return equal(oldPart, newPart) && sameChildren(oldChildren, newChildren);
+  }
+  function sameChildren(a: unknown, b: unknown): boolean {
+    if (!Array.isArray(a) || !Array.isArray(b)) return equal(a, b);
+    return a.length === b.length && a.every((part, i) => samePart(part, b[i]));
+  }
+  const { components: oldParts, ...oldSection } = before;
+  const { components: newParts, ...newSection } = after;
+  return equal(oldSection, newSection) && sameChildren(oldParts, newParts) && renamed;
+}
+
 // ---------------------------------------------------------------------------
 // §8.5 layout containers — the container-type vocabulary + the ONE canonical
 // flatten helper every answer/dependency/config consumer shares.
@@ -1762,6 +1809,8 @@ export const LEADGEN_COLUMN_RATIOS = ["50/50", "60/40", "40/60", "70/30"] as con
 export const LEADGEN_COLUMN_MOBILE_MODES = ["stack", "keep"] as const;
 export const LEADGEN_PANEL_WIDTHS = ["s", "m", "l", "full"] as const;
 export const LEADGEN_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "transparent"] as const;
+const STICKY_AREA_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "fade"] as const;
+export const LEADGEN_CARD_PANEL_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "outline"] as const;
 export const LEADGEN_PANEL_SHADOWS = ["none", "sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_RADII = ["sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_PADDINGS = ["s", "m", "l"] as const;
@@ -1903,6 +1952,10 @@ const PANEL_BACKGROUND_LABELS: Record<(typeof LEADGEN_PANEL_BACKGROUNDS)[number]
   ghost: "Faint fill",
   transparent: "Transparent",
 };
+const CARD_PANEL_BACKGROUND_LABELS: Record<(typeof LEADGEN_CARD_PANEL_BACKGROUNDS)[number], string> = {
+  ...PANEL_BACKGROUND_LABELS,
+  outline: "Outline only",
+};
 const PANEL_SHADOW_LABELS: Record<(typeof LEADGEN_PANEL_SHADOWS)[number], string> = {
   none: "None",
   sm: "Small",
@@ -1952,6 +2005,8 @@ const CONTAINER_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<stri
   [LEADGEN_COLUMN_MOBILE_MODES, COLUMN_MOBILE_LABELS],
   [LEADGEN_PANEL_WIDTHS, PANEL_WIDTH_LABELS],
   [LEADGEN_PANEL_BACKGROUNDS, PANEL_BACKGROUND_LABELS],
+  [STICKY_AREA_BACKGROUNDS, { ...PANEL_BACKGROUND_LABELS, fade: "Fades into the page" }],
+  [LEADGEN_CARD_PANEL_BACKGROUNDS, CARD_PANEL_BACKGROUND_LABELS],
   [LEADGEN_PANEL_SHADOWS, PANEL_SHADOW_LABELS],
   [LEADGEN_PANEL_RADII, PANEL_RADIUS_LABELS],
   [LEADGEN_PANEL_PADDINGS, PANEL_PADDING_LABELS],
@@ -1978,6 +2033,9 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   ImageCardAnswerGrid: {
     image_fit: enumSpec(LEADGEN_IMAGE_FIT_MODES),
   },
+  ImageBlock: {
+    image_fit: enumSpec(LEADGEN_IMAGE_FIT_MODES),
+  },
   // R2 P1 §①: the QuestionGrid's ONLY authorable container prop is the spacing
   // between its stacked questions (the design pin's stacked labeled questions).
   // Nothing question-bearing lives here — that is the whole point of the type.
@@ -1988,6 +2046,9 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     direction: enumSpec(LEADGEN_STACK_DIRECTIONS),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
+    background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
+    shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
+    padding: enumSpec(LEADGEN_PANEL_PADDINGS),
   },
   GridContainer: {
     columnsDesktop: intSpec(2, 5),
@@ -1999,10 +2060,12 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   Columns: {
     ratio: enumSpec(LEADGEN_COLUMN_RATIOS),
     mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
+    align: enumSpec(LEADGEN_STACK_ALIGNS),
+    gap: enumSpec(LEADGEN_GAP_TOKENS),
   },
   CardPanel: {
     width: enumSpec(LEADGEN_PANEL_WIDTHS),
-    background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
+    background: enumSpec(LEADGEN_CARD_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
     radius: enumSpec(LEADGEN_PANEL_RADII),
     padding: enumSpec(LEADGEN_PANEL_PADDINGS),
@@ -2047,12 +2110,14 @@ function validateContainerProps(
     if (value === undefined) continue;
     const path = `${base}.props.${key}`;
     if (spec.kind === "enum") {
-      if (typeof value !== "string" || !spec.values.includes(value)) {
+      const stickyBackground = type === "Stack" && key === "background" && isRecord(props.dyn) && isRecord(props.dyn.stick);
+      const values = stickyBackground ? STICKY_AREA_BACKGROUNDS : spec.values;
+      if (typeof value !== "string" || !values.includes(value)) {
         push(
           "container_prop_invalid",
           path,
           // P8-6 Q8: the ONE place every enumSpec() vocabulary is spoken aloud.
-          `'${leadgenControlLabel(key)}' on the ${leadgenComponentName(type)} must be one of: ${containerEnumList(spec.values)}. Pick one of those.`,
+          `'${leadgenControlLabel(key)}' on the ${leadgenComponentName(type)} must be one of: ${containerEnumList(values)}. Pick one of those.`,
         );
       }
     } else if (spec.kind === "int") {
@@ -2434,14 +2499,18 @@ function validatePlacementLayout(
       `The ${leadgenComponentName(type)} belongs to the funnel frame, not to this Section, so it can't be placed on the Section canvas. Remove its position, or move the component to the Quote Builder.`,
     );
   }
-  if (PLACEMENT_EXCLUDED_TYPE_SET.has(type)) {
+  const layoutKeys = Object.keys(value);
+  // The Button's "Width in its row" goes through the shared width checks below.
+  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length === 1
+    && layoutKeys[0] === "width" && value["width"] !== undefined;
+  if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
       "invalid_placement",
       path,
       `The ${leadgenComponentName(type)}'s position is set in the Quote Builder, not here. Remove its position from this Section and set it in the Quote Builder.`,
     );
   }
-  for (const key of Object.keys(value)) {
+  for (const key of layoutKeys) {
     if (!PLACEMENT_LAYOUT_KEY_SET.has(key)) {
       push(
         "invalid_placement",
@@ -3992,6 +4061,8 @@ function validateQuestionGridDependencies(
 // validateSectionContent
 // ---------------------------------------------------------------------------
 
+const ITEM_RULE_KEYS = ALL_KEYS.filter(key => /^part rule\b/.test(key.type));
+
 // Validate a Section's parsed `content_json`. I/O-free; returns every problem
 // found (never throws). `ok` is true iff `errors` is empty. Non-mutating (the
 // Round-4 orphan-shared-choice prune was removed with §10's grid retirement).
@@ -4082,9 +4153,9 @@ export function validateSectionContent(
     }
 
     const type = raw["type"];
-    const props = isRecord(raw["props"]) ? raw["props"] : {};
-    if (Object.hasOwn(props, "dyn")) {
-      const options = props["dyn"];
+    const authoredProps = isRecord(raw.props) ? raw.props : {};
+    if (Object.hasOwn(authoredProps, "dyn")) {
+      const options = authoredProps.dyn;
       const path = `${base}.props.dyn`;
       if (!isRecord(options)) {
         push("dynamic_options_invalid", path, "This component's dynamic options must be an object.");
@@ -4100,9 +4171,29 @@ export function validateSectionContent(
         }
       }
     }
+    const part = withoutOutlineName(raw);
+    const props = isRecord(part.props) ? part.props : {};
     const dynamicPart = dynamicParts.find(def => def.type === type);
     if (dynamicPart) {
-      addDynamicIssues(base, dynamicPart.validate(raw));
+      addDynamicIssues(base, dynamicPart.validate(part));
+      for (const { record, path } of ITEM_RULE_KEYS) {
+        if (record !== `part-type:${dynamicPart.type}`) continue;
+        const [listPath, ruleKey] = path.split("[].");
+        if (!listPath || !ruleKey) continue;
+        let items: unknown = part;
+        for (const key of listPath.split(".")) {
+          items = isRecord(items) ? items[key] : undefined;
+        }
+        if (!Array.isArray(items)) continue;
+        for (const [index, item] of items.entries()) {
+          if (!isRecord(item) || item[ruleKey] === undefined) continue;
+          const rulePath = `${base}.${listPath}[${index}].${ruleKey}`;
+          // The part reader reports shape errors. Field errors belong to the item's Show when control.
+          validateConditional(item[ruleKey], rulePath, knownFields, (code, _path, message) => {
+            if (code === "conditional_unknown_field") push(code, rulePath, message);
+          });
+        }
+      }
       return;
     }
     if (!isKnownComponentType(type)) {

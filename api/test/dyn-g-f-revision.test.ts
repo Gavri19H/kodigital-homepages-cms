@@ -13,7 +13,8 @@ const endpoint = "/api/admin/leadgen/dyn/l1/variables";
 const quoteId = 17;
 const publicId = mintPublicId("quote");
 const header = "X-L1-Revision";
-const stale = "Someone else saved this quote. Reload to see their changes.";
+// contract C28, L10-02
+const stale = "Someone else saved this funnel. Reload to see their changes.";
 const empty: L1Settings = { v: 1, calcs: [], timers: [], samples: {} };
 const withCalc = (label: string): L1Settings => ({
   ...empty, calcs: [{ id: "c1", label, tree: { op: "add", args: [{ num: 1 }, { num: 2 }] } }],

@@ -147,6 +147,10 @@ function scrollToPart(part: string | undefined, from: HTMLElement): void {
 
 function perform(action: PublishedAction, el: HTMLElement): void {
   switch (action.do) {
+    case "continue":
+      // The engine's next() calls handleContinue, including validation and moments.
+      engine.next();
+      break;
     case "scroll":
       scrollToPart(action.part, el);
       break;
@@ -169,6 +173,23 @@ function perform(action: PublishedAction, el: HTMLElement): void {
       break;
   }
   if (action.then_screen) goToScreen(action.then_screen, true);
+}
+
+// A placeholder has no tap target. A rendered picture supplies its accessible
+// text, including the site name when the renderer draws the logo as text.
+export function tapLabel(comp: ButtonComponent, el: HTMLElement, label: Element | null): string | undefined {
+  if (comp.type === "ContinueButton") {
+    return typeof comp.props?.label === "string" ? comp.props.label : (label ?? el).textContent ?? "";
+  }
+  if (el.getAttribute("data-placeholder") === "true") return undefined;
+  if (comp.type === "Rating") {
+    const action = comp.dyn?.[L4_KEYS.action]?.do;
+    if (action !== "link" && action !== "popup_open") return undefined;
+    const rating = el.querySelector(".lg-dyn-rating") ?? el;
+    // Stars carry their own accessible name. The avatar alone is decorative.
+    return rating.getAttribute("aria-label") || (action === "link" ? "Open a link" : "Open a pop-up");
+  }
+  return el.querySelector("img")?.getAttribute("alt") ?? el.textContent ?? "";
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -207,6 +228,7 @@ export const hooks: Partial<LgDynHooks> = {
     jump = undefined;
   },
   decorateComponent(comp: ButtonComponent, el) {
+    if (comp.type === "GetApp") return;
     const action = comp.dyn?.[L4_KEYS.action];
     if (!action) return;
     const label = el.querySelector(".lg-btn-label");
@@ -217,9 +239,25 @@ export const hooks: Partial<LgDynHooks> = {
       if (label) label.insertAdjacentHTML(right ? "afterend" : "beforebegin", icon);
       else el.insertAdjacentHTML(right ? "beforeend" : "afterbegin", icon);
     }
-    if (action.do === "continue") return;
-    el.removeAttribute("data-lg-continue");
-    el.setAttribute("type", "button");
+    if (action.do === "continue" && comp.type === "ContinueButton") return;
+    const authoredLabel = tapLabel(comp, el, label);
+    if (authoredLabel === undefined) return;
+    if (comp.type === "ContinueButton") {
+      el.removeAttribute("data-lg-continue");
+      el.setAttribute("type", "button");
+    } else {
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      if (comp.type === "Rating") el.setAttribute("aria-label", authoredLabel);
+      el.style.cursor = "pointer";
+      el.addEventListener("keydown", event => {
+        if (event.target !== el || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        if (!event.repeat) el.click();
+      });
+    }
+    // A plain "Close the pop-up" button dismisses it: L7 does not count it as a conversion.
+    if (action.do === "popup_close") el.setAttribute("data-lg-dyn-close", "");
     if (action.do === "link" || action.do === "copy") {
       // link-copy.ts handles the tap itself. Go on after its handler has run.
       if (action.then_screen) el.addEventListener("click", () => setTimeout(goToScreen, 0, action.then_screen, true));
@@ -229,7 +267,6 @@ export const hooks: Partial<LgDynHooks> = {
     // A pop-up button belongs to the decorated section even while the engine
     // has a different screen selected behind the pop-up.
     const section = sectionId;
-    const authoredLabel = typeof comp.props?.label === "string" ? comp.props.label : (label ?? el).textContent ?? "";
     el.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();

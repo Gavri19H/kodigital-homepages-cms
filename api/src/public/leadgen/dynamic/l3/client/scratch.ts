@@ -1,14 +1,26 @@
+import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
-import { ACTION_OPEN_POPUP } from "../../shared/actions";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { ACTION_APPLY_PRICE_LIST, ACTION_OPEN_POPUP, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
-type ScratchOptions = { cover: string; text?: string; popup?: string; hint?: true; confetti?: true };
-type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
+type ScratchOptions = {
+  cover: string; cover_pattern?: "stripes" | "plain" | "sparkles";
+  text?: string; popup?: string; hint?: true; confetti?: true;
+  how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
+  on_reveal?: RevealAction[];
+  reveal_at_percent?: number; saved_as?: string;
+  under_cover?: "text" | "picture"; size?: "small" | "medium";
+};
+type RevealAction =
+  | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
+type ScratchComponent = LgComponentConfig & { dyn_id?: string; dyn?: { scratch?: ScratchOptions } };
 
 interface Card {
   host: HTMLElement;
+  part: string;
+  questionId: string;
   options: ScratchOptions;
   canvas: HTMLCanvasElement;
   image?: HTMLImageElement;
@@ -19,6 +31,7 @@ interface Card {
   height: number;
   last?: [number, number];
   done?: boolean;
+  turning?: boolean;
   hint?: HTMLElement;
 }
 
@@ -30,6 +43,13 @@ interface Card {
 const cell = 12;
 const revealAt = 0.5;
 const cards: Card[] = [];
+// L6a-26 K6a-37: Small and Medium shares of the content width (Full width = today).
+const sizes = { small: "60%", medium: "80%" };
+// L6a-26 K6a-34: the text parts (L3_TEXT_TYPES in ../options.ts).
+const textTypes = ["TextBlock", "QuestionHeadline", "Subheadline"];
+// L6a-24: "Turn on Continue" marks the card while it is still covered.
+const CONTINUE_MARK = "data-lg-scratch-continue";
+let engine: LgDynEngineApi | undefined;
 const reduced = "(prefers-reduced-motion: reduce)";
 // Hand hint and confetti take only theme colours.
 const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotate(-12deg)}50%{transform:translateX(70%) rotate(8deg)}}"
@@ -42,6 +62,16 @@ const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotat
 const hand = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M9 2.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.6a1.5 1.5 0 0 1 3 .4v1.1a1.5 1.5 0 0 1 3 .4V16c0 3.9-2.6 6.5-6.5 6.5h-1.3c-2 0-3.5-.9-4.6-2.4L4.6 15a1.6 1.6 0 0 1 2.5-2L9 15z"/></svg>';
 const confettiRoles = ["brand_primary", "accent", "success", "brand_secondary"];
 let styled = false;
+// L6a-23: CSS for "Tap to flip / Tap to open" and "Gift appears", added only
+// when a card uses them (cards without them get exactly today's style sheet).
+const moreCss = {
+  tap: "@keyframes lg-scratch-tap{0%,100%{transform:scale(1)}50%{transform:scale(.8)}}"
+    + "[data-lg-scratch-hint=tap]{animation:lg-scratch-tap 1.2s ease-in-out infinite}"
+    + "@media " + reduced + "{[data-lg-scratch-hint=tap]{animation:none}}",
+  pops: "@keyframes lg-scratch-pop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:none}}",
+  fades: "@keyframes lg-scratch-fade{from{opacity:0}to{opacity:1}}",
+};
+const moreStyled: Partial<Record<keyof typeof moreCss, true>> = {};
 
 function style(): void {
   if (styled) return;
@@ -49,6 +79,18 @@ function style(): void {
   const el = document.createElement("style");
   el.textContent = css;
   document.head.appendChild(el);
+}
+
+function addStyle(key: keyof typeof moreCss): void {
+  if (moreStyled[key]) return;
+  moreStyled[key] = true;
+  const el = document.createElement("style");
+  el.textContent = moreCss[key];
+  document.head.appendChild(el);
+}
+
+function reducedMotion(): boolean {
+  return !!window.matchMedia?.(reduced).matches;
 }
 
 function dropHint(card: Card): void {
@@ -103,6 +145,37 @@ function lines(ctx: CanvasRenderingContext2D, text: string, max: number): string
   return out;
 }
 
+function paintPattern(
+  ctx: CanvasRenderingContext2D, pattern: "stripes" | "sparkles", colour: string, width: number, height: number,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  if (pattern === "stripes") {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 7;
+    for (let x = -height; x < width; x += 24) {
+      ctx.moveTo(x, height);
+      ctx.lineTo(x + height, 0);
+    }
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = colour;
+    for (let y = Math.min(12, height / 2), row = 0; y < height; y += 24, row++) {
+      const firstX = Math.min(8 + (row % 2) * 14, width / 2);
+      for (let x = firstX; x < width; x += 28) {
+        ctx.moveTo(x, y - 6);
+        ctx.quadraticCurveTo(x, y, x + 5, y);
+        ctx.quadraticCurveTo(x, y, x, y + 6);
+        ctx.quadraticCurveTo(x, y, x - 5, y);
+        ctx.quadraticCurveTo(x, y, x, y - 6);
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function paint(card: Card): void {
   if (card.done) return;
   const { width, height } = card.host.getBoundingClientRect();
@@ -121,7 +194,9 @@ function paint(card: Card): void {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.globalCompositeOperation = "source-over";
   const { image, options, host } = card;
-  ctx.fillStyle = roleColour(host, image ? "surface_wash" : options.cover);
+  const coverRole = image ? "surface_wash" : options.cover;
+  const coverColour = roleColour(host, coverRole);
+  ctx.fillStyle = coverColour;
   ctx.fillRect(0, 0, width, height);
   if (image) {
     if (image.complete && image.naturalWidth) {
@@ -137,6 +212,14 @@ function paint(card: Card): void {
         paint(card);
       }, { once: true });
     }
+  }
+  if (options.cover_pattern === "stripes" || options.cover_pattern === "sparkles") {
+    const theme = getComputedStyle(host);
+    // theme-dyn.ts supplies a contrasting palette ink for each role on saved themes and dark pages.
+    const ink = theme.getPropertyValue("--lg-dyn-ink-on-" + coverRole).trim()
+      || roleColour(host, isDarkPage(theme.getPropertyValue("--lg-dyn-role-" + coverRole)) ? "page_background" : "text_primary");
+    const shade = `color-mix(in srgb, ${coverColour} 68%, ${ink})`;
+    paintPattern(ctx, options.cover_pattern, shade, width, height);
   }
   if (options.text) {
     const style = getComputedStyle(host);
@@ -183,7 +266,23 @@ function scratch(card: Card, x: number, y: number): void {
     mark(card, fromX + ((x - fromX) * step) / steps, fromY + ((y - fromY) * step) / steps, r);
   }
   card.last = [x, y];
-  if (card.count >= card.cells.length * revealAt) reveal(card);
+  // L6a-25 K6a-38: "Opens fully when scratched" (absent = half).
+  const at = card.options.reveal_at_percent;
+  if (card.count >= card.cells.length * (at === undefined ? revealAt : at / 100)) reveal(card);
+}
+
+// L6a-23 K6a-39: the container's own revealed parts pop or fade in once,
+// over the same time as the cover leaves. Reduced motion: a plain show.
+function giftAppears(card: Card): void {
+  const appears = card.options.gift_appears;
+  if ((appears !== "pops" && appears !== "fades") || reducedMotion()) return;
+  addStyle(appears);
+  const part = "[data-component-type],[data-lg-dyn]";
+  const name = appears === "pops" ? "lg-scratch-pop" : "lg-scratch-fade";
+  for (const el of Array.from(card.host.querySelectorAll<HTMLElement>(part))) {
+    if (el.parentElement?.closest(part) !== card.host || el.hidden) continue;
+    el.style.animation = `${name} var(--lg-dyn-motion-ms,400ms) ease-out both`;
+  }
 }
 
 function reveal(card: Card): void {
@@ -197,13 +296,86 @@ function reveal(card: Card): void {
   Object.assign(canvas.style, {
     transition: "opacity var(--lg-dyn-motion-ms,400ms) ease-out", opacity: "0", pointerEvents: "none",
   });
+  if (options.gift_appears) giftAppears(card);
+  if (options.saved_as) engine?.recordAnswer?.(options.saved_as, true, card.questionId, card.host);
   if (options.confetti) confetti(card);
+  // L6a-25 K6a-40: the one moment (shared/moments.ts), once: reveal() runs once per card.
+  if (options.saved_as) window.__LG_DYN__.emit("scratch_revealed", { part: card.part, saved_as: options.saved_as });
   const popup = options.popup;
-  if (!popup) return;
+  if (!popup && !options.on_reveal) return;
   // CSSOM serializes the resolved transition duration in seconds.
   const seconds = parseFloat(getComputedStyle(canvas).transitionDuration);
-  setTimeout(() => window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true }),
-    Number.isFinite(seconds) ? seconds * 1000 : 400);
+  setTimeout(() => afterReveal(card), Number.isFinite(seconds) ? seconds * 1000 : 400);
+}
+
+// After the fade, in this order: Turn on Continue, apply the price list, open
+// the pop-up (today's), go to the screen last. reveal() runs once per card.
+function afterReveal(card: Card): void {
+  const { popup, on_reveal: actions = [] } = card.options;
+  const runtime = window.__LG_DYN__;
+  let screen: string | undefined;
+  for (const action of actions) {
+    if (action.do === "continue") {
+      // Today's "When a visual finishes → Turn on Continue" (l4/client/timing.ts finished()).
+      card.host.removeAttribute(CONTINUE_MARK);
+      card.host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: {} }));
+    } else if (action.do === "price_list") {
+      // The button's call (l4/client/nav.ts:170).
+      runtime.actions[ACTION_APPLY_PRICE_LIST]?.({ list: action.list });
+      screen = action.then_screen;
+    } else screen = action.screen;
+  }
+  if (popup) runtime.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true });
+  if (screen) goToScreen(screen);
+}
+
+// The button's screen rule (l4/client/nav.ts:99-104): a pop-up section is never a
+// destination; a visitor already on that screen stays.
+function goToScreen(screen: string): void {
+  if (!engine) return;
+  const to = engine.config.sections.findIndex(section =>
+    section.section_public_id === screen && (section as { display_mode?: string }).display_mode !== "popup");
+  if (to >= 0 && to !== engine.current()) engine.goTo(to);
+}
+
+// L6a-23 K6a-35 "Tap to flip": the cover is the front, the container's parts
+// the back. The card turns edge-on, the cover goes, the card turns back on the
+// parts and today's reveal() runs (pop-up, confetti). Reduced motion: an instant swap.
+function flip(card: Card): void {
+  if (card.done || card.turning) return;
+  card.turning = true;
+  dropHint(card);
+  const { host, canvas } = card;
+  if (reducedMotion()) {
+    canvas.style.visibility = "hidden";
+    reveal(card);
+    return;
+  }
+  const [transition, transform] = [host.style.transition, host.style.transform];
+  const turn = (ease: string, angle: number) => {
+    host.style.transition = `transform calc(var(--lg-dyn-motion-ms,400ms) / 2) ${ease}`;
+    host.style.transform = `perspective(60rem) rotateY(${angle}deg)`;
+  };
+  turn("ease-in", 90);
+  const seconds = parseFloat(getComputedStyle(host).transitionDuration);
+  const half = Number.isFinite(seconds) ? seconds * 1000 : 200;
+  setTimeout(() => {
+    canvas.style.visibility = "hidden";
+    reveal(card);
+    host.style.transition = "none";
+    host.style.transform = "perspective(60rem) rotateY(-90deg)";
+    host.getBoundingClientRect();
+    turn("ease-out", 0);
+    setTimeout(() => {
+      host.style.transition = transition;
+      host.style.transform = transform;
+    }, half);
+  }, half);
+}
+
+function open(card: Card): void {
+  if (card.options.how_opens === "tap_flip") flip(card);
+  else reveal(card);
 }
 
 function point(card: Card, event: PointerEvent): void {
@@ -212,40 +384,68 @@ function point(card: Card, event: PointerEvent): void {
 }
 
 export const scratchHooks: Partial<LgDynHooks> = {
+  boot(api) {
+    engine = api;
+  },
   decorateComponent(comp: ScratchComponent, host) {
     const options = comp.dyn?.scratch;
     if (!options || cards.some(card => card.host === host)) return;
     const canvas = document.createElement("canvas");
-    const card: Card = { host, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0 };
+    const part = "[data-component-type],[data-lg-dyn]";
+    // A part as the page shows it: inside its layout wrapper when it has one.
+    const box = (el: HTMLElement) => (el.parentElement?.classList.contains("lg-el") ? el.parentElement : el);
+    const questionId = comp.question_id || host.getAttribute("data-lg-dyn-id") || "";
+    const card: Card = {
+      host, part: comp.dyn_id || comp.question_id, questionId, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
+    };
+    let coverPicture: HTMLElement | undefined;
     if (options.cover === "picture") {
-      const part = "[data-component-type],[data-lg-dyn]";
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
         .find(el => el.parentElement?.closest(part) === host);
       const image = picture?.querySelector("img");
       if (!picture || !image) return;
       image.loading = "eager";
       card.image = image;
-      (picture.parentElement?.classList.contains("lg-el") ? picture.parentElement : picture).hidden = true;
+      box(picture).hidden = true;
+      coverPicture = picture;
     }
+    // L6a-26 K6a-34: only the chosen own parts are under the cover; the others are
+    // hidden on the page while this card is shown (the stored section keeps them).
+    const under = options.under_cover;
+    if (under === "text" || under === "picture") {
+      for (const el of Array.from(host.querySelectorAll<HTMLElement>(part))) {
+        if (el.parentElement?.closest(part) !== host || el === coverPicture) continue;
+        const type = el.getAttribute("data-component-type") ?? "";
+        if (under === "text" ? !textTypes.includes(type) : type !== "ImageBlock") box(el).hidden = true;
+      }
+    }
+    // L6a-26 K6a-37: a smaller card, centred; the cover always fills the card box.
+    const size = options.size && sizes[options.size];
+    if (size) Object.assign(host.style, { width: size, marginLeft: "auto", marginRight: "auto" });
     cards.push(card);
+    if (options.on_reveal?.some(action => action.do === "continue")) host.setAttribute(CONTINUE_MARK, "");
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
     canvas.setAttribute("data-lg-scratch-cover", "");
     canvas.setAttribute("role", "button");
-    canvas.setAttribute("aria-label", options.text || "Scratch to reveal");
+    // L6a-23 K6a-35: Tap to flip / Tap to open open on one tap; no scratch drawing.
+    const tap = options.how_opens === "tap_flip" || options.how_opens === "tap_open";
+    canvas.setAttribute("aria-label", options.text || (tap ? "Tap to reveal" : "Scratch to reveal"));
     canvas.tabIndex = 0;
-    canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:none;cursor:pointer;border-radius:inherit";
+    canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:"
+      + (tap ? "manipulation" : "none") + ";cursor:pointer;border-radius:inherit";
+    if (tap) canvas.addEventListener("click", () => open(card));
     let active = false;
-    canvas.addEventListener("pointerdown", event => {
+    if (!tap) canvas.addEventListener("pointerdown", event => {
       active = true;
       card.last = undefined;
       dropHint(card);
       canvas.setPointerCapture?.(event.pointerId);
       point(card, event);
     });
-    canvas.addEventListener("pointermove", event => {
+    if (!tap) canvas.addEventListener("pointermove", event => {
       if (active) point(card, event);
     });
-    for (const type of ["pointerup", "pointercancel"]) {
+    if (!tap) for (const type of ["pointerup", "pointercancel"]) {
       canvas.addEventListener(type, () => {
         active = false;
         card.last = undefined;
@@ -254,13 +454,15 @@ export const scratchHooks: Partial<LgDynHooks> = {
     canvas.addEventListener("keydown", event => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      reveal(card);
+      if (tap) open(card);
+      else reveal(card);
     });
     host.appendChild(canvas);
     if (options.hint) {
       style();
       const hint = card.hint = document.createElement("span");
-      hint.setAttribute("data-lg-scratch-hint", "");
+      hint.setAttribute("data-lg-scratch-hint", tap ? "tap" : "");
+      if (tap) addStyle("tap");
       hint.setAttribute("aria-hidden", "true");
       hint.innerHTML = hand;
       host.appendChild(hint);

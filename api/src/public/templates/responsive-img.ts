@@ -2,6 +2,7 @@
 // The largest candidate also serves browsers that use the src fallback.
 
 import { imageTransformsEnabled } from "../../env";
+import { cfTransform as buildTransformUrl } from "../leadgen/shared/cf-transform";
 import { escAttr } from "./esc";
 import { mediaUrl } from "../view-models/media-url";
 
@@ -70,8 +71,7 @@ function transformsOn(): boolean {
 
 // Use the same root-relative source path with or without the transform prefix.
 export function cfTransform(sourcePath: string, options: string): string {
-  const path = "/" + sourcePath.replace(/^\/+/, "");
-  return transformsOn() ? `/cdn-cgi/image/${options}${path}` : path;
+  return buildTransformUrl(sourcePath, options, transformsOn());
 }
 
 // The blur-up (LQIP) placeholder URL for a same-origin source path.

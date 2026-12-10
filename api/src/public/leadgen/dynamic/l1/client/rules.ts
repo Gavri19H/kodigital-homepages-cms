@@ -1,18 +1,49 @@
 import { isConditionGroup, type LgConditionGroup } from "../../../runtime/dependencies";
 import { applyComponentVisibility } from "../../../runtime/render";
-import type { LgConditional } from "../../../runtime/state";
+import type { LgComponentConfig, LgConditional, LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../cond";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
-const TIMER_RULE_PREFIX = "dyn:l1:timer_";
+// Calculation and timer values change without an answer: a date picked, a timer tick.
+const VALUE_RULE = /^dyn:l1:(calc|timer)_/;
+const checked = new WeakMap<object, string>();
+
+// Other packs also load l1 for formatting. Only saved variable settings opt
+// the funnel into answer-driven visibility.
+export function usesVariableSettings(config: LgPublicConfig & { dyn?: { quote?: { variables?: unknown } } }): boolean {
+  function partUsesVars(part: LgComponentConfig & { dyn?: { vars?: unknown } }): boolean {
+    return Boolean(part.dyn?.vars || part.children?.some(partUsesVars));
+  }
+  return Boolean(config.dyn?.quote?.variables) || config.sections.some((section: LgDynSection & { dyn?: { vars_section?: unknown } }) =>
+    section.dyn?.vars_section || section.components.some(partUsesVars) || section.lgGrids?.some(partUsesVars));
+}
+
+export function changedAnswerKey(event: Event): string | undefined {
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  const id = ids?.length === 1 ? ids[0] : undefined;
+  if (typeof id === "string" && id.startsWith("answer:")) return id.slice(7);
+}
 
 function fieldsOf(condition: LgConditional | LgConditionGroup): string[] {
   if (isConditionGroup(condition)) return condition.conditions.flatMap(fieldsOf);
   return [typeof condition?.when === "string" ? condition.when : ""];
 }
 
-export function reapplyTimerRules(engine: LgDynEngineApi, index: number): void {
+// The Studio stores a comparison number typed for a calculation or timer as text ("5.5"),
+// which the page's comparison never matches. Read such a number as the number it is.
+export function numberBounds(node: unknown): void {
+  if (node && typeof node === "object") {
+    const rule = node as { when?: unknown; op?: unknown; value?: unknown };
+    if (typeof rule.when === "string" && VALUE_RULE.test(rule.when) && /^[gl]te?$/.test(rule.op as string)
+      && typeof rule.value === "string" && rule.value.trim() && isFinite(+rule.value)) rule.value = +rule.value;
+    Object.values(node).forEach(numberBounds);
+  }
+}
+
+// Clock events concern calculated/timer rules. Answer edits also concern rules
+// on picked references and internal fields, including in mixed all/any groups.
+export function reapplyValueRules(engine: LgDynEngineApi, index: number, reason?: "answer" | "force"): void {
   const section: LgDynSection | undefined = engine.config.sections[index];
   const host = engine.sectionEl(index);
   if (!section || !host) return;
@@ -26,12 +57,17 @@ export function reapplyTimerRules(engine: LgDynEngineApi, index: number): void {
     return (answers ??= engine.answers())[field];
   };
   const visibility = [];
-  for (const { question_id, conditional } of components) {
+  for (const component of components) {
+    const { question_id, conditional } = component;
     if (!conditional) continue;
     const fields = fieldsOf(conditional);
     if (fields.some(field => !field || field.startsWith("__"))) continue;
-    if (!fields.some(field => field.startsWith(TIMER_RULE_PREFIX))) continue;
-    visibility.push({ question_id, visible: matchShowWhen(conditional, valueOf) });
+    if (!fields.some(field => VALUE_RULE.test(field) || (reason === "answer" && !field.startsWith("dyn:")))) continue;
+    const values = Object.fromEntries(fields.map(field => [field, valueOf(field)]));
+    const signature = JSON.stringify(values);
+    if (reason !== "force" && checked.get(component) === signature) continue;
+    checked.set(component, signature);
+    visibility.push({ question_id, visible: matchShowWhen(conditional, field => values[field]) });
   }
   applyComponentVisibility(host, visibility);
 }

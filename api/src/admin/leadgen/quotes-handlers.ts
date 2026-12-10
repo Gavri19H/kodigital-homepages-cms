@@ -37,6 +37,7 @@ import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // serve/attempt path can never disagree on a variant's page/slot shape), plus
 // the entry-known field-scope validator for slot rules.
 import {
+  fixedSlotSection,
   loadVariantPages,
   validateSlotRuleFieldScope,
   type ResolvedFunnelPage,
@@ -477,16 +478,19 @@ function storedQuoteStatus(status: LeadgenQuoteStatus): LeadgenQuoteStatus {
 }
 
 // The sites a quote is turned on for, by domain (falling back to the site's
-// admin name) — used to name them in the archive refusal.
-async function liveSiteLabels(db: D1Database, quoteId: number): Promise<string[]> {
+// admin name). A funnel-specific lookup checks its current status in the
+// same read as the enabled site links.
+async function liveSiteLabels(db: D1Database, quoteId: number, activeFunnelId?: number): Promise<string[]> {
+  const funnelFilter = activeFunnelId === undefined ? "" :
+    " AND EXISTS (SELECT 1 FROM leadgen_funnels f WHERE f.id = ? AND f.quote_id = sq.quote_id AND f.status = 'active')";
   const rows = await db
     .prepare(
       `SELECT COALESCE(NULLIF(s.domain, ''), s.name, sq.site_id) AS label
          FROM leadgen_site_quotes sq LEFT JOIN sites s ON s.id = sq.site_id
-        WHERE sq.quote_id = ? AND sq.enabled = 1
+        WHERE sq.quote_id = ? AND sq.enabled = 1${funnelFilter}
         ORDER BY label`,
     )
-    .bind(quoteId)
+    .bind(quoteId, ...(activeFunnelId === undefined ? [] : [activeFunnelId]))
     .all<{ label: string }>();
   return (rows.results ?? []).map((r) => String(r.label));
 }
@@ -1011,7 +1015,7 @@ async function buildRoutingRuleFields(
     if (raw === null || raw === "") targetFunnelId = null;
     else {
       const f = await resolveFunnelRow(db, String(raw));
-      if (f === null || f.quote_id !== quote.id) errors["target_funnel_id"] = "The target funnel is not a funnel of this quote.";
+      if (f === null || f.quote_id !== quote.id) errors["target_funnel_id"] = "Choose a target funnel from this board.";
       else targetFunnelId = f.id;
     }
   }
@@ -1242,6 +1246,21 @@ export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
 
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, existing, redirectAllowlist(c.env));
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  // INT-F12a: a save that repeats every stored value writes nothing and purges nothing.
+  const sameSql = (a: unknown, b: unknown) => {
+    const n = (v: unknown) => typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v;
+    return n(a) === n(b);
+  };
+  const unchanged = ([
+    [value.ruleName, existing.rule_name], [value.priority, existing.priority], [value.status, existing.status],
+    [value.matchMode, existing.match_mode], [value.conditionsJson, existing.conditions_json],
+    [value.conditionsHash, existing.conditions_hash], [value.checkpointPage, existing.checkpoint_page],
+    [value.targetFunnelId, existing.target_funnel_id], [value.feedName, existing.feed_name],
+    [value.valueMultiplier, existing.value_multiplier], [value.redirectPct, existing.redirect_pct],
+    [value.targetOfferId, existing.target_offer_id], [value.redirectUrl, existing.redirect_url],
+    [value.redirectUrlAllowlisted, existing.redirect_url_allowlisted], [value.forceOfferId, existing.force_offer_id],
+  ] as [unknown, unknown][]).every(([a, b]) => sameSql(a, b));
+  if (unchanged) return c.json(quoteRoutingRuleRowToApi(existing));
 
   await c.env.DB.prepare(
     `UPDATE leadgen_quote_routing_rules SET
@@ -1711,7 +1730,7 @@ function validateQuoteCreate(body: Record<string, unknown>): {
 } {
   const errors: FieldErrors = {};
   const quoteName = trimmedString(body["quote_name"]);
-  if (quoteName === null) errors["quote_name"] = "quote_name is required";
+  if (quoteName === null) errors["quote_name"] = "Funnel name is required";
   const activity = trimmedString(body["activity"]);
   if (activity === null) errors["activity"] = "Activity is required";
   const verticals = parseStringArray(body["verticals"] ?? body["verticals_json"]);
@@ -1843,7 +1862,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
 
   if (body["quote_name"] !== undefined) {
     const v = trimmedString(body["quote_name"]);
-    if (v === null) errors["quote_name"] = "quote_name cannot be empty";
+    if (v === null) errors["quote_name"] = "Funnel name cannot be empty";
     else { quoteName = v; touched = true; }
   }
   if (body["activity"] !== undefined) {
@@ -1969,7 +1988,7 @@ export async function deleteQuoteHandler(c: AdminContext): Promise<Response> {
   const history = await quoteLiveHistory(c.env.DB, row);
   if (history.site_activations > 0 || history.analytics_rows > 0) {
     return c.json(
-      { error: "This quote has live history — archive it instead", usage: history },
+      { error: "This funnel has live history — archive it instead", usage: history },
       409,
     );
   }
@@ -2471,8 +2490,12 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
 export async function getFunnelHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
-  const variants = await readFunnelVariants(c.env.DB, funnel.id);
-  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi) });
+  const [variants, liveSites] = await Promise.all([
+    readFunnelVariants(c.env.DB, funnel.id),
+    c.req.query("live_sites") === "1" ? liveSiteLabels(c.env.DB, funnel.quote_id, funnel.id) : undefined,
+  ]);
+  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi),
+    ...(liveSites !== undefined && { live_sites: liveSites }) });
 }
 
 export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
@@ -2510,6 +2533,12 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // save that repeats the stored values writes nothing and purges nothing.
+  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel) {
+    const variants = await readFunnelVariants(c.env.DB, existing.id);
+    return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
+  }
 
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
@@ -2691,13 +2720,13 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
     let f: LeadgenFunnelRow | undefined;
     if (typeof raw === "number" && Number.isInteger(raw)) f = byId.get(raw);
     else if (typeof raw === "string") f = /^\d+$/.test(raw.trim()) ? byId.get(parseInt(raw.trim(), 10)) : byPublic.get(raw.trim());
-    if (f === undefined) return c.json({ error: "Validation failed", fields: { order: `funnel '${String(raw)}' is not in this quote` } }, 400);
+    if (f === undefined) return c.json({ error: "Validation failed", fields: { order: `Funnel '${String(raw)}' is not on this board` } }, 400);
     if (seen.has(f.id)) return c.json({ error: "Validation failed", fields: { order: "order must not repeat a funnel" } }, 400);
     seen.add(f.id);
     orderedIds.push(f.id);
   }
   if (orderedIds.length !== funnels.length) {
-    return c.json({ error: "Validation failed", fields: { order: "order must list every funnel of the quote exactly once" } }, 400);
+    return c.json({ error: "Validation failed", fields: { order: "List each funnel on this board exactly once" } }, 400);
   }
   await c.env.DB.batch(
     orderedIds.map((id, idx) =>
@@ -2722,7 +2751,7 @@ export async function setQuoteDefaultFunnelHandler(c: AdminContext): Promise<Res
   if (raw !== null && raw !== undefined && raw !== "") {
     const funnel = await resolveFunnelRow(c.env.DB, String(raw));
     if (funnel === null || funnel.quote_id !== quote.id) {
-      return c.json({ error: "Validation failed", fields: { funnel_id: "funnel does not belong to this quote" } }, 400);
+      return c.json({ error: "Validation failed", fields: { funnel_id: "Choose a funnel from this board" } }, 400);
     }
     if (funnel.status !== "active") {
       return c.json({ error: "Validation failed", fields: { funnel_id: "the default funnel must be active" } }, 400);
@@ -3018,13 +3047,75 @@ async function sharedPageJson(db: D1Database, quote: LeadgenQuoteRow): Promise<R
 // content_version (serve.ts leadgenShellKey/leadgenConfigKey) — so every shared-
 // page write (create, update, delete) bumps the quote's active variants or
 // visitors keep serving the stale composition.
-function bumpQuoteActiveVariants(db: D1Database, quoteId: number): D1PreparedStatement {
+function bumpQuoteActiveVariants(db: D1Database, quoteId: number, checkedVersions: string | null = null): D1PreparedStatement {
+  // Shared and variant saves both bump this NOT NULL counter. Like the clone
+  // id guard, a stale read rolls the whole batch back so it can be revalidated.
+  const increment = checkedVersions === null ? "content_version + 1"
+    : `CASE WHEN content_version = json_extract(?, '$."' || id || '"') THEN content_version + 1 END`;
   return db
     .prepare(
-      `UPDATE leadgen_funnel_variants SET content_version = content_version + 1
+      `UPDATE leadgen_funnel_variants SET content_version = ${increment}
          WHERE status = 'active' AND funnel_id IN (SELECT id FROM leadgen_funnels WHERE quote_id = ?)`,
     )
-    .bind(quoteId);
+    .bind(...(checkedVersions === null ? [] : [checkedVersions]), quoteId);
+}
+
+async function retryChangedPagePlan(c: AdminContext, save: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await save();
+    } catch (error) {
+      if (!isPagePlanConflict(error)) throw error;
+      if (attempt === 2) return c.json({ error: "The pages changed while you were saving. Please try again." }, 409);
+    }
+  }
+}
+
+function isPagePlanConflict(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+  return /NOT NULL constraint failed: leadgen_funnel_variants\.content_version\b/.test(message);
+}
+
+// Compare only the placements being saved with the opposite side's first page(s).
+// The stored candidate supplies the section name for either direction of the edit.
+function firstPageOverlapFields(proposedFixedIds: readonly number[], oppositePages: readonly (ResolvedFunnelPage | undefined)[]): FieldErrors {
+  const ids = new Set(proposedFixedIds);
+  const fields: FieldErrors = {};
+  let count = 0;
+  for (const page of oppositePages) {
+    for (const slot of page?.slots ?? []) {
+      const section = fixedSlotSection(slot);
+      if (section && ids.delete(section.id)) {
+        fields[`sections.overlap.${++count}`] =
+          `Visitors would see '${section.section_name}' twice. Keep it fixed on either the Shared first page or page 1 of the funnel.`;
+      }
+    }
+  }
+  return fields;
+}
+
+function preparedFixedIds(slots: readonly PreparedSlot[]): number[] {
+  return slots.flatMap(slot =>
+    slot.rulesJson === null && slot.abAllocationsJson === null && slot.candidateSectionIds.length === 1
+      ? slot.candidateSectionIds : []);
+}
+
+async function checkSharedPagePlacements(db: D1Database, quoteId: number, fixedIds: number[]) {
+  if (fixedIds.length === 0) return { fields: {}, versions: null };
+  // Read every active revision in one hop. Only open a variant's page tree if
+  // it contains a proposed section, so ordinary saves skip the page/slot reads.
+  const { results: variants } = await db.prepare(`
+    SELECT v.id, v.content_version, EXISTS (
+      SELECT 1 FROM leadgen_funnel_variant_sections p WHERE p.variant_id = v.id
+        AND p.section_id IN (SELECT value FROM json_each(?))
+    ) AS has_candidate
+    FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.quote_id = ? AND v.status = 'active' ORDER BY v.variant_label, v.id
+  `).bind(JSON.stringify(fixedIds), quoteId).all<{ id: number; content_version: number; has_candidate: number }>();
+  const firstPages = await Promise.all(variants.filter(v => v.has_candidate).map(async variant =>
+    (await loadVariantPages(db, variant.id))[0]));
+  const versions = JSON.stringify(Object.fromEntries(variants.map(v => [v.id, v.content_version])));
+  return { fields: firstPageOverlapFields(fixedIds, firstPages), versions };
 }
 
 // GET /quotes/:id/shared-page — the quote's shared first page (or null).
@@ -3038,19 +3129,27 @@ export async function getSharedPageHandler(c: AdminContext): Promise<Response> {
 // at most one per quote; the schema permits more, the API refuses a second).
 // Optional `sections` seeds the page's section list (validated + uniqueness).
 export async function createSharedPageHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => createSharedPage(c));
+}
+
+async function createSharedPage(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   if ((await readSharedPageRow(c.env.DB, quote.id)) !== null) {
-    return c.json({ error: "This quote already has a shared first page — a quote has exactly one." }, 409);
+    return c.json({ error: "A funnel can have exactly one shared first page. This funnel already has one." }, 409);
   }
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["name"]);
 
   let sectionItems: SectionOrderItem[] = [];
+  let checkedVersions: string | null = null;
   if (body["sections"] !== undefined) {
     const resolved = await resolveSectionOrder(c.env.DB, quote, body["sections"]);
     if (Object.keys(resolved.errors).length > 0) return c.json({ error: "Validation failed", fields: resolved.errors }, 400);
     sectionItems = resolved.items;
+    const check = await checkSharedPagePlacements(c.env.DB, quote.id, sectionItems.map(item => item.section_id));
+    if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
+    checkedVersions = check.versions;
   }
 
   const pagePublicId = mintPublicId("funnel_page");
@@ -3068,7 +3167,7 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
     );
   }
   // T11: a new shared page joins every active variant's plan — same bump as the PUT.
-  statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
+  statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   await c.env.DB.batch(statements);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.shared-page.create" });
   return c.json({ shared_page: await sharedPageJson(c.env.DB, quote) }, 201);
@@ -3078,23 +3177,27 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
 // order (add/remove/reorder in one atomic operation). Creates the page if it
 // does not exist yet (idempotent authoring).
 export async function updateSharedPageHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => updateSharedPage(c));
+}
+
+async function updateSharedPage(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const sectionsProvided = body["sections"] !== undefined;
-  const slotsProvided = body["slots"] !== undefined;
+  let replaceSlots = body["slots"] !== undefined;
   // §8.2 (S5.3): `slots` (full fixed/ab/ruled descriptors — the board's shared-
   // chip menu editors) and the legacy flat `sections` replace-set both rewrite
   // the SAME shared-page rows; accepting both in one call would let the atomic
   // batch order silently pick a winner (the SAME guard putVariantHandler applies
   // to its pages-vs-sections pair).
-  if (sectionsProvided && slotsProvided) {
+  if (sectionsProvided && replaceSlots) {
     return c.json({ error: "Validation failed", fields: { slots: "slots and sections cannot both be provided in the same save" } }, 400);
   }
-  const name = body["name"] !== undefined ? trimmedString(body["name"]) : undefined;
   const existing = await readSharedPageRow(c.env.DB, quote.id);
+  const name = submittedPageName(body["name"], existing?.name ?? null);
   const pagePublicId = existing?.public_id ?? mintPublicId("funnel_page");
 
   // Validate the prospective plan (either shape) fully BEFORE any statement.
@@ -3104,16 +3207,26 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
     const resolved = await resolveSectionOrder(c.env.DB, quote, body["sections"]);
     if (Object.keys(resolved.errors).length > 0) return c.json({ error: "Validation failed", fields: resolved.errors }, 400);
     sectionItems = resolved.items;
-  } else if (slotsProvided) {
+  } else if (replaceSlots) {
     // Reuse the variant page/slot validator over the ONE shared page (§4.3-1):
     // fixed/ruled/ab shape checks, ruled default-required + entry-known field
     // scope, A/B Sigma==10000, AND slot_revision carry-forward (an unchanged
     // slot keeps its revision; an edited one bumps — the A/B re-bucket note
     // machinery, :2880-2889). oldPages = the shared page's CURRENT resolved slots.
     const oldShared = await loadSharedPages(c.env.DB, quote.id);
-    const prep = await preparePages(c.env.DB, quote, [{ name: name ?? existing?.name ?? null, slots: body["slots"] }], oldShared);
-    if (Object.keys(prep.errors).length > 0) return c.json({ error: "Validation failed", fields: prep.errors }, 400);
-    preparedSharedSlots = prep.pages[0]?.slots ?? [];
+    replaceSlots = existing === null || !sameStoredSlots(body["slots"], oldShared[0]?.slots ?? []);
+    if (replaceSlots) {
+      const prep = await preparePages(c.env.DB, quote, [{ name, slots: body["slots"] }], oldShared);
+      if (Object.keys(prep.errors).length > 0) return c.json({ error: "Validation failed", fields: prep.errors }, 400);
+      preparedSharedSlots = prep.pages[0]?.slots ?? [];
+    }
+  }
+  let checkedVersions: string | null = null;
+  if (sectionsProvided || replaceSlots) {
+    const fixedIds = sectionsProvided ? sectionItems.map(item => item.section_id) : preparedFixedIds(preparedSharedSlots);
+    const check = await checkSharedPagePlacements(c.env.DB, quote.id, fixedIds);
+    if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
+    checkedVersions = check.versions;
   }
 
   const statements: D1PreparedStatement[] = [];
@@ -3125,7 +3238,7 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
         name ?? null,
       ),
     );
-  } else if (name !== undefined) {
+  } else if (name !== existing.name) {
     statements.push(c.env.DB.prepare("UPDATE leadgen_funnel_pages SET name = ? WHERE id = ?").bind(name, existing.id));
   }
   if (sectionsProvided) {
@@ -3143,7 +3256,7 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
         ).bind(quote.id, s.section_id, s.position, pagePublicId),
       );
     }
-  } else if (slotsProvided) {
+  } else if (replaceSlots) {
     // Slotted replace-set — the SAME atomic idiom putVariantHandler uses for a
     // variant's pages (pre-minted page public_id + slot-position subquery link),
     // keyed by quote_id instead of variant_id. Clears then reinserts slot rows +
@@ -3181,8 +3294,8 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
   // content_version (serve.ts leadgenShellKey/leadgenConfigKey) — so a shared-page
   // plan change must bump the quote's active variants or visitors keep serving the
   // stale composition. Bump like the sibling mutating verbs (putVariantHandler).
-  if (sectionsProvided || slotsProvided) {
-    statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
+  if (sectionsProvided || replaceSlots) {
+    statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   }
   if (statements.length > 0) {
     await c.env.DB.batch(statements);
@@ -3287,7 +3400,7 @@ async function pickFunnelForNewVariant(
   const explicit = body["funnel_id"];
   if (explicit !== undefined && explicit !== null && explicit !== "") {
     const f = await resolveFunnelRow(db, String(explicit));
-    if (f === null || f.quote_id !== quote.id) return { error: "funnel_id does not belong to this quote" };
+    if (f === null || f.quote_id !== quote.id) return { error: "Choose a funnel from this board" };
     return f;
   }
   const funnels = await readQuoteFunnels(db, quote.id);
@@ -3348,7 +3461,7 @@ export async function createQuoteVariantHandler(c: AdminContext): Promise<Respon
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const funnel = await pickFunnelForNewVariant(c.env.DB, quote, body);
-  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "quote has no funnel to attach the variant to" } }, 400);
+  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "Add a funnel to the board before adding a variant" } }, 400);
   if ("error" in funnel) return c.json({ error: "Validation failed", fields: { funnel_id: funnel.error } }, 400);
   return createVariantUnderFunnel(c, funnel, body);
 }
@@ -3412,7 +3525,7 @@ interface SectionOrderItem {
 // ("'X' is archived — …", no article).
 function describeVerticalMismatch(section: LeadgenSectionRow, allowedVerticals: Set<string>): string {
   const allowed = [...allowedVerticals].join(", ");
-  return `'${section.section_name}' is in the ${section.vertical} Vertical, but this quote's Verticals only include ${allowed} — pick a section in one of those verticals, or add ${section.vertical} to the quote's Verticals.`;
+  return `'${section.section_name}' is in the ${section.vertical} Vertical, but this funnel's Verticals only include ${allowed} — pick a section in one of those verticals, or add ${section.vertical} to the funnel's Verticals.`;
 }
 
 // M5 remediation (P8-5 FIX-FIRST round 2, MAJOR-1): the sibling activity-
@@ -3433,7 +3546,7 @@ function describeVerticalMismatch(section: LeadgenSectionRow, allowedVerticals: 
 // as describeVerticalMismatch above — see that note for why the article is
 // removed rather than computed.)
 function describeActivityMismatch(section: LeadgenSectionRow, quoteActivity: string): string {
-  return `'${section.section_name}' is under the ${section.activity} Activity, but this quote's Activity is ${quoteActivity} — pick a section under ${quoteActivity}, or change the quote's Activity to ${section.activity}.`;
+  return `'${section.section_name}' is under the ${section.activity} Activity, but this funnel's Activity is ${quoteActivity} — pick a section under ${quoteActivity}, or change the funnel's Activity to ${section.activity}.`;
 }
 
 // M5 remediation (P8-5 FIX-FIRST round 2, H2b): the inactive-section check
@@ -3829,6 +3942,78 @@ interface PreparedPage {
   slots: PreparedSlot[];
 }
 
+// The board submits a whole plan. Detect a stale tab even when the intervening
+// edit was just an author label (which does not bump the visitor's version).
+export function boardPagesTag(pages: readonly [pageId: string, name: string | null, slots: [id: number, revision: number][]][]): string {
+  return '"' + sha256Hex(JSON.stringify(pages)) + '"';
+}
+
+function resolvedPagesTag(pages: ResolvedFunnelPage[], placementVariant?: string): string {
+  const tag = boardPagesTag(pages.map(p => [p.public_id, p.name, p.slots.map(s => [s.id, s.slot_revision])]));
+  // Empty page lists on two different versions must still have distinct tags.
+  return placementVariant ? '"' + placementVariant + '-' + tag.slice(1) : tag;
+}
+
+function pageTagMatches(ifMatch: string | undefined, pages: ResolvedFunnelPage[], placementVariant?: string): boolean {
+  if (ifMatch === undefined || ifMatch === "*") return true;
+  const tag = resolvedPagesTag(pages, placementVariant);
+  return ifMatch.split(",").some(t => t.trim().replace(/^W\//, "") === tag);
+}
+
+// Compare the submitted descriptors with the persisted slots before validating
+// a replacement. An unchanged placement can predate today's authoring choices.
+function sameStoredSlots(raw: unknown, stored: readonly ResolvedPageSlot[]): boolean {
+  if (!Array.isArray(raw) || raw.length !== stored.length) return false;
+  return stored.every((slot, i) => {
+    const input = raw[i];
+    if (!isRecord(input)) return false;
+    const matchesRef = (ref: unknown, id: number) => ref === id || ref === String(id) ||
+      slot.candidates.some(({ section }) => section.id === id && section.public_id === ref);
+    if (slot.rules !== null) {
+      const cases = input["cases"];
+      return input["kind"] === "ruled" && matchesRef(input["default_section_id"], slot.rules.default_section_id) &&
+        Array.isArray(cases) && cases.length === slot.rules.cases.length && slot.rules.cases.every((saved, j) =>
+          isRecord(cases[j]) && matchesRef(cases[j].section_id, saved.section_id) &&
+          JSON.stringify(cases[j].conditions) === JSON.stringify(saved.conditions));
+    }
+    if (slot.ab_allocations !== null) {
+      const allocations = input["allocations"];
+      return input["kind"] === "ab" && Array.isArray(allocations) && allocations.length === slot.ab_allocations.length &&
+        slot.ab_allocations.every((saved, j) => isRecord(allocations[j]) &&
+          matchesRef(allocations[j].section_id, saved.section_id) && allocations[j].bp === saved.bp);
+    }
+    const fixed = slot.candidates[0];
+    return input["kind"] === "fixed" && fixed !== undefined && matchesRef(input["section_id"], fixed.section.id);
+  });
+}
+
+function submittedPageName(input: unknown, stored: string | null): string | null {
+  return input === undefined || input === stored ? stored : trimmedString(input);
+}
+
+// null means a structural save. An empty map means the submitted plan needs no writes.
+function pageNameEdits(raw: unknown, stored: readonly ResolvedFunnelPage[]): Map<string, string | null> | null {
+  if (!Array.isArray(raw) || raw.length !== stored.length) return null;
+  const edits = new Map<string, string | null>();
+  for (const [i, page] of stored.entries()) {
+    const input = raw[i];
+    if (!isRecord(input) || (input.page_id !== undefined && input.page_id !== page.public_id) ||
+        !sameStoredSlots(input.slots, page.slots)) return null;
+    const name = submittedPageName(input.name, page.name);
+    if (name === page.name) continue;
+    if (page.id < 0) return null; // A synthetic legacy page must be materialised to store a name.
+    edits.set(page.public_id, name);
+  }
+  return edits;
+}
+
+// A label edit does not change content_version. Check both the version and the
+// labels in the write itself so a concurrent rename cannot be lost in a rebuild.
+const boardPlanCurrent = `content_version = ? AND NOT EXISTS (
+  SELECT 1 FROM json_each(?) saved LEFT JOIN leadgen_funnel_pages p
+    ON p.variant_id = leadgen_funnel_variants.id AND p.public_id = saved.key
+  WHERE p.id IS NULL OR p.name IS NOT saved.value)`;
+
 // Byte-lean content compare for the revision-diff below — re-serializes the
 // OLD (parsed) shape the SAME way the new one is built, so an unchanged
 // slot keeps its revision and an edited one bumps (§16.2 discipline).
@@ -3910,6 +4095,7 @@ async function preparePages(
   quote: LeadgenQuoteRow,
   raw: unknown,
   oldPages: readonly ResolvedFunnelPage[],
+  placementSource?: LeadgenSectionRow,
 ): Promise<{ pages: PreparedPage[]; errors: FieldErrors }> {
   const errors: FieldErrors = {};
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -3925,6 +4111,9 @@ async function preparePages(
   // live read for anything the walker did not collect, so no correctness here
   // depends on the walker being exhaustive, and the checks below are unchanged.
   const prefetchedSections = await prefetchSectionRefs(db, raw);
+  // Library validation and duplication use one source snapshot. The batch
+  // checks its versions and membership fields before committing the placement.
+  if (placementSource) prefetchedSections.set(String(placementSource.id), placementSource);
 
   const resolveRef = async (ref: unknown, path: string): Promise<number | null> => {
     if (ref === undefined || ref === null || ref === "") {
@@ -3959,7 +4148,9 @@ async function preparePages(
       errors[pagePath] = "each page must be an object";
       continue;
     }
-    const name = trimmedString(pageRaw["name"]);
+    const storedPage = pageRaw["page_id"] === undefined ? oldPages[pi]
+      : oldPages.find(page => page.public_id === pageRaw["page_id"]);
+    const name = submittedPageName(pageRaw["name"], storedPage?.name ?? null);
     const slotsRaw = pageRaw["slots"];
     if (!Array.isArray(slotsRaw)) {
       errors[`${pagePath}.slots`] = "slots must be an array";
@@ -4276,10 +4467,118 @@ function pushPageCloneStatements(
   return { pages, slots, candidates };
 }
 
-export async function putVariantHandler(c: AdminContext): Promise<Response> {
-  const variant = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
-  if (variant === null) return c.json({ error: "Not Found" }, 404);
+interface LibraryPlacement {
+  variant: LeadgenFunnelVariantRow;
+  oldPages: ResolvedFunnelPage[];
+  pageIndex: number;
+  source: LeadgenSectionRow;
+  copyId: number | null;
+}
+
+// The read API nests ruled values under rules and fixed ids under candidates.
+// Build the same write descriptors as the board's slotToPut from stored pages.
+function pagesWithPlacement({ oldPages, pageIndex, source }: LibraryPlacement) {
+  const pages = oldPages.map(page => ({
+    name: page.name,
+    slots: page.slots.map((slot): Record<string, unknown> => {
+      if (slot.rules) return { kind: "ruled", ...slot.rules };
+      if (slot.ab_allocations) return { kind: "ab", allocations: slot.ab_allocations };
+      return { kind: "fixed", section_id: slot.candidates[0]?.section.id };
+    }),
+  }));
+  if (pageIndex === pages.length) pages.push({ name: null, slots: [] });
+  pages[pageIndex]!.slots.push({ kind: "fixed", section_id: source.id });
+  return pages;
+}
+
+// Persist only the addition. The legacy resolver synthesizes one page and slot
+// per flat attachment until the first real page exists, so materialize those
+// wrappers together and link their original candidate rows in place.
+function pushLibraryPlacement(db: D1Database, statements: D1PreparedStatement[], placement: LibraryPlacement): void {
+  const { variant, oldPages, pageIndex, source, copyId } = placement;
+  const pageId = `(SELECT p.id FROM leadgen_funnel_pages p JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+    WHERE p.public_id = ?1)`;
+  const slotId = `(SELECT id FROM leadgen_funnel_page_slots WHERE page_id = ${pageId} AND position = ?2)`;
+  function insertPage(position: number, name: string | null): string {
+    const publicId = mintPublicId("funnel_page");
+    statements.push(db.prepare(`INSERT INTO leadgen_funnel_pages (public_id, variant_id, position, name)
+      VALUES (?, (SELECT id FROM leadgen_funnel_variants WHERE id = ?), ?, ?)`)
+      .bind(publicId, variant.id, position, name));
+    return publicId;
+  }
+  function insertFixedSlot(publicId: string, position: number): void {
+    statements.push(db.prepare(`INSERT INTO leadgen_funnel_page_slots (page_id, position, slot_revision)
+      VALUES (${pageId}, ?2, 0)`).bind(publicId, position));
+  }
+  const target = oldPages[pageIndex];
+  let targetId = target?.public_id;
+  for (const page of oldPages) {
+    if (page.id > 0) continue;
+    const publicId = insertPage(page.position, page.name);
+    insertFixedSlot(publicId, 0);
+    statements.push(db.prepare(`UPDATE leadgen_funnel_variant_sections SET page_id = ${pageId}, slot_id = ${slotId}
+      WHERE id = ?3 AND variant_id = ?4`).bind(publicId, 0, page.slots[0]!.candidates[0]!.variant_section_id, variant.id));
+    if (target === page) targetId = publicId;
+  }
+  targetId ??= insertPage((oldPages.at(-1)?.position ?? -1) + 1, null);
+  const slotPosition = (target?.slots.at(-1)?.position ?? -1) + 1;
+  insertFixedSlot(targetId, slotPosition);
+  // Since migration 0042, candidate.position is a per-variant unique tiebreaker.
+  // Page and slot positions carry the visitor order.
+  statements.push(db.prepare(`INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id, slot_id)
+    VALUES (?3, ?4, (SELECT COALESCE(MAX(position), -1) + 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ?3),
+            ${pageId}, ${slotId})`).bind(targetId, slotPosition, variant.id, copyId ?? source.id));
+}
+
+export async function placeFunnelSectionHandler(c: AdminContext): Promise<Response> {
+  const invalid = (fields: FieldErrors) => c.json({ error: "Validation failed", fields }, 400);
   const body = await readJsonBody(c);
+  if (!body) return invalid({ body: "Invalid JSON body" });
+  const { section_id: sectionId, page, as } = body;
+  if (typeof sectionId !== "string" || !sectionId.trim()) return invalid({ section_id: "section_id is required" });
+  if (page !== "new" && (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1)) {
+    return invalid({ page: "Choose an existing page or a new page at the end." });
+  }
+  if (as !== "copy" && as !== "same") return invalid({ as: "Choose a copy or the same section." });
+  const db = c.env.DB;
+  const funnel = await resolveFunnelRow(db, c.req.param("id") ?? "");
+  if (!funnel) return invalid({ funnel: "Funnel not found." });
+  const variant = (await readActiveFunnelVariants(db, funnel.id))[0];
+  if (!variant) return invalid({ funnel: "This funnel has no active variant to save into." });
+  const [oldPages, source] = await Promise.all([loadVariantPages(db, variant.id), resolveRowSection(db, sectionId)]);
+  const stalePage = "The pages changed. Reload the board and try again.";
+  if (!pageTagMatches(c.req.header("If-Match"), oldPages, variant.public_id)) return invalid({ page: stalePage });
+  const pageIndex = page === "new" ? oldPages.length : page - 1;
+  if (page !== "new" && !oldPages[pageIndex]) return invalid({ page: "Choose an existing page or a new page at the end." });
+  if (!source) return invalid({ [`pages.${pageIndex}.slots.${oldPages[pageIndex]?.slots.length ?? 0}.section_id`]: describeUnknownSectionRef(sectionId) });
+
+  // A fresh clone id can be retried. Keep the chosen version and page snapshot
+  // throughout: a concurrent board change must never redirect a placement.
+  const place = async () => putVariant(c, {
+    variant, oldPages, pageIndex, source, copyId: as === "copy" ? await nextCloneId(db, "leadgen_sections") : null,
+  });
+  try {
+    const response = await retryCloneIdConflict(c, place);
+    if (response.status === 404) return invalid({ page: stalePage });
+    if (response.status === 409) return invalid({ section_id: ((await response.json()) as { error: string }).error });
+    return response;
+  } catch (error) {
+    if (isPagePlanConflict(error)) return invalid({ page: stalePage });
+    // A concurrently deleted variant has no row left to bump. The FK / NOT
+    // NULL page links still roll the whole batch back, including the clone.
+    if (!await resolveVariantRow(db, variant.public_id)) return invalid({ page: stalePage });
+    throw error;
+  }
+}
+
+export async function putVariantHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => putVariant(c));
+}
+
+async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promise<Response> {
+  const variant = placement?.variant ?? await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
+  if (variant === null) return c.json({ error: "Not Found" }, 404);
+  const body: Record<string, unknown> | null = placement ? { pages: pagesWithPlacement(placement) } : await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const owner = await quoteOfVariant(c.env.DB, variant);
@@ -4321,6 +4620,9 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   if (body["funnel_design_id"] !== undefined) {
     const v = trimmedString(body["funnel_design_id"]);
     designId = v ?? "default"; // §14.1 unknown/blank id resolves to default at render
+    // INT-F12a: the picker shows a stored alias ('default') by its resolved id
+    // ('default-funnel'). The same design is not a change; keep the stored id.
+    if (getFunnelDesign(designId).id === getFunnelDesign(variant.funnel_design_id).id) designId = variant.funnel_design_id;
   }
 
   let auctionId: number | null = variant.auction_id;
@@ -4479,16 +4781,47 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   // `sections` untouched; the page-aware structure panel (P3b) uses `pages`.
   const pagesProvided = body["pages"] !== undefined;
   let preparedPages: PreparedPage[] = [];
+  let boardNames: string | null = null;
   if (pagesProvided && sectionsProvided) {
     errors["pages"] = "pages and sections cannot both be provided in the same save";
   } else if (pagesProvided) {
-    const oldPages = await loadVariantPages(c.env.DB, variant.id);
-    const prep = await preparePages(c.env.DB, owner.quote, body["pages"], oldPages);
+    const oldPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
+    const raw = body["pages"];
+    const ifMatch = c.req.header("If-Match");
+    if (!placement && !pageTagMatches(ifMatch, oldPages)) {
+      return c.json({ error: "The pages changed. Reload the board and try again." }, 412);
+    }
+    const names = JSON.stringify(Object.fromEntries(oldPages.filter(p => p.id > 0).map(p => [p.public_id, p.name])));
+    if (placement || ifMatch !== undefined) boardNames = names;
+
+    // Page names are author labels (0042_leadgen_pages.sql:21). With the
+    // same placements, one rename needs one row update and no public change.
+    const pagesOnly = Object.keys(body).every(key => key === "pages" || key === "clear_all");
+    const edits = pagesOnly ? pageNameEdits(raw, oldPages) : null;
+    if (edits !== null) {
+      if (edits.size > 0) {
+        const result = await c.env.DB.prepare(`UPDATE leadgen_funnel_pages AS p SET name = edit.value
+          FROM json_each(?) edit WHERE p.public_id = edit.key AND p.variant_id = ?
+            AND EXISTS (SELECT 1 FROM leadgen_funnel_variants WHERE id = ? AND ${boardPlanCurrent})`)
+          .bind(JSON.stringify(Object.fromEntries(edits)), variant.id, variant.id, variant.content_version, names).run();
+        if (result.meta.changes !== edits.size) return c.json({ error: "The pages changed. Reload the board and try again." }, 409);
+      }
+      const [detail, preflight] = await Promise.all([
+        variantDetailJson(c.env.DB, variant), storeVariantPreflight(c, variant, owner.quote, false),
+      ]);
+      return c.json({ ...detail, activation_preflight: preflight });
+    }
+    const prep = await preparePages(c.env.DB, owner.quote, raw, oldPages, placement?.source);
     Object.assign(errors, prep.errors);
     preparedPages = prep.pages;
+    if (placement && placement.copyId !== null && Object.keys(prep.errors).length === 0) {
+      // Validate the source's activity, vertical and status through the ordinary
+      // save. The shared-page overlap check compares the actual placement id.
+      preparedPages[placement.pageIndex]!.slots.at(-1)!.candidateSectionIds = [placement.copyId];
+    }
   }
 
-  // OWNER RULING (2026-08-09) — section uniqueness is NOT enforced any more.
+  // OWNER RULING (2026-08-09) — funnel-wide section uniqueness is retired.
   // The rule was "a section can appear once per funnel". The owner's words:
   // "if I put 3 sections in the same page - to not allowed to use one of them
   // is absurd, if for a certain user we showed in this page one section, and
@@ -4500,7 +4833,21 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   // builder (the board keeps a refused section in its unsaved model). Storage
   // allows it: the only uniqueness the schema has is (variant_id, position) /
   // (quote_id, position), never section_id.
-
+  let checkedVersion: number | null = boardNames === null ? null : variant.content_version;
+  if ((pagesProvided || sectionsProvided) && variant.status === "active" && Object.keys(errors).length === 0) {
+    // A flat variant save wraps each section in its own page at its stored position.
+    const fixedIds = pagesProvided ? preparedFixedIds(preparedPages[0]?.slots ?? [])
+      : sectionItems.filter(item => item.position === 0).map(item => item.section_id);
+    if (fixedIds.length > 0) {
+      const sharedPages = await loadSharedPages(c.env.DB, owner.quote.id).catch((err: unknown) => {
+        // Before migration 0047 the pages have no quote owner, so there is no shared page.
+        if (/no such column: (?:\w+\.)?quote_id\b/i.test(String(err))) return [];
+        throw err;
+      });
+      Object.assign(errors, firstPageOverlapFields(fixedIds, [sharedPages[0]]));
+      checkedVersion = variant.content_version;
+    }
+  }
 
   // --- funnel rules (§15.5 replace-set) -------------------------------------
   const rulesProvided = body["rules"] !== undefined;
@@ -4605,23 +4952,53 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
     }
   }
 
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // settings save that repeats every stored value writes nothing, bumps no
+  // content_version and purges nothing.
+  if (!placement && !pagesProvided && !sectionsProvided && !rulesProvided && !overridesProvided &&
+      frameTemplateId === variant.frame_template_id && variantLabel === variant.variant_label &&
+      trafficBp === variant.traffic_allocation_bp && designId === variant.funnel_design_id &&
+      auctionId === variant.auction_id && landerEnabled === variant.lander_enabled &&
+      landerHeadline === variant.lander_headline && landerSub === variant.lander_subheadline &&
+      landerBody === variant.lander_body_json && landerHeroUrl === variant.lander_hero_media_url &&
+      landerCta === variant.lander_cta_json) {
+    const [detail, preflight] = await Promise.all([
+      variantDetailJson(c.env.DB, variant), storeVariantPreflight(c, variant, owner.quote, false),
+    ]);
+    return c.json({ ...detail, activation_preflight: preflight });
+  }
+
   // --- one atomic replace-set batch -----------------------------------------
   // Rework M1: no is_control column. frame_template_id (Rework M5 A/B override)
   // is written as a SEPARATE conditional statement below — like frame_overrides_
   // json — so a pre-rework schema (no such column) is byte-unaffected unless the
   // caller actually sends the key.
+  let versionGuard = boardNames === null ? "content_version = ?" : boardPlanCurrent;
+  const versionArgs: (string | number | null)[] = checkedVersion === null ? [] : [checkedVersion];
+  if (boardNames !== null) versionArgs.push(boardNames);
+  if (placement) {
+    // Another arm may become primary without changing the old arm's pages.
+    // Recheck source eligibility and quote membership alongside the page guard.
+    versionGuard += ` AND id = (SELECT v.id FROM leadgen_funnel_variants v WHERE v.funnel_id = ?
+      AND v.status = 'active' ORDER BY v.variant_label, v.id LIMIT 1)
+      AND EXISTS (SELECT 1 FROM leadgen_sections WHERE id = ? AND status = 'active' AND activity = ? AND vertical = ?
+        AND content_version = ? AND section_mapping_version = ? AND section_name = ?)
+      AND EXISTS (SELECT 1 FROM leadgen_quotes WHERE id = ? AND activity = ? AND verticals_json IS ?)`;
+    const s = placement.source;
+    versionArgs.push(variant.funnel_id, s.id, s.activity, s.vertical, s.content_version, s.section_mapping_version,
+      s.section_name, owner.quote.id, owner.quote.activity, owner.quote.verticals_json);
+  }
+  const scalarUpdate = placement ? "" : `variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
+         lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
+         lander_hero_media_url = ?, lander_cta_json = ?, `;
+  const scalarArgs = placement ? [] : [variantLabel, trafficBp, designId, auctionId,
+    landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      `UPDATE leadgen_funnel_variants SET
-         variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
-         lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
-         lander_hero_media_url = ?, lander_cta_json = ?, content_version = content_version + 1
+      `UPDATE leadgen_funnel_variants SET ${scalarUpdate}content_version = ${checkedVersion === null
+           ? "content_version + 1" : `CASE WHEN ${versionGuard} THEN content_version + 1 END`}
        WHERE id = ?`,
-    ).bind(
-      variantLabel, trafficBp, designId, auctionId,
-      landerEnabled, landerHeadline, landerSub, landerBody,
-      landerHeroUrl, landerCta, variant.id,
-    ),
+    ).bind(...scalarArgs, ...versionArgs, variant.id),
   ];
   // Rework M5: only touch frame_template_id when the caller set it (the column
   // exists only on the rework schema; the validation above ran the same guard).
@@ -4686,7 +5063,19 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   // link its cloned sections/rules to the not-yet-committed new variant row.
   // The whole pages+slots+candidates write now commits or rolls back with
   // the rest of the save — no partial-write window.
-  if (pagesProvided) {
+  let placedSection: { public_id: string; name: string } | null = null;
+  if (placement) {
+    const source = placement.source;
+    if (placement.copyId === null) {
+      placedSection = { public_id: source.public_id, name: source.section_name };
+    } else {
+      const name = source.section_name + " (copy)";
+      const copy = await prepareSectionDuplicate(c.env.DB, source, placement.copyId, name, true);
+      statements.push(...copy.statements);
+      placedSection = { public_id: copy.publicId, name };
+    }
+    pushLibraryPlacement(c.env.DB, statements, placement);
+  } else if (pagesProvided) {
     statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id));
     let sectionRowPosition = 0;
     for (let pi = 0; pi < preparedPages.length; pi++) {
@@ -4744,8 +5133,9 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   // (quotes-tabs/funnel.ts renderPreflight), so it stays in the response.
   const [preflight, detail] = await Promise.all([
     storeVariantPreflight(c, updated, owner.quote),
-    variantDetailJson(c.env.DB, updated),
+    placement ? null : variantDetailJson(c.env.DB, updated),
   ]);
+  if (placement) return c.json({ section: placedSection, page: placement.pageIndex + 1 });
   // v2.5 §3.6 (additive): overrides warnings persist WITH the save and ride
   // the success body so the builder can surface them.
   if (overridesProvided && overridesProblems.length > 0) {
@@ -5528,6 +5918,7 @@ export interface ComposedVariantPreviewInput {
   variant: LeadgenFunnelVariantRow;
   sections: LeadgenSectionRow[]; // ordered (variant section order)
   siteBranding?: SiteBranding | null;
+  progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // --- v2.5 13 §13.4 additive (Phase B) --------------------------------------
   mode?: "frame" | "section" | "all";
   visibleIndex?: number; // mode:"section" — the ordered index shown (default 0)
@@ -5767,6 +6158,7 @@ export function renderComposedVariantPreview(
       effectiveTokens: composition.effectiveTokens,
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
+      progressCounter: input.progressCounter,
       // Round-4 P5b (10B admin leg, conductor-granted): the no-logo hint
       // (frame.ts renderNoLogoHint, [data-admin-preview-hint="1"]) is gated
       // behind adminPreview — PASSED THROUGH from the caller (see
@@ -5870,6 +6262,32 @@ export function renderComposedVariantPreview(
 const PREVIEW_MODES = ["frame", "section", "all"] as const;
 type PreviewMode = (typeof PREVIEW_MODES)[number];
 const PREVIEW_VIEWPORTS = ["desktop", "mobile"] as const;
+
+// Both preview routes use the same quote-area projection as the live resolver.
+export async function readPreviewProgressCounter(
+  db: D1Database, quoteId: number,
+): Promise<ComposedVariantPreviewInput["progressCounter"]> {
+  ensureDynamicRegistered();
+  const def = dynQuoteAreas().find(d => d.area === "progress");
+  if (!def) return undefined;
+
+  let row: { json: string } | null;
+  try {
+    row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+      .bind(quoteId, def.area).first<{ json: string }>();
+  } catch (error) {
+    // Pre-0084 schemas have no area table (dynamic/l6/clone.ts:46).
+    const missingTable = /no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i;
+    if (missingTable.test(String(error)) || (error instanceof Error && missingTable.test(String(error.cause)))) {
+      return undefined;
+    }
+    throw error;
+  }
+  const value = parseDynamicJson(row?.json);
+  if (value === undefined) return undefined;
+  const projected = def.project(value) as import("../../public/leadgen/dynamic/l6/progress-types").ProgressSettings | undefined;
+  return hasPublicDynamicValue(projected) ? projected?.counter : undefined;
+}
 
 async function composedVariantPreviewResponse(
   c: AdminContext,
@@ -6135,12 +6553,14 @@ async function composedVariantPreviewResponse(
     sections.flatMap((s) => componentsOfContentJson(s.content_json)),
     { sample: true },
   );
+  const progressCounter = await readPreviewProgressCounter(c.env.DB, owner.quote.id);
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
     quote: owner.quote,
     funnel: owner.funnel,
     variant,
     sections,
     siteBranding,
+    progressCounter,
     vehicle,
     mode,
     visibleIndex,
@@ -6321,7 +6741,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
   ]);
 
   // A board variant with no real page rows predates the page model and resolves
-  // through the legacy synthetic wrap — readVariantPagesApi owns that shape.
+  // through the legacy synthetic wrap in loadVariantPages.
   // Production data has real pages; this stays empty there.
   const legacyVariantIds = boardVariantIds.filter((id) => (pageRowsByVariant.get(id) ?? []).length === 0);
 
@@ -6346,20 +6766,15 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
   const [slotsByPage, statusMap, legacyPageLists, sharedPage] = await Promise.all([
     loadRealSlotRows(c.env.DB, boardPageIds),
     sectionMappingStatusMap(c.env.DB, candidateSectionIds),
-    Promise.all(legacyVariantIds.map((id) => readVariantPagesApi(c.env.DB, id))),
+    Promise.all(legacyVariantIds.map((id) => loadVariantPages(c.env.DB, id))),
     sharedPagePromise,
   ]);
 
-  const pagesApiByVariant = new Map<number, Record<string, unknown>[]>();
-  legacyVariantIds.forEach((id, i) => pagesApiByVariant.set(id, legacyPageLists[i] ?? []));
+  const pagesByVariant = new Map<number, ResolvedFunnelPage[]>();
+  legacyVariantIds.forEach((id, i) => pagesByVariant.set(id, legacyPageLists[i] ?? []));
   for (const id of boardVariantIds) {
-    if (pagesApiByVariant.has(id)) continue;
-    pagesApiByVariant.set(
-      id,
-      composeVariantPages(pageRowsByVariant.get(id) ?? [], slotsByPage, candidatesByVariant.get(id) ?? new Map()).map(
-        pageToApi,
-      ),
-    );
+    if (pagesByVariant.has(id)) continue;
+    pagesByVariant.set(id, composeVariantPages(pageRowsByVariant.get(id) ?? [], slotsByPage, candidatesByVariant.get(id) ?? new Map()));
   }
 
   // Every read is done; the tree assembles synchronously in the funnels' order.
@@ -6386,6 +6801,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     // projection above is untouched, so every pre-P3b consumer reads exactly
     // what it always did.
     const primaryActive = primaryActiveByFunnel.get(funnel.id) ?? null;
+    const pages = primaryActive === null ? [] : (pagesByVariant.get(primaryActive.id) ?? []);
     return {
       ...funnelRowToApi(funnel),
       funnel_id: toFunnelId(funnel.public_id) as string,
@@ -6394,7 +6810,10 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
       // drives the A/B tab's start/stop + the §16.2 assignment preview.
       ab_tests: abTests.map(abTestRowToApi),
       active_variant_public_id: primaryActive?.public_id ?? null,
-      active_variant_pages: primaryActive === null ? [] : (pagesApiByVariant.get(primaryActive.id) ?? []),
+      active_variant_pages: pages.map(pageToApi),
+      ...(c.req.query("placement") === "1" && primaryActive?.status === "active" && {
+        pages_tag: resolvedPagesTag(pages, primaryActive.public_id),
+      }),
     };
   });
 
@@ -7240,6 +7659,21 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   const out: Problem[] = [];
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
+  const overlapCandidates: Array<{ variant: LeadgenFunnelVariantRow; pageLabel: string }> = [];
+  // Importing the rules at activation time avoids a module initialization cycle.
+  // Start the checker here so its reads overlap the existing preflight reads.
+  const checkRows = (async (): Promise<Problem[]> => {
+    try {
+      const { checkQuoteProblems } = await import("./dynamic/check/index");
+      const rows = await checkQuoteProblems(db, quote);
+      // Missing checkout keys are the only new finding that blocks activation.
+      return rows.map(row => ({
+        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : "warning",
+      }));
+    } catch {
+      return []; // A checker failure must preserve the existing publish verdict.
+    }
+  })();
   try {
     // SAVE LATENCY: this whole block used to be a chain of single reads —
     // funnels, then the shared-page section ids, then the shared-page row, then
@@ -7283,7 +7717,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     } else {
       const df = funnels.find((f) => f.id === defId) ?? null;
       if (df === null || df.status !== "active") {
-        out.push(mk("activation.default_funnel", "The default funnel must be an active funnel of this quote."));
+        out.push(mk("activation.default_funnel", "Choose an active funnel from this board as the default."));
       }
     }
 
@@ -7293,15 +7727,16 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     }
 
     // every active funnel has ≥1 page with ≥1 section (its active variant).
-    const perVariant: Array<{ funnelName: string; ids: number[] }> = [];
-    const involved = new Set<number>(sharedIds);
+    const sharedIdSet = new Set(sharedIds);
     for (const f of activeFunnels) {
       const variants = activeVariantsByFunnel.get(f.id) ?? [];
       let hasSections = false;
       for (const v of variants) {
         const ids = sectionIdsByVariant.get(v.id) ?? [];
-        perVariant.push({ funnelName: f.funnel_name, ids });
-        for (const id of ids) involved.add(id);
+        if (ids.some(id => sharedIdSet.has(id))) {
+          const variantLabel = variants.length > 1 ? ` (variant '${v.variant_label}')` : "";
+          overlapCandidates.push({ variant: v, pageLabel: `Page 1 of '${f.funnel_name}'${variantLabel}` });
+        }
         if (ids.length > 0) hasSections = true;
       }
       if (variants.length === 0 || !hasSections) {
@@ -7332,15 +7767,49 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
         out.push(mk(`activation.rule.${r.public_id}`, `Rule '${r.rule_name}' targets a funnel that is not active.`));
       }
     }
-
-    // §4.3-13 uniqueness is NOT re-checked here — see the OWNER RULING
-    // (2026-08-09) recorded at the variant PUT: a section may appear more than
-    // once because slot candidates are chosen per visitor by rules/A-B, so
-    // publishing must not block on a repeat either.
   } catch {
     return [];
   }
-  return out;
+
+  // A10 uses the same fixed-on-both rule as the page saves. The flat ids
+  // only screen for possible matches, so ordinary quotes need no page reads.
+  if (overlapCandidates.length === 0) return out.concat(await checkRows);
+  const [shared] = await loadSharedPages(db, quote.id);
+  const sharedFixedIds: number[] = [];
+  for (const slot of shared?.slots ?? []) {
+    const section = fixedSlotSection(slot);
+    if (section) sharedFixedIds.push(section.id);
+  }
+  if (sharedFixedIds.length === 0) return out.concat(await checkRows);
+  // INT-F11a ruling: the public page skips a fixed repeat on page 1 (resolver.ts
+  // dedupeSharedFirstPage), so a visitor sees the section ONCE. A stored repeat
+  // is therefore only untidy data: a warning on every quote, never a block.
+  const rows = await Promise.all(overlapCandidates.map(async ({ variant, pageLabel }) => {
+    const [firstPage] = await loadVariantPages(db, variant.id);
+    return sharedRepeatNames(sharedFixedIds, firstPage).map(name => ({ variant, pageLabel, name }));
+  }));
+  for (const variantRows of rows) {
+    out.push(...variantRows.map(({ variant, pageLabel, name }) => ({
+      ...mk(`activation.section_overlap.${variant.public_id}`,
+        `${pageLabel} — '${name}' is stored twice, on the Shared first page and on page 1. ` +
+        `Visitors see it once because page 1 skips the repeat. Tidy it up: keep it fixed on either ` +
+        `the Shared first page or page 1 of the funnel.`),
+      severity: "warning" as const,
+    })));
+  }
+  return out.concat(await checkRows);
+}
+
+// The names of the shared page's fixed sections that page 1 repeats as fixed
+// sections, each once, in page-1 order (the same match firstPageOverlapFields makes).
+function sharedRepeatNames(sharedFixedIds: readonly number[], firstPage: ResolvedFunnelPage | undefined): string[] {
+  const ids = new Set(sharedFixedIds);
+  const names: string[] = [];
+  for (const slot of firstPage?.slots ?? []) {
+    const section = fixedSlotSection(slot);
+    if (section && ids.delete(section.id)) names.push(section.section_name);
+  }
+  return names;
 }
 
 // The EXACT normative report (05 §5.2) — its key set is BYTE-PINNED by test.
@@ -7500,7 +7969,7 @@ async function computeFunnelV25Problems(
         scope: "frame",
         severity: "error",
         message:
-          "The funnel's layout has an invalid setting: the stored funnel-layout settings are not readable. Open the Quote Builder and re-save the funnel layout.",
+          "The funnel's layout has an invalid setting: the stored funnel-layout settings are not readable. Open the Funnel Builder and re-save the funnel layout.",
         fix_url: fixQuote,
       });
     } else {
@@ -7552,7 +8021,7 @@ async function computeFunnelV25Problems(
         scope: "theme",
         severity: "error",
         message:
-          "The funnel theme has an invalid value: the stored theme settings are not readable. Open the Quote Builder and re-save the theme.",
+          "The funnel theme has an invalid value: the stored theme settings are not readable. Open the Funnel Builder and re-save the theme.",
         fix_url: fixQuote,
       });
     } else {
@@ -7953,7 +8422,7 @@ async function computeVariantV25Problems(
         path: "frame",
         scope: "frame",
         severity: "error",
-        message: `Variant '${variant.variant_label}' has unreadable funnel-layout overrides — re-save its overrides in the Quote Builder.`,
+        message: `Variant '${variant.variant_label}' has unreadable funnel-layout overrides — re-save its overrides in the Funnel Builder.`,
         fix_url: fixQuote,
       });
     } else {
@@ -8180,6 +8649,7 @@ async function storeVariantPreflight(
   c: AdminContext,
   variant: LeadgenFunnelVariantRow,
   quote: LeadgenQuoteRow,
+  persist = true,
 ): Promise<QuoteActivationPreflight> {
   const blocks = await computeVariantPreflightBlocks(c.env.DB, variant, createDynamicFieldLookup(c.env.DB, quote.id));
   const funnel = await c.env.DB.prepare("SELECT * FROM leadgen_funnels WHERE id = ? LIMIT 1")
@@ -8221,6 +8691,7 @@ async function storeVariantPreflight(
     computed_at: Date.now(),
     problems,
   };
+  if (!persist) return preflight;
   try {
     await c.env.CACHE.put(preflightKvKey(variant.public_id), JSON.stringify(preflight));
   } catch {
@@ -8241,7 +8712,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // for a site (it would serve while listed as archived). Turning off stays open.
   if (enabled && quote.status === "archived") {
     return c.json(
-      { error: `${quote.quote_name} is archived. Reactivate it first (Quotes list → ⋮ → Reactivate), then turn it on.` },
+      { error: `${quote.quote_name} is archived. Reactivate it first (Funnels list → ⋮ → Reactivate), then turn it on.` },
       409,
     );
   }
@@ -8257,7 +8728,8 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       400,
     );
   }
-  const overrides = body["settings_overrides_json"] !== undefined || body["settings_overrides"] !== undefined
+  const overridesProvided = body["settings_overrides_json"] !== undefined || body["settings_overrides"] !== undefined;
+  const overridesInput = overridesProvided
     ? jsonStringOrNull(body["settings_overrides_json"] ?? body["settings_overrides"])
     : null;
 
@@ -8276,6 +8748,29 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     enabled,
     slug,
   };
+  // INT-F12a ("The editor never writes a value you did not change"): an absent
+  // overrides key keeps the stored overrides.
+  const overrides = overridesProvided ? overridesInput : existingForQuote?.settings_overrides_json ?? null;
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // re-save of the stored link writes nothing and purges nothing. The blocking
+  // verdict below is unchanged (the standing ruling: a keyless Checkout blocks).
+  const unchangedLink = existingForQuote !== null && !!existingForQuote.enabled === enabled &&
+    (existingForQuote.slug ?? null) === slug && (existingForQuote.settings_overrides_json ?? null) === overrides;
+  if (unchangedLink && existingForQuote !== null) {
+    const [preflight, domainRow] = await Promise.all([
+      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId }),
+      c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1").bind(siteId)
+        .first<{ domain: string | null }>().catch(() => null),
+    ]);
+    if (enabled && (!preflight.ok || preflight.problems.some((p) => p.severity === "error"))) {
+      return c.json({ ...activationBlockedReport(preflight), problems: preflight.problems }, 409);
+    }
+    return c.json({
+      ...siteQuoteRowToApi(existingForQuote),
+      preview_url: previewUrl(domainRow?.domain ?? null, existingForQuote.slug),
+      activation_preflight: preflight,
+    });
+  }
   const verdict = validateActivation(existingRows, newRow);
   if (!verdict.ok) {
     const fields: FieldErrors = {};
@@ -8422,7 +8917,7 @@ export async function createQuoteExperimentHandler(c: AdminContext): Promise<Res
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const funnel = await pickFunnelForNewVariant(c.env.DB, quote, body);
-  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "quote has no funnel for the experiment" } }, 400);
+  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "Add a funnel to the board before creating an A/B test" } }, 400);
   if ("error" in funnel) return c.json({ error: "Validation failed", fields: { funnel_id: funnel.error } }, 400);
   return createAbTest(c, funnel, body);
 }

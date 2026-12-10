@@ -111,6 +111,8 @@ describe("visitor checkout offer", () => {
   });
 
   it("serves the public offer, chosen prices and a verifiable ticket through the worker", async () => {
+    // This quote's pop-up applies the "exit" extra list (R2-1: an extra list is offered only where the quote applies it).
+    await placeComponents({ quoteId: 1 }, [{ type: "ContinueButton", question_id: "claim", props: { dyn: { button_action: { do: "price_list", list: "exit" } } } }]);
     const response = await post(JSON.stringify({ ...fixed, codes: { discount: "friend" } }), {
       headers: { "Content-Type": "application/json; charset=utf-8" },
     });
@@ -121,9 +123,9 @@ describe("visitor checkout offer", () => {
       offer: { id: stripe, name: "Walk with Stripe", provider: "stripe", mode: "test", wallets: { apple_pay: false, google_pay: false } },
       currency: { code: "USD", display: "USD", rate: 1, decimals: 2 },
       products: [
-        { id: "lgpi_monthly", key: "monthly", name: "Monthly plan", kind: "subscription", addon: false,
+        { id: "lgpi_monthly", key: "monthly", name: "Monthly plan", kind: "subscription", plan_type: "1_month", addon: false,
           regular_cents: 2000, interval: { unit: "month", count: 1 } },
-        { id: "lgpi_guide", key: "guide", name: "Guide", kind: "one_time", addon: true,
+        { id: "lgpi_guide", key: "guide", name: "Guide", kind: "one_time", plan_type: "addon", addon: true,
           regular_cents: 300, interval: { unit: "once", count: 1 } },
       ],
       price_lists: [

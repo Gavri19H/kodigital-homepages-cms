@@ -1,5 +1,8 @@
 import { calcIsValid, type CalcNode, type VarRef } from "../shared/variables";
+import { UNIT_EXACT_PREFIX } from "../l2/shared/units-math";
 import { matchRuleGroups } from "./cond";
+
+declare const __LG_DYN__: boolean;
 
 const DAY_MS = 86_400_000;
 
@@ -69,6 +72,17 @@ function countChosen(value: unknown): number {
   return typeof value === "number" || typeof value === "boolean" ? 1 : 0;
 }
 
+function mappedAnswers<T>(value: unknown, table: Record<string, T>): T[] {
+  const matches: T[] = [];
+  for (const item of Array.isArray(value) ? value : [value]) {
+    const selected = typeof item === "boolean" || Number.isFinite(item) || (typeof item === "string" && item.trim() !== "");
+    if (!selected) continue;
+    const key = String(item);
+    if (Object.prototype.hasOwnProperty.call(table, key)) matches.push(table[key]!);
+  }
+  return matches;
+}
+
 export function evaluateTree(
   node: CalcNode,
   scope: (ref: VarRef) => unknown,
@@ -76,11 +90,36 @@ export function evaluateTree(
 ): unknown {
   if (!calcIsValid(node)) return undefined;
 
+  function readVariable(ref: VarRef): unknown {
+    if (typeof __LG_DYN__ !== "undefined" && __LG_DYN__ && ref.startsWith("answer:")) {
+      // Observe even a missing exact value so the visitor's next edit invalidates a cached calculation.
+      const exact = scope(UNIT_EXACT_PREFIX + ref.slice(7));
+      if (typeof exact === "number" && Number.isFinite(exact)) return exact;
+    }
+    return scope(ref);
+  }
+
   function evaluate(current: CalcNode): unknown {
     if ("num" in current) return current.num;
     if ("date" in current) return isoDateMillis(current.date) === undefined ? undefined : current.date;
-    if ("var" in current) return normalizeLeaf(scope(current.var));
+    if ("var" in current) return normalizeLeaf(readVariable(current.var));
     if ("text" in current) return normalizeLeaf(current.text);
+
+    // Match stored choices before arithmetic normalization ("01" and "1" can be different answers).
+    if (current.op === "answer_words" && current.lookup) {
+      const words = mappedAnswers(readVariable(current.args[0]!.var), current.lookup.words).filter(word => word !== "");
+      const last = words.pop();
+      if (last === undefined) return current.lookup.when_empty;
+      // The default "A, B and C" list spelling in l1/formats.ts.
+      return words.length ? words.join(", ") + " and " + last : last;
+    }
+    if (current.op === "points_total" && current.lookup) {
+      let total = 0;
+      for (const { var: ref } of current.args) {
+        for (const points of mappedAnswers(readVariable(ref), current.lookup.points[ref]!)) total += points;
+      }
+      return finiteNumber(total);
+    }
 
     const { op, args } = current;
     // calcIsValid has checked the arity of every node, including both branches.

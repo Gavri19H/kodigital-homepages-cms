@@ -47,7 +47,7 @@ function draft(): OfferDoc {
         starts_at: "2026-12-01T00:00:00Z", ends_at: "2026-12-31T23:59:59Z",
         items: [
           { product: "new_2", price_cents: 999, provider_ref: "price_sale" },
-          { product: "new_1", price_cents: 0, provider_ref: "" },
+          { product: "new_1", price_cents: 0, provider_ref: "coupon_trial" },
           { product: "cafe_club", price_cents: 0, provider_ref: "price_guide" },
         ],
       }, {
@@ -115,7 +115,7 @@ describe("product offer admin API", () => {
       ],
       codes: { from_link: true, items: [{ ...input.codes.items[0], list: "club_prices" }, input.codes.items[1]] },
     });
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
     expect(await loadProductOffer(bindings.DB, saved.id!)).toStrictEqual(saved);
   });
 
@@ -168,7 +168,7 @@ describe("product offer admin API", () => {
     expect(updated).toMatchObject({ provider: "paypro", mode: "live", settings: { wallets: edit.settings.wallets } });
     expect(products.all().slice(0, 3)).toEqual(originalProducts);
     expect(lists.all().slice(0, 3)).toEqual(originalLists);
-    expect(await read(saved)).toStrictEqual(updated);
+    expect(await read(saved)).toStrictEqual({ ...updated, split: [] }); // contract C8, L10-20
   });
 
   it("removes a product and its saved prices, and deletes omitted lists and codes", async () => {
@@ -179,7 +179,7 @@ describe("product offer admin API", () => {
     });
     expect(updated.price_lists[0]!.items).toEqual(saved.price_lists[0]!.items.slice(0, 2));
     expect(updated.price_lists[1]!.items).toEqual([]);
-    expect(await read(saved)).toStrictEqual(updated);
+    expect(await read(saved)).toStrictEqual({ ...updated, split: [] }); // contract C8, L10-20
     expect(db.prepare(`SELECT (SELECT count(*) FROM leadgen_dyn_products) AS products,
       (SELECT count(*) FROM leadgen_dyn_price_lists) AS lists,
       (SELECT count(*) FROM leadgen_dyn_price_list_items) AS prices, (SELECT count(*) FROM leadgen_dyn_codes) AS codes`).get())
@@ -196,7 +196,7 @@ describe("product offer admin API", () => {
     edit.price_lists[1]!.key = "new_list";
     edit.codes.items[0]!.list = "new_list";
     expect(await save(edit)).toStrictEqual(saved);
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it("duplicates all fields and references with fresh IDs, including saved keys beginning with new_", async () => {
@@ -217,8 +217,8 @@ describe("product offer admin API", () => {
     expect(copy.price_lists[0]!.key).toBe("new_prices");
     const ids = [saved, copy].flatMap(d => [d.id, ...d.products.map(p => p.id), ...d.price_lists.map(l => l.id)]);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(await read(copy)).toStrictEqual(copy);
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(copy)).toStrictEqual({ ...copy, split: [] }); // contract C8, L10-20
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it.each([
@@ -246,7 +246,9 @@ describe("product offer admin API", () => {
     const conflict = await request("DELETE", "/" + saved.id);
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual({ reason: "in_use", error: expect.stringMatching(/auction.*\.$/) });
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ // contract C8, L10-20
+      ...saved, split: [{ auction: { id: "lga_walk", name: "Walking auction" }, offers: [], gaps: [] }],
+    });
     expect(db.prepare("SELECT count(*) AS n FROM leadgen_dyn_auction_members").get()).toEqual({ n: 2 });
     db.prepare("DELETE FROM leadgen_dyn_auction_members WHERE auction_id = ? AND product_offer_id = ?").run(auction, id);
     const deleted = await request("DELETE", "/" + saved.id);
@@ -274,7 +276,7 @@ describe("product offer admin API", () => {
     const saved = await create();
     db.prepare(`UPDATE leadgen_dyn_price_lists SET starts_at = ?, ends_at = ? WHERE kind IN ('extra', 'code')`)
       .run("2026-12-01", "2026-12-08");
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
 
     const copy = await documentResponse("POST", "/" + saved.id + "/duplicate", 201);
     expect(copy.price_lists).toStrictEqual(saved.price_lists.map(list => ({ ...list, id: listId })));
@@ -298,7 +300,7 @@ describe("product offer admin API", () => {
     expect(await response.json()).toEqual({ error: refMessage, issues: [
       { path: "price_lists[1].items[1].product", code: "invalid_value", message: refMessage },
     ] });
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it("M2 rejects unsupported subscriptions on create and update before writing the offer", async () => {
@@ -316,7 +318,7 @@ describe("product offer admin API", () => {
     const updated = await request("PUT", "/" + saved.id, edit);
     expect(updated.status).toBe(400);
     expect(await updated.json()).toMatchObject({ error: message, issues: [{ path: "products[0].renews_into", message }] });
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it.each(["stripe", "paypro"] as const)("refuses a one-time main product on %s create and update", async provider => {
@@ -338,7 +340,7 @@ describe("product offer admin API", () => {
     const updated = await request("PUT", "/" + saved.id, edit);
     expect(updated.status).toBe(400);
     expect(await updated.json()).toEqual(issue);
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it.each(["special", "feature_unlock"] as const)("requires the Stripe %s route's App plan ID on create and update", async route => {
@@ -364,7 +366,7 @@ describe("product offer admin API", () => {
       const cleared = await request("PUT", "/" + saved.id, edit);
       expect(cleared.status).toBe(400);
       expect(await cleared.json()).toEqual(issue);
-      expect(await read(saved)).toEqual(saved);
+      expect(await read(saved)).toEqual({ ...saved, split: [] }); // contract C8, L10-20
     }
   });
 
@@ -392,7 +394,7 @@ describe("product offer admin API", () => {
     const updated = await request("PUT", "/" + saved.id, edit);
     expect(updated.status).toBe(400);
     expect(await updated.json()).toEqual({ error: message, issues: [3, 4].map(planIssue) });
-    expect(await read(saved)).toEqual(saved);
+    expect(await read(saved)).toEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 
   it("allows PayPro add-on routes and an unrouted Stripe add-on to use their catalog product ID", async () => {
@@ -429,8 +431,8 @@ describe("product offer admin API", () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ issues: [{ path: field + "[0].id" }] });
     }
-    expect(await read(a)).toStrictEqual(a);
-    expect(await read(b)).toStrictEqual(b);
+    expect(await read(a)).toStrictEqual({ ...a, split: [] }); // contract C8, L10-20
+    expect(await read(b)).toStrictEqual({ ...b, split: [] }); // contract C8, L10-20
   });
 
   it("answers missing offer operations and malformed JSON with plain errors", async () => {
@@ -462,7 +464,7 @@ describe("product offer admin API", () => {
       codes: { from_link: true, items: saved.codes.items.slice(82) } });
     expect(batch).toHaveBeenCalledTimes(2);
     expect(reduced.products).toHaveLength(83);
-    expect(await read(saved)).toStrictEqual(reduced);
+    expect(await read(saved)).toStrictEqual({ ...reduced, split: [] }); // contract C8, L10-20
   });
 
   it("rolls the whole save back if the final code insert fails", async () => {
@@ -477,6 +479,6 @@ describe("product offer admin API", () => {
     };
     const res = await request("PUT", "/" + saved.id, edit);
     expect(res.status).toBe(500);
-    expect(await read(saved)).toStrictEqual(saved);
+    expect(await read(saved)).toStrictEqual({ ...saved, split: [] }); // contract C8, L10-20
   });
 });

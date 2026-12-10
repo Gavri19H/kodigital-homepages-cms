@@ -115,6 +115,7 @@ function put(rules: unknown[], id: string | number = quote) {
 it("lists the active library for both quote IDs, flags this quote's placements, and keeps its screens and questions in page order", async () => {
   const expected = {
     rules: [],
+    part_popups: [], // contract fn-popups, L10-16
     popups: [
       { ...libraryPopup, placed: false }, { ...otherPopup, placed: false },
       { ...ended, placed: true }, { ...discount, placed: true }, { ...welcome, placed: true },
@@ -227,9 +228,10 @@ it.each([
   ["an archived pop-up", { popup: archivedPopup.section_public_id }, "popup", "invalid_popup", "Choose a pop-up section."],
   ["an unknown pop-up", { popup: mintPublicId("section") }, "popup", "invalid_popup", "Choose a pop-up section."],
   ["a screen as the pop-up", { popup: paywall.section_public_id }, "popup", "invalid_popup", "Choose a pop-up section."],
-  ["a pop-up as a screen", { where: [ended.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
-  ["an unplaced screen", { where: [libraryScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
-  ["another quote's screen", { where: [otherScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
+  // contract C28, L10-02
+  ["a pop-up as a screen", { where: [ended.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
+  ["an unplaced screen", { where: [libraryScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
+  ["another quote's screen", { where: [otherScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
   ["an unknown trigger", { trigger: { kind: "unrecognized" } }, "trigger.kind", "invalid_trigger_kind", "Choose one of the eight pop-up triggers."],
 ] as const)("rejects %s at its rule and preserves the previous settings", async (_name, change, field, code, message) => {
   expect((await put([exitRule])).ok).toBe(true);
@@ -359,12 +361,21 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   expect(warnings.children.map(line => line.textContent)).toEqual([
     "Sale ended", "Exit discount", "Welcome back",
   ].map(placementWarning));
+  // INT-F10 ruling: no-op save writes nothing — an untouched Save stays off, sends nothing, and the rules stay intact.
+  expect(ui.save.disabled).toBe(true);
+  ui.save.click();
+  await Promise.resolve();
+  expect(ui.fetch.mock.calls.some(([, request]) => request?.method === "PUT")).toBe(false);
+  expect((await get()).json.rules).toEqual(rules);
+  // A real edit still sends the displayed rules intact, apart from that edit.
+  changeField(ui.rows()[1]!, "once", "always");
   ui.save.click();
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
   const [path, init] = ui.fetch.mock.calls.find(([, request]) => request?.method === "PUT")!;
   expect(path).toBe(url());
-  expect(JSON.parse(String(init!.body))).toEqual({ rules });
-  expect((await get()).json.rules).toEqual(rules);
+  const edited = rules.map((rule, i) => i === 1 ? { ...rule, once: false } : rule);
+  expect(JSON.parse(String(init!.body))).toEqual({ rules: edited });
+  expect((await get()).json.rules).toEqual(edited);
 });
 
 it("uses the chosen question's own answer values and clears filters when the operator picks Any", async () => {
@@ -477,4 +488,29 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
   const saved = (await get()).json.rules as PopupRule[];
   expect(saved).toEqual([{ ...exitRule, trigger: { kind: "back_press" }, once: false }]);
   expect(saved[0]).not.toHaveProperty("shape");
+});
+
+// T12 GAP-W5 (walk-fit white checkout sheet over a dark page): the rule picks a
+// theme colour for the pop-up panel; empty keeps the theme card colour.
+it("T12 picks a rule's panel colour from the theme colours and saves it, and Card colour removes it", async () => {
+  const ui = await openTab([exitRule]);
+  const row = () => ui.rows()[0]!;
+  const panel = row().querySelector('[name="panel"]')!;
+  expect(panel.getAttribute("aria-label")).toBe("Panel colour");
+  expect(panel.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
+    ["", "Card colour (default)"], ["page_background", "Page background"], ["text_primary", "Text"],
+    ["button_primary_bg", "Button"], ["button_primary_text", "Button text"],
+  ]);
+  expect(panel.value).toBe("");
+  changeField(row(), "panel", "text_primary");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  expect((await get()).json.rules).toEqual([{ ...exitRule, panel: "text_primary" }]);
+
+  changeField(row(), "panel", "");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  const saved = (await get()).json.rules as PopupRule[];
+  expect(saved).toEqual([exitRule]);
+  expect(saved[0]).not.toHaveProperty("panel");
 });

@@ -4,12 +4,29 @@ export type PopupTrigger =
   | { kind: "leave_pointer" }
   | { kind: "back_press" }
   | { kind: "time_on_screen"; seconds: number }
+  | { kind: "part_percent"; part: string; percent: number }
   | { kind: "timer_end"; timer: string }
   | { kind: "condition"; condition: unknown }
   | { kind: "manual" };
 
 // T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
-export type PopupShape = "sheet" | "card" | "toast" | "sheet_card";
+export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full"] as const;
+export type PopupShape = typeof popupShapes[number];
+
+// Panel colour: a theme colour for the pop-up's panel. Its text takes the colour the
+// theme pairs with it, the way a button's text pairs with the button colour (or the
+// reverse pair). Absent = the theme's card colour, as before.
+export const POPUP_PANEL_TEXT = {
+  page_background: "text_primary",
+  text_primary: "page_background",
+  button_primary_bg: "button_primary_text",
+  button_primary_text: "button_primary_bg",
+} as const;
+export type PopupPanel = keyof typeof POPUP_PANEL_TEXT;
+export const popupPanels = Object.keys(POPUP_PANEL_TEXT) as PopupPanel[];
+
+const overlapChoices = ["wait_then_open", "skip_time", "replace", "open_top"] as const;
+type PopupOverlap = typeof overlapChoices[number];
 
 export interface PopupRule {
   id: string;
@@ -20,8 +37,14 @@ export interface PopupRule {
   once: boolean | "screen_visit";
   // Absent = the theme's pop-up shape.
   shape?: PopupShape;
+  // Absent = the theme's card colour.
+  panel?: PopupPanel;
   // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
   show_when?: unknown;
+  // Existing rules skip a trigger that fires while a pop-up is open.
+  if_another_open?: PopupOverlap;
+  // K9a-28 (lane 9a turn): never open another pop-up right after this one was declined. Absent = as today.
+  exit?: { never_right_after?: boolean };
 }
 
 export interface PopupsSettings {
@@ -33,8 +56,16 @@ type Issue = { path: string; code: string; message: string };
 type Report = (path: string, code: string, message: string) => void;
 
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
+const partId = /^[A-Za-z0-9_-]{1,64}$/;
 const maxRules = 20;
-export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast", "sheet_card"];
+// A pop-up that closes after its conversion reports the conversion only (live
+// exit offer: Claim sends converted, No thanks sends dismissed). Parts that
+// pause behind an open pop-up listen for this event as well as "popup_closed".
+export const POPUP_ENDED_EVENT = "lg-dyn-popup-ended";
+
+export function isPopupShape(value: unknown): value is PopupShape {
+  return popupShapes.some(shape => shape === value);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -66,7 +97,7 @@ function checkTrigger(trigger: unknown, report: Report): void {
   switch (trigger.kind) {
     case "after_answer": {
       keys.push("question", "value");
-      if (trigger.question !== undefined && !matches(trigger.question, /^[A-Za-z0-9_-]{1,64}$/)) {
+      if (trigger.question !== undefined && !matches(trigger.question, partId)) {
         report("trigger.question", "invalid_question", "Choose a question for this answer.");
       }
       const answer = trigger.value;
@@ -81,6 +112,16 @@ function checkTrigger(trigger: unknown, report: Report): void {
         report("trigger.seconds", "invalid_seconds", '"Time on a screen" needs between 1 and 600 seconds.');
       }
       break;
+    case "part_percent": {
+      keys.push("part", "percent");
+      const message = "Choose the part and a percent from 1 to 99.";
+      if (!matches(trigger.part, partId)) report("trigger.part", "invalid_part", message);
+      const percent = trigger.percent;
+      if (typeof percent !== "number" || !Number.isInteger(percent) || percent < 1 || percent > 99) {
+        report("trigger.percent", "invalid_percent", message);
+      }
+      break;
+    }
     case "timer_end":
       keys.push("timer");
       if (!matches(trigger.timer, /^timer:[A-Za-z0-9_-]+$/)) {
@@ -115,11 +156,11 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "show_when"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when", "if_another_open", "exit"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
-    report("id", "duplicate_id", "Choose a rule ID that is unique in this quote.");
+    report("id", "duplicate_id", "Choose a rule ID that is unique in this funnel.");
   } else {
     ids.add(rule.id);
   }
@@ -137,11 +178,26 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (rule.once !== undefined && typeof rule.once !== "boolean" && rule.once !== "screen_visit") {
     report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
   }
-  if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
-    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.");
+  if (rule.shape !== undefined && !isPopupShape(rule.shape)) {
+    report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.");
+  }
+  if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel)) {
+    report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
     report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");
+  }
+  if (rule.if_another_open !== undefined && !overlapChoices.includes(rule.if_another_open as PopupOverlap)) {
+    report("if_another_open", "invalid_if_another_open", "Choose whether to wait for the open pop-up to close, skip this time, replace it, or open on top.");
+  }
+  if (rule.exit !== undefined) {
+    if (!isRecord(rule.exit)) report("exit", "invalid_exit", "Choose the exit offer settings for this rule.");
+    else {
+      checkKeys(rule.exit, ["never_right_after"], report, "exit.");
+      if (rule.exit.never_right_after !== undefined && typeof rule.exit.never_right_after !== "boolean") {
+        report("exit.never_right_after", "invalid_never_right_after", "Turn Never right after another pop-up on or off.");
+      }
+    }
   }
 }
 
@@ -157,7 +213,7 @@ function checkSettings(value: unknown, issues: Issue[]): value is { rules: Store
     return false;
   }
   if (value.rules.length > maxRules) {
-    report("rules", "too_many_rules", `Use at most ${maxRules} pop-up rules per quote.`);
+    report("rules", "too_many_rules", `Use at most ${maxRules} pop-up rules per funnel.`);
     return false;
   }
   const ids = new Set<string>();
@@ -174,9 +230,11 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    // A rule without a shape or Only when keeps its published bytes: each key is added only when chosen.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, show_when }) => ({
-      id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(show_when !== undefined && { show_when }),
+    // Publish optional choices only when stored so existing rules keep their bytes.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when, if_another_open, exit }) => ({
+      id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(panel !== undefined && { panel }),
+      ...(show_when !== undefined && { show_when }), ...(if_another_open !== undefined && { if_another_open }),
+      ...(exit !== undefined && { exit }),
     })),
   };
 }

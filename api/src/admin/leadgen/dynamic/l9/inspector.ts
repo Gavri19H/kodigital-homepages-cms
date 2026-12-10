@@ -47,6 +47,101 @@ const paymentFields: TextField[] = CHECKOUT_PAYMENT_TEXT_FIELDS.map(({ key, paym
   return { key, id: "l9-payment-" + paymentKey.replace(/_/g, "-"), label, placeholder };
 });
 
+// Catalogue part-checkout "Messages" (funnel-cms-plan catalogue specs/60-offers.js MSG60): every text the visitor can
+// read, grouped by situation. Each row is the catalogue's "Shown when" label and today's text; the stored key is
+// found by that text, so the stored `texts.*` fields never change. Add-on messages show on the one-tap checkout.
+type MessageRow = readonly [label: string, text: string];
+const MESSAGE_GROUPS: readonly { label: string; mode?: TextField["mode"]; rows: readonly MessageRow[] }[] = [
+  { label: "Buttons and labels", rows: [["Pay button", "Pay"], ["Pay button with amount", "Pay {amount}"], ["While paying", "Processing"],
+    ["Try again button", "Try again"], ["Secure line", "Secure checkout"], ["Checkout not showing? link", "Checkout not showing?"],
+    ["Check again button", "Check again"], ["Wallet choice", "One-click payment"], ["Card choice", "Credit card"]] },
+  { label: "Card and bank problems", rows: [
+    ["Card declined", "Your payment was declined. Check your details or try another card."],
+    ["Payment did not go through", "We couldn’t complete this payment. Please try again."],
+    ["Bank did not approve", "Your bank did not approve this payment. Please try again."],
+    ["Bank return not verified", "We couldn’t verify this bank return. Please check your membership before paying again."],
+    ["Choose the plan from the bank check", "Choose the plan from your bank check to finish this payment."],
+    ["Wallet not on this device", "Wallet unavailable. You can pay by card."],
+    ["Total changed", "Your total is now {total}. Confirm this amount to pay."]] },
+  { label: "Loading problems", rows: [
+    ["Prices did not load", "Prices could not load. Please try again."], ["Prices: retry button", "Retry"],
+    ["No offer available", "This offer isn’t available right now."],
+    ["Payment form did not load", "Secure payment could not load. Please try again."],
+    ["Secure checkout did not open", "We couldn’t open secure checkout. Please try again."],
+    ["Could not prepare payment", "We couldn’t prepare secure payment. Please try again."],
+    ["Card form unavailable", "We couldn’t load the secure payment form. Please try again."],
+    ["Could not resume payment", "We couldn’t resume secure payment. Please try again."],
+    ["Could not save for a bank return", "We couldn’t save this checkout for a bank return. Please try again."]] },
+  { label: "Account problems", rows: [
+    ["Email missing", "Please enter your email before checking out."], ["Not signed in", "Please sign in before checking out."],
+    ["Sign-in not valid", "We couldn’t verify your sign-in. Please sign in again before checking out."],
+    ["Account not verified", "We couldn’t verify your account. Please try again."],
+    ["Account check failed", "We couldn’t check your membership account. Please try again."],
+    ["Account not prepared", "We couldn’t prepare your membership account. Please try again."],
+    ["Already a member", "You already have an active membership. Open Account to manage your plan instead of checking out again."],
+    ["Status check failed", "We couldn’t check your membership status. Please try again."]] },
+  { label: "Plan and price problems", rows: [
+    ["Plan no longer exists", "This membership plan is no longer available. Please choose another plan."],
+    ["Plan not available", "This membership plan is not available. Please choose another plan."],
+    ["Plan did not load", "We couldn’t load this membership plan. Please try again."],
+    ["Offer not available", "This membership offer is not available. Please choose another plan."],
+    ["Selection not valid", "Checkout is unavailable for this selection. Please go back and choose your plan again."],
+    ["Total not confirmed (plan)", "We couldn’t confirm today’s total for this plan. Please choose another plan."],
+    ["Total not confirmed", "We couldn’t confirm today’s total. Please try again."],
+    ["Discount not applied", "We couldn’t apply your introductory discount. Please try again."],
+    ["Membership not started", "We couldn’t start your membership. Please try again."]] },
+  { label: "Busy, please wait", rows: [
+    ["Checkout already running", "A membership checkout is already in progress. Please wait a moment and try again."],
+    ["Too many tries", "Too many payment attempts. Please wait a minute and try again."], ["Try in a moment", "Please try again in a moment."],
+    ["Could not start checkout", "Could not start membership checkout. Please try again."],
+    ["Could not replace the old checkout", "We couldn’t replace your previous checkout. Please try again."],
+    ["Attempt replaced", "This checkout attempt was replaced. Please try again."],
+    ["Membership not active yet", "The subscription is not active yet. Please try again."],
+    ["Membership can no longer finish", "This subscription can no longer be finalized."],
+    ["Checkout not confirmed", "We couldn’t confirm this membership checkout."],
+    ["Purchase status unknown", "We couldn’t confirm your purchase status. Please try again in a moment."]] },
+  { label: "PayPro", rows: [
+    ["Choose the plan from PayPro", "Choose the plan from your PayPro checkout to finish this payment."],
+    ["PayPro waiting", "Your PayPro checkout is awaiting confirmation. Please wait before trying another payment."],
+    ["PayPro declined", "Your payment was declined. You can try again."],
+    ["PayPro not confirmed yet", "We can’t confirm your PayPro payment yet. Please check again in a moment."],
+    ["PayPro pending", "Your PayPro checkout is awaiting confirmation."],
+    ["PayPro order on hold", "Your PayPro order is awaiting payment confirmation."],
+    ["PayPro order on hold, with number", "Your PayPro order is awaiting payment confirmation. Order {order}."],
+    ["Another checkout open", "Another checkout is still open. Please check again in a moment."],
+    ["PayPro: already a member", "You already have an active membership."]] },
+  { label: "Add-on messages", mode: "one_tap", rows: [
+    ["Already owned", "You already own this add-on."], ["Sign in to add", "Sign in to your account to add this item."],
+    // The catalogue drew "Add a card to buy this add-on."; the stored field keeps today's wording as its placeholder.
+    ["No saved card", "We couldn't charge this add-on because no card is saved. No purchase was made. Please continue with the skip button."],
+    ["Declined", "Your payment was declined. Please try again."], ["Not confirmed", "We couldn’t confirm this add-on. Please try again."],
+    ["Check your account", "We couldn’t confirm this add-on. Check your account for the purchase."],
+    ["Bank result not verified", "We couldn’t verify the bank result. Check your account for the purchase."],
+    ["Total changed", "Your total is now {total}. Choose the offer again to confirm this amount."],
+    ["Total changed (PayPro)", "Your total is now {total}. Refresh the offer and select the add-on again."],
+    ["Saved card can’t be used", "This saved payment method is unavailable for this purchase."]] },
+];
+const sameText = (left?: string, right?: string) => left !== undefined && right !== undefined &&
+  left.replace(/[’‘]/g, "'") === right.replace(/[’‘]/g, "'");
+// Each group's fields, matched by today's text; a field no row names stays in the group that holds its neighbours.
+export const checkoutMessageGroups = MESSAGE_GROUPS.map(group => ({
+  ...group,
+  fields: group.rows.map(([label, text]) => {
+    const field = [...paymentFields, ...textFields].find(candidate => sameText(candidate.placeholder, text));
+    if (!field) throw new Error("No Checkout text matches the catalogue row " + label);
+    return { ...field, label, mode: undefined };
+  }),
+}));
+const groupedKeys = new Set(checkoutMessageGroups.flatMap(group => group.fields.map(field => field.key)));
+const leftOver = paymentFields.filter(field => !groupedKeys.has(field.key));
+if (leftOver.length) throw new Error("Checkout texts with no message group: " + leftOver.map(field => field.key).join(", "));
+
+function messageGroups(): string {
+  return checkoutMessageGroups.map(({ label, mode, fields }, index) =>
+    `<details class="form-group" data-l9-messages="${index}"${modeAttributes(mode)}${index === 0 ? " open" : ""}>` +
+    `<summary class="form-label">${escapeHtml(label)} (${fields.length})</summary>${fields.map(textInput).join("")}</details>`).join("");
+}
+
 // Ticks stored only while on, except the original save-line tick.
 const flags = [
   ["cross_unit", "l9-cross-unit", "Cross out the old unit price too"],
@@ -171,6 +266,7 @@ const script = `(function () {
     row.setAttribute('data-l9-preview-plan', '');
     if (product.key === picked) row.setAttribute('data-picked', '');
     var copy = row.appendChild(doc.createElement('span'));
+    if (item.heading) copy.appendChild(doc.createElement('small')).textContent = item.heading;
     copy.appendChild(doc.createElement('b')).textContent = item.name || product.name;
     [item.badge, item.note, item.ribbon || (product.key === props.most_popular ? props.popular_text || 'Most popular' : '')].forEach(function (text) {
       if (text) copy.appendChild(doc.createElement('small')).textContent = text;
@@ -354,6 +450,9 @@ const script = `(function () {
       });
     },
     collect: function (node, root) {
+      // The V2 wrapper tracks real input events for this slot. A pristine
+      // slot must not normalize saved flags, text order, or variable spans.
+      if (root.checkoutInputs && !root.checkoutInputs.size) return;
       var props = node.props || (node.props = {});
       var vars = props.dyn && props.dyn.vars;
       var savedTexts = props.texts || {};
@@ -372,12 +471,20 @@ const script = `(function () {
       if (sourceId && kind === 'auction') props.source = { auction: sourceId };
       else if (sourceId && kind === 'offer') props.source = { offer: sourceId };
       else delete props.source;
-      props.mode = root.querySelector('#l9-mode').value;
-      props.show = {};
-      parts.forEach(function (key) { props.show[key] = root.querySelector('#l9-show-' + key).checked; });
-      props.plans_look = root.querySelector('#l9-plans-look').value;
-      props.price_shown = root.querySelector('#l9-price-shown').value;
-      props.show_save_line = root.querySelector('#l9-show-save-line').checked;
+      function collectSetting(key, value, fallback) {
+        if (props[key] !== undefined || value !== fallback) props[key] = value;
+      }
+      collectSetting('mode', root.querySelector('#l9-mode').value, defaults.mode);
+      parts.forEach(function (key) {
+        var checked = root.querySelector('#l9-show-' + key).checked;
+        if ((props.show && props.show[key] !== undefined) || checked !== defaults.show[key]) {
+          if (!props.show) props.show = {};
+          props.show[key] = checked;
+        }
+      });
+      collectSetting('plans_look', root.querySelector('#l9-plans-look').value, defaults.plans_look);
+      collectSetting('price_shown', root.querySelector('#l9-price-shown').value, defaults.price_shown);
+      collectSetting('show_save_line', root.querySelector('#l9-show-save-line').checked, false);
       flags.forEach(function (flag) {
         if (root.querySelector('#' + flag.id).checked) props[flag.key] = true;
         else delete props[flag.key];
@@ -428,9 +535,11 @@ export const checkoutInspector: DynInspectorGroup = {
       ${select("l9-price-shown", "Price shown", [["per_day", "Per day"], ["per_week", "Per week"], ["total", "Total"]])}
       ${plansSettingsHtml()}
       ${checkbox(flags[0][1], flags[0][2])}
-      ${textFields.map(field => (tickBefore[field.key] ?? "") + textInput(field) + (tickAfter[field.key] ?? "")).join("")}
-      <details class="form-group"><summary class="form-label">Payment wording</summary>
-        ${paymentFields.map(textInput).join("")}</details>`;
+      ${textFields.filter(field => !groupedKeys.has(field.key))
+        .map(field => (tickBefore[field.key] ?? "") + textInput(field) + (tickAfter[field.key] ?? "")).join("")}
+      <fieldset class="form-group lg-inspector-field"><legend class="form-label">Messages</legend>
+        <p class="form-help">Every text the visitor can read, grouped by situation. Each field shows today’s text; clear it to go back to the default. Values in { } are picked with the + button.</p>
+        ${messageGroups()}</fieldset>`;
   },
   script,
 };

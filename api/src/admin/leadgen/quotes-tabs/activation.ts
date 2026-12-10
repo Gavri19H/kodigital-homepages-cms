@@ -30,7 +30,7 @@ function preflightCodeLabel(code: string): string {
 export function problemFixLabel(fixUrl: string): string {
   if (fixUrl.startsWith("/admin/settings")) return "Open site settings";
   if (fixUrl.includes("/sections/")) return "Edit Section";
-  if (fixUrl.includes("/quotes/")) return "Open Quote Builder";
+  if (fixUrl.includes("/quotes/")) return "Open Funnel Builder";
   return "Fix";
 }
 
@@ -41,7 +41,7 @@ export function problemFixLabel(fixUrl: string): string {
 // by severity. The ES5 re-renderer mirrors this EXACT copy.
 // ---------------------------------------------------------------------------
 
-function publishChipCounts(preflight: ActivationPreflight | null): { errors: number; warnings: number } {
+export function publishChipCounts(preflight: ActivationPreflight | null): { errors: number; warnings: number } {
   if (preflight === null) return { errors: 0, warnings: 0 };
   const problems = preflight.problems ?? [];
   return {
@@ -134,7 +134,7 @@ function renderPreflightPanelBody(preflight: ActivationPreflight | null): string
 <ul class="lg-preflight-pass">${items}</ul>${problemsHtml}`;
   }
   const cards = preflight.blocks.map(renderPreflightBlockCard).join("");
-  return `<p class="lg-preflight-blocked-title">Cannot activate this Quote.</p>${cards}${problemsHtml}`;
+  return `<p class="lg-preflight-blocked-title">Cannot activate this funnel.</p>${cards}${problemsHtml}`;
 }
 
 
@@ -303,12 +303,12 @@ function renderPublishReasons(preflight: ActivationPreflight): string {
   const rows = reasons
     .map((r) => `<li data-publish-reason>${escapeHtml(r.text)}${renderPublishReasonFix(r)}</li>`)
     .join("");
-  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this Quote cannot be published"><span class="lg-publish-why-title">To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
+  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this funnel cannot be published"><span class="lg-publish-why-title">To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
 }
 
 
 // Activation panel (§17 per-site + the 05 §5.2 preflight panel).
-export function renderActivationPanel(activation: ActivationBody | null): string {
+export function renderActivationPanel(activation: ActivationBody | null, publishControls = ""): string {
   const preflight = activation?.activation_preflight ?? null;
   const sites = activation?.sites ?? [];
   const rows = sites
@@ -331,6 +331,6 @@ export function renderActivationPanel(activation: ActivationBody | null): string
     <h3>Site activation</h3>
     <p class="form-help">At most one enabled root (blank slug) per site. Activating a second root while one is enabled is rejected — disable it or set a slug.</p>
     <div id="lg-activation-list">${rows || `<p class="form-help" data-empty-activation>No sites available.</p>`}</div>
-  </div>
+  </div>${publishControls}
 </div>`;
 }

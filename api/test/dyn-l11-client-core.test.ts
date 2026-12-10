@@ -16,13 +16,14 @@ interface ClientModule {
   setAccountRunner(fn: (cell: ProjectedCell, ctx: Context & {
     quotePublicId: string; emit: Emit; answers(): Values;
   }) => void | Promise<void>): void;
-  setPixelRunner(fn: (cell: ProjectedCell, ctx: Context & { eventId: string; test: boolean }) => string[]): void;
+  setPixelRunner(fn: (cell: ProjectedCell, ctx: Context & { eventId: string; test: boolean }) => string[], parts?: unknown): void;
 }
 interface Hooks {
   boot(engine: unknown): void;
   screenEnter(index: number, section: LgSectionConfig, el: MiniNode): void;
   screenLeave(index: number, section: LgSectionConfig): void;
   answer(key: string, value: unknown): void;
+  beforeNext(): unknown;
   ruleValue(id: string): unknown;
 }
 interface Post {
@@ -261,9 +262,17 @@ describe("L11 connector pack", () => {
       server("also-safe", ["answer:goal"]), server("other-screen", ["answer:unneeded"], { screens: ["result"] }),
     ] });
     b.answer("code", marker);
-    expect(b.emit).toHaveBeenLastCalledWith("answer", {
-      question_key: "code", answer: "", answer_words: "", first_answer: true, position: 2,
-    });
+    // A typed answer is reported once, when the visitor moves on from its screen.
+    expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toHaveLength(0);
+    b.enter(1);
+    expect(b.hooks.beforeNext()).toBeUndefined();
+    // contract B18, L9b-07
+    expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toHaveLength(0);
+    b.leave(1, 2);
+    expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toEqual([["answer", {
+      question_key: "code", answer: "", answer_words: "", first_answer: true, position: 2, screen_id: "account",
+    }]]);
+    b.enter(1);
     // Also defend the public event receiver if another emitter supplies the raw answer.
     b.emit("answer", { question_key: "confirmation", answer: marker, answer_words: marker });
     await settle();
@@ -571,6 +580,9 @@ describe("L11 connector pack", () => {
 
   it("emits screen identity, rounded dwell, depth crossings and named parts once per visit", async () => {
     const b = await browser();
+    // Part seen ships in the pixel pack (parts.ts).
+    const partsPath = "../src/public/leadgen/dynamic/l11/client/parts";
+    b.pack.setPixelRunner(() => [], ((await import(partsPath)) as { watchParts: unknown }).watchParts);
     const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
     b.boot({ part_seen: [server("hero", [], { parts: ["hero"] }), server("goal", [], { parts: ["part-goal"] })] });
     b.enter(0);
@@ -630,6 +642,7 @@ describe("L11 connector pack", () => {
     secret.value = "private@example.com";
     secret.fire("change");
     b.answer("confirmation", secret.value);
+    b.hooks.beforeNext();
     expect(b.emit).toHaveBeenLastCalledWith("answer", {
       question_key: "confirmation", answer: "", answer_words: "", position: 2, first_answer: false,
     });

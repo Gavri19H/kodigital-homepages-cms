@@ -301,8 +301,9 @@ test.describe("#11D — Templates tab", () => {
   // (create-time; a later default swap never retroactively re-skins an
   // existing funnel). The quote's auto-created FIRST funnel is deliberately
   // NOT seeded this way (STAGING-SIGNOFF §6 owner-decision disclosure).
-  const SET_QUOTE_DEFAULT = "Set as this quote’s default"; // U+2019, exactly as the island renders it
-  test("#11D 'Set as this quote's default' is a single atomic PER-QUOTE swap (D5) — the default-template mechanism", async ({ page }) => {
+  // contract C28, L10-02
+  const SET_QUOTE_DEFAULT = "Set as this funnel’s default"; // U+2019, exactly as the island renders it
+  test("#11D 'Set as this funnel's default' is a single atomic PER-QUOTE swap (D5) — the default-template mechanism", async ({ page }) => {
     const u = uniqueTag("11d-def");
     const seed = await seedQuote(apiCtx, "11d-def", true);
     const other = await seedQuote(apiCtx, "11d-def-other", true);
@@ -316,7 +317,8 @@ test.describe("#11D — Templates tab", () => {
     await chip1.locator("[data-tpl-more]").click();
     await page.locator(".lg-tpl2-tpl-menu button", { hasText: SET_QUOTE_DEFAULT }).click();
     await expect(chip1).toHaveClass(/is-default/, { timeout: 10_000 });
-    await expect(chip1.locator(".lg-tpl2-tpl-chip-default-badge")).toHaveText("DEFAULT FOR THIS QUOTE");
+    // contract C28, L10-02
+    await expect(chip1.locator(".lg-tpl2-tpl-chip-default-badge")).toHaveText("DEFAULT FOR THIS FUNNEL");
 
     await chip2.locator("[data-tpl-more]").click();
     await page.locator(".lg-tpl2-tpl-menu button", { hasText: SET_QUOTE_DEFAULT }).click();

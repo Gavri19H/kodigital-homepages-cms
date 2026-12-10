@@ -63,7 +63,11 @@ async function makeLink(options: { mark: boolean; force?: string; site?: string 
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   const result = await response.json<{ url: string; expires_at: string }>();
-  expect(Object.keys(result).sort()).toEqual(["expires_at", "url"]);
+  // contract B11, L9a-09: This fixture has no placed Checkout that can use a forced offer.
+  // contract scr-test-links#A3, L9b-22
+  expect(Object.keys(result).sort()).toEqual(
+    options.force === undefined ? ["expires_at", "explainer", "url"] : ["expires_at", "explainer", "url", "warning"],
+  );
   expect(result.expires_at).toBe(expiry.toISOString());
   return new URL(result.url);
 }

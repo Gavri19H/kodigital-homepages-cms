@@ -279,6 +279,7 @@ jobs:
       #   - 0090_dynfunnel_l10_payments.sql
       #   - 0091_dynfunnel_l11_connectors.sql
       #   - 0092_dynfunnel_l11_delivery.sql
+      #   - 0093_leadgen_test_visits.sql
       #   - 0093_dynfunnel_l12_flow.sql
       #   - 0094_dynfunnel_spare_a.sql
       #   - 0095_dynfunnel_spare_b.sql

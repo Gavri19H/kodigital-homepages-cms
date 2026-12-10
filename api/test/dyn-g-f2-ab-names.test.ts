@@ -114,7 +114,8 @@ describe("saving, rule fields and quote copies", () => {
     expect(await request("PUT", path, settings)).toEqual({ settings });
     expect(JSON.parse((await stored(quote.id))!)).toEqual(settings);
     expect(await request("PUT", path, { v: 1, ab_names: [{ variant: "lgn_elsewhere", name: "x" }] }, 400)).toEqual({ issues: [
-      { path: "ab_names[0].variant", code: "unknown_ab_version", message: "Choose an A/B version of this quote for name row 1." },
+      // contract C28, L10-02
+      { path: "ab_names[0].variant", code: "unknown_ab_version", message: "Choose an A/B version from this funnel for name row 1." },
     ] });
     expect(JSON.parse((await stored(quote.id))!)).toEqual(settings);
   });
@@ -123,7 +124,11 @@ describe("saving, rule fields and quote copies", () => {
     const { quote } = await quoteWithTwoVersions();
     expect(await l12RuleFields.fields({ db, quoteId: quote.id })).toEqual([]);
     expect(await l12RuleFields.fields({ db, quoteId: 0 })).toEqual([]);
+    // INT-F10 ruling: no-op save writes nothing. Saving the empty default stores no Flow settings…
     await request("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1 });
+    expect(await l12RuleFields.fields({ db, quoteId: quote.id })).toEqual([]);
+    // …a real setting does.
+    await request("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, codes: true });
     const field = {
       internal_field: "dyn:l12:opened_with_back", label: "Opened with Back", group: "visitor",
       choices: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }],
@@ -189,6 +194,7 @@ describe("Flow tab A/B version rows", () => {
     expect(rows.map(row => row.querySelector("[data-l12-version-name]")!.textContent)).toEqual(["Walk - version A", "Walk - version B"]);
     expect(rows[1]!.querySelector('[name="ab_name"]')!.value).toBe("twelve_default");
     rows[0]!.querySelector('[name="ab_name"]')!.value = " control ";
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
     await settleRequests();
     const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
@@ -200,9 +206,12 @@ describe("Flow tab A/B version rows", () => {
   it("keeps working when the read has no version list", async () => {
     const { panel, fetch } = await open({ v: 1 }, null);
     expect(panel.querySelectorAll("[data-l12-version]")).toEqual([]);
+    // INT-F10 ruling: no-op save writes nothing. A real edit saves without a version list.
+    panel.querySelector('[name="codes"]')!.checked = true;
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
     await settleRequests();
     const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
-    expect(JSON.parse(String(put[1]!.body))).toEqual({ v: 1 });
+    expect(JSON.parse(String(put[1]!.body))).toEqual({ v: 1, codes: true });
   });
 });

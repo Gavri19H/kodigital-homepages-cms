@@ -20,6 +20,7 @@
 // leak into the surrounding admin/page CSS.
 
 import type { DefaultFunnelDesign } from "./tokens";
+import { mediaUrl } from "../../../view-models/media-url";
 // v2.5 (13 §13.1): the theme module's widened design (EffectiveFunnelDesign =
 // the SAME FunnelDesign structure with resolved/scaled leaf values) + the role
 // vocabulary the frame-region rules resolve through. theme.ts has no runtime
@@ -29,14 +30,21 @@ import type { DefaultFunnelDesign } from "./tokens";
 // R2 P8 M2: readButtonCasing reads theme_json.button_defaults.casing off its
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
-import { FUNNEL_TOKEN_ROLES, baseTokenForRole, readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx } from "../theme";
-import type { EffectiveButtonStyle, EffectiveFunnelDesign } from "../theme";
+import {
+  FUNNEL_TOKEN_ROLES, THEME_OWN_FONT_FAMILY, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
+  funnelPartShape, isDarkPage, parseHexColor,
+  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, readThemeFontMedia, readThemeTextStyle,
+  relativeLuminance,
+} from "../theme";
+import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
 
 // The scope every rule is nested under. Stage B sets this attribute on the
 // funnel shell root; the same attribute value is the design id.
 export const FUNNEL_DESIGN_SCOPE_ATTR = "data-funnel-design";
 export const DEFAULT_FUNNEL_SCOPE = '[data-funnel-design="default-funnel"]';
+
+const LINE_HEIGHT_FACTORS = { tight: 0.9, normal: 1, airy: 1.2 } as const;
 
 // OWNER 2026-08-24 — the layer a disclosure's region rises to so its pop-up can
 // paint over the page. Named and declared ONCE because the number only means
@@ -140,7 +148,14 @@ function selfHostedFontFacesForDesign(design: DefaultFunnelDesign | EffectiveFun
       if (stack.includes(`'${family}'`)) referenced.add(family);
     }
   }
-  return selfHostedFontFaceCss(referenced);
+  const bundledFaces = selfHostedFontFaceCss(referenced);
+  const font = readThemeFontMedia(design);
+  if (!font) return bundledFaces;
+  return rule("@font-face", {
+    "font-family": THEME_OWN_FONT_FAMILY,
+    src: `url(${mediaUrl(font.ref)}) format("${font.format}")`,
+    "font-display": "swap",
+  }) + bundledFaces;
 }
 
 // P6 (deliverable 3): the THEME-level button-style rules (Images 38-40). These
@@ -534,6 +549,47 @@ export function selectedMarkCardRules(
   ];
 }
 
+export interface BackButtonSurface {
+  backgrounds: readonly string[];
+  roles: EffectiveTokens["roles"];
+  cardFilled: boolean;
+}
+
+// Back may sit on several translucent layers above the page. Score the
+// preferred ink and palette roles on the painted fill using the unrounded ratio.
+export function backButtonInk(
+  design: EffectiveFunnelDesign,
+  preferred: string,
+  surface?: BackButtonSurface,
+): string {
+  let fill = compositeHexOver(design.page.backgroundColor, "#FFFFFF") ?? "#FFFFFF";
+  if (surface) {
+    for (const background of surface.backgrounds) fill = compositeHexOver(background, fill) ?? fill;
+    if (surface.cardFilled) fill = compositeHexOver(design.color.card, fill) ?? fill;
+  }
+  const fillLuminance = relativeLuminance(parseHexColor(fill)!);
+  const ratio = (ink: string) => {
+    const painted = compositeHexOver(ink, fill);
+    if (painted === null) return 0;
+    const luminance = relativeLuminance(parseHexColor(painted)!);
+    return (Math.max(luminance, fillLuminance) + 0.05) / (Math.min(luminance, fillLuminance) + 0.05);
+  };
+  if (ratio(preferred) >= WCAG_AA_MIN_CONTRAST) return preferred;
+
+  let bestInk = design.page.textColor;
+  let bestRatio = ratio(bestInk);
+  for (const role of FUNNEL_TOKEN_ROLES) {
+    const ink = surface?.roles[role] ?? baseTokenForRole(design, role);
+    const contrast = ratio(ink);
+    if (contrast > bestRatio) {
+      bestInk = ink;
+      bestRatio = contrast;
+    }
+  }
+  if (bestRatio >= WCAG_AA_MIN_CONTRAST) return bestInk;
+  return ratio("#000000") >= ratio("#FFFFFF") ? "#000000" : "#FFFFFF";
+}
+
 // Gap-fix G row 1 - the frame back button's two ADDITIVE looks: style
 // "round_icon" (a round, icon-only button; the label stays the accessible
 // name) and position "beside_progress" (the button opens the progress row).
@@ -712,6 +768,17 @@ export function vehicleQuestionCss(design: DefaultFunnelDesign | EffectiveFunnel
     rule(`${g} > .lg-other-trigger`, full) +
     `}`
   );
+}
+
+export function pictureTileCss(tileSize: import("../../dynamic/l2/shared/media-markup").TileSize, pixels: number): string {
+  return rule(`.lg-card-grid[data-l2-tile="${tileSize}"] > .lg-card > .lg-card-img`, {
+    width: tileSize === "fill_row" ? "100%" : `${pixels}px`,
+    "max-width": "100%",
+    height: "auto",
+    "max-height": "none",
+    "aspect-ratio": "1",
+    "object-fit": "cover!important",
+  });
 }
 
 // tokens → the full scoped chrome stylesheet for one funnel design. `scope`
@@ -1105,12 +1172,15 @@ export function funnelChromeCss(
   );
 
   // ---- back button (§14.2 backButton) -------------------------------------
+  const themedBack = followTheme(design);
+  const pageBackInk = themedBack ? backButtonInk(design, backButton.color) : backButton.color;
+  const themedFrame = opts?.frameRegions === true && themedBack;
   out.push(
     rule(`${scope} .lg-back`, {
       background: "none",
       border: "0",
       cursor: "pointer",
-      color: backButton.color,
+      color: themedFrame ? `var(--lg-back-ink,${pageBackInk})` : pageBackInk,
       "font-size": backButton.fontSize,
       "font-family": "inherit",
       padding: "0",
@@ -1119,7 +1189,9 @@ export function funnelChromeCss(
       gap: spacing.xs,
       "min-height": "44px",
     }),
-    rule(`${scope} .lg-back:hover`, { color: backButton.hoverColor }),
+    rule(`${scope} .lg-back:hover`, {
+      color: themedFrame ? `var(--lg-back-hover-ink,${backButton.hoverColor})` : backButton.hoverColor,
+    }),
   );
 
   // ---- disclosure link (§14.2 disclosure) ---------------------------------
@@ -1243,6 +1315,25 @@ export function funnelChromeCss(
     rule(`${scope} .lg-subheadline`, { "font-size": "15px" }),
   );
   mobile.push(rule(`${scope} .lg-headline`, { "font-size": headline.fontSizeMobile }));
+
+  const textStyle = readThemeTextStyle(design);
+  if (textStyle?.line_height) {
+    const factor = LINE_HEIGHT_FACTORS[textStyle.line_height];
+    const card = `${scope} .lg-question-card`;
+    // Body copy, question labels and subheadlines inherit normal. Measure one
+    // inherited line in the body font, then pass down a unitless ratio so each
+    // child's own font size determines its leading. Older CSS engines that
+    // cannot divide two lengths still scale the inherited line.
+    out.push(
+      rule(card, { "line-height": `${factor}lh` }),
+      rule(card, { "line-height": `calc(1lh / 1em * ${factor})` }),
+      rule(`${scope} .lg-headline`, { "line-height": `calc(${headline.lineHeight} * ${factor})` }),
+    );
+  }
+  if (textStyle?.small_labels === "as_written") {
+    // Both category-label renderers put the default tracking inline.
+    out.push(rule(`${scope} .lg-category`, { "text-transform": "none", "letter-spacing": "normal!important" }));
+  }
 
   // ---- range question (§14.2 rangeQuestion) -------------------------------
   out.push(
@@ -3143,6 +3234,78 @@ export function funnelChromeCss(
     }),
   );
 
+  const fieldDefaults = readFieldDefaults(design);
+  if (fieldDefaults?.look === "filled" || fieldDefaults?.look === "underline") {
+    const underline = fieldDefaults.look === "underline";
+    const wash = isDarkPage(page.backgroundColor) ? cardPanel.backgroundWash : color.primaryWash;
+    const borderWidth = Number.parseFloat(funnelPartShape(design)?.borderWidth ?? input.border);
+    out.push(rule(`${scope} .lg-input`, {
+      // Keep the dropdown chevron and the existing resting, focus and error border colours.
+      "background-color": underline ? "transparent" : wash,
+      "border-style": "none none solid",
+      // Even on a borderless theme the line must be able to show focus and errors.
+      ...(borderWidth === 0 ? { "border-bottom-width": "1px !important" } : {}),
+      // A field can carry inline corners, but an underline always has square ends.
+      ...(underline ? { "border-radius": "0 !important" } : {}),
+    }));
+  }
+  if (fieldDefaults?.label === "inside_field") {
+    const label = `${scope} .lg-label`;
+    // Text inputs and contact names keep the label beside the input or its
+    // icon box. A dropdown with an error slot puts the select in a sibling box.
+    const fields = [".lg-input", ".lg-field-box > .lg-input", ".lg-field-boxed > .lg-dropdown"];
+    const insideLabels = fields.map(field => `${label}:has(+ ${field})`).join(",");
+    const labelledInputs = fields.map(field => `${label} + ${field}`).join(",");
+    const stackLabels = [".lg-dropdown", ".lg-field-boxed > .lg-dropdown"]
+      .map(field => `${scope} .lg-stack > .lg-label:has(+ ${field})`);
+    out.push(
+      rule(insideLabels, {
+        position: "relative",
+        "z-index": "1",
+        height: "1rem",
+        "line-height": "1rem",
+        "margin-bottom": "-1rem",
+        top: "0.25rem",
+        "padding-inline": "1rem",
+        "font-size": "0.75rem",
+        color: subheadline.color,
+        overflow: "hidden",
+        "white-space": "nowrap",
+        "text-overflow": "ellipsis",
+        "pointer-events": "none",
+      }),
+      rule(`${label}:has(+ .lg-field-box > .lg-field-icon)`, { "padding-left": "42px" }),
+      // A Stack inserts its own gap between a dropdown caption and its select.
+      // An empty first track offsets the caption by exactly that inherited gap.
+      rule(stackLabels.join(","), {
+        display: "grid", "grid-template-rows": "0 1rem", "row-gap": "inherit",
+        width: "100%", "box-sizing": "border-box", overflow: "clip visible",
+      }),
+      rule(stackLabels.map(selector => selector + "::before").join(","), { content: '""' }),
+      // Fixed-width fields carry their alignment as inline auto margins.
+      // Keep the caption over the same field even in a wider question card.
+      ...([["auto", "center"], ["0", "right"]] as const).map(([right, align]) => {
+        const aligned = `[style*="margin-left:auto"][style*="margin-right:${right}"]`;
+        return rule([
+          `${label}:has(+ .lg-input${aligned})`, `${label}:has(+ .lg-field-box${aligned})`,
+          `${label}:has(+ .lg-field-boxed > .lg-dropdown${aligned})`,
+        ].join(","), { "text-align": align });
+      }),
+      rule(`${label} + .lg-dropdown,${label} + .lg-field-boxed:has(> .lg-dropdown)`, { "margin-top": "0" }),
+      // fieldStyleAttr writes vertical padding inline for a sized field.
+      // Reserve a line for the label at every size, including that case.
+      rule(labelledInputs, {
+        display: "block",
+        "min-height": `max(${input.minHeight}, 3rem, 3em)`,
+        "padding-top": "1.375rem !important",
+        "padding-bottom": "0.25rem !important",
+      }),
+    );
+  }
+  if (fieldDefaults?.focusRole !== undefined) {
+    out.push(rule(`${scope} .lg-input:focus`, { outline: `2px solid ${input.focusBorderColor}`, "outline-offset": "2px" }));
+  }
+
   // ---- P6 theme button-style rules (deliverable 3) ------------------------
   // Emitted here — after every base per-component rule, BEFORE the opt-in
   // frame-region block — so the no-frame sheet stays a byte-stable PREFIX of
@@ -3334,6 +3497,27 @@ export function funnelChromeCss(
       rule(`${scope} .lg-frame-slot--w-s`, { "max-width": cardPanel.widthS }),
       rule(`${scope} .lg-frame-slot--w-m`, { "max-width": cardPanel.widthM }),
       rule(`${scope} .lg-frame-slot--w-l`, { "max-width": cardPanel.widthL }),
+    );
+    if (themedFrame) {
+      const layouts = ":is(.lg-columns,.lg-grid-container)";
+      // A stretched vertical group shares the section's center line. A layout
+      // in a grid cell, placed box or slide takes its width from that part.
+      const stretchGroup = '.lg-stack[data-direction="vertical"][data-align="stretch"]';
+      const insideOtherBox = `.lg-question-card :not(${stretchGroup}) *`;
+      const pageLayout = `.lg-frame-slot .lg-question-card ${layouts}:not(${insideOtherBox})`;
+      out.push(
+        rule(`${scope}.lg-frame:has(${pageLayout})`, { container: "lg-page / inline-size" }),
+        // Measure the frame's content box so a scrollbar or an embedded frame
+        // is accounted for. Equal margins keep the part centered in the slot.
+        `@container lg-page (min-width: ${breakpoints.desktopMin}){` +
+          rule(`${scope} ${pageLayout}`, {
+            width: "100cqi",
+            "margin-inline": "calc(50% - 50cqi)",
+            "box-sizing": "border-box",
+          }) + "}",
+      );
+    }
+    out.push(
       // R7 U12 FIX 3b (conductor ruling, "no double card, both directions"):
       // this class NO LONGER paints a box. The unit-level `.lg-question-card`
       // (base sheet, above) is now the SINGLE SOURCE for the golden card look,
@@ -4309,12 +4493,13 @@ export function funnelChromeCss(
       }),
     );
     // numbered active circle + icon thumb honour the progress color_role.
+    const { numberedStepInk = color.card }: EffectiveFunnelDesign = design;
     for (const role of FUNNEL_TOKEN_ROLES) {
       out.push(
         rule(`${scope} .lg-frame-progress--role-${role}.lg-frame-progress--numbered .lg-step[data-active]`, {
           background: baseTokenForRole(design, role),
           "border-color": baseTokenForRole(design, role),
-          color: color.card,
+          color: numberedStepInk,
         }),
         rule(`${scope} .lg-frame-progress--role-${role}.lg-frame-progress--icon_on_track .lg-progress-fill::after`, {
           background: `${baseTokenForRole(design, role)}`,

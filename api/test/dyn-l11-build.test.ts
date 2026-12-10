@@ -120,6 +120,14 @@ describe("field sources and paths", () => {
 });
 
 describe("server request shapes", () => {
+  // INT-F11c: a plain web address carries the cell's event name; an operator field named "event" wins.
+  it("names the event for the receiver unless the operator maps a field called event", async () => {
+    const [named] = await buildCellRequests(connector(), cell([{ name: "plan", source: { const: "week" } }]), ctx);
+    expect(JSON.parse(named!.body!)).toEqual({ event: "PartnerPurchase", plan: "week" });
+    const [own] = await buildCellRequests(connector(), cell([{ name: "event", source: { const: "my_event" } }]), ctx);
+    expect(JSON.parse(own!.body!)).toEqual({ event: "my_event" });
+  });
+
   const fields = cell([
     { name: "plan", source: { const: "week & month" }, group: "contact" },
     { name: "amount", source: picked("calc:price") },
@@ -129,10 +137,10 @@ describe("server request shapes", () => {
   ]);
   const target = "https://partner.example/events?existing=1#anchor";
 
-  it("sends only the configured fields as JSON and omits undefined values on test visits", async () => {
+  it("sends the event name and the configured fields as JSON and omits undefined values on test visits", async () => {
     const [req] = await buildCellRequests(connector({ url: target, method: "PUT" }), fields, testVisit);
     expect(req).toMatchObject({ method: "PUT", url: target, contentType: "application/json", key: "purchase-123:partner:purchase-cell" });
-    expect(JSON.parse(req!.body!)).toEqual({ plan: "week & month", amount: 0, new: false, nested: [{ tier: "A+B" }] });
+    expect(JSON.parse(req!.body!)).toEqual({ event: "PartnerPurchase", plan: "week & month", amount: 0, new: false, nested: [{ tier: "A+B" }] });
   });
 
   it.each(["query", "form"] as const)("encodes %s fields with their parameter names and preserves URL state", async body => {
@@ -143,7 +151,7 @@ describe("server request shapes", () => {
     expect(url.searchParams.get("existing")).toBe("1");
     url.searchParams.delete("existing");
     const params = body === "query" ? url.searchParams : new URLSearchParams(req!.body);
-    expect(Object.fromEntries(params)).toEqual({ plan: "week & month", amount: "0", new: "false", "nested[0].tier": "A+B" });
+    expect(Object.fromEntries(params)).toEqual({ event: "PartnerPurchase", plan: "week & month", amount: "0", new: "false", "nested[0].tier": "A+B" });
     if (body === "query") {
       expect(req).not.toHaveProperty("body");
       expect(req).not.toHaveProperty("contentType");
@@ -158,7 +166,7 @@ describe("server request shapes", () => {
     const [req] = await buildCellRequests(connector({ body: "form" }), cell([
       { name: "plans", source: picked("answer:plans") }, { name: "details", source: picked("ready:details") },
     ]), visit);
-    expect(Object.fromEntries(new URLSearchParams(req!.body))).toEqual({ plans: "[]", details: "{}" });
+    expect(Object.fromEntries(new URLSearchParams(req!.body))).toEqual({ event: "PartnerPurchase", plans: "[]", details: "{}" });
   });
 
   it("supplies typed field groups to a preset and marks each test destination", async () => {
@@ -323,6 +331,6 @@ describe("send-time vault lookup", () => {
     const promise = resolveSecrets(req!, async key => key === "first_key" ? sensitive : undefined);
     await expect(promise).rejects.toBeInstanceOf(MissingKeyError);
     await expect(promise).rejects.toMatchObject({ keyName: "second_key", message: "Key second_key is missing" });
-    expect(JSON.parse(req!.body!)).toEqual({ available: "{{vault:first_key}}", needed: "{{vault:second_key}}" });
+    expect(JSON.parse(req!.body!)).toEqual({ event: "PartnerPurchase", available: "{{vault:first_key}}", needed: "{{vault:second_key}}" });
   });
 });

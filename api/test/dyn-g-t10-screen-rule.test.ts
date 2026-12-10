@@ -478,11 +478,13 @@ describe("T10 Flow tab: Show this screen only when", () => {
     const tab = dynQuoteTabs().find(entry => entry.key === "flow")!;
     const html = await tab.render({ db: {} as D1Database, quoteId: 41 });
     const document = miniDocument(`<div data-quote-public-id="lgq_walk">${html}</div>`);
+    // contract WC-10c: Save re-reads the stored record before writing, so the stand-in keeps what was saved.
+    let stored = settings;
     const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url === flowUrl && (init.method ?? "GET") === "GET") {
-        return Response.json({ settings, screens: tabScreens, activations: [], has_signing_key: true, rule_fields: ruleFields });
+        return Response.json({ settings: stored, screens: tabScreens, activations: [], has_signing_key: true, rule_fields: ruleFields });
       }
-      if (url === flowUrl) return Response.json({ settings: JSON.parse(String(init.body)) });
+      if (url === flowUrl) return Response.json({ settings: stored = JSON.parse(String(init.body)) });
       return Response.json({ items: [] });
     });
     runInNewContext(tab.script!, { document, fetch, navigator: {} });
@@ -490,6 +492,7 @@ describe("T10 Flow tab: Show this screen only when", () => {
     __resetDynamicRegistryForTests();
     const panel = document.querySelector("section[data-l12-flow]")!;
     const save = async () => {
+      panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
       panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
       await tick();
       const puts = fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
@@ -560,9 +563,12 @@ describe("T10 Flow tab: Show this screen only when", () => {
     expect(rules[1]!.querySelector('[name="rule_value"]')!.querySelectorAll("option")
       .find(option => option.value === rules[1]!.querySelector('[name="rule_value"]')!.value)!.textContent).toBe("No");
     expect(rules[2]!.querySelector('[name="rule_from"]')!.value).toBe("2");
+    // contract C28, L10-02
     expect(rules[3]!.querySelector('[name="rule_field"]')!.querySelectorAll("option")
-      .find(option => option.value === "gone_field")!.textContent).toBe("Field no longer on this quote");
-    expect(await save()).toEqual(saved);
+      .find(option => option.value === "gone_field")!.textContent).toBe("Field no longer on this funnel");
+    // INT-F10 ruling: no-op save writes nothing. A real edit elsewhere saves the rule back unchanged.
+    panel.querySelector('[name="codes"]')!.checked = true;
+    expect(await save()).toEqual({ ...saved, codes: true });
   });
 
   it("supplies an ES5 ASCII script", async () => {

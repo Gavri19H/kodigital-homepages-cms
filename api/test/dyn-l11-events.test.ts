@@ -197,7 +197,7 @@ describe("POST /lg/dyn/events", () => {
     accepted.envelope.props = { first_purchase: "first", kind: "plan" };
     accepted.values = { ...rejected.values, "ready:already_customer": false, "answer:label": "  ok  " };
     expect(await submit(accepted)).toEqual({ accepted: 4 });
-    expect(receipts("custom.example").map(r => r.body)).toContainEqual({ label: "ok", count: 0, opted: false });
+    expect(receipts("custom.example").map(r => r.body)).toContainEqual({ event: "required", label: "ok", count: 0, opted: false });
     expect(fetchPartner).toHaveBeenCalledTimes(4);
   });
 
@@ -211,7 +211,7 @@ describe("POST /lg/dyn/events", () => {
       body.values = { "answer:initial": "original", "answer:replacement": replacement };
       expect(await submit(body)).toEqual({ accepted });
     }
-    expect(receipts("custom.example").map(r => r.body)).toEqual([{ label: "final" }]);
+    expect(receipts("custom.example").map(r => r.body)).toEqual([{ event: "mapped", label: "final" }]);
   });
 
   it("uses only configured pixels reported for this event without changing the next event's destinations", async () => {
@@ -277,7 +277,7 @@ describe("POST /lg/dyn/events", () => {
     const fact = cell("fact", partner, {}, [{ name: "test", source: { event: "test" } }]);
     await save(area([partner], [fact]));
     expect(await submit(visit([fact.key]), { "x-lg-test": signed })).toEqual({ accepted: 1 });
-    expect(receipts("custom.example")[0]?.body).toEqual({ test: false });
+    expect(receipts("custom.example")[0]?.body).toEqual({ event: "fact", test: false });
   });
 
   it("uses the verified quote test flag when a partner field picks the test-visit variable", async () => {
@@ -447,7 +447,7 @@ describe("POST /lg/dyn/events", () => {
       "answer:pin": { locale: "en-US", choices: [{ value: "unpublished", label: "Hidden answer" }] },
     };
     expect(await submit(body)).toEqual({ accepted: 1 });
-    expect(receipts("custom.example")[0]?.body).toEqual({ goal: "Build strength", raw: "build_strength", summary: "22 lbs / €0.00" });
+    expect(receipts("custom.example")[0]?.body).toEqual({ event: "formatted", goal: "Build strength", raw: "build_strength", summary: "22 lbs / €0.00" });
   });
 
   it("queues only a failing destination with the original vault references", async () => {

@@ -27,6 +27,7 @@ import type { Env } from "../../env";
 import { parseImageSize } from "../../media/image-size";
 import { buildStorageKey } from "../../media/upload";
 import { sanitizeSvgUpload } from "../../lib/svg-sanitizer";
+import { uploadPictureChecks, type MediaCrudRow } from "../media-crud-handlers";
 import {
   generatePersonaImage,
   isLeadgenPersonaKey,
@@ -139,11 +140,11 @@ export async function uploadBrandLogoHandler(c: Context<{ Bindings: Env }>) {
   // the row; ai_generation_id is NULL (this is an upload, not a generation).
   const row = await c.env.DB.prepare(
     "INSERT INTO media (filename, storage_key, mime_type, size_bytes, alt_text, folder, site_id, ai_generation_id, width, height) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, width, height, size_bytes",
   )
     .bind(filename, storageKey, mimeType, bytes.byteLength, altText, "brand-logos", scopedSiteId, null,
       dimensions?.width ?? null, dimensions?.height ?? null)
-    .first<{ id: number }>();
+    .first<Pick<MediaCrudRow, "id" | "width" | "height" | "size_bytes">>();
 
   if (!row) {
     return c.json({ error: "Could not save the uploaded logo. Please try again." }, 500);
@@ -157,6 +158,7 @@ export async function uploadBrandLogoHandler(c: Context<{ Bindings: Env }>) {
     mime_type: mimeType,
     size_bytes: bytes.byteLength,
     sanitized: svgOutcome.isSvg,
+    checks: uploadPictureChecks(form, row),
   });
 }
 
@@ -171,7 +173,7 @@ interface PersonaBody {
   alt_text?: string | null;
 }
 
-function personaQuotaLimit(env: Env): number {
+export function personaQuotaLimit(env: Env): number {
   const raw = (env as unknown as Record<string, string | undefined>)
     .LEADGEN_PERSONA_MONTHLY_QUOTA;
   const n = raw != null ? Number(raw) : NaN;
@@ -184,6 +186,20 @@ function personaQuotaLimit(env: Env): number {
 export function personaQuotaPeriodYm(): string {
   const d = new Date();
   return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+const SELECT_PERSONA_QUOTA_USED =
+  "SELECT used FROM leadgen_persona_quota WHERE site_id = ? AND period_ym = ?";
+
+export async function readPersonaQuota(
+  env: Env,
+  siteId: string,
+): Promise<{ used: number; limit: number; period: string }> {
+  const period = personaQuotaPeriodYm();
+  const row = await env.DB.prepare(SELECT_PERSONA_QUOTA_USED)
+    .bind(siteId, period)
+    .first<{ used: number }>();
+  return { used: row?.used ?? 0, limit: personaQuotaLimit(env), period };
 }
 
 interface PersonaQuotaClaim {
@@ -207,12 +223,12 @@ interface PersonaQuotaClaim {
 // call this BEFORE the OpenAI request, and refundPersonaQuotaSlot AFTER, on
 // every path that turns out not to have spent (a failure, or an idempotent
 // replay that served a cached result).
-async function claimPersonaQuotaSlot(
+export async function claimPersonaQuotaSlot(
   env: Env,
   siteId: string,
   limit: number,
+  period = personaQuotaPeriodYm(),
 ): Promise<PersonaQuotaClaim> {
-  const period = personaQuotaPeriodYm();
   // Ensure a row exists (idempotent no-op if already present) so the atomic
   // claim UPDATE below always has a row to act on for a brand-new site.
   await env.DB.prepare(
@@ -236,9 +252,7 @@ async function claimPersonaQuotaSlot(
   // ONLY — never used to gate anything (a concurrent claim/refund may shift
   // it by the time it's read; that race is harmless here, it only affects a
   // human-facing number in a rejection message).
-  const row = await env.DB.prepare(
-    "SELECT used FROM leadgen_persona_quota WHERE site_id = ? AND period_ym = ?",
-  )
+  const row = await env.DB.prepare(SELECT_PERSONA_QUOTA_USED)
     .bind(siteId, period)
     .first<{ used: number }>();
   return { claimed: false, used: row?.used ?? limit };
@@ -247,8 +261,11 @@ async function claimPersonaQuotaSlot(
 // Release a previously claimed slot (a failed generation, or an idempotent
 // replay that spent nothing) — floors at 0 so a refund can never underflow
 // the counter negative.
-async function refundPersonaQuotaSlot(env: Env, siteId: string): Promise<number> {
-  const period = personaQuotaPeriodYm();
+export async function refundPersonaQuotaSlot(
+  env: Env,
+  siteId: string,
+  period = personaQuotaPeriodYm(),
+): Promise<number> {
   const row = await env.DB.prepare(
     "UPDATE leadgen_persona_quota SET used = MAX(0, used - 1), updated_at = unixepoch() " +
       "WHERE site_id = ? AND period_ym = ? RETURNING used",
@@ -256,6 +273,17 @@ async function refundPersonaQuotaSlot(env: Env, siteId: string): Promise<number>
     .bind(siteId, period)
     .first<{ used: number }>();
   return row?.used ?? 0;
+}
+
+export function personaQuotaExceeded(c: Context<{ Bindings: Env }>, used: number, limit: number) {
+  return c.json(
+    {
+      error: `You've reached this site's monthly limit of ${limit} generated persona images. It resets next month.`,
+      code: "quota_exceeded",
+      quota: { used, limit },
+    },
+    429,
+  );
 }
 
 export async function generatePersonaImageHandler(c: Context<{ Bindings: Env }>) {
@@ -304,14 +332,7 @@ export async function generatePersonaImageHandler(c: Context<{ Bindings: Env }>)
   const limit = personaQuotaLimit(c.env);
   const claim = await claimPersonaQuotaSlot(c.env, siteId, limit);
   if (!claim.claimed) {
-    return c.json(
-      {
-        error: `You've reached this site's monthly limit of ${limit} generated persona images. It resets next month.`,
-        code: "quota_exceeded",
-        quota: { used: claim.used, limit },
-      },
-      429,
-    );
+    return personaQuotaExceeded(c, claim.used, limit);
   }
   let usedNow = claim.used;
 

@@ -1,9 +1,11 @@
+import { THEME_BUTTON_STYLES } from "../../designs/theme";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
 import { buttonIconSvg } from "./icons";
-import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo } from "./shared/types";
+import { BUTTON_DOS, isButtonPartId, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const PART_TAP_TYPES: readonly string[] = ["ImageBlock", "Rating"];
 const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
   continue: [],
   go_to: ["screen"],
@@ -89,13 +91,25 @@ export function copiesSecret(node: Record<string, unknown> | undefined): boolean
   return isRecord(props) && isRecord(props.dyn) && props.dyn[L4_KEYS.secret] !== undefined;
 }
 
+function hasPartTap(node?: Record<string, unknown>): boolean {
+  return typeof node?.type === "string" && PART_TAP_TYPES.includes(node.type);
+}
+
 function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   if (!isRecord(value)) return [issue("", "Choose a button action.")];
   const hasSecret = copiesSecret(node);
   const action = BUTTON_DOS.find(name => name === value.do);
+  const isGetApp = node?.type === "GetApp";
+  if (isGetApp && action !== "link") return [issue("do", "The Get the app part can only open a link.")];
   if (!action) return [issue("do", "Choose a supported button action.")];
-  const fields = FIELDS[action];
-  const issues = unexpectedFields(value, ["do", "icon", ...fields]);
+  const partTap = hasPartTap(node);
+  if (partTap && action !== "link" && action !== "popup_open") {
+    if (node?.type === "Rating") return [issue("do", "Choose Open a pop-up or Open a link.")];
+    if (action !== "continue") return [issue("do", "Choose Open a link, Open a pop-up or Go to the next screen.")];
+  }
+  const fields: readonly (keyof ButtonAction)[] = isGetApp ? ["links", "new_tab"] : FIELDS[action];
+  const allowIcon = !isGetApp && !partTap;
+  const issues = unexpectedFields(value, allowIcon ? ["do", "icon", ...fields] : ["do", ...fields]);
   for (const key of fields) {
     const entry = value[key];
     switch (key) {
@@ -123,7 +137,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         break;
       case "part":
         // A part's id (question_id) on the button's own screen, picked in the studio.
-        if (typeof entry !== "string" || !entry || entry.length > 200 || /[\u0000-\u001f\u007f]/.test(entry)) {
+        if (!isButtonPartId(entry)) {
           issues.push(issue(key, "Choose a part of this screen to scroll to."));
         }
         break;
@@ -148,7 +162,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         break;
     }
   }
-  if (value.icon !== undefined) {
+  if (allowIcon && value.icon !== undefined) {
     const { icon } = value;
     if (!isRecord(icon)) return [...issues, issue("icon", "Choose an icon and its position.")];
     issues.push(...unexpectedFields(icon, ["name", "place"], "icon"));
@@ -163,13 +177,66 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
 export const group: DynOptionGroupDef = {
   lane: "l4",
   key: L4_KEYS.action,
-  forTypes: ["ContinueButton"],
+  forTypes: ["ContinueButton", "GetApp", ...PART_TAP_TYPES],
   packs: ["l4"],
   validate,
   project(value, node) {
     if (validate(value, node).length > 0) return undefined;
     const { icon, ...action } = value as ButtonAction;
     if (icon) return { ...action, icon_svg: buttonIconSvg(icon.name), icon_place: icon.place };
-    return action.do === "continue" ? undefined : action;
+    return action.do === "continue" && !hasPartTap(node) ? undefined : action;
+  },
+};
+
+const buttonLooks = [...THEME_BUTTON_STYLES, "text_link"] as const;
+
+function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefined {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_button_look", message });
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    invalid("", "Choose a button look or enter a small line.");
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (!["look", "sub_line", "letters", "width"].includes(key)) invalid(key, "This setting is unavailable for the button look.");
+  }
+  const result: ButtonLook = {};
+  if (value.look !== undefined) {
+    const look = buttonLooks.find(choice => choice === value.look);
+    if (look) result.look = look;
+    else invalid("look", "Choose Filled, Outline, Soft or Text link.");
+  }
+  if (value.sub_line !== undefined) {
+    if (typeof value.sub_line !== "string" || Array.from(value.sub_line).length > 60) {
+      invalid("sub_line", "Enter up to 60 characters for the small line under the label.");
+    } else if (value.sub_line.trim()) {
+      result.sub_line = value.sub_line;
+    }
+  }
+  if (value.letters !== undefined) {
+    if (value.letters === "as_typed" || value.letters === "caps_spaced") result.letters = value.letters;
+    else invalid("letters", "Choose Aa or CAPITALS, spaced.");
+  }
+  if (value.width !== undefined) {
+    if (value.width === "fit" || value.width === "full") result.width = value.width;
+    else invalid("width", "Choose Fits the text or Full width.");
+  }
+  return issues.length === 0 && Object.keys(result).length > 0 ? result : undefined;
+}
+
+export const buttonLookGroup: DynOptionGroupDef = {
+  lane: "l4",
+  key: L4_KEYS.look,
+  forTypes: ["ContinueButton"],
+  packs: ["l4"],
+  validate(value) {
+    const issues: DynIssue[] = [];
+    readButtonLook(value, issues);
+    return issues;
+  },
+  project: value => readButtonLook(value, []),
+  serverAttrs(value): Record<string, string> {
+    const look = readButtonLook(value, [])?.look;
+    return look ? { "data-l4-look": look } : {};
   },
 };

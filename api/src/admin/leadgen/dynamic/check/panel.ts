@@ -1,0 +1,135 @@
+import { escapeHtml } from "../../../templates/layout";
+import type { InspectorContext } from "../../inspector/types";
+
+export function renderCheckPanel(ctx: InspectorContext): string {
+  return `<section class="studio-check" data-studio-check-panel data-section="${escapeHtml(ctx.sectionPublicId ?? "")}" aria-labelledby="studio-check-title">
+      <style>
+        .studio-check{padding:14px;border:1px solid #dce1e7;border-radius:8px;background:#fff}
+        .studio-check header,.studio-check li{display:flex;align-items:center;gap:8px}
+        .studio-check header{flex-wrap:wrap}.studio-check h3{font-size:14px;margin:0}
+        .studio-check [data-check-again],.studio-check [data-check-fix]{margin-inline-start:auto}
+        .studio-check [data-check-count],.studio-check [data-check-icon]{border-radius:12px;padding:2px 7px;font-size:12px;font-weight:600}
+        .studio-check [data-check-count=block],.studio-check [data-level=block] [data-check-icon]{background:#fce8e6;color:#922a21}
+        .studio-check [data-check-count=warning],.studio-check [data-level=warning] [data-check-icon]{background:#fff1cc;color:#775100}
+        .studio-check [data-level=ok] [data-check-icon]{background:#e4f4e9;color:#20643a}
+        .studio-check ul{list-style:none;padding:0;margin:10px 0}
+        .studio-check li{border-top:1px solid #e3e7eb;padding:7px 0;overflow-wrap:anywhere}
+        .studio-check small{color:#536173}.studio-check [data-check-fix]{flex:none}
+        .studio-check [role=status]:empty,.studio-check[data-mounted] + [data-studio-validation-list],
+        [data-studio-drawer-panel=validation] > p:has(+ .studio-check[data-mounted]){display:none}
+      </style>
+      <header><h3 id="studio-check-title">Check before publishing</h3>
+        <span data-check-count="block">Blocked · 0</span><span data-check-count="warning">0 warnings</span>
+        <button type="button" class="btn btn-sm btn-outline" data-check-again>Check again</button></header>
+      <ul data-check-rows aria-label="Publish findings"></ul>
+      <p class="form-help" role="status" data-check-status></p>
+      <p class="form-help">Publish stays off until no block is left.</p>
+    </section>`;
+}
+
+export const checkPanelScript = `
+  (function () {
+    function mount() {
+      var panel = document.querySelector('[data-studio-check-panel]');
+      if (!panel) { return; }
+      var studio = window.__LG_INSPECTOR__.studio;
+      var section = panel.getAttribute('data-section');
+      var list = panel.querySelector('[data-check-rows]');
+      var status = panel.querySelector('[data-check-status]');
+      var remote = [], request = 0;
+
+      function draw(row, level) {
+        var line = document.createElement('li');
+        line.setAttribute('data-level', level);
+        if (row.rule) { line.setAttribute('data-check-rule', row.rule); }
+        var icon = document.createElement('span');
+        icon.setAttribute('data-check-icon', '');
+        icon.setAttribute('aria-label', { block: 'Block', warning: 'Warning', ok: 'Passed' }[level]);
+        icon.textContent = level === 'ok' ? '✓ ' : '! ';
+        line.appendChild(icon);
+        var message = document.createElement('span');
+        message.textContent = row.message;
+        line.appendChild(message);
+        if (row.quote_name) {
+          var quote = document.createElement('small');
+          quote.textContent = row.quote_name + (row.theme_context ? ' · ' + row.theme_context : '');
+          line.appendChild(quote);
+        }
+        var fix = document.createElement(row.fix_url ? 'a' : 'button');
+        if (row.fix_url) { fix.setAttribute('href', row.fix_url); }
+        else { fix.setAttribute('type', 'button'); }
+        fix.className = 'studio-link-btn';
+        fix.setAttribute('data-check-fix', '');
+        fix.textContent = 'Fix ›';
+        if (!row.fix_url || (row.section === section && row.fix_url.indexOf('/admin/leadgen/sections/') === 0)) {
+          fix.addEventListener('click', function (ev) {
+            if (row.fix_url && (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) { return; }
+            ev.preventDefault();
+            studio.select(row.qid || null);
+            if (row.tab || row.qid) {
+              // computeIssues has no tab field. Its visibility, validation and tracking settings live in Action.
+              var action = /is hidden from visitors .+ pick its action|show-if condition references|“require when” points at|duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
+              studio.openTab(row.tab || (action ? 'action' : 'content'));
+            }
+            var target = document.querySelector('[data-insp-root]');
+            if (target) {
+              var tab = target.querySelector('[data-insp-entry]:not([hidden]) [data-insp-tab-btn][aria-selected="true"]');
+              if (tab) { tab.focus(); }
+              target.scrollIntoView({ block: 'nearest' });
+            }
+          });
+        }
+        line.appendChild(fix);
+        list.appendChild(line);
+      }
+      function render() {
+        var groups = { block: [], warning: [], ok: [] };
+        // The existing Studio issues are authoring advisories. A publish rule supplies its own level.
+        studio.issues().concat(remote).forEach(function (row) {
+          groups[row.level === 'block' || row.level === 'ok' ? row.level : 'warning'].push(row);
+        });
+        list.textContent = '';
+        ['block', 'warning', 'ok'].forEach(function (level) {
+          groups[level].forEach(function (row) { draw(row, level); });
+        });
+        panel.setAttribute('data-mounted', '');
+        panel.querySelector('[data-check-count="block"]').textContent = 'Blocked · ' + groups.block.length;
+        var n = groups.warning.length;
+        panel.querySelector('[data-check-count="warning"]').textContent = n + (n === 1 ? ' warning' : ' warnings');
+        var chip = document.querySelector('[data-studio-validation-chip]');
+        if (chip) {
+          var total = n + groups.block.length;
+          chip.setAttribute('data-issue-count', String(total));
+          chip.textContent = total === 0 ? 'No issues' : total + (total === 1 ? ' issue' : ' issues');
+        }
+      }
+      function refresh() {
+        var current = ++request;
+        render();
+        if (!section) { return; }
+        status.textContent = 'Checking…';
+        fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section) + '?scope=quotes', { credentials: 'same-origin' })
+          .then(function (response) {
+            if (!response.ok) { throw new Error(); }
+            return response.json();
+          }).then(function (result) {
+            if (current !== request) { return; }
+            if (!Array.isArray(result.findings)) { throw new Error(); }
+            remote = result.findings;
+            status.textContent = '';
+            render();
+          }).catch(function () {
+            if (current === request) { status.textContent = 'Could not refresh publish findings. Choose Check again to retry.'; }
+          });
+      }
+      panel.querySelector('[data-check-again]').addEventListener('click', refresh);
+      studio.on('change', function () { Promise.resolve().then(render); });
+      studio.on('saved', function (event) {
+        if (event && event.body && event.body.public_id) { section = event.body.public_id; }
+        refresh();
+      });
+      refresh();
+    }
+    // computeIssues needs the Studio model and metadata initialized later in the same island.
+    document.addEventListener('DOMContentLoaded', mount);
+  }());`;

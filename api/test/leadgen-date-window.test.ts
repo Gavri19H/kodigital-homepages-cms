@@ -410,7 +410,8 @@ describeDb("F21 — the four LeadGen list pages", () => {
     for (const tab of ["offers", "sections", "auction"]) {
       expect(custom).toContain(`<a href="/admin/leadgen/${tab}?from=2026-10-30&amp;to=2026-11-01" class="leadgen-tab">`);
     }
-    expect(custom).toContain('<a href="/admin/leadgen/quotes?from=2026-10-30&amp;to=2026-11-01" class="leadgen-tab active" aria-current="page">Quotes</a>');
+    // contract C28, L10-02
+    expect(custom).toContain('<a href="/admin/leadgen/quotes?from=2026-10-30&amp;to=2026-11-01" class="leadgen-tab active" aria-current="page">Funnels</a>');
     const preset = await getHtml(env, "/admin/leadgen/offers?range=yesterday");
     expect(preset).toContain('<a href="/admin/leadgen/auction?range=yesterday" class="leadgen-tab">Auction</a>');
   });

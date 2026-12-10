@@ -8,6 +8,7 @@ import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../src/public/leadgen/dynamic/l8/test-link";
 import { mintOfferTicket, verifyOfferTicket, type OfferTicketClaims } from "../src/public/leadgen/dynamic/l8/ticket";
 import { mintTestToken, testVisitSecret as sharedTestVisitSecret } from "../src/public/leadgen/dynamic/shared/test-visit-server";
+import { grantExtraList } from "./helpers/sell-snapshot";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type ResolverInput = Parameters<typeof resolveCheckoutOffer>[2];
@@ -298,6 +299,8 @@ function priceList(key: string, kind: OfferPriceList["kind"], dates: Pick<OfferP
 
 describe("checkout price and product projection", () => {
   it("returns active sales, including open bounds, and extra lists regardless of their dates", async () => {
+    // The quote applies the "exit" extra list (R2-1: an extra list is offered only where the quote applies it).
+    await grantExtraList(bindings.DB, quoteId, "exit");
     const start = "2026-12-07T12:00:00Z";
     const end = "2026-12-08T12:00:00Z";
     const offer = await seedOffer("stripe", { price_lists: [
@@ -341,6 +344,8 @@ describe("checkout price and product projection", () => {
   });
 
   it("accepts matching link codes by kind and case, with discount taking precedence over referral", async () => {
+    // The quote applies the "exit" extra list (R2-1: an extra list is offered only where the quote applies it).
+    await grantExtraList(bindings.DB, quoteId, "exit");
     const items = [
       { code: "WALK20", kind: "discount", list: "discount_prices" },
       { code: "PARTNER", kind: "referral", list: "referral_prices" },
@@ -404,6 +409,8 @@ describe("checkout price and product projection", () => {
   });
 
   it("projects the exact public fields and ticket claims while keeping payment settings private", async () => {
+    // The quote applies the "exit" extra list (R2-1: an extra list is offered only where the quote applies it).
+    await grantExtraList(bindings.DB, quoteId, "exit");
     const settings: OfferDoc["settings"] = {
       wallets: { apple_pay: true, google_pay: false },
       currency: { code: "USD", show: "visitor", rates: [{ country: "JP", currency: "JPY", rate: 155, decimals: 0 }] },
@@ -431,9 +438,9 @@ describe("checkout price and product projection", () => {
       offer: { id: offer.id, name: offer.name, provider: "stripe", mode: "test", wallets: settings.wallets },
       currency: { code: "USD", display: "JPY", rate: 155, decimals: 0 },
       products: [
-        { id: offer.products[0]!.id, key: "plan", name: "Walking plan", kind: "subscription", addon: false,
+        { id: offer.products[0]!.id, key: "plan", name: "Walking plan", kind: "subscription", plan_type: "4_week", addon: false,
           regular_cents: 1200, first_cents: 0, interval: { unit: "week", count: 4 }, trial_days: 0, renews_into: "plan" },
-        { id: offer.products[1]!.id, key: "guide", name: "Walking guide", kind: "one_time", addon: true,
+        { id: offer.products[1]!.id, key: "guide", name: "Walking guide", kind: "one_time", plan_type: "addon", addon: true,
           regular_cents: 500, interval: { unit: "once", count: 1 } },
       ],
       price_lists: [

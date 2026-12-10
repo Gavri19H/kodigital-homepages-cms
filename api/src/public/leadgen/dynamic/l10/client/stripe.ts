@@ -1,7 +1,10 @@
 import { formattedAmount, majorAmount } from "./money";
 import type { PaymentHost } from "../../client/hooks";
+import type { Account, SignUpEngine } from "../../l11/client/account";
+import type { PublicConnectorsPlan } from "../../l11/shared/project";
+import type { PaymentLook } from "./ui";
 import {
-  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, runtime, STRIPE_JS_URL,
+  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 
@@ -9,8 +12,10 @@ const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
 type Acquisition = "first" | "returning" | "unknown";
 type StripeError = { type?: string; code?: string; message?: string };
+type WalletMethods<T> = Partial<Record<"applePay" | "googlePay" | "paypal", T>>;
 type WalletEvent = {
-  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean; paypal?: boolean };
+  availablePaymentMethods?: WalletMethods<boolean> | null;
+  paymentMethods?: WalletMethods<{ available: boolean }> | null;
   paymentFailed?(failure: { reason: "fail"; message: string }): void;
 };
 type Element = {
@@ -67,7 +72,10 @@ async function loadAttempts(): Promise<Factory> {
       const failure = error instanceof StripeScriptError ? error : new StripeScriptError("Payment system failed to load.");
       try {
         const nav = window.navigator as Navigator & { connection?: { effectiveType?: string } };
-        runtime.emit(PAYMENT_FORM_FAILED, {
+        // Walk controller.ts:314 / analytics.ts:1715–1716. A configured failure row reports the first script error of this load.
+        const plan: PublicConnectorsPlan | undefined = attempt === 0 ? undefined
+          : JSON.parse(document.getElementById("lg-config")?.textContent || "null")?.dyn?.quote?.connectors;
+        if (!plan?.m.payment_form_failed?.length) runtime.emit(PAYMENT_FORM_FAILED, {
           provider, reason: "load_failure", attempt_number: attempt + 1, total_attempts: 3,
           user_agent: nav?.userAgent, connection_type: nav?.connection?.effectiveType ?? "unknown", error_message: failure.message,
         });
@@ -161,15 +169,20 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   const { prepared, req, selection, text } = ctx;
   const quote = selection.quote_id;
   const authenticated = prepared.identity !== "email";
+  const { dyn } = ctx.engine.config as { dyn?: { quote?: { connectors?: PublicConnectorsPlan } } };
+  const carrier = currentAccount();
+  const waitingForSignUp = !!(carrier && "then" in carrier);
+  const moments = dyn?.quote?.connectors?.m;
+  const requiresSignUp = !returned && (waitingForSignUp ||
+    Object.values(moments ?? {}).some(cells => cells.some(cell => cell.c === "app" && cell.op === "register")));
+  const signupSection = requiresSignUp ? ctx.engine.current() : undefined;
+  let signupAccount: Partial<Account> | undefined;
   const emitMoments = !selection.use_fallback || (req as { emit_moments?: boolean }).emit_moments !== false;
   let uiHost = ctx.el;
-  function showHold(order?: string) {
+  function showHold(order?: string, message?: string) {
     uiHost.textContent = "";
-    ctx.services.feedback(uiHost, text("retry")).showError(order ? text("paypro_hold_order", { order }) : text("paypro_hold"));
+    ctx.services.feedback(uiHost, text("retry")).showError(message ?? (order ? text("paypro_hold_order", { order }) : text("paypro_hold")));
   }
-  const open = !returned && services.openPayPro();
-  if (open) { showHold(open.orderId); return; }
-  let ui = createPayUI(uiHost, text);
   let stripe: Stripe;
   let cardGroup: Elements;
   let walletGroup: Elements;
@@ -178,11 +191,13 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   let draft: Draft | undefined;
   let proof: Proof | undefined;
   let busy = false;
+  let refreshingWalletTotal = false;
   let awaitingRetry = false;
   let complete = false;
   let held = false;
   function blocked() {
     if (!held && !returned && !proof) {
+      if (requiresSignUp && (!accountToken() || currentAccount() !== signupAccount)) return true;
       const open = services.openPayPro();
       if (open) {
         held = true;
@@ -348,6 +363,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const message = showRevisedTotal();
       event?.paymentFailed?.({ reason: "fail", message });
       cardGroup.update?.({ amount: amountCents, currency });
+      refreshingWalletTotal = true;
       mountWallet();
       return;
     }
@@ -428,6 +444,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       }, submitted);
     } finally {
       busy = false;
+      refreshingWalletTotal = false;
       if (ctx.active() && uiHost === ctx.el) {
         ui.busy(complete || awaitingRetry);
         ui.status(complete || awaitingRetry ? "" : walletHint);
@@ -441,23 +458,51 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.pay.disabled = false;
     ui.express.hidden = !walletsAvailable;
     ui.busy(false);
+    ui.status(walletHint);
   }
 
-  function elements(types: string[]) {
-    return stripe.elements({ mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types });
+  function elements(types: string[], fields?: PaymentLook["card_fields"]) {
+    const options: Options = {
+      mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types,
+    };
+    const theme = fields === "boxed" ? "stripe" : fields === "filled" ? "flat" : undefined;
+    if (theme) {
+      // Stripe's iframe needs concrete colours from this checkout's theme.
+      const style = typeof getComputedStyle === "function" ? getComputedStyle(ui.payment) : undefined;
+      const role = (name: string) => style?.getPropertyValue("--lg-role-" + name).trim() ||
+        style?.getPropertyValue("--lg-dyn-role-" + name).trim();
+      const colorBackground = role("card_background");
+      const colorText = role("text_primary");
+      options.appearance = colorBackground && colorText ? { theme, variables: { colorBackground, colorText } } : { theme };
+    }
+    return stripe.elements(options);
+  }
+
+  function destroyWallet() {
+    const previous = wallet;
+    wallet = undefined;
+    previous?.destroy?.();
   }
 
   let noPaypal = false;
   function mountWallet(): void {
-    wallet?.destroy?.();
+    destroyWallet();
     ui.express.textContent = "";
     walletsAvailable = false;
+    walletHint = "";
     ui.express.hidden = true;
+    if (!busy) ui.status("");
     // PayPal is off unless the offer ticks it. Its approval returns through the same intent as a bank check.
     const { apple_pay, google_pay } = prepared.wallets;
     const paypal = !noPaypal && prepared.wallets.paypal;
+    if (!apple_pay && !google_pay && !paypal) return;
     // An account with PayPal off can refuse it. Rebuild once without PayPal; the card form stays.
-    const refused = (): void => paypal ? (noPaypal = true, mountWallet()) : loadFailed();
+    function refused() {
+      if (!ctx.active() || uiHost !== ctx.el || (busy && !refreshingWalletTotal) || complete || awaitingRetry || blocked()) return;
+      if (!paypal) return loadFailed();
+      noPaypal = true;
+      mountWallet();
+    }
     let element: Element;
     try {
       walletGroup = elements(paypal ? ["card", "link", "paypal"] : ["card", "link"]);
@@ -474,32 +519,63 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     }
     wallet = element;
     element.on("confirm", event => { if (wallet === element) void pay("digital_wallet", event); });
-    element.on("ready", event => {
-      if (wallet !== element) return;
-      const found = event.availablePaymentMethods;
-      walletsAvailable = !!(found?.applePay || found?.googlePay || paypal && found?.paypal);
-      walletHint = !walletsAvailable && (apple_pay || google_pay || paypal) ? text("wallet_unavailable") : "";
+    function updateWallets(found: WalletMethods<boolean> | null | undefined) {
+      if (wallet !== element || found === undefined) return;
+      walletsAvailable = !!(apple_pay && found?.applePay || google_pay && found?.googlePay || paypal && found?.paypal);
+      walletHint = walletsAvailable ? "" : text("wallet_unavailable");
       if (ctx.active() && !awaitingRetry && !complete) {
         ui.express.hidden = !walletsAvailable;
         if (!busy) ui.status(walletHint);
       }
+    }
+    element.on("ready", event => updateWallets(event?.availablePaymentMethods));
+    // Walk controller.ts:3005 reads each method's availability from the change event.
+    element.on("availablepaymentmethodschange", event => {
+      const methods = event?.paymentMethods;
+      updateWallets(methods && {
+        applePay: methods.applePay?.available,
+        googlePay: methods.googlePay?.available,
+        paypal: methods.paypal?.available,
+      });
     });
-    element.on("loaderror", refused);
+    element.on("loaderror", () => { if (wallet === element) refused(); });
     element.mount(ui.express);
   }
 
   let checkedHold = false;
+  async function checkHold() {
+    if (!authenticated || checkedHold || selection.use_fallback) return;
+    checkedHold = true;
+    const section = ctx.engine.current();
+    const token = accountToken();
+    const data = await statusData(ctx, token, 3000);
+    const hold = data?.pendingPayproOrder;
+    if (!hold || typeof hold !== "object" || !ctx.active() || ctx.engine.current() !== section ||
+        token !== accountToken() || complete || proof || blocked()) return;
+    held = true;
+    card?.destroy?.();
+    destroyWallet();
+    showHold(typeof hold.orderId === "string" ? hold.orderId : undefined, signupAccount?.paypro_pending);
+  }
+
   async function install() {
     try {
       if (!prepared.publishableKey) throw new Error();
       const factory = await loadStripe();
       if (!ctx.active() || blocked()) return;
+      if (requiresSignUp) {
+        if (ctx.engine.current() !== signupSection) return;
+        await checkHold();
+        if (!ctx.active() || ctx.engine.current() !== signupSection || blocked()) return;
+      }
       stripe = factory(prepared.publishableKey);
       card?.destroy?.();
       ui.payment.textContent = "";
-      cardGroup = elements(["card"]);
+      cardGroup = elements(["card"], (req as { look?: PaymentLook }).look?.card_fields);
       mountWallet();
+      const siteName = document.title?.trim();
       card = cardGroup.create("payment", {
+        ...(siteName && { business: { name: siteName } }),
         wallets: { applePay: "never", googlePay: "never" },
         // Stripe collects billing details inside its iframe. The quote profile is never copied into a PM.
         fields: { billingDetails: { name: "auto", email: "auto", phone: "auto", address: "if_required" } },
@@ -509,27 +585,32 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         if (!busy && draft?.method === "card") draft = undefined;
       });
       card.on("loaderror", () => loadFailed());
-      card.mount(ui.payment);
+      card.mount(ui.createCardMount?.() ?? ui.payment);
       if (!awaitingRetry) showMethods();
-      if (!checkedHold && !selection.use_fallback) {
-        checkedHold = true;
-        const section = ctx.engine.current();
-        const token = accountToken();
-        void statusData(ctx, token, 3000).then(data => {
-          const hold = data?.pendingPayproOrder;
-          if (!hold || typeof hold !== "object" || !ctx.active() || ctx.engine.current() !== section ||
-              token !== accountToken() || complete || proof || blocked()) return;
-          held = true;
-          card?.destroy?.();
-          wallet?.destroy?.();
-          showHold(typeof hold.orderId === "string" ? hold.orderId : undefined);
-        });
-      }
+      if (!requiresSignUp) void checkHold();
     } catch (error) { loadFailed(error instanceof StripeScriptError); }
   }
 
+  if (requiresSignUp) {
+    // Walk 6620ff0 controller.ts:1566-1595,1619-1633 waits for registration before offering payment.
+    signupAccount = await carrier;
+    if (!ctx.active() || signupAccount !== currentAccount()) return;
+    if (!signupAccount?.accessToken) {
+      // An existing address never reaches payment: the visitor goes back to the email screen
+      // (its answer may already have taken them there) and the Checkout reports account_missing.
+      const signUp = ctx.engine as SignUpEngine;
+      if (ctx.engine.current() === signupSection) {
+        if (signUp.retryFailedSignUp?.(waitingForSignUp) === "existing_account") ctx.fail("account_missing");
+      } else if (signUp.existingAccount?.()) ctx.fail("account_missing");
+      return;
+    }
+    if (ctx.engine.current() !== signupSection) return;
+  }
+  if (blocked()) return;
+  let ui = createPayUI(uiHost, text);
   ui.pay.addEventListener("click", () => { void pay("card"); });
   ui.pay.hidden = true;
+  if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
   if (!returned) {
     ui.pay.textContent = text("pay", { amount: formattedAmount(amountCents, currency) });

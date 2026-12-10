@@ -349,10 +349,10 @@ d("leadgen rework handlers (S1.4)", () => {
     const created = await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, { name: "First", sections: [{ section_id: s1.id, position: 0 }] });
     expect(created.status).toBe(201);
     expect(created.json.shared_page.sections).toHaveLength(1);
-    // second create rejected
+    // contract C28, L10-02f. A second create explains the one-page limit.
     const dup = await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, {});
     expect(dup.status).toBe(409);
-    expect(dup.json.error).toContain("exactly one");
+    expect(dup.json.error).toBe("A funnel can have exactly one shared first page. This funnel already has one.");
     // update (rename + reorder/add)
     const s2 = seedSection(h.sdb, "Shared B");
     const upd = await req(h, "PUT", `/quotes/${q.quotePublic}/shared-page`, { name: "Renamed", sections: [{ section_id: s2.id, position: 0 }, { section_id: s1.id, position: 1 }] });
@@ -546,19 +546,20 @@ d("leadgen rework handlers (S1.4)", () => {
   //    to show them in another page."
   // A slot holds CANDIDATES resolved per visitor by rules/A-B, so a section
   // listed twice in a funnel is one showing in each of two mutually-exclusive
-  // branches — not a double showing. These tests keep the SAME five surfaces as
-  // coverage and assert the inverse: every one of them now accepts the repeat,
-  // and publishing does not block on it. Storage always allowed it (the only
+  // branches — not a double showing. A10 restricts the fixed shared/page-1
+  // overlap on save. Other repeats remain legal. Storage always allowed it (the only
   // uniqueness in the schema is on position, never section_id), and the served
   // page renders each page separately (driven: two pages carrying one section
   // render as two hidden page containers, no duplicate DOM ids, no page errors).
-  it("a section on the shared page can ALSO be used in a funnel (variant save accepts it)", async () => {
+  // contract A10, L10-06
+  it("a fixed shared section cannot also be fixed on funnel page 1", async () => {
     const h = harness();
     const q = await newQuote(h);
     const s = seedSection(h.sdb, "Dup Section");
     await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, { sections: [{ section_id: s.id, position: 0 }] });
     const save = await req(h, "PUT", `/variants/${q.variantPublic}`, { sections: [{ section_id: s.id, position: 0 }] });
-    expect(save.status, JSON.stringify(save.json)).toBe(200);
+    expect(save.status, JSON.stringify(save.json)).toBe(400);
+    expect(save.json.fields["sections.overlap.1"]).toContain("Dup Section");
     expect(JSON.stringify(save.json)).not.toContain("once per funnel");
   });
 
@@ -582,24 +583,29 @@ d("leadgen rework handlers (S1.4)", () => {
     expect(rows.n).toBe(2);
   });
 
-  it("every shared-page save site accepts a repeat (create `sections`, update `sections`, update `slots`)", async () => {
+  // contract A10, L10-06
+  it("every shared-page save site rejects a fixed page 1 overlap", async () => {
     const h = harness();
     const q = await newQuote(h);
     const s = seedSection(h.sdb, "Shared Repeat");
+    const funnelSave = await req(h, "PUT", `/variants/${q.variantPublic}`, { sections: [{ section_id: s.id, position: 0 }] });
+    expect(funnelSave.status, JSON.stringify(funnelSave.json)).toBe(200);
     const create = await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, {
       sections: [{ section_id: s.id, position: 0 }],
     });
-    expect(create.status, JSON.stringify(create.json)).toBe(201);
-    const funnelSave = await req(h, "PUT", `/variants/${q.variantPublic}`, { sections: [{ section_id: s.id, position: 0 }] });
-    expect(funnelSave.status, JSON.stringify(funnelSave.json)).toBe(200);
+    expect(create.status, JSON.stringify(create.json)).toBe(400);
+    expect(create.json.fields["sections.overlap.1"]).toContain("Shared Repeat");
+    expect((await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, {})).status).toBe(201);
     const update = await req(h, "PUT", `/quotes/${q.quotePublic}/shared-page`, {
       sections: [{ section_id: s.id, position: 0 }],
     });
-    expect(update.status, JSON.stringify(update.json)).toBe(200);
+    expect(update.status, JSON.stringify(update.json)).toBe(400);
+    expect(update.json.fields).toEqual(create.json.fields);
     const slots = await req(h, "PUT", `/quotes/${q.quotePublic}/shared-page`, {
       slots: [{ kind: "fixed", section_id: s.public_id }],
     });
-    expect(slots.status, JSON.stringify(slots.json)).toBe(200);
+    expect(slots.status, JSON.stringify(slots.json)).toBe(400);
+    expect(slots.json.fields).toEqual(create.json.fields);
   });
 
   it("the activation preflight no longer blocks publishing on a repeat", async () => {
@@ -607,7 +613,9 @@ d("leadgen rework handlers (S1.4)", () => {
     const q = await newQuote(h);
     const s = seedSection(h.sdb, "Both Surfaces");
     await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, { sections: [{ section_id: s.id, position: 0 }] });
-    await req(h, "PUT", `/variants/${q.variantPublic}`, { sections: [{ section_id: s.id, position: 0 }] });
+    // contract A10, L10-06: this preflight fixture represents data stored before the save guard.
+    h.sdb.prepare(`INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position)
+      SELECT id, ?, 0 FROM leadgen_funnel_variants WHERE public_id = ?`).run(s.id, q.variantPublic);
     const panel = await req(h, "GET", `/quotes/${q.quotePublic}/activation`);
     expect(panel.status).toBe(200);
     const problems = panel.json.activation_preflight.problems as Array<{ path: string; message: string }>;
@@ -1022,13 +1030,11 @@ d("leadgen rework handlers (S1.4)", () => {
     const thirdArm = await req(h, "POST", `/variants/${forkedPublic}/fork`, {});
     expect(thirdArm.status).toBe(409);
 
-    // Section repeats are ALLOWED since the owner's 2026-08-09 ruling (see the
-    // retired §4.3-13 block above), and a forked arm is no exception: seeding
-    // the shared page with `sharedSec` and saving `sharedSec` onto the forked
-    // arm is accepted, exactly like any other variant save.
+    // contract A10, L10-06: the shared page is shown to visitors in both arms.
     await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, { sections: [{ section_id: sharedSec.id, position: 0 }] });
     const repeatOnFork = await req(h, "PUT", `/variants/${forkedPublic}`, { sections: [{ section_id: sharedSec.id, position: 0 }] });
-    expect(repeatOnFork.status, JSON.stringify(repeatOnFork.json)).toBe(200);
+    expect(repeatOnFork.status, JSON.stringify(repeatOnFork.json)).toBe(400);
+    expect(repeatOnFork.json.fields["sections.overlap.1"]).toContain("Shared");
     // and an unrelated section still saves fine on the forked arm.
     const other = await req(h, "PUT", `/variants/${forkedPublic}`, { sections: [{ section_id: collidingSec.id, position: 0 }] });
     expect(other.status).toBe(200);
@@ -1524,18 +1530,16 @@ d("empty pages are authorable (§4.3-15, S5.3)", () => {
     const msgs = (pf.json.activation_preflight?.problems ?? []).map((p: { message: string }) => p.message);
     const blocker = msgs.find((m: string) => m.includes("needs at least one page with a section"));
     expect(blocker, JSON.stringify(msgs)).toBeDefined();
-    // It must say the section has to be the funnel's OWN and not one already on
-    // the shared page — otherwise the operator retries the only section they
-    // have and the PUT refuses it, which is the circle they were stuck in.
-    // The 2026-08-06 wording added "of its own — one that is not already on the
-    // Shared first page". That advice died with the once-per-funnel rule
-    // (owner ruling 2026-08-09): the operator's ONE section can now simply be
-    // reused in the funnel, which is the shortest way out of this state.
+    // contract A10, L10-06: the preflight stays general. The placement save
+    // identifies the fixed overlap and a new funnel question clears the blocker.
     expect(blocker).not.toContain("not already on the Shared first page");
     const reuse = await req(h, "PUT", `/variants/${q.variantPublic}`, {
       sections: [{ section_id: only.public_id }],
     });
-    expect(reuse.status, JSON.stringify(reuse.json)).toBe(200);
+    expect(reuse.status, JSON.stringify(reuse.json)).toBe(400);
+    expect(reuse.json.fields["sections.overlap.1"]).toContain("The Only Section");
+    const next = seedSection(h.sdb, "Next question");
+    expect((await req(h, "PUT", `/variants/${q.variantPublic}`, { sections: [{ section_id: next.id }] })).status).toBe(200);
     const pf2 = await req(h, "GET", `/quotes/${q.quotePublic}/activation`);
     const msgs2 = (pf2.json.activation_preflight?.problems ?? []).map((p: { message: string }) => p.message);
     expect(msgs2.some((m: string) => m.includes("needs at least one page with a section"))).toBe(false);

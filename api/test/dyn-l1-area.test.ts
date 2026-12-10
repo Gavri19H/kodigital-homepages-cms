@@ -136,7 +136,7 @@ describe("Variables settings", () => {
   it("offers calculations and typed timer-ended choices in the rule builder", () => {
     const first = walkSettings().calcs[0]!;
     expect(l1RuleFields(settings({ calcs: [first], timers: [offer] }))).toStrictEqual([
-      { internal_field: "dyn:l1:calc_c1", label: "BMI (calculation)", group: "question" },
+      { internal_field: "dyn:l1:calc_c1", label: "BMI (calculation)", group: "question", value_type: "number" },
       {
         internal_field: "dyn:l1:timer_t1_ended", label: "Offer timer has ended", group: "question",
         choices: [{ value: "true", label: "Yes" }, { value: "false", label: "No" }],
@@ -153,7 +153,8 @@ const ready = [
   ["language", "Language", "text"], ["page_url", "Page address", "text"], ["referrer", "Came from (referrer)", "text"],
   ["user_agent", "Browser", "text"], ["ab_variant", "A/B variant", "text"], ["screen_number", "Screen number", "number"],
   ["screen_id", "Screen id", "text"], ["questions_answered", "Questions answered", "number"],
-  ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the quote", "number"],
+  // contract C28, L10-02
+  ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the funnel", "number"],
 ].map(([name, label, valueType]) => ({ id: "ready:" + name, label, valueType, lane: "l1", group: "Ready-made" }));
 
 it("registers exactly one Variables area, the 17 L1 ready-made values, and the L1 source", () => {

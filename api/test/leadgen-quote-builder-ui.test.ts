@@ -40,6 +40,7 @@ import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { BENEFIT_BAR_ICONS } from "../src/admin/leadgen/ui-quotes";
 import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { miniDocument } from "./helpers/mini-dom";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -621,9 +622,8 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
   //       quotes-tabs/templates.ts):
   //         Background — FULLY landed: role/image_media_id/style all present
   //           (asserted as a PRESENT replacement below, not a gap).
-  //         Header — PARTIALLY landed: logo_source/logo_size/logo_align
-  //           present; enabled/tagline/secure_badge.*/cta.*/disclosure_link/
-  //           sticky/logo_media_id have NO current surface anywhere.
+  //         Header — the Logo box offers header visibility, logo settings,
+  //           and header extras including the call button.
   //         Disclosure — a DIFFERENT, redesigned shape is present
   //           (disclosure.entries) — the OLD flat keys this test pinned
   //           (disclosure.enabled/location/link_label/text) are genuinely
@@ -663,16 +663,17 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
     }
   });
 
-  it("Header: logo controls (source/size/align) are landed in the Templates tab; enabled/tagline/CTA/secure-badge/sticky/manual-logo are NOT (see describe-block citation)", async () => {
+  it("offers header visibility and logo controls in the Templates tab", async () => {
     const { html } = await harness();
-    // still-missing keys (verified absent everywhere)
-    for (const key of ["header.cta.enabled", "header.logo_media_id"]) {
-      expect(html, `header control ${key} absent`).not.toContain(`data-frame-key="${key}"`);
-    }
+    const panel = templatesPanelSlice(html);
+    // contract theme-header#A5, L8b-INT6-1
+    const callButton = miniDocument(panel).querySelector('input[type="checkbox"][data-frame-key="header.cta.enabled"]');
+    expect(callButton?.closest("label")?.textContent.trim()).toBe("Header call button");
     // landed replacement (Templates tab, quotes-tabs/templates.ts frameSelect calls;
     // gap-fix G row 2 adds the "Show header" switch, header.enabled, to B - Logo)
-    for (const key of ["header.enabled", "header.logo_source", "header.logo_size", "header.logo_align"]) {
-      expect(html, `header control ${key} landed in Templates tab`).toContain(`data-frame-key="${key}"`);
+    // contract theme-header#A1, L8b-12
+    for (const key of ["header.enabled", "header.logo_source", "header.logo_size", "header.logo_align", "header.logo_media_id"]) {
+      expect(panel, `header control ${key} landed in Templates tab`).toContain(`data-frame-key="${key}"`);
     }
   });
 
@@ -741,12 +742,12 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
     expect(html).not.toContain('data-frame-list="trust_strip.logos"');
   });
 
-  it("Benefit-bar region-inspector controls have no current admin surface (see describe-block citation)", async () => {
+  it("offers the benefit bar and its items in the Templates tab", async () => {
     const { html } = await harness();
-    for (const key of ["benefit_bar.enabled", "benefit_bar.placement"]) {
-      expect(html, `benefit control ${key} absent`).not.toContain(`data-frame-key="${key}"`);
-    }
-    expect(html).not.toContain('data-frame-list="benefit_bar.items"');
+    // contract theme-frame#N7, L8b-12
+    expect(html).toContain('data-frame-key="benefit_bar.enabled"');
+    expect(html).toContain('data-frame-list="benefit_bar.items"');
+    expect(html).not.toContain('data-frame-key="benefit_bar.placement"');
   });
 
   // CORRECTION: Background is the ONE group FULLY landed in the Templates
@@ -761,9 +762,11 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
     expect(html).toContain('data-frame-key="background.style"');
   });
 
-  it("Section-slot region-inspector controls have no current admin surface (see describe-block citation)", async () => {
+  it("offers the question card in the Templates tab", async () => {
     const { html } = await harness();
-    for (const key of ["section_slot.max_width", "section_slot.card", "section_slot.continue_placement"]) {
+    // contract theme-frame#N3, L8b-12
+    expect(html).toContain('data-frame-key="section_slot.card"');
+    for (const key of ["section_slot.max_width", "section_slot.continue_placement"]) {
       expect(html, `slot control ${key} absent`).not.toContain(`data-frame-key="${key}"`);
     }
   });
@@ -1040,9 +1043,7 @@ describeDb("Quote Builder frame studio — overrides, Rules mount, lint legs", (
 describeDb("Quote Builder studio — DEV-60 Phase C polish", () => {
   // LEADGEN-REWORK-03 P3b RETIREMENT + CORRECTION (§8.2/§10 + P4 sequencing,
   // same disposition as the §4.4 region-inspectors describe block):
-  // header.logo_media_id (the MANUAL-logo override, distinct from the
-  // logo_source/size/align landed above) lived in the now-deleted Header
-  // inspector and has no current admin surface anywhere.
+  // The manual-logo picker now lives in the Templates tab's Logo box.
   // background.image_media_id is NOT checked here — it IS present, via the
   // Templates tab (see the "Background: … FULLY landed" test above).
   // The bare data-list-field="media_id" attribute is ALSO NOT checked here:
@@ -1055,9 +1056,10 @@ describeDb("Quote Builder studio — DEV-60 Phase C polish", () => {
   // itself (the modal, data-media-choose/-thumb/-clear affordance shell) is
   // UNTOUCHED and still SSRs once — proven by the very next test ("the
   // shared Media-library chooser SSRs once…", unaffected, still passing).
-  it("Header's manual-logo media-picker field has no current admin surface (see §4.4 describe-block citation)", async () => {
+  it("the header logo uses the shared Media library picker", async () => {
     const { html } = await harness();
-    expect(html).not.toContain('<input type="hidden" data-frame-key="header.logo_media_id"');
+    // contract theme-header#A1, L8b-12
+    expect(html).toContain('<input type="hidden" data-frame-key="header.logo_media_id"');
   });
 
   it("(a) the shared Media-library chooser SSRs once; the island reuses the EXISTING media endpoints (list + upload) — no new API surface", async () => {
@@ -1076,9 +1078,10 @@ describeDb("Quote Builder studio — DEV-60 Phase C polish", () => {
   // benefit-bar icon dropdown lived INSIDE the now-deleted Benefit-bar region
   // inspector (see the §4.4 describe-block citation above). BENEFIT_BAR_ICONS
   // itself (the curated closed vocabulary) is UNCHANGED and still exported.
-  it("the OLD benefit-bar icon dropdown has no current admin surface (see §4.4 describe-block citation)", async () => {
+  it("offers the curated benefit icons in the Templates tab", async () => {
     const { html } = await harness();
-    expect(html).not.toMatch(/<select class="form-select" data-list-field="icon"/);
+    // contract theme-frame#N7, L8b-12
+    expect(html).toMatch(/<select class="form-select" data-list-field="icon"/);
     expect(BENEFIT_BAR_ICONS.length).toBeGreaterThan(0);
   });
 
@@ -1086,7 +1089,8 @@ describeDb("Quote Builder studio — DEV-60 Phase C polish", () => {
     const { html } = await harness();
     expect(html).toMatch(/<h2 class="lg-editor-title" id="lg-quote-title">Studio Quote<\/h2>/);
     expect(html).toContain('id="lg-quote-rename"');
-    expect(html).toContain('aria-label="Rename this quote"');
+    // contract C28, L10-02
+    expect(html).toContain('aria-label="Rename this funnel"');
     expect(html).toContain('id="lg-quote-rename-input"');
     expect(html).toContain('id="lg-quote-rename-save"');
     expect(html).toContain('id="lg-quote-rename-cancel"');
@@ -1338,7 +1342,8 @@ describeDb("Activation tab problems[] surfacing (14 §14.2, C2 LIVE)", () => {
     const { html, chromePublicId } = await chromeHarness(false);
     // blocked state — an error-severity problem alone blocks (zero blocks).
     expect(html).toContain('data-preflight-state="blocked"');
-    expect(html).toContain("Cannot activate this Quote.");
+    // contract C28, L10-02
+    expect(html).toContain("Cannot activate this funnel.");
     // the problems wrap + the section-scope group with its operator label
     expect(html).toContain('id="lg-preflight-problems"');
     expect(html).toContain('data-problem-scope="section"');

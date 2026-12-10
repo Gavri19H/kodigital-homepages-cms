@@ -110,7 +110,8 @@ it("registers Flow and renders the labelled controls, empty link list and status
   expect(tab).toMatchObject({ lane: "l12", key: "flow", label: "Flow" });
   const document = miniDocument(await render());
   const panel = document.querySelector('section[data-l12-flow][data-quote-id="41"]')!;
-  expect(panel.querySelector("h3")?.textContent).toBe("Links to a screen");
+  // contract fn-visits, L10-19
+  expect(panel.querySelector("h3")?.textContent).toBe("Progress");
   expect(panel.querySelector("[data-l12-links]")?.children).toHaveLength(0);
   expect(panel.querySelectorAll("[data-l12-link]")).toHaveLength(0);
   expect(panel.querySelector('p[data-l12-status][role="status"]')?.textContent).toBe("");
@@ -157,9 +158,12 @@ it("fills all controls from the quote's GET and keeps the saved link id on PUT",
   const row = panel.querySelector("[data-l12-link]")!;
   expect(field(row, "Screen").value).toBe("lgs_paywall");
   expect(field(row, "Who can open it").value).toBe("anyone");
+  // INT-F10 ruling: no-op save writes nothing. A real edit keeps the saved link id on PUT.
+  field(panel, days).value = "74";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
-  expect(writes("PUT")).toEqual([{ url: flowUrl, body: settings }]);
+  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { ...settings, remember: { days: 74 } } }]);
   expect(status.textContent).toBe("Saved");
 });
 
@@ -171,7 +175,8 @@ it("adds screen and audience picks, updates each site's read-only link, copies i
   const who = field(row, "Who can open it");
   expect(options(screen)).toEqual([["lgs_goal", "Goal"], ["lgs_paywall", "<b>Paywall</b>"]]);
   expect(screen.querySelector("b")).toBeNull();
-  expect(options(who)).toEqual([["returning", "A returning visitor"], ["anyone", "Anyone"]]);
+  // contract fn-visits, L10-19
+  expect(options(who)).toEqual([["returning", "Returning visitors"], ["anyone", "Anyone"]]);
   expect(who.value).toBe("returning");
   expect(row.querySelector("#" + who.getAttribute("aria-describedby"))?.textContent).toBe(audienceHelp);
   const links = namedFields(row, "Link");
@@ -197,9 +202,17 @@ it("saves only the version when nothing is ticked, even with unused values in th
   const { panel, writes, status } = await openTab();
   field(panel, days).value = "120";
   field(panel, extraIds).value = "msclkid";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
+  // INT-F10 ruling: no-op save writes nothing. Unused values are no change, so Save stays off.
+  expect(button(panel, "Save flow settings").disabled).toBe(true);
   button(panel, "Save flow settings").click();
   await settleRequests();
-  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { v: 1 } }]);
+  expect(writes("PUT")).toEqual([]);
+  field(panel, codes).checked = true;
+  panel.fire("change");
+  button(panel, "Save flow settings").click();
+  await settleRequests();
+  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { v: 1, codes: true } }]);
   expect(status.textContent).toBe("Saved");
 });
 
@@ -212,6 +225,7 @@ it("saves all enabled settings and trimmed click ids, independently of the force
   button(panel, "Add a link").click();
   const row = panel.querySelector("[data-l12-link]")!;
   field(row, "Screen").value = "lgs_paywall";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
@@ -231,6 +245,7 @@ it("allocates distinct link ids around saved and removed rows and can save ad tr
   button(saved!, "Remove").click();
   field(panel, ads).checked = true;
   field(panel, extraIds).value = " , , ";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
@@ -293,8 +308,9 @@ it("shows the activation instructions for screen and test links when the quote h
   expect(namedFields(panel, "Link")).toHaveLength(0);
   const notice = panel.querySelector("[data-l12-no-sites]")!;
   expect(notice.hidden).toBe(false);
-  expect(notice.textContent).toBe("Turn the quote on for a site to get its link.");
-  const error = "This quote has no enabled activation on a matching site.";
+  // contract C28, L10-02
+  expect(notice.textContent).toBe("Turn the funnel on for a site to get its link.");
+  const error = "This funnel has no enabled activation on a matching site.";
   fetch.mockResolvedValueOnce(Response.json({ error }, { status: 404 }));
   button(panel, "Make a test link").click();
   await settleRequests();
@@ -321,17 +337,21 @@ it("shows every validation message on 400 and lets the operator correct and save
   field(panel, days).value = "0";
   field(panel, ads).checked = true;
   field(panel, extraIds).value = "utm_source";
+  // contract WC-10c: Save first re-reads the stored record, then writes the changed settings over it.
+  fetch.mockResolvedValueOnce(Response.json({ settings: { v: 1 }, screens, activations: sites, has_signing_key: true }));
   fetch.mockResolvedValueOnce(Response.json({ issues: [
     { path: "remember.days", code: "invalid_remember_days", message: "Choose 1 to 365 days." },
     { path: "ads.extra_click_ids[0]", code: "reserved_click_id", message: "Choose another click id." },
   ] }, { status: 400 }));
   const save = button(panel, "Save flow settings");
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   save.click();
   await settleRequests();
   expect(status.textContent).toBe("Choose 1 to 365 days. Choose another click id.");
   expect(field(panel, days).value).toBe("0");
   field(panel, days).value = "1";
   field(panel, extraIds).value = "";
+  panel.fire("input");
   save.click();
   await settleRequests();
   expect(writes("PUT").map(write => write.body)).toEqual([
@@ -347,11 +367,15 @@ it("protects saved settings while the initial read is pending and if it fails", 
   const { panel, writes, status } = await openTab({ initialRead });
   const controls = panel.querySelector("fieldset")!;
   expect(controls.hasAttribute("disabled")).toBe(true);
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
-  finish(Response.json({ error: "Quote not found" }, { status: 404 }));
+  // contract C28, L10-02
+  finish(Response.json({ error: "Funnel not found" }, { status: 404 }));
   await settleRequests();
-  expect(status.textContent).toBe("Quote not found");
+  // contract C28, L10-02
+  expect(status.textContent).toBe("Funnel not found");
   expect(controls.hasAttribute("disabled")).toBe(true);
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   expect(writes("PUT")).toEqual([]);
 });

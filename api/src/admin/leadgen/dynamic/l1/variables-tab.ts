@@ -1,8 +1,11 @@
+import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
+
+export const PRICE_LIST_TRIGGER_LABEL = "A button applies a price list (starts again on every tap)";
 
 export function registerL1VariablesTab(): void {
   registerDynQuoteTab({
@@ -57,7 +60,7 @@ export function registerL1VariablesTab(): void {
   <button type="button" class="btn btn-outline" data-l1-new-timer disabled>New timer</button>
   <div class="card" data-l1-timer-editor hidden>
     <label class="form-label">Timer name <input class="form-input" type="text" aria-label="Timer name" maxlength="60"></label>
-    <label class="form-label">Starts when this screen first shows <select class="form-select" aria-label="Starts when this screen first shows"></select></label>
+    <label class="form-label">Starts when <select class="form-select" aria-label="Starts when"></select></label>
     <label class="form-label">Minutes <input class="form-input" type="number" aria-label="Minutes" min="0"></label>
     <label class="form-label">Seconds <input class="form-input" type="number" aria-label="Seconds" min="0"></label>
     <button type="button" class="btn btn-primary" data-l1-save-timer>Save timer</button>
@@ -92,6 +95,7 @@ export const L1_TAB_SCRIPT = `
   var screen = timerEditor.querySelector('select');
   var minutes = timerEditor.querySelector('[aria-label="Minutes"]');
   var seconds = timerEditor.querySelector('[aria-label="Seconds"]');
+  var timerInputs = [timerName, screen, minutes, seconds];
   var dash = '\\u2014';
 
   // The two editor scripts register synchronously immediately after this script.
@@ -109,7 +113,9 @@ export const L1_TAB_SCRIPT = `
   var savedRevision = null;
   var removedRows = new Map();
   var editingCalc = null;
+  var initialCalcTree;
   var editingTimer = null;
+  var initialTimerValues;
   var kind;
 
   function element(tag, text) {
@@ -150,6 +156,15 @@ export const L1_TAB_SCRIPT = `
   function markDirty() {
     revision++;
     status.textContent = 'Unsaved changes';
+    syncSave();
+  }
+
+  // Save stays off until the operator changes something: opening and saving
+  // without a change never writes (a stored area turns a live funnel dynamic).
+  var cleanRevision = 0;
+  var saving = false;
+  function syncSave() {
+    save.disabled = !vars.data || saving || (revision === cleanRevision && !hasCalcEdits() && !hasTimerEdits());
   }
 
   // Each line discards any response that predates its latest input or a cancel.
@@ -429,7 +444,7 @@ export const L1_TAB_SCRIPT = `
     });
     unitFrom.value = stored || '';
     if (stored && unitFrom.value !== stored) {
-      option(unitFrom, 'Question no longer in this quote', stored);
+      option(unitFrom, 'Question no longer in this funnel', stored);
       unitFrom.value = stored;
     }
     unitFromLabel.hidden = unitFrom.querySelectorAll('option').length < 2;
@@ -450,6 +465,7 @@ export const L1_TAB_SCRIPT = `
     }
     calcEditor.hidden = false;
     mountKind(tree && tree.op === 'if' ? 'ifelse' : 'arith');
+    initialCalcTree = calc && JSON.stringify(readTree());
     calcName.focus();
   }
 
@@ -486,63 +502,100 @@ export const L1_TAB_SCRIPT = `
   calcEditor.addEventListener('input', updateEditorExample);
   calcEditor.addEventListener('change', updateEditorExample);
   calcEditor.querySelector('[data-l1-cancel]').addEventListener('click', closeCalc);
-  find('[data-l1-save-calc]').addEventListener('click', function () {
+  function readCalcFields() {
     var label = calcName.value.trim();
     var tree = readTree();
     if (!label || !tree) {
       status.textContent = label ? 'Complete the calculation before saving.' : 'Enter a calculation name.';
-      return;
+      return null;
     }
     var existing = editingCalc;
     var excluded = excludedCalcIds(existing && existing.id);
     if (calcReferences(tree).some(function (id) { return excluded.has(id); })) {
       status.textContent = 'A calculation cannot depend on itself, directly or through a cycle.';
-      return;
+      return null;
     }
-    var fields = { label: label, tree: tree };
+    // The controls can normalize a stored tree (for example, an implicit rounding precision).
+    var fields = {
+      label: existing && calcName.value === existing.label ? existing.label : label,
+      tree: existing && JSON.stringify(tree) === initialCalcTree ? existing.tree : tree
+    };
     if (unitFrom.value) fields.unit_from = unitFrom.value;
-    else if (existing) delete existing.unit_from;
+    return fields;
+  }
+
+  function applyCalc(fields) {
+    var existing = editingCalc;
+    if (existing && !fields.unit_from) delete existing.unit_from;
     closeCalc();
     saveRow(vars.settings.calcs, 'c', existing, fields);
+  }
+
+  find('[data-l1-save-calc]').addEventListener('click', function () {
+    var fields = readCalcFields();
+    if (fields) applyCalc(fields);
   });
+
+  function hasCalcEdits() {
+    return !calcEditor.hidden && (!editingCalc || calcName.value !== editingCalc.label ||
+      unitFrom.value !== (editingCalc.unit_from || '') || JSON.stringify(readTree()) !== initialCalcTree);
+  }
 
   function openTimer(timer) {
     editingTimer = timer;
     timerName.value = timer ? timer.label : '';
     screen.textContent = '';
-    vars.data.screens.forEach(function (entry) { option(screen, entry.name, entry.public_id); });
+    vars.data.screens.forEach(function (entry) { option(screen, entry.name + ' first shows', entry.public_id); });
+    // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
+    option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
     screen.value = timer ? timer.start : '';
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));
     seconds.value = String(length % 60);
+    initialTimerValues = timerInputs.map(function (input) { return input.value; });
     timerEditor.hidden = false;
     timerName.focus();
   }
 
-  newTimer.addEventListener('click', function () { openTimer(null); });
-  timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
-  find('[data-l1-save-timer]').addEventListener('click', function () {
+  function hasTimerEdits() {
+    return !timerEditor.hidden && timerInputs.some(function (input, index) {
+      return input.value !== initialTimerValues[index];
+    });
+  }
+
+  function applyTimer() {
     var label = timerName.value.trim();
     var start = screen.value;
     var min = Number(minutes.value);
     var sec = Number(seconds.value);
     var total = min * 60 + sec;
     if (!label || !start) {
-      status.textContent = label ? 'Choose a starting screen.' : 'Enter a timer name.';
-      return;
+      status.textContent = label ? 'Choose when the timer starts.' : 'Enter a timer name.';
+      return false;
     }
     if (min < 0 || sec < 0 || !Number.isInteger(total) || total < 1 || total > 604800) {
       status.textContent = 'Use a whole number of seconds from 1 to 604800.';
-      return;
+      return false;
     }
     timerEditor.hidden = true;
     saveRow(vars.settings.timers, 't', editingTimer, { label: label, start: start, seconds: total });
     editingTimer = null;
-  });
+    return true;
+  }
+
+  newTimer.addEventListener('click', function () { openTimer(null); });
+  ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
+  timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
+  find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
   save.addEventListener('click', function () {
+    var calc = calcEditor.hidden ? null : readCalcFields();
+    if (!calcEditor.hidden && !calc) return;
+    if (hasTimerEdits() && !applyTimer()) return;
+    if (calc) applyCalc(calc);
     var savingRevision = revision;
     var submitted = JSON.parse(JSON.stringify(vars.settings));
+    saving = true;
     save.disabled = true;
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
@@ -551,7 +604,8 @@ export const L1_TAB_SCRIPT = `
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
         vars.data.settings = submitted;
-        return ['Saved'];
+        cleanRevision = savingRevision;
+        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
@@ -560,7 +614,8 @@ export const L1_TAB_SCRIPT = `
     }).catch(function () {
       return ['Could not save variables.'];
     }).then(function (messages) {
-      save.disabled = false;
+      saving = false;
+      syncSave();
       if (revision !== savingRevision) return;
       status.textContent = '';
       messages.forEach(function (message, index) {
@@ -579,7 +634,8 @@ export const L1_TAB_SCRIPT = `
     vars.data = data;
     vars.settings = JSON.parse(JSON.stringify(data.settings));
     vars.refresh(true);
-    [newCalc, newTimer, save].forEach(function (button) { button.disabled = false; });
+    [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
+    syncSave();
   }).catch(function () {
     status.textContent = 'Could not load variables.';
   });

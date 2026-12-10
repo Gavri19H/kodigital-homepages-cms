@@ -495,7 +495,8 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
   if (stripe && product.plan_type_label !== undefined && product.plan_type_label !== planType) return "plan_type_label";
 }
 
-export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynIssue[] } {
+// `couponRule: false` reads an offer as it was saved before the coupon rule (used only to tell an untouched Save).
+export function validateOfferDoc(value: unknown, options: { couponRule?: boolean } = {}): { doc?: OfferDoc; issues: DynIssue[] } {
   const issues: DynIssue[] = [];
   if (!isRecord(value)) {
     issue(issues, "offer", "Enter the details for a product offer.");
@@ -528,9 +529,21 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     settings,
     payment_settings: optional(paymentSettings),
     label_settings: optional(labelSettings),
-  }, ({ products, provider, payment_settings, settings: read }, _path, issues) => {
+  }, ({ products, provider, payment_settings, settings: read, price_lists }, _path, issues) => {
     if (provider === "paypro" && read?.promo_from_link) {
       issue(issues, "settings.promo_from_link", "Promotion codes from the link work only with Stripe offers.");
+    }
+    // The payment step charges a sale or extra price only through its coupon (l10/server/intent.ts readSelection).
+    if (options.couponRule !== false && price_lists && Array.isArray(value.price_lists) && price_lists.length === value.price_lists.length) {
+      const names = new Map((products ?? []).map(product => [product.key, product.name]));
+      for (const [index, priceList] of price_lists.entries()) {
+        if (priceList.kind !== "sale" && priceList.kind !== "extra") continue;
+        for (const [at, item] of priceList.items.entries()) {
+          if (item.provider_ref.trim()) continue;
+          issue(issues, `price_lists[${index}].items[${at}].provider_ref`,
+            `Enter the coupon ID for ${names.get(item.product) ?? item.product} in "${priceList.name}". Without it, buyers cannot pay this price.`);
+        }
+      }
     }
     // list() omits malformed rows. Wait for the full product list to keep issue paths at the submitted indices.
     if (!products || !Array.isArray(value.products) || products.length !== value.products.length) return;
@@ -562,4 +575,24 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     }
   })(value, "", issues);
   return doc ? { doc, issues } : { issues };
+}
+
+export interface OfferReadyRow {
+  check: string;
+  ok: boolean | null;
+  detail: string;
+  fix?: string;
+}
+
+export function planPriceIdCheck(plans: Pick<OfferProduct, "name" | "provider_ref">[]): OfferReadyRow {
+  const check = "Every plan has a provider price ID";
+  // validateOfferDoc requires a product. Older empty offers need one before checkout.
+  if (!plans.length) return { check, ok: false, detail: "0 of 0 plans. Add a plan.", fix: "Add a plan in Plans." };
+  // PayPro's checkout (l10/server/paypro.ts:524) treats a whitespace-only reference as missing.
+  const missing = plans.filter(plan => !plan.provider_ref?.trim());
+  const count = `${plans.length - missing.length} of ${plans.length}`;
+  if (!missing.length) return { check, ok: true, detail: count };
+  const names = missing.map(plan => plan.name).join(", ");
+  return { check, ok: false, detail: `${count}. Missing a provider price ID for ${names}.`,
+    fix: "Open Plans and enter the provider price or product ID for each named plan." };
 }

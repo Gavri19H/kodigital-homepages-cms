@@ -4,7 +4,7 @@ import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
-export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12";
+export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page";
 
 export interface DynIssue {
   path: string;
@@ -29,6 +29,8 @@ export interface DynOptionGroupDef {
   validate(value: unknown, node: Record<string, unknown>): DynIssue[];
   project(value: unknown, node: Record<string, unknown>): unknown;
   serverAttrs?(value: unknown, node: Record<string, unknown>): Record<string, string>;
+  // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15)
+  valuePacks?(value: unknown): readonly string[];
   packs: string[];
 }
 
@@ -281,17 +283,24 @@ function dynFields(node: object): Record<string, unknown> | undefined {
   return "dyn" in node && isRecord(node.dyn) ? node.dyn : undefined;
 }
 
-function* sectionPacks(section: PublicSectionConfig): Generator<string> {
+function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, unknown> | null): Generator<string> {
   for (const component of componentsIn(section.components)) {
     const definition = dynComponents().find(def => def.type === component.type);
     if (definition) yield* definition.packs;
 
     const options = dynFields(component);
-    if (!options) continue;
+    if (!options && !themeDyn) continue;
     for (const group of dynOptionGroups()) {
-      if (Object.hasOwn(options, group.key) && (group.forTypes === "*" || group.forTypes.includes(component.type))) {
-        yield* group.packs;
+      const onPart = options && Object.hasOwn(options, group.key);
+      const onTheme = themeDyn && Object.hasOwn(themeDyn, group.key) &&
+        dynThemeGroups().some(theme => theme.key === group.key);
+      if (!onPart && !onTheme) continue;
+      if (group.forTypes !== "*" && !group.forTypes.includes(component.type)) continue;
+      if (group.valuePacks) {
+        if (onPart) yield* group.valuePacks(options[group.key]);
+        if (onTheme) yield* group.valuePacks(themeDyn[group.key]);
       }
+      yield* group.packs;
     }
   }
 
@@ -310,9 +319,20 @@ export function packsFor(
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
+  const choiceTypes = dynOptionGroups().find(group => group.key === "answer_order")?.forTypes;
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
-    for (const pack of sectionPacks(section)) target.add(pack);
+    for (const pack of sectionPacks(section, themeDyn)) target.add(pack);
+    // Choices share the container limit setting but draw the reveal in l2-choice.
+    if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
+      for (const component of componentsIn(section.components)) {
+        const limit = component.dyn?.limit;
+        if (isRecord(limit) && limit.reveal === "one_by_one" && choiceTypes.includes(component.type)) {
+          target.add("l2-choice");
+          break;
+        }
+      }
+    }
   }
 
   const quote = dynFields(config)?.quote;
@@ -333,6 +353,16 @@ export function packsFor(
   const always = dynAlwaysPacks();
   if (always.length > 0 && usesDynamic(config, themeDyn)) {
     for (const { pack } of always) first.add(pack);
+  }
+  // The dynamic engine leaves Places address autocomplete (runtime/maps.ts) to
+  // l1-inputs, or to l1-maps when that pack is not served; presets.ts renders
+  // data-lg-maps only on these two question types. It joins the first list so
+  // every engine host (served page, studio preview) has it before boot wires
+  // the fields, exactly where the classic runtime does.
+  if (!first.has("l1-inputs") && !later.has("l1-inputs") && usesDynamic(config, themeDyn) &&
+    config.sections.some(section => [...componentsIn(section.components)]
+    .some(component => component.type === "AddressAutocompleteQuestion" || component.type === "ZIPInputQuestion"))) {
+    first.add("l1-maps");
   }
   return { first: [...first], later: [...later].filter(pack => !first.has(pack)) };
 }

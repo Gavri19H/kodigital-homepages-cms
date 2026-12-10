@@ -84,7 +84,7 @@ describe("R5 SEAM-1 — a non-16 base_px scales EVERY *FontSize* token, px and r
     const eff = resolveTokens(base, { theme_id: "thm_test" }, null, recordWithBasePx(20));
     expect(eff.design.radius).toEqual(base.radius);
     expect(eff.design.spacing).toEqual(base.spacing);
-    expect(eff.design.headline.color).toBe(base.headline.color);
+    expect(eff.design.headline.color).toBe(recordWithBasePx(20).roles.text); // followTheme on saved themes (contract A1, L8a-03)
     expect(eff.design.headline.lineHeight).toBe(base.headline.lineHeight);
   });
 

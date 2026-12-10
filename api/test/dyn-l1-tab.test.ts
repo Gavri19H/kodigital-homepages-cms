@@ -2,10 +2,11 @@ import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { L1_CALC_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l1/calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l1/if-editor-script";
-import { L1_TAB_SCRIPT, registerL1VariablesTab } from "../src/admin/leadgen/dynamic/l1/variables-tab";
+import { L1_TAB_SCRIPT, PRICE_LIST_TRIGGER_LABEL, registerL1VariablesTab } from "../src/admin/leadgen/dynamic/l1/variables-tab";
 import { dynQuoteTabs, type DynQuoteTab } from "../src/admin/leadgen/dynamic/slots";
 import { variablesArea, type L1Calc, type L1Settings } from "../src/public/leadgen/dynamic/l1/area";
 import { evaluateTree } from "../src/public/leadgen/dynamic/l1/calc";
+import { PRICE_LIST_START } from "../src/public/leadgen/dynamic/l1/timer-start";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import type { CalcNode } from "../src/public/leadgen/dynamic/shared/variables";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -160,7 +161,7 @@ it("registers the Variables tab with four empty lists, named controls and hidden
   expect(calc.querySelector("div[data-l1-calc-body]")).toBeTruthy();
   expect(calc.querySelector("p[data-l1-calc-example]")).toBeTruthy();
   expect(field(timer, "Timer name").tagName).toBe("INPUT");
-  expect(field(timer, "Starts when this screen first shows").tagName).toBe("SELECT");
+  expect(field(timer, "Starts when").tagName).toBe("SELECT");
   for (const label of ["Minutes", "Seconds"]) expect(field(timer, label).getAttribute("type")).toBe("number");
   expect(root.querySelector('p[data-l1-status][role="status"]')).toBeTruthy();
   expect(tab.script).toBe(L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + L1_IF_EDITOR_SCRIPT);
@@ -270,9 +271,11 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   const timer = root.querySelector("[data-l1-timer-editor]")!;
   click(root, "New timer");
   expect(timer.hidden).toBe(false);
-  const screen = field(timer, "Starts when this screen first shows");
+  const screen = field(timer, "Starts when");
   expect(screen.querySelectorAll("option").map(el => [el.value, el.textContent]))
-    .toEqual([["welcome", "Welcome"], ["offer", screenLabel]]);
+    .toEqual([["welcome", "Welcome first shows"], ["offer", screenLabel + " first shows"], [PRICE_LIST_START, PRICE_LIST_TRIGGER_LABEL]]);
+  // R4F MINOR-4: "Starts when" + each option reads as one alternative (a screen first shows, or a button applies a price list).
+  expect(PRICE_LIST_TRIGGER_LABEL).toBe("A button applies a price list (starts again on every tap)");
   expect(screen.querySelector("details")).toBeNull();
   click(timer, "Save timer");
   field(timer, "Timer name").value = " Offer timer ";
@@ -306,6 +309,28 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   click(row(root, "timer:t1"), "Remove");
   expect(vars.settings.timers).toEqual([]);
   expect(row(root, "timer:t1")).toBeNull();
+});
+
+// T13 GAP-W2: a reward button can start a fresh countdown. The start is picked from the
+// same list as the screens and saved as the trigger, never typed.
+it("saves and reopens a timer that starts when a button applies a price list", async () => {
+  const { root, vars, bodies } = await boot({ timers: [] });
+  const timer = root.querySelector("[data-l1-timer-editor]")!;
+  click(root, "New timer");
+  const start = field(timer, "Starts when");
+  field(timer, "Timer name").value = "Reward timer";
+  field(timer, "Minutes").value = "10";
+  start.value = PRICE_LIST_START;
+  click(timer, "Save timer");
+  expect(vars.settings.timers).toEqual([{ id: "t1", label: "Reward timer", start: "@price_list", seconds: 600 }]);
+  expect(variablesArea.validate({ ...vars.settings, samples: {} })).toEqual([]);
+  click(row(root, "timer:t1"), "Edit");
+  expect(start.value).toBe(PRICE_LIST_START);
+  expect(start.querySelectorAll("option").find(el => el.value === start.value)!.textContent).toBe(PRICE_LIST_TRIGGER_LABEL);
+  click(timer, "Cancel");
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bodies("PUT").map(body => body.timers)).toEqual([[{ id: "t1", label: "Reward timer", start: "@price_list", seconds: 600 }]]);
 });
 
 it("hosts both picked-tree editors, restores rounding and saves a new calculation after the highest id", async () => {
@@ -417,7 +442,7 @@ it("sends the removal when a new timer takes the old timer's ID before Save vari
   click(root, "New timer");
   const editor = root.querySelector("[data-l1-timer-editor]")!;
   field(editor, "Timer name").value = "Replacement clock";
-  field(editor, "Starts when this screen first shows").value = "offer";
+  field(editor, "Starts when").value = "offer";
   field(editor, "Seconds").value = "45";
   click(editor, "Save timer");
   const message = "Old timer is used in: Offer screen text";
@@ -511,17 +536,22 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   const sentRevisions = () => fetch.mock.calls.filter(([, init]) => init.method === "PUT")
     .map(([, init]) => new Headers(init.headers).get("X-L1-Revision"));
 
+  // INT-F10 ruling: no-op save writes nothing, so each save follows a real edit.
+  edit(field(root, "Sample value for Weight"), "81");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(status.textContent).toBe("Saved");
+  edit(field(root, "Sample value for Weight"), "82");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(sentRevisions()).toEqual(["r-read", "r-saved"]);
 
   fetch.mockResolvedValueOnce(Response.json({ error: "Variables changed during this save." }, { status: 409 }));
+  edit(field(root, "Sample value for Weight"), "83");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe("Someone else saved this quote. Reload to see their changes.");
+  // contract C28, L10-02
+  expect(status.textContent).toBe("Someone else saved this funnel. Reload to see their changes.");
   // A refused save keeps the revision it had; the operator must reload to move on.
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
@@ -529,6 +559,7 @@ it("sends back the revision it read or last saved and shows the stale-save messa
 
   // Removal conflicts (409 with issues) still list their own messages.
   fetch.mockResolvedValueOnce(Response.json({ issues: [{ message: "Used by a section." }] }, { status: 409 }));
+  edit(field(root, "Sample value for Weight"), "84");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(status.textContent).toBe("Used by a section.");
@@ -536,6 +567,7 @@ it("sends back the revision it read or last saved and shows the stale-save messa
 
 it("sends no revision when the read carried none (older server)", async () => {
   const { root, fetch } = await boot();
+  edit(field(root, "Sample value for Weight"), "81"); // INT-F10: Save is on only after a change
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   const put = fetch.mock.calls.find(([, init]) => init.method === "PUT")![1];
@@ -546,6 +578,7 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   const { root, status, bodies, fetch } = await boot();
   let finish!: (response: Response) => void;
   fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  edit(field(root, "Sample value for Weight"), "81"); // INT-F10: Save is on only after a change
   click(root, "Save variables");
   click(root, "Save variables");
   edit(field(root, "Sample value for Weight"), "93");
@@ -555,6 +588,6 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   expect(status.textContent).toBe("Unsaved changes");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([80, 93]);
+  expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([81, 93]);
   expect(status.textContent).toBe("Saved");
 });

@@ -1,7 +1,8 @@
 import { DYN_MOMENTS, type DynMoment } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { browserDestinationKey, hasVaultReference, isCellEvent, type Cell, type CellField, type CellRules, type Connector,
-  type ConnectorKind, type ConnectorsArea, type FieldSource, type Transform } from "./model";
+import { browserDestinationKey, hasVaultReference, isCellEvent, isRegisterMessageText, isRegisterWait, REGISTER_MESSAGE_KEYS,
+  SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector, type ConnectorKind, type ConnectorsArea,
+  type FieldSource, type Transform } from "./model";
 
 interface ProjectedField {
   n: string;
@@ -15,6 +16,8 @@ export interface ProjectedCell {
   c: "s" | "fb" | "gads" | "al" | "app";
   e?: string;
   op?: Cell["op"];
+  msg?: Cell["messages"];
+  wait_s?: number;
   r?: CellRules;
   f?: ProjectedField[];
   v?: string[];
@@ -38,7 +41,7 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-function publicFilter(value: unknown): boolean {
+function publicFilter(value: unknown): value is string[] | undefined {
   return value === undefined || (isStringList(value) && !value.some(hasVaultReference));
 }
 
@@ -76,7 +79,8 @@ function publicSource(source: FieldSource, secretRefs: ReadonlySet<string>, allo
   return { template: source.template, spans };
 }
 
-function publicRules(rules: CellRules, register = false, profile = false): CellRules {
+function publicRules(cell: Cell, kind: ConnectorKind): CellRules {
+  const { rules } = cell;
   const result: CellRules = {};
   if (typeof rules.how_often === "string") result.how_often = rules.how_often;
   for (const key of ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired"] as const) {
@@ -84,11 +88,16 @@ function publicRules(rules: CellRules, register = false, profile = false): CellR
   }
   if (isStringList(rules.screens)) result.screens = [...rules.screens];
   if (isStringList(rules.parts)) result.parts = [...rules.parts];
-  if (register && (rules.on_existing === "reset_password" || rules.on_existing === "none")) {
+  if (isStringList(rules.popups)) result.popups = [...rules.popups];
+  if (kind === "app_account") {
+    if (cell.op === "register" && (rules.on_existing === "reset_password" || rules.on_existing === "none")) {
+      result.on_existing = rules.on_existing;
+    }
+    if (cell.op === "profile" && isStringList(rules.existing_fields) && publicFilter(rules.existing_fields)) {
+      result.existing_fields = [...rules.existing_fields];
+    }
+  } else if (rules.on_existing === SKIP_RETURNING_PURCHASE) {
     result.on_existing = rules.on_existing;
-  }
-  if (profile && isStringList(rules.existing_fields) && publicFilter(rules.existing_fields)) {
-    result.existing_fields = [...rules.existing_fields];
   }
   return result;
 }
@@ -112,7 +121,7 @@ function serverCell(cell: Cell, connector: Connector, secretRefs: ReadonlySet<st
     refs.add("ready:session_id");
     refs.add("ready:app_user_id");
   }
-  const result: ProjectedCell = { k: cell.key, c: "s", r: publicRules(cell.rules), v: [...refs] };
+  const result: ProjectedCell = { k: cell.key, c: "s", r: publicRules(cell, connector.kind), v: [...refs] };
   if (formatRefs.size) result.formatRefs = [...formatRefs];
   return result;
 }
@@ -174,8 +183,7 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
     }
     fields.push(projected);
   }
-  const account = connector.kind === "app_account";
-  const rules = publicRules(cell.rules, account && cell.op === "register", account && cell.op === "profile");
+  const rules = publicRules(cell, connector.kind);
   // The combined Facebook destination checks its vault fields during server delivery.
   // Any other missing prerequisite makes this browser delivery ineligible.
   for (const name of cell.rules.require ?? []) {
@@ -186,6 +194,15 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
   if (!channel) return undefined;
   const result: ProjectedCell = { k: cell.key, c: channel, e: cell.event, f: fields, r: rules };
   if (typeof cell.op === "string") result.op = cell.op;
+  if (connector.kind === "app_account" && cell.op === "register") {
+    if (isRecord(cell.messages)) {
+      for (const key of REGISTER_MESSAGE_KEYS) {
+        const text = cell.messages[key];
+        if (isRegisterMessageText(text) && !hasVaultReference(text)) (result.msg ??= {})[key] = text;
+      }
+    }
+    if (isRegisterWait(cell.wait_s)) result.wait_s = cell.wait_s;
+  }
   return result;
 }
 
@@ -210,6 +227,8 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
         return undefined;
       }
       cellKeys.add(cell.key);
+      const { popups } = cell.rules;
+      if (!publicFilter(popups) || popups?.some(id => !id.trim())) continue;
       const connector = connectors.get(cell.connector_id);
       if (!connector || !isCellEvent(cell.event, connector.kind, cell.op) || hasVaultReference(cell.key)
           || hasVaultReference(cell.rules.how_often) || !publicFilter(cell.rules.screens) || !publicFilter(cell.rules.parts)) continue;

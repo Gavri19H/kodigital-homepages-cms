@@ -26,7 +26,9 @@
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
+import { projectScreenReportNames } from "./dynamic/l12/report-name";
 import type { FunnelDesign } from "./designs/registry";
 // v2.5 09 §9.2: on the FRAME path the config bakes the EFFECTIVE design
 // (resolveTokens(...).design — same structure, widened leaves) so #lg-config
@@ -35,6 +37,7 @@ import type { FunnelDesign } from "./designs/registry";
 import type { EffectiveFunnelDesign } from "./designs/theme";
 import type { LeadgenAssignmentReason } from "./ab-hash";
 import { sha256Hex } from "./auction/parse";
+import { FREE_TEXT_PRESET_RES } from "../../leadgen/payload";
 import { readVehicleSource } from "../../leadgen/vehicles/props";
 import { VEHICLE_API_BASE } from "../../leadgen/vehicles/format";
 import {
@@ -58,6 +61,7 @@ import {
   resolveDateBound,
   isPhoneTypedComponent,
   parsePhoneMaskPattern,
+  withoutOutlineName,
 } from "./components/content-schema";
 import { COMPONENT_CATALOG } from "./components/registry";
 import type {
@@ -321,8 +325,10 @@ export function parseSectionDesignOverrides(
 // ^[0-9]+$) so the client validateValue pattern rule enforces the preset's
 // promise. `custom` keeps its authored props.pattern (copied below); `none`/
 // absent contributes nothing.
+const LETTERS_HYPHEN_APOSTROPHE = "letters_hyphen_apostrophe";
 const PATTERN_PRESET_REGEX: Readonly<Record<string, string>> = {
   letters: "^[A-Za-z ]+$",
+  [LETTERS_HYPHEN_APOSTROPHE]: FREE_TEXT_PRESET_RES[LETTERS_HYPHEN_APOSTROPHE].source,
   digits: "^[0-9]+$",
 };
 
@@ -413,6 +419,22 @@ function buildPhoneContract(node: LeadgenComponentNode): CompiledPhoneContract |
     }
   }
   return undefined;
+}
+
+// K5b-22 selects the same contracts as props.phone_format. A custom choice
+// refers to the part's own mask (or a saved legacy rule). The seven-digit
+// choice uses the Studio's existing "3-4" mask chip (ui-section-studio.ts:2552).
+function compilePhoneCountries(node: LeadgenComponentNode, { country }: PhoneCountrySettings) {
+  const offers = [];
+  for (const offer of country.countries_offered) {
+    let format: unknown = offer.pattern;
+    if (format === "custom") format = node.props?.phone_format;
+    if (format === "seven_digits") format = { mask: { pattern: "3-4" } };
+    const contract = buildPhoneContract({ ...node, props: { phone_format: format } });
+    if (!contract) return undefined;
+    offers.push({ ...offer, contract });
+  }
+  return { country: { ...country, countries_offered: offers } };
 }
 
 function buildClientValidation(
@@ -565,22 +587,26 @@ export function toPublicComponent(node: DynamicComponentNode, index = 0): Public
 function projectInSection(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent;
 function projectInSection(node: DynamicComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicDynamicPart;
 function projectInSection(
-  node: DynamicComponentNode,
+  storedNode: DynamicComponentNode,
   claims: AnswerKeyClaims | undefined,
   partId: SectionPartId,
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
-  const dynamicPart = dynComponents().find(def => def.type === node.type);
+  const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
+  const node = dynamicPart ? withoutOutlineName(storedNode, { omitEmptyOptions: true }) : storedNode;
   const component: PublicSectionComponent | PublicDynamicPart = dynamicPart
     ? {
         type: node.type,
         ...(node.question_id === undefined ? {} : { question_id: node.question_id }),
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
-        dyn_id: partId(node),
+        dyn_id: partId(storedNode),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
-  if (!node.props || !Object.hasOwn(node.props, "dyn")) return component;
+  // Name subfields need the dynamic engine's group check even when the preset
+  // is the only setting. An empty public dyn selects that engine without a pack.
+  const groupPattern = node.type === "NameFieldsGroup" && node.props?.pattern_preset === LETTERS_HYPHEN_APOSTROPHE;
+  if (!node.props || (!Object.hasOwn(node.props, "dyn") && !groupPattern)) return component;
 
   // Even a part that projects its props verbatim must publish options only
   // through their group. Copy the props before removing the authored bag.
@@ -591,9 +617,13 @@ function projectInSection(
   const dyn = projectDynamicFields(node.props.dyn, (key, value) => {
     const group = dynOptionGroups().find(def => def.key === key);
     if (group && (group.forTypes === "*" || group.forTypes.includes(node.type))) {
-      return group.project(value, node);
+      const projected = group.project(value, node);
+      if (key === "phone_country" && node.type === "PhoneInputQuestion" && projected) {
+        return compilePhoneCountries(node as LeadgenComponentNode, projected as PhoneCountrySettings);
+      }
+      return projected;
     }
-  });
+  }) ?? (groupPattern ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
   return component;
@@ -970,7 +1000,8 @@ export function buildPublicConfig(
   const funnel_variant_id = toFunnelVariantId(resolved.variant.public_id);
   const quote_id = toQuoteId(resolved.quote.public_id);
 
-  const sections: PublicSectionConfig[] = [...resolved.sections, ...(resolved.popups ?? [])].map((rs, index) => {
+  const sectionRows = [...resolved.sections, ...(resolved.popups ?? [])];
+  const sections: PublicSectionConfig[] = sectionRows.map((rs, index) => {
     // §8.5: flatten-then-project. For flat legacy content the walk is the
     // identity, so the projected shape is byte-identical to pre-§8.5; for
     // nested content the config lists every LEAF (questions/chrome/affordances
@@ -980,6 +1011,17 @@ export function buildPublicConfig(
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
     const components = projectSectionComponents(parseSectionComponents(rs.section.content_json), true);
+    // A library section can keep its picked calculation when used in a quote
+    // without Values. Omit just that option before selecting the engine and packs.
+    if (!resolved.dyn?.quote?.variables) {
+      for (const component of components) {
+        for (const part of component.children ?? [component]) {
+          if (!part.dyn?.live_line) continue;
+          delete part.dyn.live_line;
+          if (!Object.keys(part.dyn).length) delete part.dyn;
+        }
+      }
+    }
     const config: PublicSectionConfig = {
       section_public_id: rs.section.public_id,
       section_index: index,
@@ -1039,6 +1081,7 @@ export function buildPublicConfig(
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
     }
   } else {
+    projectScreenReportNames(config, sectionRows);
     applyContainerRules(sections);
   }
   applyScreenRules(sections, config.dyn);

@@ -110,7 +110,8 @@ describe("quote progress settings", () => {
     for (const id of ["", "no-such-quote", mintPublicId("quote"), 99]) {
       for (const response of [await admin.request(url(id), {}, bindings), await put({ counter: { hide_on: [] } }, id)]) {
         expect(response.status).toBe(404);
-        expect(await response.text()).toMatch(/quote/i);
+        // contract C28, L10-02f
+        expect(await response.json()).toMatchObject({ error: "Funnel not found" });
       }
     }
   });
@@ -234,7 +235,8 @@ describe("quote progress settings", () => {
 });
 
 it.each([
-  ["dyn_sections", "Sections with labels"], ["dyn_counter", "Counter + bar"],
+  // R1-prog ruling: the tile uses the catalogue's Theme > Progress word.
+  ["dyn_sections", "Named steps"], ["dyn_counter", "Counter + bar"],
 ] as const)("offers %s on the Templates tab and renders its frame placeholder once", (style, label) => {
   ensureDynamicRegistered();
   const raw = { progress: { style } };
@@ -255,7 +257,9 @@ it.each([
 // Drive the rendered Templates radios and their appended scripts. The test DOM delegates
 // hidden-attribute delivery here; progress GET/PUT requests go to the same admin router as the editor.
 function mountEditor(request = (path: string, init?: RequestInit) => admin.request(path, init, bindings)) {
-  const document = miniDocument("<html><body>" + renderTemplatesTabPanel(true, []) + "</body></html>");
+  // contract C12, L8b-02 — the page header supplies the Save button for both progress styles.
+  const document = miniDocument('<html><body><button type="button" id="lg-variant-save">Save</button>'
+    + renderTemplatesTabPanel(true, []) + "</body></html>");
   const create = document.createElement;
   document.createElement = tag => {
     const element = create(tag);
@@ -302,7 +306,7 @@ function mountEditor(request = (path: string, init?: RequestInit) => admin.reque
     beforeUnload.forEach(handler => handler(event));
     return event.preventDefault.mock.calls.length > 0 || event.returnValue !== undefined;
   }
-  return { choose, fetchProgress, document, warnsAboutProgress };
+  return { choose, fetchProgress, document, warnsAboutProgress, save: document.getElementById("lg-variant-save")! };
 }
 
 function screenChoice(list: MiniNode, id: string, checked: boolean) {
@@ -319,36 +323,32 @@ function setLabel(segment: MiniNode, label: string) {
   input.fire("change");
 }
 
-async function readyToSave(block: MiniNode) {
-  const save = block.querySelector("[data-l6-save]")!;
-  await vi.waitFor(() => {
-    expect(save.disabled).toBe(false);
-    expect(save.textContent).toBe("Save");
-  });
-  return save;
+// contract C12, L8b-02 — the fieldset becomes editable when its screen list has loaded.
+async function ready(block: MiniNode) {
+  await vi.waitFor(() => expect(block.querySelector("[data-l6-fields]")!.disabled).toBe(false));
 }
 
-it.each([
-  ["dyn_sections", { sections: defaultSections }], ["dyn_counter", { counter: { hide_on: [] } }],
-] as const)("loads %s defaults without writing until the operator explicitly saves them", async (style, expected) => {
+// contract C12, L8b-02 — page Save leaves the defaults for either untouched style unstored.
+it.each(["dyn_sections", "dyn_counter"] as const)("leaves untouched %s defaults unstored on page Save", async style => {
   const editor = mountEditor();
   const block = editor.choose(style);
-  const save = await readyToSave(block);
+  await ready(block);
   const methods = () => editor.fetchProgress.mock.calls.map(([, init]) => init?.method ?? "GET");
   expect(methods()).toEqual(["GET"]);
   expect((await read()).settings).toBeNull();
   expect(block.querySelector("[data-l6-status]")!.textContent).toMatch(/defaults/i);
   expect(editor.warnsAboutProgress()).toBe(false);
-  save.click();
-  await vi.waitFor(() => expect(block.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
-  expect(methods()).toEqual(["GET", "GET", "PUT"]);
-  expect((await read()).settings).toEqual(expected);
+  editor.save.click();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(methods()).toEqual(["GET"]);
+  expect((await read()).settings).toBeNull();
 });
 
+// contract C12, L8b-02 — save the picked variable and its format from the page header.
 it("picks a segment label variable, saves its chosen date format and restores both on reopen", async () => {
   const editor = mountEditor();
   const block = editor.choose("dyn_sections");
-  const save = await readyToSave(block);
+  await ready(block);
   const row = block.querySelector("[data-l6-segment]")!;
   const field = row.querySelector("[data-l6-label]")!;
   const button = row.querySelector("[data-dyn-var-target]")!;
@@ -367,31 +367,36 @@ it("picks a segment label variable, saves its chosen date format and restores bo
   button.click();
   const dialog = editor.document.querySelector("#lg-dyn-var-picker")!;
   expect(dialog.hasAttribute("open")).toBe(true);
+  // The picker loads its variable catalogue through a lazy admin route.
+  await vi.dynamicImportSettled();
   const today = await vi.waitFor(() => {
     const option = dialog.querySelectorAll("[data-dyn-var-list] button").find(el => /^Today\b/.test(el.textContent));
     expect(option).toBeDefined();
     return option!;
   });
   today.click();
+  // contract C12, L8b-40 — target the inserted span's format in both editor sessions.
+  const formatSelector = 'select[data-l6-format="s1"]';
   const format = await vi.waitFor(() => {
-    const select = row.querySelector("select")!;
+    const select = row.querySelector(formatSelector)!;
     expect(select.value).toBe("date_md_short");
     return select;
   });
   format.value = "date_md_long";
   format.fire("change");
   expect((await read()).settings).toBeNull();
-  save.click();
+  editor.save.click();
   const segment = {
     label: "Starts {{v:s1}}", screens: screenIds, spans: { s1: { var: "ready:today", format: "date_md_long" } },
   };
   await vi.waitFor(async () => expect((await read()).settings?.sections?.segments).toEqual([segment]));
   const reopened = mountEditor().choose("dyn_sections");
-  await readyToSave(reopened);
+  await ready(reopened);
   expect(reopened.querySelector("[data-l6-label]")!.value).toBe(segment.label);
-  await vi.waitFor(() => expect(reopened.querySelector("[data-l6-segment] select")!.value).toBe("date_md_long"));
+  await vi.waitFor(() => expect(reopened.querySelector(`[data-l6-segment] ${formatSelector}`)!.value).toBe("date_md_long"));
 });
 
+// contract C12, L8b-02 — both styles and the reopened editor use the same page action and report their own outcome.
 it("defaults only the chosen style, saves three labelled segments from named screen lists, and reopens the saved picks", async () => {
   const editor = mountEditor();
   const parentEdits: Array<string | null> = [];
@@ -403,7 +408,7 @@ it("defaults only the chosen style, saves three labelled segments from named scr
   expect(parentEdits).toEqual(["progress.style"]); // The frame style still belongs to the outer editor.
   parentEdits.length = 0;
   const segments = () => block.querySelectorAll("[data-l6-segment]");
-  await readyToSave(block);
+  await ready(block);
   expect((await read()).settings).toBeNull();
   expect(editor.warnsAboutProgress()).toBe(false);
   const firstList = segments()[0]!.querySelector("[data-l6-screens]")!;
@@ -421,23 +426,23 @@ it("defaults only the chosen style, saves three labelled segments from named scr
   screenChoice(block.querySelector("[data-l6-hide-on]")!, welcome, true);
   block.querySelector("[data-l6-hide-unmapped]")!.checked = true;
   block.querySelector("[data-l6-count-current]")!.checked = true;
-  block.querySelector("[data-l6-save]")!.click();
+  editor.save.click();
   const expected = {
     segments: [{ label: "About you", screens: [welcome] }, { label: "Your body", screens: [about] }, { label: "Your plan", screens: [plan] }],
     hide_on: [welcome], hide_unmapped: true, count_current: true,
   };
   await vi.waitFor(async () => expect((await read()).settings).toEqual({ sections: expected }));
-  await vi.waitFor(() => expect(block.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(block.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress sections."));
   expect(parentEdits).toEqual([]); // The section label and checkbox inputs have already been saved in the quote area.
   expect(editor.warnsAboutProgress()).toBe(false);
 
   const counter = editor.choose("dyn_counter");
   expect(parentEdits).toEqual(["progress.style"]);
   parentEdits.length = 0;
-  await readyToSave(counter);
+  await ready(counter);
   expect((await read()).settings).toEqual({ sections: expected });
   screenChoice(counter.querySelector("[data-l6-hide-on]")!, about, true);
-  counter.querySelector("[data-l6-save]")!.click();
+  editor.save.click();
   await vi.waitFor(async () => expect((await read()).settings).toEqual({ sections: expected, counter: { hide_on: [about] } }));
   expect(parentEdits).toEqual([]);
   const reopened = mountEditor();
@@ -446,7 +451,7 @@ it("defaults only the chosen style, saves three labelled segments from named scr
   expect(fresh.querySelector("[data-l6-count-current]")!.checked).toBe(true);
   expect(reopened.fetchProgress.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
   setLabel(fresh.querySelector("[data-l6-segment]")!, "");
-  fresh.querySelector("[data-l6-save]")!.click();
+  reopened.save.click();
   await vi.waitFor(() => expect(fresh.querySelector("[data-l6-status]")!.textContent).toMatch(/label/i));
   expect((await read()).settings?.sections).toEqual(expected);
 });
@@ -468,76 +473,95 @@ function pauseFirstEditorWrite() {
   return { editor, resume, writeStatuses, waitForWrite: () => vi.waitFor(() => expect(started).toBe(true)) };
 }
 
-it("preserves both style defaults when the operator switches while the first save is in flight", async () => {
+// contract C12, L8b-02 — make an edit in each style so both in-flight save assertions exercise a write.
+it("preserves both style edits when the operator switches while the first save is in flight", async () => {
   const { editor, resume, waitForWrite } = pauseFirstEditorWrite();
   const first = editor.choose("dyn_sections");
   let counter: MiniNode;
   try {
-    (await readyToSave(first)).click();
+    await ready(first);
+    screenChoice(first.querySelector("[data-l6-hide-on]")!, welcome, true);
+    editor.save.click();
     await waitForWrite();
     counter = editor.choose("dyn_counter");
   } finally {
     resume();
   }
-  const saveCounter = await readyToSave(counter);
-  expect((await read()).settings).toEqual({ sections: defaultSections });
-  saveCounter.click();
-  await vi.waitFor(async () => expect((await read()).settings).toEqual({ sections: defaultSections, counter: { hide_on: [] } }));
+  await ready(counter);
+  const savedSections = { ...defaultSections, hide_on: [welcome] };
+  expect((await read()).settings).toEqual({ sections: savedSections });
+  screenChoice(counter.querySelector("[data-l6-hide-on]")!, about, true);
+  editor.save.click();
+  await vi.waitFor(async () => expect((await read()).settings).toEqual({ sections: savedSections, counter: { hide_on: [about] } }));
 });
 
-it("merges a stale sections default with the counter another editor just saved", async () => {
+// contract C12, L8b-02 — race two edited styles through their page Saves and keep the 412 retry check.
+it("merges a stale sections edit with the counter another editor just saved", async () => {
   const { editor, resume, waitForWrite, writeStatuses } = pauseFirstEditorWrite();
   const first = editor.choose("dyn_sections");
   try {
-    (await readyToSave(first)).click();
+    await ready(first);
+    screenChoice(first.querySelector("[data-l6-hide-on]")!, welcome, true);
+    editor.save.click();
     await waitForWrite();
-    const second = mountEditor().choose("dyn_counter");
-    (await readyToSave(second)).click();
-    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
-    expect((await read()).settings).toEqual({ counter: { hide_on: [] } });
+    const other = mountEditor();
+    const second = other.choose("dyn_counter");
+    await ready(second);
+    screenChoice(second.querySelector("[data-l6-hide-on]")!, about, true);
+    other.save.click();
+    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress counter."));
+    expect((await read()).settings).toEqual({ counter: { hide_on: [about] } });
   } finally {
     resume();
   }
-  await vi.waitFor(() => expect(first.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(first.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress sections."));
   expect(writeStatuses).toEqual([412, 200]);
-  expect((await read()).settings).toEqual({ sections: defaultSections, counter: { hide_on: [] } });
+  expect((await read()).settings).toEqual({ sections: { ...defaultSections, hide_on: [welcome] }, counter: { hide_on: [about] } });
 });
 
-it("adopts another editor's custom segment label when its own default write is stale", async () => {
+// contract C12, L8b-02 — a stale draft matching the other editor's save needs no second PUT.
+it("recognizes the segment label another editor saved while the same edit was in flight", async () => {
   const { editor, resume, waitForWrite, writeStatuses } = pauseFirstEditorWrite();
   const first = editor.choose("dyn_sections");
   const newLabel = "Your weekly plan";
   try {
-    (await readyToSave(first)).click();
+    await ready(first);
+    setLabel(first.querySelector("[data-l6-segment]")!, newLabel);
+    editor.save.click();
     await waitForWrite();
-    const second = mountEditor().choose("dyn_sections");
-    await readyToSave(second);
+    const other = mountEditor();
+    const second = other.choose("dyn_sections");
+    await ready(second);
     setLabel(second.querySelector("[data-l6-segment]")!, newLabel);
-    second.querySelector("[data-l6-save]")!.click();
-    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
+    other.save.click();
+    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress sections."));
     expect((await read()).settings?.sections?.segments[0]?.label).toBe(newLabel);
   } finally {
     resume();
   }
-  await vi.waitFor(() => expect(first.querySelector("[data-l6-label]")!.value).toBe(newLabel));
+  await vi.waitFor(() => expect(first.querySelector("[data-l6-status]")!.textContent).toBe("Progress sections already saved."));
+  expect(first.querySelector("[data-l6-label]")!.value).toBe(newLabel);
+  expect(editor.warnsAboutProgress()).toBe(false);
   expect(writeStatuses).toEqual([412]);
   expect((await read()).settings?.sections?.segments[0]?.label).toBe(newLabel);
 });
 
+// contract C12, L8b-02 — submit both conflicting drafts with their page Save buttons.
 it("keeps a conflicting manual segment edit visible so the operator can review it", async () => {
   expect((await put({ sections })).status).toBe(200);
   const { editor, resume, waitForWrite, writeStatuses } = pauseFirstEditorWrite();
   const first = editor.choose("dyn_sections");
-  const second = mountEditor().choose("dyn_sections");
+  const other = mountEditor();
+  const second = other.choose("dyn_sections");
   try {
     await vi.waitFor(() => expect(first.querySelector("[data-l6-label]")!.value).toBe("About you"));
     await vi.waitFor(() => expect(second.querySelector("[data-l6-label]")!.value).toBe("About you"));
     setLabel(first.querySelector("[data-l6-segment]")!, "My draft");
-    first.querySelector("[data-l6-save]")!.click();
+    editor.save.click();
     await waitForWrite();
     setLabel(second.querySelector("[data-l6-segment]")!, "Weekly goals");
-    second.querySelector("[data-l6-save]")!.click();
-    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
+    other.save.click();
+    await vi.waitFor(() => expect(second.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress sections."));
   } finally {
     resume();
   }
@@ -548,6 +572,7 @@ it("keeps a conflicting manual segment edit visible so the operator can review i
   expect(editor.warnsAboutProgress()).toBe(true);
 });
 
+// contract C12, L8b-02 — page Save retries the load, then saves an explicit counter edit with the eligible picks.
 it("retries a failed screen list and keeps the inactive style's eligible picks when a screen becomes a pop-up", async () => {
   const mapped = { segments: [{ label: "Your plan", screens: [about, plan] }], hide_unmapped: true, hide_on: [welcome, plan] };
   expect((await put({ sections: mapped })).status).toBe(200);
@@ -563,14 +588,15 @@ it("retries a failed screen list and keeps the inactive style's eligible picks w
   const counter = editor.choose("dyn_counter");
   await vi.waitFor(() => expect(counter.querySelector("[data-l6-status]")!.textContent).toContain("Try loading the screens again."));
   expect((await read()).settings?.counter).toBeUndefined();
-  counter.querySelector("[data-l6-save]")!.click();
-  const save = await readyToSave(counter);
+  editor.save.click();
+  await ready(counter);
   expect((await read()).settings?.counter).toBeUndefined();
   expect(editor.fetchProgress.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "GET"]);
-  save.click();
-  await vi.waitFor(() => expect(counter.querySelector("[data-l6-status]")!.textContent).toBe("Saved"));
+  screenChoice(counter.querySelector("[data-l6-hide-on]")!, about, true);
+  editor.save.click();
+  await vi.waitFor(() => expect(counter.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress counter."));
   expect((await read()).settings).toEqual({
     sections: { ...mapped, segments: [{ label: "Your plan", screens: [about] }], hide_on: [welcome], count_current: false },
-    counter: { hide_on: [] },
+    counter: { hide_on: [about] },
   });
 });

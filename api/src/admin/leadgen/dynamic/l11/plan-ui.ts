@@ -40,11 +40,35 @@ function options(labels: Record<string, string>): string {
 }
 
 export function renderPlanMount(): string {
-  return `<div class="table-wrapper">
-    <table class="table" data-l11-grid><caption>Event plan</caption>
-      <thead><tr><th scope="col">Moment</th></tr></thead><tbody></tbody>
+  return `<button type="button" class="btn btn-secondary" data-l11-open-copy>Copy from a saved funnel</button>
+  <div class="lg-lib-filters" role="group" aria-labelledby="l11-grid-show">
+    <span id="l11-grid-show">Show</span>
+    <button type="button" class="lg-filter-pill active" data-l11-show="all" aria-pressed="true">All moments</button>
+    <button type="button" class="lg-filter-pill" data-l11-show="sending" aria-pressed="false">Only moments that send</button>
+  </div>
+  <p role="status" data-l11-grid-status></p>
+  <div class="table-wrapper">
+    <table class="table" data-l11-grid aria-describedby="l11-grid-legend"><caption>Event plan</caption>
+      <thead><tr><th scope="col">Moment</th></tr></thead>
+      <tbody></tbody><tbody data-l11-popup-moments aria-labelledby="l11-popup-moments"></tbody><tbody data-l11-following-moments></tbody>
     </table>
   </div>
+  <p class="form-help" id="l11-grid-legend">● sends · ○ off · – not used by this connection · ▣ turns the whole row or column on or off</p>
+  <dialog class="card" style="margin:auto;width:min(64rem,94vw);max-height:90vh;overflow:auto" data-l11-copy aria-labelledby="l11-copy-title">
+    <h3 class="card-title" id="l11-copy-title">Copy from a saved funnel</h3>
+    <label class="form-label">Saved funnel<select class="form-select" name="source_quote" aria-label="Saved funnel"></select></label>
+    <div class="table-wrapper">
+      <table class="table"><caption>Every cell that will be copied</caption>
+        <thead><tr><th scope="col">Moment</th><th scope="col">Connection</th><th scope="col">Event</th><th scope="col">Needs from you</th></tr></thead>
+        <tbody data-l11-copy-cells></tbody>
+      </table>
+    </div>
+    <p role="status" data-l11-copy-status></p>
+    <div class="table-actions">
+      <button type="button" class="btn btn-primary" data-l11-apply-copy disabled>Copy cells</button>
+      <button type="button" class="btn btn-outline" data-l11-cancel-copy>Cancel</button>
+    </div>
+  </dialog>
   <dialog class="card" style="margin:auto;width:min(46rem,94vw);max-height:90vh;overflow:auto" data-l11-cell aria-labelledby="l11-cell-title">
     <div data-l11-cell-body>
       <h3 class="card-title" id="l11-cell-title">Edit cell</h3>
@@ -54,9 +78,6 @@ export function renderPlanMount(): string {
         <option value="event">Event</option><option value="identify">User properties</option>
       </select></label>
       <label class="form-label"><input type="checkbox" name="browser_only"> Browser pixel only (no server copy)</label>
-      <button type="button" class="btn btn-secondary" data-l11-walk>Use the same as the live walk funnel</button>
-      <p class="form-help" data-l11-walk-note hidden></p>
-      <fieldset data-l11-walk-screens hidden><legend>Match walk screens to this quote</legend></fieldset>
       <fieldset><legend>Fields</legend><div data-l11-cell-fields></div>
         <button type="button" class="btn btn-secondary" data-l11-add-field>Add field</button>
       </fieldset>
@@ -66,6 +87,10 @@ export function renderPlanMount(): string {
           ${options({ always: "Every time", page: "Once per page", session: "Once per visit" })}
         </select></label>
         <label class="form-label">Only on these screens<select class="form-select" name="screens" multiple aria-label="Only on these screens"></select></label>
+        <fieldset data-l11-popups><legend>Only for these pop-ups</legend>
+          <div class="lg-lib-filters" data-l11-popup-choices></div>
+          <span class="form-help" role="status" data-l11-popup-status></span>
+        </fieldset>
         <label class="form-label" data-l11-parts>Parts<select class="form-select" name="parts" multiple aria-label="Parts"></select></label>
         <label class="form-label" data-l11-existing hidden>Existing accounts<select class="form-select" name="existing_accounts" aria-label="Existing accounts">
           ${options({ all: "Send every field", none: "Send nothing", only: "Send only these fields" })}

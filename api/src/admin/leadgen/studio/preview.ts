@@ -1,0 +1,569 @@
+import { embedFn } from "../embed-fn";
+import type { StudioModule } from "../inspector/types";
+import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
+
+// These srcdoc frames do not boot the browser media pack. Keep its picture
+// bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
+const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}";
+
+export function previewThemeChoices(
+  quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
+  funnelsByQuote: Readonly<Record<string, ReadonlyArray<{ public_id: string; funnel_name?: string }>>>,
+): Array<{ funnelPublicId: string; label: string }> {
+  var seen: Record<string, boolean> = Object.create(null);
+  var choices: Array<{ funnelPublicId: string; label: string }> = [];
+  quotes.forEach(function (quote) {
+    var rows = funnelsByQuote[quote.public_id];
+    if (!Array.isArray(rows)) return;
+    rows.forEach(function (funnel) {
+      if (!funnel.public_id || seen[funnel.public_id]) return;
+      seen[funnel.public_id] = true;
+      choices.push({
+        funnelPublicId: funnel.public_id,
+        label: (quote.quote_name || quote.public_id) + " · " + (funnel.funnel_name || funnel.public_id),
+      });
+    });
+  });
+  return choices.sort(function (left, right) {
+    return left.label.localeCompare(right.label) || left.funnelPublicId.localeCompare(right.funnelPublicId);
+  });
+}
+
+export function previewRequestBody(opts: {
+  content: unknown;
+  funnelPublicId: string | null;
+  variantPublicId?: string | null;
+  siteId?: string | null;
+  viewport: "desktop" | "mobile";
+}): Record<string, unknown> {
+  // This function also runs in the Studio island. Keep it self-contained.
+  var body: Record<string, unknown> = {
+    content_json: typeof opts.content === "string" ? opts.content : JSON.stringify(opts.content),
+    viewport: opts.viewport,
+  };
+  if (opts.funnelPublicId && opts.funnelPublicId.trim()) {
+    var frame: Record<string, string> = { funnel_public_id: opts.funnelPublicId.trim() };
+    if (opts.variantPublicId && opts.variantPublicId.trim()) frame.variant_public_id = opts.variantPublicId.trim();
+    if (opts.siteId && opts.siteId.trim()) frame.site_id = opts.siteId.trim();
+    body.frame_context = frame;
+    body.match_live = true;
+  }
+  return body;
+}
+
+export const module: StudioModule = {
+  key: "preview",
+  region: "top",
+  html: () => `<div class="studio-preview-controls">
+    <label class="studio-preview-in studio-chip-fit" title="Preview in">Preview in <select class="studio-chip-fit" data-preview-in aria-label="Preview in" title="Preview in"></select></label>
+    <div class="studio-preview-device" role="group" aria-label="Device">
+      <span>Device</span>
+      <button type="button" class="studio-preview-phone studio-chip-fit" data-preview-device="mobile" aria-pressed="true" title="Phone">Phone</button>
+      <button type="button" class="studio-preview-desktop studio-chip-fit" data-preview-device="desktop" aria-pressed="false" title="Desktop">Desktop</button>
+    </div>
+    <label class="studio-preview-in studio-chip-fit">Site branding <select class="studio-chip-fit" data-preview-site disabled></select></label>
+    <label class="studio-preview-in studio-chip-fit">Funnel version <select class="studio-chip-fit" data-preview-version disabled></select></label>
+    <label class="studio-chip-fit"><input type="checkbox" data-preview-frame checked> Show the page frame (header, footer)</label>
+    <input type="button" class="studio-chip-fit" data-preview-refresh value="Refresh" title="Refresh">
+    <input type="button" class="studio-chip-fit" data-preview-open value="Open in a new tab" title="Open in a new tab" disabled>
+    <button type="button" class="studio-preview-play studio-chip-fit" title="Play">Play</button>
+    <button type="button" class="studio-preview-edit studio-chip-fit" title="Edit on canvas">Edit on canvas</button>
+    <label class="studio-preview-in studio-chip-fit">Jump to screen <select class="studio-chip-fit" data-preview-screen disabled></select></label>
+    <span class="studio-chip-fit" data-preview-status role="status"></span>
+    <button type="button" class="studio-chip-fit" data-preview-retry title="Retry" hidden>Retry</button>
+  </div>
+  <div class="studio-preview-surface" hidden>
+    <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin"></iframe>
+  </div>`,
+  css: `.studio-preview-controls,.studio-preview-device,.studio-preview-in{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
+    .studio-preview-controls{padding:${STUDIO_CHIP_LAYOUT.safeInset}px}
+    .studio-preview-in select{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+    .studio-preview-controls [data-preview-status]:empty{display:none}
+    .studio-preview-device [aria-pressed="true"]{font-weight:700}
+    .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
+    .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%)}
+    .studio-root .studio-canvas-empty{position:static;text-align:center}
+    .studio-preview-surface{position:relative;height:320px;overflow:clip}
+    .studio-root .studio-preview-surface .studio-preview-canvas{position:absolute;top:0;left:50%;display:block;
+      width:390px;max-width:none;height:75vh;min-height:320px;border:0;transform:translateX(-50%);transform-origin:top center}
+    .studio-root .studio-preview-surface .studio-preview-canvas[data-device="desktop"]{width:1280px}`,
+  script: `window.__LG_INSPECTOR__.module('preview', { mount: function (root, studio) {
+    var buildBody = ${embedFn(previewRequestBody)};
+    var themeChoices = ${embedFn(previewThemeChoices)};
+    var picker = root.querySelector('[data-preview-in]');
+    var devices = root.querySelectorAll('[data-preview-device]');
+    var site = root.querySelector('[data-preview-site]');
+    var variant = root.querySelector('[data-preview-version]');
+    var frameToggle = root.querySelector('[data-preview-frame]');
+    var screen = root.querySelector('[data-preview-screen]');
+    var open = root.querySelector('[data-preview-open]');
+    var status = root.querySelector('[data-preview-status]');
+    var retry = root.querySelector('[data-preview-retry]');
+    var surface = root.querySelector('.studio-preview-surface');
+    var canvas = surface.querySelector('iframe');
+    var editor = document.querySelector('[data-studio-canvas]');
+    var editorFrame = document.getElementById('lg-studio-canvas-frame');
+    var edit = root.querySelector('.studio-preview-edit');
+    var storageKey = 'lg-studio-preview-pick';
+    var pick = {};
+    try { pick = JSON.parse(window.localStorage.getItem(storageKey)) || {}; } catch (e) {}
+    if (typeof pick !== 'object' || Array.isArray(pick)) pick = {};
+    var viewport = pick.device === 'desktop' ? 'desktop' : 'mobile';
+    frameToggle.checked = pick.frame !== false;
+    var funnels = Object.create(null);
+    var structure = null;
+    var savedSiteUnavailable = false;
+    var catalogueWarning = '', detailWarning = '', screenWarning = '';
+    var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
+    var selectingPreview = false;
+    var playControls = document.querySelector('[data-play-controls]');
+    if (playControls) {
+      var help = playControls.querySelector('p');
+      playControls.appendChild(screen.parentNode);
+      if (help) playControls.appendChild(help);
+    }
+
+    // The editable canvas owns its document and drag/inline-edit listeners.
+    // Show the visitor markup in the same pane, with its own CSS and viewport.
+    if (editor) editor.parentNode.appendChild(surface);
+    else edit.hidden = true;
+
+    function fitCanvas() {
+      var frame = surface.hidden ? editorFrame : canvas;
+      if (!frame || !frame.offsetWidth) return;
+      var doc = frame.contentDocument;
+      if (!doc || !doc.body) return;
+      var minimum = 320;
+      if (frame === canvas) {
+        // Measure from the device's CSS height. A 100vh theme root would
+        // otherwise retain the previous page's height when content shrinks.
+        frame.style.height = '';
+        minimum = frame.offsetHeight;
+      } else {
+        // Keep the edit iframe's 1280/375 viewport and native drag coordinates.
+        // Center its content in the visible pane, excluding the dot-grid padding.
+        var region = doc.getElementById('lg-studio-canvas-render');
+        if (!region) return;
+        var pane = frame.parentNode;
+        var padding = window.getComputedStyle(pane);
+        var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+        region.style.maxWidth = Math.max(0, available) + 'px';
+      }
+      var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
+      frame.style.height = height + 'px';
+      if (frame === canvas) {
+        // Keep Phone/Desktop media queries at their real device width. Only
+        // scale the read-only presentation; edit coordinates stay one-to-one.
+        var scale = Math.min(1, surface.clientWidth / frame.offsetWidth);
+        frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
+        surface.style.height = Math.ceil(height * scale) + 'px';
+      }
+    }
+    function fitEditorDocument() {
+      var doc = editorFrame.contentDocument;
+      if (!doc || !doc.head || !doc.getElementById('lg-studio-canvas-render') || doc.getElementById('studio-canvas-fit')) return;
+      var style = doc.createElement('style');
+      // The island replaces the render region on edit. Rules in the head
+      // survive that repaint and let its own height measurement shrink too.
+      style.setAttribute('id', 'studio-canvas-fit');
+      style.textContent = ${JSON.stringify(canvasContentCss)} +
+        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}';
+      doc.head.appendChild(style);
+      if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
+      if (!editor.hidden) fitCanvas();
+    }
+    if (editorFrame) {
+      fitEditorDocument();
+      editorFrame.addEventListener('load', fitEditorDocument);
+    }
+    if (window.ResizeObserver) {
+      var lastPaneWidth;
+      new window.ResizeObserver(function (entries) {
+        var width = entries[0].contentRect.width;
+        if (width !== lastPaneWidth) {
+          lastPaneWidth = width;
+          window.requestAnimationFrame(fitCanvas);
+        }
+      }).observe(surface.parentNode);
+    }
+    function showPreview(on) {
+      surface.hidden = !on;
+      if (editor) editor.hidden = on;
+      edit.textContent = on ? 'Edit on canvas' : 'Preview';
+      edit.setAttribute('title', edit.textContent);
+      fitCanvas();
+    }
+    showPreview(true);
+    edit.addEventListener('click', function () { showPreview(selectingPreview || surface.hidden); });
+    function returnToPreview() {
+      // Play listens to this same control to stop a running or pending screen.
+      selectingPreview = true;
+      edit.click();
+      selectingPreview = false;
+    }
+    canvas.addEventListener('load', function () {
+      var doc = canvas.contentDocument;
+      if (!doc) return;
+      var docVersion = drawnVersion;
+      fitCanvas();
+      doc.addEventListener('load', fitCanvas, true);
+      doc.addEventListener('error', fitCanvas, true);
+      if (doc.fonts) doc.fonts.ready.then(fitCanvas);
+      Array.prototype.forEach.call(doc.querySelectorAll('.lg-frame-logo-fallback, [data-admin-preview-hint]'), function (hint) {
+        hint.setAttribute('data-lg-editor-only', '');
+        // With a brand name, the frame groups the badge and its settings link
+        // in a separate div beside the visitor's brand text.
+        if (hint.classList.contains('lg-frame-logo-fallback') && hint.closest('.lg-header-inner') === hint.parentNode.parentNode) {
+          hint.parentNode.setAttribute('data-lg-editor-only', '');
+        }
+      });
+      doc.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (docVersion !== renderVersion || (screen.value && screen.value !== studio.state().public_id)) return;
+        var part = event.target.closest('[data-question-id]');
+        if (part) studio.select(part.getAttribute('data-question-id'));
+      });
+    });
+    // Use the native request here. The Build canvas's island-local fetch adds
+    // studio_hidden_buttons for editing (ui-section-studio.ts, STUDIO_HIDDEN_BUTTON_CANVAS).
+    function read(path, body) {
+      var init = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+      if (body !== undefined) {
+        init.method = 'POST';
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+      return window.fetch('/api/admin/leadgen' + path, init).then(function (res) {
+        if (!res.ok) throw new Error('Preview request failed');
+        return res.json();
+      });
+    }
+    function message(value, failed) {
+      status.textContent = value;
+      status.setAttribute('title', value);
+      retry.hidden = !failed;
+    }
+    function remember() {
+      try { window.localStorage.setItem(storageKey, JSON.stringify(pick)); } catch (e) {}
+    }
+    function titleChoice(select) {
+      var value = select.value;
+      var chosen = Array.prototype.find.call(select.querySelectorAll('option'), function (o) { return o.value === value; });
+      select.setAttribute('title', chosen ? chosen.textContent : '');
+    }
+    function setChoices(select, rows, value, placeholder) {
+      select.textContent = '';
+      function add(id, label) {
+        var option = document.createElement('option');
+        option.value = id;
+        option.textContent = label;
+        option.setAttribute('title', label);
+        select.appendChild(option);
+      }
+      if (placeholder) add('', placeholder);
+      rows.forEach(function (row) { add(row.value, row.label); });
+      select.value = rows.some(function (row) { return row.value === value; }) ? value : select.firstChild.value;
+      select.disabled = rows.length === 0;
+      titleChoice(select);
+    }
+    function draw(version) {
+      if (savedSiteUnavailable && frameToggle.checked) { message(detailWarning, true); return; }
+      var state = studio.state();
+      var id = screen.value || state.public_id;
+      var visiting = id && id !== state.public_id;
+      var model = visiting ? read('/sections/' + encodeURIComponent(id))
+        : Promise.resolve(studio.draftSection ? studio.draftSection() : state);
+      model.then(function (section) {
+        if (version !== renderVersion) return;
+        var body = buildBody({ content: visiting ? section.content_json : section.content, viewport: viewport,
+          funnelPublicId: frameToggle.checked ? picker.value : null, variantPublicId: variant.value, siteId: site.value });
+        if (id) body.section_public_id = id;
+        body.headline = section.headline_text;
+        body.subheadline = section.subheadline_text;
+        body.continue_mode = section.continue_mode;
+        body.design_overrides = visiting ? section.design_overrides_json : section.design_overrides;
+        if (section.display_mode === 'popup') body.display_mode = 'popup';
+        return read('/sections/preview', body);
+      }).then(function (reply) {
+        if (version !== renderVersion) return;
+        var html = '<!doctype html><html><head><meta charset="utf-8">' +
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>${canvasContentCss}</style><style>' +
+          reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>';
+        drawnVersion = version;
+        canvas.setAttribute('data-device', viewport);
+        canvas.setAttribute('srcdoc', html);
+        canvas.style.visibility = '';
+        open.disabled = false;
+        var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
+        message(warning, !!warning);
+      }).catch(function () {
+        if (version === renderVersion) message('Could not load the preview.', true);
+      });
+    }
+    function refresh(delay) {
+      var version = ++renderVersion;
+      clearTimeout(timer);
+      open.disabled = true;
+      if (!delay) canvas.style.visibility = 'hidden';
+      if (ready) timer = setTimeout(function () { draw(version); }, delay);
+    }
+    function loadCatalogue() {
+      var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };
+      function page(n) {
+        return read('/quotes?page_size=100&page=' + n).then(function (reply) {
+          catalogue.quotes = catalogue.quotes.concat(reply.items);
+          if (reply.paging && reply.paging.has_next) return page(n + 1);
+        });
+      }
+      var cursor = 0;
+      function nextQuote() {
+        if (cursor >= catalogue.quotes.length) return;
+        var quote = catalogue.quotes[cursor++];
+        return read('/quotes/' + encodeURIComponent(quote.public_id) + '/funnels').then(function (reply) {
+          catalogue.groups[quote.public_id] = reply.items;
+        }).catch(function () { catalogue.incomplete = true; }).then(nextQuote);
+      }
+      return page(1).catch(function () { catalogue.incomplete = true; }).then(function () {
+        return Promise.all(catalogue.quotes.slice(0, 4).map(nextQuote));
+      }).then(function () { return catalogue; });
+    }
+    function populateFunnels(catalogue, usage) {
+      funnels = Object.create(null);
+      catalogue.quotes.forEach(function (quote) {
+        (catalogue.groups[quote.public_id] || []).forEach(function (row) {
+          funnels[row.public_id] = { quote: quote.public_id, variants: row.variants };
+        });
+      });
+      var options = themeChoices(catalogue.quotes, catalogue.groups).map(function (choice) {
+        return { value: choice.funnelPublicId, label: choice.label };
+      });
+      var placed = '';
+      usage.forEach(function (row) {
+        var id = row.funnel_public_id;
+        if (!id) return;
+        var funnel = funnels[id];
+        // Placements supply the original default version, and permit a partial
+        // preview (with Retry) if the saved funnel catalogue is unavailable.
+        if (!funnel && catalogue.incomplete) {
+          funnel = funnels[id] = { quote: row.quote_public_id, variants: [], partial: true };
+          options.push({ value: id, label: [row.quote_name, row.funnel_name].filter(Boolean).join(' · ') || id });
+        }
+        if (!funnel) return;
+        if (!placed) placed = id;
+        if (!funnel.placement) funnel.placement = row.variant_public_id;
+        if (funnel.partial && row.variant_public_id && !funnel.variants.some(function (v) { return v.public_id === row.variant_public_id; })) {
+          funnel.variants.push({ public_id: row.variant_public_id, variant_label: row.variant_label, status: row.variant_status });
+        }
+      });
+      var saved = funnels[pick.funnel];
+      if (catalogue.incomplete && pick.funnel && (!saved ||
+          (saved.partial && pick.variant && !saved.variants.some(function (v) { return v.public_id === pick.variant; })))) {
+        // The unread quote can still own this pick. Preserve it across other
+        // controls and a Retry until the operator chooses a different funnel.
+        setChoices(picker, options, '', 'Saved funnel unavailable');
+        picker.firstChild.disabled = true;
+        return;
+      }
+      setChoices(picker, options, saved ? pick.funnel : placed, options.length ? '' : 'Section only');
+    }
+    function loadScreens(previous) {
+      var ticket = ++contextVersion;
+      var rows = [];
+      screenWarning = '';
+      function add(id, name) {
+        rows.push({ value: id, label: (rows.length + 1) + ' · ' + (name || id) });
+      }
+      function pageScreens(page) {
+        page.slots.forEach(function (slot) {
+          slot.candidates.forEach(function (candidate) { add(candidate.section_id, candidate.section_name); });
+        });
+      }
+      function show() {
+        setChoices(screen, rows, previous, 'Section being edited');
+        ready = true;
+        refresh(0);
+      }
+      var owner = structure && structure.funnels.find(function (f) { return f.public_id === picker.value; });
+      if (!owner) { show(); return; }
+      var shared = structure.shared_page;
+      if (!variant.value || variant.value === owner.active_variant_public_id) {
+        // Page and slot position determine visitor order. A later insertion
+        // into an early page keeps its flat attachment at the end (quotes-handlers.ts:4505).
+        if (shared) pageScreens(shared);
+        owner.active_variant_pages.forEach(pageScreens);
+        show();
+        return;
+      }
+      // Only the board arm's pages ride /structure. The variant preview resolves
+      // shared + version pages with sectionsFromPages (quotes-handlers.ts:6442).
+      ready = false;
+      refresh(0);
+      setChoices(screen, [], '', 'Loading screens…');
+      message('Loading screens…', false);
+      var version = owner.variants.find(function (v) { return v.public_id === variant.value; });
+      var labels = Object.create(null);
+      (shared ? shared.sections : []).concat(version ? version.sections : []).forEach(function (s) {
+        labels[s.section_public_id] = s.section_name;
+      });
+      return read('/variants/' + encodeURIComponent(variant.value) + '/preview', { mode: 'frame' }).then(function (reply) {
+        if (ticket !== contextVersion) return;
+        reply.config.sections.forEach(function (s) { add(s.section_public_id, labels[s.section_public_id] || s.headline); });
+        show();
+      }).catch(function () {
+        if (ticket !== contextVersion) return;
+        screenWarning = 'Could not load screens for this version.';
+        show();
+      });
+    }
+    function selectFunnel(byOperator, previousScreen) {
+      var ticket = ++contextVersion;
+      ready = false;
+      refresh(0);
+      message('Loading preview…', false);
+      structure = null;
+      savedSiteUnavailable = false;
+      detailWarning = '';
+      screenWarning = '';
+      var funnel = funnels[picker.value];
+      var waitingForPick = !picker.value && catalogueWarning && pick.funnel;
+      if (!waitingForPick && pick.funnel !== picker.value) {
+        pick.funnel = picker.value;
+        delete pick.variant;
+        delete pick.site;
+      }
+      titleChoice(picker);
+      var versions = funnel ? funnel.variants : [];
+      var preferredVersion = versions.find(function (v) { return v.public_id === pick.variant; }) ||
+        versions.find(function (v) { return v.public_id === funnel.placement; }) ||
+        versions.find(function (v) { return v.status === 'active'; });
+      setChoices(variant, versions.map(function (v) {
+        return { value: v.public_id, label: v.variant_label || v.public_id };
+      }), preferredVersion && preferredVersion.public_id, versions.length ? '' : 'No version');
+      if (!waitingForPick) pick.variant = variant.value;
+      setChoices(site, [], '', 'No site branding');
+      setChoices(screen, [], '', 'Section being edited');
+      frameToggle.disabled = !funnel;
+      if (waitingForPick) { message(catalogueWarning, true); return; }
+      if (!funnel || !funnel.quote) { ready = true; refresh(0); return; }
+      var base = '/quotes/' + encodeURIComponent(funnel.quote);
+      return Promise.all([
+        read(base + '/activation').catch(function () { return null; }),
+        read(base + '/structure').catch(function () { return null; })
+      ]).then(function (replies) {
+        if (ticket !== contextVersion) return;
+        var activation = replies[0];
+        savedSiteUnavailable = !activation && !!pick.site;
+        structure = replies[1];
+        var sites = activation ? activation.sites : [];
+        var enabled = sites.filter(function (s) { return s.enabled; });
+        var defaultSite = (byOperator || !funnel.placement) && enabled.length === 1 ? enabled[0].site_id : '';
+        var siteValue = pick.site === '' || sites.some(function (s) { return s.site_id === pick.site; }) ? pick.site : defaultSite;
+        setChoices(site, sites.map(function (s) {
+          return { value: s.site_id, label: s.domain || s.site_name || s.site_id };
+        }), siteValue, savedSiteUnavailable ? 'Saved site unavailable' : 'No site branding');
+        if (activation) pick.site = site.value;
+        if (!activation || !structure) detailWarning = 'Could not load ' +
+          [!activation && 'site branding', !structure && 'screens'].filter(Boolean).join(' and ') + '.';
+        if (byOperator) remember();
+        return loadScreens(previousScreen);
+      });
+    }
+    function loadChoices() {
+      var ticket = ++contextVersion;
+      var previousScreen = screen.value;
+      ready = false;
+      refresh(0);
+      picker.disabled = variant.disabled = site.disabled = screen.disabled = true;
+      message('Loading preview…', false);
+      var id = studio.state().public_id;
+      var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
+        .catch(function () { return []; }) : Promise.resolve([]);
+      Promise.all([loadCatalogue(), usage]).then(function (replies) {
+        if (ticket !== contextVersion) return;
+        catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
+        populateFunnels(replies[0], replies[1]);
+        return selectFunnel(false, previousScreen);
+      }).catch(function () {
+        if (ticket === contextVersion) message('Could not load the saved funnels.', true);
+      });
+    }
+    picker.addEventListener('change', function () {
+      showPreview(true);
+      selectFunnel(true, '');
+      remember();
+    });
+    variant.addEventListener('change', function () {
+      pick.variant = variant.value;
+      titleChoice(variant);
+      remember();
+      returnToPreview();
+      if (structure) loadScreens(screen.value);
+      else refresh(0);
+    });
+    site.addEventListener('change', function () {
+      pick.site = site.value;
+      titleChoice(site);
+      remember();
+      returnToPreview();
+      refresh(0);
+    });
+    frameToggle.addEventListener('change', function () {
+      pick.frame = frameToggle.checked;
+      remember();
+      returnToPreview();
+      refresh(0);
+    });
+    screen.addEventListener('change', function () { titleChoice(screen); returnToPreview(); refresh(0); });
+    Array.prototype.forEach.call(devices, function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-preview-device') === viewport));
+      button.addEventListener('click', function () {
+        pick.device = viewport = button.getAttribute('data-preview-device');
+        remember();
+        Array.prototype.forEach.call(devices, function (other) { other.setAttribute('aria-pressed', String(other === button)); });
+        showPreview(true);
+        refresh(0);
+      });
+    });
+    root.querySelector('.studio-preview-play').addEventListener('click', function () {
+      var tab = document.querySelector('[data-studio-drawer-tab="preview"]');
+      var frame = document.getElementById('lg-preview-frame');
+      if (tab) tab.click();
+      if (frame) frame.focus();
+    });
+    root.querySelector('[data-preview-refresh]').addEventListener('click', function () { returnToPreview(); loadChoices(); });
+    open.addEventListener('click', function () {
+      if (open.disabled || drawnVersion !== renderVersion) return;
+      var tab = window.open('', '_blank');
+      if (!tab) { message('Allow a new tab to open the preview.', false); return; }
+      tab.opener = null;
+      var doc = tab.document;
+      doc.title = 'Funnel preview';
+      doc.body.style.margin = '0';
+      var base = doc.createElement('base');
+      base.href = document.baseURI;
+      doc.head.appendChild(base);
+      var frame = doc.createElement('iframe');
+      frame.setAttribute('title', canvas.getAttribute('title'));
+      frame.setAttribute('sandbox', canvas.getAttribute('sandbox'));
+      frame.setAttribute('srcdoc', canvas.getAttribute('srcdoc'));
+      var width = viewport === 'mobile' ? 390 : 1280;
+      frame.style.cssText = 'position:absolute;top:0;left:50%;border:0;transform-origin:top center;width:' + width + 'px';
+      function fit() {
+        var scale = Math.min(1, tab.innerWidth / width);
+        frame.style.height = Math.ceil(tab.innerHeight / scale) + 'px';
+        frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
+      }
+      tab.addEventListener('resize', fit);
+      fit();
+      doc.body.appendChild(frame);
+    });
+    retry.addEventListener('click', loadChoices);
+    function refreshDraft() {
+      if (!screen.value || screen.value === studio.state().public_id) refresh(200);
+    }
+    studio.on('change', refreshDraft);
+    if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', refreshDraft);
+    studio.on('saved', loadChoices);
+    loadChoices();
+  }});`,
+};

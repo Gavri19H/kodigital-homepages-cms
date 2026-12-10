@@ -1,17 +1,22 @@
+import { AFTER_ANSWER_TYPED_TYPES } from "../../../../public/leadgen/dynamic/l2/shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 import { MESSAGE_CHIPS_SCRIPT } from "./after-answer-message";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
-const modes: Record<"" | "at_once" | AfterAnswer["then"], string> = {
+const modes: Record<"" | "at_once" | NonNullable<AfterAnswer["then"]>, string> = {
   "": "Nothing more (today)",
   at_once: "Move on at once",
   move_after: "Move on after a delay",
   message_move: "Show a message, then move on",
   message_stay: "Show a message and stay",
   popup: "Open a pop-up",
+  go_to: "Go to a screen",
 };
+// The builder owns the destination picker. The classic select also shows a
+// saved builder action when reopening that record.
+const { go_to: goToLabel, ...classicModes } = modes;
 const delays = [100, 500, 700, 1000, 1200, 1500, 1700, 2000, 2500, 3000, 10000];
 
 function html(): string {
@@ -23,7 +28,7 @@ function html(): string {
       .l2-message-parts .badge{font:inherit;cursor:pointer}
     </style>
     <select class="form-select" data-l2="after-then" aria-label="After an answer">
-      ${Object.entries(modes).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+      ${Object.entries(classicModes).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
     </select>
     <div data-l2="after-messages" hidden></div>
     <div data-l2="after-delay-field" hidden>
@@ -74,6 +79,7 @@ ${MESSAGE_CHIPS_SCRIPT}
   function timed(mode) { return mode === 'move_after' || mode === 'message_move'; }
   function withMessage(mode) { return mode === 'message_move' || mode === 'message_stay'; }
   function defaultDelay(mode) { return mode === 'message_move' ? 1700 : 700; }
+  var typedQuestions = ${JSON.stringify(AFTER_ANSWER_TYPED_TYPES)};
 
   function quoteIdFor(root) {
     var owner = root.closest('[data-quote-public-id], [data-quote-id], [data-lg-quote-id]');
@@ -148,11 +154,24 @@ ${MESSAGE_CHIPS_SCRIPT}
   function populate(node, root) {
     var saved = node.props && node.props.dyn && node.props.dyn.after_answer || {};
     var multi = node.type === 'MultiChoiceCardGroup';
+    var typed = typedQuestions.indexOf(node.type) !== -1;
     var then = control(root, 'then');
+    then.querySelectorAll('[data-l2-saved-mode]').forEach(function (option) { then.removeChild(option); });
+    if (saved.then === 'go_to' || root.hasAttribute('data-insp-widget-slot')) {
+      addOption(then, 'go_to', ${JSON.stringify(goToLabel)}).setAttribute('data-l2-saved-mode', '');
+    }
     then.querySelectorAll('option').forEach(function (option) {
-      option.disabled = option.hidden = multi && (option.value === 'at_once' || timed(option.value));
+      option.disabled = option.hidden = typed ? option.value !== '' && option.value !== 'go_to' :
+        multi && (option.value === 'at_once' || timed(option.value));
+      if (!option.value) { option.textContent = typed ? 'Wait for Continue' : ${JSON.stringify(modes[""])}; }
     });
-    then.value = saved.then || (!multi && state.continue_mode === 'auto_advance' ? 'at_once' : '');
+    then.value = saved.then || (!typed && !multi && state.continue_mode === 'auto_advance' ? 'at_once' : '');
+    if (saved.then && !then.value) {
+      var kept = addOption(then, saved.then, 'Custom (kept)');
+      kept.setAttribute('data-l2-saved-mode', '');
+      kept.disabled = true;
+      then.value = saved.then;
+    }
     if (multi && (then.value === 'at_once' || timed(then.value))) { then.value = ''; }
     then.setAttribute('data-previous-mode', then.value);
     setDelay(root, saved.delay_ms == null ? defaultDelay(then.value) : saved.delay_ms);
@@ -195,6 +214,8 @@ ${MESSAGE_CHIPS_SCRIPT}
       checks.appendChild(checkRow);
     });
     showMode(root, then.value, saved.popup || '');
+    root.l2AfterFields = readFields(node, root, then.value);
+    root.l2AfterLast = null;
     loadMessageNames(root, quoteId);
     var frame = document.querySelector('[data-frame-pick-quote]');
     if (frame && !root.l2WatchingQuote) {
@@ -215,28 +236,10 @@ ${MESSAGE_CHIPS_SCRIPT}
     return Object.keys(spans).length ? { text: text, spans: spans } : { text: text };
   }
 
-  function collect(node, root) {
-    var then = control(root, 'then');
-    var mode = then.value;
-    var delay = control(root, 'delay');
-    if (mode !== then.getAttribute('data-previous-mode')) {
-      if (timed(mode) || mode === 'at_once') {
-        setContinueMode('auto_advance');
-        if (mode === 'at_once' && state.continue_mode !== 'auto_advance') { mode = then.value = ''; }
-        if (timed(mode)) { setDelay(root, defaultDelay(mode)); }
-      } else if (state.continue_mode === 'auto_advance') {
-        setContinueMode('button');
-      }
-      then.setAttribute('data-previous-mode', mode);
-      showMode(root, mode, control(root, 'popup').value);
-    }
-
-    if (!mode || mode === 'at_once') {
-      if (node.props && node.props.dyn) { delete node.props.dyn.after_answer; }
-      return;
-    }
+  function readFields(node, root, mode) {
     var config = { then: mode };
     if (timed(mode)) {
+      var delay = control(root, 'delay');
       var custom = delay.value === 'custom';
       control(root, 'custom-field').hidden = !custom;
       var seconds = control(root, 'seconds');
@@ -262,9 +265,66 @@ ${MESSAGE_CHIPS_SCRIPT}
       });
       if (selected.length) { config.popup_for = selected; }
     }
-    node.props = node.props || {};
-    node.props.dyn = node.props.dyn || {};
-    node.props.dyn.after_answer = config;
+    return config;
+  }
+
+  // Apply only edits to displayed fields. Stored maps can contain additional
+  // keys, and their insertion order can differ from the order on the form.
+  function applyFieldEdits(saved, before, after) {
+    var result = Object.assign(Object.create(null), saved);
+    Object.keys(before).forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(after, key)) { delete result[key]; }
+    });
+    Object.keys(after).forEach(function (key) {
+      var next = after[key], prev = before[key];
+      if (JSON.stringify(prev) === JSON.stringify(next)) { return; }
+      if (prev && next && typeof prev === 'object' && typeof next === 'object' && !Array.isArray(next)) {
+        result[key] = applyFieldEdits(result[key], prev, next);
+      } else {
+        result[key] = next;
+      }
+    });
+    return result;
+  }
+
+  function collect(node, root) {
+    var then = control(root, 'then');
+    var mode = then.value;
+    if (mode !== then.getAttribute('data-previous-mode')) {
+      if (timed(mode) || mode === 'at_once') {
+        setContinueMode('auto_advance');
+        if (mode === 'at_once' && state.continue_mode !== 'auto_advance') { mode = then.value = ''; }
+        if (timed(mode)) { setDelay(root, defaultDelay(mode)); }
+      } else if (state.continue_mode === 'auto_advance') {
+        setContinueMode('button');
+      }
+      then.setAttribute('data-previous-mode', mode);
+      showMode(root, mode, control(root, 'popup').value);
+    }
+
+    var saved = node.props && node.props.dyn && node.props.dyn.after_answer;
+    // The classic Studio collects into the edited node. A widget may collect
+    // the same controls again into a fresh copy of the originally opened node.
+    var last = root.l2AfterLast;
+    var before = last && last.stored === JSON.stringify(saved) ? last.fields : root.l2AfterFields;
+    var after = readFields(node, root, mode);
+    if (JSON.stringify(before) === JSON.stringify(after)) { return; }
+    var config = applyFieldEdits(saved, before, after);
+    if (before.then === 'go_to' && mode !== 'go_to') { delete config.go_to; }
+    if (!mode || mode === 'at_once') {
+      // Choice parts require a mode. A typed part can keep independent fields
+      // such as its icon when the operator goes back to Wait for Continue.
+      delete config.then;
+      if (typedQuestions.indexOf(node.type) === -1 || !Object.keys(config).length) { config = undefined; }
+    }
+    if (config) {
+      node.props = node.props || {};
+      node.props.dyn = node.props.dyn || {};
+      node.props.dyn.after_answer = config;
+    } else if (node.props && node.props.dyn) {
+      delete node.props.dyn.after_answer;
+    }
+    root.l2AfterLast = { stored: JSON.stringify(config), fields: after };
   }
 
   window.__LG_STUDIO_DYN__.group(${JSON.stringify(L2_KEYS.afterAnswer)}, { populate: populate, collect: collect });

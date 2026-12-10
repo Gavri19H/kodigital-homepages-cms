@@ -2,6 +2,7 @@
 // Build the same-origin /lg/runtime/lgfonts/ files and @font-face rules for quote funnels.
 //   node scripts/build-fonts.mjs --offline   reuse the committed bytes and license notices
 //   node scripts/build-fonts.mjs             refresh from pinned Fontsource packages
+//   node scripts/build-fonts.mjs --missing   reuse the committed bytes; fetch only families/weights not yet committed
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,7 +20,7 @@ const FONTSOURCE_VERSION = "5.3.0";
 const CDN = "https://cdn.jsdelivr.net/npm/@fontsource";
 
 // ---------------------------------------------------------------------------
-// The curated set (8 families). Every family here is OFL-1.1 licensed (SIL
+// The curated set (9 families). Every family here is OFL-1.1 licensed (SIL
 // Open Font License) EXCEPT where noted; all are redistributable and safe to
 // self-host. `family` is the EXACT CSS font-family name (must match the
 // quoted name in theme.ts THEME_FONT_STACKS and what styles.ts scans for).
@@ -38,6 +39,8 @@ const CURATED = [
   { family: "DM Sans", pkg: "dm-sans", category: "body", weights: [400, 700], license: "OFL-1.1" },
   { family: "Work Sans", pkg: "work-sans", category: "body", weights: [400, 600], license: "OFL-1.1" },
   { family: "Lexend", pkg: "lexend", category: "body", weights: [400, 600], license: "OFL-1.1" },
+  // T12 (walk-fit GAP-W4). Appended last: the emitted order of the 8 above is unchanged.
+  { family: "Roboto", pkg: "roboto", category: "body", weights: [400, 700], license: "OFL-1.1" },
 ];
 
 async function fetchBuffer(url) {
@@ -89,8 +92,9 @@ function tsStringLiteral(s) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--offline")) {
-    throw new Error("Usage: node scripts/build-fonts.mjs [--offline]");
+  const mode = args[0];
+  if (args.length > 1 || (args.length === 1 && mode !== "--offline" && mode !== "--missing")) {
+    throw new Error("Usage: node scripts/build-fonts.mjs [--offline | --missing]");
   }
   const saved = args.length ? readGeneratedFonts(readFileSync(OUT_PATH, "utf8")) : null;
   const families = CURATED.map((f) => f.family);
@@ -112,7 +116,8 @@ async function main() {
     for (const weight of font.weights) {
       const name = `${font.pkg}-${weight}`;
       const url = `${CDN}/${font.pkg}@${FONTSOURCE_VERSION}/files/${font.pkg}-latin-${weight}-normal.woff2`;
-      const buf = saved ? saved.files.get(name) : await fetchBuffer(url);
+      let buf = saved ? saved.files.get(name) : await fetchBuffer(url);
+      if (!buf && mode === "--missing") buf = await fetchBuffer(url);
       if (buf?.toString("ascii", 0, 4) !== "wOF2") throw new Error(`Missing or invalid WOFF2 for ${name}`);
       const hash = createHash("sha256").update(buf).digest("hex").slice(0, 16);
       const path = `/lg/runtime/lgfonts/${name}.${hash}.woff2`;
@@ -131,9 +136,11 @@ async function main() {
       `${font.license}; @fontsource/${font.pkg}@${FONTSOURCE_VERSION}; `;
     if (saved) {
       const note = saved.licenses.find(line => line.startsWith(prefix));
-      if (!note) throw new Error(`Missing license notice for ${font.family} at ${FONTSOURCE_VERSION}`);
-      licenseNotes.push(note);
-      continue;
+      if (note) {
+        licenseNotes.push(note);
+        continue;
+      }
+      if (mode !== "--missing") throw new Error(`Missing license notice for ${font.family} at ${FONTSOURCE_VERSION}`);
     }
     const licenseUrl = `${CDN}/${font.pkg}@${FONTSOURCE_VERSION}/LICENSE`;
     const licenseText = await fetchTextOptional(licenseUrl);

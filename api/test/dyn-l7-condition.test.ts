@@ -198,14 +198,24 @@ describe("Pop-ups tab trigger pickers", () => {
     const fetch = vi.fn(request);
     runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch });
     const save = panel.querySelector("[data-l7-save]")!;
-    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
+    await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
     const rows = () => panel.querySelectorAll("[data-l7-rule]");
     const saveRules = async () => {
       save.click();
       await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
       return storedRules();
     };
-    return { panel, box, rows, saveRules, fetch };
+    // INT-F10 ruling: no-op save writes nothing — an untouched Save stays off and sends no request.
+    const saveUnchanged = async () => {
+      const puts = fetch.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+      expect(save.disabled).toBe(true);
+      save.click();
+      await Promise.resolve();
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(puts);
+      return storedRules();
+    };
+    return { panel, box, rows, saveRules, saveUnchanged, fetch };
   }
 
   it("opens the shared builder when When changes, then saves the chosen question and answer without Done", async () => {
@@ -303,13 +313,13 @@ describe("Pop-ups tab trigger pickers", () => {
     expect(ui.box.hidden).toBe(true);
     expect(ui.rows()[0]!.textContent).toContain("Are you already a member?");
     expect(ui.rows()[0]!.textContent).toContain("Already a member");
-    expect(await ui.saveRules()).toEqual(original);
+    expect(await ui.saveUnchanged()).toEqual(original);
     button(ui.rows()[1]!, /set condition/i).click();
     const answer = ui.box.querySelector(".lg-rb-answer")!;
     change(answer, answer.querySelectorAll("option").find(option => option.textContent === "New visitor")!.value);
     button(ui.box, /^Cancel$/i).click();
     expect(ui.box.hidden).toBe(true);
-    expect(await ui.saveRules()).toEqual(original);
+    expect(await ui.saveUnchanged()).toEqual(original);
   });
 
   it("preserves two required bounds on one field when the builder would otherwise show them as alternatives", async () => {
@@ -322,13 +332,13 @@ describe("Pop-ups tab trigger pickers", () => {
     open();
     expect(ui.box.querySelector(".lg-rb-field")).toBeNull();
     button(ui.box, /^Done$/i).click();
-    expect(await ui.saveRules()).toEqual(original);
+    expect(await ui.saveUnchanged()).toEqual(original);
     open();
     button(ui.box, /replace condition/i).click();
     button(ui.box, /add condition/i).click();
     pickAnswer(ui.box, field, "Already a member");
     button(ui.box, /^Cancel$/i).click();
-    expect(await ui.saveRules()).toEqual(original);
+    expect(await ui.saveUnchanged()).toEqual(original);
   });
 
   it("offers only listed timers with their group labels and saves the selected timer ID", async () => {
@@ -360,9 +370,10 @@ describe("Pop-ups tab trigger pickers", () => {
     const ui = await openTab();
     const row = ui.rows()[1]!;
     button(row, /set timer/i).click();
-    await vi.waitFor(() => expect(row.textContent).toContain("This quote has no timers yet. Add one in Quote › Variables."));
+    // contract C28, L10-02
+    await vi.waitFor(() => expect(row.textContent).toContain("This funnel has no timers yet. Add one in Funnel › Variables."));
     expect(row.querySelector('option[value="timer:offer"]')).toBeNull();
-    expect(await ui.saveRules()).toEqual(rules);
+    expect(await ui.saveUnchanged()).toEqual(rules);
     expect((await put([rule("bad", { kind: "timer_end", timer: "offer" })])).status).toBe(400);
   });
 });

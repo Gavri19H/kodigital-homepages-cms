@@ -94,13 +94,13 @@ async function mountedEditor() {
 describe("product offers in an auction", () => {
   it("replaces and reorders members in a single batch, including fractional and zero shares", async () => {
     const batch = vi.spyOn(bindings.DB, "batch");
-    const expected = { auction, members: [{ ...paypro, share: 42.5 }, { ...stripe, share: 0 }], rules: [] };
+    const expected = { auction, members: [{ ...paypro, share: 42.5 }, { ...stripe, share: 0 }], rules: [], price_list_gaps: [] }; // contract C8, L10-20
     expect(await put([{ offer: paypro.offer, share: 42.5 }, { offer: stripe.offer, share: 0 }])).toEqual(expected);
     expect(batch).toHaveBeenCalledTimes(1);
     expect(await api("GET", "/members")).toEqual(expected);
     await split();
     expect((await api("GET", "/members"))!.members).toEqual([{ ...stripe, share: 0 }, { ...paypro, share: 100 }]);
-    expect(await put([])).toEqual({ auction, members: [], rules: [] });
+    expect(await put([])).toEqual({ auction, members: [], rules: [], price_list_gaps: [] }); // contract C8, L10-20
   });
 
   it("rejects invalid replacements without changing an existing share or its rules", async () => {
@@ -276,11 +276,13 @@ describe("product offers in an auction", () => {
     expect(rows.map(row => row.querySelector("input")?.getAttribute("aria-label"))).toEqual(["Share %", "Share %"]);
     expect(rows.map(row => row.querySelector("input")?.value)).toEqual(["21.5", "0"]);
     expect(doc.getElementById("l8-total")?.textContent).toBe("Shares add up to 21.5 % — visitors are split in proportion");
-    expect(doc.querySelectorAll("#l8-auction select").map(s => s.getAttribute("aria-label"))).toEqual(["Product offer", "Rule offer", "Rule action"]);
+    // contract scr-product-offer-split (Rules › Rule is drawn as chips), WC-9b.
+    expect(doc.querySelectorAll("#l8-auction select").map(s => s.getAttribute("aria-label"))).toEqual(["Product offer", "Rule offer"]);
     expect(doc.querySelectorAll("#l8-product-offer option").map(o => [o.value, o.textContent])).toEqual(spareChoices);
     expect(doc.querySelectorAll("#l8-rule-offer option").map(o => o.value)).toEqual([paypro.offer, stripe.offer]);
-    expect(doc.querySelectorAll("#l8-rule-action option").map(o => [o.value, o.textContent])).toEqual([
-      ["include_only", "Only for visitors who match"], ["exclude", "Never for visitors who match"],
+    expect(doc.querySelectorAll('[role="group"][aria-label="Rule"] [data-l8-rule-action]').map(b =>
+      [b.getAttribute("data-l8-rule-action"), b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+      ["include_only", "Only for visitors who match", "true"], ["exclude", "Never for visitors who match", "false"],
     ]);
     expect(doc.querySelector('[data-l8-rule]')?.textContent).toContain(paypro.name + ' · Never for visitors who match. Matches when Region known is "No".');
     for (const label of ["Add", "Remove", "Save shares", "Add rule", "Remove rule", "Try"]) {
@@ -328,7 +330,8 @@ describe("product offers in an auction", () => {
     await run(() => el("l8-members-form").fire("submit"));
     expect((await api("GET", "/members"))!.members).toEqual([{ ...stripe, share: 0 }, { ...paypro, share: 100 }]);
     select(el("l8-rule-offer"), paypro.offer);
-    select(el("l8-rule-action"), "exclude");
+    doc.querySelectorAll("[data-l8-rule-action]").find(b => b.textContent === "Never for visitors who match")!.click();
+    expect(el("l8-rule-action").value).toBe("exclude");
     const mount = el("l8-r-cond-mount");
     mount.querySelectorAll("button").find(b => b.textContent === "+ Add condition")!.click();
     select(mount.querySelector('[aria-label="Field"]')!, "region_known");

@@ -1,16 +1,21 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
+export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up"] as const;
 export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
 export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
 
 const choices = {
-  enter: { options: MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Slide, Pop or None." },
+  enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
+  turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
+  hidden_question_appears: { options: ["none", "slide_down", "fade"], default: "none", message: "Choose None, Slide down or Fade for when a hidden question appears." },
+  line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },
+  picture_motion: { options: ["none", "slow_zoom"], default: "none", message: "Choose None or Slow zoom. For Float, use Keeps drawing attention." },
 };
 
-function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unknown> | undefined {
+function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     issues.push({ path: "", code: "invalid_part_motion", message: "Enter motion settings as a group." });
     return undefined;
@@ -27,11 +32,17 @@ function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unkn
       } else if (setting !== 0) {
         motion.delay_s = setting;
       }
-    } else if (path === "enter" || path === "start" || path === "loop") {
+    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" ||
+      path === "line_draws" || path === "picture_motion" || path === "hidden_question_appears") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });
       } else if (setting !== field.default) {
+        // A Spacer switched back to a gap may still store its Divider choice.
+        if (path === "line_draws" && node &&
+          (node.type !== "Spacer" || (node.props as { variant?: unknown } | undefined)?.variant !== "line")) continue;
+        if (path === "picture_motion" && node && node.type !== "ImageBlock") continue;
+        if (path === "hidden_question_appears" && node && node.type !== "QuestionGrid") continue;
         motion[path] = setting;
       }
     } else {
@@ -47,8 +58,8 @@ export function validatePartMotion(value: unknown): DynIssue[] {
   return issues;
 }
 
-export function projectPartMotion(value: unknown): Record<string, unknown> | undefined {
-  return readPartMotion(value, []);
+export function projectPartMotion(value: unknown, node?: Record<string, unknown>): Record<string, unknown> | undefined {
+  return readPartMotion(value, [], node);
 }
 
 export const motionOptionGroup: DynOptionGroupDef = {
@@ -58,7 +69,9 @@ export const motionOptionGroup: DynOptionGroupDef = {
   packs: ["l5"],
   validate: validatePartMotion,
   project: projectPartMotion,
-  serverAttrs(value): Record<string, string> {
-    return projectPartMotion(value) ? { "data-lg-motion": "pending" } : {};
+  serverAttrs(value, node): Record<string, string> {
+    const motion = projectPartMotion(value, node);
+    return motion && Object.keys(motion).some(key => key !== "turns" && key !== "hidden_question_appears")
+      ? { "data-lg-motion": "pending" } : {};
   },
 };

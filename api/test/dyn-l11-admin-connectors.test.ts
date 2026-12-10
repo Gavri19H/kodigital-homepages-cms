@@ -275,19 +275,35 @@ it("offers all eight destinations and saves the labelled settings for each, incl
   expect(local.connectors[7]?.applovin?.event_key).toBe("purchase-tag");
 });
 
+// contract untouched connector settings, L9b-43
 it.each([
   ["@walk.invalid$", "@walk.invalid"],
   ["@qa\\.example$", "@qa.example"],
   ["@(example|test)\\.com$", "@example.com, @test.com"],
-])("opens a saved Loops filter %s as email endings and persists them on the next save", async (old, endings) => {
+  [" @Mixed.Example, @QA.Example ", "@mixed.example, @qa.example"],
+  ["", ""],
+])("shows %s as email endings and preserves the stored Loops filter until it is edited", async (old, endings) => {
   const loops: Connector = { ...web("Walk mail"), preset: "loops", web: { ...PRESETS.loops.defaults, test_address_pattern: old } };
   expect((await put(area(loops))).ok).toBe(true);
   const ui = await mount();
+  const save = button(ui.root, "Save");
+  const status = ui.root.querySelector("[data-l11-status]")!;
   button(ui.root, "Edit").click();
   expect(field(ui.editor, "test_address_pattern").value).toBe(endings);
   ui.done();
-  button(ui.root, "Save").click();
-  await vi.waitFor(async () => expect((await getArea()).connectors[0]?.web?.test_address_pattern).toBe(endings));
+  save.click();
+  await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+  expect(JSON.stringify(await getArea())).toBe(JSON.stringify(area(loops)));
+  expect(ui.fetch.mock.calls.filter(([url, init]) => url === areaPath() && init?.method === "PUT")).toHaveLength(0);
+
+  button(ui.root, "Edit").click();
+  const edited = "@edited.invalid, @qa.example";
+  fill(field(ui.editor, "test_address_pattern"), edited);
+  ui.done();
+  save.click();
+  await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+  const expected = area({ ...loops, web: { ...loops.web!, test_address_pattern: edited } });
+  expect(JSON.stringify(await getArea())).toBe(JSON.stringify(expected));
 });
 
 it.each(["Done", "Save"])("%s keeps every pending key in the editor until the vault confirms it", async action => {

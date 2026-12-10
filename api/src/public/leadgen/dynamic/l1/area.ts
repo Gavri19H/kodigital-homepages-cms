@@ -1,12 +1,13 @@
 import type { RuleBuilderField } from "../../../../admin/leadgen/rule-fields";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { parseVarRef, validateCalc, type CalcNode } from "../shared/variables";
+import type { TimerDefinition } from "./timer-start";
 
 export const L1_AREA = "variables";
 
 // unit_from names the picked question whose visitor unit formats this calculation.
 export type L1Calc = { id: string; label: string; tree: CalcNode; unit_from?: string };
-export type L1Timer = { id: string; label: string; start: string; seconds: number };
+export type L1Timer = TimerDefinition & { label: string };
 export type L1Settings = {
   v: 1;
   calcs: L1Calc[];
@@ -137,6 +138,27 @@ function validSettings(value: unknown, issues: DynIssue[]): value is L1Settings 
     if (typeof row.seconds !== "number" || !Number.isInteger(row.seconds) || row.seconds < 1 || row.seconds > 604800) {
       report(`${path}.seconds`, "invalid_seconds", "Timer duration must be a whole number from 1 to 604800 seconds.");
     }
+    const target = row.counts_to;
+    if (target !== undefined) {
+      if (!isRecord(target) || (target.kind !== "date" && target.kind !== "value")) {
+        report(`${path}.counts_to`, "invalid_counts_to", "Choose a date or a value to count down to.");
+      } else {
+        const ref = parseVarRef(target.value);
+        if (!ref || ref.kind === "timer") {
+          report(`${path}.counts_to.value`, "invalid_variable_ref", "Pick an answer, calculation or ready value for this timer.");
+        }
+      }
+    }
+    if (row.at_zero !== undefined && row.at_zero !== "hide_parts" && row.at_zero !== "go_screen") {
+      report(`${path}.at_zero`, "invalid_at_zero", "Choose what happens when the timer ends.");
+    }
+    if (row.at_zero === "go_screen") {
+      if (typeof row.at_zero_screen !== "string" || !row.at_zero_screen.trim()) {
+        report(`${path}.at_zero_screen`, "invalid_at_zero_screen", "Choose the screen to go to when the timer ends.");
+      }
+    } else if (row.at_zero_screen !== undefined) {
+      report(`${path}.at_zero_screen`, "unexpected_at_zero_screen", "A destination is only used with Go to a screen.");
+    }
   });
 
   if (!isRecord(value.samples)) {
@@ -175,7 +197,12 @@ export const variablesArea: DynQuoteAreaDef = {
       .map(({ id, unit_from }) => [`calc:${id}`, unit_from]);
     return {
       ...(value.calcs.length ? { calcs: value.calcs.map(({ id, tree }) => ({ id, tree })) } : {}),
-      ...(value.timers.length ? { timers: value.timers.map(({ id, start, seconds }) => ({ id, start, seconds })) } : {}),
+      ...(value.timers.length ? { timers: value.timers.map(({ id, start, seconds, counts_to, at_zero, at_zero_screen }) => ({
+        id, start, seconds,
+        ...(counts_to && { counts_to: { kind: counts_to.kind, value: counts_to.value } }),
+        ...(at_zero && { at_zero }),
+        ...(at_zero === "go_screen" && { at_zero_screen }),
+      })) } : {}),
       ...(unitFrom.length ? { unit_from: Object.fromEntries(unitFrom) } : {}),
     };
   },
@@ -190,6 +217,9 @@ export function l1RuleFields(settings: L1Settings): RuleBuilderField[] {
     internal_field: CALC_RULE_PREFIX + id,
     label: `${label} (calculation)`,
     group: "question",
+    // Calculation results are numbers (numeric text is read as a number); a date result
+    // keeps its text because the Studio keeps any value that is not a number as typed.
+    value_type: "number",
   }));
   for (const { id, label } of settings.timers) {
     fields.push({

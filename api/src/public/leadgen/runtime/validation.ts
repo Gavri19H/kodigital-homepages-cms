@@ -46,6 +46,9 @@ const ZIP_RE = /^\d{5}$/;
 // Shared "empty required field" copy — one literal, two emit sites
 // (validateValue + validateSection group-required); byte-identical to before.
 const REQUIRED_MSG = "This field is required.";
+/*LG_DYN*/
+export { REQUIRED_MSG };
+/*END_LG_DYN*/
 
 // The lowercased "type answer_type" token both format detectors match on —
 // one template literal instead of two identical inline copies.
@@ -552,6 +555,17 @@ export function validateSection(
             internal_field: component.question_id,
           });
         }
+        /*LG_DYN*/ else if (__LG_DYN__ && component.type === "NameFieldsGroup" &&
+          component.props?.pattern_preset === "letters_hyphen_apostrophe") {
+          // Both captured names use the scalar rule and the group's one error slot.
+          for (const sub of subs) {
+            const [failure] = validateValue(component, answers[sub], required);
+            if (failure) {
+              out.push({ ...failure, question_id: component.question_id, internal_field: component.question_id });
+              break;
+            }
+          }
+        } /*END_LG_DYN*/
       }
       continue;
     }

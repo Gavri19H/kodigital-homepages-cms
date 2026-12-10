@@ -1,0 +1,231 @@
+import { L11_AREA_GLOBAL } from "../../dynamic/l11/connectors-ui";
+import { registerInspectorWidget } from "../adapter";
+
+export const WIDGET_ID = "offers-legacy";
+
+registerInspectorWidget({
+  id: WIDGET_ID,
+  lane: "9b",
+  // Each use declares the paths its existing editor saves.
+  owns: [],
+  source: {
+    kind: "script",
+    html: () => "",
+    script: `
+  var inspector = window.__LG_INSPECTOR__;
+  var planSlot;
+  var planEdits = { cells: new Map(), replacement: null };
+
+  function rememberFields(edits, before, after, prefix) {
+    new Set(Object.keys(before).concat(Object.keys(after))).forEach(function (key) {
+      if (JSON.stringify(before[key]) === JSON.stringify(after[key])) return;
+      if (key === 'rules') rememberFields(edits, before.rules, after.rules, 'rules.');
+      else edits.set(prefix + key, after[key]);
+    });
+  }
+
+  function appliedPlan(slot, ctx, before, after) {
+    // Copy, add/remove and the grid toggles can change the row layout. For an edit
+    // within that layout, replay only the changed fields of the cells the editor applied.
+    var sameLayout = !planEdits.replacement && before.length === after.length && before.every(function (row, i) {
+      var next = after[i];
+      return row === next || (row.moment === next.moment && row.cells.length === next.cells.length &&
+        row.cells.every(function (cell, j) { return cell.key === next.cells[j].key; }));
+    });
+    if (sameLayout) {
+      after.forEach(function (row, i) {
+        if (row === before[i]) return;
+        row.cells.forEach(function (cell, j) {
+          var old = before[i].cells[j];
+          if (cell === old) return;
+          var fields = planEdits.cells.get(cell.key) || new Map();
+          rememberFields(fields, old, cell, '');
+          if (fields.size) planEdits.cells.set(cell.key, fields);
+        });
+      });
+    } else {
+      planEdits.replacement = after;
+      planEdits.cells.clear();
+    }
+    slot.offersPlan = planEdits;
+    inspector.onInput(ctx.controlId);
+  }
+
+  function watchPlan(area, slot, ctx) {
+    var plan = area.get().plan;
+    function select() { planSlot = slot; }
+    if (!planSlot) select();
+    slot.addEventListener('click', select, true);
+    slot.addEventListener('input', select, true);
+    // writeCell, the grid toggles and Copy publish a new plan only on Apply.
+    // Their selected cell keys, held rows and explicit copy matches stay with the original editors.
+    area.changed(function (next) {
+      var previous = plan;
+      plan = next.plan;
+      if (plan !== previous && planSlot === slot) appliedPlan(slot, ctx, previous, plan);
+    });
+  }
+
+  function matchesConnector(row, kind) {
+    return row && (row.kind === 'web' ? row.preset || row.kind : row.kind) === kind;
+  }
+
+  function watchConnector(area, list, dialog, slot, ctx) {
+    var config = ctx.config;
+    var field = config.field;
+    var opening;
+    var original = area.get();
+    var edits = slot.offersEdits = new Map();
+    function shown(root) {
+      return JSON.stringify(Array.from(root.querySelectorAll(config.selector), function (input) {
+        return input.value;
+      }));
+    }
+    // The card handler has now built this connector's form. Done publishes the
+    // area before closing it. A fresh Name input identifies each opening of the shared dialog.
+    list.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-l11-edit]');
+      if (!button) return;
+      var id = button.closest('[data-l11-card]').getAttribute('data-l11-card');
+      var row = area.get().connectors.find(function (item) { return item.id === id; });
+      opening = null;
+      if (!matchesConnector(row, config.connector)) return;
+      opening = { row: row, name: dialog.querySelector('[name="name"]'), shown: shown(dialog), plan: area.get().plan };
+      if (field === 'web.headers') {
+        var saved = slot.offersSaved.find(function (item) { return item.id === id; });
+        var headers = edits.get(id) || (saved || row).web.headers;
+        opening.headers = new Map();
+        dialog.querySelectorAll('[name="header_name"]').forEach(function (input, i) {
+          opening.headers.set(input, { shown: shown(input.closest('.card')), value: headers[i] });
+        });
+      }
+    });
+    area.changed(function (next) {
+      if (!opening || opening.name !== dialog.querySelector('[name="name"]') || opening.shown === shown(dialog)) return;
+      if (field === 'plan') {
+        if (opening.plan !== next.plan) appliedPlan(slot, ctx, opening.plan, next.plan);
+        return;
+      }
+      var id = opening.row.id;
+      var row = next.connectors.find(function (item) { return item.id === id; });
+      if (!row) return;
+      var value = readPath(row, field);
+      if (JSON.stringify(value) === JSON.stringify(readPath(opening.row, field))) return;
+      if (opening.headers) {
+        value = Array.from(dialog.querySelectorAll('[name="header_name"]'), function (input, i) {
+          var kept = opening.headers.get(input);
+          return kept && kept.value && kept.shown === shown(input.closest('.card')) ? kept.value : value[i];
+        });
+      }
+      var base = original.connectors.find(function (item) { return item.id === id; });
+      var stored = slot.offersSaved.find(function (item) { return item.id === id; });
+      // The original UI may display a saved regex as a list of email endings.
+      if (base && stored && JSON.stringify(readPath(base, field)) === JSON.stringify(value)) value = readPath(stored, field);
+      edits.set(id, value);
+      inspector.onInput(ctx.controlId);
+    });
+  }
+
+  function connectorButtons(record, slot, ctx) {
+    var host = slot.offersConnectors;
+    slot.textContent = '';
+    var rows = ctx.row === undefined ? record.connectors : [record.connectors[ctx.row]];
+    rows.filter(function (row) { return matchesConnector(row, ctx.config.connector); }).forEach(function (row) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-secondary';
+      button.textContent = 'Edit ' + row.name;
+      button.addEventListener('click', function () {
+        // renderList replaces the cards after every committed change. Resolve the saved ID at click time.
+        var card = Array.from(host.list.querySelectorAll('[data-l11-card]')).find(function (item) {
+          return item.getAttribute('data-l11-card') === row.id;
+        });
+        if (!card) return;
+        card.querySelector('[data-l11-edit]').click();
+        var input = host.dialog.querySelector(ctx.config.selector);
+        if (input) input.focus();
+      });
+      slot.appendChild(button);
+    });
+    if (!slot.firstChild) slot.textContent = 'No matching connection selected.';
+  }
+
+  inspector.widget('${WIDGET_ID}', {
+    mount: function (slot, ctx) {
+      var config = ctx.config || {};
+      var area = window['${L11_AREA_GLOBAL}'];
+      var block;
+      if (config.connector) {
+        var dialog = document.querySelector('dialog[data-l11-editor]');
+        var list = document.querySelector('[data-l11-list]');
+        if (area && list && dialog) {
+          slot.offersConnectors = { list: list, dialog: dialog };
+          if (config.field) watchConnector(area, list, dialog, slot, ctx);
+          return;
+        }
+      } else if (typeof config.selector === 'string' && config.selector) {
+        block = document.querySelector(config.selector);
+        if (block && config.container) block = block.closest(config.container);
+      }
+      // readOffer and collectBody search the original form. readSettings also
+      // searches its own group for rates and labels (ui-offer-script.ts:313-326).
+      var form = block && block.closest('form');
+      var slotForm = slot.closest('form');
+      var keepsForm = !form || (form === block ? !slotForm : slotForm === form);
+      var settings = block && block.closest('[data-l8-settings]');
+      var keepsSettings = !settings || settings === block || slot.closest('[data-l8-settings]') === settings;
+      if (block && keepsSettings && keepsForm) {
+        if (block.parentNode !== slot) slot.appendChild(block);
+        if (area && config.field === 'plan') {
+          watchPlan(area, slot, ctx);
+          // These rows are drawn by the mounted table or dialog itself.
+          Object.keys(ctx.covered).forEach(function (id) { ctx.covered[id].hidden = true; });
+        }
+        if (block.hasAttribute('data-l11-cell')) {
+          // Opening the dialog from the grid must also reveal its catalogue tab.
+          var view = slot.closest('[data-insp-entry]');
+          var grid = document.querySelector('[data-l11-grid]');
+          if (grid) grid.addEventListener('click', function (event) {
+            if (event.target.closest('td[data-l11-connector] button')) view.querySelector('[data-insp-tab-btn="Cell"]').click();
+          }, true);
+          block.addEventListener('close', function () { view.querySelector('[data-insp-tab-btn="Grid"]').click(); });
+        }
+        return;
+      }
+      var link = document.createElement('a');
+      if (window.location && window.location.href) {
+        var url = new URL(window.location.href);
+        url.searchParams.delete('inspector');
+        link.setAttribute('href', url.pathname + url.search + url.hash);
+      }
+      link.textContent = 'open the old editor';
+      var line = document.createElement('p');
+      line.textContent = 'This part of the editor could not be found — ';
+      line.appendChild(link);
+      slot.appendChild(line);
+    },
+    populate: function (record, slot, ctx) {
+      if (slot.offersConnectors) {
+        if (!slot.offersSaved) slot.offersSaved = record.connectors;
+        connectorButtons(record, slot, ctx);
+      }
+    },
+    collect: function (record, slot, ctx) {
+      if (slot.offersPlan) {
+        if (planEdits.replacement) record.plan = planEdits.replacement;
+        else record.plan.forEach(function (row) {
+          row.cells.forEach(function (cell) {
+            var fields = planEdits.cells.get(cell.key);
+            if (fields) fields.forEach(function (value, path) { writePath(cell, path, value); });
+          });
+        });
+      }
+      if (slot.offersEdits && slot.offersEdits.size) {
+        record.connectors.forEach(function (row) {
+          if (slot.offersEdits.has(row.id)) writePath(row, ctx.config.field, slot.offersEdits.get(row.id));
+        });
+      }
+    }
+  });`,
+  },
+});

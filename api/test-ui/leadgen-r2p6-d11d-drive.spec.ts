@@ -246,9 +246,11 @@ test("SRC-11D-N02 — set this quote's DEFAULT template and A/B a DIFFERENT one;
   await defChip.locator("[data-tpl-more]").click();
   const menuLabels = await page.locator(".lg-tpl2-tpl-menu button").allTextContents();
   note(`N02 chip-menu labels = ${JSON.stringify(menuLabels)}`);
-  await page.locator(".lg-tpl2-tpl-menu button", { hasText: "Set as this quote’s default" }).click();
+  // contract C28, L10-02
+  await page.locator(".lg-tpl2-tpl-menu button", { hasText: "Set as this funnel’s default" }).click();
   await expect(defChip).toHaveClass(/is-default/, { timeout: 10_000 });
-  await expect(defChip.locator(".lg-tpl2-tpl-chip-default-badge")).toHaveText("DEFAULT FOR THIS QUOTE");
+  // contract C28, L10-02
+  await expect(defChip.locator(".lg-tpl2-tpl-chip-default-badge")).toHaveText("DEFAULT FOR THIS FUNNEL");
   const quoteRow = await json<{ default_template_id: string | null }>(await apiCtx.get(`${LG_API}/quotes/${seed.quotePublicId}`), "quote row");
   expect(quoteRow.default_template_id, "the per-quote default (migration 0055) persisted").toBe(defTpl.public_id);
   await shot(page, "n02-default-defined");

@@ -9,17 +9,25 @@ type MediaComponent = LgComponentConfig & { dyn?: { [L2_KEYS.media]?: PublicAnsw
 export const hooks: Partial<LgDynHooks> = {
   decorateComponent(comp: MediaComponent, el) {
     const media = comp.dyn?.[L2_KEYS.media];
+    if (media?.tile_size) {
+      el.setAttribute("data-l2-tile", media.tile_size);
+      // Upgrade the sheet installed by pack-media only on pages that have a photo tile.
+      const sheet = document.getElementById("lg-dyn-l2-media");
+      if (sheet?.textContent === css) sheet.textContent = mediaCss(true);
+    } else if (el.hasAttribute("data-l2-tile")) {
+      el.removeAttribute("data-l2-tile");
+    }
     if (!media) return;
 
     const buttons = el.querySelectorAll<HTMLElement>(CHOICE_SEL);
     const first = buttons[0];
-    if (first && !el.style.getPropertyValue("--lg-l2-pad")) {
+    if (first && media.place && !el.style.getPropertyValue("--lg-l2-pad")) {
       const padding = getComputedStyle(first);
       el.style.setProperty("--lg-l2-pad", padding.paddingTop);
       el.style.setProperty("--lg-l2-side-pad", media.place === "right" ? padding.paddingRight : padding.paddingLeft);
     }
-    el.setAttribute("data-l2-place", media.place);
-    el.setAttribute("data-l2-size", media.size);
+    if (media.place) el.setAttribute("data-l2-place", media.place);
+    if (media.size) el.setAttribute("data-l2-size", media.size);
     el.toggleAttribute("data-l2-bleed", media.bleed === true);
 
     const { items } = media;
@@ -28,7 +36,8 @@ export const hooks: Partial<LgDynHooks> = {
       const key = button.getAttribute("data-lg-choice")!;
       const item = Object.prototype.hasOwnProperty.call(items, key) && items[key];
       if (item && !button.querySelector(".lg-l2-media")) {
-        button.insertAdjacentHTML(media.place === "right" ? "beforeend" : "afterbegin", mediaHtml(item, media.size));
+        const html = mediaHtml(item, media.size ?? "m", media.tile_size);
+        button.insertAdjacentHTML(media.place === "right" ? "beforeend" : "afterbegin", html);
       }
     });
   },

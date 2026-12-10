@@ -7,6 +7,8 @@ export type OfferProduct = {
   key: string;
   name: string;
   kind: "subscription" | "one_time";
+  // The plan's type as the payment step names it ("4_week", "1_week_trial", the operator's label).
+  plan_type?: string;
   addon: boolean;
   regular_cents: number;
   first_cents?: number;
@@ -32,6 +34,7 @@ export type OfferAnswer = {
   applied: { sale?: string; code?: { code: string; kind: "discount" | "referral"; list?: string }; coupon_id?: string };
   arm: "fixed" | "split" | "only_one" | "forced";
   ticket: string;
+  test_visit?: boolean;
 };
 
 type TodayPrice = { cents: number; list?: ListLabel; crossed?: number; savingPct: number; badge?: string };

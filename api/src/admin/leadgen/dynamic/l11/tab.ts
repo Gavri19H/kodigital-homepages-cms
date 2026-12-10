@@ -3,15 +3,16 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { escapeHtml } from "../../../templates/layout";
+import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
-import { readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
+import { popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
   extras: { planHtml?: string; testLinkHtml?: string } = {},
 ): Promise<string> {
-  const [quote, area, rows, pixels] = await Promise.all([
+  const [quote, area, rows, pixels, sites] = await Promise.all([
     db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(quoteId).first<{ public_id: string }>(),
     readConnectorsArea(db, quoteId),
     readConnectorSections(db, quoteId),
@@ -19,17 +20,33 @@ export async function renderConnectorsPanel(
       SELECT DISTINCT meta_pixel_id FROM leadgen_funnels
       WHERE quote_id = ? AND meta_pixel_id IS NOT NULL ORDER BY meta_pixel_id
     `).bind(quoteId).all<{ meta_pixel_id: string }>(),
+    db.prepare(`
+      SELECT COALESCE(NULLIF(s.domain, ''), s.name, sq.site_id) AS label, sq.settings_overrides_json
+      FROM leadgen_site_quotes sq LEFT JOIN sites s ON s.id = sq.site_id
+      WHERE sq.quote_id = ? ORDER BY label, sq.site_id
+    `).bind(quoteId).all<{ label: string; settings_overrides_json: string | null }>(),
   ]);
-  if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Quote not found."}</p>`;
+  if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Funnel not found."}</p>`;
 
-  for (const connector of area.connectors) {
-    if (connector.preset === "loops" && connector.web?.test_address_pattern !== undefined) {
-      connector.web.test_address_pattern = loopsTestEndings(connector.web.test_address_pattern).join(", ");
-    }
+  const measurementIds = sites.results.map(({ label, settings_overrides_json }) => {
+    // Match readGa4MeasurementId in the public resolver. Only the quote's site link owns this ID.
+    const settings = parseJsonColumn(settings_overrides_json);
+    const id = typeof settings === "object" && settings !== null && "ga4_measurement_id" in settings
+      ? settings.ga4_measurement_id : null;
+    return { label, id: typeof id === "string" && id.trim() !== "" ? id : null };
+  });
+  // The form shows email endings. The editable area keeps the exact stored pattern for Save.
+  const endingLabels = new Map<string, string>();
+  for (const { preset, web } of area.connectors) {
+    const pattern = web?.test_address_pattern;
+    if (preset !== "loops" || pattern === undefined) continue;
+    const label = loopsTestEndings(pattern).join(", ");
+    if (label !== pattern) endingLabels.set(pattern, label);
   }
   const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
-  const sections = rows.map(({ public_id, name, nodes }) => ({
+  const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
     public_id, name,
+    ...(display_mode === "popup" && { popup: true }),
     parts: nodes.flatMap((node, index) => {
       if (typeof node?.type !== "string") return [];
       const props = node.props ?? {};
@@ -40,6 +57,18 @@ export async function renderConnectorsPanel(
       return [{ id: dynPartId(node, index), label: label ?? typeLabel }];
     }),
   }));
+  const popupIds = await popupIdsForSections(db, quoteId, rows);
+  // Placements already have names, including older placements of archived sections.
+  const popupNames = new Map(rows.filter(row => row.display_mode === "popup").map(row => [row.public_id, row.name]));
+  if (popupIds.length) {
+    const { results } = await db.prepare(`
+      SELECT s.public_id AS id, s.section_name AS name
+      FROM json_each(?) ref JOIN leadgen_sections s ON s.public_id = ref.value
+      WHERE s.display_mode = ? AND s.status = ? ORDER BY ref.key
+    `).bind(JSON.stringify(popupIds), "popup", "active").all<{ id: string; name: string }>();
+    for (const { id, name } of results) popupNames.set(id, name);
+  }
+  const popups = Array.from(popupNames, ([id, name]) => ({ id, name }));
   return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}">
   <style>
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
@@ -51,11 +80,12 @@ export async function renderConnectorsPanel(
     <button type="button" class="btn btn-primary" data-l11-save>Save</button>
   </div>
   <p role="status" data-l11-status></p>
-  ${renderConnectorControls(area.connectors)}
+  ${renderConnectorControls(area.connectors, measurementIds)}
   <div data-l11-plan>${extras.planHtml ?? ""}</div>
   <div data-l11-test-link>${extras.testLinkHtml ?? ""}</div>
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>
-  <script type="application/json" data-l11-sections>${jsonForScriptTag({ sections })}</script>
+  <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
+  <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
 }

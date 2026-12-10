@@ -1,8 +1,15 @@
+import { cfTransform } from "../../../templates/responsive-img";
+import { escAttr } from "../../../templates/esc";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { handFocusCss, isCropTo, pictureCropOptions, picturePosition, type CropTo, type PictureFocus } from "../../shared/cf-transform";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
+import { L3_IMAGE_TYPES } from "../l3/options";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { parseVarRef } from "../shared/variables";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
-import { MEDIA_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem } from "./shared/media-markup";
+import {
+  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
+} from "./shared/media-markup";
 import { L2_CHOICE_TYPES, L2_KEYS, type AnswerMedia } from "./shared/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -15,6 +22,10 @@ function hasText(value: unknown): value is string {
 
 function isSize(value: unknown): value is AnswerMedia["size"] {
   return typeof value === "string" && Object.hasOwn(MEDIA_SIZE_PX, value);
+}
+
+function isTileSize(value: unknown): value is TileSize {
+  return typeof value === "string" && Object.hasOwn(TILE_SIZE_PX, value);
 }
 
 function issue(issues: DynIssue[], path: string, message: string): undefined {
@@ -65,19 +76,39 @@ function hasNativeMedia(type: unknown, choice: Record<string, unknown>): boolean
 
 function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): PublicAnswerMedia | undefined {
   if (!isRecord(raw)) return issue(issues, "", "Choose how to display answer media.");
-  const { place, size, bleed, items } = raw;
-  if (place !== "left" && place !== "right" && place !== "top" && place !== "background") {
+  const yesNo = node.type === "TwoButtonYesNo";
+  const props = yesNo && isRecord(node.props) ? node.props : undefined;
+  const { place, size = yesNo ? "s" : undefined, bleed, items, tile_size } = raw;
+  if (yesNo) {
+    if (isRecord(props?.dyn) && Object.hasOwn(props.dyn, L2_KEYS.tickBox)) {
+      return issue(issues, "", "A tick box has no answer buttons to show media on.");
+    }
+    if (place !== "left" && place !== "right") return issue(issues, "place", "Choose left or right for Yes / No answer media.");
+    if (tile_size !== undefined) return issue(issues, "tile_size", "Picture tiles are for Choice answers.");
+  }
+  if (tile_size !== undefined && !isTileSize(tile_size)) {
+    return issue(issues, "tile_size", "Choose Small, Medium, Large or Fill the row for the picture tiles.");
+  }
+  // Tile size can be the first setting saved on a native picture grid.
+  if ((place !== undefined || tile_size === undefined)
+    && place !== "left" && place !== "right" && place !== "top" && place !== "background") {
     return issue(issues, "place", "Choose left, right, top or background for the answer media.");
   }
-  if (!isSize(size)) return issue(issues, "size", "Choose a small, medium, large or extra-large media size.");
+  if ((size !== undefined || tile_size === undefined) && !isSize(size)) {
+    return issue(issues, "size", "Choose a small, medium, large or extra-large media size.");
+  }
   if (bleed !== undefined && bleed !== true) return issue(issues, "bleed", "Turn picture bleed on or clear the setting.");
   if (items !== undefined && !isRecord(items)) return issue(issues, "items", "Choose media for each answer separately.");
   const entries = Object.entries(items ?? {});
   const grid = node.type === "IconCardAnswerGrid" || node.type === "ImageCardAnswerGrid";
-  if (!grid && !entries.length) return issue(issues, "items", "Choose media for at least one answer.");
+  if (!yesNo && !grid && !entries.length) return issue(issues, "items", "Choose media for at least one answer.");
   if (entries.length > 50) return issue(issues, "items", "Choose media for up to 50 answers.");
 
-  const choices = Array.isArray(node.choices) ? node.choices.filter(isRecord) : [];
+  // renderTwoButtonYesNo uses the fixed boolean pair, even when its labels are renamed.
+  const choices = yesNo ? [
+    { value: true, label: hasText(props?.yesLabel) ? props.yesLabel : "Yes" },
+    { value: false, label: hasText(props?.noLabel) ? props.noLabel : "No" },
+  ] : Array.isArray(node.choices) ? node.choices.filter(isRecord) : [];
   const labels = new Map<string, string>();
   for (const { value, label } of choices) {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -92,20 +123,279 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
       issue(issues, path, `No answer has the saved value “${key}”. Choose an answer from this question.`);
       continue;
     }
-    const result = readItem(item, size, path, label, issues);
+    const result = readItem(item, size ?? "m", path, label, issues);
     if (result) projected[key] = result;
   }
-  const layout = { place, size, ...(bleed === true && { bleed }) } satisfies PublicAnswerMedia;
+  const layout = {
+    ...(place && { place }),
+    ...(size && { size }),
+    ...(bleed === true && { bleed }),
+    ...(tile_size && { tile_size }),
+  } satisfies PublicAnswerMedia;
   if (Object.keys(projected).length) return { ...layout, items: projected };
   if (grid && choices.some(choice => hasNativeMedia(node.type, choice))) return layout;
   return undefined;
 }
 
+type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: PictureFocus };
+type AnswerPicture = { answer: string; value: string | number | boolean; src: string; alt: string };
+type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
+
+function fraction(n: unknown): n is number {
+  return typeof n === "number" && n >= 0 && n <= 1;
+}
+
+function pictureKeys(value: Record<string, unknown>, keys: readonly string[], prefix: string, issues: DynIssue[]): void {
+  for (const key of Object.keys(value)) {
+    if (!keys.includes(key)) issues.push({ path: prefix + key, code: "invalid_picture", message: `Remove the unknown picture setting “${key}”.` });
+  }
+}
+
+function readCrop(value: unknown, issues: DynIssue[]): Crop | undefined {
+  if (!isRecord(value) || !Object.keys(value).length) {
+    issues.push({ path: "crop", code: "invalid_picture", message: "Choose a crop rectangle or a focus point." });
+    return undefined;
+  }
+  pictureKeys(value, ["x", "y", "w", "h", "focus"], "crop.", issues);
+  const { x, y, w, h, focus } = value;
+  const crop: Crop = {};
+  if ([x, y, w, h].some(n => n !== undefined)) {
+    if (fraction(x) && fraction(y) && fraction(w) && fraction(h) && w > 0 && h > 0 && x + w <= 1 && y + h <= 1) {
+      Object.assign(crop, { x, y, w, h });
+    } else {
+      issues.push({ path: "crop", code: "invalid_picture", message: "Choose a rectangle with width and height inside the picture." });
+    }
+  }
+  if (focus !== undefined) {
+    if (isRecord(focus)) pictureKeys(focus, ["x", "y"], "crop.focus.", issues);
+    if (isRecord(focus) && fraction(focus.x) && fraction(focus.y)) crop.focus = { x: focus.x, y: focus.y };
+    else issues.push({ path: "crop.focus", code: "invalid_picture", message: "Choose a focus point inside the picture." });
+  }
+  return Object.keys(crop).length ? crop : undefined;
+}
+
+function pictureIssue(issues: DynIssue[], path: string, message: string): undefined {
+  issues.push({ path, code: "invalid_picture", message });
+  return undefined;
+}
+
+function readAnswerPictures(table: unknown, issues: DynIssue[], earlierAnswers?: ReadonlySet<string>): AnswerPicture[] | undefined {
+  if (!Array.isArray(table) || table.length < 1 || table.length > 50) {
+    return pictureIssue(issues, "per_answer", "Choose pictures for 1 to 50 answers.");
+  }
+  const before = issues.length;
+  const pictures: AnswerPicture[] = [];
+  const values = new Set<string>();
+  let question: string | undefined;
+  for (const [i, row] of table.entries()) {
+    const path = `per_answer[${i}]`;
+    if (!isRecord(row)) {
+      pictureIssue(issues, path, "Choose an answer and a picture for this row.");
+      continue;
+    }
+    pictureKeys(row, ["answer", "value", "media", "alt"], path + ".", issues);
+    const { answer, value, media, alt } = row;
+    const validAnswer = typeof answer === "string" && parseVarRef(answer)?.kind === "answer" &&
+      (!earlierAnswers || earlierAnswers.has(answer));
+    if (!validAnswer) pictureIssue(issues, path + ".answer", "Pick an earlier question from the answer list.");
+    else if (question !== undefined && question !== answer) {
+      pictureIssue(issues, path + ".answer", "Choose the same question for every row.");
+    } else question = answer;
+
+    const validValue = hasText(value) || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
+    if (!validValue) pictureIssue(issues, path + ".value", "Choose an answer value for this picture.");
+    else if (values.has(String(value))) pictureIssue(issues, path + ".value", "Choose each answer value only once.");
+    else values.add(String(value));
+
+    const src = hasText(media) ? mediaUrl(media) : null;
+    const key = src?.startsWith("/media/") ? src.slice("/media/".length) : undefined;
+    if (!key || isPendingMediaRef(key)) pictureIssue(issues, path + ".media", "Choose a picture from the media library.");
+    const validAlt = hasText(alt) && [...alt].length <= 200;
+    if (!validAlt) pictureIssue(issues, path + ".alt", "Describe the picture in 1 to 200 characters.");
+    if (validAnswer && validValue && src && validAlt) pictures.push({ answer, value, src, alt });
+  }
+  return issues.length === before ? pictures : undefined;
+}
+
+function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: ReadonlySet<string>): Picture | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    issues.push({ path: "", code: "invalid_picture", message: "Choose picture settings or clear them." });
+    return undefined;
+  }
+  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "shadow", "picture_changes", "per_answer"], "", issues);
+  const picture: Picture = {};
+  if (isCropTo(value.crop_to)) picture.crop_to = value.crop_to;
+  else if (value.crop_to !== undefined) pictureIssue(issues, "crop_to", "Choose Keep the face in frame, Centre or Top.");
+  if (value.crop !== undefined) {
+    const crop = readCrop(value.crop, issues);
+    if (crop) picture.crop = crop;
+  }
+  if (value.edge_to_edge === true) picture.edge_to_edge = true;
+  else if (value.edge_to_edge !== undefined) {
+    issues.push({ path: "edge_to_edge", code: "invalid_picture", message: "Turn edge-to-edge width on or clear the setting." });
+  }
+  if (value.shadow === "soft") picture.shadow = value.shadow;
+  else if (value.shadow !== undefined) pictureIssue(issues, "shadow", "Choose Soft or clear the shadow for None.");
+  if (value.picture_changes === true) picture.picture_changes = true;
+  else if (value.picture_changes !== undefined) {
+    pictureIssue(issues, "picture_changes", "Turn on Picture changes with an answer or clear the setting.");
+  }
+  if (value.per_answer !== undefined) {
+    if (picture.picture_changes) {
+      const rows = readAnswerPictures(value.per_answer, issues, earlierAnswers);
+      if (rows) picture.per_answer = rows;
+    } else pictureIssue(issues, "per_answer", "Turn on Picture changes with an answer before adding pictures.");
+  }
+  return Object.keys(picture).length ? picture : undefined;
+}
+
+type PictureBox = { width: number; height: number };
+
+function pixels(axis: unknown): number | undefined {
+  return isRecord(axis) && typeof axis.custom_px === "number" && Number.isFinite(axis.custom_px) && axis.custom_px > 0
+    ? Math.round(axis.custom_px) : undefined;
+}
+
+function originalPictureSize(node: Record<string, unknown>): PictureBox | undefined {
+  const props = isRecord(node.props) ? node.props : {};
+  const ref = props.source === "auto_logo" ? props.logoUrl : props.logoMediaId;
+  const url = typeof ref === "string" ? mediaUrl(ref) : null;
+  const size = url && isRecord(node.logoDimensions) ? node.logoDimensions[url] : undefined;
+  if (isRecord(size) && typeof size.width === "number" && Number.isFinite(size.width) && size.width > 0 &&
+      typeof size.height === "number" && Number.isFinite(size.height) && size.height > 0) {
+    return { width: size.width, height: size.height };
+  }
+  return undefined;
+}
+
+function pictureBox(node: Record<string, unknown>): PictureBox {
+  const layout = isRecord(node.layout) ? node.layout : {};
+  const size = isRecord(node.design_overrides) && isRecord(node.design_overrides.size) ? node.design_overrides.size : {};
+  // An unconstrained Picture has the catalogue's square crop. Its regular
+  // 640/960/1280 responsive candidates are 1×, 1.5× and 2× of this width.
+  const width = pixels(layout.width) ?? pixels(size.width) ?? 640;
+  return { width, height: pixels(size.height) ?? width };
+}
+
+function croppedSources(url: string, picture: Picture, node: Record<string, unknown>, logoBox?: PictureBox) {
+  const gravity = picture.crop_to ?? picture.crop?.focus;
+  if (!gravity || !url.startsWith("/media/")) return undefined;
+  const path = url.replace(/\s/g, encodeURIComponent);
+  // An existing fractional rectangle measures its tracks from the original
+  // aspect ratio. Preserve that ratio in the source used to measure it.
+  const box = logoBox ?? pictureBox(node);
+  const rect = picture.crop;
+  let cropHeight: number | undefined = box.height;
+  if (rect?.w && rect.h) {
+    const original = originalPictureSize(node);
+    if (!picture.crop_to) cropHeight = undefined;
+    else if (original) cropHeight = box.width * original.height * rect.h / (original.width * rect.w);
+  }
+  const candidates = (logoBox ? [1, 2] : [1, 1.5, 2]).map(scale => {
+    const width = Math.max(1, Math.round(box.width * scale));
+    const height = cropHeight === undefined || !Number.isFinite(cropHeight * scale) ? undefined : Math.max(1, Math.round(cropHeight * scale));
+    return { url: cfTransform(path, pictureCropOptions(width, height, gravity)), descriptor: logoBox ? scale + "x" : width + "w" };
+  });
+  const src = candidates[candidates.length - 1]!.url;
+  if (src === path) return { src };
+  const sizes = logoBox ? undefined : box.width === 640 ? "100vw" : `(max-width: ${box.width}px) 100vw, ${box.width}px`;
+  return { src, srcset: candidates.map(c => c.url + " " + c.descriptor).join(", "), sizes };
+}
+
+/** Initial source attributes, before the HTML parser can request the picture. */
+export function croppedPictureAttrs(node: Record<string, unknown>, url: string, alt: string, logoBox?: PictureBox): string | undefined {
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+  if (!dyn?.picture) return undefined;
+  const picture = readPicture(dyn.picture, []);
+  const sources = picture && croppedSources(url, picture, node, logoBox);
+  if (!sources) return undefined;
+  return `src="${escAttr(sources.src)}" alt="${escAttr(alt)}"` +
+    (sources.srcset ? ` srcset="${escAttr(sources.srcset)}"` : "") +
+    (sources.sizes ? ` sizes="${escAttr(sources.sizes)}"` : "") +
+    (logoBox ? ` width="${Math.round(logoBox.width)}" height="${Math.round(logoBox.height)}"` : "");
+}
+
+function projectPicture(value: unknown, node: Record<string, unknown>) {
+  const picture = readPicture(value, []);
+  if (!picture?.per_answer) return picture;
+  const rows = picture.per_answer.map(row => {
+    const cropped = croppedSources(row.src, picture, node);
+    if (cropped) return { ...row, ...cropped };
+    // Match fluidImageAttrs and imageCandidate in presets.ts, including plain-media previews.
+    const path = row.src.replace(/\s/g, encodeURIComponent);
+    const candidates = [640, 960, 1280].map(width => ({
+      width, url: cfTransform(path, `width=${width},fit=scale-down,format=auto,quality=75`),
+    }));
+    const src = candidates[candidates.length - 1]!.url;
+    if (candidates.every(candidate => candidate.url === src)) return { ...row, src };
+    return { ...row, src, srcset: candidates.map(({ url, width }) => `${url} ${width}w`).join(", ") };
+  });
+  return { ...picture, per_answer: rows };
+}
+
+function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<string, string> {
+  const picture = readPicture(value, []);
+  if (!picture) return {};
+  const attrs: Record<string, string> = {};
+  const vars: string[] = [];
+  const crop = picture.crop;
+  if (crop?.w && crop.h) {
+    attrs["data-lg-picture-crop"] = "";
+    // Shell media metadata is indexed by the resolved URL (presets.ts, logoWidth).
+    const size = originalPictureSize(node);
+    if (size) {
+      vars.push(`--lg-picture-ratio:${size.width * crop.w} / ${size.height * crop.h}`);
+    } else if (picture.crop_to) {
+      const box = pictureBox(node);
+      vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
+    } else {
+      // The first grid row measures the image at column width. A fractional
+      // track keeps h/w of that height; a taller crop gets the rest in row two.
+      // The image covers both rows, including in a script-free Studio draft.
+      const scale = Math.min(crop.h / crop.w, Number.MAX_SAFE_INTEGER);
+      vars.push(`--lg-picture-rows:minmax(0,${Math.min(1, scale)}fr) minmax(0,${Math.max(0, scale - 1)}fr)`);
+      vars.push(`--lg-picture-height:${Math.max(1, scale) * 100}%`);
+    }
+  }
+  const gravity = picture.crop_to ?? crop?.focus;
+  if (gravity) {
+    attrs["data-lg-picture-focus"] = "";
+    vars.push(`--lg-picture-focus:${picturePosition(gravity)}`);
+    if (!crop?.w && isRecord(node.props) && node.props.source !== "auto_logo") {
+      const box = pictureBox(node);
+      if (picture.crop_to) attrs["data-lg-picture-crop"] = "";
+      if (picture.crop_to || box.width !== box.height) vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
+    }
+  }
+  if (picture.edge_to_edge) attrs["data-lg-picture-edge"] = "";
+  if (picture.shadow === "soft") vars.push("box-shadow:var(--lg-shadow-sm,none)");
+  if (vars.length) attrs.style = vars.join(";");
+  return attrs;
+}
+
+// The answer picker knows the preceding questions. A standalone section save
+// has just the component, and can still validate the reference and table shape.
+export function validatePicture(value: unknown, earlierAnswers?: ReadonlySet<string>): DynIssue[] {
+  const issues: DynIssue[] = [];
+  readPicture(value, issues, earlierAnswers);
+  return issues;
+}
+
+const pictureOption: DynOptionGroupDef = {
+  lane: "l2", key: "picture", forTypes: L3_IMAGE_TYPES, packs: ["l3-picture"],
+  validate: value => validatePicture(value),
+  project: projectPicture,
+  serverAttrs: pictureAttrs,
+};
+
+const ANSWER_MEDIA_TYPES = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
+
 export const groups: DynOptionGroupDef[] = [
   {
     lane: "l2",
     key: L2_KEYS.media,
-    forTypes: L2_CHOICE_TYPES,
+    forTypes: ANSWER_MEDIA_TYPES,
     packs: ["l2-media"],
     validate(value, node) {
       const issues: DynIssue[] = [];
@@ -119,22 +409,26 @@ export const groups: DynOptionGroupDef[] = [
       const media = readMedia(value, node, []);
       if (!media) return {};
       return {
-        "data-l2-place": media.place,
-        "data-l2-size": media.size,
+        ...(media.place && { "data-l2-place": media.place }),
+        ...(media.size && { "data-l2-size": media.size }),
         ...(media.bleed === true && { "data-l2-bleed": "" }),
+        ...(media.tile_size && { "data-l2-tile": media.tile_size }),
       };
     },
   },
+  pictureOption,
 ];
 
-function usesAnswerMedia(nodes: unknown): boolean {
+function usesAnswerMedia(nodes: unknown, tilesOnly = false): boolean {
   if (!Array.isArray(nodes)) return false;
   return nodes.some(node => {
     if (!isRecord(node)) return false;
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
-    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type)
-      && readMedia(dyn[L2_KEYS.media], node, []) !== undefined) return true;
-    return usesAnswerMedia(node.children);
+    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && typeof node.type === "string" && ANSWER_MEDIA_TYPES.includes(node.type)) {
+      const value = dyn[L2_KEYS.media];
+      if ((!tilesOnly || (isRecord(value) && value.tile_size !== undefined)) && readMedia(value, node, [])) return true;
+    }
+    return usesAnswerMedia(node.children, tilesOnly);
   });
 }
 
@@ -142,8 +436,27 @@ function usesLook(nodes: unknown): boolean {
   return Array.isArray(nodes) && nodes.some(node => isRecord(node) && (usesChoiceLook(node) || usesLook(node.children)));
 }
 
-// Answer-media and answer-layout rules for a script-free admin preview of
-// these components; "" when no component uses either.
+function usesPictureCropOrEdge(nodes: unknown): boolean {
+  return Array.isArray(nodes) && nodes.some(node => {
+    if (!isRecord(node)) return false;
+    const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+    const picture = node.type === "ImageBlock" ? readPicture(dyn?.picture, []) : undefined;
+    return !!(picture?.crop || picture?.crop_to || picture?.edge_to_edge) || usesPictureCropOrEdge(node.children);
+  });
+}
+
+const cropBox = ".lg-image-block[data-lg-picture-crop]";
+const edgeBox = ".lg-image-block[data-lg-picture-edge]";
+const picturePreviewCss =
+  `${cropBox},${edgeBox}{box-sizing:border-box;width:100%;max-width:100%;min-width:0}` +
+  `${edgeBox} :is(img,video):not([hidden]){display:block;width:100%!important;max-width:100%;height:auto;max-height:none!important}` +
+  `${cropBox}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--lg-picture-rows,minmax(0,1fr));aspect-ratio:var(--lg-picture-ratio,auto);overflow:hidden}` +
+  `${cropBox} :is(img,video):not([hidden]){grid-area:1/1;display:block;width:100%!important;height:var(--lg-picture-height,100%);max-width:100%;max-height:none!important;object-fit:cover!important}` +
+  ".lg-image-block[data-lg-picture-focus] :is(img,video){object-position:var(--lg-picture-focus)}" + handFocusCss;
+
+// Only append a part's rules when the script-free canvas renders its settings.
 export function answerMediaPreviewCss(nodes: unknown): string {
-  return (usesAnswerMedia(nodes) ? mediaCss() : "") + (usesLook(nodes) ? choiceLookCss() : "");
+  const tiles = usesAnswerMedia(nodes, true);
+  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") + (usesLook(nodes) ? choiceLookCss() : "") +
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "");
 }

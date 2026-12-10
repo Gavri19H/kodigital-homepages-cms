@@ -1,0 +1,1723 @@
+import { embedFn } from "../embed-fn";
+import { CATALOGUE } from "./catalogue.generated";
+import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
+import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
+import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
+import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
+import { escapeHtml } from "../../templates/layout";
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
+import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
+import { SPEC_FILES, TYPE_MAPS } from "./spec";
+import { buttonTimingFieldsScript } from "./spec/parts-button";
+import { offerFieldsScript } from "./spec/parts-offers";
+import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
+import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
+import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
+import type {
+  Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
+} from "./types";
+import { inspectorWidgets, publishFieldsScript } from "./widgets";
+import { numberRangeScript } from "./widgets/answers-table";
+
+const EXIT_OFFER_ENTRY = "part-exit-offer";
+
+function mergedBindings(): Record<ControlId, Binding> {
+  return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
+}
+
+function mergedTypeMap(): Record<string, string> {
+  return Object.assign(Object.create(null), ...TYPE_MAPS);
+}
+
+function flattenControls(controls: readonly CatalogueControl[]): CatalogueControl[] {
+  return controls.flatMap(control => control.items ? [control, ...flattenControls(control.items)] : [control]);
+}
+
+// Also embedded in the client so a saved node resolves identically on both sides.
+function resolveEntry(typeMap: Record<string, string>, node: { type: string; props?: Record<string, unknown> }): string | null {
+  if (!node || !node.type) return null;
+  var hasOwn = Object.prototype.hasOwnProperty;
+  // A seed request supplies just the type. Predicates describe stored nodes.
+  if (Object.keys(node).length > 1) {
+    var prefix = node.type + "?";
+    var bestKey = "";
+    var bestRank = 0;
+    var bestLength = 0;
+    Object.keys(typeMap).forEach(function (key) {
+      if (key.indexOf(prefix) !== 0) return;
+      // "a=x&b=y" needs every predicate. It ranks as equality only if all are, by the paths' summed length.
+      var terms = key.slice(prefix.length).split("&");
+      var rank = terms.every(function (term) { return term.indexOf("=") >= 0; }) ? 2 : 1;
+      var length = 0;
+      for (var i = 0; i < terms.length; i++) {
+        var equals = terms[i]!.indexOf("=");
+        if (equals === 0 || !terms[i]) return;
+        length += equals < 0 ? terms[i]!.length : equals;
+      }
+      if (rank < bestRank || (rank === bestRank && length <= bestLength)) return;
+      var matches = terms.every(function (term) {
+        var equals = term.indexOf("=");
+        var value = term.slice(0, equals < 0 ? undefined : equals).split(".").reduce<unknown>(function (parent, field) {
+          return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
+            ? (parent as Record<string, unknown>)[field] : undefined;
+        }, node);
+        if (value === undefined) return false;
+        return equals < 0 ? value !== null && value !== false : String(value) === term.slice(equals + 1);
+      });
+      if (matches) {
+        bestKey = key;
+        bestRank = rank;
+        bestLength = length;
+      }
+    });
+    if (bestKey) return typeMap[bestKey]!;
+  }
+  var kind = node.props && node.props.kind;
+  if (typeof kind === "string") {
+    var variant = node.type + ":" + kind;
+    if (hasOwn.call(typeMap, variant)) return typeMap[variant]!;
+  }
+  return hasOwn.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
+}
+
+export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
+  const bindings = mergedBindings();
+  const renderControl = createControlRenderer(bindings);
+  const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
+  const requestedEntries = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
+  const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
+    ?? CATALOGUE.filter(entry => entry.kind === "part");
+  const panels = entries.map((entry, index) => {
+    const tabs = entry.tabs.map((tab, index) => {
+      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
+      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+    });
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${tabs.join("")}</div>`;
+  }).join("");
+  // renderControl also renders nested groups. Fill only its bound slot tags,
+  // after rendering, so the widget's own markup never undergoes substitution.
+  const widgetServerHtml: (def: InspectorWidgetDef, config?: WidgetBinding["config"]) => string = renderWidgetHtml;
+  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
+    const def = widgets.get(id);
+    const binding = bindings[control];
+    return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
+  });
+  const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
+  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
+    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
+    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Change it everywhere</button> `
+    + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
+    + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
+    + `<p data-insp-save-status role="status" hidden></p>`;
+  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
+    + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
+    + `<output data-insp-save-label>Save 0 changes</output>`
+    + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
+  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
+    + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
+}
+
+export function inspectorClientScript(): string {
+  const bindings = mergedBindings();
+  const themePathsByEntry = Object.fromEntries(Object.entries(FUNNEL_DEFAULT_TARGETS).map(([entry, targets]) =>
+    [entry, targets.map(target => target.from)]));
+  const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
+  const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
+  const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
+  const whatYouSeeControl = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls
+    .find(c => bindings[c.id]?.kind === "readonly" && (bindings[c.id] as { describe?: string }).describe === EXISTING_WHAT_YOU_SEE);
+  const whatYouSeeDrawn = whatYouSeeControl?.drawn as { items?: unknown[] } | undefined;
+  const whatYouSee = (whatYouSeeDrawn?.items ?? []).map(item => Array.isArray(item) ? item.map(String) : [String(item)]);
+  const drawn: Record<string, unknown> = Object.create(null);
+  for (const entry of CATALOGUE) {
+    for (const control of flattenControls(entry.controls)) {
+      const binding = bindings[control.id];
+      if (binding?.kind !== "scalar" || binding.seed !== "drawn") continue;
+      const value = control.drawn;
+      drawn[control.id] = binding.multi && Array.isArray(value)
+        ? (control.options ?? []).filter(option => value.includes(option.label)).map(option => option.label).join(" + ")
+        : value;
+    }
+  }
+  return `
+(function () {
+  var root = document.querySelector('[data-insp-root]');
+  var boot = document.getElementById('lg-inspector-bootstrap');
+  if (!root || !boot) return;
+  var data = JSON.parse(boot.textContent);
+  var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
+  var drawnSeeds = ${jsonForScriptTag(drawn)};
+  var resolveEntry = ${embedFn(resolveEntry)};
+  var multiChoiceLabels = ${embedFn(multiChoiceLabels)};
+  var load = ${embedFn(load)};
+  var touch = ${embedFn(touch)};
+  var isUnchanged = ${embedFn(isUnchanged)};
+  var resolveRowPath = ${embedFn(resolveRowPath)};
+  var binderCollect = ${embedFn(collect)};
+  var live = root.getAttribute('data-insp-live') === 'true';
+  var quote = root.getAttribute('data-insp-quote-id');
+  var widgets = Object.create(null);
+  var actions = Object.create(null);
+  var readOnlyProviders = Object.create(null);
+  var entries = Object.create(null);
+  var activeRecord, activeRow, panel, state, lastCollected;
+  var views = [], backButton;
+  var primary, primaryOwner = 'part';
+  var providers = Object.create(null);
+  var popupOwner = 'quote-area:popups';
+  var search = window.location && window.location.search;
+  var requestedRule = search && typeof URLSearchParams !== 'undefined' && new URLSearchParams(search).get('popup_rule');
+  var initialPopupRule = requestedRule && /^[A-Za-z0-9_-]{1,64}$/.test(requestedRule) ? requestedRule : null;
+  var popupRuleNotice, popupLookup;
+  var sessions = Object.create(null);
+  var inputSessions = Object.create(null);
+  var saveQueue = Promise.resolve();
+  // The selection binder can rebase after collect or a row switch. The save
+  // list compares its written paths with the first load of each logical record.
+  var opened = new Map();
+  var historyWrites = new Map();
+  var studioContent;
+  var listeners = [];
+  var populateListeners = [];
+  var labels = Object.create(null);
+  Object.keys(data.entries || {}).forEach(function (entryId) {
+    data.entries[entryId].controls.forEach(function (control) { labels[control.id] = control.label; });
+  });
+  var changeList = root.querySelector('[data-insp-changes]');
+  var saveLabel = root.querySelector('[data-insp-save-label]');
+  var noChanges = root.querySelector('[data-insp-no-changes]');
+  var published = '[]';
+  var fields = Object.create(null);
+  var coveredFields = Object.create(null);
+  var populating = false;
+  var sourceSwitch, sources = Object.create(null);
+  var sourceKey = 'lg-inspector-show-sources';
+  var sourcesOn = false;
+  try { sourcesOn = window.localStorage.getItem(sourceKey) === '1'; } catch (_) {}
+  var sourceLabels = { part: 'This part', section: 'This screen', theme: 'Theme', 'saved-theme': 'Saved theme',
+    'funnel-theme': "This funnel's theme", template: 'Template', funnel: 'Funnel', kept: 'Kept (old value)' };
+
+  function sourceOf(id) {
+    var source = sources[id];
+    return source === 'saved-theme' || source === 'funnel-theme' ? 'theme' : source || null;
+  }
+  function paintSource(id) {
+    var slot = fields[id].querySelector('[data-lg-source]');
+    if (!slot) return;
+    var label = sourcesOn && sourceLabels[sources[id]];
+    slot.textContent = label || '';
+    slot.hidden = !label;
+  }
+  function clearSource(id) {
+    if (sources[id]) {
+      delete sources[id];
+      paintSource(id);
+    }
+  }
+  function showSources(on) {
+    sourcesOn = !!on;
+    if (sourceSwitch) sourceSwitch.checked = sourcesOn;
+    try { window.localStorage.setItem(sourceKey, sourcesOn ? '1' : '0'); } catch (_) {}
+    Object.keys(sources).forEach(paintSource);
+  }
+  function mountSourceSwitch() {
+    var row = root.querySelector('[data-insp-control="${sourceSwitchId}"]');
+    // The section Studio requests part panels only. Put the same catalogue
+    // control beside its shared save summary when its own tab is absent.
+    if (!row && changeList && labels['${sourceSwitchId}']) {
+      var section = document.createElement('section');
+      section.innerHTML = ${jsonForScriptTag(sourceSection ?? "")};
+      root.appendChild(section);
+      root.appendChild(changeList.closest('section'));
+      row = section.querySelector('[data-insp-control]');
+    }
+    if (!row) return;
+    var pending = row.querySelector('[data-insp-pending-note]');
+    if (pending) row.removeChild(pending);
+    row.removeAttribute('data-insp-pending');
+    row.removeAttribute('aria-disabled');
+    sourceSwitch = row.querySelector('[data-insp-input]');
+    sourceSwitch.removeAttribute('disabled');
+    sourceSwitch.checked = sourcesOn;
+    sourceSwitch.addEventListener('change', function () { showSources(sourceSwitch.checked); });
+  }
+
+  function each(el, selector, fn) {
+    Array.prototype.forEach.call(el.querySelectorAll(selector), fn);
+  }
+  function cloneRecord(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function own(record, key) {
+    return record != null && Object.prototype.hasOwnProperty.call(record, key);
+  }
+  function readPath(record, path) {
+    path = resolveRowPath(record, path, activeRow);
+    if (path === undefined) return undefined;
+    return path.split('.').reduce(function (parent, key) {
+      return own(parent, key) ? parent[key] : undefined;
+    }, record);
+  }
+  function put(record, key, value, original) {
+    var restoring = !own(record, key) && own(original, key) && !Array.isArray(record);
+    Object.defineProperty(record, key, { value: value, writable: true, configurable: true, enumerable: true });
+    if (!restoring) return;
+    // Reinsert a cleared key at its loaded position, including after a panel
+    // switch. Keep each sibling's value, identity and position relative to its peers.
+    var keys = Object.keys(original);
+    var position = keys.indexOf(key);
+    var following = false;
+    Object.keys(record).forEach(function (sibling) {
+      if (sibling === key) return;
+      var at = keys.indexOf(sibling);
+      if (at > position || at === -1) following = true;
+      if (following) {
+        var descriptor = Object.getOwnPropertyDescriptor(record, sibling);
+        delete record[sibling];
+        Object.defineProperty(record, sibling, descriptor);
+      }
+    });
+  }
+  function writePath(record, path, value, original, initialPath) {
+    path = resolveRowPath(record, path, activeRow);
+    if (path === undefined) return;
+    var keys = path.split('.');
+    var initial = initialPath ? initialPath.split('.') : keys;
+    for (var i = 0; i < keys.length - 1; i++) {
+      var key = keys[i];
+      if (!own(record, key) || !record[key] || typeof record[key] !== 'object') {
+        if (value === undefined) return;
+        put(record, key, {}, original);
+      }
+      original = own(original, initial[i]) ? original[initial[i]] : undefined;
+      record = record[key];
+    }
+    var last = keys[keys.length - 1];
+    if (value === undefined) delete record[last];
+    else put(record, last, cloneRecord(value), original);
+  }
+  function replaceFields(record, source) {
+    Object.keys(record).forEach(function (key) { delete record[key]; });
+    Object.keys(source).forEach(function (key) { put(record, key, source[key]); });
+  }
+  function widget(id, impl) {
+    widgets[id] = impl;
+  }
+  function widgetContext(id) {
+    var ctx = { owner: data.bindings[id].owner || 'part', quoteId: quote === null ? null : Number(quote), live: live,
+      controlId: id, config: data.bindings[id].config };
+    // A standalone widget (e.g. the lock) reads the field path its binding names.
+    var fieldPath = data.bindings[id].path || (data.bindings[id].config && data.bindings[id].config.path);
+    if (typeof fieldPath === 'string' && fieldPath) ctx.path = fieldPath;
+    // DOM references belong to this panel only. Keep them out of serialized widget metadata.
+    Object.defineProperty(ctx, 'covered', { value: coveredFields[id] || Object.create(null) });
+    var session = inputSessions[id];
+    var binding = session && session.bindings[id];
+    var row = binding ? binding.row : activeRow;
+    if (row !== undefined) ctx.row = row;
+    return ctx;
+  }
+  function populateWidget(id, field, binding, record) {
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    var impl = widgets[binding.widget];
+    if (!slot || !impl) return;
+    var ctx = widgetContext(id);
+    if (slot.inspectorMounted !== impl) {
+      if (impl.mount) impl.mount(slot, ctx);
+      slot.inspectorMounted = impl;
+    }
+    if (impl.populate) impl.populate(record, slot, ctx);
+  }
+  function acceptsType(binding, type) {
+    return !binding.forTypes || binding.forTypes.indexOf(type) !== -1;
+  }
+  function buttonLabels(buttons) {
+    return Array.prototype.map.call(buttons, function (button) { return button.getAttribute('data-insp-option'); });
+  }
+  function press(field, value, multi) {
+    var buttons = field.querySelectorAll('[data-insp-option]');
+    var labels = multi ? multiChoiceLabels(value, buttonLabels(buttons)) : [value];
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.setAttribute('aria-pressed', String(labels.indexOf(button.getAttribute('data-insp-option')) !== -1));
+    });
+  }
+  function restorePlainField(field) {
+    if (field.inspectorPlainHtml !== undefined) {
+      field.innerHTML = field.inspectorPlainHtml;
+      delete field.inspectorPlainHtml;
+    }
+  }
+  function showCustom(id, field, record, value) {
+    var impl = widgets['custom-kept'];
+    if (impl && impl.populate) impl.populate(record, field, { controlId: id, value: value });
+  }
+  function scalarLockPaths(session, binding) {
+    var base = resolveRowPath(session.owner.record, binding.path, activeRow);
+    if (base === undefined) return [];
+    var alternatives = (binding.valueMap || []).filter(function (item) {
+      return item.path !== undefined && item.path !== binding.path;
+    });
+    if (!alternatives.length) return [base];
+    var keys = binding.lock.fields;
+    var paths = [];
+    function add(template, path) {
+      if (path === undefined || paths.indexOf(path) !== -1) return;
+      if (keys.indexOf(template) !== -1 || keys.indexOf(path) !== -1 || keys.indexOf(path.slice(path.lastIndexOf('.') + 1)) !== -1) {
+        paths.push(path);
+      }
+    }
+    add(binding.path, base);
+    alternatives.forEach(function (item) { add(item.path, resolveRowPath(session.owner.record, item.path, activeRow)); });
+    return paths;
+  }
+  function scalarValue(binding, record, path) {
+    var stored = readPath(record, path);
+    var value = stored === undefined ? binding.absentOption : stored;
+    var custom = false;
+    if (binding.valueMap && !binding.presence) {
+      var base = stored;
+      var match = binding.valueMap.find(function (item) {
+        // A clear-only entry (C6 path, nothing stored) names a path its pick removes; it never reads as a value.
+        if (item.stored === undefined) return false;
+        var candidate = item.path === undefined ? base : readPath(record, item.path);
+        if (candidate === undefined) return false;
+        if (stored === undefined) stored = candidate;
+        return JSON.stringify(item.stored) === JSON.stringify(candidate);
+      });
+      if (match) {
+        stored = match.stored;
+        value = match.option;
+      } else if (stored !== undefined) {
+        value = undefined;
+        custom = true;
+      }
+    } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
+      value = stored / binding.number.scale;
+    }
+    // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
+    // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
+    if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
+      var kept = readPath(record, clear);
+      if (kept !== undefined && !custom) { stored = kept; value = undefined; custom = true; }
+    });
+    return { stored: stored, value: value, custom: custom };
+  }
+  function listedOption(select, value) {
+    return Array.prototype.some.call(select.querySelectorAll('option'), function (option) {
+      return !option.hasAttribute('data-insp-record-option') && option.value === value;
+    });
+  }
+  function scalarSource(id, binding, reading, input) {
+    var owner = binding.owner || 'part';
+    if (owner === 'offer' || owner === 'site') return null;
+    var stored = reading.stored;
+    // Fixed selects can acquire their "Custom (kept)" option later, when the
+    // Studio display script decorates the selected part.
+    if (reading.custom || (stored != null && input && input.hasAttribute('data-insp-fixed-options') &&
+        !listedOption(input, typeof stored === 'string' ? stored : JSON.stringify(stored)))) return 'kept';
+    if (owner === 'theme') return stored === undefined ? 'theme' : 'saved-theme';
+    if (owner === 'funnel-theme') return stored === undefined ? 'theme' : owner;
+    if (owner === 'frame') return 'template';
+    if (owner.indexOf('quote-area:') === 0) return 'funnel';
+    if (stored !== undefined) return owner;
+    switch (binding.absentOption) {
+      case 'Section gap': case 'With the section timing': return 'section';
+      case 'Template': case 'The page frame': return 'template';
+      case 'Funnel default': case 'Funnel setting': return 'funnel';
+      case 'Theme': case 'Role colour (theme)': return 'theme';
+    }
+    var themePaths = themePathsByEntry[id.split('/')[0]] || [];
+    if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
+        (input && input.hasAttribute('data-insp-inherited-colour')) ||
+        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+    // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
+    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
+      binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
+  }
+  function updateScalarSource(id, binding, reading, input) {
+    var source = scalarSource(id, binding, reading, input);
+    if (source) {
+      sources[id] = source;
+      paintSource(id);
+    } else clearSource(id);
+  }
+  function populateScalar(id, field, binding, record, path, session) {
+    restorePlainField(field);
+    var reading = scalarValue(binding, record, path);
+    var stored = reading.stored, value = reading.value, custom = reading.custom;
+    var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
+      return !session.state.touched.has('unlock:' + key);
+    });
+    if (custom || lockPath) field.inspectorPlainHtml = field.innerHTML;
+    var input = field.querySelector('[data-insp-input]');
+    if (input && path !== binding.path) {
+      if (input.hasAttribute('data-insp-unmapped-path')) input.setAttribute('data-insp-unmapped-path', path);
+      if (input.hasAttribute('data-insp-default-on-path')) input.setAttribute('data-insp-default-on-path', path);
+    }
+    var type = field.getAttribute('data-insp-type');
+    // The Studio display script reads one path on the selected part. Other
+    // records and toggles with alternate storage paths use the binder's value.
+    var mappedDefault = input && input.hasAttribute('data-insp-default-on-path') &&
+      binding.valueMap.some(function (item) { return item.path !== undefined; });
+    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault)) {
+      if (input.hasAttribute('data-insp-default-on-path')) {
+        field.inspectorDefaultOn = true;
+        input.removeAttribute('data-insp-default-on-path');
+      }
+      if (input.tagName === 'SELECT' && !binding.valueMap) {
+        field.inspectorOwnDisplay = true;
+        input.removeAttribute('data-insp-unmapped-path');
+        var previous = input.querySelector('[data-insp-record-option]');
+        if (previous) input.removeChild(previous);
+        if (stored != null) {
+          value = typeof stored === 'string' ? stored : JSON.stringify(stored);
+          if (!listedOption(input, value)) {
+            var option = document.createElement('option');
+            option.value = value;
+            option.textContent = value;
+            option.setAttribute('data-insp-record-option', '');
+            if (input.hasAttribute('data-insp-fixed-options')) {
+              option.textContent = 'Custom (kept)';
+              option.setAttribute('data-insp-custom-kept', '');
+              option.setAttribute('title', value);
+              option.setAttribute('disabled', '');
+            }
+            input.appendChild(option);
+          }
+        }
+      }
+    }
+    if (type === 'chips' || type === 'pics') press(field, value, binding.multi);
+    else if (input && type === 'toggle') {
+      input.checked = binding.presence ? stored !== undefined
+        : stored === true || (stored === undefined && field.inspectorDefaultOn === true);
+    } else if (input) input.value = value == null ? '' : String(value);
+    if (custom) showCustom(id, field, record, stored);
+    if (lockPath) {
+      each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
+      if (widgets.lock && widgets.lock.populate) {
+        widgets.lock.populate(record, field, { controlId: id, path: lockPath, fields: binding.lock.fields });
+      }
+    }
+    updateScalarSource(id, binding, reading, input);
+  }
+  function matchingSwap(binding, record) {
+    var looks = binding.options.some(function (item) { return item.look !== undefined; });
+    var dyn = record.props && record.props.dyn;
+    var look = dyn && dyn.choice_look ? dyn.choice_look.look : undefined;
+    return binding.options.find(function (item) {
+      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format)) &&
+        (!looks || item.look === look);
+    });
+  }
+  function populateSwap(id, field, binding, record) {
+    restorePlainField(field);
+    var match = matchingSwap(binding, record);
+    var select = field.querySelector('select[data-insp-input]');
+    if (select) select.value = match ? match.option : '';
+    else press(field, match && match.option);
+    if (!match) {
+      field.inspectorPlainHtml = field.innerHTML;
+      var format = record.props && record.props.format;
+      showCustom(id, field, record, format === undefined ? record.type : format);
+    }
+  }
+  function pickSwap(id, label) {
+    if (populating) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var session = sessions.part;
+    if (!session) return;
+    var binding = data.bindings[id];
+    var target = binding.options.find(function (item) { return item.option === label; });
+    var current = draftRecord(session);
+    var studio = window.__LG_INSPECTOR__.studio;
+    // The Studio hook applies setAcceptFormat and reselects the part. Calling it
+    // again for the current choice would clear the part's validation limits.
+    if (target && target !== matchingSwap(binding, current) && studio && typeof studio.swapType === 'function' &&
+        studio.swapType(session.owner.record, target) !== false) return;
+    populateSwap(id, fields[id], binding, current);
+  }
+  function inputValue(type, value, binding) {
+    if (value === undefined) return undefined;
+    if (type === 'toggle' && binding && binding.valueMap && !binding.presence) {
+      var match = binding.valueMap.find(function (item) { return item.stored === value; });
+      return match ? match.option : binding.absentOption;
+    }
+    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
+    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
+    if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
+    return value;
+  }
+  function readControl(id) {
+    var field = fields[id];
+    if (!field) return undefined;
+    var type = field.getAttribute('data-insp-type');
+    if (type === 'chips' || type === 'pics') {
+      var pressed = buttonLabels(field.querySelectorAll('[data-insp-option][aria-pressed="true"]'));
+      return data.bindings[id] && data.bindings[id].multi ? pressed.join(' + ') : pressed[0];
+    }
+    var input = field.querySelector('[data-insp-input]');
+    if (id === '${screenControlIds.name}' && input) return input.value.trim();
+    return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
+  }
+  function updateVisibility() {
+    Object.keys(inputSessions).forEach(function (id) {
+      var binding = inputSessions[id].bindings[id];
+      var condition = binding && binding.showIf;
+      if (condition) fields[id].hidden = condition.equals.indexOf(readControl(condition.control)) === -1;
+    });
+  }
+  function ownedPath(session, path) {
+    if (path.indexOf('$row') === -1) return path;
+    if (session !== primary) return resolveRowPath(session.owner.record, path, activeRow);
+    var owners = [];
+    var bound = resolveRowPath(session.owner.record, path, function (list) {
+      owners.push({ list: list, item: list[activeRow] });
+      return activeRow;
+    });
+    if (bound !== undefined && owners.length) session.rowPaths[bound] = { template: path, owners: owners, row: activeRow };
+    return bound;
+  }
+  // Replay pending fields against the same list item if the canvas moved it.
+  function pathForRecord(record, path, bound) {
+    if (!bound) return path;
+    var depth = 0;
+    return resolveRowPath(record, bound.template, function (list) {
+      var owner = bound.owners[depth++];
+      if (list[bound.row] === owner.item) return bound.row;
+      var index = list.indexOf(owner.item);
+      if (index !== -1) return index;
+      if (list === record.rules && owner.item && owner.item.id) {
+        return list.findIndex(function (rule) { return rule && rule.id === owner.item.id && rule.popup === owner.item.popup; });
+      }
+      if (list === owner.list) return -1;
+      // Studio can rebuild the choice objects. Use its saved index/value rule
+      // (ui-section-studio.ts:5038–5056) only when the list has been rebuilt.
+      if (list === record.choices && typeof choiceIndexOf === 'function' && owner.item &&
+          !list.some(function (item) { return owner.list.indexOf(item) !== -1; })) {
+        return choiceIndexOf(record, { index: bound.row, value: owner.item.value });
+      }
+      return -1;
+    });
+  }
+  function currentPath(session, path) {
+    return pathForRecord(session.owner.record, path, session.rowPaths[path]);
+  }
+  function bindField(id, session) {
+    var binding = data.bindings[id];
+    if (binding.kind === 'widget') {
+      if (binding.forTypes && session.owner.name === 'part' && !acceptsType(binding, session.owner.record.type)) return;
+      var owns = binding.owns.filter(function (path) { return ownedPath(session, path) !== undefined; });
+      // The callback key identifies the slot even when two slots use one widget.
+      if (owns.length || !binding.owns.length) {
+        session.bindings[id] = { kind: 'widget', widget: id, covers: [id].concat(binding.covers), owns: owns, row: activeRow };
+        session.bindings[id].covers.forEach(function (control) { inputSessions[control] = session; });
+      }
+    } else if (binding.kind === 'scalar') {
+      var type = session.owner.name === 'part' ? session.owner.record.type : activeRecord.type;
+      var typed = binding.typePaths && own(binding.typePaths, type);
+      if (!typed && !acceptsType(binding, type)) return;
+      if (typed) binding = Object.assign({}, binding, { path: binding.typePaths[type], forTypes: [type] });
+      var path = ownedPath(session, binding.path);
+      if (path !== undefined) {
+        var usesRow = path !== binding.path;
+        if (binding.valueMap) binding.valueMap.forEach(function (item) {
+          if (item.path !== undefined && ownedPath(session, item.path) !== item.path) usesRow = true;
+        });
+        session.bindings[id] = usesRow ? Object.assign({}, binding, { row: activeRow }) : binding;
+        inputSessions[id] = session;
+      }
+      return path;
+    }
+  }
+  function recordOwner(binding) {
+    if (!binding) return;
+    if (binding.kind === 'swap') return 'part';
+    if (binding.kind === 'readonly' && !binding.path) return binding.owner || primaryOwner;
+    if (binding.kind === 'scalar' || binding.kind === 'widget' || binding.kind === 'readonly') return binding.owner || 'part';
+  }
+  function startSession(owner) {
+    var binder = load(owner.record, { live: live });
+    if (!owner.snapshot) owner.snapshot = binder.snapshot;
+    return { owner: owner, state: binder, bindings: Object.create(null), rowPaths: Object.create(null),
+      selectionWrites: owner.paths, draft: null };
+  }
+  function availability(field, reason) {
+    if (!reason && !field.hasAttribute('data-insp-unavailable')) return;
+    var note = field.querySelector('[data-insp-unavailable-reason]');
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    if (reason) {
+      field.setAttribute('data-insp-unavailable', reason);
+      field.setAttribute('aria-disabled', 'true');
+      if (slot && !slot.hasAttribute('inert')) {
+        slot.setAttribute('inert', '');
+        slot.inspectorOwnerInert = true;
+      }
+      each(field, 'input, select, textarea, button', function (el) {
+        if (el.disabled || el.hasAttribute('disabled')) return;
+        el.setAttribute('data-insp-owner-disabled', '');
+        el.setAttribute('disabled', '');
+      });
+      if (!note) {
+        note = document.createElement('span');
+        note.className = 'form-help';
+        note.setAttribute('data-insp-unavailable-reason', '');
+        field.appendChild(note);
+      }
+      note.textContent = reason;
+    } else if (note) {
+      field.removeAttribute('data-insp-unavailable');
+      field.removeAttribute('aria-disabled');
+      if (slot && slot.inspectorOwnerInert) {
+        slot.removeAttribute('inert');
+        delete slot.inspectorOwnerInert;
+      }
+      field.removeChild(note);
+      each(field, '[data-insp-owner-disabled]', function (el) {
+        el.removeAttribute('disabled');
+        el.removeAttribute('data-insp-owner-disabled');
+      });
+    }
+  }
+  function controlContext(id, owner) {
+    return { controlId: id, owner: owner, row: activeRow, studio: window.__LG_INSPECTOR__.studio };
+  }
+  function populateReadOnly(id, field, binding, record) {
+    var provider = readOnlyProviders[binding.describe];
+    var value, rows;
+    if (record) {
+      if (binding.path) value = readPath(record, binding.path);
+      else if (provider) {
+        value = provider(record, controlContext(id, recordOwner(binding)));
+        if (value && Array.isArray(value.rows)) rows = value.rows;
+      } else if (binding.source === 'computed' && binding.describe === 'question_id') value = record.question_id;
+    }
+    var text = rows || value === undefined ? '' : Array.isArray(value) ? String(value.length)
+      : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    var type = field.getAttribute('data-insp-type');
+    var body = type === 'table' ? field.querySelector('tbody') : type === 'list' && field.querySelector('ul');
+    if (body) {
+      body.textContent = '';
+      (rows || (text ? [[text]] : [])).forEach(function (cells) {
+        var row = document.createElement(body.tagName === 'UL' ? 'li' : 'tr');
+        if (body.tagName === 'UL') row.textContent = cells.join(' · ');
+        else cells.forEach(function (cell) {
+          var td = document.createElement('td');
+          td.textContent = cell;
+          row.appendChild(td);
+        });
+        body.appendChild(row);
+      });
+      return;
+    }
+    var input = field.querySelector('[data-insp-input]');
+    if (input) {
+      if (input.hasAttribute('data-insp-record-id')) input.inspectorUsesStudioId = !!record && !provider && primaryOwner === 'part';
+      if (input.tagName === 'SELECT') {
+        input.textContent = '';
+        if (text) {
+          var option = document.createElement('option');
+          option.textContent = text;
+          input.appendChild(option);
+        }
+      }
+      if (type === 'toggle') input.checked = value === true;
+      else input.value = text;
+    }
+    if (type === 'chips' || type === 'pics') press(field, text);
+    var output = field.querySelector('[data-insp-readonly-value]');
+    if (output) {
+      var displayed = (type === 'num' && input.value === text) || field.querySelector('[data-insp-option][aria-pressed="true"]');
+      output.textContent = displayed ? '' : text;
+    }
+  }
+  function readonly(describe, fn) {
+    readOnlyProviders[describe] = fn;
+    Object.keys(fields).forEach(function (id) {
+      var binding = data.bindings[id];
+      if (!binding || binding.kind !== 'readonly' || binding.path || binding.describe !== describe) return;
+      var session = sessions[recordOwner(binding)];
+      if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
+    });
+  }
+  ${buttonTimingFieldsScript}
+  ${screensEditorFieldsScript}
+  function showField(id, session, shown) {
+    var field = fields[id];
+    var binding = data.bindings[id];
+    var reason;
+    if (!session) {
+      var owner = providers[recordOwner(binding)];
+      reason = owner && owner.loading ? 'Loading…' : (owner && owner.provider.why) || 'Not available on this page.';
+      field.hidden = false;
+    }
+    availability(field, reason);
+    if (coveredFields[id]) Object.keys(coveredFields[id]).forEach(function (control) {
+      availability(coveredFields[id][control], reason);
+    });
+    if (!session) {
+      clearSource(id);
+      if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
+      return;
+    }
+    if (!prepareButtonTimingField(binding, field, shown)) {
+      field.hidden = true;
+      clearSource(id);
+      return;
+    }
+    var path = bindField(id, session);
+    if (binding.kind === 'widget') {
+      if (binding.forTypes) {
+        // A row for other part types stays hidden and unbound, so it is never collected.
+        field.hidden = !own(session.bindings, id);
+        if (field.hidden) return clearSource(id);
+      }
+      populateWidget(id, field, binding, displayScreenTiming(id, shown));
+      placeScreenTimingRows(id, field, shown);
+    } else if (binding.kind === 'scalar') {
+      prepareScreenField(id, field, shown);
+      field.hidden = path === undefined;
+      if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
+      else clearSource(id);
+    } else if (binding.kind === 'swap') {
+      populateSwap(id, field, binding, shown);
+    } else if (binding.kind === 'readonly') {
+      populateReadOnly(id, field, binding, shown);
+    }
+  }
+  // A provider may resolve after a new selection. Bind only its fields in the
+  // panel that is visible now, leaving every other input and widget in place.
+  function showOwner(name, session) {
+    if (name === primaryOwner || !own(sessions, name)) return;
+    sessions[name] = session;
+    Object.keys(inputSessions).forEach(function (id) {
+      if (inputSessions[id].owner.name === name) delete inputSessions[id];
+    });
+    var wasPopulating = populating;
+    populating = true;
+    try {
+      Object.keys(fields).forEach(function (id) {
+        if (recordOwner(data.bindings[id]) === name) showField(id, session, session && session.owner.record);
+      });
+      updateVisibility();
+    } finally { populating = wasPopulating; }
+  }
+  function providerSession(name) {
+    var owner = providers[name];
+    if (!owner || owner.loading) return null;
+    if (!owner.record) {
+      var value;
+      try { value = owner.provider.read(); } catch (_) { return null; }
+      if (value && typeof value.then === 'function') {
+        var loaded = function (record) {
+          if (providers[name] !== owner) return;
+          owner.loading = false;
+          owner.record = record && cloneRecord(record);
+          showOwner(name, owner.record && startSession(owner));
+        };
+        owner.loading = Promise.resolve(value).then(loaded, function () { loaded(null); });
+        return null;
+      }
+      if (!value) return null;
+      owner.record = cloneRecord(value);
+    }
+    return startSession(owner);
+  }
+  function records(name, provider) {
+    var prior = providers[name];
+    var session = sessions[name];
+    // Re-registering a page provider must retain edits already made through it.
+    if (session && session !== primary) flushSession(session);
+    if (prior && (prior.paths.size || prior.saving || (primary && primary.owner === prior))) prior.provider = provider;
+    else providers[name] = { name: name, provider: provider, record: null, paths: new Map() };
+    if (name !== primaryOwner && own(sessions, name)) showOwner(name, providerSession(name));
+    if (name === popupOwner && initialPopupRule) {
+      var ruleId = initialPopupRule;
+      initialPopupRule = null;
+      window.__LG_INSPECTOR__.openPopupRule(ruleId);
+    }
+  }
+  function popupRuleNotFound() {
+    populate(null, null);
+    if (!popupRuleNotice) {
+      popupRuleNotice = document.createElement('p');
+      popupRuleNotice.setAttribute('role', 'status');
+      popupRuleNotice.textContent = 'This pop-up rule was not found. Open Funnel tools › Pop-ups.';
+      root.appendChild(popupRuleNotice);
+    }
+    popupRuleNotice.hidden = false;
+    return false;
+  }
+  function openPopupRule(ruleId) {
+    var owner = providers[popupOwner];
+    if (owner && !owner.record) providerSession(popupOwner);
+    var lookup = Promise.resolve(owner && owner.loading).then(function () {
+      if (popupLookup !== lookup) return false;
+      popupLookup = null;
+      // The Studio installs its state API and first selection after registering its providers.
+      var inspector = window.__LG_INSPECTOR__;
+      var studio = inspector.studio;
+      var section = studio && studio.state && studio.state();
+      var record = owner && owner === providers[popupOwner] && owner.record;
+      if (!ruleId || !section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
+      var row = record.rules.findIndex(function (rule) {
+        return rule && rule.id === ruleId && rule.popup === section.public_id;
+      });
+      if (row < 0 || !entries['${EXIT_OFFER_ENTRY}']) return popupRuleNotFound();
+      inspector.populate('${EXIT_OFFER_ENTRY}', record, { owner: popupOwner, row: row });
+      return true;
+    });
+    popupLookup = lookup;
+    return lookup;
+  }
+  function flushSession(session) {
+    if (session && session.state.touched.size) applyEdits(session, session.owner.record, session.draft || edits(session));
+  }
+  function populate(entryId, record, target, selecting, navigation) {
+    var next = entries[entryId];
+    var row = target && target.row;
+    var name = (target && target.owner) || 'part';
+    // A view opened for a registered record owner (the Studio's section settings) edits that
+    // provider's record, so collectOwners and the owner save see its edits (INT-M19 gate fix).
+    var provided = name !== 'part' && record && own(providers, name) ? providers[name] : null;
+    if (provided && provided.record && provided.record !== record &&
+        (provided.record.public_id || provided.record.id) === (record.public_id || record.id)) record = provided.record;
+    var studio = window.__LG_INSPECTOR__.studio;
+    var section = studio && studio.state && studio.state();
+    var content = section && section.content;
+    // Studio Undo and Redo replace the content tree before selecting again
+    // (ui-section-studio.ts restoreSnapshot / refreshAfterHistory).
+    var restored = typeof lastSnapshot === 'string' && studioContent && content !== studioContent;
+    studioContent = content;
+    if (restored && historyWrites.has(lastSnapshot)) {
+      var savedWrites = historyWrites.get(lastSnapshot);
+      opened.forEach(function (visited) { visited.paths = savedWrites.get(visited) || new Map(); });
+    }
+    if (!target && typeof selectedChoiceObject === 'function') {
+      var choice = selectedChoiceObject(record);
+      row = choice ? record.choices.indexOf(choice) : undefined;
+    }
+    var switching = selecting || name !== primaryOwner || record !== activeRecord || panel !== next || row !== activeRow;
+    if (state && switching && !restored) {
+      // Flush while the fields and widget context still belong to the outgoing record.
+      var focused = document.activeElement;
+      if ((record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
+      if (state.touched.size) {
+        applyEdits(primary, activeRecord, edits(primary));
+        if (navigation || views.length) primary.owner.pendingViewEdits = primary.owner.paths.size > 0;
+      }
+    }
+    Object.keys(sessions).forEach(function (key) {
+      if (key !== primaryOwner) flushSession(sessions[key]);
+    });
+    // Update the return path only after the outgoing fields have collected successfully.
+    if (navigation === 'open') {
+      views.push({ entry: panel && panel.getAttribute('data-insp-entry'), owner: primary && primary.owner,
+        target: { owner: primaryOwner, row: activeRow } });
+    } else if (navigation === 'back') views.pop();
+    else if (selecting || panel !== next || record !== activeRecord || name !== primaryOwner) views.length = 0;
+    if (panel && panel !== next) panel.hidden = true;
+    if (popupRuleNotice) popupRuleNotice.hidden = true;
+    if (switching || !state) {
+      lastCollected = null;
+      primary = null;
+      if (record) {
+        var identity = name === 'part' ? record.question_id : (record.public_id || record.id);
+        var key = identity == null ? record : name + ':' + identity;
+        var owner = provided && provided.record === record ? provided : opened.get(key);
+        if (!owner) {
+          owner = { name: name, paths: new Map() };
+          opened.set(key, owner);
+        } else if (record !== owner.record) {
+          restored = true;
+        }
+        owner.record = record;
+        owner.entry = data.entries && data.entries[entryId];
+        primary = startSession(owner);
+      }
+      state = primary && primary.state;
+    }
+    var shown = primary ? draftRecord(primary) : record;
+    activeRecord = record;
+    activeRow = row;
+    primaryOwner = name;
+    panel = next;
+    if (views.length && panel) {
+      if (!backButton) {
+        backButton = document.createElement('button');
+        backButton.setAttribute('type', 'button');
+        backButton.setAttribute('data-insp-back', '');
+        backButton.textContent = '‹ Back';
+      }
+      if (backButton.parentNode !== panel) panel.insertBefore(backButton, panel.firstChild);
+    } else if (backButton && backButton.parentNode) backButton.parentNode.removeChild(backButton);
+    Object.keys(sources).forEach(clearSource);
+    fields = Object.create(null);
+    coveredFields = Object.create(null);
+    inputSessions = Object.create(null);
+    sessions = Object.create(null);
+    if (!record || !panel) {
+      if (panel) panel.hidden = true;
+      finishPopulate(restored);
+      return;
+    }
+    sessions[name] = primary;
+    primary.bindings = Object.create(null);
+    primary.rowPaths = Object.create(null);
+    panel.hidden = false;
+    var wasPopulating = populating;
+    populating = true;
+    try {
+      each(panel, '[data-insp-control]', function (field) {
+        var id = field.getAttribute('data-insp-control');
+        fields[id] = field;
+        var covering = field.getAttribute('data-insp-covered-by');
+        if (covering) {
+          if (!coveredFields[covering]) coveredFields[covering] = Object.create(null);
+          coveredFields[covering][id] = field;
+        }
+      });
+      // Mount only after every covered field is available, in any catalogue order.
+      Object.keys(fields).forEach(function (id) {
+        var fieldOwner = recordOwner(data.bindings[id]);
+        if (!fieldOwner) return;
+        if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
+        var session = sessions[fieldOwner];
+        showField(id, session, session === primary ? shown : session && session.owner.record);
+      });
+      updateVisibility();
+    } finally { populating = wasPopulating; }
+    finishPopulate(restored);
+  }
+  function openView(entryId, record, target) {
+    if (record && entries[entryId]) populate(entryId, record, target, false, 'open');
+  }
+  function back() {
+    var host = views[views.length - 1];
+    if (host) populate(host.entry, host.owner && host.owner.record, host.target, false, 'back');
+  }
+  // collectSection can install the returned object in the component tree.
+  // Rebase only when the caller actually uses it. A read-only collect must
+  // still allow a subsequent selection change to commit to the original.
+  function acceptCollected(record) {
+    if (!lastCollected || lastCollected.record !== record) return;
+    if (opened.get(activeRecord) === primary.owner) {
+      opened.delete(activeRecord);
+      opened.set(record, primary.owner);
+    }
+    state = primary.state = load(record, { live: live });
+    state.touched = lastCollected.touched;
+    activeRecord = record;
+    primary.owner.record = record;
+    primary.selectionWrites = primary.owner.paths;
+    primary.draft = null;
+    primary.owner.pendingViewEdits = false;
+    if (Object.keys(primary.rowPaths).length) {
+      activeRow = lastCollected.row;
+      primary.rowPaths = Object.create(null);
+      primary.bindings = Object.create(null);
+      Object.keys(fields).forEach(function (id) {
+        if (recordOwner(data.bindings[id]) === primaryOwner) bindField(id, primary);
+      });
+    }
+    lastCollected = null;
+  }
+  function onInput(id) {
+    if (!state || populating) return;
+    if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var session = inputSessions[id];
+    var refreshLocks = [];
+    if (id.indexOf('unlock:') === 0) {
+      var path = id.slice(7);
+      var focused = document.activeElement && document.activeElement.closest('[data-insp-control]');
+      var matches = new Set();
+      Object.keys(inputSessions).forEach(function (control) {
+        var scope = inputSessions[control];
+        var binding = scope.bindings[control];
+        if (!binding || !binding.lock) return;
+        var locked = scalarLockPaths(scope, binding);
+        if (locked.indexOf(path) === -1) return;
+        matches.add(scope);
+        if (fields[control] === focused) session = scope;
+        if (locked.some(function (other) { return other !== path && !scope.state.touched.has('unlock:' + other); })) {
+          refreshLocks.push(control);
+        }
+      });
+      if (!session && matches.size === 1) matches.forEach(function (scope) { session = scope; });
+    }
+    if (!session) return;
+    if (!allowScreenHide(id, session.owner.record)) return;
+    touch(session.state, id);
+    if (session === primary && lastCollected) lastCollected.touched.add(id);
+    var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
+    if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
+    session.draft = null;
+    refreshLocks.forEach(function (control) {
+      if (inputSessions[control] === session) showField(control, session, draftRecord(session));
+    });
+    updateVisibility();
+    // Paint a widget preview after its event handlers finish. A synchronous
+    // subscriber or Save can request the same draft during the event.
+    if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
+      Promise.resolve().then(function () {
+        if (sessions[session.owner.name] === session) afterTouch(session);
+      });
+    } else {
+      afterTouch(session);
+      refreshHiddenPart(id, session);
+      var binding = session.bindings[id];
+      if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
+        updateScalarSource(id, binding, scalarValue(binding, session.draft.record, binding.path),
+          fields[id].querySelector('[data-insp-input]'));
+      }
+    }
+  }
+  // The choice_look validator requires at least one field. Only an edit to
+  // Look can clear this group here, and a sibling from the canvas still wins.
+  function removeEmptyAnswerLook(record, paths) {
+    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
+    var layout = readPath(record, 'props.dyn.choice_look');
+    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+      delete record.props.dyn.choice_look;
+    }
+  }
+  function edits(session) {
+    var owner = session.owner;
+    var writes = new Map(session.selectionWrites);
+    var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
+    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+      if (session.clears && session.clears[id]) {
+        session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
+        return;
+      }
+      var impl = widgets[data.bindings[id].widget];
+      var slot = fields[id].querySelector('[data-insp-widget-slot]');
+      if (slot && impl && impl.collect) {
+        if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
+        else impl.collect(scratch, slot, widgetContext(id));
+      }
+    }, function (control, path, before, after) {
+      if (session.clears && session.clears[control]) control = 'Back to the funnel default';
+      var bound = session.rowPaths[path];
+      var initial = pathForRecord(owner.snapshot, path, bound);
+      if (initial === undefined) initial = path;
+      // A widget can explicitly replace a whole object after an earlier edit
+      // to one of its fields. Attribute the replaced fields to that write.
+      session.selectionWrites.forEach(function (prior, key) {
+        var child = pathForRecord(owner.record, prior.path, prior.bound);
+        if (child && child.indexOf(path + '.') === 0) {
+          var suffix = child.slice(path.length + 1);
+          if (JSON.stringify(readPath(before, suffix)) !== JSON.stringify(readPath(after, suffix))) writes.delete(key);
+        }
+      });
+      if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
+      else writes.set(initial, { control: control, path: path, bound: bound });
+    }, owner.snapshot);
+    removeEmptyAnswerLook(result.record, result.paths);
+    owner.paths = writes;
+    session.draft = result;
+    return result;
+  }
+  function applyEdits(session, record, result) {
+    var owner = session.owner;
+    result.paths.forEach(function (path) {
+      var destination = currentPath(session, path);
+      if (destination === undefined) return;
+      var value = readPath(result.record, path);
+      if (value === undefined && readPath(record, destination) === undefined) return;
+      var initial = pathForRecord(owner.snapshot, path, session.rowPaths[path]) || path;
+      writePath(record, destination, value, owner.snapshot, initial);
+      // Carry a binder clear through selection changes and concurrent canvas edits.
+      // A sibling added on the canvas still owns its parent.
+      while (value === undefined && path.lastIndexOf('.') !== -1) {
+        path = path.slice(0, path.lastIndexOf('.'));
+        destination = destination.slice(0, destination.lastIndexOf('.'));
+        initial = initial.slice(0, initial.lastIndexOf('.'));
+        var parent = readPath(record, destination);
+        if (!parent || typeof parent !== 'object' || Array.isArray(parent) || Object.keys(parent).length ||
+            readPath(owner.snapshot, initial) !== undefined || readPath(result.record, path) !== undefined) break;
+        writePath(record, destination, undefined);
+      }
+    });
+    removeEmptyAnswerLook(record, result.paths);
+  }
+  function projectEdits(session, record, result) {
+    // The canvas may have edited siblings or children since this selection.
+    // Preserve those edits when the Studio takes the returned record.
+    var moved = result.paths.some(function (path) { return currentPath(session, path) !== path; });
+    if (moved || (result.changed && session.state.snapshot !== session.owner.snapshot) || !isUnchanged(session.state, record)) {
+      var current = cloneRecord(record);
+      applyEdits(session, current, result);
+      return { record: current, changed: moved ? JSON.stringify(current) !== JSON.stringify(record) : result.changed };
+    }
+    return { record: result.record, changed: result.changed };
+  }
+  function draftRecord(session) {
+    var record = session.owner.record;
+    if (!session.state.touched.size) return record;
+    return projectEdits(session, record, session.draft || edits(session)).record;
+  }
+  function partName(visited, record) {
+    if (!record.type) return null;
+    var nameBinding = data.bindings['fn-outline/part/name-in-the-outline'];
+    var name = nameBinding && nameBinding.kind === 'scalar' && readPath(record, nameBinding.path);
+    return name || (visited.entry && visited.entry.name) ||
+      (typeof typeLabel === 'function' ? typeLabel(record.type) : record.type);
+  }
+  function changedPaths(owner, record, effective, writes) {
+    var baseline = owner.saving || owner;
+    if (owner.saving) {
+      var combined = new Map(baseline.paths);
+      writes.forEach(function (write, key) { combined.set(key, write); });
+      writes = combined;
+    }
+    var changed = new Map();
+    writes.forEach(function (write, initial) {
+      var path = pathForRecord(record, write.path, write.bound);
+      if (path !== undefined && JSON.stringify(readPath(effective, path)) !== JSON.stringify(readPath(baseline.snapshot, initial))) {
+        changed.set(path, write);
+      }
+    });
+    return changed;
+  }
+  function providerDraft(owner) {
+    var session = sessions[owner.name];
+    return session && session.owner === owner ? draftRecord(session) : owner.record;
+  }
+  function changes() {
+    var list = [];
+    function add(owner, record, effective) {
+      var part = owner.name === 'part' ? partName(owner, effective) : null;
+      changedPaths(owner, record, effective, owner.paths).forEach(function (write, path) {
+        list.push({ control: write.control, path: path, label: own(labels, write.control) ? labels[write.control] : write.control,
+          part: part });
+      });
+    }
+    try {
+      var current = primary && draftRecord(primary);
+      opened.forEach(function (visited) {
+        if (!visited.paths.size) return;
+        var record = visited.record;
+        // History restores every part, including parts whose panels are closed.
+        if (visited.name === 'part' && record.question_id && typeof findRef === 'function') {
+          var ref = findRef(record.question_id);
+          if (!ref) return;
+          record = ref.node;
+        }
+        add(visited, record, record === activeRecord ? current : record);
+      });
+      Object.keys(providers).forEach(function (name) {
+        var owner = providers[name];
+        if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) add(owner, owner.record, providerDraft(owner));
+      });
+    } catch (error) {
+      if (error && error.name === 'InspectorSaveError') return [];
+      throw error;
+    }
+    var studio = window.__LG_INSPECTOR__.studio;
+    return studio && studio.formChanges ? list.concat(studio.formChanges(list)) : list;
+  }
+  function collectOwner(owner) {
+    var record = providerDraft(owner);
+    var paths = Array.from(changedPaths(owner, owner.record, record, owner.paths).keys()).sort();
+    if (paths.length) return { owner: owner.name, record: cloneRecord(record), changed: true, paths: paths };
+  }
+  function collectOwners() {
+    var changed = [];
+    Object.keys(providers).forEach(function (name) {
+      var owner = providers[name];
+      if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) {
+        var result = collectOwner(owner);
+        if (result) changed.push(result);
+      }
+    });
+    return changed;
+  }
+  function saveRank(name) {
+    if (name === 'section') return 0;
+    if (name.indexOf('quote-area:') === 0) return 1;
+    if (name === 'frame') return 2;
+    if (name === 'funnel-theme') return 3;
+    if (name === 'theme') return 4;
+    return 5;
+  }
+  function rebaseProvider(owner, touched) {
+    var session = sessions[owner.name];
+    if (!session || session.owner !== owner) return;
+    session.state = load(owner.record, { live: live });
+    if (touched) session.state.touched = touched;
+    session.selectionWrites = owner.paths;
+    session.draft = null;
+    if (session === primary) {
+      activeRecord = owner.record;
+      state = session.state;
+      session.rowPaths = Object.create(null);
+      Object.keys(fields).forEach(function (id) { if (recordOwner(data.bindings[id]) === primaryOwner) bindField(id, session); });
+    }
+  }
+  function saveOwner(owner, report) {
+    if (!owner.record || (owner.name === primaryOwner && (!primary || primary.owner !== owner))) return;
+    var change = collectOwner(owner);
+    if (!change) return;
+    // New edits (including a revert) are relative to the submitted record.
+    // Keep the old baseline until the provider acknowledges this write.
+    owner.saving = { snapshot: owner.snapshot, paths: owner.paths };
+    owner.snapshot = cloneRecord(change.record);
+    owner.record = cloneRecord(change.record);
+    owner.paths = new Map();
+    rebaseProvider(owner);
+    return Promise.resolve().then(function () {
+      return owner.provider.write(change.record, change.paths);
+    }).then(function () {
+      owner.saving = null;
+      report.saved.push(owner.name);
+      var session = sessions[owner.name];
+      if (session && session.owner === owner && !session.state.touched.size) showOwner(owner.name, startSession(owner));
+    }, function (error) {
+      var session = sessions[owner.name];
+      if (session && session.owner !== owner) session = null;
+      // Fold writes made on intervening panels back into the loaded record.
+      // The active panel keeps its inputs and retries them with this baseline.
+      var pending = changedPaths(owner, owner.record, owner.record, session ? session.selectionWrites : owner.paths);
+      var restored = cloneRecord(owner.saving.snapshot);
+      pending.forEach(function (_, path) { writePath(restored, path, readPath(owner.record, path), owner.saving.snapshot); });
+      owner.snapshot = owner.saving.snapshot;
+      owner.saving = null;
+      owner.record = restored;
+      owner.paths = pending;
+      rebaseProvider(owner, session && session.state.touched);
+      throw error;
+    });
+  }
+  function saveOwners(options) {
+    var except = (options && options.except) || [];
+    var report = { saved: [], failed: [] };
+    saveQueue = saveQueue.then(function () {
+      var next = Promise.resolve();
+      Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
+        if (except.indexOf(name) !== -1) return;
+        next = next.then(function () { return saveOwner(providers[name], report); }).catch(function (error) {
+          report.failed.push({ owner: name, message: String(error && error.message || error) });
+        });
+      });
+      return next;
+    });
+    return saveQueue.then(function () { publishChanges(); return report; });
+  }
+  function canSave() { return changes().length > 0; }
+  // A successful PATCH can stay on this page with validation findings. Advance
+  // only the submitted parts. Inputs changed during the request are still drafts.
+  function acceptSavedParts(components) {
+    acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    function visit(nodes) {
+      nodes.forEach(function (node) {
+        var owner = opened.get('part:' + node.question_id);
+        if (owner) {
+          var selected = primary && primary.owner === owner;
+          var current = selected ? draftRecord(primary) : owner.record;
+          owner.snapshot = node;
+          if (JSON.stringify(current) === JSON.stringify(node)) {
+            owner.paths = new Map();
+            if (selected) primary.selectionWrites = owner.paths;
+          }
+          if (selected) primary.draft = null;
+        }
+        if (node.children) visit(node.children);
+      });
+    }
+    visit(components);
+    publishChanges(true);
+  }
+  function on(event, fn) {
+    if (event === 'changes') listeners.push(fn);
+    if (event === 'populate') populateListeners.push(fn);
+  }
+  function finishPopulate(restored) {
+    publishChanges(restored);
+    var wasPopulating = populating;
+    populating = true;
+    try { populateListeners.forEach(function (fn) { fn(); }); }
+    finally { populating = wasPopulating; }
+  }
+  function textFields() {
+    if (!panel || !activeRecord) return [];
+    return Array.prototype.filter.call(panel.querySelectorAll('input[data-insp-input], textarea[data-insp-input]'), function (input) {
+      if (input.tagName === 'INPUT' && (input.getAttribute('type') || 'text') !== 'text') return false;
+      if (input.disabled || input.closest('[disabled], [readonly], [hidden], [inert]')) return false;
+      for (var el = input.parentNode; el && el !== panel; el = el.parentNode) {
+        if (el.tagName === 'DETAILS' && !el.hasAttribute('open')) return false;
+      }
+      return !input.getClientRects || input.getClientRects().length > 0;
+    });
+  }
+  function action(name, handler) {
+    actions[name] = handler;
+    each(root, '[data-insp-action]', function (button) {
+      if (button.getAttribute('data-insp-action') !== name) return;
+      var field = button.closest('[data-insp-control]');
+      var binding = field && data.bindings[field.getAttribute('data-insp-control')];
+      if (!binding || binding.kind !== 'action') return;
+      if (handler) button.removeAttribute('title');
+      else button.setAttribute('title', 'Not available yet');
+    });
+  }
+  function appendChange(label, status) {
+    var row = document.createElement('li');
+    row.appendChild(document.createTextNode(label + ' '));
+    var value = document.createElement('span');
+    value.textContent = status;
+    row.appendChild(value);
+    changeList.appendChild(row);
+  }
+  function publishChanges(force) {
+    var list = changes();
+    var json = JSON.stringify(list);
+    if (published !== json) {
+      published = json;
+      if (changeList) {
+        changeList.textContent = '';
+        list.forEach(function (change) {
+          appendChange(change.label + (change.part ? ', ' + change.part : ''), 'changed');
+        });
+        appendChange('Everything else', 'unchanged');
+        saveLabel.textContent = 'Save ' + list.length + (list.length === 1 ? ' change' : ' changes');
+        noChanges.hidden = list.length > 0;
+      }
+    } else if (!force) return;
+    listeners.forEach(function (fn) { fn(list); });
+  }
+  function afterTouch(session) {
+    publishChanges(true);
+    if (session !== primary || primaryOwner !== 'part' || !primary.draft || !activeRecord.question_id ||
+        typeof historyPush !== 'function' || typeof findRef !== 'function') return;
+    var ref = findRef(activeRecord.question_id);
+    if (!ref || ref.node !== activeRecord) return;
+    // Studio snapshots its tree in historyPush (ui-section-studio.ts:4915).
+    // Include this draft in that Undo step while retaining the canvas object
+    // and its children until the ordinary select/collect commits the edit.
+    ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft).record;
+    try { historyPush(); } finally { ref.list[ref.index] = activeRecord; }
+    // Keep attribution alongside the Studio's bounded history. Different
+    // controls can write the same stored path in different Undo steps.
+    var saved = new Map();
+    opened.forEach(function (visited) { if (visited.paths.size) saved.set(visited, visited.paths); });
+    historyWrites.set(lastSnapshot, saved);
+    var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
+    historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
+  }
+  function clearPaths(paths) {
+    if (!primary || primaryOwner !== 'part' || !paths.length) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var current = draftRecord(primary);
+    if (!paths.some(function (path) { return readPath(current, path) !== undefined; })) return;
+
+    // A reset is one ordered scratch edit. A later scalar or raw edit can set
+    // the same path again, and the binder preserves loaded parents and siblings.
+    var id = 'clear:' + JSON.stringify(paths);
+    if (!primary.clears) primary.clears = Object.create(null);
+    primary.clears[id] = { kind: 'widget', widget: id, covers: [id], owns: paths.slice() };
+    touch(state, id);
+    if (lastCollected) lastCollected.touched.add(id);
+    primary.draft = null;
+    var shown = draftRecord(primary);
+    function cleared(path) {
+      return path && paths.some(function (parent) { return path === parent || path.indexOf(parent + '.') === 0; });
+    }
+    Object.keys(primary.bindings).forEach(function (control) {
+      var binding = primary.bindings[control];
+      if (binding.kind === 'scalar' && (cleared(binding.path) ||
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+        showField(control, primary, shown);
+      }
+    });
+    updateVisibility();
+    var clearedStoredValue = paths.some(function (path) {
+      return readPath(current, path) !== undefined && primary.owner.paths.has(path);
+    });
+    afterTouch(primary);
+    if (clearedStoredValue && typeof markDirty === 'function') markDirty();
+    else if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
+  }
+  function collectRecord(record) {
+    acceptCollected(record);
+    if (!state || record !== activeRecord) return { record: record, changed: false };
+    var result = projectEdits(primary, record, edits(primary));
+    // Report edits flushed during navigation even if the current row has no touched controls.
+    if (primary.owner.pendingViewEdits && !result.changed) {
+      result.changed = changedPaths(primary.owner, record, result.record, primary.owner.paths).size > 0;
+    }
+    if (result.changed) {
+      var touched = new Set();
+      state.touched.forEach(function (id) {
+        if (id.indexOf('unlock:') !== 0) return;
+        var path = currentPath(primary, id.slice('unlock:'.length));
+        if (path !== undefined) touched.add('unlock:' + path);
+      });
+      var row = activeRow;
+      var fieldPath = Object.keys(primary.rowPaths)[0];
+      if (fieldPath !== undefined) {
+        var destination = currentPath(primary, fieldPath);
+        var segment = primary.rowPaths[fieldPath].template.split('.').indexOf('$row');
+        row = destination === undefined ? undefined : Number(destination.split('.')[segment]);
+      }
+      lastCollected = { record: result.record, touched: touched, row: row };
+    }
+    return { record: result.record, changed: result.changed };
+  }
+  function select(node) {
+    populate(resolveEntry(data.typeMap, node), node, undefined, true);
+  }
+  function seedNewPart(type) {
+    var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
+    var record = {};
+    if (!entry) return record;
+    var fromDrawing = Object.create(null);
+    var values = Object.create(null);
+    entry.controls.forEach(function (control) {
+      var id = control.id;
+      var binding = data.bindings[id];
+      if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
+          binding.path.indexOf('props.') !== 0 || binding.path.split('.').indexOf('$row') !== -1 || !acceptsType(binding, type)) return;
+      if (binding.seed === 'drawn') {
+        fromDrawing[id] = binding;
+        values[id] = inputValue(control.t, drawnSeeds[id], binding);
+      } else writePath(record, binding.path, binding.seed.value);
+    });
+    var fresh = load(record, { live: false });
+    Object.keys(fromDrawing).forEach(function (id) { touch(fresh, id); });
+    return binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+  }
+
+  each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });
+  mountSourceSwitch();
+  function edited(event) {
+    if (event.target === sourceSwitch) return;
+    var field = event.target.closest('[data-insp-control]');
+    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
+    var id = field.getAttribute('data-insp-control');
+    if (data.bindings[id] && data.bindings[id].kind === 'swap' && !field.hasAttribute('data-insp-covered-by')) {
+      if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
+      return;
+    }
+    onInput(id);
+  }
+  root.addEventListener('input', edited);
+  root.addEventListener('change', edited);
+  var studioSave = document.getElementById('lg-section-save');
+  if (studioSave) studioSave.addEventListener('click', function (event) {
+    if (window.__LG_INSPECTOR__.studio && window.__LG_INSPECTOR__.studio.formChanges) return;
+    // The Studio would otherwise submit a section PATCH even for an untouched rule.
+    var rulePanel = primaryOwner === popupOwner && panel === entries['${EXIT_OFFER_ENTRY}'];
+    if (!popupLookup && !rulePanel && !(popupRuleNotice && !popupRuleNotice.hidden)) return;
+    if ((typeof dirty !== 'undefined' && dirty) || canSave()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  root.addEventListener('click', function (event) {
+    if (!activeRecord || !panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
+    if (event.target.closest('[data-insp-back]')) { back(); return; }
+    var link = event.target.closest('[data-insp-view]');
+    if (link) {
+      event.preventDefault();
+      openView(link.getAttribute('data-insp-view'), activeRecord, { owner: primaryOwner, row: activeRow });
+      return;
+    }
+    var tab = event.target.closest('[data-insp-tab-btn]');
+    if (tab) {
+      var name = tab.getAttribute('data-insp-tab-btn');
+      each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
+      each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
+      return;
+    }
+    var field = event.target.closest('[data-insp-control]');
+    if (!field || event.target.disabled || event.target.closest('[disabled]')) return;
+    var button = event.target.closest('[data-insp-option]');
+    var covering = field.getAttribute('data-insp-covered-by');
+    if (covering) {
+      if (!inputSessions[covering]) return;
+      if (button) press(field, button.getAttribute('data-insp-option'));
+      onInput(covering);
+      return;
+    }
+    var id = field.getAttribute('data-insp-control');
+    if (button && data.bindings[id] && data.bindings[id].kind === 'swap') {
+      pickSwap(id, button.getAttribute('data-insp-option'));
+      return;
+    }
+    var actionButton = event.target.closest('[data-insp-action]');
+    if (actionButton && data.bindings[id] && data.bindings[id].kind === 'action') {
+      var handler = actions[actionButton.getAttribute('data-insp-action')];
+      if (handler) {
+        var ctx = controlContext(id, primaryOwner);
+        ctx.record = activeRecord;
+        ctx.caption = actionButton.textContent;
+        handler(ctx);
+      }
+      return;
+    }
+    var session = inputSessions[id];
+    if (!button || !session || !session.bindings[id] || session.bindings[id].kind !== 'scalar') return;
+    if (session.bindings[id].multi) button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    else press(field, button.getAttribute('data-insp-option'));
+    onInput(id);
+  });
+  window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
+    collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
+    collectOwners: collectOwners, saveOwners: saveOwners,
+    seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
+    refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+  // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
+  // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
+  action('${EXISTING_SAVE_ACTION}', function (ctx) {
+    var inspector = window.__LG_INSPECTOR__;
+    var studio = ctx.studio || inspector.studio;
+    if (ctx.caption === 'Undo') {
+      if (studio && typeof studio.undo === 'function') studio.undo();
+      return;
+    }
+    var studioSave = document.getElementById('lg-section-save');
+    if (studioSave) studioSave.click();
+    else if (typeof inspector.hostSave === 'function') inspector.hostSave();
+  });
+  var whatYouSeeRows = ${jsonForScriptTag(whatYouSee)};
+  readonly('${EXISTING_WHAT_YOU_SEE}', function () { return { rows: whatYouSeeRows }; });
+  ${publishFieldsScript}
+  ${widgetClientTable()}
+  ${numberRangeScript}
+  ${offerFieldsScript()}
+  if (initialPopupRule) Promise.resolve().then(function () {
+    if (initialPopupRule) popupRuleNotFound();
+  });
+}());`;
+}
+
+export function inspectorBootstrapJson(): string {
+  const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
+    name: entry.name,
+    tabs: entry.tabs,
+    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] })),
+  }]));
+  const widgets = inspectorWidgets().map(({ id, owns, source }) => ({
+    id, owns, kind: source.kind,
+    ...(source.kind === "legacy-dom" && { selector: source.selector }),
+    ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
+  }));
+  return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
+}
+
+export function entryForNode(
+  node: { type: string; props?: Record<string, unknown> },
+  ctx: { popupRule?: string } = {},
+): string | null {
+  return ctx.popupRule ? EXIT_OFFER_ENTRY : resolveEntry(mergedTypeMap(), node);
+}
+
+interface StdForm {
+  t: CatalogueControl["t"];
+  options?: readonly string[];
+  binding: Exclude<Binding, WidgetBinding> | Omit<WidgetBinding, "covers">;
+}
+
+function stdChips(path: string, key: string, absentOption: string, choices: Readonly<Record<string, string>>,
+  forTypes?: readonly string[]): StdForm {
+  const valueMap = Object.entries(choices).map(([option, stored]) => ({ option, stored }));
+  return {
+    t: "chips",
+    options: [absentOption, ...Object.keys(choices)],
+    binding: { kind: "scalar", owner: "part", path, key, valueMap, absentOption, ...(forTypes && { forTypes }) },
+  };
+}
+
+export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
+  const entry = CATALOGUE.find(item => item.id === entryId);
+  if (!entry || entry.kind !== "part" || entry.readOnly || entry.inside) return {};
+
+  // Specs spread std() during the engine/spec import cycle. Build the forms at call time.
+  const timeline = { kind: "widget", widget: "timeline", owns: ["props.dyn.motion"] } as const;
+  const forms: Readonly<Record<string, StdForm>> = {
+    "Part id": { t: "text", binding: { kind: "readonly", source: "computed", describe: "question_id" } },
+    "Raw part data": {
+      t: "btns", options: ["View", "Edit raw data…"],
+      binding: { kind: "widget", widget: "advanced", owns: ["props", "layout", "conditional"] },
+    },
+    // content-schema.ts:2473–2485 and ui-section-studio.ts:12091–12098.
+    "Width in its row": stdChips("layout.width", "existing:layout.width", "Auto", {
+      Small: "s", Medium: "m", Large: "l", Full: "full",
+    }),
+    "Fine-tune position (up to 48 px each way)": {
+      t: "btns", options: ["← 4 px", "→ 4 px", "↑ 4 px", "↓ 4 px", "Reset"],
+      binding: { kind: "action", action: "nudge" },
+    },
+    // dynamic/l3/options.ts:457–462 limits this option to containers.
+    "Pull up over the part above": stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
+      Small: "sm", Medium: "md", Large: "lg",
+    }, L3_CONTAINER_TYPES),
+    "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
+      "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
+    "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up", "Slide in", "Pop"], binding: timeline },
+    "Starts": {
+      t: "chips", options: ["With the section timing", "When the part above finishes", "When scrolled into view"],
+      binding: timeline,
+    },
+    "Extra wait before it starts": { t: "num", binding: timeline },
+    "Keeps drawing attention": { t: "chips", options: ["No", "Pulse", "Shine", "Float"], binding: timeline },
+    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"], config: { use: "show-when" } } }, // contract ENGINE-EXT C7, L3-08
+    "Name in reports": {
+      t: "text",
+      // Studio clears a blank Analytics label (ui-section-studio.ts:10378–10380, 10423).
+      binding: { kind: "scalar", owner: "part", path: "question_key", key: "existing:question_key",
+        absentOption: "", lock: { fields: ["question_key"], when: "live" } },
+    },
+  };
+
+  const bindings: Record<ControlId, Binding> = {};
+  const motionIds: ControlId[] = [];
+  for (const control of flattenControls(entry.controls)) {
+    const form = forms[control.label];
+    if (!form || form.t !== control.t) continue;
+    const options = form.options ?? [];
+    const drawnOptions = control.options ?? [];
+    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) continue;
+    const binding = form.binding;
+    if (binding.kind === "scalar" && !binding.key.startsWith("existing:") &&
+        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) continue;
+    if (binding.kind === "scalar" && binding.path.startsWith("props.dyn.")) {
+      // The section save path checks the group's forTypes and calls validate(value, node).
+      // A shared binding must accept every offered value on every type it covers.
+      ensureDynamicRegistered();
+      const [, , groupKey, ...fields] = binding.path.split(".");
+      const group = dynOptionGroups().find(def => def.key === groupKey);
+      if (!group || !binding.valueMap?.length) continue;
+      const types = [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)];
+      const values = binding.valueMap.map(({ stored }) =>
+        fields.reduceRight<unknown>((value, field) => ({ [field]: value }), stored));
+      const intendedTypes = binding.forTypes ?? types;
+      const accepted = intendedTypes.every(type => types.includes(type) &&
+        (group.forTypes === "*" || group.forTypes.includes(type)) &&
+        values.every(value => group.validate(value, { type, props: { dyn: { [group.key]: value } } }).length === 0));
+      if (!intendedTypes.length || !accepted) continue;
+    }
+    if (binding === timeline) motionIds.push(control.id);
+    else bindings[control.id] = binding.kind === "widget" ? { ...binding, covers: [control.id] } : binding;
+  }
+  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
+  return bindings;
+}
+
+// Specs call this during the import cycle, before esbuild initializes its name helper.
+export function allControlsOf(entries: readonly string[]): ControlId[] {
+  const ids: ControlId[] = [];
+  for (const entry of CATALOGUE) {
+    if (!entries.includes(entry.id)) continue;
+    for (const control of flattenControls(entry.controls)) {
+      if (control.t !== "group" && control.t !== "note") ids.push(control.id);
+    }
+  }
+  return ids;
+}
