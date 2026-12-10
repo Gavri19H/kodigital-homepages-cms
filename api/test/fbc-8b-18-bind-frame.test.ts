@@ -21,7 +21,6 @@ afterAll(() => vi.unstubAllGlobals());
 const screen = "theme-frame";
 const bg = "background/";
 const width = bg + "content-area/width-on-desktop";
-const social = "footer/social-links-block-uses";
 const logoLink = "footer/selected-block-logo/link";
 const frameId = (suffix: string) => screen + "/" + suffix;
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/leadgen_funnels.json", import.meta.url);
@@ -107,7 +106,7 @@ function unchanged(client: Client, record: object, text = JSON.stringify(record)
 it("accounts for each catalogue control, with only missing storage pending, and passes checks 1–6", () => {
   const ids = allControlsOf([screen]);
   expect(ids).toHaveLength(89);
-  const pending = [frameId(logoLink), frameId(social)];
+  const pending = [frameId(logoLink)];
   expect(spec.pending.filter(id => ids.includes(id))).toEqual(pending);
   expect(Object.keys(PENDING_CONTROLS).filter(id => ids.includes(id))).toEqual(pending);
   const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => ids.includes(id)));

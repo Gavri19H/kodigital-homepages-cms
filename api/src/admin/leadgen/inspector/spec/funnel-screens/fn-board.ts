@@ -2,7 +2,7 @@ import { collector, screen } from "./shared";
 
 export const entry = "fn-board";
 const board = screen(entry);
-const { bindings, pendingReasons, bind, defer } = collector();
+const { bindings, pendingReasons, bind } = collector();
 
 // These blocks already save through the quote editor's routes. They own no inspector paths.
 bind({
@@ -19,15 +19,15 @@ bind({
   covers: board("Funnel settings", "Auction", "Facebook pixel ID", "Opening lander", "Lander headline",
     "Lander subheadline", "Base visual design"),
 });
-defer(board("Funnel", "Open in the editor"),
-  "NEEDS: Open in the editor alongside the board's Preview and A/B actions (quotes-tabs/funnel.ts:506)");
-defer(board("Funnel settings", "Lander picture"),
-  "NEEDS: Upload, Library and Create with AI for the lander picture (the dialog edits its URL, quotes-tabs/funnel.ts:612)");
-defer(board("Name and activity", "Name", "Activity"),
-  "NEEDS: quote header rename and activity editors in the inspector (outside the builder panel, ui-quotes.ts:804)");
-defer(board("Name and activity", "Verticals"),
-  "NEEDS: editable quote verticals (the header displays chips, ui-quotes.ts:793)");
-defer(board("Name and activity", "Reference ID"),
-  "NEEDS: the current quote's read-only public ID in the inspector (shown outside the builder in Advanced, ui-quotes.ts:824)");
+bindings[board("Funnel", "Open in the editor")[0]!] = { kind: "action", action: "p15-board-navigation" };
+for (const [label, path] of [["Name", "quote_name"], ["Activity", "activity"], ["Verticals", "verticals_json"]] as const) {
+  bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-board", config: { path },
+    owns: [path], covers: board("Name and activity", label) });
+}
+bindings[board("Name and activity", "Reference ID")[0]!] = {
+  kind: "readonly", owner: "quote-area:p15-board", path: "public_id", source: "computed", describe: "Funnel reference ID",
+};
+bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-lander", config: { path: "lander_hero_media_url" },
+  owns: ["lander_hero_media_url"], covers: board("Funnel settings", "Lander picture") });
 
 export { bindings, pendingReasons };

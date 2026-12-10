@@ -7,5 +7,4 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-defaults/shapes/corners": theme,
   "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px": theme,
   "part-defaults/shapes/borders": theme,
-  "part-defaults/short-messages/stays-for": theme,
 };

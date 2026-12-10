@@ -39,10 +39,7 @@ const ROWS: Record<string, string[]> = {
   ],
   "theme-library": ["library/theme-name"],
 };
-// Conductor ruling, L8b-42 round 44: the walk-critical Buttons › Corners row stays pending. Its old inline
-// button_defaults.radius binding saved {"theme_id", button_defaults} on walk funnels, which validateTheme rejects.
 const BUTTON_CORNERS = "part-defaults/buttons/corners";
-const BUTTON_CORNERS_REASON = "NEEDS: a saved-theme button-radius field persisted by the theme save and read by the visitor renderer (independent of Shapes)";
 const screens = Object.keys(ROWS);
 const rowIds = Object.entries(ROWS).flatMap(([screen, rows]) => rows.map(row => ({ screen, id: screen + "/" + row })));
 // Rows stored on the saved theme record. The others are widgets, or inline funnel theme_json defaults.
@@ -90,10 +87,10 @@ it("binds every walk-critical saved-theme row and none is pending", () => {
   }
 });
 
-it("keeps Buttons › Corners pending with the ruled reason, never on an inline funnel-theme path", () => {
-  expect(spec.bindings[BUTTON_CORNERS]).toBeUndefined();
-  expect(spec.pending).toContain(BUTTON_CORNERS);
-  expect(spec.pendingReasons?.[BUTTON_CORNERS]).toBe(BUTTON_CORNERS_REASON);
+it("keeps Buttons › Corners on the saved theme, independent of the Shapes corner setting", () => {
+  expect(spec.bindings[BUTTON_CORNERS]).toMatchObject({ owner: "theme", key: "KR6-P15-05", path: "dyn.button_defaults.radius" });
+  expect(spec.pending).not.toContain(BUTTON_CORNERS);
+  expect(PENDING_CONTROLS).not.toHaveProperty([BUTTON_CORNERS]);
   expect(spec.bindings["part-defaults/shapes/corners"]).toMatchObject({ owner: "theme", key: "K8a-20" });
 });
 

@@ -5,7 +5,7 @@ import { REDIRECT_LOOK_DEFAULTS } from "../../../../public/leadgen/redirect/look
 import {
   baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS, THEME_PX_RANGES,
   THEME_RECORD_ROLE_TO_TOKEN_ROLE, THEME_HEADLINE_PX_OPTIONS, THEME_HEADLINE_WEIGHTS, THEME_HEADLINE_WEIGHT_LABELS,
-  THEME_FONT_STACKS, THEME_RECORD_EXTRA_ROLE_KEYS, THEME_RECORD_ROLE_KEYS,
+  THEME_FONT_STACKS, THEME_RECORD_EXTRA_ROLE_KEYS, THEME_RECORD_ROLE_KEYS, WCAG_AA_MIN_CONTRAST,
   type ThemeButtonDefaults, type ThemeCardDefaults,
 } from "../../../../public/leadgen/designs/theme";
 import { ALL_KEYS } from "../../../../public/leadgen/dynamic/keys";
@@ -21,6 +21,7 @@ import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, inspectorClientScript } from "../engine";
 import { renderControl } from "../render";
 import type { Binding, CatalogueControl, ScalarBinding, SpecFile } from "../types";
+import { quoteScreensScript } from "./screens-engine";
 
 type FunnelDefaultPath = `button_defaults.${keyof ThemeButtonDefaults}` | `card_defaults.${keyof ThemeCardDefaults}`;
 
@@ -106,6 +107,8 @@ const selectedAnswer = motion + "picked-answer-motion-stored-read-by-question-pa
 const answerDefaults = "part-defaults/answers/stored-values-parts-start-from-kept-change-them-on-the-part";
 const sizeScale = "theme-fonts/sizes/size-scale-phone-desktop";
 const readabilityTable = "theme-colours/readable/readability-check-every-text-on-its-background";
+const readableSuggestion = "theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6";
+const warnWhilePicking = "theme-colours/readable/warn-me-while-i-pick-a-colour-same-check-as-the-publish-chec";
 
 const chartTokens = {
   line: "line", "fill-under-a-line": "fill", good: "good", middle: "mid", bad: "bad", labels: "labels",
@@ -251,6 +254,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [messages + "position"]: savedField("dyn.toast.place", {
     valueMap: choices({ "Under the answers": "inline", "Top of the screen": "top", "Bottom of the screen": "bottom" }),
   }),
+  [messages + "stays-for"]: savedKey("KR6-P15-07", { number: { min: 2, max: 10, step: 1 } }),
   [messages + "btns-5"]: act("preview-answer-message"),
   [checkout + "plans-shown-as"]: savedField("dyn.checkout.plans", { valueMap: choices({ Cards: "cards", List: "list", Tabs: "tabs" }) }),
   [checkout + "picked-plan"]: savedField("dyn.checkout.selected", { valueMap: choices({ Outline: "outline", Filled: "filled", Tick: "tick" }) }),
@@ -351,6 +355,9 @@ const frameLists: Record<string, FrameList> = {
     [logoBlock + "logo-image"]: { selector: '[data-list-field="logo_media_id"]' },
     [logoBlock + "image-address"]: { selector: "[data-footer-block-logourl]" },
     [logoBlock + "alt-text"]: { selector: "[data-footer-block-logoalt]" },
+    [footer + "social-links-block-uses"]: { selector: "[data-footer-social-source]", choices: {
+      "Site social links (from Site settings)": "site", "Different links for this funnel": "manual",
+    } },
     [footer + "social-links-for-this-funnel-when-different-links"]: { selector: "[data-footer-social-add]", nested: true },
   } },
   [buttons + "call-or-link-buttons"]: { path: "cta_slots", details: {
@@ -520,6 +527,8 @@ function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Bi
   return {
     [buttonDefaults + "default-look"]: inline ? inlineField("button_defaults.fill", { valueMap: fillStyles })
       : savedField("button_style.fill", { valueMap: fillStyles }),
+    [buttonDefaults + "corners"]: inline ? inlineField("button_defaults.radius", { valueMap: radiusSteps, absentOption: "Medium" })
+      : savedKey("KR6-P15-05", { valueMap: radiusSteps, absentOption: "Medium" }),
     [colourControls[0]]: {
       kind: "widget", widget: "colour", owner, config, covers: colourControls,
       owns: inline ? FUNNEL_TOKEN_ROLES.map(role => `palette.${role}`) : [
@@ -556,7 +565,8 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
   };
   // The catalogue draws a select without enumerated options. Use the same closed
   // list as the Theme manager's headlineTypeSelectRow (ui-theme-manager.ts:1201).
-  return `(function () {
+  return `${quoteScreensScript()}
+;(function () {
     var boot = document.getElementById('lg-inspector-bootstrap');
     if (boot) {
       var data = JSON.parse(boot.textContent);
@@ -583,7 +593,7 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
       select.appendChild(option);
     });
   }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}
-  ${themeDefaultsClientScript()}\n${themeLibraryClientScript()}\n${themeTablesScript}`;
+  ${themeDefaultsClientScript()}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}`;
 }
 
 // The saved-theme manager already produces both tables using the live token resolver and publish check.
@@ -643,6 +653,151 @@ const themeTablesScript = `(function () {
   table(${jsonForScriptTag(readabilityTable)}, 'Theme manager readability results', 'Readable', 'tm-read-results', '[data-tm-read-pair]');
   table(${jsonForScriptTag(sizeScale)}, 'Resolved text sizes', 'Sizes', 'tm-size-scale', 'tr');
 }());`;
+
+function themeReadabilityClientScript(): string {
+  const buttons = CATALOGUE.find(entry => entry.id === "theme-colours")!.controls
+    .find(control => control.id === readableSuggestion)!.options!.map(option => option.label);
+  return `(function () {
+    var panel = document.querySelector('[data-insp-entry="theme-colours"]');
+    if (!panel) return;
+    var inspector = window.__LG_INSPECTOR__;
+    var field = panel.querySelector('[data-insp-control="${readableSuggestion}"]');
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    var toggle = panel.querySelector('[data-insp-control="${warnWhilePicking}"]').querySelector('[data-insp-input]');
+    var colours = panel.querySelector('[data-insp-widget-slot="colour"]');
+    if (!slot || !toggle || !colours) return;
+    var registry = window.__LG_STUDIO_DYN__ || (window.__LG_STUDIO_DYN__ = {
+      _groups: Object.create(null), group: function (key, impl) { this._groups[key] = impl; }
+    });
+    var preference = 'lg-theme.warn-readability', memory = Object.create(null);
+    function read(key) {
+      try { return window.localStorage.getItem(key); } catch (_) { return memory[key]; }
+    }
+    function remember(key, value) {
+      memory[key] = value;
+      try { window.localStorage.setItem(key, value); } catch (_) {}
+    }
+    var warning = document.createElement('output');
+    warning.setAttribute('role', 'status'); warning.hidden = true;
+    panel.querySelector('[data-insp-tab="Main"]').appendChild(warning);
+    var sourceId, link, suggestion, ignoreKey, pair;
+    var controls = document.createElement('div'); controls.className = 'lg-insp-buttons';
+    slot.appendChild(controls);
+    var labels = ${jsonForScriptTag(buttons)};
+    labels.forEach(function (label) {
+      var button = document.createElement('button'); button.type = 'button';
+      button.textContent = label; button.className = 'btn btn-outline btn-sm';
+      controls.appendChild(button);
+      button.addEventListener('click', function () {
+        if (!suggestion) return;
+        if (label === 'Ignore for this funnel') remember(ignoreKey, pair);
+        else if (label === 'Use it for links only' || (label === 'Use it' && isHex(link))) {
+          link = suggestion.hex;
+          inspector.onInput('${readableSuggestion}');
+        } else {
+          // The publish check fixes one foreground. Break a paired editable
+          // button colour before applying the brand so that it keeps its ink.
+          var role = link || 'brand_primary';
+          var separate = panel.querySelector('[data-colour-pair="separate"]');
+          if (role === 'brand_primary' && separate) separate.click();
+          colours.colourTools.edit(role, suggestion.hex);
+        }
+        paint();
+      });
+    });
+    function isHex(value) { return typeof value === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value); }
+    function rgb(value) {
+      if (!isHex(value)) return null;
+      var digits = value.slice(1);
+      if (digits.length <= 4) digits = digits.split('').map(function (c) { return c + c; }).join('');
+      return [0, 2, 4].map(function (offset) { return parseInt(digits.slice(offset, offset + 2), 16); });
+    }
+    function luminance(rgb) {
+      var linear = rgb.map(function (byte) { var c = byte / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+      return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    }
+    function ratio(a, b) { return Math.round(100 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 100; }
+    function fix(foreground, background) {
+      var ink = rgb(foreground), surface = rgb(background);
+      if (!ink || !surface) return;
+      var light = luminance(surface), before = ratio(luminance(ink), light);
+      if (before >= ${WCAG_AA_MIN_CONTRAST}) return;
+      // On each ray from the current colour to black or white, keep the
+      // closest passing RGB value, measured with the publish check threshold.
+      var best;
+      [0, 255].forEach(function (end) {
+        for (var i = 1; i <= 255; i++) {
+          var pick = ink.map(function (byte) { return Math.round(byte + (end - byte) * i / 255); });
+          var after = ratio(luminance(pick), light);
+          if (after < ${WCAG_AA_MIN_CONTRAST}) continue;
+          var distance = pick.reduce(function (total, byte, channel) { return total + Math.pow(byte - ink[channel], 2); }, 0);
+          if (!best || distance < best.distance) best = {
+            hex: '#' + pick.map(function (byte) { return byte.toString(16).padStart(2, '0'); }).join(''),
+            ratio: after, before: before, distance: distance
+          };
+          break;
+        }
+      });
+      return best;
+    }
+    function resolved(role) {
+      var row = colours.colourRows && colours.colourRows[role];
+      if (!row || row.colourInvalid || !row.colourBase) return;
+      var value = row.colourValue;
+      return value === undefined ? row.colourBase[role] : isHex(value) ? value : row.colourBase[value];
+    }
+    function paint() {
+      var background = resolved('page_background'), foreground = isHex(link) ? link : resolved(link || 'brand_primary');
+      suggestion = fix(foreground, background);
+      var native = document.getElementById('tm-readability');
+      var quote = document.getElementById('lg-quote-editor'), scope = (native && native.getAttribute('data-scope')) ||
+        (quote && quote.getAttribute('data-funnel-public-id')) || sourceId;
+      ignoreKey = 'lg-theme.ignored.' + scope + '.' + sourceId + '.brand_primary-page_background';
+      pair = String(foreground + '/' + background).toLowerCase();
+      var visible = !!suggestion && read(ignoreKey) !== pair;
+      field.hidden = !visible;
+      if (visible) field.querySelector('.form-label').textContent =
+        'Brand as link text is hard to read on the page. Suggested: ' + suggestion.hex.toUpperCase() + ' (' + suggestion.ratio + ' : 1).';
+      var verdicts = [
+        ['Text', 'text_primary', 'page_background'], ['Text on cards', 'text_primary', 'card_background'],
+        ['Muted text', 'text_muted', 'card_background'], ['Button text', 'button_primary_text', 'button_primary_bg'],
+        ['Error', 'error', 'card_background']
+      ];
+      var messages = [];
+      if (toggle.checked) {
+        if (visible) messages.push('Brand as link text (' + suggestion.before + ' : 1)');
+        verdicts.forEach(function (check) {
+          var ink = rgb(resolved(check[1])), surface = rgb(resolved(check[2]));
+          if (!ink || !surface) return;
+          var measured = ratio(luminance(ink), luminance(surface));
+          if (measured < ${WCAG_AA_MIN_CONTRAST}) messages.push(check[0] + ' (' + measured + ' : 1)');
+        });
+      }
+      warning.hidden = !messages.length;
+      warning.textContent = messages.length ? 'Hard to read: ' + messages.join(', ') : '';
+    }
+    toggle.checked = read(preference) !== 'off';
+    toggle.addEventListener('change', function (event) {
+      event.stopPropagation();
+      remember(preference, toggle.checked ? 'on' : 'off');
+      var legacy = document.getElementById('tm-warn-readability');
+      if (legacy && legacy.checked !== toggle.checked) {
+        legacy.checked = toggle.checked; legacy.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      paint();
+    });
+    registry.group('theme_readable_link', {
+      populate: function (record) { sourceId = record.id; link = record.dyn && record.dyn.links && record.dyn.links.colour; paint(); },
+      collect: function (record) {
+        if (!isHex(link)) return;
+        record.dyn = record.dyn || {};
+        record.dyn.links = Object.assign({}, record.dyn.links, { colour: link });
+      }
+    });
+    inspector.on('populate', paint);
+    panel.addEventListener('input', paint); panel.addEventListener('change', paint);
+  }());`;
+}
 
 function themeDefaultsClientScript(): string {
   const base = Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTokenForRole(getFunnelDesign(), role)]));
@@ -896,7 +1051,11 @@ function themeDefaultsClientScript(): string {
         toast.style.position = 'fixed'; toast.style[place] = '1rem'; toast.style.zIndex = '101';
       }
       host.appendChild(toast);
-      timer = window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 3000);
+      // Stays for: the stored whole seconds (2–10) when set, else the 3-second runtime default.
+      var stays = field(tab + 'stays-for').querySelector('input'), seconds = Number(stays && stays.value);
+      toast.setAttribute('data-stays-ms', String(seconds >= 2 && seconds <= 10 ? seconds * 1000 : 3000));
+      timer = window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); },
+        Number(toast.getAttribute('data-stays-ms')));
     });
     var playing = [];
     inspector.action('replay-motion', function () {
@@ -1879,6 +2038,35 @@ function frameListClientScript(personas: Record<string, string>): string {
       }
       var selectedRow, selectedBlock, refresh = [];
       function selected() { return selectedRow; }
+      function prepareSocialSource(row) {
+        var blockType = row.querySelector('[data-footer-block-type]');
+        var source = row.querySelector('[data-footer-social-source]');
+        if (!source) {
+          // frameRead retains untouched fields, even after reordering. Extend this
+          // particular row's reader so its source follows the block being edited.
+          var readBlock = row.frameRead, block = readBlock();
+          var original = block && block.socials_source;
+          // The frame renderer treats an omitted source as this block's authored list, even if it is empty.
+          var initial = original || 'manual', chosen = original;
+          source = el('select'); source.setAttribute('data-footer-social-source', '');
+          ['site', 'manual'].forEach(function (key) {
+            var option = el('option', key); option.value = key; source.appendChild(option);
+          });
+          source.value = initial;
+          var holder = el('label'); holder.setAttribute('data-frame-detail-source', '');
+          holder.appendChild(source); row.appendChild(holder);
+          source.frameEdit = function () {
+            chosen = source.value === initial ? original : source.value;
+            blockType.frameEdit();
+          };
+          row.frameRead = function () {
+            var result = readBlock();
+            if (result && result.type === 'socials' && chosen !== undefined) result.socials_source = chosen;
+            return result;
+          };
+        }
+        source.parentNode.hidden = blockType.value !== 'socials';
+      }
       if (list.path === 'images') refresh.push(personaControls(selected, box));
       if (strip || list.path === 'footer.blocks') {
         dragRows(box, '.lg-tplbox-row', function (row, distance) {
@@ -1915,6 +2103,7 @@ function frameListClientScript(personas: Record<string, string>): string {
           });
         }
         Array.prototype.forEach.call(box.children, function (item) {
+          if (list.path === 'footer.blocks') prepareSocialSource(item);
           if (!strip && !item.frameDetailsPlaced) { detailSources(item); item.frameDetailsPlaced = true; }
           if (strip || list.path === 'footer.blocks') item.setAttribute('draggable', 'true');
           var pick = item.querySelector('[data-frame-select-row]');
@@ -1935,6 +2124,12 @@ function frameListClientScript(personas: Record<string, string>): string {
           });
         });
         refresh.forEach(function (paint) { paint(); });
+        if (list.path === 'footer.blocks' && selectedRow) {
+          var source = selectedRow.querySelector('[data-footer-social-source]');
+          if (!source.parentNode.hidden && source.value === 'site') {
+            field(${jsonForScriptTag(footer + "social-links-for-this-funnel-when-different-links")}).hidden = true;
+          }
+        }
       }
       // The slot's frame listener updates its row first, including conditional fields.
       field(id).addEventListener('focusin', function (event) { selectRow(event.target); });
@@ -2400,6 +2595,11 @@ const bindings: Record<string, Binding> = {
   ...headerProgressBindings,
   ...pageFrameBindings,
   ...themeDetailBindings,
+  [warnWhilePicking]: { kind: "action", action: "warn-while-picking" },
+  [readableSuggestion]: {
+    kind: "widget", widget: "dyn-group", owner: "theme", covers: [readableSuggestion],
+    owns: ["dyn.links.colour"], config: { groupKey: "theme_readable_link" },
+  },
   [ownFontControl]: {
     kind: "widget", widget: "media", owner: "theme", covers: [ownFontControl],
     owns: [ownFont.path], config: { path: ownFont.path },
@@ -2457,16 +2657,8 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !boundControls.has(id)),
   pendingReasons: {
-    [messages + "stays-for"]: "NEEDS: a duration read by answer messages. l2/client/after-answer.ts uses a fixed 3000 ms. dyn.popups.toast_seconds times a different pop-up.",
-    [footer + "social-links-block-uses"]: "NEEDS: K8a-14 validator (L8a-11b) and socials source picker in the frame widget.",
     [logoBlock + "link"]: "NEEDS: a footer logo link destination. FrameFooterBlock.logo_url stores the image address.",
     [header + "logo"]: "NEEDS: a frame logo source for No logo. header.logo_source accepts site, manual and cms_fallback.",
     [header + "logo-description-for-screen-readers"]: "NEEDS: a header logo description field in FrameHeaderConfig. logo_alt belongs to footer logo blocks.",
-    // Conductor ruling, L8b-42 round 44. Shapes › Corners (dyn.shape) and controls.corners are other controls.
-    [buttonDefaults + "corners"]: "NEEDS: a saved-theme button-radius field persisted by the theme save and read by the visitor renderer (independent of Shapes)",
-    "theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6":
-      "NEEDS: connect the L8b-10 and L8b-10b suggestion buttons to the colour widget.",
-    "theme-colours/readable/warn-me-while-i-pick-a-colour-same-check-as-the-publish-chec":
-      "NEEDS: connect the L8b-10 screen preference to the colour widget.",
   },
 };

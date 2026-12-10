@@ -8,7 +8,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "fn-board/funnel/default-funnel-for-visitors-no-rule-sends-elsewhere": funnel,
   "fn-board/funnel/arrange": funnel,
   "fn-board/funnel/look": funnel,
-  "fn-board/funnel/btns-7": funnel,
   "fn-board/pages-and-places/page": funnel,
   "fn-board/pages-and-places/section-in-a-page": funnel,
   "fn-board/pages-and-places/this-place-on-the-page-shows": funnel,
@@ -22,10 +21,5 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "fn-board/funnel-settings/opening-lander": funnel,
   "fn-board/funnel-settings/lander-headline": funnel,
   "fn-board/funnel-settings/lander-subheadline": funnel,
-  "fn-board/funnel-settings/lander-picture": funnel,
   "fn-board/funnel-settings/base-visual-design": funnel,
-  "fn-board/name-and-activity/name": funnel,
-  "fn-board/name-and-activity/activity": funnel,
-  "fn-board/name-and-activity/verticals": funnel,
-  "fn-board/name-and-activity/reference-id": funnel,
 };

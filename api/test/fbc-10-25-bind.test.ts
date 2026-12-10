@@ -26,9 +26,7 @@ const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/l
 const entries = ["fn-popups", "fn-values", "fn-visits", "fn-publish", "fn-analytics"];
 const gated: Record<string, string[]> = {
   "fn-popups": ["when/condition-for-a-condition-is-true", "when/only-when"],
-  "fn-values": ["calculation/calculations-and-timers", "calculation/kind",
-    "calculation/words-for-each-answer-when-chosen/from", "calculation/words-for-each-answer-when-chosen/answer-words-shown",
-    "calculation/words-for-each-answer-when-chosen/when-empty", "timer/at-zero-also"],
+  "fn-values": [],
   "fn-visits": ["links-to-a-screen/screen", "links-to-a-screen/link-per-active-site", "links-to-a-screen/btns-4",
     "from-the-link/answers-from-the-link", "from-the-link/extra-click-id-names"],
   "fn-analytics": [],
@@ -326,7 +324,25 @@ describe("quote-area bindings through the admin routes", () => {
       requests.push(Promise.resolve(response));
       return response;
     }
-    runInNewContext(tab.script!, { document, window: {}, fetch, setTimeout, clearTimeout });
+    const widget = inspectorWidgets().find(def => def.id === host.widget)?.source;
+    expect(widget?.kind).toBe("script");
+    function augment(node: MiniNode) {
+      return Object.assign(node, {
+        insertBefore(child: MiniNode, before: MiniNode) {
+          child.parentNode?.removeChild(child);
+          node.childNodes.splice(node.childNodes.indexOf(before), 0, child);
+          child.parentNode = node;
+          return child;
+        },
+        dispatchEvent: (event: Event) => node.fire(event.type),
+      });
+    }
+    document.root.all().forEach(augment);
+    const create = document.createElement;
+    document.createElement = tag => augment(create(tag));
+    const context = { document, window: { __LG_INSPECTOR__: { widget() {}, records() {} } }, fetch, setTimeout, clearTimeout, Event,
+      MutationObserver: class { observe() {} disconnect() {} } };
+    runInNewContext(tab.script! + "\n;(function () {" + (widget?.kind === "script" ? widget.script : "") + "}());", context);
     await vi.waitFor(() => expect(panel.querySelector('[data-l1-row="calc:c1"]')).toBeTruthy());
     panel.querySelector('[data-l1-row="calc:c1"]')!.querySelectorAll("button").find(b => b.textContent === "Edit")!.click();
     const round = panel.querySelectorAll("select").find(el => el.getAttribute("aria-label") === "Round to")!;
