@@ -4703,6 +4703,8 @@ function studioInspectorClient(live: boolean): string {
     });
   }
   function installInspectorSaveGuard() {
+    // A partial mount without the V2 engine keeps the classic usage reader and Save.
+    if (!inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
     savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
       content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing

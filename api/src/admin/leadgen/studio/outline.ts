@@ -1363,6 +1363,47 @@ export const module: StudioModule = {
       change();
     });
     change();
+    // Section tab "Used in": one row per funnel from GET /sections/:id/usage. The
+    // "used in N live funnels" question and both Save choices are the Save guard's
+    // (ui-section-studio.ts installInspectorSaveGuard); this list never asks or writes.
+    var usedIn = [];
+    var editedFunnel = window.location && window.location.search && new URLSearchParams(window.location.search).get('funnel');
+    function readJson(path) {
+      return fetch('/api/admin/leadgen/' + path, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (response) {
+          if (!response.ok) throw new Error('Usage HTTP ' + response.status);
+          return response.json();
+        });
+    }
+    function loadUsedIn() {
+      var id = studio.state().public_id;
+      if (!id || !inspector.readonly) return Promise.resolve();
+      return readJson('sections/' + encodeURIComponent(id) + '/usage').then(function (body) {
+        var funnels = [], byId = Object.create(null);
+        body.usage.variants.forEach(function (row) {
+          var key = row.funnel_public_id || 'quote:' + row.quote_public_id;
+          if (!byId[key]) funnels.push(byId[key] = { id: row.funnel_public_id, quote: row.quote_name,
+            name: row.funnel_name || row.quote_name + ' (shared screen)', active: false });
+          if (row.variant_status === 'active') byId[key].active = true;
+        });
+        var candidates = body.live_funnels ? funnels.filter(function (f) { return f.id && f.active; }) : [];
+        // Same live rule as the Save guard: getFunnelHandler's live_sites (quotes-handlers.ts:2480).
+        return Promise.all(candidates.map(function (f) {
+          if (candidates.length === body.live_funnels) return true;
+          return readJson('funnels/' + encodeURIComponent(f.id) + '?live_sites=1').then(function (r) { return r.live_sites.length > 0; });
+        })).then(function (live) {
+          live.forEach(function (on, i) { candidates[i].live = on; });
+          usedIn = funnels.map(function (f) {
+            return [f.name, f.id && f.id === editedFunnel ? 'this funnel' : f.live ? 'live' : 'not live'];
+          });
+          inspector.readonly('usage', function () { return { rows: usedIn }; });
+        });
+      }).catch(function () {
+        usedIn = [['Could not load where this section is used', '']];
+        if (inspector.readonly) inspector.readonly('usage', function () { return { rows: usedIn }; });
+      });
+    }
+    loadUsedIn();
     function readStructure() {
       return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/structure', {
         credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }
