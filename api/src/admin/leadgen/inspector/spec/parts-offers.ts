@@ -123,6 +123,26 @@ const checkoutBindings: Record<string, Binding> = {
   [methods + "from-the-offer"]: { kind: "readonly", owner: "offer", source: "computed", describe: "Payment methods from the offer", path: "settings.wallets" },
   [methods + "layout"]: { kind: "readonly", owner: "offer", source: "computed", describe: "Payment methods layout", path: "settings.wallets.layout" },
   [methods + "btns-6"]: { kind: "link", to: productOffers },
+  // keys/9a.ts K9a-12..K9a-16 and l9/model.ts readPayLook. Nothing stored draws today's form
+  // (l10/client/ui.ts: wallets above the card, nothing picked first, no logos, no secure or legal line).
+  [methods + "wallet-buttons"]: {
+    kind: "scalar", owner: "part", path: "props.pay_look.wallet_buttons", key: "K9a-12", absentOption: "Above the card",
+    valueMap: [{ option: "Above the card", stored: "above_card" }, { option: "Below the card", stored: "below_card" }],
+  },
+  [methods + "payment-method-picked-first"]: {
+    kind: "scalar", owner: "part", path: "props.pay_look.payment_method_picked", key: "K9a-13", absentOption: "None",
+    valueMap: [
+      { option: "None", stored: "none" }, { option: "Wallet", stored: "wallet" },
+      { option: "Card", stored: "card" }, { option: "PayPal", stored: "paypal" },
+    ],
+  },
+  [methods + "card-brand-logos-in-the-card-field"]: {
+    kind: "scalar", owner: "part", path: "props.pay_look.card_brand_logos", key: "K9a-14",
+  },
+  [legal + "secure-line"]: { kind: "scalar", owner: "part", path: "props.pay_look.secure_line", key: "K9a-15", absentOption: "" },
+  [legal + "legal-line-above-pay"]: {
+    kind: "scalar", owner: "part", path: "props.pay_look.legal_line_above", key: "K9a-16", absentOption: "",
+  },
   [checkoutContent + "advanced/saved-looks"]: { kind: "action", action: "look-save" },
   [checkoutStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [checkoutStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
@@ -219,11 +239,6 @@ const pendingReasons: Record<string, string> = {
   [style + "badge-colour"]: noPartKey,
   [animation + "plans-come-in"]: "The per-item reveal option is unavailable on Checkout. Its validator and visitor plan renderer need to support this choice.",
   [checkoutContent + "warnings-on-this-part"]: "NEEDS: L1-23",
-  [methods + "wallet-buttons"]: "NEEDS: L9a-23a",
-  [methods + "payment-method-picked-first"]: "NEEDS: L9a-21",
-  [methods + "card-brand-logos-in-the-card-field"]: "NEEDS: L9a-17b",
-  [legal + "secure-line"]: "NEEDS: L9a-22",
-  [legal + "legal-line-above-pay"]: "NEEDS: L9a-19",
   [checkoutContent + "buttons-and-labels-9/buttons-and-labels"]: "NEEDS: L9a-20",
   [checkoutContent + "card-and-bank-problems-7/card-and-bank-problems"]: "NEEDS: L9a-20",
   [checkoutContent + "loading-problems-9/loading-problems"]: "NEEDS: L9a-20",
