@@ -281,6 +281,22 @@ export function renderControl(
   return renderControlRow(control, binding, coveredBy);
 }
 
+// M08: a LinkBinding `to` of "follow:<kind>" is a link that follows the funnel being edited. The server draws it with
+// a working fallback (the list page of that kind); the inspector client (widgets/r6/m08.ts) points it at the funnel's
+// own target once it knows the funnel: its quote_id, or on the Sections list path the funnels that use the section,
+// one link per funnel. "auction-rules" = the eligibility and redirect rules of the funnel's selected auction
+// (today's Funnel settings link, quotes-tabs/funnel.ts:596); "event-plan" = the funnel's Event plan (Connectors tab).
+export const FOLLOW_PREFIX = "follow:";
+const FOLLOW_FALLBACKS: Readonly<Record<string, string>> = {
+  "auction-rules": "/admin/leadgen/auction",
+  "event-plan": "/admin/leadgen/quotes",
+};
+function followFallback(kind: string): { kind: string; href: string } {
+  const href = FOLLOW_FALLBACKS[kind];
+  if (href === undefined) throw new Error(`Unknown follow link "${kind}"`);
+  return { kind, href };
+}
+
 function renderControlRow(
   control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined, tableLink?: (typeof questionAnswersLinks)[string],
 ): string {
@@ -298,7 +314,10 @@ function renderControlRow(
   let footer = "";
   const link = binding?.kind === "link" ? binding : tableLink;
   if (link) {
-    const target = link.to.startsWith("view:")
+    const follow = !tableLink && link.to.startsWith(FOLLOW_PREFIX) ? followFallback(link.to.slice(FOLLOW_PREFIX.length)) : undefined;
+    const target = follow
+      ? `href="${escapeHtml(follow.href)}" data-insp-follow="${escapeHtml(follow.kind)}"`
+      : link.to.startsWith("view:")
       ? `href="#" data-insp-view="${escapeHtml(link.to.slice(5))}"` : `href="${escapeHtml(link.to)}"`;
     if (tableLink) {
       footer = `<a ${target}>${escapeHtml(tableLink.label)}</a>`;
