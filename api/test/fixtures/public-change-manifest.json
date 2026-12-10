@@ -223,11 +223,11 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3733)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3808)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3744)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3819)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -435,7 +435,7 @@
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2240, src/public/leadgen/config-dto.ts:919)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2252, src/public/leadgen/config-dto.ts:919)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
@@ -447,7 +447,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3451)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3526)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
@@ -455,7 +455,7 @@
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2571)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2639)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -483,7 +483,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5797)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5798)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
