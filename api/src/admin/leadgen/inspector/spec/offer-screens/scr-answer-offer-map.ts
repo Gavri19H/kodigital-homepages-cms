@@ -38,15 +38,14 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "offers-legacy", owner: "section", covers: [overlay], owns: [],
       config: { selector: "[data-studio-overlay-toggle]" },
     },
+    [mapping("Section")]: {
+      kind: "widget", widget: "r6-p16", owner: "section", owns: [], config: { screen: entry, tab: "Mapping" },
+      covers: ["Section","Where this answer goes","Change before sending","Car make sent as"].map(mapping),
+    },
+    [preview("Sample visitor")]: {
+      kind: "widget", widget: "r6-p16", owner: "section", owns: [], config: { screen: entry, tab: "Preview" },
+      covers: [preview("Sample visitor"), preview("")],
+    },
   },
-  pendingReasons: {
-    [mapping("Section")]: "NEEDS: mapping screen section picker with section usage",
-    // The real quick-map changes the Studio's section directly (ui-section-studio.ts:20426).
-    // It stays on the question's Action tab. Empty widget ownership would still allow those edits.
-    [mapping("Where this answer goes")]: "NEEDS: read-only destination rows for the selected question and offers",
-    [mapping("Change before sending")]: "NEEDS: read-only chip labels for the selected answer map's value_transform",
-    [mapping("Car make sent as")]: "NEEDS: read-only Name/ID chips for the selected answer map's send_as",
-    [preview("Sample visitor")]: "NEEDS: test-visit picker feeding the saved mapping's payload preview",
-    [preview("")]: "NEEDS: selected lead offer link opening its Test tab",
-  },
+  pendingReasons: {},
 };

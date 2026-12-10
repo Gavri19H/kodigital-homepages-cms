@@ -62,18 +62,14 @@ it("accounts for every drawn control once and gives each deferred control its lo
 });
 
 // contract catalogue bindings, L9b-INT6-2
-it.skipIf(!hasLegacyWidget)("leaves only controls with an independent prerequisite pending", () => {
+it.skipIf(!hasLegacyWidget)("opens the scoped connector controls for the selected funnel and product", () => {
   const connection = (tab: string, label: string) => controlId("scr-connections", tab, label);
-  expect(controls.filter(id => spec.pending.includes(id)).sort()).toEqual([
-    // contract scr-connections, WC-9b and WC-9b-3: every connector field is bound now except
-    // the Facebook version, which also needs its fixed catalogue choices.
-    apiVersion,
-    // Only Loops has a consumer and editor for test email endings.
-    connection("Amplitude", "Test email endings"),
-    // The internal key editor requires a selected product offer.
-    connection("App account", "App internal key"),
-    // contract scr-test-links, WC-9b: test_all is bound now.
-  ].sort());
+  expect(controls.filter(id => spec.pending.includes(id))).toEqual([]);
+  for (const [id, tab] of [[connection("Amplitude", "Test email endings"), "Amplitude"], [apiVersion, "Facebook"],
+    [connection("App account", "App internal key"), "App account"]] as const) {
+    expect(spec.bindings[id]).toMatchObject({ widget: "r6-p16", covers: [id], owns: [],
+      config: { screen: "scr-connections", tab } });
+  }
 });
 
 function unexpected(id: string): never { throw new Error("Unexpected binder callback for " + id); }
@@ -236,8 +232,9 @@ describe("saved quote areas", () => {
 
   it("shows Custom (kept) for an unknown version using the prepared Facebook scalar on the saved connector", async () => {
     const record = await request<ConnectorsArea>("GET", connectorsUrl);
-    // Exercise the very same field definition awaiting check 4's sample and check 5's select options.
-    const preview = { ...spec, bindings: { ...spec.bindings, [apiVersion]: spec.bindings[apiVersion] ?? connectorFields[apiVersion]! } };
+    // Exercise the very same field definition. P16 edits API version on its own page (the catalogue lists no
+    // options, so check 5 refuses this value map as a live binding); the prepared scalar stays previewed here.
+    const preview = { ...spec, bindings: { ...spec.bindings, [apiVersion]: connectorFields[apiVersion]! } };
     vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([preview]);
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: 1, sectionPublicId: null }, { entries: ["scr-connections"] }));
     const window = {} as { __LG_INSPECTOR__: { populate(entry: string, record: ConnectorsArea, target: { row: number; owner: string }): void } };
