@@ -44,7 +44,7 @@ type Hooks = {
   beforeNext(index: number): void;
 };
 
-function visit({ authoredSlot = false, identity = "app_account", withRegister = true } = {}) {
+function visit({ authoredSlot = false, identity = "app_account", withRegister = true, existingText = "" } = {}) {
   const parts: LeadgenComponentNode[] = [
     { type: "FreeTextQuestion", question_id: "notes", internal_field: "notes" },
     { type: "EmailInputQuestion", question_id: "address", question_key: "address", internal_field: "contact_mail" },
@@ -87,7 +87,8 @@ function visit({ authoredSlot = false, identity = "app_account", withRegister = 
   const hooks: Record<string, Hooks> = {};
   const engine = {
     config: { quote_id: "signup-fixture", funnel_variant_id: "variant", sections, dyn: { quote: { connectors:
-      withRegister ? { app: { base_url: app }, m: { email_given: [registerCell] } } : { m: {} },
+      withRegister ? { app: { base_url: app }, m: { email_given: [existingText
+        ? { ...registerCell, msg: { already_has_account: existingText } } : registerCell] } } : { m: {} },
     } } },
     answers: () => ({ contact_mail: input.value }), current: () => current, sectionEl: (i: number) => screens[i],
     goTo(i: number) {
@@ -134,18 +135,29 @@ function visit({ authoredSlot = false, identity = "app_account", withRegister = 
     input.fire("change");
     await flush();
   }
+  // L9a-25 (Walk 6620ff0 controller.ts:1566-1595,1619-1633): the Checkout waits for sign-up
+  // before it offers payment, so Continue alone never shows the Pay button.
   async function next() {
     hooks.l11!.beforeNext(0);
     engine.goTo(1);
     runtime.payment!.mount(checkout, payRequest, { success: vi.fn(), fail });
     await flush();
+  }
+  function payOffered() {
+    expect(engine.current()).toBe(1);
     expect(checkout.querySelector("[data-lg-pay-confirm]")?.hidden).toBe(false);
+  }
+  function backOnEmail(text: string) {
+    expect(engine.current()).toBe(0);
+    expect(emailScreen.hidden).toBe(false);
+    expect(checkout.querySelector("[data-lg-pay-confirm]")).toBeNull();
+    expect([slot.hidden, slot.textContent]).toEqual([text === "", text]);
   }
   async function pay() {
     checkout.querySelector("[data-lg-pay-confirm]")!.click();
     await flush();
   }
-  return { enterEmail, next, pay, register, forgot, status, fetch, fail, engine, emailScreen, input, slot, checkout, window, ready };
+  return { enterEmail, next, payOffered, backOnEmail, pay, register, forgot, status, fetch, fail, engine, emailScreen, input, slot, checkout, window, ready };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -156,17 +168,17 @@ it.each([false, true])("returns to the rendered email alert and retries on Conti
   p.register.mockResolvedValueOnce(new Response(null, { status: 503 }));
   await p.enterEmail();
   await p.next();
-  await p.pay();
-  expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
-  expect(p.engine.current()).toBe(0);
-  expect(p.emailScreen.hidden).toBe(false);
+  // L9a-25: the failed sign-up returns to the email screen before any payment is offered.
+  expect(p.fail).not.toHaveBeenCalled();
+  p.backOnEmail(failedMessage);
   expect(p.slot.getAttribute("role")).toBe("alert");
-  expect([p.slot.hidden, p.slot.textContent]).toEqual([false, failedMessage]);
   expect(p.emailScreen.querySelectorAll('[role="alert"]').filter(el => el.textContent === failedMessage)).toEqual([p.slot]);
   expect(p.input.getAttribute("aria-invalid")).toBe("true");
   await p.next();
   expect(p.register).toHaveBeenCalledTimes(2);
   expect(p.window[GLOBAL_ACCOUNT]).toMatchObject({ accessToken: "fixture-token" });
+  await flush();
+  p.payOffered();
 });
 
 it.each([401, 409])("sends the sign-in link on %i and releases registration while the link request is pending", async code => {
@@ -178,9 +190,41 @@ it.each([401, 409])("sends the sign-in link on %i and releases registration whil
   expect(p.ready["ready:already_customer"]).toBe(true);
   expect(p.window[GLOBAL_ACCOUNT]).toBeUndefined();
   await p.next();
-  await p.pay();
-  expect(p.engine.current()).toBe(1);
-  expect(p.slot.textContent).toBe("");
+  // INT-M17 ruling: an existing address goes back to the email screen (no authored text here); never a blank checkout.
+  p.backOnEmail("");
+  expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
+  expect(p.register).toHaveBeenCalledOnce();
+});
+
+// INT-M17 ruling (Walk 6620ff0 controller.ts:1512-1517,1619-1633): a known address returns to the email
+// screen with the "already has an account" text in the email field's slot, before or after Continue.
+it.each([["before Continue", 409], ["while the Checkout waits", 409], ["while the Checkout waits", 401]] as const)(
+  "sends an existing address back to the email screen with its message when the answer comes %s (HTTP %i)", async (when, code) => {
+  const existingText = "You already have an account. We sent you a link to set your password.";
+  const p = visit({ existingText });
+  const reply = deferred<Response>();
+  p.register.mockReturnValueOnce(reply.promise);
+  await p.enterEmail();
+  if (when === "before Continue") {
+    reply.resolve(new Response(null, { status: code }));
+    await flush();
+    expect([p.slot.hidden, p.slot.textContent]).toEqual([false, existingText]);
+  }
+  await p.next();
+  if (when !== "before Continue") {
+    expect(p.engine.current()).toBe(1);
+    reply.resolve(new Response(null, { status: code }));
+    await flush();
+  }
+  p.backOnEmail(existingText);
+  expect(p.checkout.querySelector(".lg-dyn-pay-form")).toBeNull();
+  expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
+  expect(p.status).not.toHaveBeenCalled();
+  // Continue again: the same address is not registered again and payment is still not offered.
+  await p.next();
+  p.backOnEmail(existingText);
+  expect(p.register).toHaveBeenCalledOnce();
+  expect(p.fail).toHaveBeenCalledTimes(2);
 });
 
 it("reads the pending PayPro order once with the new token after a slow registration", async () => {
@@ -215,7 +259,6 @@ it.each(["request", "response body"])("times out a stalled %s, releases checkout
   await p.enterEmail();
   const signal = p.fetch.mock.calls.find(([url]) => url === app + "/auth/register")![1].signal!;
   await p.next();
-  await p.pay();
   await vi.advanceTimersByTimeAsync(14_999);
   expect(signal?.aborted).not.toBe(true);
   expect(p.fail).not.toHaveBeenCalled();
@@ -239,16 +282,18 @@ it("skips the account status read for an email-identity offer during registratio
   p.register.mockReturnValueOnce(reply.promise);
   await p.enterEmail();
   await p.next();
+  expect(p.checkout.querySelector("[data-lg-pay-confirm]")).toBeNull();
   reply.resolve(registered());
   await flush();
   expect(p.status).not.toHaveBeenCalled();
-  expect(p.checkout.querySelector("[data-lg-pay-confirm]")?.hidden).toBe(false);
+  p.payOffered();
 });
 
 it("keeps the existing anonymous checkout behavior without a register cell", async () => {
   const p = visit({ withRegister: false });
   await p.enterEmail();
   await p.next();
+  p.payOffered();
   await p.pay();
   expect(p.register).not.toHaveBeenCalled();
   expect(p.status).toHaveBeenCalledExactlyOnceWith(null);

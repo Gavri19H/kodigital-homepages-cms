@@ -594,11 +594,17 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   if (requiresSignUp) {
     // Walk 6620ff0 controller.ts:1566-1595,1619-1633 waits for registration before offering payment.
     signupAccount = await carrier;
-    if (!ctx.active() || ctx.engine.current() !== signupSection || signupAccount !== currentAccount()) return;
+    if (!ctx.active() || signupAccount !== currentAccount()) return;
     if (!signupAccount?.accessToken) {
-      (ctx.engine as SignUpEngine).retryFailedSignUp?.(waitingForSignUp);
+      // An existing address never reaches payment: the visitor goes back to the email screen
+      // (its answer may already have taken them there) and the Checkout reports account_missing.
+      const signUp = ctx.engine as SignUpEngine;
+      if (ctx.engine.current() === signupSection) {
+        if (signUp.retryFailedSignUp?.(waitingForSignUp) === "existing_account") ctx.fail("account_missing");
+      } else if (signUp.existingAccount?.()) ctx.fail("account_missing");
       return;
     }
+    if (ctx.engine.current() !== signupSection) return;
   }
   if (blocked()) return;
   let ui = createPayUI(uiHost, text);

@@ -297,8 +297,12 @@ it("silently skips the pending-order read when an in-flight existing-address rep
   await checkout;
   expect(p.status).not.toHaveBeenCalled();
   expect(p.sdk.Stripe).not.toHaveBeenCalled();
-  expect(p.fail).not.toHaveBeenCalled();
-  expect(p.slot.hidden).toBe(true);
+  // INT-M17 ruling (Walk controller.ts:1512-1517,1619-1633): an existing address never leaves a blank
+  // checkout. The visitor goes back to the email screen and the Checkout reports account_missing.
+  expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
+  expect(p.engine.current()).toBe(0);
+  expect(p.payment.querySelector(".lg-dyn-pay-form")).toBeNull();
+  expect(p.slot.hidden).toBe(true); // no authored "already has an account" text in this funnel
   expect(p.ready["ready:already_customer"]).toBe(true);
 });
 

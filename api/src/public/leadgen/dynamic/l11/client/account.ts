@@ -16,7 +16,11 @@ import { pickBrowserTemplate } from "./picks";
 type Context = Parameters<Runners["account"]>[1];
 type Fields = Record<string, unknown>;
 type Field = NonNullable<ProjectedCell["f"]>[number];
-export type SignUpEngine = LgDynEngineApi & { retryFailedSignUp?(waitedForSignUp?: boolean): void };
+// "existing_account": the address already has an account, so the visitor went back to the email screen.
+export type SignUpEngine = LgDynEngineApi & {
+  retryFailedSignUp?(waitedForSignUp?: boolean): "existing_account" | void;
+  existingAccount?(): boolean;
+};
 export interface Account {
   accessToken: string;
   userId: string;
@@ -47,6 +51,9 @@ const successMoments = new WeakSet<Fields>();
 // The last sign-up that truly failed (no reply, an error or no account in the reply;
 // never a known address, which is a 401/409 answer).
 let failed: { email: string; registration: number; message: string; emptyToken: boolean } | undefined;
+// The last sign-up answered 401/409: the address already has an account. Checkout cannot
+// charge without one, so a waiting checkout sends the visitor back to the email screen.
+let existing: { email: string; registration: number; message?: string } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
 let showSignUpMessage: ((email: string, message: string, retry?: boolean) => void) | undefined;
@@ -257,6 +264,8 @@ async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: st
   const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, waitMs);
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
+    failed = undefined;
+    existing = { email: String(fields.email).trim(), registration, message: messages.already_has_account };
     publish({ [returningRef]: true });
     // Live runtime.ts:530-536 sends the sign-in link independently of the registration result.
     if (cell.r?.on_existing !== "none") void request(base, "/auth/forgot-password", "POST", { email: fields.email });
@@ -270,11 +279,12 @@ async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: st
   if (!reply.ok || typeof data?.accessToken !== "string" || !data.accessToken
       || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) {
     const message = (reply.timedOut ? messages.taking_too_long : messages.signup_failed) ?? SIGN_UP_FAILED;
+    existing = undefined;
     failed = { email: String(fields.email).trim(), registration, message, emptyToken: reply.ok && !data?.accessToken };
     if (reply.timedOut) showSignUpMessage?.(failed.email, message, true);
     return;
   }
-  failed = undefined;
+  failed = existing = undefined;
   const account = {
     accessToken: data.accessToken, userId, email: user.email, isReturning: data.isReturningUser === true,
     ...(messages.paypro_pending && { paypro_pending: messages.paypro_pending }),
@@ -414,15 +424,29 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
       });
     }
     showSignUpMessage = showMessage;
-    function retryFailedSignUp(waitedForSignUp = false) {
+    function retryFailed(waitedForSignUp = false) {
       if (failed && failed.registration === latestRegistration && !window[GLOBAL_ACCOUNT]) {
         // A successful reply without a token skips the waiting checkout's status read quietly.
         showMessage(failed.email, waitedForSignUp && failed.emptyToken ? null : failed.message, true);
+        return true;
+      }
+    }
+    // Called by a Checkout that waited for sign-up and got no account.
+    function retryFailedSignUp(waitedForSignUp = false): "existing_account" | void {
+      if (retryFailed(waitedForSignUp) || window[GLOBAL_ACCOUNT]) return;
+      if (existing && existing.registration === latestRegistration) {
+        // Walk 6620ff0 controller.ts:1512-1517,1619-1633: back to the email screen with ACCOUNT_EXISTS.
+        // Continue does not register the same address again (beforeNext retries only a failure).
+        showMessage(existing.email, existing.message ?? null, true);
+        return "existing_account";
       }
     }
     api.retryFailedSignUp = retryFailedSignUp;
+    // The latest sign-up found an existing account (the email screen may already show its text).
+    api.existingAccount = () => !window[GLOBAL_ACCOUNT] && !!existing && existing.registration === latestRegistration;
     window.addEventListener("payment_failed", event => {
-      if ((event as CustomEvent<Fields>).detail?.reason === "account_missing") retryFailedSignUp();
+      // A refused payment returns only a truly failed sign-up; a known address keeps the Checkout's own message.
+      if ((event as CustomEvent<Fields>).detail?.reason === "account_missing") retryFailed();
     });
   },
   beforeNext(index) {
