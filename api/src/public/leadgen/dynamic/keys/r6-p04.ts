@@ -1,4 +1,28 @@
 import type { KeyDef } from "./index";
 
-// Storage keys added by full-editor slice P04: ids "KR6-P04-NN" (01, 02, …), owner = the spec lane that binds them.
-export const KEYS_R6_P04: readonly KeyDef[] = [];
+export const KEYS_R6_P04: readonly KeyDef[] = [
+  { id: "KR6-P04-01", owner: "3", record: "part", path: "props.fields", type: "ordered Name answer keys",
+    status: "widen", backs: ["part-name/action/save-the-answer-as"] },
+  { id: "KR6-P04-03", owner: "3", record: "part", path: "props.dyn.field_appearance.look",
+    type: "per-type field look: above / inside / box / underline / sign / closed / arrow", status: "new",
+    backs: ["part-name/style/look", "part-address/style/look", "part-zip/style/look", "part-amount/style/look", "part-dropdown/style/look"] },
+  { id: "KR6-P04-04", owner: "3", record: "part", path: "props.dyn.field_appearance.icon_colour",
+    type: "theme colour role", status: "new", backs: ["part-amount/style/more-style/icon-colour",
+      "part-zip/style/more-style/icon-colour", "part-dropdown/style/more-style/icon-colour", "part-car/style/more-style/icon-colour"] },
+  { id: "KR6-P04-05", owner: "3", record: "part", path: "props.dyn.field_appearance.icon",
+    type: "field leading icon", status: "new", backs: ["part-amount/content/icon-in-the-box"] },
+  { id: "KR6-P04-06", owner: "3", record: "part", path: "props.dyn.field_appearance.boxes",
+    type: "first (first name only)", status: "new", backs: ["part-name/content/boxes"] },
+  { id: "KR6-P04-07", owner: "3", record: "part", path: "props.dyn.field_appearance.label",
+    type: "show / hide", status: "new", backs: ["part-name/style/question-label-on-the-page"] },
+  { id: "KR6-P04-08", owner: "3", record: "part", path: "props.dyn.field_appearance.marker",
+    type: "outline / filled / tick", status: "new", backs: ["part-car/style/picked-answer-looks"] },
+  { id: "KR6-P04-09", owner: "3", record: "part", path: "props.dyn.button_style.shadow",
+    type: "none / soft", status: "new", backs: ["part-button/style/more-style/shadow"] },
+  { id: "KR6-P04-10", owner: "3", record: "part", path: "props.dyn.button_style.align",
+    type: "left / center / right", status: "new", backs: ["part-button/style/more-style/alignment"] },
+  { id: "KR6-P04-11", owner: "3", record: "part", path: "props.dyn.field_appearance.subtitles",
+    type: "boolean", status: "new", backs: ["part-car/style/show-each-answer-s-small-line-under-its-label"] },
+  { id: "KR6-P04-12", owner: "3", record: "part", path: "props.dyn.field_appearance.text_colour",
+    type: "vehicle dropdown answer text theme role", status: "new", backs: ["part-car/style/more-style/answer-text-colour"] },
+];

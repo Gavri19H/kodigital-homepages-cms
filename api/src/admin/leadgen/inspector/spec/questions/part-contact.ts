@@ -15,6 +15,9 @@ function stackSetting(path: string, source: string, absentOption: string, valueM
   return { kind: "scalar", owner: "part", forTypes: ["Stack"], path, key: `existing:${path} (${source})`, absentOption, valueMap };
 }
 
+// The Ungroup / Move a box out tools exist (widgets/r6/p04.ts). A saved Contact still opens the Group panel: its
+// three-box route needs the conformance sampler to build "children.N.type=…&…" keys (run/P04/integrator-hunks.md H4).
+const routing = "NEEDS: Contact routing for a saved Contact group, blocked on the conformance sampler for multi-box keys (integrator hunk H4, conformance.ts:261).";
 const boxes = control("boxes-in-this-group");
 const reveal = control("boxes-come-in");
 const reportName = control("name-in-reports");
@@ -64,8 +67,8 @@ export const part: EntrySpecPart = {
     [reveal]: { kind: "widget", widget: "dyn-group", config: { groupKey: "limit" }, covers: [reveal], owns: ["props.dyn.limit"] },
   },
   pendingReasons: mechanismRows("part-contact", {
-    [control("group-tools")]: "NEEDS: Studio actions for Ungroup and Move a box out that update the containing list.",
-    [reportName]: "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
+    [control("group-tools")]: routing,
+    [reportName]: routing,
   }, "INLINE"),
   typeMap: {},
 };

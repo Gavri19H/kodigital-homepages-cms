@@ -4,22 +4,18 @@ import { questions, spacing } from "./reasons";
 // Shared reason rows of part-zip (moved from spec/pending.ts). The slice that binds a control deletes its row here
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
-  "part-zip/content/kind-of-answer": questions,
   "part-zip/content/question-label": questions,
   "part-zip/content/placeholder": questions,
   "part-zip/content/help-line-under-the-box": questions,
-  "part-zip/content/icon-in-the-box": questions,
   "part-zip/content/if-the-answer-is-wrong-say": questions,
   "part-zip/content/show-the-town-under-the-box": questions,
   "part-zip/content/advanced/part-id": questions,
   "part-zip/content/advanced/raw-part-data": questions,
-  "part-zip/style/look": questions,
   "part-zip/style/box-height": questions,
   "part-zip/style/corners": questions,
   "part-zip/style/border": questions,
   "part-zip/style/text-in-the-box": questions,
   "part-zip/style/question-label-on-the-page": questions,
-  "part-zip/style/more-style/icon-colour": questions,
   "part-zip/style/more-style/alignment": questions,
   "part-zip/style/more-style/fine-tune-position-up-to-48-px-each-way": questions,
   "part-zip/style/more-style/when-it-sits-in-a-row-with-other-parts": questions,

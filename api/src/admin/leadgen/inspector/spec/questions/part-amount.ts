@@ -1,3 +1,4 @@
+import { iconColour, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
@@ -24,6 +25,13 @@ const afterAnswer = control("after-the-answer");
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
+  [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.dyn.field_appearance.icon", ["props.icon"]),
+  [control("currency-sign")]: questionField(control("currency-sign"), "currency", "props.currency"),
+  [control("lowest")]: questionField(control("lowest"), "bound", "props.min"),
+  [control("highest")]: questionField(control("highest"), "bound", "props.max"),
+  [control("look")]: questionField(control("look"), "amount-look", "props.dyn.field_appearance", ["props.dyn.number_look"]),
+  [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Muted text"),
   [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
   [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:501", { absentOption: "" }),
   [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:501", { absentOption: "" }),
@@ -84,20 +92,10 @@ const bindings: Record<ControlId, Binding> = {
   },
 };
 
-const numericBound = "NEEDS: a numeric bound editor that deletes an emptied limit. The shared scalar ignores a blank, and the date widget can leave its numeric input hidden after selecting a Date part.";
-const amountIcon = "NEEDS: Amount leading-icon support. The currency renderer uses the prefix for the sign and the Studio hides its icon picker on this type.";
-
 export const part: EntrySpecPart = {
   entry,
   bindings,
   pendingReasons: mechanismRows("part-amount", {
-    [control("kind-of-answer")]: "NEEDS: L1-G3-10 follow-up. This select has no catalogue options for conformance to match. The swap must also recognise a stored type without props.format and preserve validity with an explicit answer_type.",
-    [control("icon-in-the-box")]: amountIcon,
-    [control("currency-sign")]: "NEEDS: a currency picker that accepts a typed sign for Other… and stores it in props.currency.",
-    [control("lowest")]: numericBound,
-    [control("highest")]: numericBound,
-    [control("look")]: "NEEDS: storage for Label above independent of label visibility. K5b-09 supports Big number, but the default currency box already renders the authored label above it.",
-    [control("icon-colour")]: amountIcon,
   }, "INLINE"),
   // The shared question tile already maps CurrencyInputQuestion to this entry.
   typeMap: {},

@@ -1,3 +1,4 @@
+import { fieldLook, questionField } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
@@ -25,13 +26,15 @@ const label = { ...copy, seed: "drawn" } as const; // L3-04 seeds just the two l
 const requiredWhen = control("must-be-answered-only-when");
 const offerMap = control("where-the-answer-goes");
 const afterAnswer = control("action/after-the-answer");
-const rawData = control("advanced/raw-part-data");
-const sharedBindings = { ...std(entry) };
-// Advanced owns all of props. Its live guard (widgets/advanced.ts:34) cannot see the two
-// Name answer keys while their guided editor is pending.
-delete sharedBindings[rawData];
 const bindings: Record<ControlId, Binding> = {
-  ...sharedBindings,
+  ...std(entry),
+  [control("save-the-answer-as")]: questionField(control("save-the-answer-as"), "names", "props.fields"),
+  [control("boxes")]: questionField(control("boxes"), "name-boxes", "props.dyn.field_appearance", ["props.dyn.input_look"]),
+  [control("first-name/icon-in-the-box")]: questionField(control("first-name/icon-in-the-box"), "icon", "props.firstIcon"),
+  [control("last-name/icon-in-the-box")]: questionField(control("last-name/icon-in-the-box"), "icon", "props.lastIcon"),
+  [control("style/look")]: fieldLook,
+  [control("question-label-on-the-page")]: { kind: "scalar", owner: "part", key: "KR6-P04-07", path: "props.dyn.field_appearance.label", absentOption: "Show",
+    valueMap: choices({ Show: "show", Hide: "hide" }) },
   [control("first-name/label")]: existing("props.firstLabel", "ui-section-studio.ts:2977", label),
   [control("first-name/placeholder")]: existing("props.firstPlaceholder", "ui-section-studio.ts:2981", copy),
   [control("first-name/help-line")]: existing("props.firstHelper", "ui-section-studio.ts:2985", copy),
@@ -82,16 +85,8 @@ const bindings: Record<ControlId, Binding> = {
   },
 };
 
-const iconPicker = "NEEDS: the Studio leading-icon picker for props.firstIcon and props.lastIcon (ui-section-studio.ts:2989,3007). The catalogue selects have no enumerated choices.";
 const pendingReasons: Record<ControlId, string> = {
-  [control("boxes")]: "NEEDS: L5b-20 (K5b-24) for Full name in one box, and a First only setting. Changing props.fields renames answers and the renderer still draws both inputs.",
-  [control("first-name/icon-in-the-box")]: iconPicker,
-  [control("last-name/icon-in-the-box")]: iconPicker,
-  [control("letters-only-the-cms-letters-rule")]: "NEEDS: a part binding for the CMS letters rule. free_text_pattern belongs to the offer payload. L5b-19's visitor pattern_preset is a separate setting.",
-  [rawData]: "NEEDS: L1-12 live protection for NameFieldsGroup.props.fields in Raw part data. The widget owns props, including both answer keys.",
-  [control("style/look")]: "NEEDS: a NameFieldsGroup look setting for Label above, Label inside, Box only and Underline. K5b-32 applies to QuestionGrid and Stack.",
-  [control("question-label-on-the-page")]: "NEEDS: NameFieldsGroup label visibility. The choice_look validator excludes this type.",
-  [control("save-the-answer-as")]: "NEEDS: a live-locked editor for both answer keys in props.fields. NameFieldsGroup has no single internal_field.",
+  [control("letters-only-the-cms-letters-rule")]: "NEEDS: the server to re-check the letters rule on submitted name answers (catalogue: checked on the page and again on the server; integrator hunk H2, leadgen/answers.ts:614).",
 };
 
 export const part: EntrySpecPart = { entry, bindings, pendingReasons: mechanismRows("part-name", pendingReasons, "INLINE"), typeMap: {} };

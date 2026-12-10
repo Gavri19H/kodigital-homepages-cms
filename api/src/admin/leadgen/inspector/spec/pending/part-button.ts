@@ -17,8 +17,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-button/style/letters": button,
   "part-button/style/position": button,
   "part-button/style/colour": button,
-  "part-button/style/more-style/shadow": button,
-  "part-button/style/more-style/alignment": button,
   "part-button/style/more-style/width-in-its-row": continueButtonWidth,
   "part-button/style/more-style/fine-tune-position-up-to-48-px-each-way": button,
   "part-button/style/more-style/pull-up-over-the-part-above": button,
