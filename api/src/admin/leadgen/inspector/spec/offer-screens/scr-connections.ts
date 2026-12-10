@@ -53,10 +53,20 @@ const walkFields = [
   id("Web address", "Method"), id("Web address", "Body type"),
 ];
 
+// The catalogue draws API version without options, so a scalar value map would invent one (conformance check 5).
+// The P16 page edits it with the preset version and keeps a stored custom one.
+const scopedFields = [["Amplitude", "Test email endings"], ["Facebook", "API version"], ["App account", "App internal key"]] as const;
+
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...Object.fromEntries(walkFields.map(control => [control, connectorFields[control]!])),
+    ...Object.fromEntries(scopedFields.map(([tab, label]) => {
+      const control = id(tab, label);
+      const binding: WidgetBinding = { kind: "widget", widget: "r6-p16", owner: "section", owns: [],
+        config: { screen: entry, tab }, covers: [control] };
+      return [control, binding];
+    })),
     ...editor("Amplitude", "API key", "amplitude", '[name="api_key"]'),
     ...editor("Facebook", "Pixels", "facebook", '[name="pixel_id"]', "facebook.pixel_ids"),
     ...editor("Facebook", "Access token", "facebook", '[name="capi_token"]'),
@@ -84,16 +94,5 @@ export const part: EntrySpecPart = {
     },
     [id("Web address", "Site-wide connections")]: { kind: "link", to: "/admin/conversions/connections" },
   },
-  pendingReasons: {
-    ...Object.fromEntries(Object.entries(connectorFields).filter(([control]) => !walkFields.includes(control))
-      .map(([control, binding]) => [
-        control, "NEEDS: lane 1 selected connector sample for conformance check 4 (" + binding.path + ")",
-      ])),
-    [id("Amplitude", "Test email endings")]:
-      "NEEDS: Amplitude test-email endings consumer and editor (test_address_pattern is used only for Loops)",
-    [id("Facebook", "API version")]:
-      "NEEDS: lane 1 selected Facebook sample and fixed select options (API version has drawn v20.0 but no catalogue options)",
-    [id("App account", "App internal key")]:
-      "NEEDS: selected product offer for its app_internal_key vault editor (the App account connector has no key slot)",
-  },
+  pendingReasons: {},
 };
