@@ -8,6 +8,7 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Calculation and timer values change without an answer: a date picked, a timer tick.
 const VALUE_RULE = /^dyn:l1:(calc|timer)_/;
 const checked = new WeakMap<object, string>();
+type PopupRules = { lgPopupOpened?: boolean; lgPopupConditions?: Map<string, LgConditional | undefined> };
 
 // Other packs also load l1 for formatting. Only saved variable settings opt
 // the funnel into answer-driven visibility.
@@ -56,9 +57,13 @@ export function reapplyValueRules(engine: LgDynEngineApi, index: number, reason?
     if (field.startsWith("answer:")) return window.__LG_DYN__.vars(field);
     return (answers ??= engine.answers())[field];
   };
+  // L7 wraps every pop-up part in its step-walk gate, which is always closed. In an opened pop-up
+  // each part answers to its own stored rule (walk P1: the goal headline stayed hidden).
+  const popup = (section as PopupRules).lgPopupOpened ? (section as PopupRules).lgPopupConditions : undefined;
   const visibility = [];
   for (const component of components) {
-    const { question_id, conditional } = component;
+    const { question_id } = component;
+    const conditional = popup?.has(question_id) ? popup.get(question_id) : component.conditional;
     if (!conditional) continue;
     const fields = fieldsOf(conditional);
     if (fields.some(field => !field || field.startsWith("__"))) continue;

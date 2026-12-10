@@ -40,6 +40,15 @@ export type CheckoutProps = {
   }>;
 };
 
+// Plans to draw, in the order the Checkout stores them ("Order: as listed above").
+// Without a stored list every buyable plan shows in the offer's own order.
+export function shownPlans(products: OfferProduct[], props: Pick<CheckoutProps, "products">): OfferProduct[] {
+  const plans = products.filter(product => !product.addon);
+  if (!props.products) return plans;
+  const byKey = new Map(plans.map(product => [product.key, product]));
+  return [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []);
+}
+
 export function pickedProduct(
   products: OfferProduct[], props: CheckoutProps, variantLabel: string, chosen: string | undefined,
 ): OfferProduct | undefined {
@@ -99,7 +108,7 @@ export function renderPlans(
   options?: PlanOptions,
 ): void {
   const answer = state.answer!;
-  const products = answer.products.filter(product => !product.addon && (!props.products || props.products.includes(product.key)));
+  const products = shownPlans(answer.products, props);
   const picked = pickedProduct(products, props, variantLabel, chosenPlan(state));
   const items = keyedValues(props.items);
   const money = (cents: number) => formatMoney(cents, answer.currency);

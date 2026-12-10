@@ -212,14 +212,17 @@ function revealComponents(popup: Popup, answers: Record<string, unknown>): void 
   });
 }
 
+// Moving focus must not scroll a pop-up taller than the screen past its top (walk P1: the headline was
+// scrolled out of view on open because the first control sits below the fold).
+const keepScroll = { preventScroll: true };
 function focusFirst(popup: Popup): void {
   const controls = popup.el.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex]");
   for (const control of Array.from(controls)) {
     if (control.tabIndex < 0 || control.closest('[hidden],[disabled],[inert],[type="hidden"]')) continue;
-    control.focus();
+    control.focus(keepScroll);
     if (document.activeElement === control) return;
   }
-  popup.host.focus();
+  popup.host.focus(keepScroll);
 }
 
 // stack: keep the open pop-up (dimmed) under this one; both close together.

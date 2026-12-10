@@ -282,7 +282,10 @@ const script = `(function () {
     var source = props.source || {};
     var products = sourceProducts(source.auction ? 'auction:' + source.auction : 'offer:' + source.offer, props.mode || 'buy');
     if (!products) return;
-    var shown = products.filter(function (product) { return !props.products || props.products.indexOf(product.key) !== -1; });
+    // The stored list is also the order the visitor sees ("Order: as listed above").
+    var shown = !props.products ? products : props.products.map(function (key) {
+      return products.find(function (product) { return product.key === key; });
+    }).filter(function (product, index, list) { return product && list.indexOf(product) === index; });
     if (!shown.length) return;
     var keys = shown.map(function (product) { return product.key; });
     var picked = keys.indexOf(props.picked_first) !== -1 ? props.picked_first : keys[0];

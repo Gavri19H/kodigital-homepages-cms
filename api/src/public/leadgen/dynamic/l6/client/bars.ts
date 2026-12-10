@@ -78,6 +78,12 @@ function backgroundHex(style: CSSStyleDeclaration): string {
   return rgb ? "#" + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, "0")).join("") : colour;
 }
 
+function readableOnTrack(bar: HTMLElement, track: HTMLElement): boolean {
+  const contrast = contrastRatioAA(backgroundHex(getComputedStyle(bar)), backgroundHex(getComputedStyle(track)));
+  // Colours the browser cannot resolve to sRGB here are left as drawn.
+  return !contrast || contrast.ratio >= 3;
+}
+
 function ensureLoaderContrast(bar: HTMLElement, track: HTMLElement): void {
   const theme = getComputedStyle(track);
   const background = backgroundHex(theme);
@@ -226,6 +232,14 @@ registerDrawer("bars", ctx => {
         : ctx.color(tones[rank % tones.length]!),
     });
     if (loading) ensureLoaderContrast(bar, track);
+    else if (count === 1 && fractions[index]! > 0 && !ctx.host.closest("[data-lg-rank-colour]")) {
+      // A kept theme fill can be as pale as the track (walk 27: wash on a light track), so the value never shows.
+      // Below 3:1 the value takes the theme's line ink, then the loader's readable swatches.
+      if (!readableOnTrack(bar, track)) {
+        bar.style.backgroundColor = ctx.color("line");
+        ensureLoaderContrast(bar, track);
+      }
+    }
     const tip = showTip ? div(position || numbers || behindLabel ? item : track) : undefined;
     if (tip) {
       if (numbers) {

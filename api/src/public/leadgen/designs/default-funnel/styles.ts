@@ -3504,7 +3504,8 @@ export function funnelChromeCss(
       // in a grid cell, placed box or slide takes its width from that part.
       const stretchGroup = '.lg-stack[data-direction="vertical"][data-align="stretch"]';
       const insideOtherBox = `.lg-question-card :not(${stretchGroup}) *`;
-      const pageLayout = `.lg-frame-slot .lg-question-card ${layouts}:not(${insideOtherBox})`;
+      // A part stuck to the screen is a placed box too (walk 38 timer: its minutes column left the card).
+      const pageLayout = `.lg-frame-slot .lg-question-card ${layouts}:not(${insideOtherBox}):not([data-lg-stick] *)`;
       out.push(
         rule(`${scope}.lg-frame:has(${pageLayout})`, { container: "lg-page / inline-size" }),
         // Measure the frame's content box so a scrollbar or an embedded frame
