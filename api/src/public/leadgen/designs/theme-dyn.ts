@@ -268,9 +268,21 @@ const answerFontCss = ":where(#lg-funnel-root) button[data-lg-choice]{font-famil
 const cardSlotLayoutCss =
   "#lg-funnel-root .lg-frame-slot--card .lg-question-card :is(.lg-columns,.lg-grid-container){width:auto;margin-inline:0}";
 
+// W3: a column never grows past its share of the Columns part. A grid track's
+// automatic minimum is its widest unbreakable content (two store cards in a
+// card measured 34 px past the card on desktop; a list beside a picture ran
+// off a phone screen), so each column may shrink to its track instead.
+const columnsFitCss = "#lg-funnel-root .lg-columns>*{min-width:0}";
+
+// W3: Card Background None ("transparent", presets.ts renderCardPanel) draws no
+// card, so the base sheet's 1px hairline goes too. Outline only also paints a
+// transparent fill but carries its border inline, which outranks this rule.
+// Kept off renderCardPanel so the classic Card bytes stay as pinned.
+const cardNoneCss = '#lg-funnel-root .lg-card-panel[style*="background:transparent;"]{border:none}';
+
 // Served after the theme sheet on a dynamic page only. The theme sheet keeps
 // the bytes pinned for the classic live funnels' themes.
-export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + answerFontCss;
+export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + columnsFitCss + cardNoneCss + answerFontCss;
 
 // On a phone a tap leaves :hover on the spot touched, so the answer under the
 // finger on the next screen looked picked (W2-D). A dyn page keeps the answer

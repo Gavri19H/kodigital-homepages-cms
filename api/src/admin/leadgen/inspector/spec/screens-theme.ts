@@ -301,6 +301,8 @@ const typeSizes = { Small: "s", Medium: "m", Large: "l", "Extra large": "xl" };
 const backPositions = {
   "Under the header, left": "under_header_left", "Inside the card": "in_card", "Below the card": "below_card",
   "In the footer": "footer", "Beside the progress": "beside_progress",
+  // W3: back.position in_header (frames.ts FRAME_BACK_POSITIONS, drawn by frame.ts renderHeaderRegion).
+  "In the header, left of the logo": "in_header",
 };
 
 // Each detail is a catalogue row editing the selected row of the existing frame widget.

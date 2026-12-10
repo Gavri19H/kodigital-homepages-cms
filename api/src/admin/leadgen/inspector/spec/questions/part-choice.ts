@@ -84,6 +84,10 @@ const choiceBindings: Record<ControlId, Binding> = {
     kind: "widget", widget: "dyn-group", config: { groupKey: "choice_look" }, owns: ["props.dyn.choice_look"],
     covers: [answerLayout],
   },
+  // W3: the label field of the same group. Show removes the field, and the engine drops a group it leaves empty.
+  [choiceId("question-label-on-the-page")]: choiceField("props.dyn.choice_look.label", "dynamic/l2/choice-look.ts:36", {
+    absentOption: "Show above the answers", valueMap: choices({ Hide: "hidden" }),
+  }),
   [choiceId("answer-height")]: choiceField("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
   }),
@@ -160,7 +164,6 @@ const choicePendingReasons: Record<ControlId, string> = {
   [choiceId("picked-answer-looks")]: "NEEDS: a picked-answer override for Outline. The part stores a wash or a mark, and Outline is a theme setting.",
   [choiceId("picture-fit")]: "NEEDS: visitor support for picture fit on Choice answer media. The visitor reads props.image_fit on native picture grids.",
   [choiceId("answer-text-colour")]: "NEEDS: a theme-role picker that clears any saved props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
-  [choiceId("question-label-on-the-page")]: layoutRowReason,
   [choiceId("show-each-answer-s-small-line-under-its-label")]: layoutRowReason,
   [choiceId("more-style/height")]: "NEEDS: measured height in pixels for the Custom chip.",
   [choiceId("side-by-side-with-the-next-part")]: "NEEDS: the Studio’s placement action to assign a shared row ID to adjacent parts and check the three-part limit.",

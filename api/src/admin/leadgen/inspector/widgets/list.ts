@@ -1053,10 +1053,27 @@ registerInspectorWidget({
     });
   }
 
-  function children(record, host) {
+  function children(record, host, slot, ctx) {
     var list = document.createElement('ul');
     host.appendChild(list);
     var studio = api.studio;
+    // W3: Columns draws its parts in a two-track grid (presets.ts renderColumns), so the first, third, ... part sits
+    // in the left column and the second, fourth, ... in the right one. The Right column row lists those parts, and
+    // each part can change column through the Studio's own outline move (one Undo step; nothing else is written).
+    var rightList = null;
+    var leftSuffix = '/content/left-column';
+    var columns = record.type === 'Columns' && ctx && ctx.controlId.slice(-leftSuffix.length) === leftSuffix;
+    if (columns) {
+      var entry = slot.closest('[data-insp-entry]');
+      var rightSlot = entry && entry.querySelector('[data-insp-covers="' + ctx.controlId.slice(0, -leftSuffix.length) + '/content/right-column' + '"]');
+      if (rightSlot) {
+        rightSlot.textContent = '';
+        rightList = document.createElement('ul');
+        rightList.setAttribute('data-insp-list-column', 'right');
+        rightSlot.appendChild(rightList);
+        list.setAttribute('data-insp-list-column', 'left');
+      }
+    }
     function open(parent, child, name) {
       if (child.question_id && studio && typeof studio.select === 'function') {
         button(parent, 'Open in outline', name && 'Open in outline for ' + name, function () {
@@ -1064,16 +1081,23 @@ registerInspectorWidget({
         });
       }
     }
-    (record.children || []).forEach(function (child) {
+    var parts = record.children || [];
+    parts.forEach(function (child, index) {
       var props = child.props || {};
       var name = props.label || props.text || props.title || (typeof typeLabel === 'function' ? typeLabel(child.type) : child.type);
       var row = document.createElement('li');
       row.className = 'studio-pair';
       row.textContent = name;
       open(row, child, name);
-      list.appendChild(row);
+      var right = !!rightList && index % 2 === 1;
+      var to = right ? index - 1 : index + 1;
+      if (rightList && child.question_id && to < parts.length && studio && typeof studio.move === 'function') {
+        var label = right ? 'Move to the left column' : 'Move to the right column';
+        button(row, label, label + ': ' + name, function () { studio.move(child.question_id, to - index); });
+      }
+      (right ? rightList : list).appendChild(row);
     });
-    if (!list.children.length) open(host, record, '');
+    if (!list.children.length && !(rightList && rightList.children.length)) open(host, record, '');
   }
 
   api.widget('${WIDGET_ID}', {
@@ -1093,7 +1117,7 @@ registerInspectorWidget({
       slot.listDraft = null;
       host.textContent = '';
       if (!config) return;
-      if (config.mode === 'children') children(record, host);
+      if (config.mode === 'children') children(record, host, slot, ctx);
       if (config.mode === 'link') {
         var link = document.createElement('a');
         var control = ctx.controlId.split('/').pop();

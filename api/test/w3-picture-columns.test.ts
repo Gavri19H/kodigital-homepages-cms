@@ -1,0 +1,167 @@
+// W3 item 2 (B/R4/B4-wf2 gaps.md): Picture answers "Look" and "Width" were "Not available yet" (walk-fit 07 wants the
+// picture on the right of a small card), and the Columns part listed both of its parts under "Left column" with no way
+// to put one in the right column (walk-fit 09: model picture beside the list). Real stored shapes: walk-fit 03 body
+// type, 09 picture and 09 target zones (fixtures/w3-walkfit-parts.json; node.dyn is the stored props.dyn), placed in a
+// Columns part with the settings the builder saved (40 / 60, keep side by side, align start).
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { afterAll, expect, it, vi } from "vitest";
+import * as engine from "../src/admin/leadgen/inspector/engine";
+import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
+import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { miniDocument } from "./helpers/mini-dom";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => vi.unstubAllGlobals());
+ensureDynamicRegistered();
+
+type Live = { section: string; node: Record<string, unknown> & { dyn?: Record<string, unknown>; props: Record<string, unknown> } };
+const parts = (JSON.parse(readFileSync(new URL("./fixtures/w3-walkfit-parts.json", import.meta.url), "utf8")) as {
+  parts: Record<string, Live>;
+}).parts;
+
+function stored(name: string, edit?: (node: Record<string, unknown> & { props: Record<string, unknown> }) => void): LeadgenComponentNode {
+  const { dyn, client_validation: _v, ...node } = structuredClone(parts[name]!.node);
+  const props: Record<string, unknown> = { ...node.props };
+  if (dyn && Object.keys(dyn).length) props.dyn = dyn;
+  const out = { ...node, props };
+  edit?.(out);
+  return out as unknown as LeadgenComponentNode;
+}
+
+function open(entry: string, node: LeadgenComponentNode) {
+  const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: [entry] }));
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+    select(node: LeadgenComponentNode): void; collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
+    studio?: Record<string, unknown>;
+  };
+  return { document, inspector };
+}
+
+function row(document: ReturnType<typeof miniDocument>, id: string) {
+  const field = document.querySelector(`[data-insp-control="${id}"]`)!;
+  return {
+    field,
+    options: () => field.querySelectorAll("[data-insp-option]").map(b => [b.getAttribute("data-insp-option"), b.hasAttribute("disabled")]),
+    pressed: () => field.querySelectorAll('[aria-pressed="true"]').map(b => b.getAttribute("data-insp-option")),
+    pick: (option: string) => field.querySelectorAll("[data-insp-option]").find(b => b.getAttribute("data-insp-option") === option)!.click(),
+  };
+}
+
+const look = "part-picture-answers/style/look";
+const width = "part-picture-answers/style/width";
+
+it("Picture answers Look and Width are bound (not pending) with the catalogue options", () => {
+  const { document, inspector } = open("part-picture-answers", stored("body_type"));
+  inspector.select(stored("body_type"));
+  for (const id of [look, width]) expect(row(document, id).field.querySelector("[data-insp-pending-note]"), id).toBeNull();
+  expect(row(document, look).options()).toEqual([
+    ["Photo with label bar", false], ["Round photo rising above", true], ["Label on the photo", true],
+    ["Label under the photo", true], ["Picture on the right", false], ["Small icon", true],
+  ]);
+  expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
+  expect(row(document, width).options()).toEqual([
+    ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom (drag the edge)", true],
+  ]);
+});
+
+it("Look: untouched writes nothing; Picture on the right writes only choice_look.look; Photo with label bar removes it", () => {
+  const node = stored("body_type");
+  const before = JSON.stringify(node);
+  const untouched = open("part-picture-answers", node);
+  untouched.inspector.select(node);
+  expect(untouched.inspector.collect(node).changed).toBe(false);
+  row(untouched.document, look).pick("Photo with label bar");
+  expect(JSON.stringify(untouched.inspector.collect(node).record)).toBe(before);
+
+  const right = open("part-picture-answers", node);
+  right.inspector.select(node);
+  row(right.document, look).pick("Picture on the right");
+  const saved = right.inspector.collect(node);
+  expect(saved.changed).toBe(true);
+  expect(saved.record).toEqual(stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { look: "picture_right" } }; }));
+  expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+
+  // Back to Photo with label bar: the look goes, a hidden label stays.
+  const withLabel = stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { look: "picture_right", label: "hidden" } }; });
+  const back = open("part-picture-answers", withLabel);
+  back.inspector.select(withLabel);
+  expect(row(back.document, look).pressed()).toEqual(["Picture on the right"]);
+  row(back.document, look).pick("Photo with label bar");
+  const cleared = back.inspector.collect(withLabel).record;
+  expect(cleared).toEqual(stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { label: "hidden" } }; }));
+  expect(validateSectionContent({ components: [cleared] }).errors).toEqual([]);
+});
+
+it("Width: Small writes design_overrides.size.width only, and the grid draws that max-width", () => {
+  const node = stored("body_type");
+  const { document, inspector } = open("part-picture-answers", node);
+  inspector.select(node);
+  row(document, width).pick("Small");
+  const saved = inspector.collect(node).record;
+  expect(saved).toEqual(stored("body_type", n => { n.design_overrides = { ...(n.design_overrides as object), size: { width: "s" } }; }));
+  expect(validateSectionContent({ components: [saved] }).errors).toEqual([]);
+  const html = renderComponent(saved as never, getFunnelDesign("default"));
+  expect(html).toMatch(/<div class="lg-card-grid"[^>]*style="[^"]*max-width:/);
+  expect(renderComponent(node as never, getFunnelDesign("default"))).not.toMatch(/<div class="lg-card-grid"[^>]*style="[^"]*max-width:/);
+});
+
+// The walk-fit 09 Columns as the builder saved it (col7-saved.png): Picture then Multi-select.
+function columns(order: ("target_picture" | "target_zones")[]): LeadgenComponentNode {
+  return {
+    type: "Columns", question_id: "q_w3_columns", props: { ratio: "40/60", mobile: "keep", align: "start" },
+    children: order.map(name => stored(name)),
+  } as unknown as LeadgenComponentNode;
+}
+
+it("Columns: the Left column row lists the first part, the Right column row the second, each with a move", () => {
+  const node = columns(["target_picture", "target_zones"]);
+  const { document, inspector } = open("part-columns", node);
+  const moves: [string, number][] = [];
+  inspector.studio = { state: () => ({ public_id: "lgs_01M9FE8JBFYAJVGKV975MP307B" }), selected: () => node, select() {}, move(qid: string, delta: number) { moves.push([qid, delta]); return true; } };
+  inspector.select(node);
+  const text = (id: string) => document.querySelector(`[data-insp-control="part-columns/content/${id}"]`)!
+    .querySelectorAll("li").map(li => li.childNodes[0]!.textContent);
+  expect(text("left-column")).toHaveLength(1);
+  expect(text("right-column")).toHaveLength(1);
+  const right = document.querySelector('[data-insp-control="part-columns/content/right-column"]')!;
+  expect(right.querySelector("li")!.textContent).toContain("Move to the left column");
+  right.querySelector("li")!.querySelectorAll("button").find(b => b.textContent === "Move to the left column")!.click();
+  expect(moves).toEqual([["q_mxh8x9by_24a7", -1]]);
+  // Opening and listing write nothing.
+  expect(inspector.collect(node).changed).toBe(false);
+});
+
+it("Columns: the Studio move puts the list in the left column and the picture in the right (one swap, nothing else)", () => {
+  const section = { components: [columns(["target_picture", "target_zones"])] };
+  const view: StudioSectionView = {
+    public_id: "lgs_01M9FE8JBFYAJVGKV975MP307B", section_name: "WF 09 target zones", status: "active", activity: "Walk challenge",
+    vertical: "Walking", headline_text: "Choose your target zones", subheadline_text: null, continue_mode: "button",
+    address_validation_enabled: false, content: section as never,
+  };
+  const html = renderSectionStudio(view, {
+    status: "ok", publishable: true, required_fields_total: 1, required_mapped_total: 1, required_missing_total: 0,
+  }, "", false, 0, false, [], { live: true, sectionPublicId: view.public_id, quoteId: null });
+  const document = miniDocument('<html><body>' + html + '<script id="lg-section-data" type="application/json">' +
+    JSON.stringify(view).replace(/</g, "\\u003c") + "</script></body></html>");
+  const source = SECTION_STUDIO_SCRIPT;
+  const firstPaint = source.indexOf("  // --- first paint");
+  expect(firstPaint).toBeGreaterThan(0);
+  const window = { location: { search: "?inspector=2" }, addEventListener() {} } as Record<string, unknown> & {
+    __LG_INSPECTOR__?: { studio: { move(qid: string, delta: number): boolean } };
+  };
+  const island = runInNewContext(source.slice(0, firstPaint) + `
+    return { select: selectComponent, state: function () { return state; } };
+  }());`, {
+    document, window, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(), fetch: vi.fn(() => new Promise(() => {})),
+  }) as { select(id: string): void; state(): { content: { components: LeadgenComponentNode[] } } };
+  island.select("q_w3_columns");
+  expect(window.__LG_INSPECTOR__!.studio.move("q_mxh8x9by_24a7", -1)).toBe(true);
+  const after = island.state().content.components[0]!;
+  expect(after).toEqual(columns(["target_zones", "target_picture"]));
+  // The ends refuse.
+  expect(window.__LG_INSPECTOR__!.studio.move("q_mxh8x9by_24a7", -1)).toBe(false);
+}, 120_000);

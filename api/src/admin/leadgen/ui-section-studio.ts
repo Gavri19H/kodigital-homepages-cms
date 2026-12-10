@@ -5196,6 +5196,17 @@ function studioInspectorClient(live: boolean): string {
       if (copy) { selectComponent(copy.question_id); }
       return copy;
     },
+    // W3: the outline's move (moveWithin: a swap with the neighbour, one Undo step). Columns places its parts by order.
+    move: function (qid, delta) {
+      var ref = findRef(qid);
+      if (!ref || (delta !== 1 && delta !== -1)) { return false; }
+      var to = ref.index + delta;
+      if (to < 0 || to >= ref.list.length) { return false; }
+      moveWithin(qid, delta);
+      // Re-open the container so its panel and the outline show the new order.
+      selectComponent(ref.parent ? ref.parent.question_id : qid);
+      return true;
+    },
     openTab: function (name) {
       if (typeof name !== 'string') { return false; }
       var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
