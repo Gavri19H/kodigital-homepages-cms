@@ -15,7 +15,7 @@ import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { renderAnalyticsPanel } from "../src/admin/leadgen/quotes-tabs/analytics";
 import { mintPublicId } from "../src/leadgen/ids";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -188,8 +188,8 @@ describe("quote-area bindings through the admin routes", () => {
   const changes = [
     { control: "progress/remember-progress", input: false, path: "remember", expected: { ...flow, remember: undefined } },
     { control: "progress/keep-progress-for", input: 31, path: "remember.days", expected: { ...flow, remember: { days: 31 } } },
-    { control: "links-to-a-screen/who-can-open-it", input: "Returning visitors", path: "links.1.who",
-      expected: { ...flow, links: [flow.links[0], { ...flow.links[1], who: "returning" }] } },
+    // contract WC-10c: Who can open it is per link row and is edited in the moved Flow form's link rows
+    // (wc-10b-flow-panel.test.ts), not by an inspector scalar without a row picker.
     { control: "from-the-link/keep-ad-details-for-90-days", input: false, path: "ads", expected: { ...flow, ads: undefined } },
     { control: "from-the-link/apply-codes-from-the-link-promo-coupon-ref", input: false, path: "codes",
       expected: { ...flow, codes: undefined } },
@@ -220,7 +220,17 @@ describe("quote-area bindings through the admin routes", () => {
     await put("flow", baseline);
     const { record } = await open("flow");
     const document = miniDocument(renderInspectorV2({ quoteId: 17, live: true, sectionPublicId: null }, { entries: ["fn-visits"] }));
-    const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+    // contract WC-10b: fn-visits now mounts the Flow form block (funnel-board), which needs customElements and
+    // insertBefore. This page has no Flow form, so the block shows its "could not be found" line.
+    const window = { customElements: { get() {}, define() {} }, HTMLElement: class {} };
+    document.root.all().forEach(node => Object.assign(node, { insertBefore(child: MiniNode, before: MiniNode | null) {
+      if (!before) return node.appendChild(child);
+      child.parentNode?.removeChild(child);
+      node.childNodes.splice(node.childNodes.indexOf(before), 0, child);
+      child.parentNode = node;
+      return child;
+    } }));
+    const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window });
     inspector.populate("fn-visits", record, { owner: "quote-area:flow", row: 1 });
     const remember = document.querySelector('[data-insp-control="fn-visits/progress/remember-progress"] input')!;
     expect(remember.checked).toBe(false);
