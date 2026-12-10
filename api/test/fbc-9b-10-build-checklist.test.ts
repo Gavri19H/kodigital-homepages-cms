@@ -512,7 +512,11 @@ describe("Build checklist", () => {
     const claimed = new Set([...checklist, measurement].map(c => c.id));
     // Scope this check to the checklist task's own claims (contract C14, L9b-29).
     expect(spec.pending.filter(id => claimed.has(id))).toEqual([]);
-    expect(spec.pending).toContain(conversion.id);
-    expect(spec.pendingReasons?.[conversion.id]).toContain("every Purchase cell of the selected connector");
+    // L9b-INT6-2 (607edae4) binds Conversion label through offers-legacy; it is no longer pending.
+    expect(spec.pending).not.toContain(conversion.id);
+    expect(spec.bindings[conversion.id]).toMatchObject({
+      kind: "widget", widget: "offers-legacy", covers: [conversion.id], owns: ["plan"],
+      config: { connector: "google_ads", selector: '[name="conversion_label"]', field: "plan" },
+    });
   });
 });
