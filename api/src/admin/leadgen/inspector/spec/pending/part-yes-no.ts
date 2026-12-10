@@ -7,7 +7,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-yes-no/content/yes-label": questions,
   "part-yes-no/content/no-label": questions,
   "part-yes-no/content/saved-as": questions,
-  "part-yes-no/content/pre-picked-answer": questions,
   "part-yes-no/content/help-line": questions,
   "part-yes-no/content/values-from-answers": questions,
   "part-yes-no/content/advanced/part-id": questions,

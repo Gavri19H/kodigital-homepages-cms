@@ -8,7 +8,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-multi-select/content/least-picks": questions,
   "part-multi-select/content/most-picks": questions,
   "part-multi-select/content/if-the-answer-is-wrong-too-few-picked-say": questions,
-  "part-multi-select/content/pre-picked-answers": questions,
   "part-multi-select/content/help-line-under-the-answers": questions,
   "part-multi-select/content/answer-order": questions,
   "part-multi-select/content/units-for-these-answers/units": questions,

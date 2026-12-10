@@ -216,13 +216,6 @@ it("changing icon place keeps both boolean answer values", () => {
   expected.props.dyn.answer_media = { ...original, place: "top" };
   expect(errors(expected)).not.toEqual([]);
 });
-it("keeps the native boolean default pending until the shared section validator checks it", () => {
-  const node = stored("yes");
-  node.props.default = false;
-  const ui = open("yes", node);
-  expect(ui.field("content/pre-picked-answer").querySelector("[data-insp-pending-note]")).not.toBeNull();
-  expect(ui.save()).toEqual(node);
-});
 it("the consent look draws the stored default on the canvas and removes incompatible links only for buttons", async () => {
   const node = stored("tick");
   node.props.dyn.linked_words = { links: [{ words: "Terms", url: "/terms" }] };
@@ -301,4 +294,34 @@ it("requests the binary pack only for a configured component and creates no sett
   }
   expect(loaded({ binary_look: { yes_fill: "soft" } })).toContain("r6-p02-binary");
   expect(group!.validate({ injected: "url(a)" }, stored("yes"))).not.toEqual([]);
+});
+
+it("pre-picked Yes / No reads a legacy false, stores only the boolean edit, and clears the stored value on None", () => {
+  const node = stored("yes"); node.props.default = false;
+  const ui = open("yes", node), control = "content/pre-picked-answer";
+  expect(ui.field(control).querySelector("[data-insp-pending-note]")).toBeNull();
+  const select = ui.field(control).querySelector("select")!;
+  expect(select.querySelectorAll("option").map(o => o.textContent)).toEqual(["None", "Yes", "No"]);
+  expect(select.value).toBe("false");
+  expect(ui.inspector.seedNewPart("TwoButtonYesNo")).not.toHaveProperty("defaultValue");
+  select.value = "true"; select.fire("change");
+  const expected = structuredClone(node); delete expected.props.default; expected.props.defaultValue = true;
+  expect(ui.save()).toEqual(expected); expect(errors(expected)).toEqual([]);
+  const again = open("yes", expected), picker = again.field(control).querySelector("select")!;
+  expect(picker.value).toBe("true");
+  picker.value = ""; picker.fire("change");
+  const cleared = structuredClone(expected); delete cleared.props.defaultValue;
+  expect(again.save()).toEqual(cleared);
+});
+
+it("pre-picked Yes / No rejects malformed canonical or legacy values at the matching server path", () => {
+  const node = stored("yes");
+  for (const field of ["defaultValue", "default"]) {
+    for (const value of [true, false]) { node.props[field] = value; expect(errors(node)).toEqual([]); }
+    for (const value of ["maybe", null, 1, {}, []]) {
+      node.props[field] = value;
+      expect(errors(node).some(issue => issue.path.endsWith("." + field)), field + " " + JSON.stringify(value)).toBe(true);
+    }
+    delete node.props[field];
+  }
 });

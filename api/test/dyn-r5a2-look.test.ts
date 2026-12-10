@@ -30,9 +30,6 @@ function openStudio() {
     subheadline_text: row!.subheadline_text ?? null, continue_mode: row!.continue_mode ?? "button",
     address_validation_enabled: false, content: content(),
   };
-  // The swap remains inside Multi-select throughout this real Studio round trip.
-  const render = engine.renderInspectorV2;
-  vi.spyOn(engine, "renderInspectorV2").mockImplementation(context => render(context, { entries: ["part-multi-select"] }));
   const html = renderSectionStudio(view, {
     status: "ok", publishable: true, required_fields_total: 1, required_mapped_total: 1, required_missing_total: 0,
   }, "", false, 0, false, [], { live: true, sectionPublicId: row!.public_id, quoteId: null });
@@ -81,7 +78,7 @@ it("Walk 07: Icon cards -> each list look -> Icon cards keeps answers, ids and e
   expect(swap({ option: "Icon cards", type: "MultiChoiceCardGroup" })).toBe(true);
   expect(JSON.stringify(island.selected())).toBe(original);
   expect(island.collectSection().content_json).toBe(row!.content_json);
-}, 60_000); // Booting Studio takes seconds here and about 3x longer on the GitHub runner.
+}, 600_000); // Booting the full Studio (every part entry, C-19: not narrowed) takes long under load and on the GitHub runner.
 
 it("draws the Multi-select Look enabled, shows the stored look, and opening or re-picking it writes nothing", () => {
   const node = stored();

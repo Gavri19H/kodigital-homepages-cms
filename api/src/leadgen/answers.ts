@@ -37,6 +37,7 @@ import {
   type LeadgenPayloadSchema,
   type LeadgenTransformStep,
 } from "./payload";
+import { answersEqual } from "../public/leadgen/runtime/state";
 import { COMPONENT_CATALOG } from "../public/leadgen/components/registry";
 // R2 P1 FIX-FIRST (BLOCKER 3) — the visibility gate on default application.
 // evaluateDependencies is THE server-side dependency evaluator (its op truth is
@@ -616,7 +617,7 @@ export function normalizeAnswers(
       if (touched) {
         // A touched value equal to the pre-set default is a CONFIRMED default.
         source =
-          spec.hasDefault && normalized !== undefined && normalized === normalizedDefault
+          spec.hasDefault && normalized !== undefined && answersEqual(normalized, normalizedDefault)
             ? "user_confirmed_default"
             : "user_selected";
       } else {

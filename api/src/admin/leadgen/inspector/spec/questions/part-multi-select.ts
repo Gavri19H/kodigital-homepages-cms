@@ -48,6 +48,10 @@ const bindings: Record<ControlId, Binding> = {
   ...std(entry),
   // W3 + P02 (FULL-INT merge): "Question label on the page" is one of the rows the r6-p02 look widget covers (below),
   // so it is not bound a second time here (C-15: one control per catalogue row).
+  [control("pre-picked-answers")]: {
+    kind: "widget", widget: "r6-p02", config: { use: "default" }, covers: [control("pre-picked-answers")],
+    owns: ["props.defaultValue", "props.default"],
+  },
   // WC-3: Studio's answer rows plus the catalogue's "Clears the others" column (only_this.values).
   [answers]: {
     kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices", "props.dyn.only_this"], config: { use: "multi" },
@@ -165,9 +169,7 @@ const bindings: Record<ControlId, Binding> = {
 export const part: EntrySpecPart = {
   entry,
   bindings,
-  pendingReasons: mechanismRows("part-multi-select", {
-    [control("pre-picked-answers")]: "NEEDS: validated multi-answer defaults and a picker for this part’s saved answers. Section validation rejects props.defaultValue on Multi-select.",
-  }, "INLINE"),
+  pendingReasons: mechanismRows("part-multi-select", {}, "INLINE"),
   // The Multi-select tile already maps MultiChoiceCardGroup in parts-questions.ts.
   typeMap: {},
 };

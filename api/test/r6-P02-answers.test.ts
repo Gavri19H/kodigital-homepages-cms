@@ -263,3 +263,20 @@ it("preserves native pictures for restoring a hidden answer, validates the visib
   expect(group.validate(picture(""), edited)).not.toEqual([]);
   expect(group.previewMarkup!(picture("A second Buick"), edited, html)).toContain('alt="A second Buick"');
 });
+
+it("removes a deleted pre-picked answer from both carriers while retaining every other stored default", () => {
+  const ui = open(40, null, node => {
+    const [first, second] = node.choices!;
+    node.props = { ...node.props, default: [second!.value, first!.value], defaultValue: [second!.value] };
+  });
+  expect(ui.saved()).toEqual(ui.original);
+  ui.choose(1);
+  ui.pick(table + "/content/row-tools", "Remove");
+  const node = ui.answer(), original = ui.original.components.find(n => n.question_id === node.question_id)!;
+  const expected = structuredClone(original);
+  expected.choices!.splice(1, 1);
+  expected.props!.default = [original.choices![0]!.value];
+  delete expected.props!.defaultValue;
+  expect(node).toEqual(expected);
+  expect(validateSectionContent(ui.saved()).errors).toEqual([]);
+});

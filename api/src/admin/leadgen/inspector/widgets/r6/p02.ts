@@ -186,7 +186,7 @@ const canvasUnitCss = `
 registerInspectorWidget({
   id: "r6-p02", lane: "3",
   owns: ["props.dyn.choice_units", "props.dyn.answer_order", "props.dyn.choice_look",
-    "props.dyn.multi_style", "props.selected_marker", "design_overrides.columns"],
+    "props.dyn.multi_style", "props.selected_marker", "design_overrides.columns", "props.defaultValue", "props.default"],
   source: {
     kind: "script",
     html: () => "",
@@ -391,17 +391,79 @@ registerInspectorWidget({
     if (look && look !== view.initialLook) editLeaf(scratch, unitsPath, 'switch_look', switchLooks[look]);
     if (place && place !== view.initialPlace) editLeaf(scratch, unitsPath, 'switch_place', switchPlaces[place]);
   }
+  function mountDefault(slot, ctx) {
+    var select = document.createElement('select');
+    select.className = 'form-select';
+    var multiple = ctx.controlId.indexOf('part-multi-select/') === 0;
+    select.setAttribute('aria-label', multiple ? 'Pre-picked answers' : 'Pre-picked answer');
+    if (multiple) select.setAttribute('multiple', '');
+    slot.appendChild(select);
+    slot.defaultSelect = select;
+    select.addEventListener('change', function () {
+      slot.defaultChanged = true;
+      if (!multiple) return;
+      var options = Array.from(select.querySelectorAll('option'));
+      var none = options[0], picked = options.slice(1);
+      if (none.selected && !slot.defaultNoneSelected) picked.forEach(function (o) { o.selected = false; });
+      none.selected = !picked.some(function (o) { return o.selected; });
+      slot.defaultNoneSelected = none.selected;
+    });
+  }
+  function populateDefault(record, slot) {
+    var select = slot.defaultSelect, multiple = record.type === 'MultiChoiceCardGroup';
+    var props = record.props || {};
+    var saved = props.defaultValue !== undefined ? props.defaultValue : props.default;
+    var list = multiple ? (Array.isArray(saved) ? saved : []) : (typeof saved === 'boolean' ? [saved] : []);
+    slot.defaultInitial = list;
+    slot.defaultChanged = false;
+    select.textContent = '';
+    function add(value, label) {
+      var option = document.createElement('option');
+      option.value = value === undefined ? '' : String(value);
+      option.textContent = label;
+      option.storedDefaultValue = value;
+      select.appendChild(option);
+      option.selected = value === undefined ? !list.length : list.includes(value);
+    }
+    add(undefined, 'None');
+    if (multiple) {
+      var seen = new Set();
+      (record.choices || []).forEach(function (choice) {
+        if (seen.has(choice.value)) return;
+        seen.add(choice.value);
+        add(choice.value, choice.label);
+      });
+      slot.defaultNoneSelected = !list.length;
+    } else {
+      add(true, 'Yes'); add(false, 'No');
+      select.value = list.length ? String(list[0]) : '';
+    }
+  }
+  function collectDefault(record, slot) {
+    if (!slot.defaultChanged) return;
+    var select = slot.defaultSelect, multiple = record.type === 'MultiChoiceCardGroup';
+    var picked = multiple ? Array.from(select.querySelectorAll('option')).filter(function (item) {
+      return item.selected && item.storedDefaultValue !== undefined;
+    }).map(function (item) { return item.storedDefaultValue; }) : select.value === '' ? [] : [select.value === 'true'];
+    var original = slot.defaultInitial;
+    if (picked.length === original.length && picked.every(function (value) { return original.includes(value); })) return;
+    writePath(record, 'props.defaultValue', picked.length ? (multiple ? picked : picked[0]) : undefined);
+    writePath(record, 'props.default', undefined);
+  }
   window.__LG_INSPECTOR__.widget('r6-p02', {
     mount: function (slot, ctx) {
-      if (ctx.config.use === 'units') mountUnits(slot, ctx);
+      if (ctx.config.use === 'default') mountDefault(slot, ctx);
+      else if (ctx.config.use === 'units') mountUnits(slot, ctx);
       else mountLooks(slot, ctx);
     },
     populate: function (record, slot, ctx) {
-      if (ctx.config.use === 'units') populateUnits(record, slot, ctx);
+      if (ctx.config.use === 'default') populateDefault(record, slot);
+      else if (ctx.config.use === 'units') populateUnits(record, slot, ctx);
       else populateLooks(record, slot);
     },
     collect: function (scratch, slot, ctx) {
-      if (ctx.config.use === 'units') collectUnits(scratch, slot, ctx);
+      if (ctx.config.use === 'default') collectDefault(scratch, slot);
+      else if (ctx.config.use === 'units') collectUnits(scratch, slot, ctx);
       else collectLooks(scratch, slot);
     }
   });`,
@@ -976,14 +1038,21 @@ ${sectionContextReaders}
   }
   function pruneDeletedAnswer(record, choice) {
     var key = String(choice.value), options = dyn(record);
-    if (record.choices.some(function (other) { return String(other.value) === key; })) return;
-    var props = record.props || {};
-    if (Array.isArray(props.defaultValue) && props.defaultValue.some(function (v) { return String(v) === key; })) {
-      var kept = props.defaultValue.filter(function (v) { return String(v) !== key; });
-      if (kept.length) props.defaultValue = kept; else delete props.defaultValue;
-    } else if (props.defaultValue != null && !Array.isArray(props.defaultValue) && String(props.defaultValue) === key) {
-      delete props.defaultValue;
+    var props = record.props || {}, multi = record.type === 'MultiChoiceCardGroup';
+    function matches(value) { return multi ? value === choice.value : String(value) === key; }
+    if (!record.choices.some(function (row) { return matches(row.value); })) {
+      (multi ? ['defaultValue', 'default'] : ['defaultValue']).forEach(function (carrier) {
+        var stored = props[carrier];
+        if (Array.isArray(stored)) {
+          var kept = stored.filter(function (value) { return !matches(value); });
+          if (kept.length === stored.length) return;
+          if (kept.length) props[carrier] = kept; else delete props[carrier];
+        } else if (stored != null && matches(stored)) {
+          delete props[carrier];
+        }
+      });
     }
+    if (record.choices.some(function (other) { return String(other.value) === key; })) return;
     var only = options.only_this;
     if (only && only.values.includes(key)) {
       var values = only.values.filter(function (v) { return v !== key; });

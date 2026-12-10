@@ -71,7 +71,7 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     ...editor("exclusive", ["clears-the-other-answers-multi-select"], ["props.dyn.only_this"], { forTypes: ["MultiChoiceCardGroup"] }),
     ...editor("offers", ["value-sent-to-each-offer"], ["answer_maps"], { owner: "section" }),
     ...editor("destination", ["next-screen-after-this-answer"], ["props.dyn.after_answer"]),
-    ...editor("tools", ["row-tools"], ["choices", "props.defaultValue", "props.dyn.hidden_answer_media", "props.dyn.only_this", "props.dyn.answer_media",
+    ...editor("tools", ["row-tools"], ["choices", "props.defaultValue", "props.default", "props.dyn.hidden_answer_media", "props.dyn.only_this", "props.dyn.answer_media",
       "props.dyn.after_answer", "props.dyn.choice_units"]),
     ...editor("overlay", ["show-which-offer-each-answer-reaches-editor-only"], []),
     ...editor("routing", ["answers-drive-routing"], []),

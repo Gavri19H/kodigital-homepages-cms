@@ -4756,36 +4756,37 @@ export function validateSectionContent(
       }
     }
 
-    // Rework §6.4 — defaults for choice groups. A single-select choice group
-    // (default_kind 'choice' — Buttons / Icon cards / Image cards) may carry a
-    // props.defaultValue that MUST be one of its choice values. A multi-select
-    // (MultiChoiceCardGroup) has NO default in v1 — a defaultValue there is a
-    // save error. Dropdown/YesNo/Slider keep their EXISTING default handling
-    // (untouched here). config-dto projects props.defaultValue → default_answer.
-    // F18: ignored while the Source is Vehicle database (see vehicleOn above).
-    if (props["defaultValue"] !== undefined && !vehicleOn) {
-      if (type === "MultiChoiceCardGroup") {
-        push(
-          "invalid_field_prop",
-          `${base}.props.defaultValue`,
-          "Multi-select cards have no single default answer. Remove the default.",
-        );
-      } else if (cap.default_kind === "choice") {
-        const choiceValues = new Set<string>(
-          (Array.isArray(raw["choices"]) ? raw["choices"] : [])
-            .filter(isRecord)
-            .map((c) => c["value"])
-            .filter(isChoicePrimitive)
-            .map((v) => String(v)),
-        );
-        const dv = props["defaultValue"];
-        if (isChoicePrimitive(dv) && !choiceValues.has(String(dv))) {
-          push(
-            "invalid_choice",
-            `${base}.props.defaultValue`,
-            `The default answer '${String(dv)}' is not one of this question's answers. Pick one of its answers, or clear the default.`,
-          );
+    // The visitor and server accept both carriers, with defaultValue first. The
+    // editor clears the older default only after the person changes this field.
+    if (!vehicleOn && (type === "MultiChoiceCardGroup" || type === "TwoButtonYesNo")) {
+      for (const key of ["defaultValue", "default"]) {
+        const value = props[key];
+        if (value === undefined) continue;
+        const path = `${base}.props.${key}`;
+        if (type === "TwoButtonYesNo") {
+          if (typeof value !== "boolean") push("invalid_field_prop", path, "Choose Yes or No, or clear the default answer.");
+        } else if (!Array.isArray(value)) {
+          push("invalid_field_prop", path, "Multi-select cards have no single default answer. Pick one or more answers from the list.");
+        } else {
+          const choices = new Set((Array.isArray(raw["choices"]) ? raw["choices"] : [])
+            .filter(isRecord).map(choice => choice["value"]).filter(isChoicePrimitive));
+          if (!value.length || new Set(value).size !== value.length || value.some(v => !choices.has(v))) {
+            push("invalid_choice", path, "Choose existing answers once each, or clear the pre-picked answers.");
+          }
         }
+      }
+    } else if (props["defaultValue"] !== undefined && !vehicleOn && cap.default_kind === "choice") {
+      const choiceValues = new Set<string>(
+        (Array.isArray(raw["choices"]) ? raw["choices"] : [])
+          .filter(isRecord).map(c => c["value"]).filter(isChoicePrimitive).map(v => String(v)),
+      );
+      const dv = props["defaultValue"];
+      if (isChoicePrimitive(dv) && !choiceValues.has(String(dv))) {
+        push(
+          "invalid_choice",
+          `${base}.props.defaultValue`,
+          `The default answer '${String(dv)}' is not one of this question's answers. Pick one of its answers, or clear the default.`,
+        );
       }
     }
 

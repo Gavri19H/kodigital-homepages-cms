@@ -11,6 +11,8 @@ import { validateSectionContent, type LeadgenComponentNode } from "../src/public
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
+import { normalizeAnswers } from "../src/leadgen/answers";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
@@ -314,4 +316,70 @@ it("applies an answer's marker only to its own row when two saved values match",
     markMultiOverrides(grid, projected.own_markers);
     expect(flags(host)).toEqual(sameAnalytics ? [false, true] : [true, false]);
   }
+});
+
+it("pre-picked Multi-select answers read the stored list, edit only the defaults, and clear both carriers on None", () => {
+  const node = walk();
+  const [first, , third] = node.choices!;
+  node.choices!.push({ ...first!, value: 27, analytics_id: "hours_slept" });
+  node.props!.default = [third!.value, first!.value];
+  const ui = page(node), field = ui.field("content/pre-picked-answers");
+  const select = field.querySelector("select")!;
+  expect(field.querySelector("[data-insp-pending-note]")).toBeNull();
+  expect(select.hasAttribute("multiple")).toBe(true);
+  const choices = select.querySelectorAll("option") as Array<MiniNode & { selected: boolean }>;
+  expect(choices.filter(option => option.selected).map(option => option.value)).toEqual([String(first!.value), String(third!.value)]);
+  expect(ui.save()).toEqual({ changed: false, record: node });
+  expect(ui.api.seedNewPart(node.type)).not.toHaveProperty("defaultValue");
+  choices.forEach(option => { option.selected = [String(first!.value), "27"].includes(option.value); });
+  select.fire("change");
+  const next = structuredClone(node);
+  delete next.props!.default;
+  next.props!.defaultValue = [first!.value, 27];
+  validEdit(ui, next);
+
+  const reopened = page(next), control = reopened.field("content/pre-picked-answers").querySelector("select")!;
+  const options = control.querySelectorAll("option") as Array<MiniNode & { selected: boolean }>;
+  expect(options.filter(option => option.selected).map(option => option.value)).toEqual([String(first!.value), "27"]);
+  expect(reopened.save().changed).toBe(false);
+  options.forEach(option => { option.selected = option.value === ""; });
+  control.fire("change");
+  const cleared = structuredClone(next); delete cleared.props!.defaultValue;
+  validEdit(reopened, cleared);
+});
+
+it("pre-picked Multi-select answers accept only unique, existing values with their stored types", () => {
+  const node = walk();
+  node.choices!.push({ ...node.choices![0]!, value: 1, analytics_id: "sleep_rating" });
+  for (const field of ["defaultValue", "default"]) {
+    node.props![field] = [1];
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    for (const invalid of [1, "1", ["1"], [], ["unknown"], [1, 1], [null], [{}]]) {
+      node.props![field] = invalid;
+      expect(validateSectionContent({ components: [node] }).errors.some(e => e.path.endsWith("." + field)), JSON.stringify(invalid)).toBe(true);
+    }
+    delete node.props![field];
+  }
+});
+
+it("pre-picked Multi-select answers are the same default in the visitor config and server answer attribution", () => {
+  const node = walk(), content = { components: [node] }, field = node.internal_field!;
+  const values = node.choices!.slice(0, 2).map(choice => choice.value); node.props!.defaultValue = values;
+  expect(projectSectionComponents([node])[0]!.default_answer).toEqual({ value: values, answer_source: "default_applied" });
+  expect(normalizeAnswers(content, {}).answers[field]).toEqual(values);
+  expect(normalizeAnswers(content, {}).sources[field]).toBe("default_applied");
+  expect(normalizeAnswers(content, { [field]: { value: [...values], touched: true } }).sources[field]).toBe("user_confirmed_default");
+  expect(normalizeAnswers(content, { [field]: [values[0]] }).sources[field]).toBe("user_selected");
+});
+
+it("pre-picked Multi-select answers draw on the Studio canvas without setting any paragraph or question property", () => {
+  const node = walk();
+  node.props!.defaultValue = [node.choices![1]!.value];
+  const content = { components: [node] }, before = JSON.stringify(node);
+  const canvas = miniDocument(studioCanvasDocument(content, defaultFunnelDesign));
+  const marked = canvas.querySelectorAll('[data-lg-choice][aria-checked="true"]');
+  expect(marked.map(item => item.getAttribute("data-lg-choice"))).toEqual([String(node.choices![1]!.value)]);
+  expect(marked[0]!.classList.contains("lg-selected")).toBe(true);
+  expect(JSON.stringify(node)).toBe(before);
+  expect(validateSectionContent(content).errors).toEqual([]);
 });

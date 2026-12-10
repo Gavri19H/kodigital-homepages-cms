@@ -31,6 +31,10 @@ const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("pre-picked-answer")]: {
+    kind: "widget", widget: "r6-p02", config: { use: "default" }, covers: [control("pre-picked-answer")],
+    owns: ["props.defaultValue", "props.default"],
+  },
   [control("icon-for-yes-icon-for-no")]: {
     kind: "widget", widget: "r6-p02-3", config: { use: "yes-no" },
     covers: ["icon-for-yes-icon-for-no", "icon-on-each-answer", "icon-place",
@@ -113,9 +117,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const pendingReasons: Record<ControlId, string> = {
-  [control("pre-picked-answer")]: "NEEDS: components/content-schema.ts:4736 must reject a non-boolean props.defaultValue on TwoButtonYesNo.",
-};
+const pendingReasons: Record<ControlId, string> = {};
 
 // The key registry can arrive before the visitor validator. In particular choice_look
 // already validates other fields. Check this field in isolation before offering or seeding it.
