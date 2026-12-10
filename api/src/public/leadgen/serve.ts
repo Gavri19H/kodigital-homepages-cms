@@ -80,7 +80,7 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
-import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
+import { dynThemeCss, touchSafeAnswerHover, type ThemeRecordDyn } from "./designs/theme-dyn";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
@@ -1297,7 +1297,7 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
-    `<style>${chromeCss}</style>` +
+    `<style>${usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0 ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
     ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
