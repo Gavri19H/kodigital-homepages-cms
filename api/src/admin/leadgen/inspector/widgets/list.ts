@@ -426,7 +426,7 @@ registerInspectorWidget({
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
-    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word', 'props.scale.zones': 'zone' };
+    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word', 'props.scale.zones': 'zone', 'props.store_badges': 'badge' };
     var noun = (shape.fields && typedNouns[path]) || nouns[config.path.split('.').pop()] || 'item';
     if (shape.cells) noun = 'row';
     if (tableHeadings) noun = 'column';

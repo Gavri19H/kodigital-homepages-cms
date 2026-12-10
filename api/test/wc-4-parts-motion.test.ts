@@ -477,3 +477,54 @@ describe("Line chart: callout and zone (walk screens 18 and 38)", () => {
     valid(result.record);
   });
 });
+
+// Section 82 "Walk 38 paywall" (quote 16), a Rating there, verbatim. The store badge rows are the gap list's O-7b need.
+const walk38Rating = (): Node => JSON.parse(String.raw`{"type": "Rating", "question_id": "q_mxehg1qn_6904", "props": {"stars": 5, "colour": "accent", "show": "stars"}}`);
+
+describe("Rating: Store badges (walk screen 38)", () => {
+  const entry = "part-rating";
+  const suffix = "content/store-badges";
+
+  it("is bound to the badge rows, not pending", () => {
+    expect(spec.bindings[entry + "/" + suffix]).toBeDefined();
+    expect(spec.pending).not.toContain(entry + "/" + suffix);
+  });
+
+  it("saves nothing untouched, then stores two valid badges with their scores", () => {
+    const node = walk38Rating();
+    valid(node);
+    const bytes = JSON.stringify(node);
+    const ui = listUi(entry, suffix, node);
+    expect(ui.rows()).toHaveLength(0);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    ui.click("+ Add badge");
+    ui.click("+ Add badge");
+    expect(ui.slot.querySelectorAll("button").find(el => el.textContent === "+ Add badge")!.disabled).toBe(true);
+    const second = ui.input("Store 2");
+    second.value = second.querySelectorAll("option").find(option => option.textContent === "Google Play")!.value;
+    second.fire("change");
+    [["Score 1", "4.8"], ["Score 2", "4.9"]].forEach(([name, text]) => {
+      const input = ui.input(name!);
+      input.value = text!;
+      input.fire("input");
+    });
+    expect(ui.client.changes().map(change => change.path)).toEqual(["props.store_badges"]);
+    const result = ui.client.collect(node);
+    expect(result).toEqual({ changed: true, record: { ...node, props: { ...node.props,
+      store_badges: [{ store: "app_store", score: "4.8" }, { store: "google_play", score: "4.9" }] } } });
+    valid(result.record);
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("shows stored badges and keeps the last one", () => {
+    const node = walk38Rating();
+    node.props.show = "store_badges";
+    node.props.store_badges = [{ store: "google_play", score: "4.9" }];
+    valid(node);
+    const ui = listUi(entry, suffix, node);
+    expect(ui.shown(ui.input("Store 1"))).toBe("Google Play");
+    expect(ui.input("Score 1").value).toBe("4.9");
+    expect(ui.slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === "Remove item 1")!.disabled).toBe(true);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+  });
+});
