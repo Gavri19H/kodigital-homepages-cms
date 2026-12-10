@@ -73,6 +73,15 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("order", "Choose No first or Yes first."));
     }
   }
+  if (raw.circle_side !== undefined) {
+    if ((look.look ?? look.car_look) !== "list_circles") {
+      issues.push(invalid("circle_side", "Circle side is for List with circles only."));
+    } else if (raw.circle_side === "right") {
+      look.circle_side = raw.circle_side;
+    } else {
+      issues.push(invalid("circle_side", "Choose Right, or clear the setting for Left."));
+    }
+  }
   if (raw.dropdown_look !== undefined) {
     if (node.type !== "DropdownQuestion" && node.type !== "SearchableDropdownQuestion") {
       issues.push(invalid("dropdown_look", "The scroll wheel is for dropdown questions only."));
@@ -115,6 +124,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(layout && { "data-l2-look": layout }),
         ...(look.order === "no_first" && { "data-l2-order": look.order }),
         ...(look.dropdown_look && { "data-l2-wheel": "" }),
+        ...(look.circle_side && { "data-l2-circle": look.circle_side }),
       };
     },
     // The Studio canvas and preview pane run no client script, so draw each

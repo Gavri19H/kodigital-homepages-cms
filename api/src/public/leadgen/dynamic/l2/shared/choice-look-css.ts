@@ -20,6 +20,8 @@ export type ChoiceLook = BaseChoiceLook & {
   look?: AnswerLook;
   order?: "no_first" | "yes_first";
   dropdown_look?: "scroll_wheel";
+  // R5-A3: List with circles only. Absent = Left (the catalogue drawing).
+  circle_side?: "right";
 };
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
@@ -82,7 +84,6 @@ export function choiceLookCss(): string {
   // A placed icon can give a button its own flex direction and order. Keep
   // the new lists horizontal with the selection marker ahead of the icon.
   const mediaRow = `[data-l2-place]:not([data-lg-vehicle]):is(${list},${ticks}) > button[data-lg-choice]:not([hidden])`;
-  const tickMediaRow = `[data-l2-place]:not([data-lg-vehicle])${ticks} > button[data-lg-choice]:not([hidden])`;
   // Place the media in its own column so even a button's bare text stays in
   // the label column. The same grid accommodates card titles and subtitles.
   const picture = `${group}[data-component-type][data-l2-look="picture_right"]`;
@@ -102,11 +103,11 @@ export function choiceLookCss(): string {
 ${row}:not([hidden]){${rowLayout};box-sizing:border-box;width:100%;min-width:0;min-height:0;overflow-wrap:anywhere;text-align:left}
 ${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){${rowLayout};min-height:2.75rem;padding:.5rem .75rem;text-align:start}
 ${mediaRow}{flex-direction:row}
-${tickMediaRow}::before{order:-2}
+${mediaRow}::before{order:-2}
+${list}[data-l2-circle="right"][data-l2-circle] > button[data-lg-choice]:not([hidden])::before{order:1;margin-inline-start:auto}
 ${row} > ${markers},${tickRow} > ${markers}{position:absolute;visibility:hidden}
 ${row}::before,${tickRow}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
 ${tickRow}::before{order:-2;border-radius:0}
-${row}::before{order:1;margin-inline-start:auto}
 ${row}[aria-checked="true"]::before,${row}.lg-selected::before,${tickRow}[aria-checked="true"]::before{border-color:${brand};background-color:${brand};box-shadow:inset 0 0 0 2px ${card}}
 ${tickRow}[aria-checked="true"]::before{content:"✓" / "";display:grid;place-content:center;line-height:1;color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,${card}));box-shadow:0 0 0 1px ${card}}
 

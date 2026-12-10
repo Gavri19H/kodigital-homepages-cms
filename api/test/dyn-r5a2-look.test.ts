@@ -1,6 +1,6 @@
 // R5-A2: the Multi-select Look picker was drawn disabled ("Not available yet") although the catalogue
-// defines its looks and choice_look.look stores them. "List with circles" drew the circle on the left;
-// the source design (approved renders 01/05/08) puts the text on the left and the circle on the right.
+// defines its looks and choice_look.look stores them. Ruling C-6: "List with circles" follows the approved
+// catalogue drawing (circle on the left, ahead of the answer media); the catalogue has no circle-side control.
 // Driven on Walk 07 stress_symptoms as read back from the live section (fixtures/r5a2-walk-multi.json).
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -105,7 +105,7 @@ it("draws the Multi-select Look enabled, shows the stored look, and opening or r
   expect(JSON.stringify(saved.record)).toBe(before);
 });
 
-it.each(["ButtonAnswerGroup", "MultiChoiceCardGroup"])("List with circles on %s: emoji, then the text, then the circle at the far end", type => {
+it.each(["ButtonAnswerGroup", "MultiChoiceCardGroup"])("List with circles on %s: the circle first, as the catalogue draws it", type => {
   const base = stored();
   const node = {
     ...base, type, answer_type: type === "MultiChoiceCardGroup" ? "array" : "enum",
@@ -122,8 +122,9 @@ it.each(["ButtonAnswerGroup", "MultiChoiceCardGroup"])("List with circles on %s:
     expect(own.get("text-align")?.value).toBe("left");
     const circle = pseudos.get("::before")!;
     expect(circle.get("border-radius")?.value).toBe("50%");
-    expect(circle.get("order")?.value).toBe("1");
-    expect(circle.get("margin-inline-start")?.value).toBe("auto");
+    // ::before is the row's first box; nothing moves it after the label or pushes it to the far end.
+    expect(circle.get("order")?.value ?? "-2").toBe("-2");
+    expect(circle.get("margin-inline-start")).toBeUndefined();
   }
 });
 
@@ -137,4 +138,40 @@ it("keeps the tick box ahead of the answer media in List with tick boxes", () =>
     expect(box.get("order")?.value).toBe("-2");
     expect(box.get("margin-inline-start")).toBeUndefined();
   }
+});
+
+// R5-A3: choice_look.circle_side. Absent = Left (catalogue); "right" = text left, circle at the far end
+// (approved walk renders 01/05/08). Only List with circles accepts it.
+function circles(type: string, extra: Record<string, unknown>): LeadgenComponentNode {
+  const base = stored();
+  return {
+    ...base, type, answer_type: type === "MultiChoiceCardGroup" ? "array" : "enum",
+    props: { ...base.props, dyn: { ...(base.props!.dyn as Record<string, unknown>), choice_look: { look: "list_circles", ...extra } } },
+  } as LeadgenComponentNode;
+}
+
+it.each(["ButtonAnswerGroup", "MultiChoiceCardGroup"])("Circle side Right on %s: text left, circle at the far end", type => {
+  const node = circles(type, { circle_side: "right" });
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+  const html = renderComponent(node, defaultFunnelDesign);
+  expect(html).toContain('data-l2-circle="right"');
+  const elements = parseDom(`<main data-funnel-design="default-funnel">${html}</main>`);
+  const rules = [...rulesFor(funnelChromeCss(defaultFunnelDesign), "mobile"), ...rulesFor(answerMediaPreviewCss([node]), "mobile")];
+  const rows = elements.filter(el => el.attrs.has("data-lg-choice"));
+  expect(rows).toHaveLength(5);
+  for (const row of rows) {
+    const { own, pseudos } = computedLayers(rules, row, elements);
+    expect(own.get("text-align")?.value).toBe("left");
+    const circle = pseudos.get("::before")!;
+    expect(circle.get("order")?.value).toBe("1");
+    expect(circle.get("margin-inline-start")?.value).toBe("auto");
+  }
+});
+
+it("leaves List with circles without a circle side byte-identical, and refuses the side on other looks", () => {
+  const plain = circles("MultiChoiceCardGroup", {});
+  expect(renderComponent(plain, defaultFunnelDesign)).not.toContain("data-l2-circle");
+  expect(validateSectionContent({ components: [circles("MultiChoiceCardGroup", { circle_side: "left" })] }).errors).not.toEqual([]);
+  const ticks = circles("MultiChoiceCardGroup", { look: "list_ticks", circle_side: "right" });
+  expect(validateSectionContent({ components: [ticks] }).errors).not.toEqual([]);
 });
