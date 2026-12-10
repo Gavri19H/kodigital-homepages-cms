@@ -5,7 +5,7 @@ import { RENEWAL_LINE_TOKENS } from "../../../../public/leadgen/dynamic/l9/model
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { CONDITION_EDITOR_SCRIPT } from "../../dynamic/l7/condition-editor";
 import { checkoutMessageGroups } from "../../dynamic/l9/inspector";
-import { VISITOR_RULE_FIELDS } from "../../rule-fields";
+import { VISITOR_RULE_FIELDS } from "../../rule-fields-visitor";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ScalarBinding, SpecFile } from "../types";

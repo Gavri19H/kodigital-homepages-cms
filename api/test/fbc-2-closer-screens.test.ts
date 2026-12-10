@@ -285,7 +285,15 @@ it("opens the shipped panels without writing, then saves each Studio edit to its
     columns.value = "3"; columns.fire("change");
     const answerGap = field(document, settings, "Gap between answers on this section").querySelector("select")!;
     answerGap.value = "l"; answerGap.fire("change");
-    expect((await save()).status).toBe(200);
+    expect(ui.client.collectOwners().map(change => (change as { owner: string }).owner)).toEqual(["section"]);
+    // INT-M19 gate fix: the section settings panel edits the registered section record, and the
+    // real Save button sends exactly the changed section fields (a lost edit sent nothing).
+    const saveButton = document.getElementById("lg-section-save")! as MiniNode & { disabled: boolean };
+    const writesBeforeSave = writes().length;
+    saveButton.click();
+    await vi.waitFor(() => expect(writes()).toHaveLength(writesBeforeSave + 1));
+    await vi.waitFor(() => expect(saveButton.disabled).toBe(false));
+    expect([writes().at(-1)![1].method, writes().at(-1)![0]]).toEqual(["PATCH", path]);
     expect(JSON.parse(String(writes().at(-1)![1].body))).toEqual({
       dyn: { reveal: { reveal: "one_by_one" } }, design_overrides: { columnsDefault: 3, gapDefault: "l" },
     });
