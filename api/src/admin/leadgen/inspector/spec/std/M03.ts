@@ -10,8 +10,9 @@ import type { Binding, CatalogueControl } from "../../types";
 // own row helpers (ui-section-studio.ts joinRowBeside / leaveRow: eligibility, the three-part limit, contiguity and
 // the one-member remainder cleanup), so it binds as an action, never as a scalar of one part.
 //
-// part-button is not bound: its only type is ContinueButton, and the section validator refuses any `layout.row` on
-// it (content-schema.ts:2504–2511, LEADGEN_PLACEMENT_EXCLUDED_TYPES). Its reason row stays in spec/pending/M03.ts.
+// part-button (ContinueButton) is bound under ruling C-13: the section validator accepts `layout.row` (with `width`)
+// on it, the Studio row helpers accept it (rowEligible), and a Continue in a row stays in its row when the frame puts
+// the Continue below the content (presets.ts continueInRow).
 
 export const SIDE_BY_SIDE_ACTION = "r6-m03-side-by-side";
 export const SIDE_BY_SIDE_LABEL = "Side by side with the next part";
@@ -19,7 +20,7 @@ export const SIDE_BY_SIDE_NO = "No";
 export const SIDE_BY_SIDE_YES = "Yes (up to 3 in a row)";
 
 export const SIDE_BY_SIDE_ENTRIES: readonly string[] = [
-  "part-addon-offer", "part-address", "part-amount", "part-bars-chart", "part-beforeafter", "part-car", "part-card",
+  "part-addon-offer", "part-address", "part-amount", "part-bars-chart", "part-beforeafter", "part-button", "part-car", "part-card",
   "part-choice", "part-columns", "part-contact", "part-cycle", "part-date", "part-divider", "part-dropdown",
   "part-email", "part-foldout", "part-free-text", "part-grid", "part-group", "part-headline", "part-highlight",
   "part-iconlist", "part-in-page-progress", "part-legal", "part-line-chart", "part-loading-steps",

@@ -49,6 +49,8 @@ const script = `
     return node || null;
   }
   function eligible(node) {
+    // R6 C-13: the Studio's row eligibility (placement parts + the Button).
+    if (typeof rowEligible === 'function') return rowEligible(node);
     return typeof placementEligible === 'function' ? placementEligible(node) : true;
   }
   function members(list, rowId) {

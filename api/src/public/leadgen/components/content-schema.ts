@@ -2500,9 +2500,9 @@ function validatePlacementLayout(
     );
   }
   const layoutKeys = Object.keys(value);
-  // The Button's "Width in its row" goes through the shared width checks below.
-  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length === 1
-    && layoutKeys[0] === "width" && value["width"] !== undefined;
+  // The Button's "Width in its row" and "Side by side with the next part" (R6 C-13) go through the shared checks below.
+  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length >= 1
+    && layoutKeys.every(key => (key === "width" || key === "row") && value[key] !== undefined);
   if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
       "invalid_placement",

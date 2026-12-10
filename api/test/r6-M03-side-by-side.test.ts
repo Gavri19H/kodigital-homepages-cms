@@ -1,6 +1,7 @@
 // R6 M03 — Style › More placement / More style › "Side by side with the next part" (catalogue 0-shared.js:54:
-// No · Yes (up to 3 in a row), drawn No) on every part entry that has it, except the Button (ContinueButton: the
-// section validator refuses a row on it, content-schema.ts:2504–2511).
+// No · Yes (up to 3 in a row), drawn No) on every part entry that has it. FULL-INT ruling C-13: the Button
+// (ContinueButton) takes it too — the section validator accepts layout.row (with width) on it and a Continue in a row
+// stays in its row under a below-content Continue placement.
 //
 // Driven in the REAL Studio island (SECTION_STUDIO_SCRIPT up to first paint, inspector=2) on real stored parts read
 // from the repo's production fixtures (walk / walk-fit sections and screens). Entries with no stored instance in any
@@ -118,8 +119,8 @@ describe("binding", () => {
   const bindings = Object.assign({}, ...SPEC_FILES.map(file => file.bindings)) as Record<string, { kind: string; action?: string }>;
   const withControl = CATALOGUE.filter(entry => engine.allControlsOf([entry.id]).some(id => id.endsWith("/side-by-side-with-the-next-part")));
 
-  it("binds the catalogue control on the 51 part entries as the Studio row action; the Button stays pending", () => {
-    expect(SIDE_BY_SIDE_ENTRIES).toHaveLength(51);
+  it("binds the catalogue control on the 52 part entries as the Studio row action (the Button too, C-13)", () => {
+    expect(SIDE_BY_SIDE_ENTRIES).toHaveLength(52);
     for (const entry of SIDE_BY_SIDE_ENTRIES) {
       const id = controlOf(entry);
       const control = engine.allControlsOf([entry]).includes(id) && CATALOGUE.find(item => item.id === entry)!;
@@ -131,10 +132,10 @@ describe("binding", () => {
         expect(file.pendingReasons?.[id], id).toBeUndefined();
       }
     }
-    expect(bindings["part-button/style/more-style/side-by-side-with-the-next-part"]).toBeUndefined();
+    expect(bindings["part-button/style/more-style/side-by-side-with-the-next-part"]).toEqual({ kind: "action", action: SIDE_BY_SIDE_ACTION });
     // Entries owned by other slices keep their own binding or reason.
     const others = withControl.map(entry => entry.id).filter(id => !SIDE_BY_SIDE_ENTRIES.includes(id));
-    expect(others.sort()).toEqual(["part-answer-toast", "part-button", "part-checkout", "part-create-account",
+    expect(others.sort()).toEqual(["part-answer-toast", "part-checkout", "part-create-account",
       "part-exit-offer", "part-get-app", "part-plan-cards", "part-popup"]);
     for (const entry of ["part-checkout", "part-plan-cards", "part-get-app"]) {
       expect(bindings[controlOf(entry)]).toEqual({ kind: "action", action: "plan-side-by-side" });
@@ -158,14 +159,17 @@ describe("stored shape", () => {
   const a = () => textNode("q_m03_a"), b = () => textNode("q_m03_b"), c = () => textNode("q_m03_c"), d = () => textNode("q_m03_d");
   const inRow = (node: Node, row: string) => ({ ...node, layout: { row } });
 
-  it("accepts two or three contiguous parts in one row and refuses four, a gap, a bad id and the Continue button", () => {
+  it("accepts two or three contiguous parts in one row (the Continue button too, C-13) and refuses four, a gap and a bad id", () => {
     expect(placementErrors([inRow(a(), "r1"), inRow(b(), "r1")])).toEqual([]);
     expect(placementErrors([inRow(a(), "r1"), inRow(b(), "r1"), inRow(c(), "r1")])).toEqual([]);
     expect(placementErrors([inRow(a(), "r1"), inRow(b(), "r1"), inRow(c(), "r1"), inRow(d(), "r1")])).not.toEqual([]);
     expect(placementErrors([inRow(a(), "r1"), b(), inRow(c(), "r1")])).not.toEqual([]);
     expect(placementErrors([inRow(a(), "r 1;color:red"), inRow(b(), "r 1;color:red")])).not.toEqual([]);
     const button = { type: "ContinueButton", question_id: "q_m03_continue", props: { label: "Continue" } } as Node;
-    expect(placementErrors([inRow(a(), "r1"), inRow(button, "r1")])).not.toEqual([]);
+    expect(placementErrors([inRow(a(), "r1"), inRow(button, "r1")])).toEqual([]);
+    // Only row + width on the Button: any other placement key stays the Quote Builder's.
+    expect(placementErrors([inRow(a(), "r1"), { ...button, layout: { row: "r1", width: "m" } } as Node])).toEqual([]);
+    expect(placementErrors([inRow(a(), "r1"), { ...button, layout: { row: "r1", align: "center" } } as Node])).not.toEqual([]);
   });
 });
 
@@ -175,7 +179,7 @@ describe("Studio row action on every entry", () => {
   const added = SIDE_BY_SIDE_ENTRIES.filter(entry => !STORED.has(entry));
 
   it("finds a real stored part for most entries and adds the rest through the Studio's Add-part tiles", () => {
-    expect(stored.length + added.length).toBe(51);
+    expect(stored.length + added.length).toBe(52);
     expect(stored.length).toBeGreaterThanOrEqual(36);
     for (const entry of added) expect(ADD_PART_TYPES[entry], entry).toBeTruthy();
   });
@@ -314,12 +318,17 @@ describe("rows already stored", () => {
     expect(note("part-text")!.textContent).not.toContain("Not available yet");
   }, 600_000);
 
-  it("disables Yes when the next part is the Continue button (its place is the funnel's)", () => {
+  it("pairs a part with the Continue button that follows it (C-13) and the saved section validates", () => {
     const button = { type: "ContinueButton", question_id: "q_m03_continue", props: { label: "Continue" } } as Node;
     const { island, chip, note } = openStudio([textNode("q_m03_a"), button]);
     island.select("q_m03_a");
-    expect(chip("part-text", YES).disabled).toBe(true);
-    expect(note("part-text")!.textContent).toBe(SIDE_BY_SIDE_TEXT.excluded);
+    expect(chip("part-text", YES).disabled).toBe(false);
+    expect(note("part-text")!.hidden).toBe(true);
+    chip("part-text", YES).click();
+    const after = island.components();
+    expect(rowOf(after[0])).toMatch(/^row_[a-z0-9_]+$/);
+    expect(rowOf(after[1])).toBe(rowOf(after[0]));
+    expect(placementErrors(after)).toEqual([]);
   }, 600_000);
 
   it("is one Undo step, and an untouched open-and-save sends the stored content unchanged", () => {

@@ -383,6 +383,9 @@ interface SectionRenderState {
   deferContinue: boolean;
   continueSeen: boolean;
   deferredContinue: LeadgenComponentNode | undefined;
+  // R6 C-13: a Continue placed side by side with another part (layout.row) stays in its row even when the frame puts
+  // the Continue below the content; the end-of-subtree slot is then not drawn (one control). Absent = today.
+  continueKeptInRow?: boolean;
   // PC-A2/PC-6 (P4b): the internal_fields a hand-authored ValidationError node
   // ALREADY reports on (its data-lg-error-for binding). An answer-producing
   // leaf whose field is in this set does NOT get an auto error slot — the
@@ -6027,6 +6030,10 @@ function renderComponentMarkup(
         return renderContinueButton(node, design, state.ctx).replace(/^<button\b/, "<button data-lg-dyn-button");
       }
       state.continueSeen = true;
+      if (state.deferContinue && continueInRow(node)) {
+        state.continueKeptInRow = true;
+        return renderContinueButton(node, design, state.ctx);
+      }
       if (state.deferContinue) {
         // below_unit: suppress the in-node visual; the captured node feeds the
         // single end-of-subtree slot control (renderSectionComponents emits it).
@@ -6364,6 +6371,12 @@ function planContinueRender(
     : { suppressContinue: false, forceSlot: true };
 }
 
+// R6 C-13: the Button joined side by side with the next part (Studio row action) carries layout.row.
+function continueInRow(node: LeadgenComponentNode): boolean {
+  const row = (node as { layout?: { row?: unknown } }).layout?.row;
+  return typeof row === "string" && row !== "";
+}
+
 export function renderSectionComponents(
   nodes: readonly LeadgenComponentNode[],
   design: DefaultFunnelDesign,
@@ -6398,7 +6411,7 @@ export function renderSectionComponents(
   // only) — the Section's first ContinueButton provides props when present,
   // else the theme-default copy renders (a below_unit Section always shows
   // exactly one control unless it is auto_advance).
-  if (depth === 1 && state.deferContinue) {
+  if (depth === 1 && state.deferContinue && state.continueKeptInRow !== true) {
     out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
   }
   // R2 P1 §① (owner A.1 #4 / probe 4a): "" for every section that never opts a
@@ -6457,7 +6470,7 @@ export function renderSectionComponentsVisible(
   // 11 §11.5 below_unit (top-level call only): the ONE end-of-subtree control
   // — the Section's first VISIBLE ContinueButton provides props when present,
   // else the theme-default copy renders (same rule as renderSectionComponents).
-  if (depth === 1 && state !== undefined && state.deferContinue) {
+  if (depth === 1 && state !== undefined && state.deferContinue && state.continueKeptInRow !== true) {
     out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
   }
   // Same demand-driven ✓ block as renderSectionComponents (§12 parity: the two
