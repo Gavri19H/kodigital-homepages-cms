@@ -97,7 +97,7 @@ import {
   buildPublicConfig, hasPublicDynamicValue, parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -3852,7 +3852,10 @@ export async function createComponentPresetHandler(c: AdminContext): Promise<Res
   if (name === null) errors["name"] = "name is required";
   else if (name.length > 64) errors["name"] = "name must be 64 characters or fewer";
   const componentType = trimmedString(body["component_type"]);
-  if (componentType === null || !(componentType in COMPONENT_CATALOG)) {
+  // R6 M01: Saved looks run on every part, including the dyn part types (Visual, Checkout, Rating, …).
+  ensureDynamicRegistered();
+  if (componentType === null ||
+      !(componentType in COMPONENT_CATALOG || dynComponents().some((def) => def.type === componentType))) {
     errors["component_type"] = "Component type must be a known component type";
   }
   const overrides = parsePresetScalarMap(body["overrides"], "overrides", PRESET_OVERRIDE_KEY_SET, errors);
