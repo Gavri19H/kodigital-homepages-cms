@@ -20,8 +20,9 @@ export const binaryCss = [
   // must remain distinguishable even on a theme which uses no tick marker.
   ...(["yes", "no"] as const).map(answer =>
     `${button}[data-binary-${answer}_fill] > .lg-btn.lg-btn-answer[data-lg-choice="${answer === "yes"}"]${selected}{box-shadow:inset 0 0 0 2px var(--lg-answer-bg,${brand})}`),
+  // Must outrank the shared answer-media placement rule (l2/shared/media-markup.ts mediaCss, specificity 0,5,0).
   ...(["emoji", "icon", "picture", "none"] as const).map(kind =>
-    `${button}[data-binary-media_kind=${kind}] .lg-l2-media:not([data-l2-media=${kind}]){display:none}`),
+    `.lg-answer-group${button}[data-binary-media_kind=${kind}] [data-lg-choice] .lg-l2-media.lg-l2-media:not([data-l2-media=${kind}]){display:none}`),
   ...(["yes", "no"] as const).flatMap(answer => {
     const choice = `${button}[data-binary-picked=outline]:not([data-binary-${answer}-marker]) > .lg-btn.lg-btn-answer[data-lg-choice="${answer === "yes"}"]`;
     return [
