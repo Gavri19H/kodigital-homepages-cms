@@ -159,17 +159,19 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
         if (header) updates.push(screenHeaderVisibility(header, headerRows));
       }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
-      // Flow can now load this pack by itself. Only a saved progress area draws its bars.
-      const hosts = headerRows?.length && !settings ? [] : document.querySelectorAll<HTMLElement>(selector);
-      hosts.forEach(host => {
+      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+        const named = host.getAttribute("data-lg-dyn-progress") === "dyn_sections";
+        // Flow can load this pack by itself. An unsaved counter stays as the frame drew it.
+        if (!named && headerRows?.length && !settings) return;
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
         host.textContent = "";
-        if (host.getAttribute("data-lg-dyn-progress") === "dyn_sections") {
-          if (!settings?.sections) {
-            region.hidden = true;
-            return;
-          }
-          updates.push(sectionsProgress(host, region, screens, settings.sections, engine.config, bySteps));
+        if (named) {
+          // No named steps saved yet: draw the editor's default (one "Progress" step over every screen).
+          const sections = settings?.sections ?? {
+            segments: [{ label: "Progress", screens: screens.map(screen => screen.section_public_id) }],
+            hide_on: [], hide_unmapped: false,
+          };
+          updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
         } else {
           const stepSettings = bySteps ? settings?.sections : undefined;
           updates.push(counterProgress(host, region, screens, settings?.counter?.hide_on ?? [], stepSettings));

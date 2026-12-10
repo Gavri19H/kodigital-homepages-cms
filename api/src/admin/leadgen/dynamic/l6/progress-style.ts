@@ -1,9 +1,11 @@
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
+import { progressArea } from "../../../../public/leadgen/dynamic/l6/progress-area";
 import type { DynFrameProgressStyle } from "../slots";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
 import { visualFormatScript, visualPicker } from "./inspector-formats";
 
 const segmentControls = `
+  <p class="alert alert-warning" role="note" data-l6-no-steps hidden>No named steps are saved yet, so visitors see one bar called "Progress". Name each step, tick its screens, then press Save.</p>
   <div data-l6-segments></div>
   <template data-l6-segment-template>
     <fieldset class="form-group" data-l6-segment>
@@ -220,6 +222,7 @@ const editorScript = String.raw`
     var fields = block.querySelector('[data-l6-fields]');
     var hideOn = block.querySelector('[data-l6-hide-on]');
     var status = block.querySelector('[data-l6-status]');
+    var noSteps = block.querySelector('[data-l6-no-steps]');
     var ready = false;
     var busy = false;
     var dirty = false;
@@ -249,6 +252,7 @@ const editorScript = String.raw`
       showScreens(hideOn, screens, value.hide_on);
       if (parts) parts.show(value, screens);
       savedVersion = signature(saved);
+      if (noSteps) noSteps.hidden = !!savedVersion;
       cleanDraft = signature(read());
       dirty = false;
       ready = true;
@@ -339,6 +343,7 @@ function bindStyle(key: "sections" | "counter"): string {
 
 export const progressStyles: DynFrameProgressStyle[] = [
   { lane: "l6", key: "dyn_sections", label: "Sections with labels", controlsHtml: controls("Sections with labels", true),
+    packs: progressArea.packs,
     script: VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"))
       + "\n" + editorScript + "\n" + bindStyle("sections") },
   { lane: "l6", key: "dyn_counter", label: "Counter + bar", controlsHtml: controls("Counter + bar", false),

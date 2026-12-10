@@ -67,6 +67,8 @@ export interface DynFrameProgressStyle {
   label: string;
   controlsHtml?: string;
   script?: string;
+  // Visitor packs a page needs to draw this style, even when the quote saved no settings for it.
+  packs?: readonly string[];
 }
 
 export interface DynAdminPage {
