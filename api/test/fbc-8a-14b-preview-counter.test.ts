@@ -131,7 +131,18 @@ describe.each(["variant", "section"] as const)("%s preview", surface => {
     }
     const bytes = await preview(admin, env, surface);
     expect(parseHtml(JSON.parse(bytes).preview.html).querySelector(headerCounter)).toBeNull();
-    expect(bytes).toBe(await preview(originalAdmin, env, surface));
+    // C-10 (R6-INT3): every scenario here is a dyn page (dyn_counter frame or a saved quote counter), and since W2-D
+    // the live dyn page wraps the answer hover rules in @media (hover:hover); the previews follow the live page.
+    // The pin stays a1019481's full response; the one allowed difference is that wrap on preview.css
+    // (fbc-8a-14b-preview-counter.repin.md shows the diff).
+    const original = await preview(originalAdmin, env, surface);
+    const was = JSON.parse(original) as { preview: { css: string } };
+    const now = JSON.parse(bytes) as { preview: { css: string } };
+    const touchSafe = /@media \(hover:hover\)\{(\[data-funnel-design="[^"]+"\] \.(?:lg-btn\.lg-btn-answer|lg-card):hover\{[^{}]*\})\}/g;
+    expect(now.preview.css.match(touchSafe)).toHaveLength(2);
+    expect(was.preview.css).not.toMatch(touchSafe);
+    expect(now.preview.css.replace(touchSafe, "$1")).toBe(was.preview.css);
+    expect(JSON.stringify({ ...now, preview: { ...now.preview, css: was.preview.css } })).toBe(original);
   });
 });
 

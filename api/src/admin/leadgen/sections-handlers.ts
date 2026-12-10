@@ -40,8 +40,8 @@ import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge used just
 // below (resolveFrameComposition's own inputs) to find a footer's picked
 // legal-links leg before resolveSiteBranding runs.
-import { resolveEffectiveFrameOnly } from "../../public/leadgen/resolver";
-import { footerLegalPagePicks, parseSavedFrameTemplateDefaults } from "../../public/leadgen/designs/frames";
+import { dedupeSharedFirstPage, getBundleQuote, getControlVariantForFunnel, loadSharedPages, loadVariantPages, resolveEffectiveFrameOnly, resolveQuoteDyn, sectionsFromPages, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { footerLegalPagePicks, parseSavedFrameTemplateDefaults, registeredFrameProgressStyle } from "../../public/leadgen/designs/frames";
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
@@ -52,7 +52,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
 import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem } from "../../public/leadgen/designs/theme";
-import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
+import { dynRoleVarsCss, touchSafeAnswerHover, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
 // flattened projection; ONLY the renderer receives the full tree (it recurses).
@@ -94,7 +94,7 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // path (including the bundle URL) rides publicSiteContextMiddleware and 404s
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
 import {
-  parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
+  buildPublicConfig, hasPublicDynamicValue, parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
@@ -2009,6 +2009,10 @@ interface SectionPreviewFrame {
   quotePublicId: string;
   branding: SiteBranding | null;
   progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
+  // R6-INT3: the funnel's own theme record and the live page's public config (null: no served version or an
+  // older schema) — the inputs of the live page's dyn-page check (serve.ts renderFunnelShell).
+  themeRecord?: ThemeRecordDyn | null;
+  liveConfig?: LeadgenPublicConfig | null;
   // null = NULL/invalid stored frame → the legacy-shell fork.
   composition: LeadgenFrameComposition | null;
   // The BASE (layer-1) design the composition resolved over.
@@ -2217,8 +2221,10 @@ async function resolveSectionPreviewFrame(
     .bind(funnel.quote_id)
     .first<{ public_id: string }>();
   if (quote === null) return { kind: "not_found" };
-  const { readPreviewProgressCounter } = await import("./quotes-handlers");
-  const progressCounter = await readPreviewProgressCounter(db, funnel.quote_id);
+  // R6-INT3: one read of the quote's saved dyn settings feeds both the header counter and the live dyn-page check.
+  const live = await loadPreviewLivePage(db, funnel, variant);
+  const progressCounter = (live?.dyn?.quote as { progress?: { counter?: SectionPreviewFrame["progressCounter"] } } | undefined)
+    ?.progress?.counter;
 
   // R2 P3 tail (item 4) — resolved ONCE, unconditionally (coordinator
   // ruling: "the clause is one truth on every surface, so both calls in
@@ -2315,11 +2321,72 @@ async function resolveSectionPreviewFrame(
       quotePublicId: quote.public_id,
       branding,
       progressCounter,
+      themeRecord: naturalThemeRecord,
+      liveConfig: live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign),
       composition,
       design,
       sectionCount,
     },
   };
+}
+
+// R6-INT3: serve.ts decides "is this a dyn page" from the page's public config (usesDynamic) — and that config's
+// dyn comes from the quote's saved dyn settings, so a quote can be dyn through a quote-level setting alone (the
+// header progress counter). The preview builds the same config from the same stored rows the live resolver reads
+// (shared first page + the served version's pages, resolveQuoteDyn), so both sides take the same branch.
+async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, variant: LeadgenFunnelVariantRow | null) {
+  try {
+    const [bundleQuote, served] = await Promise.all([
+      getBundleQuote(db, funnel.quote_id),
+      variant !== null ? variant : getControlVariantForFunnel(db, funnel.id),
+    ]);
+    if (bundleQuote === null) return null;
+    const { quote_settings_json: settings, ...quote } = bundleQuote;
+    const [sharedPages, variantPages, { dyn }] = await Promise.all([
+      loadSharedPages(db, quote.id).catch(() => []),
+      served === null ? [] : loadVariantPages(db, served.id),
+      // No served version: the quote's own areas still give the counter (the preview-progress.ts -1 idiom).
+      resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }),
+    ]);
+    return { quote, funnel, served, dyn, pages: dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length) };
+  } catch (error) {
+    // An older schema without the dyn settings or page tables previews as before (no counter, no saved dyn).
+    if (/no such (?:table|column)/i.test(String(error) + String((error as Error)?.cause ?? ""))) return null;
+    throw error;
+  }
+}
+
+function previewLiveConfig(
+  live: NonNullable<Awaited<ReturnType<typeof loadPreviewLivePage>>>, design: FunnelDesign,
+): LeadgenPublicConfig | null {
+  const { quote, funnel, served, dyn, pages } = live;
+  if (served === null) return null;
+  return buildPublicConfig({
+    site_quote: { id: 0, site_id: "preview", quote_id: quote.id, enabled: 0, slug: null,
+      settings_overrides_json: null, created_at: 0, updated_at: 0 },
+    quote, funnel, variant: served, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
+    assignment: singleControlAssignmentDims(served), ...(dyn !== undefined && { dyn }),
+  }, design);
+}
+
+// The unsaved draft of the edited section, as the public config would carry it once saved (config-dto.ts
+// section projection: dyn parts, section dyn fields, continue timing, pop-up mode).
+function draftUsesDynamic(body: Record<string, unknown>, nodes: LeadgenComponentNode[]): boolean {
+  const draftDyn = previewObject(body.dyn ?? body.dyn_json);
+  const timing = previewObject(body.continue_timing ?? body.continue_timing_json);
+  const dyn: Record<string, unknown> = {};
+  for (const field of dynSectionFields()) {
+    if (!draftDyn || !Object.hasOwn(draftDyn, field.key)) continue;
+    const projected = field.project(draftDyn[field.key]);
+    if (projected !== undefined) dyn[field.key] = projected;
+  }
+  const section = {
+    components: draftPackComponents(nodes),
+    ...(Object.keys(dyn).length > 0 && { dyn }),
+    ...(hasPublicDynamicValue(timing) && { continue_timing: timing }),
+    ...(body["display_mode"] === "popup" && { display_mode: "popup" }),
+  };
+  return usesDynamic({ sections: [section] } as unknown as LeadgenPublicConfig);
 }
 function previewObject(raw: unknown): Record<string, unknown> | null {
   return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
@@ -2424,8 +2491,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     return c.json({ error: "Validation failed", fields: { theme_id: "theme_id must be a string" } }, 400);
   }
   let themeTokens: EffectiveTokens | null = null;
+  let pickedThemeRecord: ThemeRecordDyn | null = null;
   if (typeof rawThemeId === "string" && rawThemeId.trim() !== "") {
-    const themeRecord = await getThemeRecord(c.env.CACHE, rawThemeId.trim());
+    const themeRecord = pickedThemeRecord = await getThemeRecord(c.env.CACHE, rawThemeId.trim());
     if (themeRecord === null) {
       return c.json(
         { error: "Validation failed", fields: { theme_id: `theme '${rawThemeId}' does not exist` } },
@@ -2691,12 +2759,19 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // The SAME css fork the runtime shell + variant preview take: effective
     // tokens + frame-region rules when composed; the plain base sheet on the
     // legacy-shell fork.
-    const css =
+    const chromeCss =
       frame.composition === null
         ? funnelChromeCss(frame.design, scope)
         : funnelChromeCss((themeTokens ?? frame.composition.effectiveTokens).design, scope, {
             frameRegions: true,
           });
+    // R6-INT3: the live page's own dyn-page check (serve.ts renderFunnelShell) over the live config, the theme
+    // drawn and the frame's progress packs; a dyn page serves the touch-safe answer hover (W2-D).
+    const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
+    const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
+    const dynPage = usesDynamic(liveConfig, (pickedThemeRecord ?? frame.themeRecord)?.dyn) || framePacks.length > 0 ||
+      draftUsesDynamic(body, nodes);
+    const css = dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId });
     const preview: Record<string, unknown> = {
