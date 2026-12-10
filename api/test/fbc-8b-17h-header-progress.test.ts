@@ -114,7 +114,8 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(17);
   expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(16);
-  expect(pending).toEqual([header + "logo", header + "logo-description-for-screen-readers", style + "step-names-named-steps"]);
+  // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
+  expect(pending).toEqual([header + "logo", header + "logo-description-for-screen-readers"]);
   expect(Object.keys(pendingReasons).sort()).toEqual([...pending].sort());
   for (const reason of Object.values(pendingReasons)) expect(reason).toMatch(/^NEEDS: /);
   expect(checkConformance({
