@@ -337,7 +337,8 @@ describe("product-offer provider ID checks", () => {
 
   it("returns an empty check for blank IDs and registers only GET on saved offers", async () => {
     const offer = await create([product("blank", "", { intro_provider_ref: "", app_plan_id: "" })], {
-      price_lists: [{ name: "Club", kind: "extra", items: [{ product: "blank", price_cents: 100, provider_ref: "" }] }],
+      // A code list: R2-2 refuses a sale or extra item without its coupon ID at save.
+      price_lists: [{ name: "Club", kind: "code", items: [{ product: "blank", price_cents: 100, provider_ref: "" }] }],
     });
     const before = storage();
     expect(await check(offer.id)).toEqual({ offer: offer.id, verdict: "ok", rows: [] });

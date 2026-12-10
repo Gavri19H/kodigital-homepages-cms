@@ -8,7 +8,7 @@ import type { TestTokenClaims } from "../shared/test-visit";
 import { verifyTestToken } from "../shared/test-visit-server";
 import { LINK_PROMO_LIST_KEY, linkPromoCents, linkPromoListId, lookupLinkPromo, type LinkPromo } from "../l10/server/promo";
 import type { OfferCode, OfferDoc } from "./model";
-import { quoteHasCheckout, type CheckoutSource } from "./quote-sources";
+import { quoteExtraListKeys, quoteHasCheckout, type CheckoutSource } from "./quote-sources";
 import { pickBySplit } from "./split";
 import { loadProductOffer } from "./store";
 import { testVisitSecret } from "./test-link";
@@ -170,10 +170,13 @@ function matchedCode(codes: OfferDoc["codes"], input?: LinkCodes): OfferCode | u
   }
 }
 
-function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, promo?: LinkPromo) {
+function publicOffer(
+  doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, granted: ReadonlySet<string>, promo?: LinkPromo,
+) {
   const code = matchedCode(doc.codes, codes);
   const visibleLists = doc.price_lists.filter(list => {
-    if (list.kind === "extra") return true;
+    // An extra list is only on offer where this quote's screens or pop-ups apply it.
+    if (list.kind === "extra") return granted.has(list.key!);
     if (list.kind === "code") return code?.list !== undefined && code.list === list.key;
     return (list.starts_at === undefined || nowMs >= boundMillis(list.starts_at))
       && (list.ends_at === undefined || nowMs < boundMillis(list.ends_at));
@@ -269,7 +272,8 @@ export async function resolveCheckoutOffer(
   // The checkout preloads hidden screens. Only its visible offer supplies the visit snapshot.
   if (reportVisit) return saveReachedOffer(db, quote.id, input.visit, nowSec);
   const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
-  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, promo);
+  const granted = doc.price_lists.some(list => list.kind === "extra") ? await quoteExtraListKeys(db, quote.id) : new Set<string>();
+  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, granted, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
     t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,

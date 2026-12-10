@@ -129,6 +129,71 @@ export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
   return findings;
 };
 
+// A sale or extra price charges only through its coupon (l10/server/intent.ts readSelection refuses the list
+// without one), so a buyer offered that price cannot pay. The offer editor refuses new ones (l8/model.ts);
+// this row shows offers saved before that. On a live funnel it is a warning (owner ruling), never a block.
+async function listsWithoutCoupon(db: D1Database, ids: readonly string[]) {
+  const { results } = await db.prepare(`
+    WITH requested(id) AS (SELECT value FROM json_each(?1))
+    SELECT o.public_id AS offer, o.name AS offer_name, l.public_id AS list, l.name AS list_name,
+      group_concat(p.name, ', ') AS products
+    FROM leadgen_dyn_product_offers o
+    JOIN leadgen_dyn_price_lists l ON l.product_offer_id = o.id AND l.kind IN ('sale', 'extra')
+    JOIN leadgen_dyn_price_list_items i ON i.price_list_id = l.id AND trim(coalesce(i.provider_ref, '')) = ''
+    JOIN leadgen_dyn_products p ON p.id = i.product_id
+    WHERE o.status = 'active' AND (o.public_id IN (SELECT id FROM requested) OR o.id IN (
+      SELECT m.product_offer_id FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id = m.auction_id
+      WHERE a.status = 'active' AND a.public_id IN (SELECT id FROM requested)))
+    GROUP BY l.id ORDER BY o.id, l.position, l.id
+  `).bind(JSON.stringify(ids)).all<{ offer: string; offer_name: string; list: string; list_name: string; products: string }>();
+  return results;
+}
+
+export const priceListCoupons: CheckRule = async (model, { db }) => {
+  const checkouts: { section: string; qid?: string; ids: string[]; auction?: string; ordinal: number }[] = [];
+  const seen = new Set<string>();
+  for (const screen of model.screens) {
+    if (seen.has(screen.section)) continue;
+    seen.add(screen.section);
+    let ordinal = 0;
+    walkNodes(screen.nodes, node => {
+      if (node.type !== "Checkout") return;
+      ordinal++;
+      const source = node.props?.source;
+      if (!isRecord(source)) return;
+      const ids = [source.offer, source.auction].filter((id): id is string => typeof id === "string" && id !== "");
+      const auction = typeof source.auction === "string" && source.auction ? source.auction : undefined;
+      if (ids.length) checkouts.push({ section: screen.section, qid: node.question_id, ids, auction, ordinal });
+    });
+  }
+  if (!checkouts.length) return [];
+  const rows = await listsWithoutCoupon(db, [...new Set(checkouts.flatMap(checkout => checkout.ids))]);
+  if (!rows.length) return [];
+  const members = new Map<string, Set<string>>();
+  const auctions = checkouts.flatMap(checkout => checkout.auction ?? []);
+  if (auctions.length) {
+    const { results } = await db.prepare(`SELECT a.public_id AS auction, o.public_id AS offer
+      FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id = m.auction_id
+      JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+      WHERE a.status = 'active' AND a.public_id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify([...new Set(auctions)])).all<{ auction: string; offer: string }>();
+    for (const { auction, offer } of results) (members.get(auction) ?? members.set(auction, new Set()).get(auction)!).add(offer);
+  }
+  const findings: CheckFinding[] = [];
+  for (const { section, qid, ids, ordinal } of checkouts) {
+    const offers = new Set(ids.flatMap(id => [id, ...members.get(id) ?? []]));
+    for (const row of rows) {
+      if (!offers.has(row.offer)) continue;
+      findings.push({
+        rule: "price_list_coupon", level: model.live ? "warning" : "block", section, qid, tab: "content",
+        key: `price_list_coupon.${section}.${qid || `#${ordinal}`}.${row.list}`,
+        message: `Price list "${row.list_name}" in ${row.offer_name} has no coupon ID for ${row.products}: buyers offered that price cannot pay. Enter the coupon ID in the offer.`,
+      });
+    }
+  }
+  return findings;
+};
+
 type EmailSources = Pick<CheckoutAccountEmailInput, "offers" | "auctionMembers">;
 type EmailOffer = EmailSources["offers"][string];
 
@@ -209,6 +274,36 @@ export const emailBeforeCheckout: CheckRule = async (model, { db }) => {
   return (await missingEmailParts(db, model, sources)).map(({ key, section, qid }) => ({
     rule: "email_before_checkout", level: "block", message: "This offer needs the visitor’s email before the checkout",
     tab: "content", key, section, qid,
+  }));
+};
+
+// An email-identity offer (the offer default) pays with the email answered on an earlier screen
+// (l10/client/pack-form.ts EMAIL_REQUIRED); the Checkout has no email field of its own, so without one the
+// buyer sees "Please enter your email before checking out" and cannot pay. App-account offers keep the
+// email_before_checkout block above; this row is a warning on the Checkout part.
+export const emailIdentityBeforeCheckout: CheckRule = async (model, { db }) => {
+  const ids = new Set<string>();
+  for (const screen of model.screens) {
+    if (screen.page === "popup") continue;
+    walkNodes(screen.nodes, node => {
+      const source = node.props?.source;
+      if (node.type !== "Checkout" || !isRecord(source)) return;
+      if (typeof source.offer === "string") ids.add(source.offer);
+      if (typeof source.auction === "string") ids.add(source.auction);
+    });
+  }
+  if (!ids.size) return [];
+  const sources = await readEmailSources(db, [...ids]);
+  // The shared B19 walk flags "app_account" offers: ask it about the email-identity offers only.
+  const offers: Record<string, EmailOffer> = Object.create(null);
+  for (const [id, offer] of Object.entries(sources.offers)) {
+    const email = (offer.payment_settings?.identity ?? "email") === "email";
+    offers[id] = { status: offer.status, payment_settings: { identity: email ? "app_account" : "email" } };
+  }
+  return (await missingEmailParts(db, model, { ...sources, offers })).map(({ key, section, qid }) => ({
+    rule: "email_identity_before_checkout", level: "warning", tab: "content", section, qid,
+    key: key.replace(/^email_before_checkout\./, "email_identity_before_checkout."),
+    message: "This offer pays with the visitor’s email, but no earlier screen asks for it: buyers see “Please enter your email before checking out” and cannot pay. Add an email question before this checkout.",
   }));
 };
 
@@ -304,4 +399,4 @@ export const nothingAfterPayment: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout, nothingAfterPayment, providerIds]; // INT-M18 union
+export const RULES: readonly CheckRule[] = [paymentKeys, providerIds, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons]; // INT-M18 union
