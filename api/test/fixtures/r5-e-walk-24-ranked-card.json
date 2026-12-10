@@ -1,0 +1,656 @@
+{
+  "type": "CardPanel",
+  "question_id": "q_mxdyq10t_h8xn",
+  "props": {
+    "dyn": {
+      "limit": {
+        "max": 5,
+        "reveal": "one_by_one",
+        "ranked": true,
+        "colour_by_position": true,
+        "tap_order": "answer:q_q_mxdxjicx_k7om",
+        "tap_rows": {
+          "q_mxdyqenh_dsbc": "belly_fat",
+          "q_mxdyqhte_byfs": "night_cravings",
+          "q_mxdyql06_ukw": "chronic_stress",
+          "q_mxdyqo6i_a9bq": "fatigue",
+          "q_mxdyqrc7_kie8": "mood_swings"
+        }
+      },
+      "motion": {
+        "start": "delay",
+        "delay_s": 1.8
+      }
+    }
+  },
+  "children": [
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyq3dl_71wo",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyq2ck_k37j",
+          "props": {
+            "role": "body",
+            "text": "🕒 Slower metabolism after 50 {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c5",
+        "op": "gt",
+        "value": "49.5"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyq6ji_cczz",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyq5iu_76aa",
+          "props": {
+            "role": "body",
+            "text": "🕒 Slower metabolism after 40 {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "match": "all",
+        "conditions": [
+          {
+            "when": "dyn:l1:calc_c5",
+            "op": "gt",
+            "value": "39.5"
+          },
+          {
+            "when": "dyn:l1:calc_c5",
+            "op": "lt",
+            "value": "49.5"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqaky_460r",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyq9ki_fl79",
+          "props": {
+            "role": "body",
+            "text": "🕒 Slower metabolism after 35 {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "match": "all",
+        "conditions": [
+          {
+            "when": "dyn:l1:calc_c5",
+            "op": "gt",
+            "value": "34.5"
+          },
+          {
+            "when": "dyn:l1:calc_c5",
+            "op": "lt",
+            "value": "39.5"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqenh_dsbc",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqdm9_28vg",
+          "props": {
+            "role": "body",
+            "text": "🔴 Stubborn belly fat {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c24",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqhte_byfs",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqgsi_klzg",
+          "props": {
+            "role": "body",
+            "text": "🍫 Late-night cravings {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c25",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyql06_ukw",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqjyx_c5vm",
+          "props": {
+            "role": "body",
+            "text": "🧠 Chronic stress {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c26",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqo6i_a9bq",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqn5t_73fl",
+          "props": {
+            "role": "body",
+            "text": "🔋 Constant fatigue {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c27",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqrc7_kie8",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqqbm_9rn1",
+          "props": {
+            "role": "body",
+            "text": "🎢 Mood swings {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c28",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyquik_pdn",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqthi_aw5h",
+          "props": {
+            "role": "body",
+            "text": "🌙 Poor sleep {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c20",
+        "op": "eq",
+        "value": "drained"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyqxo8_k86s",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqwnm_84cr",
+          "props": {
+            "role": "body",
+            "text": "🌙 Disrupted sleep {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c20",
+        "op": "eq",
+        "value": "wake_during_night"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyr0u4_uls",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyqzta_ghd8",
+          "props": {
+            "role": "body",
+            "text": "🌙 Restless sleep {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c20",
+        "op": "eq",
+        "value": "struggle_to_sleep"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyr40w_3eik",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyr2zw_ilgx",
+          "props": {
+            "role": "body",
+            "text": "📉 Yo-yo weight cycle {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c21",
+        "op": "eq",
+        "value": "yo_yo"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyr76t_gsa0",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyr660_jf6e",
+          "props": {
+            "role": "body",
+            "text": "📈 Weight creep {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c21",
+        "op": "eq",
+        "value": "gain_fast_lose_slow"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrad6_dewa",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyr9c3_2ta",
+          "props": {
+            "role": "body",
+            "text": "🩹 Joint & body pain {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c17",
+        "op": "eq",
+        "value": "1"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrdk7_hxtx",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyrcjf_6b3b",
+          "props": {
+            "role": "body",
+            "text": "🪑 Sedentary routine {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c19",
+        "op": "eq",
+        "value": "sedentary"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrgpw_euph",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyrfpm_2r53",
+          "props": {
+            "role": "body",
+            "text": "💪 Motivation fades {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c22",
+        "op": "eq",
+        "value": "lose_motivation"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrjvl_brlm",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyriv2_jbzv",
+          "props": {
+            "role": "body",
+            "text": "⏳ Past diets failed {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c22",
+        "op": "eq",
+        "value": "no_results_fast"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrn1l_juko",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyrm0m_dqbv",
+          "props": {
+            "role": "body",
+            "text": "⏰ Not enough time {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c22",
+        "op": "eq",
+        "value": "too_busy"
+      }
+    },
+    {
+      "type": "Stack",
+      "question_id": "q_mxdyrqai_ijmz",
+      "children": [
+        {
+          "type": "TextBlock",
+          "question_id": "q_mxdyrp6s_2kth",
+          "props": {
+            "role": "body",
+            "text": "🤔 Unsure where to start {{v:s1}}%",
+            "dyn": {
+              "vars": {
+                "spans": {
+                  "s1": {
+                    "var": "calc:c40",
+                    "format": "whole"
+                  }
+                }
+              }
+            }
+          },
+          "design_overrides": {
+            "featureColor": "text_primary"
+          }
+        }
+      ],
+      "conditional": {
+        "when": "dyn:l1:calc_c22",
+        "op": "eq",
+        "value": "uncertainty"
+      }
+    }
+  ]
+}

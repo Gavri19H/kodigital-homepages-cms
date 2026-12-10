@@ -10,14 +10,14 @@ const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
 const wordsAppear = entry + "/animation/words-appear";
 const wordsList = entry + "/content/words-in-the-loop-3-to-8";
 // l6/visual-model.ts:78,466–468: 3 to 8 words, each { label, lit }. Always/Never store { always: true } / { never: true }
-// (visual-model.ts:267); an answer rule ({ var, op, value }) is kept as Custom (kept) in its cell.
+// (visual-model.ts:267); R5-E: an answer rule ({ var, op, value }, visual-model.ts:255–287) is shown and edited by name.
 const wordsConfig = {
   mode: "values", path: "props.cycle.nodes", min: 3, max: 8,
   // An older Visual can omit cycle (visual-model.ts:532–536); its first rows are saved inside the neutral default.
   parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
   row: { fields: [
     { key: "label", label: "Word", kind: "text" },
-    { key: "lit", label: "Lights up when", kind: "choice", options: [
+    { key: "lit", label: "Lights up when", kind: "answer-rule", options: [
       { label: "Always", stored: { always: true } }, { label: "Never", stored: { never: true } },
     ] },
   ] },
