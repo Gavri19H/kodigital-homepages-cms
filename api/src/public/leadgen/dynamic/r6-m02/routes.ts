@@ -1,0 +1,177 @@
+// M02 admin routes for the funnel looks (quote area "part_looks"), under /api/admin/leadgen/dyn/r6-m02/part-looks.
+//   GET ?quote=<id|public id>    the funnel and its looks
+//   GET ?section=<id|public id>  every funnel that uses the section (its screens, shared pages and pop-ups; ruling C-9)
+//   PUT ?quote=<id|public id>    { entry, look: { "<part path>": value } } sets that kind's funnel look
+// The PUT accepts only the paths of the part's own Style controls (look-units.ts over the live bindings) and checks
+// every value with the section validator on a sample part of that kind. Saving the stored bytes again writes nothing.
+import type { DynAdminRoute, DynIssue } from "../registry";
+import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
+import { idSelector, parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
+import { lookPaths, lookUnitsFor, type LookControl } from "./look-units";
+import { M02_ENTRY_SET, M02_TYPE_MAP, PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+
+declare module "hono" {
+  interface ContextVariableMap {
+    r6m02SavedQuoteId?: number;
+  }
+}
+
+const path = "r6-m02/part-looks";
+type Looks = Record<string, Record<string, unknown>>;
+interface Funnel { quote_id: number; quote_public_id: string; name: string; looks: Looks }
+
+async function quoteRow(db: D1Database, ref: string) {
+  const selector = idSelector("quote", ref);
+  if (!selector) return null;
+  return db.prepare(`SELECT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name AS name,
+      (SELECT json FROM leadgen_dyn_quote_settings s WHERE s.quote_id = q.id AND s.area = ?) AS json
+    FROM leadgen_quotes q WHERE ${selector.column === "id" ? "q.id" : "q.public_id"} = ?`)
+    .bind(PART_LOOKS_AREA, selector.value)
+    .first<{ quote_id: number; quote_public_id: string; name: string; json: string | null }>();
+}
+
+function funnelOf(row: { quote_id: number; quote_public_id: string; name: string; json: string | null }): Funnel {
+  return { quote_id: row.quote_id, quote_public_id: row.quote_public_id, name: row.name,
+    looks: projectPartLooks(parseJsonColumn(row.json)) ?? {} };
+}
+
+// Funnels (quotes) that use a section: a version's page, the quote's shared page, or a quote-level setting that names
+// the section's public id (pop-up rules and screens).
+async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[] | null> {
+  const trimmed = ref.trim();
+  if (!trimmed) return null;
+  const numeric = /^\d+$/.test(trimmed);
+  const section = await db.prepare(`SELECT id, public_id FROM leadgen_sections WHERE ${numeric ? "id" : "public_id"} = ?`)
+    .bind(numeric ? Number(trimmed) : trimmed).first<{ id: number; public_id: string }>();
+  if (!section) return null;
+  const { results } = await db.prepare(`SELECT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name AS name,
+      (SELECT json FROM leadgen_dyn_quote_settings s WHERE s.quote_id = q.id AND s.area = ?3) AS json
+    FROM leadgen_quotes q WHERE q.id IN (
+      SELECT f.quote_id FROM leadgen_funnel_variant_sections p
+        JOIN leadgen_funnel_variants v ON v.id = p.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
+        WHERE p.section_id = ?1
+      UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections p WHERE p.section_id = ?1 AND p.quote_id IS NOT NULL
+      UNION SELECT s.quote_id FROM leadgen_dyn_quote_settings s WHERE s.area <> ?3 AND instr(s.json, ?2) > 0
+    ) ORDER BY q.id`)
+    .bind(section.id, JSON.stringify(section.public_id), PART_LOOKS_AREA)
+    .all<{ quote_id: number; quote_public_id: string; name: string; json: string | null }>();
+  return results.map(funnelOf);
+}
+
+// A sample part of this kind, from the first type-map key that names the entry ("Type", "Type:kind", "Type?a.b=v&c").
+export function sampleNode(entry: string): Record<string, unknown> | null {
+  const key = Object.keys(M02_TYPE_MAP).find(item => M02_TYPE_MAP[item] === entry);
+  if (!key) return null;
+  const [head, predicates] = key.split("?") as [string, string | undefined];
+  const [type, kind] = head.split(":") as [string, string | undefined];
+  const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? { kind } : {} };
+  for (const term of predicates ? predicates.split("&") : []) {
+    const [field, value] = term.split("=") as [string, string | undefined];
+    const keys = field.split(".");
+    let at = node;
+    keys.slice(0, -1).forEach(key => { if (typeof at[key] !== "object" || at[key] === null) at[key] = {}; at = at[key] as Record<string, unknown>; });
+    at[keys[keys.length - 1]!] = value === undefined ? {} : value === "false" ? false : value === "true" ? true : value;
+  }
+  return node;
+}
+
+function withLook(node: Record<string, unknown>, look: Record<string, unknown>): Record<string, unknown> {
+  const copy = structuredClone(node);
+  for (const [field, value] of Object.entries(look)) {
+    const keys = field.split(".");
+    let at = copy;
+    keys.slice(0, -1).forEach(key => { if (typeof at[key] !== "object" || at[key] === null) at[key] = {}; at = at[key] as Record<string, unknown>; });
+    at[keys[keys.length - 1]!] = structuredClone(value);
+  }
+  return copy;
+}
+
+// The part's own Style paths, from the live editor bindings.
+export async function allowedLookPaths(entry: string): Promise<string[]> {
+  const [{ CATALOGUE }, { SPEC_FILES }] = await Promise.all([
+    import("../../../../admin/leadgen/inspector/catalogue.generated"),
+    import("../../../../admin/leadgen/inspector/engine").then(() => import("../../../../admin/leadgen/inspector/spec")),
+  ]);
+  const bindings = Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)) as Record<string, unknown>;
+  const controls: LookControl[] = [];
+  const walk = (list: readonly { id: string; t: string; label: string; items?: readonly unknown[] }[]) => list.forEach(control => {
+    controls.push({ id: control.id, t: control.t, label: control.label });
+    if (control.items) walk(control.items as typeof list);
+  });
+  walk(CATALOGUE.find(item => item.id === entry)?.controls ?? []);
+  return lookPaths(lookUnitsFor(entry, controls, bindings));
+}
+
+// Each value of the look passes the section validator on a sample part of the kind: the look may add no error.
+export async function lookIssues(entry: string, look: Record<string, unknown>): Promise<DynIssue[]> {
+  const issues = validatePartLooks({ [entry]: look });
+  if (issues.length) return issues;
+  const allowed = await allowedLookPaths(entry);
+  for (const field of Object.keys(look)) {
+    if (!allowed.some(path => field === path || field.startsWith(path + "."))) {
+      issues.push({ path: `${entry}.${field}`, code: "not_a_look_setting", message: "This setting is not part of this part's look." });
+    }
+  }
+  if (issues.length) return issues;
+  const node = sampleNode(entry);
+  if (!node) return [{ path: entry, code: "unknown_part_kind", message: "This kind of part has no funnel look." }];
+  const { validateSectionContent } = await import("../../components/content-schema");
+  const seen = new Set(validateSectionContent({ components: [node] }, "button").errors.map(error => error.path + " " + error.code));
+  for (const error of validateSectionContent({ components: [withLook(node, look)] }, "button").errors) {
+    if (seen.has(error.path + " " + error.code)) continue;
+    issues.push({ path: `${entry}.${error.path.replace(/^components\[0\]\.?/, "")}`, code: error.code, message: error.message });
+  }
+  return issues;
+}
+
+export const partLooksGetRoute: DynAdminRoute = {
+  lane: "r6-m02", method: "GET", path,
+  async handler(c: AdminContext) {
+    const quote = c.req.query("quote");
+    if (quote !== undefined) {
+      const row = await quoteRow(c.env.DB, quote);
+      if (!row) return c.json({ error: "Funnel not found" }, 404);
+      return c.json({ funnels: [funnelOf(row)] });
+    }
+    const section = c.req.query("section");
+    if (section !== undefined) {
+      const funnels = await funnelsUsingSection(c.env.DB, section);
+      if (!funnels) return c.json({ error: "Section not found" }, 404);
+      return c.json({ funnels });
+    }
+    return c.json({ error: "Name a funnel or a section." }, 400);
+  },
+};
+
+export const partLooksPutRoute: DynAdminRoute = {
+  lane: "r6-m02", method: "PUT", path,
+  publicChange: { quoteId: async c => c.get("r6m02SavedQuoteId") ?? null },
+  async handler(c: AdminContext) {
+    const row = await quoteRow(c.env.DB, c.req.query("quote") ?? "");
+    if (!row) return c.json({ error: "Funnel not found" }, 404);
+    const body = await readJsonBody(c);
+    const entry = body?.entry;
+    const look = body?.look;
+    if (typeof entry !== "string" || !M02_ENTRY_SET.has(entry)) {
+      return c.json({ error: "Check the funnel look.", issues: [{ path: "entry", code: "unknown_part_kind",
+        message: "Pick a kind of part that has a funnel look." }] }, 400);
+    }
+    if (look === null || typeof look !== "object" || Array.isArray(look) || Object.keys(look).length === 0) {
+      return c.json({ error: "Check the funnel look.", issues: [{ path: entry, code: "invalid_part_look",
+        message: "This part has no look of its own to use for the whole funnel." }] }, 400);
+    }
+    const issues = await lookIssues(entry, look as Record<string, unknown>);
+    if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
+    const stored = funnelOf(row).looks;
+    const next: Looks = { ...stored, [entry]: look as Record<string, unknown> };
+    const json = JSON.stringify(next);
+    // The stored bytes again: no write, no cache purge.
+    if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
+    await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
+      VALUES (?, ?, ?, datetime('now'))
+      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`)
+      .bind(row.quote_id, PART_LOOKS_AREA, json).run();
+    c.set("r6m02SavedQuoteId", row.quote_id);
+    return c.json({ funnels: [{ ...funnelOf(row), looks: next }] });
+  },
+};
