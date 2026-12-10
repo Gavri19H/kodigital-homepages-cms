@@ -245,11 +245,15 @@ describe("shared inspector bindings", () => {
       // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
       liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }] });
     const mappedEntries = new Set(TYPE_MAPS.flatMap(map => Object.values(map)));
+    const specCovered = new Set(SPEC_FILES.flatMap(spec => Object.values(spec.bindings).flatMap(b => b.kind === "widget" ? b.covers : [])));
     const expected: ConformanceProblem[] = [];
     for (const entry of parts) {
       const noSample = wave0UnmappedEntries.has(entry.id) && !mappedEntries.has(entry.id);
       if (entry.id === "part-answer-toast") continue; // R6-P11: covered by the toast widget, not std()
       for (const control of fields(entry.controls).filter(matchesSharedForm)) {
+        // FULL-INT: a control the entry's own spec widget covers is not a std() claim (e.g. P14's Create account
+        // section settings for Name in reports / Width in its row), so it reports no missing sample.
+        if (specCovered.has(control.id)) continue;
         let message: string;
         if (noSample && control.label === "Name in reports") {
           message = `No component type to validate question_key for ${entry.id}.`;

@@ -79,6 +79,8 @@ function studio(quoteId: number | null) {
     }
     if (url === `${api}/dyn/l7/settings?quote=17`) return init?.method === "PUT" ? put(String(init.body)) : Promise.resolve(settings());
     if (url.startsWith(`${api}/dyn/l12/flow`)) return Promise.resolve(Response.json({ rule_fields: [] }));
+    // FULL-INT: other merged mechanisms read in the background on the same panel (M02 funnel looks, M08 funnel links).
+    if (/^\/api\/admin\/leadgen\/(quotes\/\d+|dyn\/r6-m02\/part-looks\?)/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
     throw new Error("Unexpected request " + url);
   });
   const location = { search: "?inspector=2", href: "", reload: vi.fn() };

@@ -180,6 +180,7 @@ it("draws a stored Soft pill as a filled pill for visitors", () => {
   const text = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
   const html = renderComponent(text as never, defaultFunnelDesign);
   // C-11: catalogue soft box model. Outside a Card the tint is the Brand role (inside one it follows the Card's colour).
-  expect(html).toMatch(/background:color-mix\(in srgb,var\((?:--lg-card-tint-role,var\()?--lg-dyn-role-brand_primary,transparent\)\)? 8%,/);
+  // FULL-INT: P06 hunk H4 names the inherited card tint --lg-text-box-tint.
+  expect(html).toMatch(/background:color-mix\(in srgb,var\((?:--lg-text-box-tint,var\()?--lg-dyn-role-brand_primary,transparent\)\)? 8%,/);
   expect(html).toContain("border-radius:var(--lg-radius-full)");
 });

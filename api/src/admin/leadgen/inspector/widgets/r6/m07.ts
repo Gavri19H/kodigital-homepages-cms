@@ -329,7 +329,11 @@ const perAnswerScript = `
         });
       }
     }
-    add.onclick = function () {
+    if (!add.m07Bound) {
+      add.m07Bound = true;
+      add.addEventListener('click', function () { if (add.m07Add) { add.m07Add(); } });
+    }
+    add.m07Add = function () {
       var value = asks === 'make' ? make.value : asks === 'year' ? String(year.value || '').trim() : model.value;
       if (asks === 'year' && !/^[0-9]{4}$/.test(value)) { status.textContent = 'Enter a four-digit year.'; return; }
       if (!value) { status.textContent = asks === 'model' ? 'Choose a make, a year and a model.' : 'Choose a make.'; return; }

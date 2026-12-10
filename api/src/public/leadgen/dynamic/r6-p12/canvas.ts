@@ -30,7 +30,7 @@ export const canvasScript = `
     }
     // Play assembles its isolated screen documents with Variables and Pop-ups. Supply the same
     // saved Progress map used by the canvas to the running sandbox, after its own ready handshake.
-    window.addEventListener('message', function (event) {
+    if (typeof window.addEventListener === 'function') window.addEventListener('message', function (event) {
       if (!event.data || event.data.type !== 'lg-play-running') return;
       var shell = document.querySelector('.studio-play-surface iframe[title="Play this screen"]');
       if (!shell || event.source !== shell.contentWindow || !shell.contentWindow.frames.length) return;

@@ -143,9 +143,25 @@ registerInspectorWidget({
     m02Enable(view.use, !!target, view.funnels && !view.funnels.length ? 'No funnel uses this section yet.' : 'Pick a funnel first.');
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
   }
+  // FULL-INT: the funnel list is read once the row is on screen (IntersectionObserver), or at once where the page has
+  // no observer; a page without fetch (script-only hosts) never reads it. Opening a part therefore costs no request
+  // while the Style tab is closed.
+  function m02LoadWhenShown(slot) {
+    var view = slot.m02;
+    if (view.loading || view.funnels || view.watching || typeof fetch !== 'function') return;
+    var Observer = window.IntersectionObserver;
+    if (typeof Observer !== 'function') { m02Load(slot); return; }
+    view.watching = new Observer(function (entries) {
+      if (!entries.some(function (entry) { return entry.isIntersecting; })) return;
+      view.watching.disconnect();
+      view.watching = null;
+      m02Load(slot);
+    });
+    view.watching.observe(slot);
+  }
   function m02Load(slot) {
     var view = slot.m02;
-    if (view.loading || view.funnels) return;
+    if (view.loading || view.funnels || typeof fetch !== 'function') return;
     view.loading = true;
     m02Funnels(view.quoteId).then(function (funnels) {
       view.funnels = funnels;
@@ -238,7 +254,7 @@ registerInspectorWidget({
       view.record = record;
       m02Note(view, '');
       m02Show(slot);
-      m02Load(slot);
+      m02LoadWhenShown(slot);
     },
     collect: function () {}
   });`,

@@ -124,6 +124,8 @@ function studio(row: Row, select: string, store: ReturnType<typeof presetStore>)
   const fetch = vi.fn((url: string, init?: RequestInit) => {
     if (url === sectionUrl) return init?.method === "PATCH" ? Promise.resolve(Response.json({ public_id: row.public_id })) : sectionLoad;
     if (url === PRESETS) return store.request(init);
+    // FULL-INT: other merged mechanisms read in the background on the same panel (M02 funnel looks, M08 funnel links).
+    if (/^\/api\/admin\/leadgen\/(quotes\/\d+|dyn\/r6-m02\/part-looks\?)/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
     throw new Error("Unexpected request " + url);
   });
   const location = { search: "?inspector=2", href: "", reload: vi.fn() };
