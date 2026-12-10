@@ -209,6 +209,12 @@ const bindings: Record<ControlId, Binding> = {
   "part-highlight/content/after-the-number": { ...statField("K6b-35"), absentOption: "" },
   "part-highlight/content/label": { ...statField("K6b-36"), absentOption: "" },
   "part-highlight/content/small-line": { ...statField("K6b-37"), absentOption: "" },
+  // W2-B: highlight/model.ts readValueRef. props.number (K6b-06) holds one typed number or one picked value; the
+  // value-ref widget writes only that path, so a stored range keeps its far end (K6b-30 props.number_to) and its mode.
+  "part-highlight/content/the-number": {
+    kind: "widget", owner: "part", widget: "value-ref", covers: ["part-highlight/content/the-number"],
+    owns: [statField("K6b-06").path], config: { path: statField("K6b-06").path }, forTypes: ["BigNumber"],
+  },
   "part-highlight/style/look": {
     ...statField("K6b-07"), valueMap: [
       { option: "Plain", stored: "plain" }, { option: "In a card", stored: "card" },
@@ -257,6 +263,16 @@ const bindings: Record<ControlId, Binding> = {
     ],
   }),
   [picture + "/style/alignment"]: alignment,
+  // W2-B: the width preset is design_overrides.size.width (content-schema.ts:589 s/m/l/full), as Before / after stores
+  // it; Edge to edge is K6b-13 props.dyn.picture.edge_to_edge (l2/media.ts:234, drawn by l3/client/picture.ts:117).
+  // Picking one clears the other. A custom pixel width reads as Custom (kept) until a preset is picked.
+  [picture + "/style/width"]: imageField("design_overrides.size.width", {
+    valueMap: [
+      { option: "Small", stored: "s" }, { option: "Medium", stored: "m" }, { option: "Large", stored: "l" },
+      { option: "Full", stored: "full" }, { option: "Edge to edge", stored: true, path: imageKey("K6b-13").path },
+    ],
+    unavailable: ["Custom (drag the edge)"],
+  }),
   [picture + "/animation/picture-motion"]: {
     ...imageKey("K7b-03"), absentOption: "None",
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],
@@ -428,6 +444,14 @@ const bindings: Record<ControlId, Binding> = {
     kind: "scalar", owner: "part", path: "design_overrides.featureColor", key: "existing:design_overrides.featureColor",
     colour: "theme-role", absentOption: "Theme: Muted text",
   },
+  // W2-B: l3/options.ts:618,633–639 accepts stick on LegalNote with to=bottom only (a legal TextBlock has no stick).
+  // Bottom writes only props.dyn.stick.to, so its room/arrival/hide details stay; After the parts removes the group.
+  [legal + "/style/position"]: {
+    kind: "scalar", owner: "part", forTypes: ["LegalNote"], path: "props.dyn.stick", key: "existing:props.dyn.stick",
+    absentOption: "After the parts",
+    valueMap: [{ option: "At the bottom of the screen", stored: "bottom", path: "props.dyn.stick.to" }],
+    clears: { "After the parts": ["props.dyn.stick"] },
+  },
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -495,7 +519,6 @@ export const spec: SpecFile = {
     [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
     [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
     [legal + "/style/alignment"]: "NEEDS: a stored alignment for the legal text.",
-    [legal + "/style/position"]: "NEEDS: L1-G4-21. The LegalNote position editor must preserve stick details when repicking Bottom, clear the whole group for After the parts, and exclude TextBlock legal roles (dynamic/l3/options.ts:633–639).",
     ...placementAndLooksPending(table),
     ...placementAndLooksPending(divider),
     ...placementAndLooksPending(iconList),
@@ -529,7 +552,6 @@ export const spec: SpecFile = {
     [picture + "/content/picture-changes-with-an-answer"]: "NEEDS: L6b-20 / K6b-09 in the ImageBlock picture validator.",
     [picture + "/content/picture-for-each-answer"]: "NEEDS: L6b-20 / K6b-10 and L4-03b for picked answer and media rows.",
     [picture + "/content/video-and-moving-picture/sound-off-plays-by-itself"]: "NEEDS: a stored sound and autoplay choice. Videos always play muted.",
-    [picture + "/style/width"]: "NEEDS: a width editor combining K6b-13 with the width preset and the pixel width measured by dragging.",
     [picture + "/style/height"]: "NEEDS: the pixel measurement for Custom (drag the edge).",
     [picture + "/style/shadow"]: "NEEDS: L6b-20 / K6b-11 in the ImageBlock picture validator.",
     [picture + "/action/on-tap"]: "NEEDS: a button_action target editor for ImageBlock. Open a link requires links.other and Open a pop-up requires popup.",
@@ -552,7 +574,6 @@ export const spec: SpecFile = {
     "part-text/style/box-shape": "NEEDS: L1-G4-21. K6a-06 requires a soft-box background.",
     // highlight/model.ts:177–185 rejects a stored number_to when switching a populated range to one.
     "part-highlight/content/number": "NEEDS: a range editor for K6b-02 and K6b-30. Switching to One number must also clear the far endpoint.",
-    "part-highlight/content/the-number": "NEEDS: L1-G4-32. The value-ref widget edits one path. A range edits both K6b-06 and K6b-30.",
     "part-highlight/content/or-a-value": "NEEDS: L1-G4-32. The value-ref picker needs a format action and the selected range endpoint.",
     "part-highlight/content/written-as": "NEEDS: L1-G4-32. A format belongs only to the variable branch of the selected ValueRef.",
     "part-highlight/content/tiles-under-the-number": tileRows,
