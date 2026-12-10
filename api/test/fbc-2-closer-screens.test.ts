@@ -136,19 +136,24 @@ describe("Section settings", () => {
   it("saves a complete reveal group and removes it when All at once is chosen", () => {
     const section = makeSection([textPart, next], { dyn: { other: { keep: 1 } } });
     const ui = open(section);
-    expect(ui.row(gap).hidden).toBe(true);
+    // INT-M18b ruling: int/order's section-reveal binding keeps the gap row drawn; its choice is off until One after another.
+    expect(ui.row(gap).hidden).toBe(false);
+    expect(ui.row(gap).querySelector("select")!.disabled).toBe(true);
     expect(ui.client.collect(section)).toEqual({ record: section, changed: false });
     ui.pick(appear, "One after another");
-    expect(ui.row(gap).hidden).toBe(false);
+    expect(ui.row(gap).querySelector("select")!.disabled).toBe(false);
     expect(ui.input(gap).value).toBe("0.4");
     expect(ui.client.collect(section).record.dyn?.reveal).toEqual({ reveal: "one_by_one" });
-    ui.edit(gap, "1.2");
+    // INT-M18b ruling: the binding's gap is a choice list (1.2 s is not one of its choices).
+    const gapChoice = ui.row(gap).querySelector("select")!;
+    gapChoice.value = "1.5";
+    gapChoice.fire("change");
     const saved = ui.client.collect(section).record;
-    expect(saved.dyn).toEqual({ ...section.dyn, reveal: { reveal: "one_by_one", gap_s: 1.2 } });
+    expect(saved.dyn).toEqual({ ...section.dyn, reveal: { reveal: "one_by_one", gap_s: 1.5 } });
     const validator = dynSectionFields().find(field => field.key === "reveal")!;
     expect(validator.validate(saved.dyn!.reveal)).toEqual([]);
     const reopened = open(saved);
-    expect(reopened.input(gap).value).toBe("1.2");
+    expect(reopened.row(gap).querySelector("select")!.value).toBe("1.5");
     reopened.pick(appear, "All at once");
     expect(reopened.client.collect(saved).record).toEqual(section);
   });

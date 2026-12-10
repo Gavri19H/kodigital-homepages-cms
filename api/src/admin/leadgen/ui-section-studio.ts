@@ -92,6 +92,7 @@ import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
 import { STUDIO_SCREEN_ENTRIES, renderScreenNav, screenHostScript } from "./inspector/screen-host";
+import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline } from "./studio/outline";
@@ -3855,8 +3856,11 @@ const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, pr
 // Every part panel, plus the section's own settings, opened when the section (not a part) is selected
 // (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
 // INT-M18 ruling: union (no duplicates) with int/scr's screen entries (screen-settings, section-settings, existing-funnels).
+// INT-M18b: plus L2-40's studioInspectorEntries (the Outline's own fn-outline panel), which this
+// explicit list had dropped when it replaced the page's ctx.entries.
 export const STUDIO_INSPECTOR_ENTRIES: readonly string[] = [...new Set([
   ...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), "section-settings", ...STUDIO_SCREEN_ENTRIES,
+  ...studioInspectorEntries(),
 ])];
 
 export function renderSectionStudio(
