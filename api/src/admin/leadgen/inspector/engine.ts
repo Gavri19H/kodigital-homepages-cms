@@ -883,12 +883,6 @@ export function inspectorClientScript(): string {
     // A view opened for a registered record owner (the Studio's section settings) edits that
     // provider's record, so collectOwners and the owner save see its edits (INT-M19 gate fix).
     var provided = name !== 'part' && record && own(providers, name) ? providers[name] : null;
-    if (provided && !provided.record && !provided.loading) {
-      try {
-        var read = provided.provider.read();
-        if (read && typeof read.then !== 'function') provided.record = cloneRecord(read);
-      } catch (_) {}
-    }
     if (provided && provided.record && provided.record !== record &&
         (provided.record.public_id || provided.record.id) === (record.public_id || record.id)) record = provided.record;
     var studio = window.__LG_INSPECTOR__.studio;
