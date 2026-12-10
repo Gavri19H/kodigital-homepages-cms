@@ -302,7 +302,8 @@ it("silently skips the pending-order read when an in-flight existing-address rep
   expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
   expect(p.engine.current()).toBe(0);
   expect(p.payment.querySelector(".lg-dyn-pay-form")).toBeNull();
-  expect(p.slot.hidden).toBe(true); // no authored "already has an account" text in this funnel
+  // No authored "already has an account" text in this funnel: the default sentence explains the bounce.
+  expect([p.slot.hidden, p.slot.textContent]).toEqual([false, "You already have an account. We sent you a link to set your password."]);
   expect(p.ready["ready:already_customer"]).toBe(true);
 });
 

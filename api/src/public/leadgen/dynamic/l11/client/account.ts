@@ -58,6 +58,8 @@ let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
 let showSignUpMessage: ((email: string, message: string, retry?: boolean) => void) | undefined;
 export const SIGN_UP_FAILED = "Registration failed. Please try again.";
+// A visitor sent back to the email screen is always told why; the editor shows this sentence as the hint.
+export const ACCOUNT_EXISTS = "You already have an account. We sent you a link to set your password.";
 const SIGN_UP_WAIT_MS = 15_000;
 
 function publish(values: Fields) {
@@ -437,7 +439,7 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
       if (existing && existing.registration === latestRegistration) {
         // Walk 6620ff0 controller.ts:1512-1517,1619-1633: back to the email screen with ACCOUNT_EXISTS.
         // Continue does not register the same address again (beforeNext retries only a failure).
-        showMessage(existing.email, existing.message ?? null, true);
+        showMessage(existing.email, existing.message || ACCOUNT_EXISTS, true);
         return "existing_account";
       }
     }

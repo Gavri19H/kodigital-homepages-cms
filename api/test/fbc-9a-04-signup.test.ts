@@ -12,6 +12,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 const app = "https://account.example.test/app";
 const email = "visitor@example.test";
 const failedMessage = "Registration failed. Please try again.";
+const accountExists = "You already have an account. We sent you a link to set your password.";
 const packUrl = (name: string) => "/lg/runtime/dyn/" + LG_DYN_PACKS[name]!.file;
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const registerCell: ProjectedCell = { k: "signup", c: "app", op: "register",
@@ -190,10 +191,24 @@ it.each([401, 409])("sends the sign-in link on %i and releases registration whil
   expect(p.ready["ready:already_customer"]).toBe(true);
   expect(p.window[GLOBAL_ACCOUNT]).toBeUndefined();
   await p.next();
-  // INT-M17 ruling: an existing address goes back to the email screen (no authored text here); never a blank checkout.
-  p.backOnEmail("");
+  // INT-M17 ruling: an existing address goes back to the email screen and is told why; never a blank checkout.
+  // No text is authored here, so the editor's own sentence is the default.
+  p.backOnEmail(accountExists);
   expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
   expect(p.register).toHaveBeenCalledOnce();
+});
+
+it("uses the default already-has-an-account sentence when the operator wrote none, and authored text otherwise", async () => {
+  for (const existingText of ["", "Welcome back. Check your inbox to sign in."]) {
+    const p = visit({ existingText });
+    p.register.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    await p.enterEmail();
+    // Before Continue only authored text shows (L9a-23b); the bounce from the Checkout always explains.
+    expect(p.slot.textContent).toBe(existingText);
+    await p.next();
+    p.backOnEmail(existingText || accountExists);
+    expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
+  }
 });
 
 // INT-M17 ruling (Walk 6620ff0 controller.ts:1512-1517,1619-1633): a known address returns to the email
