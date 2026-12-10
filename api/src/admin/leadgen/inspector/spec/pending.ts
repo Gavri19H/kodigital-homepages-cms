@@ -1286,11 +1286,7 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-divider/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
 
   // part-card
-  "part-card/content/show-the-parts-as": "Needs L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-card/content/settings-for-the-chosen-way/over-picture-place": "Needs L1-G4-21. Over-picture settings require picture=first.",
-  "part-card/content/settings-for-the-chosen-way/over-picture-backing": "Needs L1-G4-21. Over-picture settings require picture=first.",
   "part-card/content/settings-for-the-chosen-way/ranked-list-order": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-card/content/settings-for-the-chosen-way/ranked-list-colour-by-position": "Needs L1-G4-21. Colour by position requires ranked=true.",
   "part-card/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
   "part-card/content/settings-for-the-chosen-way/scratch-text-on-the-cover": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-card/content/settings-for-the-chosen-way/scratch-cover": "Needs L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
@@ -1304,11 +1300,7 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-card/animation/gap-between-them": "Needs L1-G4-21. The gap requires reveal=one_by_one.",
 
   // part-group
-  "part-group/content/show-the-parts-as": "Needs L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-group/content/settings-for-the-chosen-way/over-picture-place": "Needs L1-G4-21. Over-picture settings require picture=first.",
-  "part-group/content/settings-for-the-chosen-way/over-picture-backing": "Needs L1-G4-21. Over-picture settings require picture=first.",
   "part-group/content/settings-for-the-chosen-way/ranked-list-order": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-group/content/settings-for-the-chosen-way/ranked-list-colour-by-position": "Needs L1-G4-21. Colour by position requires ranked=true.",
   "part-group/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
   "part-group/content/settings-for-the-chosen-way/scratch-text-on-the-cover": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-group/content/settings-for-the-chosen-way/scratch-cover": "Needs L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",

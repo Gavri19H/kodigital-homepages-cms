@@ -31,8 +31,14 @@ const fallback: Record<string, LeadgenComponentNode> = {
     children: [{ type: "TextBlock", question_id: "q_mxdxe23c_ajsc", props: { role: "body", text: "Review" } }] },
   q_mxdycz7a_1vkq: { type: "CardPanel", question_id: "q_mxdycz7a_1vkq", props: { dyn: { show_as: { mode: "slides", autoplay_s: 1.6 } } },
     children: [{ type: "TextBlock", question_id: "q_mxdyd1j5_42lc", props: { role: "heading", text: "By then," } }] },
-  q_mxdyq10t_h8xn: { type: "CardPanel", question_id: "q_mxdyq10t_h8xn", props: { dyn: { limit: { max: 5, reveal: "one_by_one" } } },
+  q_mxdyq10t_h8xn: { type: "CardPanel", question_id: "q_mxdyq10t_h8xn",
+    props: { dyn: { limit: { max: 5, reveal: "one_by_one", ranked: true, colour_by_position: true } } },
     children: [{ type: "TextBlock", question_id: "q_mxdyqenh_dsbc", props: { role: "body", text: "Belly fat" } }] },
+  q_mxeg15lv_dp0a: { type: "Stack", question_id: "q_mxeg15lv_dp0a", props: { dyn: { over_picture: { picture: "first", place: "bottom", backing: "card" } } },
+    children: [{ type: "ImageBlock", question_id: "q_mxdxtsb8_2mld", props: { logoMediaId: "coach.webp", alt: "Coach" } },
+      { type: "TextBlock", question_id: "q_mxeg16lt_2tu6", props: { role: "body", text: "Your coach" } }] },
+  q_mxep0kif_l2m7: { type: "Stack", question_id: "q_mxep0kif_l2m7", props: { dyn: { over_picture: { picture: "first" } } },
+    children: [{ type: "ImageBlock", question_id: "q_mxdyj2el_14g0", props: { logoMediaId: "week1.webp", alt: "Week 1" } }] },
 };
 function saved(id: string, screen: string): LeadgenComponentNode {
   const row = rows.find(item => item.section_name === screen);
@@ -111,6 +117,9 @@ const bound = [
   "part-card/style/more-placement/sit-on-a-corner-of-the-part-above",
   "part-slides/animation/slide-change", "part-slides/animation/wait-before-the-first-slide",
   "part-card/animation/parts-inside-appear", "part-group/animation/parts-inside-appear",
+  ...["part-card", "part-group"].flatMap(entry => [entry + "/content/show-the-parts-as",
+    ...["over-picture-place", "over-picture-backing", "ranked-list-colour-by-position"]
+      .map(field => entry + "/content/settings-for-the-chosen-way/" + field)]),
 ];
 
 it("binds the walk-critical layout controls and keeps no pending reason for them", () => {
@@ -175,7 +184,7 @@ it("picking a corner on a pulled-up group also clears pull_up, which the validat
   only(before, api.collect(node).record, copy => { copy.props!.dyn = { corner: { at: "top_right" } }; });
 });
 
-it("reads the Walk 33 slide change and switches it, keeping its saved 0.3 s change time", () => {
+it("reads the Walk 33 slide change, switches it keeping the 0.3 s time, and Funnel default removes both", () => {
   const node = saved("q_mxdxdzzf_28k0", "Walk 33 review_loading");
   const { api, field, before } = open(node, "part-slides");
   const change = field("animation/slide-change");
@@ -186,6 +195,11 @@ it("reads the Walk 33 slide change and switches it, keeping its saved 0.3 s chan
   // Re-picking the saved choice writes nothing, and never the time.
   pick(change, "Fade");
   expect(api.collect(node).changed).toBe(false);
+  pick(change, "Funnel default");
+  only(before, api.collect(node).record, copy => {
+    delete dyn(copy).show_as.transition;
+    delete dyn(copy).show_as.transition_s;
+  });
 });
 
 it("sets and clears a slide change on Walk 36, writing only transition", () => {
@@ -233,4 +247,65 @@ it("turns on One by one for a group built by hand, adding only limit.reveal", ()
   expect(pressed(appear)).toEqual(["All at once"]);
   pick(appear, "One by one");
   only(before, api.collect(node).record, copy => { dyn(copy).limit = { reveal: "one_by_one" }; });
+});
+
+it("reads Walk 24's ranked list and switches it to List, removing only the ranking settings", () => {
+  const node = saved("q_mxdyq10t_h8xn", "Walk 24 personalized_blockers");
+  const { api, field, before } = open(node, "part-card");
+  const mode = field("content/show-the-parts-as");
+  expect(pressed(mode)).toEqual(["Ranked list"]);
+  const colour = field("content/settings-for-the-chosen-way/ranked-list-colour-by-position");
+  expect(colour.hidden).toBe(false);
+  expect(colour.querySelector("[data-insp-input]")!.checked).toBe(true);
+  pick(mode, "Ranked list");
+  expect(api.collect(node).changed).toBe(false);
+  pick(mode, "List");
+  only(before, api.collect(node).record, copy => {
+    for (const key of ["ranked", "colour_by_position", "tap_order", "tap_rows"]) delete dyn(copy).limit[key];
+  });
+});
+
+it("reads Walk 41's over-picture group, moves the content to the middle, then switches it to Steps", () => {
+  const node = saved("q_mxeg15lv_dp0a", "Walk 41 coaching_upsell");
+  const { api, field, before } = open(node, "part-group");
+  const mode = field("content/show-the-parts-as");
+  const place = field("content/settings-for-the-chosen-way/over-picture-place");
+  const backing = field("content/settings-for-the-chosen-way/over-picture-backing");
+  expect(pressed(mode)).toEqual(["Over picture"]);
+  expect(pressed(place)).toEqual(["Bottom"]);
+  expect(pressed(backing)).toEqual(["Theme card"]);
+  pick(place, "Middle");
+  only(before, api.collect(node).record, copy => { dyn(copy).over_picture.place = "middle"; });
+  expect(api.changes().map(edit => edit.path)).toEqual(["props.dyn.over_picture.place"]);
+  pick(mode, "Steps");
+  only(before, api.collect(node).record, copy => { delete dyn(copy).over_picture; dyn(copy).steps = {}; });
+});
+
+it("adds a Theme card backing to Walk 29's over-picture group, writing only backing", () => {
+  const node = saved("q_mxep0kif_l2m7", "Walk 29 expected_results");
+  const { api, field, before } = open(node, "part-group");
+  pick(field("content/settings-for-the-chosen-way/over-picture-backing"), "Theme card");
+  only(before, api.collect(node).record, copy => { dyn(copy).over_picture.backing = "card"; });
+});
+
+it("builds Walk 41's look by hand on a plain group: Over picture, then Bottom and Theme card", () => {
+  const node = saved("q_mxeg15lv_dp0a", "Walk 41 coaching_upsell");
+  delete node.props;
+  const { api, field, before } = open(node, "part-group");
+  const mode = field("content/show-the-parts-as");
+  expect(pressed(mode)).toEqual(["List"]);
+  pick(mode, "Over picture");
+  pick(field("content/settings-for-the-chosen-way/over-picture-place"), "Bottom");
+  pick(field("content/settings-for-the-chosen-way/over-picture-backing"), "Theme card");
+  only(before, api.collect(node).record, copy => {
+    copy.props = { dyn: { over_picture: { picture: "first", place: "bottom", backing: "card" } } };
+  });
+});
+
+it("No on a pulled-up group's corner writes nothing", () => {
+  const node = saved("q_mxeh8owe_jk9q", "Walk 03 goals_intro");
+  node.props = { dyn: { pull_up: { step: "md" } } };
+  const { api, field } = open(node, "part-group");
+  pick(field("style/more-placement/sit-on-a-corner-of-the-part-above"), "No");
+  expect(api.collect(node).changed).toBe(false);
 });

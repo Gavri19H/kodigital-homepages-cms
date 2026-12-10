@@ -56,6 +56,57 @@ function layoutKey(id: string): ScalarBinding {
   };
 }
 
+const corners = {
+  "Top right": { at: "top_right" }, "Top left": { at: "top_left" },
+  "Bottom right": { at: "bottom_right" }, "Bottom left": { at: "bottom_left" },
+};
+// The display groups "Show the parts as" switches between (dynamic/l3/container.ts:777–783 turns the others off).
+const rankedFields = ["ranked", "colour_by_position", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
+const modeGroups: Record<string, readonly string[]> = {
+  List: ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
+  Steps: ["props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
+  "Ranked list": ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch"],
+  "Over picture": ["props.dyn.steps", "props.dyn.scratch", ...rankedFields],
+  "Scratch to reveal": ["props.dyn.steps", "props.dyn.over_picture", ...rankedFields],
+};
+
+function displayModes(entry: "part-card" | "part-group", type: ContainerType): Record<ControlId, Binding> {
+  const mode = entry + "/content/show-the-parts-as";
+  const settings = entry + "/content/settings-for-the-chosen-way/";
+  return {
+    // dynamic/l3/options.ts:557–609 (ranked), 744–760 (over_picture), 1058–1068 (steps), 1072–1095 (scratch).
+    // Each pick writes only its own marker and turns the other display groups off; re-picking writes nothing.
+    // Scratch starts on the Studio's Brand colour cover (dynamic/l3/container.ts:61).
+    [mode]: {
+      kind: "scalar", owner: "part", forTypes: [type], key: "existing:props.dyn.over_picture.picture",
+      path: "props.dyn.over_picture.picture", absentOption: "List",
+      valueMap: [
+        { option: "Steps", stored: {}, path: "props.dyn.steps" },
+        { option: "Ranked list", stored: true, path: "props.dyn.limit.ranked" },
+        { option: "Over picture", stored: "first" },
+        { option: "Scratch to reveal", stored: "brand_primary", path: "props.dyn.scratch.cover" },
+      ],
+      clears: modeGroups,
+    },
+    // dynamic/l3/options.ts:749–758. A first place or backing also stores the required picture=first.
+    [settings + "over-picture-place"]: {
+      ...existing(type, "props.dyn.over_picture.place", {
+        absentOption: "Top", valueMap: choices({ Middle: "middle", Bottom: "bottom" }),
+      }),
+      showIf: { control: mode, equals: ["Over picture"] }, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    [settings + "over-picture-backing"]: {
+      ...existing(type, "props.dyn.over_picture.backing", { absentOption: "None", valueMap: choices({ "Theme card": "card" }) }),
+      showIf: { control: mode, equals: ["Over picture"] }, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    // dynamic/l3/options.ts:579–582 accepts colour by position only on a ranked list.
+    [settings + "ranked-list-colour-by-position"]: {
+      ...existing(type, "props.dyn.limit.colour_by_position", {}),
+      showIf: { control: mode, equals: ["Ranked list"] }, parent: { path: "props.dyn.limit", value: { ranked: true } },
+    },
+  };
+}
+
 function containerBindings(entry: ContainerEntry, type: ContainerType): Record<ControlId, Binding> {
   // renderColumns and renderGridContainer both render containerChildren(node) (presets.ts:5425,5447).
   const children: [ControlId, ...ControlId[]] = entry === "part-columns"
@@ -85,18 +136,13 @@ function containerBindings(entry: ContainerEntry, type: ContainerType): Record<C
         absentOption: "All at once", valueMap: choices({ "One by one": "one_by_one" }),
       }),
     } : {}),
-    // dynamic/l3/options.ts:1046–1055 refuses a corner next to pull_up. Picking a corner (or No) also clears
-    // pull_up, as the Studio's show_as group does (dynamic/l3/container.ts:771–774).
-    [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]: existing(type, "props.dyn.corner", {
-      absentOption: "No",
-      valueMap: [
-        { option: "No", stored: undefined, path: "props.dyn.pull_up" },
-        ...choices({
-          "Top right": { at: "top_right" }, "Top left": { at: "top_left" },
-          "Bottom right": { at: "bottom_right" }, "Bottom left": { at: "bottom_left" },
-        }),
-      ],
-    }),
+    // dynamic/l3/options.ts:1046–1055 refuses a corner next to pull_up. Picking a corner also clears pull_up, as the
+    // Studio's show_as group does (dynamic/l3/container.ts:771–774); No leaves pull_up alone.
+    [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]: {
+      ...existing(type, "props.dyn.corner", { absentOption: "No", valueMap: choices(corners) }),
+      clears: Object.fromEntries(Object.keys(corners).map(option => [option, ["props.dyn.pull_up"]])),
+    },
+    ...(entry === "part-card" || entry === "part-group" ? displayModes(entry, type) : {}),
   };
 }
 
@@ -248,11 +294,14 @@ const bindings: Record<ControlId, Binding> = {
   "part-slides/style/next-slide-peeks-in": displayField("props.dyn.show_as.peek"),
   "part-slides/animation/auto-play-every": displayField("props.dyn.show_as.autoplay_s", { absentOption: "0", number: { min: 0, max: 30 } }),
   "part-slides/action/continue-goes-through-the-slides-first": displayField("props.dyn.show_as.continue_through"),
-  // dynamic/l3/options.ts:498–507. A pick never touches a saved change time (red line 8): Funnel default on a deck that
-  // keeps a time is refused at save with "Choose a slide change before its time." until the time row is bound.
-  [slideChange]: displayField("props.dyn.show_as.transition", {
-    absentOption: "Funnel default", valueMap: choices({ Fade: "fade", "Slide across": "across", "Leave upward": "up" }),
-  }),
+  // dynamic/l3/options.ts:498–507. Funnel default also clears the change time, which needs a picked change;
+  // switching or re-picking a change keeps the saved time.
+  [slideChange]: {
+    ...displayField("props.dyn.show_as.transition", {
+      absentOption: "Funnel default", valueMap: choices({ Fade: "fade", "Slide across": "across", "Leave upward": "up" }),
+    }),
+    clears: { "Funnel default": ["props.dyn.show_as.transition_s"] },
+  },
   // dynamic/l3/options.ts:456–460 keeps only SLIDE_START_TIMES (0.2–5 s).
   // dynamic/l3/options.ts:524–527 refuses a start wait while the next slide peeks in.
   "part-slides/animation/wait-before-the-first-slide": displayField("props.dyn.show_as.start_s", { number: { min: 0.2, max: 5 } }),
@@ -314,13 +363,17 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
   const ranked = "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.";
   const scratch = "NEEDS: L1-G4-21. Scratch settings require a saved cover.";
   const together = entry === "part-columns" ? "Together" : "All at once";
+  const modes = entry === "part-card" || entry === "part-group";
   return {
-    [entry + "/content/show-the-parts-as"]:
-      "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-    [settings + "over-picture-place"]: overPicture,
-    [settings + "over-picture-backing"]: overPicture,
+    ...(!modes && {
+      [entry + "/content/show-the-parts-as"]:
+        "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
+      [settings + "over-picture-place"]: overPicture,
+      [settings + "over-picture-backing"]: overPicture,
+      [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
+    }),
+    // A tap order stores "answer:<id>" plus its tap_rows: the order chips and an earlier-answer picker write them together.
     [settings + "ranked-list-order"]: ranked,
-    [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
     [settings + "ranked-list-multi-choice-answer"]: ranked,
     [settings + "scratch-text-on-the-cover"]: scratch,
     [settings + "scratch-cover"]:
