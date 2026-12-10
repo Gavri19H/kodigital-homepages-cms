@@ -162,6 +162,8 @@ function hasTickBox(node: Record<string, unknown>): boolean {
 
 const ANSWER_MOTION_TYPES = [...new Set([
   ...L2_LABEL_TYPES.filter(type => type !== "NumberRangeQuestion"), ...L2_VALID_TICK_TYPES, "QuestionGrid",
+  // R6 M07 H1: Contact (part-contact) is a plain Stack: its "When the answer is wrong" shakes any box of the group.
+  "Stack",
 ])];
 
 function acceptsPicked(node: Record<string, unknown>, value: unknown): value is NonNullable<AnswerMotionSettings["picked"]> {

@@ -69,6 +69,12 @@ function perAnswerHtml(): string {
     <div data-m07-rows></div>
     <template data-m07-row-template><div class="m07-row"><span class="m07-answer" data-m07-answer></span>${messageRow("", true)}</div></template>
     <p class="form-help" data-m07-empty hidden>Add answers to this question first.</p>
+    <div class="form-group" data-m07-vehicle hidden>
+      <label class="form-label" data-m07-vehicle-label>Add a message for an answer</label>
+      <div class="l8-actions" data-m07-vehicle-pickers></div>
+      <button type="button" class="btn btn-secondary btn-sm" data-m07-vehicle-add>Add answer</button>
+      <p class="form-help" data-m07-vehicle-status role="status"></p>
+    </div>
   </div>`;
 }
 
@@ -203,9 +209,139 @@ const perAnswerScript = `
   function syncMode(slot) {
     var on = messageModes.indexOf(slot.m07Mode) !== -1;
     slot.querySelector('[data-m07-mode-note]').hidden = on;
-    Array.prototype.forEach.call(slot.querySelectorAll('[data-m07-rows] textarea, [data-m07-rows] button'), function (el) {
+    Array.prototype.forEach.call(slot.querySelectorAll('[data-m07-rows] textarea, [data-m07-rows] button, ' +
+      '[data-m07-vehicle] select, [data-m07-vehicle] input, [data-m07-vehicle] button'), function (el) {
       el.disabled = !on;
     });
+  }
+  // FULL-INT (M07 follow-up): a car-database question's answers are make ids, years or model ids from the live
+  // vehicle list (choice_source "vehicle"), not node.choices. Its table lists the answers that have a message, and a
+  // make / year / model picker (GET /api/admin/leadgen/vehicles/live and /vehicles/makes/:id) adds one.
+  function vehicleAsks(record) {
+    var props = record && own(record, 'props') ? record.props : null;
+    if (!props || props.choice_source !== 'vehicle') { return null; }
+    return ['make', 'year', 'model'].indexOf(props.vehicle_asks) !== -1 ? props.vehicle_asks : null;
+  }
+  var m07Vehicles = { live: null, liveWaiters: [], makes: {} };
+  function vehicleGet(url, done) {
+    if (typeof fetch !== 'function') { done(null); return; }
+    fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (body) { done(body); }, function () { done(null); });
+  }
+  function vehicleLive(done) {
+    if (m07Vehicles.live) { done(m07Vehicles.live); return; }
+    m07Vehicles.liveWaiters.push(done);
+    if (m07Vehicles.liveWaiters.length > 1) { return; }
+    vehicleGet('/api/admin/leadgen/vehicles/live', function (body) {
+      m07Vehicles.live = body && Array.isArray(body.makes) ? body : { makes: [] };
+      var waiters = m07Vehicles.liveWaiters; m07Vehicles.liveWaiters = [];
+      waiters.forEach(function (fn) { fn(m07Vehicles.live); });
+    });
+  }
+  function vehicleMake(id, done) {
+    if (m07Vehicles.makes[id]) { done(m07Vehicles.makes[id]); return; }
+    vehicleGet('/api/admin/leadgen/vehicles/makes/' + encodeURIComponent(id), function (body) {
+      if (body && Array.isArray(body.years)) { m07Vehicles.makes[id] = body; }
+      done(body && Array.isArray(body.years) ? body : null);
+    });
+  }
+  function vehicleLabel(asks, value) {
+    if (asks === 'make' && m07Vehicles.live) {
+      var make = m07Vehicles.live.makes.filter(function (m) { return String(m.make_id) === String(value); })[0];
+      if (make) { return make.name; }
+    }
+    if (asks === 'model') {
+      var found = null;
+      Object.keys(m07Vehicles.makes).forEach(function (id) {
+        (m07Vehicles.makes[id].years || []).forEach(function (y) {
+          (y.models || []).forEach(function (m) { if (!found && m.model_id === value) { found = m07Vehicles.makes[id].name + ' ' + m.name; } });
+        });
+      });
+      if (found) { return found; }
+    }
+    return String(value);
+  }
+  function addAnswerRow(slot, value, label, message) {
+    var host = slot.querySelector('[data-m07="per-answer"]');
+    var rows = host.querySelector('[data-m07-rows]');
+    var template = host.querySelector('[data-m07-row-template]').content.querySelector('.m07-row');
+    var row = template.cloneNode(true);
+    row.querySelector('[data-m07-answer]').textContent = label;
+    row.setAttribute('data-m07-value', value);
+    rows.appendChild(row);
+    var field = mountRow(row, message, 'Message for \u201c' + label + '\u201d');
+    slot.m07Fields.push({ value: value, field: field, loaded: JSON.stringify(readMessage(field)) });
+    return field;
+  }
+  function select(pickers, label) {
+    var el = document.createElement('select');
+    el.className = 'form-select';
+    el.setAttribute('aria-label', label);
+    pickers.appendChild(el);
+    return el;
+  }
+  function mountVehiclePicker(slot, asks) {
+    var box = slot.querySelector('[data-m07-vehicle]');
+    var pickers = box.querySelector('[data-m07-vehicle-pickers]');
+    var status = box.querySelector('[data-m07-vehicle-status]');
+    var add = box.querySelector('[data-m07-vehicle-add]');
+    pickers.textContent = '';
+    status.textContent = '';
+    box.hidden = false;
+    var make = null, year = null, model = null;
+    if (asks === 'year') {
+      year = document.createElement('input');
+      year.className = 'form-input'; year.type = 'number'; year.min = '1900'; year.max = '2100'; year.step = '1';
+      year.setAttribute('aria-label', 'Year');
+      pickers.appendChild(year);
+    } else {
+      make = select(pickers, 'Make');
+      addOption(make, '', 'Choose a make');
+      if (asks === 'model') {
+        year = select(pickers, 'Year');
+        model = select(pickers, 'Model');
+      }
+      status.textContent = 'Loading the vehicle list...';
+      vehicleLive(function (live) {
+        status.textContent = live.makes.length ? '' : 'The vehicle list could not be loaded.';
+        live.makes.forEach(function (m) { addOption(make, String(m.make_id), m.name); });
+        // Saved make answers show their names once the list is in.
+        Array.prototype.forEach.call(slot.querySelectorAll('[data-m07-value]'), function (row) {
+          row.querySelector('[data-m07-answer]').textContent = vehicleLabel(asks, row.getAttribute('data-m07-value'));
+        });
+      });
+      if (model) {
+        make.addEventListener('change', function () {
+          year.textContent = ''; model.textContent = '';
+          if (!make.value) { return; }
+          vehicleMake(make.value, function (data) {
+            if (!data) { status.textContent = 'This make could not be loaded.'; return; }
+            data.years.forEach(function (y) { addOption(year, String(y.year), String(y.year)); });
+            year.dispatchEvent(new Event('change'));
+          });
+        });
+        year.addEventListener('change', function () {
+          model.textContent = '';
+          var data = m07Vehicles.makes[make.value];
+          var entry = data && data.years.filter(function (y) { return String(y.year) === year.value; })[0];
+          (entry ? entry.models : []).forEach(function (m) { addOption(model, m.model_id, m.name); });
+        });
+      }
+    }
+    add.onclick = function () {
+      var value = asks === 'make' ? make.value : asks === 'year' ? String(year.value || '').trim() : model.value;
+      if (asks === 'year' && !/^[0-9]{4}$/.test(value)) { status.textContent = 'Enter a four-digit year.'; return; }
+      if (!value) { status.textContent = asks === 'model' ? 'Choose a make, a year and a model.' : 'Choose a make.'; return; }
+      if (slot.m07Fields.some(function (item) { return item.value === value; })) { status.textContent = 'This answer already has a row.'; return; }
+      var label = asks === 'model' ? (make.options[make.selectedIndex].textContent + ' ' + model.options[model.selectedIndex].textContent)
+        : asks === 'make' ? make.options[make.selectedIndex].textContent : value;
+      status.textContent = '';
+      slot.querySelector('[data-m07-empty]').hidden = true;
+      var field = addAnswerRow(slot, value, label, null);
+      syncMode(slot);
+      if (field.focus) { field.focus(); }
+    };
   }
   var m07PickerReady = false;
   function startPicker() {
@@ -236,6 +372,16 @@ const perAnswerScript = `
       rows.textContent = '';
       slot.m07Fields = [];
       slot.m07Mode = config && config.then;
+      var asks = vehicleAsks(record);
+      slot.querySelector('[data-m07-vehicle]').hidden = !asks;
+      if (asks) {
+        Object.keys(saved).forEach(function (value) { addAnswerRow(slot, value, vehicleLabel(asks, value), saved[value]); });
+        host.querySelector('[data-m07-empty]').hidden = true;
+        mountVehiclePicker(slot, asks);
+        namesFor(rows);
+        syncMode(slot);
+        return;
+      }
       answersOf(record).forEach(function (answer) {
         var row = template.cloneNode(true);
         row.querySelector('[data-m07-answer]').textContent = answer.label;

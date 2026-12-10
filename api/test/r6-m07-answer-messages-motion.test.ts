@@ -692,10 +692,12 @@ const M07_CONTROLS: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 const ALL_IDS = Object.entries(M07_CONTROLS).flatMap(([suffix, entries]) => entries.map(entry => `${entry}/${suffix}`));
-const WAITING = ["part-contact/animation/when-the-answer-is-wrong", "part-car/action/message-after-an-answer/message-per-answer"];
+// FULL-INT: M07 hunks H1 (Stack answer motion) and H2 (car answer ids) applied and the car table has its vehicle
+// answer picker, so no row waits any more (was: Contact wrong-motion, car message per answer).
+const WAITING: string[] = [];
 const bindings: Record<string, Binding> = Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
 
-it("binds 43 of the 45 M07 rows to their stored keys; the two rows waiting on a validator keep one reason each", () => {
+it("binds all 45 M07 rows to their stored keys (no row waits on a validator)", () => {
   expect(ALL_IDS).toHaveLength(45);
   const catalogueIds = new Set(CATALOGUE.flatMap(entry => engine.allControlsOf([entry.id])));
   for (const id of ALL_IDS) expect(catalogueIds.has(id), id).toBe(true);
@@ -875,7 +877,8 @@ describe("message when the answer is valid (K5a-20)", () => {
 
 describe("message per answer (after_answer.messages)", () => {
   const suffix = "action/message-after-an-answer/message-per-answer";
-  const bound = M07_CONTROLS[suffix]!.filter(entry => !WAITING.includes(`${entry}/${suffix}`));
+  // The car question's answers come from the vehicle list (its own test below), not node.choices.
+  const bound = M07_CONTROLS[suffix]!.filter(entry => !WAITING.includes(`${entry}/${suffix}`) && entry !== "part-car");
   function rows(view: ReturnType<typeof open>, entry: string) {
     return view.field(`${entry}/${suffix}`).querySelector("[data-m07-rows]")!.querySelectorAll("[data-m07-answer]").map(answer => ({
       answer: answer.textContent, field: (answer as unknown as { parentNode: Field }).parentNode.querySelector("[data-m07-message]")!,
@@ -936,5 +939,30 @@ describe("message per answer (after_answer.messages)", () => {
   });
   it("the validator refuses a message for an answer the part does not have", () => {
     expect(valid(withDyn(node("choice"), "after_answer", { then: "message_stay", messages: { nope: { text: "Hi" } } })).length).toBeGreaterThan(0);
+  });
+  it("car (Year, section 56): the picker adds a year answer, its message writes only messages and validates", () => {
+    const entry = "part-car";
+    const id = `${entry}/${suffix}`;
+    const staying = withDyn(node("car"), "after_answer", { then: "message_stay", messages: { "2019": { text: "Nice ride" } } });
+    const view = open(entry, staying);
+    const box = view.field(id).querySelector("[data-m07-vehicle]")!;
+    expect(box.hidden).toBe(false);
+    expect(rows(view, entry).map(row => [row.answer, row.field.value])).toEqual([["2019", "Nice ride"]]);
+    expect(view.inspector.collect(staying).changed).toBe(false);
+    const year = box.querySelector("[data-m07-vehicle-pickers]")!.querySelector("input")!;
+    year.value = "21";
+    box.querySelector("[data-m07-vehicle-add]")!.click();
+    expect(box.querySelector("[data-m07-vehicle-status]")!.textContent).toBe("Enter a four-digit year.");
+    year.value = "2021";
+    box.querySelector("[data-m07-vehicle-add]")!.click();
+    const list = rows(view, entry);
+    expect(list.map(row => row.answer)).toEqual(["2019", "2021"]);
+    expect(view.inspector.collect(staying).changed).toBe(false); // an added empty row writes nothing
+    type(list[1]!.field, "Almost new!");
+    const written = view.inspector.collect(staying).record;
+    expect(written).toEqual(withDyn(node("car"), "after_answer", { then: "message_stay",
+      messages: { "2019": { text: "Nice ride" }, "2021": { text: "Almost new!" } } }));
+    expect(valid(written)).toEqual([]);
+    expect(valid(withDyn(node("car"), "after_answer", { then: "message_stay", messages: { soon: { text: "Hi" } } })).length).toBeGreaterThan(0);
   });
 });

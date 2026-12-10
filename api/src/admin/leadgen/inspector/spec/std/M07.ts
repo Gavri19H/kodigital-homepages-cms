@@ -84,10 +84,9 @@ function bindingFor(entryId: string, suffix: string): Binding | undefined {
       // K5a-20 after_answer.message_valid (SpanText). The widget edits only that field.
       return { kind: "widget", widget: M07_MESSAGE_VALID_WIDGET, covers: [`${entryId}/${suffix}`], owns: [AFTER_ANSWER] };
     case "action/message-after-an-answer/message-per-answer":
-      // A car question's answers are database ids, not node.choices: the after_answer validator (dynamic/l2/
-      // after-answer.ts answerValues) refuses them and this table has no vehicle answer picker yet. Stays pending.
-      if (entryId === "part-car") return undefined;
-      // after_answer.messages: one SpanText per answer value. The widget edits only that map.
+      // after_answer.messages: one SpanText per answer value. The widget edits only that map. A car-database question's
+      // answers are make ids, years or model ids: the validator accepts them (after-answer.ts, FULL-INT M07 H2) and the
+      // widget adds them through its make / year / model picker.
       return { kind: "widget", widget: M07_MESSAGE_PER_ANSWER_WIDGET, covers: [`${entryId}/${suffix}`], owns: [AFTER_ANSWER] };
   }
   return undefined;
