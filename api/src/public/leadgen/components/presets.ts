@@ -1228,6 +1228,15 @@ function vehicleHeadlineSample(
     .trim();
 }
 
+// W2-A: the Studio's text Alignment (layout.align, Left/Centre/Right) also sets
+// the lines' alignment. Only a funnel that follows a saved theme draws it:
+// classic pages store placement-only align on text parts and keep their bytes.
+const TEXT_ALIGN_CSS: Record<LeadgenPlacementAlign, string> = { start: "left", center: "center", end: "right" };
+function textAlignCss(node: LeadgenComponentNode, design: DefaultFunnelDesign): string | undefined {
+  const align = node.layout?.align;
+  return followTheme(design) && isPlacementAlign(align) ? TEXT_ALIGN_CSS[align] : undefined;
+}
+
 export function renderQuestionHeadline(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -1248,7 +1257,7 @@ export function renderQuestionHeadline(
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
     `>${content}</h1>`
   );
 }
@@ -1269,7 +1278,7 @@ export function renderSubheadline(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
-    `<p class="lg-subheadline"${hydration(node)}${style({ color })}>` +
+    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
     `${content}</p>`
   );
 }
@@ -5060,7 +5069,7 @@ function renderTextBlockHeading(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
   return (
     `<h2 class="lg-text-heading"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
     `>${highlightedText(node, design, { "font-weight": "inherit" }, undefined, ctx)}</h2>`
   );
 }
@@ -5084,7 +5093,9 @@ function renderTextBlockBody(
     return `<p class="lg-text-body lg-text-list" role="list"${hydration(node)}${style({ color: ovColor(node, "featureColor", design, ctx) })}>` +
       `${iconListText(node, design, list, ctx)}</p>`;
   }
-  return `<p class="lg-text-body"${hydration(node)}${style({ color: ovColor(node, "featureColor", design, ctx) })}>${highlightedText(node, design, {}, undefined, ctx)}</p>`;
+  return `<p class="lg-text-body"${hydration(node)}${style({
+    color: ovColor(node, "featureColor", design, ctx), "text-align": textAlignCss(node, design),
+  })}>${highlightedText(node, design, {}, undefined, ctx)}</p>`;
 }
 
 // Byte-identical markup shape to renderCategoryLabel (role="category_label").
@@ -5095,7 +5106,9 @@ function renderTextBlockCategoryLabel(
 ): string {
   const color = ovColor(node, "featureColor", design, ctx) ?? design.categoryLabel.color;
   return (
-    `<div class="lg-category"${hydration(node)}${style({ color, "letter-spacing": design.categoryLabel.letterSpacing })}>` +
+    `<div class="lg-category"${hydration(node)}${style({
+      color, "letter-spacing": design.categoryLabel.letterSpacing, "text-align": textAlignCss(node, design),
+    })}>` +
     `${esc(propStr(node, "text"))}</div>`
   );
 }
@@ -5109,7 +5122,7 @@ function renderTextBlockHelper(
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.validation.helperColor;
   return (
-    `<p class="lg-helper"${hydration(node)}${style({ color })}>` +
+    `<p class="lg-helper"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
     `${esc(propStr(node, "text"))}</p>`
   );
 }
@@ -5125,7 +5138,7 @@ function renderTextBlockLegal(
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.validation.helperColor;
   return (
-    `<div class="lg-legal"${hydration(node)}${style({ color })}>` +
+    `<div class="lg-legal"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
     `${esc(propStr(node, "text"))}</div>`
   );
 }
@@ -5257,6 +5270,9 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const url = mediaUrl(mediaId);
   const alt = propStr(node, "alt") ?? "";
   const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
+  // W2-A: with no funnel Shapes corner, no sheet rule reads the variable above,
+  // so a themed funnel's own Picture corners ride the element itself.
+  const ownCorner = !funnelPartShape(design)?.radius && followTheme(design) ? nodeCornersRadius(node) : undefined;
   // OWNER RULING (2026-08-11): a logo slot the operator has not filled yet takes
   // this SAME labelled placeholder rather than a broken image. The studio seeds
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
@@ -5267,13 +5283,18 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
     // the operator sees exactly where a chosen image will render.
     return (
       `<div class="lg-image-block lg-image-block-placeholder"${hydration(node)} data-source="media" data-placeholder="true"` +
-      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor, "--lg-dyn-shape-radius": corner }) +
+      style({
+        border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
+        "--lg-dyn-shape-radius": corner, "border-radius": ownCorner,
+      }) +
       `>Image</div>`
     );
   }
   const fit = propStr(node, "image_fit");
   // An explicit Fit also wins inside a cropped box, whose default is cover.
-  const fitStyle = fit === "cover" || fit === "contain" ? style({ "object-fit": fit + "!important" }) : "";
+  const fitStyle = style({
+    "object-fit": fit === "cover" || fit === "contain" ? fit + "!important" : undefined, "border-radius": ownCorner,
+  });
   return (
     `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
     `<img class="lg-image-block-img" ${croppedPictureAttrs(node, url, alt) ?? fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
