@@ -1,3 +1,4 @@
+import { fieldLook, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
@@ -39,6 +40,10 @@ const after = control("after-the-answer");
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
+  [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.icon"),
+  [control("lookup-service")]: questionField(control("lookup-service"), "provider", "props.provider"),
+  [control("style/look")]: fieldLook,
   [control("content/question-label")]: existing("props.label", "ui-section-studio.ts:3013", { absentOption: "" }),
   [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:517", { absentOption: "" }),
   [fields]: {
@@ -106,10 +111,6 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const pendingReasons: Record<ControlId, string> = {
-  [control("kind-of-answer")]: "NEEDS: conformance support for the eight Studio type-swap options on a select with no catalogue option list.",
-  [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This select has no catalogue option list for the validated icons.",
-  [control("lookup-service")]: "NEEDS: a provider picker mapping Google Maps to props.provider = google (the renderer default) and preserving old providers. This select has no catalogue option list.",
-  [control("style/look")]: "NEEDS: Address look settings for Label inside, Box only and Underline. The part has no validated mapping for all four pictures.",
 };
 
 // The registry reserves both keys before the answer_motion validator and visitor support land.
@@ -135,7 +136,8 @@ function bindMotion(suffix: string, key: string, field: string, options: Record<
   }
 }
 bindMotion("when-the-lookup-fills-the-boxes", "K5b-27", "lookup_fills_boxes",
-  { None: "none", "Fill in one by one": "one_by_one", Fade: "fade" }, "5a answer_motion with the l1-inputs pack");
+  { None: "none", "Fill in one by one": "one_by_one", Fade: "fade" },
+  "the answer_motion group to load the l1-inputs pack for a set lookup_fills_boxes (integrator hunk H1, dynamic/l2/choice-look.ts:237)");
 bindMotion("when-the-answer-is-wrong", "K5a-10", "wrong", { None: "none", Shake: "shake" }, "L5a-07");
 
 export const part: EntrySpecPart = {

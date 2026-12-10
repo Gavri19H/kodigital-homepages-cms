@@ -1,3 +1,4 @@
+import { questionField } from "../widgets/r6/p04-ids";
 import { embedFn } from "../../embed-fn";
 import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { allControlsOf, std } from "../engine";
@@ -28,6 +29,9 @@ const actionRows = [
 ];
 
 const bindings: Record<ControlId, Binding> = {
+  [control("shadow")]: questionField(control("shadow"), "button-shadow", "props.dyn.button_style.shadow"),
+  [control("alignment")]: { kind: "scalar", owner: "part", path: "props.dyn.button_style.align", key: "KR6-P04-10", absentOption: "Centre",
+    valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" }] },
   ...std("part-button"),
   [control("label")]: existing("props.label", "ui-section-studio.ts:2889", { absentOption: "" }),
   [control("small-line-under-the-label")]: {
@@ -126,8 +130,6 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const pendingReasons: Record<ControlId, string> = {
-  [control("shadow")]: "The Button has no independent shadow override. Its look supplies the shadow.",
-  [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
 };
 
 const bound = new Set(Object.entries(bindings).flatMap(([id, binding]) =>

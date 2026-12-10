@@ -1,3 +1,4 @@
+import { IDS } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ReadOnlyBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
@@ -15,7 +16,9 @@ function control(leaf: string): string {
 const perQuestion: ReadOnlyBinding = {
   kind: "readonly", source: "computed", describe: "Each question has its own — set it in Questions in this group",
 };
-const gridEditor = "NEEDS: grid per-question widget (legacy-dom over renderGridQuestionsEditor)";
+const questions = control("questions-in-this-group");
+const actions = control("per-question");
+const condition = control("show-how-many-when");
 const requiredWhen = control("must-be-answered-only-when");
 const mapping = control("where-the-answer-goes");
 const afterAnswer = control("after-the-answer");
@@ -24,6 +27,8 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [questions]: { kind: "widget", widget: IDS[1], owns: ["children"], covers: [questions, actions, condition],
+      config: { use: "questions", rows: { [actions]: ".studio-grid-q-actions", [condition]: "[data-grid-dep-row]" } } },
     [control("look")]: {
       kind: "scalar", owner: "part", forTypes: ["QuestionGrid"], key: "K5b-32", path: "props.dyn.group_look.look",
       valueMap: [
@@ -69,9 +74,6 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: mechanismRows("part-question-group", {
-    [control("questions-in-this-group")]: gridEditor,
-    [control("per-question")]: gridEditor,
-    [control("show-how-many-when")]: gridEditor,
   }, "INLINE"),
   // The tile in parts-questions.ts maps QuestionGrid to this entry.
   typeMap: {},

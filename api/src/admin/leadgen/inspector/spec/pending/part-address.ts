@@ -4,18 +4,14 @@ import { questions, spacing } from "./reasons";
 // Shared reason rows of part-address (moved from spec/pending.ts). The slice that binds a control deletes its row here
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
-  "part-address/content/kind-of-answer": questions,
   "part-address/content/question-label": questions,
   "part-address/content/placeholder": questions,
-  "part-address/content/icon-in-the-box": questions,
-  "part-address/content/lookup-service": questions,
   "part-address/content/boxes": questions,
   "part-address/content/address-boxes-drag-to-reorder": questions,
   "part-address/content/message-when-a-box-is-wrong": questions,
   "part-address/content/personal-data-store-it-scrambled-hashed": questions,
   "part-address/content/advanced/part-id": questions,
   "part-address/content/advanced/raw-part-data": questions,
-  "part-address/style/look": questions,
   "part-address/style/layout-of-the-boxes": questions,
   "part-address/style/box-height": questions,
   "part-address/style/corners": questions,

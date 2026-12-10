@@ -1,3 +1,4 @@
+import { iconColour, questionField } from "../../widgets/r6/p04-ids";
 import { VEHICLE_SOURCE_TYPES } from "../../../../../leadgen/vehicles/props";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
@@ -50,6 +51,18 @@ const answerTextTypes = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
 const spacing = getFunnelDesign(null).spacing; // Studio's curatedTokenOptions, ui-section-studio.ts:1849.
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("picked-answer-looks")]: questionField(control("picked-answer-looks"), "car-marker", "props.dyn.field_appearance", ["props.selected_marker"]),
+  [control("question-label-on-the-page")]: questionField(control("question-label-on-the-page"), "car-label", "props.dyn.choice_look"),
+  [control("show-each-answer-s-small-line-under-its-label")]: questionField(control("show-each-answer-s-small-line-under-its-label"), "car-subtitles",
+    "props.dyn.field_appearance", ["props.dyn.choice_look"]),
+  [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Brand"),
+  [control("answer-text-colour")]: existing("props.choice_text.text_color_role", "components/content-schema.ts:2831", {
+    colour: "theme-role", absentOption: "Theme: Text", clears: ["props.choice_text.text_color_hex"],
+    // Card answers store the existing choice_text role (same types as the answer-text rows below); the two dropdowns
+    // store theirs in field_appearance.
+    forTypes: answerTextTypes,
+    typePaths: { DropdownQuestion: "props.dyn.field_appearance.text_colour", SearchableDropdownQuestion: "props.dyn.field_appearance.text_colour" },
+  }),
   [source]: { ...vehicle, covers: [source, ...Object.keys(vehicleRows)], config: { ...vehicle.config, rows: vehicleRows } },
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
@@ -126,14 +139,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const layoutRow = "NEEDS: L1-G3-11 to connect this row to the Answer layout editor. Clearing the last setting must remove choice_look.";
-const pendingReasons: Record<ControlId, string> = {
-  [control("picked-answer-looks")]: "NEEDS: a part-level Outline choice. The selected_marker setting supports wash and mark.",
-  [control("question-label-on-the-page")]: layoutRow,
-  [control("show-each-answer-s-small-line-under-its-label")]: layoutRow,
-  [control("icon-colour")]: "NEEDS: a vehicle icon that consumes design_overrides.iconColor. Make cards draw database logos and year cards omit the icon.",
-  [control("answer-text-colour")]: "NEEDS: a theme-role picker that also clears the mutually exclusive saved choice_text.text_color_hex.",
-};
+const pendingReasons: Record<ControlId, string> = {};
 
 export const part: EntrySpecPart = {
   entry, bindings, pendingReasons: mechanismRows("part-car", pendingReasons, "INLINE"),

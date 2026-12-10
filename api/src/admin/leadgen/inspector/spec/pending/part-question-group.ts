@@ -4,9 +4,6 @@ import { questions, spacing } from "./reasons";
 // Shared reason rows of part-question-group (moved from spec/pending.ts). The slice that binds a control deletes its row here
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
-  "part-question-group/content/questions-in-this-group": questions,
-  "part-question-group/content/per-question": questions,
-  "part-question-group/content/show-how-many-when": questions,
   "part-question-group/content/advanced/part-id": questions,
   "part-question-group/content/advanced/raw-part-data": questions,
   "part-question-group/style/look": questions,

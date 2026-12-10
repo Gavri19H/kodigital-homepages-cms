@@ -1,3 +1,4 @@
+import { iconColour, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import { WIDGET_IDS } from "../../widgets/ids";
@@ -40,6 +41,12 @@ export const part: EntrySpecPart = {
 function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
   return {
     ...std(entry),
+    [control("search-inside-the-list")]: questionTool(control("search-inside-the-list"), "search"),
+    [control("pre-picked-answer")]: questionField(control("pre-picked-answer"), "default", "props.defaultValue", ["props.default"]),
+    [control("style/look")]: questionField(control("style/look"), "dropdown-look", "props.dyn.field_appearance", ["props.dyn.choice_look"]),
+    [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Muted text"),
+    [control("when-the-list-opens")]: { kind: "scalar", owner: "part", key: "K5a-18", path: "props.dyn.answer_motion.list_opens", absentOption: "None",
+      valueMap: valueMap({ None: "none", "Slide down": "slide_down", Fade: "fade" }) },
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:488", { absentOption: "" }),
     [dropdownAnswers]: {
@@ -109,10 +116,5 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
 function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
   return {
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map in inspector/widgets/index.ts." }),
-    [control("search-inside-the-list")]: "NEEDS: a toggle swap that calls toggleSearchableDropdown. The Studio swap binding accepts only an Accept format.",
-    [control("pre-picked-answer")]: "NEEDS: a record-backed default picker over this part’s choices that reads props.default and clears it when editing props.defaultValue.",
-    [control("style/look")]: "NEEDS: L5a-08 (K5a-19) and a stored distinction between Closed box and Box with arrow.",
-    [control("icon-colour")]: "NEEDS: a Dropdown arrow that consumes the icon colour role. Studio gates design_overrides.iconColor to card grids.",
-    [control("when-the-list-opens")]: "NEEDS: L5a-07 (K5a-18) to validate and project list_opens on Dropdown.",
   };
 }

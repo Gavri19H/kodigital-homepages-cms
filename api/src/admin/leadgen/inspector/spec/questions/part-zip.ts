@@ -1,3 +1,4 @@
+import { fieldLook, iconColour, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
@@ -39,6 +40,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
+    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.icon"),
+    [control("style/look")]: fieldLook,
+    [control("more-style/icon-colour")]: iconColour(control("more-style/icon-colour"), "Theme: Muted text"),
     [control("question-label")]: field("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: field("props.placeholder", "ui-section-studio.ts:515", { absentOption: "" }),
     [control("help-line-under-the-box")]: field("props.helper", "ui-section-studio.ts:515", { absentOption: "" }),
@@ -91,10 +96,6 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: mechanismRows("part-zip", {
-    [control("kind-of-answer")]: "NEEDS: Studio Accept options for the catalogue’s optionless select in conformance check 5, and swap selection by type on old ZIP parts without props.format.",
-    [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This catalogue select declares no options for a conforming value map.",
-    [control("style/look")]: "NEEDS: stored ZIP looks for Label inside, Box only and Underline. The ZIP renderer places an authored label above its input.",
-    [control("more-style/icon-colour")]: "NEEDS: a theme-role override for the ZIP leading icon. Studio limits design_overrides.iconColor to card grids.",
   }, "INLINE"),
   // The ZIP tile supplies ZIPInputQuestion to the assembled type map.
   typeMap: {},
