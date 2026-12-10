@@ -205,7 +205,11 @@ describe("C27 · pop-up sections are added only through Funnel tools › Pop-ups
     input.fire("keydown", { key: "ArrowDown" });
     expect(link.focused).toBe(true);
     link.fire("keydown", { key: "Enter" });
-    expect(link.getAttribute("href")).toBe(`/admin/leadgen/quotes/${f.quote.id}/edit#tab=dyn-popups`);
+    // INT-M19 gate fix: R1-toast 3ff22619 made "Pop-up inside a section" a palette button that opens the
+    // Pop-up view on a pop-up section (otherwise it points to Funnel tools › Pop-ups); it never inserts.
+    expect(link.tagName.toLowerCase()).toBe("button");
+    expect(link.hasAttribute("href")).toBe(false);
+    expect(link.getAttribute("data-part-hint")).toContain("Funnel tools › Pop-ups");
     expect(ui.studio.insert).not.toHaveBeenCalled();
     await ui.expectNoPageAdd(f.popup);
 
