@@ -5196,8 +5196,11 @@ function studioInspectorClient(live: boolean): string {
           if (target.look !== undefined) {
             var lookDyn = ensureObj(ensureObj(node, 'props'), 'dyn');
             ensureObj(lookDyn, 'choice_look').look = target.look;
+            // R5-A4: Circle side belongs to List with circles only (the choice_look validator refuses it elsewhere).
+            if (target.look !== 'list_circles') { delete lookDyn.choice_look.circle_side; }
           } else {
             delete node.props.dyn.choice_look.look;
+            delete node.props.dyn.choice_look.circle_side;
             cleanupEmpty(node.props.dyn, 'choice_look');
             cleanupEmpty(node.props, 'dyn');
             cleanupEmpty(node, 'props');
@@ -5215,9 +5218,13 @@ function studioInspectorClient(live: boolean): string {
         if (multiLook === target.look) { return false; }
         if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
         if (target.look !== undefined) {
-          ensureObj(ensureObj(ensureObj(node, 'props'), 'dyn'), 'choice_look').look = target.look;
+          var multiGroup = ensureObj(ensureObj(ensureObj(node, 'props'), 'dyn'), 'choice_look');
+          multiGroup.look = target.look;
+          // R5-A4: Circle side belongs to List with circles only (the choice_look validator refuses it elsewhere).
+          if (target.look !== 'list_circles') { delete multiGroup.circle_side; }
         } else {
           delete node.props.dyn.choice_look.look;
+          delete node.props.dyn.choice_look.circle_side;
           cleanupEmpty(node.props.dyn, 'choice_look');
           cleanupEmpty(node.props, 'dyn');
           cleanupEmpty(node, 'props');
