@@ -136,7 +136,39 @@ export const ratingInspector: DynInspectorGroup = {
       picked.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
+  // R5-REV-B: Look "Store badges" draws the badges from Content › Store badges; with no badge row the stars show
+  // (l6/rating.ts renderRating). The V2 inspector says so under Look while Look reads Store badges.
+  var STORE_BADGES_HINT = 'Store badges show the rows in Content \u203a Store badges. With no badge row, the stars show.';
+  function storeBadgesHint() {
+    var looks = document.querySelectorAll('[data-insp-control="part-rating/style/look"]');
+    Array.prototype.forEach.call(looks, function (look) {
+      var hint = look.querySelector('[data-l6-rating-store-hint]');
+      if (!hint) {
+        hint = document.createElement('p');
+        hint.className = 'form-help';
+        hint.setAttribute('data-l6-rating-store-hint', '');
+        hint.setAttribute('role', 'status');
+        hint.textContent = STORE_BADGES_HINT;
+        look.insertBefore(hint, look.querySelector('[data-lg-source]'));
+      }
+      var picked = look.querySelector('[data-insp-option="Store badges"]');
+      hint.hidden = !picked || picked.getAttribute('aria-pressed') !== 'true';
+    });
+  }
+  var hintListening = false;
+  function listenForLook() {
+    var inspector = window.__LG_INSPECTOR__;
+    if (hintListening || !inspector || typeof inspector.on !== 'function') return;
+    hintListening = true;
+    inspector.on('changes', storeBadgesHint);
+    inspector.on('populate', storeBadgesHint);
+    // A Look pick that leaves the change list as it was publishes nothing; the press itself is already drawn.
+    document.addEventListener('click', function (event) {
+      if (event.target && event.target.closest && event.target.closest('[data-insp-control="part-rating/style/look"]')) storeBadgesHint();
+    });
+  }
   function populate(node, root) {
+    listenForLook();
     var props = node.props || {};
     var avatar = props.avatar || {};
     if (valueOnly(root)) {
@@ -221,5 +253,6 @@ export const ratingInspector: DynInspectorGroup = {
     stars.value = selected || String(defaults.stars);
   }
   window.__LG_STUDIO_DYN__.group('l6_rating', { populate: populate, collect: collect });
+  listenForLook();
 }());`,
 };

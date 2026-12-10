@@ -1082,7 +1082,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
       usageNotice = '<p id="lg-section-usage-warning" class="alert alert-warning" role="alert">Could not check where this section is used — keys stay locked.</p>';
     }
   }
-  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, quoteId).catch(() => undefined) : undefined;
+  // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
+  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, ruleQuoteId).catch(() => undefined) : undefined;
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,

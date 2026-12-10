@@ -202,6 +202,7 @@ const bindings: Record<ControlId, Binding> = {
   },
   // R5-D2 (ruling C-5): admin/leadgen/dynamic/l3/text-image.ts textBox offers None / Soft box / Soft pill and writes
   // K6a-05 with K6a-06 in one change. The Box shape row stays pending: a shape alone fails (options.ts:868–871).
+  // R5-REV-B: the Background group hides that pending row in the editor, since Soft pill already picks the shape.
   ...groupFields("part-text", "text_look", ["style/background"]),
   ...std("part-highlight"),
   // highlight/model.ts:38–69 accepts plain text in these four optional fields.

@@ -833,10 +833,26 @@ const textBox: DynInspectorGroup = {
       <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="none" /> None</label>
       <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="box" /> Soft box in a theme colour</label>
       <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="pill" /> Soft pill in a theme colour</label>
-      <p class="form-help">Uses the Card part\u2019s colour as a light tint (Brand outside a card).</p>
+      <p class="form-help" data-l3-text-box-help>Uses the Brand colour as a light tint over the card colour.</p>
     </div>`,
+  // R5-REV-B: options.ts textLookOption paints the soft box with the Brand role (cardTint("brand_primary")), so the
+  // help says Brand. In the V2 inspector this line replaces the catalogue note under Background (one help line).
   script: `
     var SOFT_BOX = 'soft_box_theme_colour';
+    // R5-REV-B: in the V2 inspector the catalogue's Box shape row is pending (a shape alone fails validation);
+    // Soft pill above already picks the shape, so that row is not drawn beside these choices.
+    function hidePendingBoxShape(root) {
+      if (!root.hasAttribute('data-insp-widget-slot')) { return; }
+      var panel = root.closest('[data-insp-entry]');
+      var row = panel && panel.querySelector('[data-insp-control="part-text/style/box-shape"]');
+      if (row && row.hasAttribute('data-insp-pending')) { row.hidden = true; }
+    }
+    function hideCatalogueBoxNote(root) {
+      if (!root.hasAttribute('data-insp-widget-slot')) { return; }
+      var host = root.closest('[data-insp-control]');
+      var note = host && host.nextElementSibling;
+      if (note && note.classList.contains('lg-insp-note')) { note.hidden = true; }
+    }
     function textBoxShown(node) {
       var look = node.props && node.props.dyn && node.props.dyn.text_look;
       var background = look && look.background;
@@ -849,6 +865,8 @@ const textBox: DynInspectorGroup = {
         var shown = textBoxShown(node);
         root.querySelectorAll('[data-l3-text-box]').forEach(function (radio) { radio.checked = radio.value === shown; });
         root.l3TextBoxShown = shown;
+        hideCatalogueBoxNote(root);
+        hidePendingBoxShape(root);
       },
       collect: function (node, root) {
         var picked = '';
