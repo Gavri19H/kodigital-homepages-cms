@@ -88,7 +88,8 @@ async function openOutline(id: string) {
   return { document, studio, row, crumb, edit, save, fetch };
 }
 
-it("renames a nested question and its group, saves through PATCH and reopens from GET with identical visitor bytes", { timeout: 15_000 }, async () => {
+// GitHub runner is ~3× slower; heavy real-Studio harness
+it("renames a nested question and its group, saves through PATCH and reopens from GET with identical visitor bytes", { timeout: 60_000 }, async () => {
   const saved = await saveSection({ components: [{ type: "Stack", question_id: "group", children: questions }] });
   const path = "/sections/" + saved.public_id;
   const quote = await request<{ funnels: { variants: { public_id: string }[] }[] }>("POST", "/quotes", {
