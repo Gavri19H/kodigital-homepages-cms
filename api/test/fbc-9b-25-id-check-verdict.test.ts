@@ -87,7 +87,10 @@ function draft(field?: Field): OfferDoc {
     products: [{ key: "monthly", name: "Monthly", kind: "subscription", addon: false, regular_cents: 900,
       interval: { unit: "week", count: 4 }, labels: [], provider_ref: field === "price" || field === "product" ? ref : "",
       ...(field === "intro" && { intro_provider_ref: ref }), ...(field === "plan" && { app_plan_id: ref }) }],
-    price_lists: [{ name: "Member prices", kind: "extra", items: [{ product: "monthly", price_cents: 700,
+    // INT-M19 gate fix (4838fcd8 R2-2 refuses a sale or extra item without its coupon ID at save):
+    // the list stays "extra" only when its item carries the checked ID; otherwise it is a code list.
+    price_lists: [{ name: "Member prices", kind: field === "list" || field === "payproList" ? "extra" : "code",
+      items: [{ product: "monthly", price_cents: 700,
       provider_ref: field === "list" || field === "payproList" ? ref : "" }] }],
     settings: DEFAULT_OFFER_SETTINGS, payment_settings: { app_api_base: app }, codes: { from_link: false, items: [] },
   };
