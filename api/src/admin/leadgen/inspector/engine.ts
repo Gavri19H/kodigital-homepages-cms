@@ -464,8 +464,12 @@ export function inspectorClientScript(): string {
     updateScalarSource(id, binding, reading, input);
   }
   function matchingSwap(binding, record) {
+    var looks = binding.options.some(function (item) { return item.look !== undefined; });
+    var dyn = record.props && record.props.dyn;
+    var look = dyn && dyn.choice_look ? dyn.choice_look.look : undefined;
     return binding.options.find(function (item) {
-      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format));
+      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format)) &&
+        (!looks || item.look === look);
     });
   }
   function populateSwap(id, field, binding, record) {

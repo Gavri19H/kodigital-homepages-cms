@@ -138,7 +138,10 @@ export interface LinkBinding { kind: "link"; to: string }
  *  (studio.swapType → setAcceptFormat) and reopens the panel. It owns no binder path. */
 export interface SwapBinding {
   kind: "swap";
-  options: readonly { option: string; type: string; format?: string }[];
+  /** WC-3: `look` = the K5a-13 props.dyn.choice_look.look the option names (absent = no look); the Studio hook applies it. */
+  options: readonly { option: string; type: string; format?: string; look?: string }[];
+  /** WC-3: catalogue options with no storage yet, drawn disabled ("Not available yet"). */
+  unavailable?: readonly string[];
 }
 
 export type Binding = ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding | SwapBinding;

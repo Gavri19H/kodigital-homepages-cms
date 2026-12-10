@@ -167,13 +167,14 @@ it("saves the default when Look was the last field and keeps a concurrent canvas
   expect(node.props.dyn).toEqual({ choice_look: { label: "hidden" } });
 });
 
-it("opens a copied live Choice with no picture selected and saves identical JSON", () => {
+// contract part-choice/style/look, WC-3: the bound Look shows a plain Buttons part as "Buttons".
+it("opens a copied live Choice with Buttons selected and saves identical JSON", () => {
   const node = liveSections.flatMap(row => flattenComponents(JSON.parse(row.content_json).components))
     .find(part => part.type === "ButtonAnswerGroup" && !part.props?.dyn && !part.props?.choice_source)!;
   const before = JSON.stringify(node);
   const { inspector, row } = openLook("part-choice", node);
   expect(row.querySelectorAll("[data-insp-option]")).toHaveLength(6);
-  expect(row.querySelector('[aria-pressed="true"]')).toBeNull();
+  expect(row.querySelectorAll('[aria-pressed="true"]').map(chip => chip.getAttribute("data-insp-option"))).toEqual(["Buttons"]);
   expect(inspector.changes()).toEqual([]);
   const saved = inspector.collect(node);
   expect(saved.changed).toBe(false);

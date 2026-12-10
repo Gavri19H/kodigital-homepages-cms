@@ -49,6 +49,18 @@ const choiceBindings: Record<ControlId, Binding> = {
   [mediaPlace]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"], covers: mediaRows,
   },
+  // WC-3. The Studio hook (studio.swapType, WC-1b in ui-section-studio.ts) switches Buttons <-> Icon cards through
+  // setCardStyle and applies the K5a-13 look. Until WC-1b is merged the hook refuses and the row repaints unchanged.
+  [choiceId("style/look")]: {
+    kind: "swap", unavailable: ["Tall cards"],
+    options: [
+      { option: "Buttons", type: "ButtonAnswerGroup" },
+      { option: "List with circles", type: "ButtonAnswerGroup", look: "list_circles" },
+      { option: "Icon cards", type: "IconCardAnswerGrid" },
+      { option: "Picture on the right", type: "ButtonAnswerGroup", look: "picture_right" },
+      { option: "Pills", type: "ButtonAnswerGroup", look: "pills" },
+    ],
+  },
   [choiceId("help-line-under-the-answers")]: choiceField("props.helper", "ui-section-studio.ts:474–476", { absentOption: "" }),
   // An inherited order remains absent; an explicit As listed is valid even on a previously shuffled question.
   [choiceId("answer-order")]: choiceField("props.dyn.answer_order.order", "K5a-01", {
@@ -136,7 +148,6 @@ const choicePendingReasons: Record<ControlId, string> = {
   [choiceId("follow-the-unit-picked-on")]: unitsReason,
   [choiceId("units-for-these-answers/start-in")]: unitsReason,
   [choiceId("countries-that-start-in-the-second-unit")]: unitsReason,
-  [choiceId("style/look")]: "NEEDS: lane 1 picture picker for K5a-13 that can also change the part type when picking Buttons, Tall cards or Icon cards.",
   [choiceId("style/width")]: "NEEDS: measured width from the canvas drag for the Custom chip.",
   [choiceId("picked-answer-looks")]: "NEEDS: a picked-answer override for Outline. The part stores a wash or a mark, and Outline is a theme setting.",
   [choiceId("picture-fit")]: "NEEDS: visitor support for picture fit on Choice answer media. The visitor reads props.image_fit on native picture grids.",

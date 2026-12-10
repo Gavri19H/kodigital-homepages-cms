@@ -200,7 +200,8 @@ it.each(mediaCases)("%s: Place and Size are bound to the answer_media editor", e
 
 // The new editor with the real Studio answer_media group script (dynamic/l2/media.ts), as fbc-3-21 does.
 type Inspector = Client & { select(node: LeadgenComponentNode): void; studio?: unknown };
-function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string, groupKeys: readonly string[] = ["answer_media"]) {
+function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string, groupKeys: readonly string[] = ["answer_media"],
+  studio: Record<string, unknown> = {}) {
   // The served Studio registers every dynamic lane (setup-dyn-lanes.ts turns them off by default in tests).
   // These cases run last in this file: the full-Studio cases above keep the default.
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
@@ -217,7 +218,7 @@ function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string
   };
   const inspector = new Script(`${groupScripts}\n${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`)
     .runInNewContext(context) as Inspector;
-  Object.assign(inspector, { studio: { selected: () => part, state: () => state, on() {} } });
+  Object.assign(inspector, { studio: { selected: () => part, state: () => state, on() {}, ...studio } });
   inspector.select(part);
   const control = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   return {
@@ -360,4 +361,46 @@ it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section
   expect(edited).toEqual({ changed: true, record: expected });
   expect(ui.paths()).toEqual(["props.dyn.number_look.look"]);
   expect(validSection(copy, edited.record)).toEqual([]);
+});
+
+// ---- Choice Look (Walk 01 motivation, Icon cards). The type switch is the Studio hook (WC-1b, lane 1). ----
+const choiceLook = "part-choice/style/look";
+
+it("Walk 01: Look shows Icon cards, Tall cards is drawn disabled, open + save writes nothing, a pick goes to the Studio hook", () => {
+  expect(pending.has(choiceLook)).toBe(false);
+  const copy = copyPart(84, "motivation");
+  const saved = JSON.stringify(copy.part);
+  const swapType = vi.fn(() => false);
+  const ui = openInspector(copy, "part-choice", [], { swapType });
+  const chips = ui.control(choiceLook).querySelectorAll("[data-insp-option]");
+  expect(chips.map(chip => [chip.getAttribute("data-insp-option"), chip.getAttribute("aria-pressed"), chip.hasAttribute("disabled")]))
+    .toEqual([
+      ["Buttons", "false", false], ["List with circles", "false", false], ["Tall cards", "false", true],
+      ["Icon cards", "true", false], ["Picture on the right", "false", false], ["Pills", "false", false],
+    ]);
+  const untouched = ui.collect();
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(saved);
+
+  chips[5]!.click();
+  expect(swapType).toHaveBeenCalledTimes(1);
+  expect(swapType.mock.calls[0]).toEqual([copy.part, { option: "Pills", type: "ButtonAnswerGroup", look: "pills" }]);
+  // A refused switch (no WC-1b hook) repaints the stored look and writes nothing.
+  expect(chips.filter(chip => chip.getAttribute("aria-pressed") === "true").map(chip => chip.getAttribute("data-insp-option")))
+    .toEqual(["Icon cards"]);
+  const after = ui.collect();
+  expect(after.changed).toBe(false);
+  expect(ui.paths()).toEqual([]);
+  chips[3]!.click();
+  expect(swapType).toHaveBeenCalledTimes(1);
+});
+
+it("a Buttons part with a stored K5a-13 look shows that look", () => {
+  const copy = copyPart(84, "motivation");
+  copy.part.type = "ButtonAnswerGroup";
+  (copy.part.props!.dyn as { choice_look: Record<string, string> }).choice_look.look = "list_circles";
+  const ui = openInspector(copy, "part-choice", []);
+  const pressed = ui.control(choiceLook).querySelectorAll('[data-insp-option][aria-pressed="true"]');
+  expect(pressed.map(chip => chip.getAttribute("data-insp-option"))).toEqual(["List with circles"]);
+  expect(ui.collect().changed).toBe(false);
 });
