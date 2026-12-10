@@ -1,3 +1,4 @@
+import { embedFn } from "../../embed-fn";
 import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
@@ -141,7 +142,7 @@ export const buttonTimingFieldsScript = `
     var select = field.querySelector('select');
     var studio = window.__LG_INSPECTOR__.studio;
     var content = studio && studio.state && studio.state().content;
-    var validPartId = ${isButtonPartId.toString()};
+    var validPartId = ${embedFn(isButtonPartId)};
     function addOption(id, label) {
       var option = document.createElement('option');
       option.value = id;

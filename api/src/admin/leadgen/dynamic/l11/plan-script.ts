@@ -1,3 +1,4 @@
+import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { DYN_MOMENTS, DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
@@ -20,7 +21,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   })};
   var fieldGroups = ${jsonForScriptTag(fieldGroups)};
   var pixelFields = ${jsonForScriptTag(PIXEL_FIELDS)};
-  var pixelFieldIssue = ${pixelFieldIssue.toString()};
+  var pixelFieldIssue = ${embedFn(pixelFieldIssue)};
   var actions = ${jsonForScriptTag(ACCOUNT_ACTIONS)};
   var groups = ${jsonForScriptTag(GROUP_LABELS)};
   var flags = ${jsonForScriptTag(RULE_FLAGS)};

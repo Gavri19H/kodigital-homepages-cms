@@ -1,3 +1,4 @@
+import { embedFn } from "../../embed-fn";
 import { escapeHtml } from "../../../templates/layout";
 import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
@@ -149,8 +150,8 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   var providers = ${JSON.stringify(providers)};
   var modes = ${JSON.stringify(modes)};
   var actions = ${JSON.stringify(actions)};
-  var priceListWarning = ${priceListWarning.toString()};
-  var shareSegments = ${shareSegments.toString()};
+  var priceListWarning = ${embedFn(priceListWarning)};
+  var shareSegments = ${embedFn(shareSegments)};
   var pending = false;
 
   function mountBuilder() {

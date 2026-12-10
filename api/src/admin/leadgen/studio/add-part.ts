@@ -1,3 +1,4 @@
+import { embedFn } from "../embed-fn";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
@@ -321,8 +322,8 @@ export const module: StudioModule = {
     .studio-parts [data-part-id]:focus-visible,.studio-parts:has([data-part-search]:focus) [data-part-results] [data-part-id]:first-child{outline:2px solid var(--c-primary)}
     .studio-parts [data-part-id] small{display:block}.studio-parts [aria-disabled="true"]{opacity:.7}`,
   script: `window.__LG_INSPECTOR__.module('add-part', { mount: function (root, studio) {
-    var normalize = ${normalizeSearch.toString()};
-    var rank = ${rankedIds.toString()};
+    var normalize = ${embedFn(normalizeSearch)};
+    var rank = ${embedFn(rankedIds)};
     var rows = JSON.parse(root.querySelector('[data-part-index]').textContent);
     var search = root.querySelector('[data-part-search]');
     var results = root.querySelector('[data-part-results]');
@@ -394,7 +395,7 @@ export const module: StudioModule = {
       new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['aria-pressed'] });
     }
     refreshPlacement();
-    var answerToastFor = ${answerToastFor.toString()};
+    var answerToastFor = ${embedFn(answerToastFor)};
     var toastTypes = ${JSON.stringify(ANSWER_TOAST_TYPES)};
     function refreshToast() {
       var ok = !!answerToastFor(studio.selected(), toastTypes);
@@ -430,7 +431,7 @@ export const module: StudioModule = {
       buttons[button.getAttribute('data-part-id')] = button;
     });
     var recentKey = 'lg-studio-recent-parts';
-    var limitRecent = ${limitedRecent.toString()};
+    var limitRecent = ${embedFn(limitedRecent)};
     var recent = [];
     var recentStorage;
     try { recentStorage = window.localStorage; } catch (e) {}

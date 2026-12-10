@@ -1,3 +1,4 @@
+import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 
@@ -87,8 +88,8 @@ export const module: StudioModule = {
       width:390px;max-width:none;height:75vh;min-height:320px;border:0;transform:translateX(-50%);transform-origin:top center}
     .studio-root .studio-preview-surface .studio-preview-canvas[data-device="desktop"]{width:1280px}`,
   script: `window.__LG_INSPECTOR__.module('preview', { mount: function (root, studio) {
-    var buildBody = ${previewRequestBody.toString()};
-    var themeChoices = ${previewThemeChoices.toString()};
+    var buildBody = ${embedFn(previewRequestBody)};
+    var themeChoices = ${embedFn(previewThemeChoices)};
     var picker = root.querySelector('[data-preview-in]');
     var devices = root.querySelectorAll('[data-preview-device]');
     var site = root.querySelector('[data-preview-site]');
