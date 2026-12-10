@@ -72,8 +72,11 @@ it.each([progress, toast])("accounts for each drawn %s control once and resolves
       }
     }
   } else {
-    // L4-25: no toast controls can claim the question until the outline opens this view.
-    expect(bound).toEqual([]);
+    // R1: the view opens on the question; it binds the question's own after_answer fields.
+    expect([...new Set(bound)].sort()).toEqual([
+      "action/move-on-after", "action/only-after-these-answers", "action/pop-up-when-open-a-pop-up", "action/then",
+      "content/advanced/part-id", "content/after-an-answer-to", "content/message-for-each-answer", "style/icon",
+    ].map(suffix => toast + "/" + suffix));
     expect(spec.pendingReasons?.[toast + "/animation/how-it-appears"]).toContain("Rise from the bottom");
   }
   for (const binding of Object.values(bindings)) {

@@ -197,7 +197,12 @@ describe("the rendered Parts tab", () => {
 
   it("finds the pop-up and exit-offer editors in the current quote", () => {
     const { search, studio } = mountParts(17);
-    for (const id of ["part-popup", "part-exit-offer"]) {
+    // R1: Pop-up inside a section is a palette button that opens the open pop-up section's view.
+    const [popupTile] = search(parts.find(entry => entry.id === "part-popup")!.name);
+    expect(popupTile?.getAttribute("data-part-id")).toBe("part-popup");
+    expect(popupTile?.hasAttribute("href")).toBe(false);
+    expect(popupTile?.hasAttribute("data-part-popup")).toBe(true);
+    for (const id of ["part-exit-offer"]) {
       const [top] = search(parts.find(entry => entry.id === id)!.name);
       expect(top?.getAttribute("href")).toBe("/admin/leadgen/quotes/17/edit#tab=dyn-popups");
       top!.click();
