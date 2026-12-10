@@ -38,8 +38,10 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   expect(nodes.filter(c => c.t === "group")).toHaveLength(248);
   const controls = nodes.filter(c => c.t !== "group" && c.t !== "note");
-  expect(controls).toHaveLength(3385);
-  expect(controls.filter(c => c.isNew)).toHaveLength(432);
+  // W2-G: Ring loader "Ring" + Line chart "A dot travels along the line" / "Running value label": +3 new controls.
+  // W2-J (C-8): Screen settings "Back button" (Theme / Hide on this screen): +1 new control (approved specs regenerated in R6-INT).
+  expect(controls).toHaveLength(3389);
+  expect(controls.filter(c => c.isNew)).toHaveLength(436);
   expect(controls.filter(c => c.label === "")).toHaveLength(58);
 }
 

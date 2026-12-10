@@ -35,6 +35,42 @@ export function linePoints(ctx: VisualCtx, baseline = plotBaseline(ctx)): Array<
   });
 }
 
+// W2-G: the drawn line as a polyline in plot units, so a rider can follow the stroke's dash progress by length.
+function lineTrack(shape: string, points: ReadonlyArray<{ x: number; y: number }>): Array<{ x: number; y: number; at: number }> {
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const span = last.x - first.x;
+  let track: Array<{ x: number; y: number }>;
+  if (shape === "ease_out") {
+    // The same cubic as the drawn path (control x's at thirds, both control y's at the end).
+    track = Array.from({ length: 65 }, (_, i) => {
+      const s = i / 64;
+      const u = 1 - s;
+      const y = u ** 3 * first.y + (3 * u * u * s + 3 * u * s * s + s ** 3) * last.y;
+      return { x: first.x + span * s, y };
+    });
+  } else if (shape === "steps") {
+    track = [first];
+    for (const p of points.slice(1)) track.push({ x: p.x, y: track[track.length - 1]!.y }, p);
+  } else track = [first, last];
+  let at = 0;
+  return track.map((p, i) => {
+    if (i) at += Math.hypot(p.x - track[i - 1]!.x, p.y - track[i - 1]!.y);
+    return { ...p, at };
+  });
+}
+
+export function pointAlong(track: ReadonlyArray<{ x: number; y: number; at: number }>, progress: number): { x: number; y: number } {
+  const total = track[track.length - 1]!.at;
+  const goal = Math.max(0, Math.min(1, progress)) * total;
+  const i = track.findIndex(p => p.at >= goal);
+  if (i <= 0) return track[i < 0 ? track.length - 1 : 0]!;
+  const a = track[i - 1]!;
+  const b = track[i]!;
+  const f = b.at === a.at ? 1 : (goal - a.at) / (b.at - a.at);
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+}
+
 function calendarDate(stamp: number | undefined): Date | undefined {
   if (stamp === undefined) return;
   const date = new Date(stamp);
@@ -226,6 +262,43 @@ registerDrawer("line", ctx => {
     pathLength: 1, "stroke-dasharray": 1,
   }));
   const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
+  // W2-G (walk 18 source): a dot rides the drawing edge and a label under the chart counts the value there.
+  // Both are absent unless set; the dot sits in the unstretched text layer so it stays round.
+  const { travelling_dot, running_value } = ctx.props.line ?? {};
+  const track = travelling_dot || running_value ? lineTrack(shape, points) : undefined;
+  const rider = travelling_dot ? words.appendChild(svg("circle", {
+    "data-lg-dyn-line-dot": "", r: 5, fill: color("line"), stroke: color("card_background"), "stroke-width": 2,
+  })) : undefined;
+  const runningFrom = ctx.value(ctx.props.start) ?? 0;
+  const runningTo = ctx.value(ctx.props.end) ?? 0;
+  const runningRef = ctx.props.end && "var" in ctx.props.end ? ctx.props.end
+    : ctx.props.start && "var" in ctx.props.start ? ctx.props.start : undefined;
+  const runningWhole = Number.isInteger(runningFrom) && Number.isInteger(runningTo);
+  let running: HTMLElement | undefined;
+  if (running_value) {
+    running = root.appendChild(document.createElement("div"));
+    running.setAttribute("data-lg-dyn-line-running", "");
+    running.setAttribute("aria-hidden", "true");
+    Object.assign(running.style, {
+      color: color("labels"), fontSize: "1.5em", fontWeight: "700", lineHeight: "1.2", textAlign: "center",
+      marginTop: "var(--lg-space-xs)", fontVariantNumeric: "tabular-nums",
+    });
+  }
+  let runningShown: number | undefined;
+  function ride(progress: number) {
+    if (!track) return;
+    const at = pointAlong(track, progress);
+    rider?.setAttribute("cx", `${100 * at.x / width}%`);
+    rider?.setAttribute("cy", String(at.y));
+    if (!running) return;
+    const raw = progress >= 1 || last.y === first.y ? (progress >= 1 ? runningTo : runningFrom)
+      : runningFrom + (runningTo - runningFrom) * (at.y - first.y) / (last.y - first.y);
+    const value = runningWhole ? Math.round(raw) : Number(raw.toFixed(1));
+    if (value === runningShown) return;
+    runningShown = value;
+    running.textContent = ctx.nonnumericLabel(progress >= 1 ? ctx.props.end : ctx.props.start)
+      ?? ctx.format(value, runningRef, "unit_visitor", String(value));
+  }
   const noteText = ctx.props.note_under_chart && ctx.text(ctx.props.note_under_chart);
   if (noteText?.trim()) {
     const note = root.appendChild(document.createElement("div"));
@@ -374,6 +447,7 @@ registerDrawer("line", ctx => {
       }
       pointsShownAtEnd = showAtEnd;
       extras.frame(t, refreshing, edge);
+      ride(progress);
     },
   };
 });

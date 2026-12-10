@@ -83,6 +83,11 @@ export const part: EntrySpecPart = {
         { option: "Pulse once", stored: "pulse_once" },
       ],
     },
+    // W2-G (owner 2026-12-10 ruling on obvious additions): visual-model.ts RingCentre.animation and client/ring.ts.
+    // Absent = Fills (today's drawing); a stored "fills" also reads Fills, and picking it removes the path.
+    [entry + "/animation/ring"]: existing("props.ring.animation", { absentOption: "Fills", valueMap: [
+      { option: "Fills", stored: "fills" }, { option: "Ring starts full, only the number counts", stored: "starts_full" },
+    ] }),
     // visual-model.ts:267 and client/core.ts:78–86 use elapsed time for an absent or explicit steady curve.
     [entry + "/animation/speed"]: {
       ...ringKey("K7a-03"), absentOption: "Steady", valueMap: [
