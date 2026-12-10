@@ -838,26 +838,35 @@ export const highlightOption = optionGroup<HighlightOptions>(
 );
 
 const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
+// W2-F (conductor ruling C-7): the Text part's and the Legal line's own Size and
+// Alignment, and the Text part's Weight. Absent = the role's own look.
+const textSizes = { extra_small: "0.75rem", small: "0.875rem", medium: "1rem", large: "1.25rem" };
+type TextSize = keyof typeof textSizes;
+type TextAlign = "left" | "center" | "right";
 type TextLook = {
   look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
   // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
   background?: "soft_box_theme_colour"; box_shape?: "pill";
+  size?: TextSize; align?: TextAlign;
 };
 
 // Project the active look so the public shell supplies the band's theme roles.
 const textLook = optionGroup<TextLook>(
-  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock"], ["look", "weight", "background", "box_shape"], (fields, report, node) => {
-    const { look, weight, background, box_shape } = fields;
+  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock", "LegalNote"],
+  ["look", "weight", "background", "box_shape", "size", "align"], (fields, report, node) => {
+    const { look, weight, background, box_shape, size, align } = fields;
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";
     const textPart = node.type === "TextBlock";
+    // A legal TextBlock opens as the Legal line (inspector typeMap), so it takes the Legal line's choices.
+    const legal = node.type === "LegalNote" || (textPart && isRecord(node.props) && node.props.role === "legal");
     if ((headline && look === "band") || (node.type === "Subheadline" && (look === "small_caps" || look === "strong"))) {
       projected.look = look;
     } else if (look !== undefined && look !== "plain") {
       report("look", headline
         ? "For Headline look, choose Plain or In a band."
-        : textPart ? "Look is available on the Headline and Subheadline."
-          : "For Subheadline look, choose Muted line, Small capitals or Strong.");
+        : node.type === "Subheadline" ? "For Subheadline look, choose Muted line, Small capitals or Strong."
+          : "Look is available on the Headline and Subheadline.");
     }
     // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
     if (background !== undefined && background !== "none") {
@@ -871,9 +880,28 @@ const textLook = optionGroup<TextLook>(
       else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
     }
     if (weight !== undefined) {
-      if (!headline) report("weight", "Weight is available on the Headline.");
-      else if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
-      else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+      if (headline) {
+        if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
+        else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+      } else if (textPart) {
+        if (weight === "regular" || weight === "bold") projected.weight = weight;
+        else if (weight !== "role") report("weight", "For Weight, choose Role, Regular or Bold.");
+      } else report("weight", "Weight is available on the Headline and the Text part.");
+    }
+    if (size !== undefined) {
+      if (legal) {
+        if (size === "extra_small" || size === "small") projected.size = size;
+        else report("size", "For Size, choose Extra small or Small.");
+      } else if (textPart) {
+        if (size === "small" || size === "medium" || size === "large") projected.size = size;
+        else if (size !== "role") report("size", "For Size, choose Role, Small, Medium or Large.");
+      } else report("size", "Size is available on the Text part and the Legal line.");
+    }
+    if (align !== undefined) {
+      if (align === "left" || align === "center" || (align === "right" && !legal)) {
+        if (textPart || legal) projected.align = align;
+        else report("align", "Text alignment is available on the Text part and the Legal line.");
+      } else report("align", legal ? "For Alignment, choose Left or Centre." : "For Alignment, choose Left, Centre or Right.");
     }
     return Object.keys(projected).length ? projected : undefined;
   }, "Look",
@@ -897,6 +925,8 @@ const textLookOption: DynOptionGroupDef = {
     // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
     if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
     if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
+    if (options?.size) styles.push(`font-size:${textSizes[options.size]}`);
+    if (options?.align) styles.push(`text-align:${options.align}`);
     return styles.length ? { style: styles.join(";") } : {};
   },
 };
