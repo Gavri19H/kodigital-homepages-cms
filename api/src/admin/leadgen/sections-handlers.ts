@@ -1979,6 +1979,7 @@ interface SectionPreviewFrame {
   variantContentVersion: number | null;
   quotePublicId: string;
   branding: SiteBranding | null;
+  progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // null = NULL/invalid stored frame → the legacy-shell fork.
   composition: LeadgenFrameComposition | null;
   // The BASE (layer-1) design the composition resolved over.
@@ -2187,6 +2188,8 @@ async function resolveSectionPreviewFrame(
     .bind(funnel.quote_id)
     .first<{ public_id: string }>();
   if (quote === null) return { kind: "not_found" };
+  const { readPreviewProgressCounter } = await import("./quotes-handlers");
+  const progressCounter = await readPreviewProgressCounter(db, funnel.quote_id);
 
   // R2 P3 tail (item 4) — resolved ONCE, unconditionally (coordinator
   // ruling: "the clause is one truth on every surface, so both calls in
@@ -2282,6 +2285,7 @@ async function resolveSectionPreviewFrame(
       variantContentVersion: variant?.content_version ?? null,
       quotePublicId: quote.public_id,
       branding,
+      progressCounter,
       composition,
       design,
       sectionCount,
@@ -2626,6 +2630,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             effectiveTokens: themeTokens ?? composition.effectiveTokens,
             frame: composition.frame,
             siteBranding: frame.branding,
+            progressCounter: frame.progressCounter,
             // Rework §8.8 (follow-up round, conductor-granted): this whole
             // endpoint (POST /api/admin/leadgen/sections/preview) is ONLY
             // ever reached from admin-side code (the Section Studio canvas,
