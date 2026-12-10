@@ -2,6 +2,7 @@ import { registerDynLibraryTile } from "../../../../admin/leadgen/dynamic/slots"
 import { registerDynComponent, type DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { readLoadingStepsProps } from "./model";
+import { featureColour } from "../r6-p12/settings";
 import { renderLoadingSteps } from "./render";
 
 export function register(): void {
@@ -13,13 +14,14 @@ export function register(): void {
     validate(node) {
       const issues: DynIssue[] = [];
       readLoadingStepsProps(node.props, issues);
+      featureColour(node, issues);
       return issues;
     },
     project(node) {
       return { props: readLoadingStepsProps(node.props), ...partRule(node) };
     },
     renderServer(node) {
-      return renderLoadingSteps(readLoadingStepsProps(node.props));
+      return renderLoadingSteps(readLoadingStepsProps(node.props), featureColour(node));
     },
   });
   registerDynLibraryTile({
