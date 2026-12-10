@@ -149,7 +149,8 @@ export const ratingInspector: DynInspectorGroup = {
         hint.setAttribute('data-l6-rating-store-hint', '');
         hint.setAttribute('role', 'status');
         hint.textContent = STORE_BADGES_HINT;
-        look.insertBefore(hint, look.querySelector('[data-lg-source]'));
+        // appendChild (the hidden source tag stays a sibling): the mini DOM the classic-Studio guards drive has no insertBefore.
+        look.appendChild(hint);
       }
       var picked = look.querySelector('[data-insp-option="Store badges"]');
       hint.hidden = !picked || picked.getAttribute('aria-pressed') !== 'true';
