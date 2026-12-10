@@ -271,3 +271,12 @@ const cardSlotLayoutCss =
 // Served after the theme sheet on a dynamic page only. The theme sheet keeps
 // the bytes pinned for the classic live funnels' themes.
 export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + answerFontCss;
+
+// On a phone a tap leaves :hover on the spot touched, so the answer under the
+// finger on the next screen looked picked (W2-D). A dyn page keeps the answer
+// hover looks for devices that really hover; the classic chrome is unchanged.
+export function touchSafeAnswerHover(chromeCss: string, scope: string): string {
+  const escaped = scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return chromeCss.replace(new RegExp(`${escaped} \\.(?:lg-btn\\.lg-btn-answer|lg-card):hover\\{[^{}]*\\}`, "g"),
+    rule => `@media (hover:hover){${rule}}`);
+}
