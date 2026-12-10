@@ -880,6 +880,17 @@ export function inspectorClientScript(): string {
     var next = entries[entryId];
     var row = target && target.row;
     var name = (target && target.owner) || 'part';
+    // A view opened for a registered record owner (the Studio's section settings) edits that
+    // provider's record, so collectOwners and the owner save see its edits (INT-M19 gate fix).
+    var provided = name !== 'part' && record && own(providers, name) ? providers[name] : null;
+    if (provided && !provided.record && !provided.loading) {
+      try {
+        var read = provided.provider.read();
+        if (read && typeof read.then !== 'function') provided.record = cloneRecord(read);
+      } catch (_) {}
+    }
+    if (provided && provided.record && provided.record !== record &&
+        (provided.record.public_id || provided.record.id) === (record.public_id || record.id)) record = provided.record;
     var studio = window.__LG_INSPECTOR__.studio;
     var section = studio && studio.state && studio.state();
     var content = section && section.content;
@@ -922,7 +933,7 @@ export function inspectorClientScript(): string {
       if (record) {
         var identity = name === 'part' ? record.question_id : (record.public_id || record.id);
         var key = identity == null ? record : name + ':' + identity;
-        var owner = name === popupOwner && providers[name] && providers[name].record === record ? providers[name] : opened.get(key);
+        var owner = provided && provided.record === record ? provided : opened.get(key);
         if (!owner) {
           owner = { name: name, paths: new Map() };
           opened.set(key, owner);
