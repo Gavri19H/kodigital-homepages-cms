@@ -160,6 +160,10 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   const issues = validate(body, { secretAnswerKeys, popupIds });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
+  // A stored area turns the dynamic engine on for a live classic funnel. Saving
+  // the no-row default, or the stored bytes again, never writes (or purges).
+  const current = await db.prepare(selectConnectors).bind(quote.id).first<{ json: string }>();
+  if (current ? current.json === JSON.stringify(body) : !area.connectors.length && !area.plan.length) return c.json(area);
 
   // A copy shares its source's connector IDs and keys. Read the previous
   // membership, check the other quotes and replace this area in one D1 write.

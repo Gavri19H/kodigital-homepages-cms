@@ -124,7 +124,11 @@ describe("saving, rule fields and quote copies", () => {
     const { quote } = await quoteWithTwoVersions();
     expect(await l12RuleFields.fields({ db, quoteId: quote.id })).toEqual([]);
     expect(await l12RuleFields.fields({ db, quoteId: 0 })).toEqual([]);
+    // INT-F10 ruling: no-op save writes nothing. Saving the empty default stores no Flow settings…
     await request("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1 });
+    expect(await l12RuleFields.fields({ db, quoteId: quote.id })).toEqual([]);
+    // …a real setting does.
+    await request("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, codes: true });
     const field = {
       internal_field: "dyn:l12:opened_with_back", label: "Opened with Back", group: "visitor",
       choices: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }],

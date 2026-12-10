@@ -279,12 +279,16 @@ describe.skipIf(!hasSqlite)("contract §1 measure 5, L10-08 — open and save", 
   it("restricts a quotes run to stored settings and preserves inheritance on an older funnel", async () => {
     const created = await call(db, "POST", base + "/quotes", { activity: "quote_funnel", verticals: ["finance"], quote_name: "Inherited" });
     expect(created.status).toBe(201);
-    const { funnels } = created.json as unknown as { funnels: Id[] };
+    const { funnels, id: quoteId, public_id: quote } = created.json as unknown as Id & { funnels: Id[] };
     const before = rawDump(db);
     const report = await openAndSave({ dump: () => rawDump(db), admin: (method, path, body) => call(db, method, path, body) }, { only: "quotes" });
     expect(report.routes.every(r => r.status === 200 && !r.error)).toBe(true);
     expect(report.routes.filter(r => !r.route.startsWith("GET"))).toEqual([
       { route: "PATCH " + base + "/funnels/" + funnels[0]!.public_id, id: funnels[0]!.public_id, status: 200 },
+      // INT-F10: every quote area without a stored row is also opened and saved unchanged; none may create a row.
+      ...["/dyn/l1/variables?quote_id=" + quoteId, "/dyn/l7/settings?quote=" + quote, "/dyn/l12/flow?quote_id=" + quoteId,
+        "/dyn/l6/progress?quote=" + quote, "/dyn/l11/quotes/" + quote + "/connectors"]
+        .map(path => ({ route: "PUT " + base + path, id: quote, status: 200 })),
     ]);
     const after = rawDump(db);
     expect(after.leadgen_dyn_quote_settings).toEqual([]);

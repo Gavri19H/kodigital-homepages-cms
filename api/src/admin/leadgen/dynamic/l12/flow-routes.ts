@@ -225,6 +225,13 @@ async function getFlow(c: AdminContext): Promise<Response> {
   });
 }
 
+// The GET's no-row default is { v: 1 }. Explicitly empty lists are the same default.
+const emptyListKeys = new Set(["links", "screens", "ab_names", "prefill"]);
+export function isEmptyFlow(settings: L12Settings): boolean {
+  return Object.entries(settings).every(([key, value]) => key === "v" ||
+    (emptyListKeys.has(key) && Array.isArray(value) && value.length === 0));
+}
+
 // A null result means the request exceeded the byte limit, including streamed bodies.
 async function readSettingsText(request: Request): Promise<string | null> {
   if (Number(request.headers.get("Content-Length")) > MAX_SETTINGS_BYTES) return null;
@@ -308,6 +315,9 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const stored = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
     .bind(quote.id, L12_AREA).first<{ json: string }>();
   if (stored?.json === json) return c.json({ settings });
+  // A stored Flow row turns the dynamic engine on for a live classic funnel.
+  // Saving the absent default without a row never creates one.
+  if (!stored && isEmptyFlow(settings as L12Settings)) return c.json({ settings });
   const write = await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at

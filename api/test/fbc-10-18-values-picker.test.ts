@@ -156,21 +156,31 @@ it("keeps a calculation started during a PUT visibly unsaved until its own save 
   const ui = await openValues(id);
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  ui.fetch.mockImplementationOnce(async (url, init) => {
+  let held = false;
+  ui.fetch.mockImplementation(async (url, init) => {
     const response = await request(url, init);
-    await pending;
+    if (init?.method === "PUT" && !held) {
+      held = true;
+      await pending;
+    }
     return response;
   });
+  // INT-F10 ruling: no-op save writes nothing, so the first save carries a real edit.
+  ui.find("[data-l1-new-calc]").click();
+  edit(ui.calc, "Calculation name", "Base");
+  edit(ui.calc, "Value", "ready:current_year");
   ui.save.click();
   ui.find("[data-l1-new-calc]").click();
   edit(ui.calc, "Calculation name", "Year");
   edit(ui.calc, "Value", "ready:current_year");
   release();
+  await vi.waitFor(() => expect(storedValues(id)).toBeDefined());
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Unsaved changes"));
-  expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([]);
+  const base = { id: "c1", label: "Base", tree: { var: "ready:current_year" } };
+  expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([base]);
   ui.save.click();
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
-  expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([{ id: "c1", label: "Year", tree: { var: "ready:current_year" } }]);
+  expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([base, { id: "c2", label: "Year", tree: { var: "ready:current_year" } }]);
 });
 
 it("offers eligible answers, ready-made values and each placing funnel's definitions in one picker request", async () => {

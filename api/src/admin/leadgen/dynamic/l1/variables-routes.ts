@@ -316,7 +316,11 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   }
   const json = JSON.stringify(toStore);
   const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
-  if (row?.json === json) {
+  const unchanged = !row && !toStore.calcs.length && !toStore.timers.length && !Object.keys(toStore.samples).length;
+  if (unchanged) {
+    // Saving the no-row default never creates a row: a stored area turns the
+    // dynamic engine on for a live classic funnel. The revision stays the no-row one.
+  } else if (row?.json === json) {
     // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
     if ((await storedRow(db, id))?.json !== json) return conflict();
   } else {
@@ -329,7 +333,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     if (write.meta.changes === 0) return conflict();
     c.set("l1SavedQuoteId", id);
   }
-  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(json) });
+  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(unchanged ? null : json) });
 }
 
 async function example(c: AdminContext, id: number): Promise<Response> {

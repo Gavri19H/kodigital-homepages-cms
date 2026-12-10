@@ -56,9 +56,10 @@ const rows = (dump: Dump, table: string) => dump[table] ?? [];
 const absent = { absent: true }; // distinct from a stored SQL NULL, including in JSON output
 const mapTable = "leadgen_section_answer_maps";
 const mapKey = ["section_id", "question_id", "offer_id", "offer_payload_field_path"];
+// Local D1 refuses any read of its internal _cf_ tables (SQLITE_AUTH), including pragma_table_info.
 const schemaSql = `SELECT t.name AS tbl, c.name AS col, c.pk AS pk
   FROM sqlite_schema t JOIN pragma_table_info(t.name) c
-  WHERE t.type = 'table' ORDER BY t.name, c.pk, c.cid`;
+  WHERE t.type = 'table' AND t.name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY t.name, c.pk, c.cid`;
 
 function primaryKeys(schema: Row[]): Keys {
   const keys: Record<string, string[]> = Object.create(null);
@@ -264,7 +265,8 @@ function flowBody(opened: Row) {
 }
 
 function progressBody(opened: Row) {
-  const settings = structuredClone(opened.settings) as ProgressSettings;
+  // No stored row opens as null: the absent default is neither style on.
+  const settings = structuredClone(opened.settings ?? {}) as ProgressSettings;
   const ids = (opened.screens as { section_public_id: string }[]).map(s => s.section_public_id);
   const picked = (saved: string[]) => ids.filter(id => saved.includes(id));
   // One PUT per area. The sections editor reads its controls and filters
@@ -396,6 +398,15 @@ async function drive(io: OpenSaveIO, snapshot: Dump, only?: Only): Promise<Route
       const areaPath = editor!.path(q, escaped(String(quote.id)));
       const opened = await get(areaPath, id);
       if (opened) await save("PUT", areaPath, id, () => editor!.body(opened));
+    }
+    // INT-F10: also open and save, unchanged, every area this quote has NO row for.
+    // A no-op save must never create a row (a stored area turns a live funnel dynamic).
+    const stored = new Set(rows(snapshot, "leadgen_dyn_quote_settings").filter(r => r.quote_id === quote.id).map(r => String(r.area)));
+    for (const [area, editor] of Object.entries(areaEditors)) {
+      if (stored.has(area)) continue;
+      const areaPath = editor.path(q, escaped(String(quote.id)));
+      const opened = await get(areaPath, id);
+      if (opened) await save("PUT", areaPath, id, () => editor.body(opened));
     }
   }
   return routes;

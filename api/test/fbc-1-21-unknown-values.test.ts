@@ -180,7 +180,8 @@ it("checks offered fields in part and calculation rules and accepts all four kin
     { rule: "unknown_value", level: "block", key: `unknown_value.calculation.c2.${back}`,
       message: `“${back}” is not a known value in the calculation` },
   ]);
-  await flow([]);
+  // INT-F10 ruling: no-op save writes nothing. Flow settings exist once a real setting is stored.
+  await flow([{ section: s.public_id, report_name: "Estimate" }]);
   expect(await check()).toEqual([]);
 });
 

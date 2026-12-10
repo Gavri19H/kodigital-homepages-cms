@@ -3,6 +3,12 @@ import { progressArea, type ProgressSettings } from "../../../../public/leadgen/
 import type { DynAdminRoute, DynIssue } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 
+declare module "hono" {
+  interface ContextVariableMap {
+    l6SavedQuoteId?: number;
+  }
+}
+
 type Screen = { section_public_id: string; name: string; position: number };
 const path = "l6/progress";
 // Both reads and guarded writes use the same quote (q) and eligible page order.
@@ -24,14 +30,6 @@ const selectSettings = "SELECT json FROM leadgen_dyn_quote_settings WHERE quote_
 function requestedQuote(c: AdminContext) {
   const selector = idSelector("quote", c.req.query("quote") ?? "");
   return selector && { where: selector.column === "id" ? "q.id = ?" : "q.public_id = ?", value: selector.value };
-}
-
-async function resolveQuoteId(c: AdminContext): Promise<number | null> {
-  const target = requestedQuote(c);
-  if (!target) return null;
-  const quote = await c.env.DB.prepare(`SELECT q.id FROM leadgen_quotes q WHERE ${target.where}`)
-    .bind(target.value).first<{ id: number }>();
-  return quote?.id ?? null;
 }
 
 async function readSnapshot(c: AdminContext) {
@@ -105,7 +103,7 @@ export const progressGetRoute: DynAdminRoute = {
 
 export const progressPutRoute: DynAdminRoute = {
   lane: "l6", method: "PUT", path,
-  publicChange: { quoteId: resolveQuoteId },
+  publicChange: { quoteId: async c => c.get("l6SavedQuoteId") ?? null },
   async handler(c) {
     const snapshot = await readSnapshot(c);
     if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
@@ -139,6 +137,9 @@ export const progressPutRoute: DynAdminRoute = {
       settings.sections?.segments.forEach((segment, i) => updateMembership(stored.sections?.segments[i]?.screens, segment.screens));
       if (JSON.stringify(progressArea.project(stored)) === json) json = JSON.stringify(stored);
     }
+    // A stored area turns the dynamic engine on for a live classic funnel. Saving the
+    // no-row default (neither style on), or the stored bytes again, never writes.
+    if (snapshot.json === null ? Object.keys(settings).length === 0 : snapshot.json === json) return c.json(settings);
     const result = await c.env.DB.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       SELECT q.id, 'progress', ?, datetime('now') FROM leadgen_quotes q WHERE q.id = ? AND ${guard}
@@ -150,6 +151,7 @@ export const progressPutRoute: DynAdminRoute = {
         path: "", code: "screen_not_in_quote", message: "A screen you picked is no longer available. Choose screens from this funnel's current list.",
       }]);
     }
+    c.set("l6SavedQuoteId", snapshot.id);
     return c.json(settings);
   },
 };

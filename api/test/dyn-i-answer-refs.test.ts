@@ -204,6 +204,10 @@ it("sets the picked question's password when its id alias also names another inp
 it("keeps a public analytics key out of the hidden list when it shadows a secret id", async () => {
   ensureDynamicRegistered();
   const bindings = placedQuestions([{ ...pin, question_key: "private_pin", props: { ...pin.props, dyn: pin.dyn } }, publicPin]);
+  // INT-F10 ruling: no-op save writes nothing. With no row the empty default stores nothing, so
+  // this quote already has connector settings (stored before its hidden-answers list existed).
+  await bindings.DB.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+    .bind(1, "connectors", JSON.stringify({ v: 1, connectors: [], plan: [] })).run();
   const response = await admin.request("/api/admin/leadgen/dyn/l11/quotes/" + quote + "/connectors", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ v: 1, connectors: [], plan: [] }),
   }, bindings, ctxCapture().ctx);
@@ -216,6 +220,10 @@ it("keeps a public analytics key out of the hidden list when it shadows a secret
 it("saves the id of a keyless hidden-typing question in the quote's hidden-answers list", async () => {
   ensureDynamicRegistered();
   const bindings = placedQuestions([{ ...pin, props: { ...pin.props, dyn: pin.dyn } }]);
+  // INT-F10 ruling: no-op save writes nothing. With no row the empty default stores nothing, so
+  // this quote already has connector settings (stored before its hidden-answers list existed).
+  await bindings.DB.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+    .bind(1, "connectors", JSON.stringify({ v: 1, connectors: [], plan: [] })).run();
   const saved = await admin.request("/api/admin/leadgen/dyn/l11/quotes/" + quote + "/connectors", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ v: 1, connectors: [], plan: [] }),
   }, bindings, ctxCapture().ctx);
