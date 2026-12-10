@@ -29,6 +29,7 @@ import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators, usesDynamic } from "../../public/leadgen/dynamic/registry";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
@@ -6560,6 +6561,8 @@ async function composedVariantPreviewResponse(
     { sample: true },
   );
   const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id });
+  // M02: the composed preview draws the funnel's part looks (in-memory rows only).
+  applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
   const progressCounter = previewProgressCounter(quoteDyn);
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
     quote: owner.quote,

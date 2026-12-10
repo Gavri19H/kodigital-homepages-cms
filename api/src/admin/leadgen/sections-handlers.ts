@@ -97,6 +97,7 @@ import {
   buildPublicConfig, hasPublicDynamicValue, parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { applyPartLooksToNodes } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -2670,7 +2671,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // evaluateDependencies over the draft component nodes, so hidden components
   // are ACTUALLY hidden in the markup, exactly as the P7 runtime hides them.
   // No basis ⇒ the classic full-render preview (unchanged, byte-compatible).
-  const nodes = content.components as LeadgenComponentNode[];
+  // M02: opened from a funnel, the canvas draws that funnel's part looks as its visitors see them.
+  const nodes = applyPartLooksToNodes(content.components as LeadgenComponentNode[],
+    ((frame?.liveConfig as { dyn?: { quote?: Record<string, unknown> } } | null | undefined)?.dyn?.quote)?.part_looks);
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
   // the Section has no Vehicle database question; null when the list can't be

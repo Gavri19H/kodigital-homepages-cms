@@ -62,6 +62,7 @@ import {
 } from "./config-dto";
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynConfigProjectors, dynQuoteAreas } from "./dynamic/registry";
+import { applyQuotePartLooks } from "./dynamic/r6-m02/looks";
 import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "./components/content-schema";
 import { sectionLogoUrls, type LogoDimensions, type ShellLogoNode } from "./components/presets";
 import { COMPONENT_CATALOG } from "./components/registry";
@@ -2017,7 +2018,12 @@ async function resolvedBundle(
   };
   const { dyn, popupIds } = await resolveQuoteDyn(db, quoteSettingsJson,
     { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id });
-  if (dyn !== undefined) resolved.dyn = dyn;
+  if (dyn !== undefined) {
+    resolved.dyn = dyn;
+    // M02: every part of a kind draws its funnel look where the part sets none (quote area part_looks).
+    applyQuotePartLooks(resolved.sections, dyn);
+    for (const page of resolved.pages) for (const slot of page.slots) applyQuotePartLooks(slot.candidates, dyn);
+  }
 
   if (popupIds.size === 0 || resolved.sections.length === 0) return resolved;
   for (const { section } of resolved.sections) popupIds.delete(section.public_id);
@@ -2032,6 +2038,7 @@ async function resolvedBundle(
         position: resolved.sections.length + i,
         section: omitUnsetDynamicSectionColumns(section),
       }));
+      applyQuotePartLooks(resolved.popups, resolved.dyn);
     }
   } catch {
     // Keep the placed screens available if the optional lookup fails.
