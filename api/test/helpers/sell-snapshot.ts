@@ -9,6 +9,7 @@ const TABLES = [
   "leadgen_quotes", "leadgen_funnels", "leadgen_funnel_variants", "leadgen_sections", "leadgen_funnel_variant_sections",
   "leadgen_dyn_quote_settings", "leadgen_dyn_product_offers", "leadgen_dyn_products", "leadgen_dyn_price_lists",
   "leadgen_dyn_price_list_items", "leadgen_site_quotes", "leadgen_auctions", "leadgen_dyn_auction_members",
+  "leadgen_funnel_pages", "leadgen_funnel_page_slots",
 ] as const;
 
 export function snapshotRows(table: string): Record<string, unknown>[] {

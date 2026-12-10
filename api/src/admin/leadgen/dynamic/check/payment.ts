@@ -200,6 +200,36 @@ export const emailBeforeCheckout: CheckRule = async (model, { db }) => {
   }));
 };
 
+// An email-identity offer (the offer default) pays with the email answered on an earlier screen
+// (l10/client/pack-form.ts EMAIL_REQUIRED); the Checkout has no email field of its own, so without one the
+// buyer sees "Please enter your email before checking out" and cannot pay. App-account offers keep the
+// email_before_checkout block above; this row is a warning on the Checkout part.
+export const emailIdentityBeforeCheckout: CheckRule = async (model, { db }) => {
+  const ids = new Set<string>();
+  for (const screen of model.screens) {
+    if (screen.page === "popup") continue;
+    walkNodes(screen.nodes, node => {
+      const source = node.props?.source;
+      if (node.type !== "Checkout" || !isRecord(source)) return;
+      if (typeof source.offer === "string") ids.add(source.offer);
+      if (typeof source.auction === "string") ids.add(source.auction);
+    });
+  }
+  if (!ids.size) return [];
+  const sources = await readEmailSources(db, [...ids]);
+  // The shared B19 walk flags "app_account" offers: ask it about the email-identity offers only.
+  const offers: Record<string, EmailOffer> = Object.create(null);
+  for (const [id, offer] of Object.entries(sources.offers)) {
+    const email = (offer.payment_settings?.identity ?? "email") === "email";
+    offers[id] = { status: offer.status, payment_settings: { identity: email ? "app_account" : "email" } };
+  }
+  return (await missingEmailParts(db, model, { ...sources, offers })).map(({ key, section, qid }) => ({
+    rule: "email_identity_before_checkout", level: "warning", tab: "content", section, qid,
+    key: key.replace(/^email_before_checkout\./, "email_identity_before_checkout."),
+    message: "This offer pays with the visitor’s email, but no earlier screen asks for it: buyers see “Please enter your email before checking out” and cannot pay. Add an email question before this checkout.",
+  }));
+};
+
 export async function offerFunnelsMissingEmail(db: D1Database, offerPublicId: string): Promise<Array<{
   quote: string; funnel: string; section: string;
 }>> {
@@ -292,4 +322,4 @@ export const nothingAfterPayment: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout, nothingAfterPayment, priceListCoupons];
+export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons];
