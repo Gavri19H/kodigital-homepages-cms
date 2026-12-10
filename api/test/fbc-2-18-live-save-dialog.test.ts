@@ -143,7 +143,7 @@ const placedOn = (variantId: number) =>
     .map(row => row.section_id);
 const totalChanges = () => db.prepare("SELECT total_changes() AS n").get();
 
-it("lists the three live funnels in Used in and asks before Save; leaving the question writes nothing", async () => {
+it("lists the three live funnels in Used in and asks before Save; Cancel writes nothing", async () => {
   const { s, q, funnels } = await threeLiveFunnels();
   const usage = await (await read(api + "/sections/" + s.public_id + "/usage")).json() as { live_funnels: number };
   expect(usage.live_funnels).toBe(3);
@@ -158,15 +158,28 @@ it("lists the three live funnels in Used in and asks before Save; leaving the qu
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Changed everywhere?");
   ui.save.click();
-  // Save asks first: the "save for every funnel" choice is offered and nothing has been sent.
+  // Save asks first, in the catalogue's words, and nothing has been sent.
   expect(ui.el("[data-insp-save-all]").hidden).toBe(false);
-  ui.save.click();
+  expect(ui.el("[data-insp-save-all]").textContent).toBe("Change it everywhere");
+  expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false);
+  expect(ui.el("[data-insp-save-cancel]").textContent).toBe("Cancel");
+  ui.el("[data-insp-save-cancel]").click();
+  expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
+  expect(ui.el("[data-insp-save-cancel]").hidden).toBe(true);
+  // Cancel from the copy picker closes it too.
+  ui.el("[data-insp-edit-copy]").click();
+  expect(ui.el("[data-insp-copy-picker]").hidden).toBe(false);
+  ui.el("[data-insp-save-cancel]").click();
+  expect(ui.el("[data-insp-copy-picker]").hidden).toBe(true);
+  await new Promise<void>(resolve => setImmediate(resolve));
   expect(ui.writes()).toEqual([]);
+  expect(ui.location.href).toBe("");
+  expect((ui.el("#lg-section-headline") as unknown as { value: string }).value).toBe("Changed everywhere?");
   expect(sectionRow(s.id)).toEqual(before);
   expect(totalChanges()).toEqual(writesBefore);
 }, 60_000);
 
-it("Edit a copy points only this funnel version at the copy and leaves the original row byte-equal", async () => {
+it("Edit a copy saves the unsaved edits into the copy only, points only this funnel version at it, and leaves the original row byte-equal", async () => {
   const { s, q, funnels } = await threeLiveFunnels();
   const [car, home, life] = funnels.map(f => f.variants[0]!);
   const ui = await open(s.public_id, "?inspector=2&funnel=" + funnels[1]!.public_id + "&quote_id=" + q.public_id);
@@ -180,8 +193,12 @@ it("Edit a copy points only this funnel version at the copy and leaves the origi
   const pick = ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes(" · Home · "))!;
   pick.click();
   await vi.waitFor(() => expect(ui.location.href).toContain("/edit?"));
-  expect(ui.writes()).toEqual([{ method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: home!.public_id } }]);
   const copy = ui.replies.find(reply => reply.path.endsWith("/duplicate"))!.body as Duplicate;
+  expect(ui.writes()).toEqual([
+    { method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: home!.public_id } },
+    { method: "PATCH", path: api + "/sections/" + copy.public_id, body: { headline_text: "Only for Home" } },
+  ]);
+  expect(db.prepare("SELECT headline_text FROM leadgen_sections WHERE id=?").get(copy.id)).toEqual({ headline_text: "Only for Home" });
   expect(copy.swapped.variant_public_id).toBe(home!.public_id);
   expect(copy.swapped.placements).toBeGreaterThanOrEqual(1);
   console.info("L2-18 swapped:", JSON.stringify(copy.swapped));

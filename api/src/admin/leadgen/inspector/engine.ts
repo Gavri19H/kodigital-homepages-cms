@@ -96,7 +96,8 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
-    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Save for all</button>`
+    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Change it everywhere</button> `
+    + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
     + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
     + `<p data-insp-save-status role="status" hidden></p>`;
   const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`

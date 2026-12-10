@@ -4719,6 +4719,7 @@ function studioInspectorClient(live: boolean): string {
     var notice = document.querySelector('[data-insp-live-notice]');
     var liveText = notice.querySelector('[data-insp-live-text]');
     var saveAll = notice.querySelector('[data-insp-save-all]');
+    var cancel = notice.querySelector('[data-insp-save-cancel]');
     var copy = notice.querySelector('[data-insp-edit-copy]');
     var picker = notice.querySelector('[data-insp-copy-picker]');
     var choices = notice.querySelector('[data-insp-copy-variants]');
@@ -4739,14 +4740,15 @@ function studioInspectorClient(live: boolean): string {
         dirty = !off;
         renderDirtyIndicator();
       }
-      if (off) { saveAll.hidden = true; }
+      if (off) { saveAll.hidden = true; cancel.hidden = picker.hidden; }
       else if (status.textContent === 'No changes to save') { feedback(''); }
     }
     function editCopy(row) {
       if (copying || studioSaveButton.disabled || picker.hidden) { return; }
       copying = true;
-      picker.disabled = copy.disabled = saveAll.disabled = true;
+      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
+      var copied = false;
       saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ for_variant: row.variant_public_id })
@@ -4757,11 +4759,36 @@ function studioInspectorClient(live: boolean): string {
         var params = new URLSearchParams(reopenQuery());
         params.set('funnel', row.funnel_public_id);
         params.set('quote_id', row.quote_public_id);
-        dirty = false;
-        window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+        function openCopy() {
+          dirty = false;
+          window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+        }
+        // The unsaved edits belong to the copy only: from here on every section
+        // write targets the copy, never the shared original.
+        copied = true;
+        state.public_id = body.public_id;
+        liveCount = 0;
+        notice.hidden = true;
+        if (!inspectorApi.canSave()) { return openCopy(); }
+        fillNewChoicesOnLists();
+        return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
+          method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+        }).then(function (reply) {
+          return reply.json().then(function (saved) {
+            if (reply.ok) { return openCopy(); }
+            throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
+              (saved.error || 'Save failed') + '. Save again to keep them in the copy.');
+          });
+        });
       }).catch(function (error) {
         copying = false;
-        picker.disabled = copy.disabled = saveAll.disabled = false;
+        picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = false;
+        if (!copied) {
+          // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
+          picker.hidden = copy.hidden = true;
+          saveAll.hidden = !inspectorApi.canSave();
+          cancel.hidden = false;
+        }
         feedback(error.message);
       });
     }
@@ -4814,14 +4841,20 @@ function studioInspectorClient(live: boolean): string {
       }
       if (liveCount && !approved) {
         picker.hidden = true;
-        saveAll.hidden = false;
+        saveAll.hidden = cancel.hidden = false;
         saveAll.focus();
         return false;
       }
-      saveAll.hidden = picker.hidden = true;
+      saveAll.hidden = picker.hidden = cancel.hidden = true;
       feedback('');
       return true;
     };
+    // Cancel closes the question and writes nothing; the edits stay unsaved.
+    cancel.addEventListener('click', function () {
+      if (copying) { return; }
+      saveAll.hidden = picker.hidden = cancel.hidden = true;
+      feedback('');
+    });
     saveAll.addEventListener('click', function () {
       if (saveAll.hidden || copying) { return; }
       approved = true;
@@ -4830,7 +4863,7 @@ function studioInspectorClient(live: boolean): string {
     copy.addEventListener('click', function () {
       if (studioSaveButton.disabled || copying) { return; }
       saveAll.hidden = true;
-      picker.hidden = false;
+      picker.hidden = cancel.hidden = false;
       choices.firstChild.focus();
     });
     var mapping = document.querySelector('[data-studio-inspector-mapping]');
