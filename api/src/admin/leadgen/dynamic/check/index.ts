@@ -278,7 +278,8 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
     for (const slot of page?.slots ?? []) {
       const s = fixedSlotSection(slot);
       if (!s || !fixed.has(s.id)) continue;
-      const finding: CheckFinding = { rule: "section_overlap", key: `section_overlap.${variant.public_id}.${s.public_id}`, level: "block",
+      // INT-F11e ruling (9ba28caa): the public page skips the repeat, so a stored repeat is a warning everywhere, never a block.
+      const finding: CheckFinding = { rule: "section_overlap", key: `section_overlap.${variant.public_id}.${s.public_id}`, level: "warning",
         message: `“${s.section_name}” is on the Shared first page and page 1 of “${variant.funnel_name}” (variant ${variant.variant_label})`,
       };
       findings.set(s.public_id, { ...finding, section: s.public_id,

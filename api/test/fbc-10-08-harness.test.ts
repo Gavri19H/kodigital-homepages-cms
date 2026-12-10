@@ -164,8 +164,9 @@ describe.skipIf(!hasSqlite)("contract §1 measure 5, L10-08 — open and save", 
     expect(writes.get("PATCH " + base + "/sections/" + section.public_id)).toMatchObject({
       selected_offers: [offer.id], answer_maps: [{ question_id: "choice", offer_payload_field_path: "data.coverage" }],
     });
+    // INT-M19 gate fix (a19bd09e INT-M18): the guard's board save sends the stored page name back.
     expect(writes.get("PUT " + base + "/variants/" + a.public_id)).toEqual({
-      pages: [{ name: null, slots: [{ kind: "fixed", section_id: section.public_id }] }],
+      pages: [{ name: "Eligibility", slots: [{ kind: "fixed", section_id: section.public_id }] }],
     });
     expect(writes.get("PUT " + base + "/variants/" + b.public_id)).toMatchObject({
       lander_headline: "B introduction", funnel_design_id: "default-funnel",

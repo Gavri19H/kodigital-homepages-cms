@@ -237,7 +237,14 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   } });
   const field = document.querySelector(`[data-insp-control="${control}"]`)!;
   inspector.populate(entry, club!);
-  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(2));
+  // INT-M19 gate fix (43180cc9 L9b-25): each placed offer's never-checked provider IDs add one warning row apiece.
+  const unchecked = (name: string) => [
+    `Price “price_four_weeks” has not been checked yet (offer ${name}, plan Four weeks)Fix ›`,
+    `Plan “four_weeks” has not been checked yet (offer ${name}, plan Four weeks)Fix ›`,
+  ];
+  const rows = () => field.querySelectorAll("li").map(li => li.textContent);
+  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(4));
+  expect(rows().filter(text => text.includes("has not been checked yet"))).toEqual(unchecked("Club"));
   expect(field.querySelector(".form-label")?.textContent).toBe("Warnings on this part");
   const row = field.querySelectorAll("li").find(li => li.querySelector("strong")?.textContent === message)!;
   expect(row.querySelector(".form-help")?.textContent).toBe("No screen before this one asks for an email · Add an Email part on an earlier screen ›");
@@ -249,13 +256,14 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   expect(inspector.collect(club!).changed).toBe(false);
   await shared(await section("Contact", [email, next]));
   saved();
-  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(1));
+  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(3));
   expect(field.textContent).toContain("Checkout offer has no payment keys (Club)");
   expect(field.textContent).not.toContain(message);
+  expect(rows().filter(text => text.includes("has not been checked yet"))).toEqual(unchecked("Club"));
   selected = pass!;
   inspector.populate(entry, selected);
-  await vi.waitFor(() => expect(field.querySelector('[role="status"]')?.textContent).toBe("No warnings"));
-  expect(field.querySelectorAll("li")).toHaveLength(0);
+  // Pass has its keys and asks for email itself: only its never-checked provider IDs remain (L9b-25).
+  await vi.waitFor(() => expect(rows()).toEqual(unchecked("Pass")));
   expect(read.mock.calls.every(([path, init]) => path === prefix + "/dyn/check/section/" + pay.public_id
     && (init.method ?? "GET") === "GET")).toBe(true);
 });

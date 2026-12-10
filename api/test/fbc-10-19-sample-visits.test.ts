@@ -196,7 +196,7 @@ async function openFlow() {
     await vi.waitFor(() => expect(document.querySelector("[data-l12-status]")!.textContent).toBe("Saved"));
     return writes.at(-1);
   };
-  return { document, save };
+  return { document, save, writes };
 }
 
 it("renders the visit cards in catalogue order, with the answers table, screen links and separate test tools", async () => {
@@ -247,7 +247,12 @@ it("round-trips the GET bytes on Save and changes only the edited screen field o
   sqlite.prepare("UPDATE leadgen_dyn_quote_settings SET updated_at = '2000-01-01' WHERE area = 'flow'").run();
   const stored = () => sqlite.prepare("SELECT json, updated_at FROM leadgen_dyn_quote_settings WHERE area = 'flow'").get();
   const ui = await openFlow();
-  expect(await ui.save()).toBe(bytes);
+  // INT-M19 gate fix (9a3a7d73 INT-F10): Save stays off until the operator changes something; a click on it writes nothing.
+  const button = ui.document.querySelector("[data-l12-save]")!;
+  expect(button.disabled).toBe(true);
+  button.click();
+  await settle();
+  expect(ui.writes).toEqual([]);
   expect(stored()).toEqual({ json: bytes, updated_at: "2000-01-01" });
   const name = ui.document.querySelector(`[data-l12-screen="${second}"] [name="report_name"]`)!;
   name.value = "Review";
@@ -268,8 +273,11 @@ it("keeps every stored empty list after opening, editing and reverting a visit c
   await put(flowUrl, settings);
   const ui = await openFlow();
   const codes = ui.document.querySelector('[name="codes"]')!;
+  // INT-M19 gate fix (9a3a7d73 INT-F10): Save turns on from the operator's change event.
   codes.checked = true;
+  codes.fire("change");
   expect(await ui.save()).toBe(JSON.stringify({ ...settings, codes: true }));
   codes.checked = false;
+  codes.fire("change");
   expect(await ui.save()).toBe(JSON.stringify(settings));
 });
