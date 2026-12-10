@@ -20,7 +20,6 @@ const overview = "scr-lead-offers-split";
 const entries = ["scr-offers-list", product, mapping, overview];
 const mode = controlId(product, "Plans", "Mode");
 const planSource = controlId(product, "Payment", "Plan source");
-const productValidator = "NEEDS: lane 1 conformance check 4 for product offers (validateOfferDoc)";
 
 it("accounts for every catalogue field exactly once, including the controls drawn by each block", () => {
   const controls = allControlsOf(entries);
@@ -28,11 +27,7 @@ it("accounts for every catalogue field exactly once, including the controls draw
   const requiredReasons: Record<string, string> = {
     [controlId(product, "Keys and test", "Ready to go live?")]: "NEEDS: L1-23 merge",
     [controlId(product, "Keys and test", "ID check")]: "NEEDS: L9b-25",
-    [controlId(product, "Plans", "Offer name")]: productValidator,
-    [mode]: productValidator,
-    [planSource]: productValidator,
-    [controlId(product, "Payment", "Buyer identity")]: productValidator,
-    [controlId(product, "Payment", "App API base URL")]: productValidator,
+    // contract scr-product-offer, WC-9b: Offer name, Mode, Plan source, Buyer identity and App API base URL are bound now.
   };
   const domain = controlId(product, "Payment", "Apple Pay domain file, per site");
   // L9b-34 closes these named prerequisites as their implementations land.

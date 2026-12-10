@@ -18,9 +18,8 @@ export const part: EntrySpecPart = {
     [id("Start fresh (clear saved progress, answers and timers)")]: { kind: "action", action: "test-link-fresh" },
     [id("")]: { kind: "action", action: "test-link" },
     [id("Test link")]: { kind: "readonly", source: "computed", describe: "test-link.url" },
+    // The walk and walk-fit Flow records store test_all: true (contract scr-test-links, WC-9b).
+    [id("Treat every visit as a test")]: testAllBinding,
   },
-  pendingReasons: {
-    [id("Treat every visit as a test")]:
-      `NEEDS: lane 1 versioned ${testAllBinding.owner} sample for conformance check 4 (${testAllBinding.path})`,
-  },
+  pendingReasons: {},
 };

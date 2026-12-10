@@ -223,6 +223,8 @@ export const part: EntrySpecPart = {
       duplicate("Copy cap settings (copied turned off)"), duplicate("Duplicate buttons")),
     ...block("#lg-offer-delete-modal", [], remove("Type the offer name to confirm"), remove("Delete buttons")),
     ...block('[data-lg-tab-panel="analytics"] .toolbar-filters', [], reports("Time range")),
+    // Both outcomes of renderAnalyticsPanel (ui-offers.ts:2649–2674) belong to the same date range.
+    ...block('[data-lg-tab-panel="analytics"] .stats-grid, [data-lg-tab-panel="analytics"] [role="alert"]', [], reports("Numbers")),
 
     // The date window is a sibling of the other filters. Row actions require the
     // clicked offer's public ID, and creating an offer is a separate form/POST.
@@ -240,7 +242,6 @@ export const part: EntrySpecPart = {
     [test("Test status")]: "NEEDS: lead-offer readonly provider for the saved test chip (ui-payload-builder.ts:5361,5643)",
     [who("Today")]: "NEEDS: lead-offer readonly provider for GET /offers/:id/cap including counter date and time zone",
     [usage("Used by")]: "NEEDS: lead-offer usage provider for GET /offers/:id/usage with per-kind links and deletion checks",
-    [reports("Numbers")]: "NEEDS: lead-offer readonly provider for GET /offers/:id/analytics with the selected time range",
     [partner("Page buttons")]: "NEEDS: lead-offer page action for Save, Archive, Duplicate…, Delete… and ← Offers (Duplicate and Delete are in the offers list)",
     [facebook("Facebook status")]: "NEEDS: lead-offer readonly provider combining the server token status and the last click (ui-offers.ts:1946–1947)",
     [sends("Show the whole list as it will be sent, chosen field highlighted")]:

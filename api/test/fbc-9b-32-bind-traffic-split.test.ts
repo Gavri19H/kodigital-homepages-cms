@@ -31,10 +31,11 @@ it("claims each drawn control once and names the prerequisite for each outstandi
   for (const c of controls.filter(c => tabs.includes(c.tab))) {
     if (spec.pending.includes(c.id)) {
       let reason: string | undefined;
-      if (c.tab === "Settings" || (c.tab === "Card look" && c.id !== fieldMapId)) {
-        reason = "NEEDS: lane-1 conformance check 4 for owner offer (checkExisting has no offer branch)";
-      } else if (c.id === entry + "/offers/shares-and-caps-at-a-glance" || c.id === entry + "/try-a-visitor/answers") {
-        reason = "NEEDS: L9b-23";
+      // contract scr-traffic-split, L9b-34: settings, cap counts and the answer picker have landed.
+      if (c.tab === "Card look" && c.id !== fieldMapId) {
+        reason = "NEEDS: check 4 for the traffic split's PUT /banner fields";
+      } else if (c.id === entry + "/offers/shares-and-caps-at-a-glance") {
+        reason = "NEEDS: per-offer readout joining share and waterfall positions to the L9b-23 cap counts";
       } else if (c.id === entry + "/try-a-visitor/visitor") {
         reason = "NEEDS: simulator visitor-fact table synchronized with #lg-sim-context";
       }

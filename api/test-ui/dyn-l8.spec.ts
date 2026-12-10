@@ -380,7 +380,7 @@ async function addRegionRules(page: Page, auctionId: string, offer: SavedOffer) 
   const rulesPath = `${L8_API}/auctions/${auctionId}/rules`;
   const exclude = async () => {
     await pickRecord(field(page, "Rule offer"), offer.name);
-    await field(page, "Rule action").selectOption({ label: "Never for visitors who match" });
+    await page.getByRole("group", { name: "Rule", exact: true }).getByRole("button", { name: "Never for visitors who match" }).click();
   };
   await exclude();
   await ruleCondition(page, 0, "Country", "is (=)");

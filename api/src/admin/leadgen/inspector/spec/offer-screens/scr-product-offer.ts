@@ -61,7 +61,8 @@ function block(selector: string, owns: readonly string[], covers: readonly [stri
 export const part: EntrySpecPart = {
   entry,
   bindings: {
-    [provider]: productOfferScalars[provider]!,
+    // Check 4 validates these on a saved product offer with validateOfferDoc (contract scr-product-offer, WC-9b).
+    ...productOfferScalars,
 
     // productCard renders the planRuleLines verdict beside each row (ui-offers.ts:145,195,208).
     // Retain its ID pickers, row error targets, add/remove buttons and product labels.
@@ -100,15 +101,11 @@ export const part: EntrySpecPart = {
     // submits the value directly to its vault slot (ui-offer-keys.ts:10–25, ui-offer-script.ts:325–351).
     // The same card's Check button runs checkIds against the saved offer (ui-offer-script.ts:422–429).
     ...block("[data-l8-keys]", [], [
-      keys("Publishable key"), keys("Secret key"), keys("App internal key"),
+      keys("Publishable key"), keys("Secret key"), keys("App internal key"), keys("ID check"),
       keys("Check every ID with Stripe, PayPro and the app"),
     ]),
   },
   pendingReasons: {
-    // checkExisting currently dispatches owner "offer" to the lead-offer validator (conformance.ts:389–393).
-    ...Object.fromEntries(Object.keys(productOfferScalars).filter(id => id !== provider).map(id => [
-      id, "NEEDS: lane 1 conformance check 4 for product offers (validateOfferDoc)",
-    ])),
     // GET /dyn/l8/offers/:id supplies split[].offers and split[].gaps (offers-handlers.ts:91–102).
     [prices("Other offers in the same traffic split")]: "NEEDS: product-offer split rows provider for peers and missing price lists",
     // The site form and its PUT live on the separate Apple Pay page (l10/apple-pay.ts:80–97,121).
@@ -118,7 +115,6 @@ export const part: EntrySpecPart = {
     [keys("Keys for")]: "NEEDS: key-mode picker on Product offer (the vault card displays the saved offer mode)",
     // Each verdict is one catalogue control. The email row is inside the readiness list.
     [keys("Ready to go live?")]: "NEEDS: L1-23 merge",
-    [keys("ID check")]: "NEEDS: L9b-25",
     // The existing maker reads the parent quote and writes its returned URL on the Flow tab (l12/flow-tab.ts:473–481).
     [keys("Force this offer")]: "NEEDS: product-offer action to make and copy a forced test link for a selected quote",
     [keys("Test link")]: "NEEDS: product-offer result from the selected quote's test-link action",

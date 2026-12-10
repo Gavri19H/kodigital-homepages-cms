@@ -65,23 +65,14 @@ it("accounts for every drawn control once and gives each deferred control its lo
 it.skipIf(!hasLegacyWidget)("leaves only controls with an independent prerequisite pending", () => {
   const connection = (tab: string, label: string) => controlId("scr-connections", tab, label);
   expect(controls.filter(id => spec.pending.includes(id)).sort()).toEqual([
-    // Check 4 needs a versioned sample with a selected connector for these row paths.
-    connection("Amplitude", "Name"),
-    connection("Facebook", "Send from the browser"), connection("Facebook", "Send from the server"),
-    connection("Google", "Server address"), connection("Google", "Google Ads tag ID"),
-    connection("AppLovin and Loops", "AppLovin event key"),
-    connection("AppLovin and Loops", "Test mode: only send for test email addresses"),
-    connection("App account", "Address of the app account system"),
-    connection("Web address", "Name"), connection("Web address", "Address"),
-    connection("Web address", "Method"), connection("Web address", "Body type"),
-    // The Facebook version also needs its fixed catalogue choices.
+    // contract scr-connections, WC-9b and WC-9b-3: every connector field is bound now except
+    // the Facebook version, which also needs its fixed catalogue choices.
     apiVersion,
     // Only Loops has a consumer and editor for test email endings.
     connection("Amplitude", "Test email endings"),
     // The internal key editor requires a selected product offer.
     connection("App account", "App internal key"),
-    // Check 4 needs a versioned Flow sample for test_all.
-    testAll,
+    // contract scr-test-links, WC-9b: test_all is bound now.
   ].sort());
 });
 

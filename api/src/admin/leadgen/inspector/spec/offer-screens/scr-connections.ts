@@ -20,8 +20,7 @@ function connectorField(field: string, valueMap?: ValueMapEntry[]): ScalarBindin
   return { kind: "scalar", owner: "quote-area:connectors", path, key: "existing:" + path, ...(valueMap && { valueMap }) };
 }
 
-// The selected connector supplies $row. Check 4 currently probes an empty object, which has no row.
-// Keep the field definitions together for activation with a versioned connectors sample.
+// The selected connector supplies $row. Check 4 probes versioned connectors samples (conformance.ts).
 export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
   // dynamic/l11/shared/model.ts:24–33 (Connector) and :17–22 (FacebookSpec).
   [id("Amplitude", "Name")]: connectorField("name"),
@@ -45,9 +44,19 @@ export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
   ]),
 };
 
+// Fields bound on the selected connector (contract scr-connections, WC-9b, WC-9b-3).
+const walkFields = [
+  id("Amplitude", "Name"), id("Facebook", "Send from the browser"), id("Facebook", "Send from the server"),
+  id("Google", "Server address"), id("Google", "Google Ads tag ID"), id("AppLovin and Loops", "AppLovin event key"),
+  id("AppLovin and Loops", "Test mode: only send for test email addresses"),
+  id("App account", "Address of the app account system"), id("Web address", "Name"), id("Web address", "Address"),
+  id("Web address", "Method"), id("Web address", "Body type"),
+];
+
 export const part: EntrySpecPart = {
   entry,
   bindings: {
+    ...Object.fromEntries(walkFields.map(control => [control, connectorFields[control]!])),
     ...editor("Amplitude", "API key", "amplitude", '[name="api_key"]'),
     ...editor("Facebook", "Pixels", "facebook", '[name="pixel_id"]', "facebook.pixel_ids"),
     ...editor("Facebook", "Access token", "facebook", '[name="capi_token"]'),
@@ -76,9 +85,10 @@ export const part: EntrySpecPart = {
     [id("Web address", "Site-wide connections")]: { kind: "link", to: "/admin/conversions/connections" },
   },
   pendingReasons: {
-    ...Object.fromEntries(Object.entries(connectorFields).map(([control, binding]) => [
-      control, "NEEDS: lane 1 selected connector sample for conformance check 4 (" + binding.path + ")",
-    ])),
+    ...Object.fromEntries(Object.entries(connectorFields).filter(([control]) => !walkFields.includes(control))
+      .map(([control, binding]) => [
+        control, "NEEDS: lane 1 selected connector sample for conformance check 4 (" + binding.path + ")",
+      ])),
     [id("Amplitude", "Test email endings")]:
       "NEEDS: Amplitude test-email endings consumer and editor (test_address_pattern is used only for Loops)",
     [id("Facebook", "API version")]:
