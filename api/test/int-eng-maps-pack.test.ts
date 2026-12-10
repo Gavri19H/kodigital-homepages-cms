@@ -10,7 +10,6 @@ import * as l1 from "../src/public/leadgen/dynamic/l1";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { __resetDynamicRegistryForTests, packsFor, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
-import { mapsSdkSrc } from "../src/public/leadgen/runtime/maps";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 afterEach(__resetDynamicRegistryForTests);
@@ -66,7 +65,8 @@ it.each(["l1-inputs", "l1-maps"])("%s gives the engine the same Maps wiring the 
   expect(maps(root, { emit() {} })).toBe(0);
   const scripts = document.querySelectorAll("script");
   expect(scripts).toHaveLength(1);
-  expect((scripts[0] as unknown as { src: string }).src).toBe(mapsSdkSrc("browser-key"));
+  expect((scripts[0] as unknown as { src: string }).src).toBe(
+    "https://" + SDK_HOST + "?key=browser-key&libraries=places&loading=async&callback=__LG_MAPS_ON_READY__");
   expect(scripts[0]!.getAttribute("data-lg-maps-sdk")).toBe("1");
   maps(root, { emit() {} });
   expect(document.querySelectorAll("script")).toHaveLength(1);
