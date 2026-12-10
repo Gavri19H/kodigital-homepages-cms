@@ -1,6 +1,6 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime, LgDynHooks } from "../../client/hooks";
-import { fieldCss, type ProjectedAppearance } from "../appearance";
+import { fieldCss, fieldTypes, type ProjectedAppearance } from "../appearance";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const sheet = document.createElement("style");
@@ -13,7 +13,8 @@ type FieldComponent = LgComponentConfig & {
 const hooks: Partial<LgDynHooks> = {
   decorateComponent(part: FieldComponent, el) {
     const look = part.dyn?.field_appearance;
-    if (!look) return;
+    // field_appearance is shared with P03's typed questions; their look is drawn by the r6-p03 pack.
+    if (!look || !(fieldTypes as readonly string[]).includes(part.type)) return;
     if (look.boxes === "first" && part.type === "NameFieldsGroup") {
       // The existing required/pattern checks and answer recorder both read these slots from the visitor DTO.
       // The authored pair stays on the Studio record, including its original surname mapping.

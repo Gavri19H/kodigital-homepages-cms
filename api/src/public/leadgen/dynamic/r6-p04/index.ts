@@ -2,6 +2,8 @@ import { LEADGEN_ICON_NAMES, leadgenIconSvg } from "../../components/icons.gener
 import { isFunnelTokenRole } from "../../designs/theme";
 import { registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance } from "./appearance";
+import { fieldAppearanceGroup, type FieldAppearancePart } from "../shared/field-appearance";
+import { fieldAppearanceP03 } from "../r6-p03";
 
 const fields = new Set(["NameFieldsGroup", "ZIPInputQuestion", "AddressAutocompleteQuestion"]);
 const dropdowns = new Set(["DropdownQuestion", "SearchableDropdownQuestion"]);
@@ -56,8 +58,8 @@ function attrs(look: ProjectedAppearance): Record<string, string> {
   return out;
 }
 
-const field: DynOptionGroupDef = {
-  lane: "r6-p04", key: "field_appearance", forTypes: fieldTypes, packs: ["r6-p04"],
+const field: FieldAppearancePart = {
+  lane: "r6-p04", types: fieldTypes, packs: ["r6-p04"],
   validate(value, node) { const errors: DynIssue[] = []; readField(value, node, errors); return errors; },
   project: (value, node) => readField(value, node, []),
   serverAttrs: (value, node) => attrs(readField(value, node, []) ?? {}),
@@ -97,6 +99,7 @@ const button: DynOptionGroupDef = {
 };
 
 export function register(): void {
-  registerDynOptionGroup(field);
+  // ONE props.dyn.field_appearance group: P04's field questions + P03's typed questions, each drawn by its own slice.
+  registerDynOptionGroup(fieldAppearanceGroup("r6-p04", [fieldAppearanceP03, field]));
   registerDynOptionGroup(button);
 }

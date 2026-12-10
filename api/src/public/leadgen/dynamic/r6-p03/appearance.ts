@@ -1,6 +1,9 @@
 import { FUNNEL_TOKEN_ROLES } from "../../designs/theme";
 
 export const fieldLooks = ["label_above", "label_inside", "box", "underline"] as const;
+// The part types whose props.dyn.field_appearance P03 validates and draws (P04 owns the group's other types).
+export const textInputs = ["EmailInputQuestion", "PhoneInputQuestion", "FreeTextQuestion"] as const;
+export const p03FieldTypes: readonly string[] = [...textInputs, "NumberInputQuestion", "NumberRangeQuestion"];
 export type Appearance = { look?: typeof fieldLooks[number]; icon_colour?: string; live_line_icon?: string };
 
 // The hydrated element of a text question is its input. The label and leading icon are siblings.

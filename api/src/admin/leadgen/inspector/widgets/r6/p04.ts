@@ -405,6 +405,10 @@ registerInspectorWidget({
             if (!['currency','street_address','us_zip'].includes(next.format)) delete dyn.field_appearance;
             else if (dyn.field_appearance) {
               var appearance = dyn.field_appearance;
+              // field_appearance is shared with P03's typed questions: drop P03-only members (live line icon).
+              Object.keys(appearance).forEach(function (member) {
+                if (!['look','icon','icon_colour','text_colour','label','boxes','marker','subtitles'].includes(member)) delete appearance[member];
+              });
               if (next.format !== 'currency') delete appearance.icon;
               if (next.format === 'street_address') delete appearance.icon_colour;
               if (appearance.look && !(next.format === 'currency' ? ['above','sign'] : ['above','inside','box','underline']).includes(appearance.look)) delete appearance.look;

@@ -3,6 +3,7 @@ import { COMPONENT_CATALOG } from "../../../../../public/leadgen/components/regi
 import { ensureDynamicRegistered } from "../../../../../public/leadgen/dynamic";
 import { questionCanvasScript } from "../../../../../public/leadgen/dynamic/r6-p03/canvas";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
+import { fieldAppearanceP03 } from "../../../../../public/leadgen/dynamic/r6-p03";
 import { groups as passwordEditors } from "../../../dynamic/l2/hidden-typing";
 import { registerInspectorWidget } from "../../adapter";
 import { IDS, livePath } from "./p03-ids";
@@ -112,10 +113,15 @@ const fieldScript = `
     trim('input_look', 'clear_button_box', type === 'DateQuestion');
     trim('input_look', 'format', type === 'CurrencyInputQuestion');
     trim('input_look', 'layout_boxes', type === 'AddressAutocompleteQuestion');
+    // field_appearance is shared with P04's field questions: keep only P03's own members and looks.
+    if (dyn.field_appearance) Object.keys(dyn.field_appearance).forEach(function (member) {
+      trim('field_appearance', member, ['look','icon_colour','live_line_icon'].includes(member));
+    });
     trim('field_appearance', 'icon_colour', ['PhoneInputQuestion','EmailInputQuestion','NumberRangeQuestion'].includes(type));
     trim('field_appearance', 'live_line_icon', type === 'NumberInputQuestion');
     var look = dyn.field_appearance && dyn.field_appearance.look;
-    trim('field_appearance', 'look', ['PhoneInputQuestion','EmailInputQuestion','FreeTextQuestion'].includes(type) ||
+    trim('field_appearance', 'look', (['PhoneInputQuestion','EmailInputQuestion','FreeTextQuestion'].includes(type) &&
+      ['label_above','label_inside','box','underline'].includes(look)) ||
       (type === 'NumberInputQuestion' && ['box','label_above'].includes(look)));
     if (type === 'DateQuestion' && dyn.live_line) {
       trim('live_line', 'live_line_look', false);
@@ -520,7 +526,9 @@ registerInspectorWidget({
   id: IDS[0], lane: "3", owns: [],
   source: { kind: "script", html: () => "", get script() {
     ensureDynamicRegistered();
-    const groups = Object.fromEntries(dynOptionGroups().filter(group => group.forTypes !== "*").map(group => [group.key, group.forTypes]));
+    const groups: Record<string, readonly string[]> = Object.fromEntries(dynOptionGroups().filter(group => group.forTypes !== "*").map(group => [group.key, group.forTypes]));
+    // The shared field_appearance group also covers P04's field questions; a kind change here keeps it only on P03's types.
+    groups.field_appearance = fieldAppearanceP03.types;
     return "var groupTypes = " + JSON.stringify(groups) + ";\n" + fieldScript + "\n" + questionCanvasScript;
   } },
 });
