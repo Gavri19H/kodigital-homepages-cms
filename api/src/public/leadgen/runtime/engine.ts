@@ -920,6 +920,10 @@ export class LgEngine {
     const start = this.si;
 
     this.bindListeners();
+    /*LG_DYN*/ if (__LG_DYN__) {
+      // Address autocomplete rides the l1-maps pack, served only to pages with an address or ZIP question.
+      (dynamic as LgDynRuntime & { maps?: typeof wireMapsFields }).maps?.(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
+    } else /*END_LG_DYN*/
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
