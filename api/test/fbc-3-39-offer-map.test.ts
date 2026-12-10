@@ -105,6 +105,10 @@ async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = 
   }
   async function save() {
     document.getElementById("lg-section-save")!.click();
+    // INT-M18b ruling: this section is live, so the L1-29 guard asks first; answer "Change it everywhere".
+    const saveAll = document.querySelector("[data-insp-save-all]")!;
+    await vi.waitFor(() => expect(patches.length === 1 || !saveAll.hidden).toBe(true), { interval: 1 });
+    if (!patches.length) saveAll.click();
     await vi.waitFor(() => expect(patches).toHaveLength(1), { interval: 1 });
     const sent = patches[0]!;
     expect(sent.status, JSON.stringify(sent.response)).toBe(200);

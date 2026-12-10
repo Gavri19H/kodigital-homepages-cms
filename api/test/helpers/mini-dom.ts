@@ -31,6 +31,7 @@ export interface MiniEvent {
   defaultPrevented: boolean;
   preventDefault(): void;
   stopPropagation(): void;
+  stopImmediatePropagation?(): void;
 }
 
 export class MiniNode {
@@ -248,17 +249,23 @@ export class MiniNode {
   // Fires the event on this node, then bubbles it up to the document.
   fire(type: string, extra: Partial<MiniEvent> = {}): MiniEvent {
     let stopped = false;
+    let stoppedNow = false;
     const ev: MiniEvent = {
       type,
       target: this,
       defaultPrevented: false,
       preventDefault() { ev.defaultPrevented = true; },
       stopPropagation() { stopped = true; },
+      // INT-M18b ruling: the real DOM event has it; the Studio's Save guard calls it.
+      stopImmediatePropagation() { stopped = stoppedNow = true; },
       ...extra,
     } as MiniEvent;
     let n: MiniNode | null = this;
     while (n && !stopped) {
-      for (const fn of n.listeners.get(type) ?? []) fn.call(n, ev);
+      for (const fn of n.listeners.get(type) ?? []) {
+        fn.call(n, ev);
+        if (stoppedNow) break;
+      }
       n = n.parentNode;
     }
     return ev;
