@@ -1,3 +1,4 @@
+import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
@@ -149,13 +150,13 @@ export function inspectorClientScript(): string {
   var data = JSON.parse(boot.textContent);
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
-  var resolveEntry = ${resolveEntry.toString()};
-  var multiChoiceLabels = ${multiChoiceLabels.toString()};
-  var load = ${load.toString()};
-  var touch = ${touch.toString()};
-  var isUnchanged = ${isUnchanged.toString()};
-  var resolveRowPath = ${resolveRowPath.toString()};
-  var binderCollect = ${collect.toString()};
+  var resolveEntry = ${embedFn(resolveEntry)};
+  var multiChoiceLabels = ${embedFn(multiChoiceLabels)};
+  var load = ${embedFn(load)};
+  var touch = ${embedFn(touch)};
+  var isUnchanged = ${embedFn(isUnchanged)};
+  var resolveRowPath = ${embedFn(resolveRowPath)};
+  var binderCollect = ${embedFn(collect)};
   var live = root.getAttribute('data-insp-live') === 'true';
   var quote = root.getAttribute('data-insp-quote-id');
   var widgets = Object.create(null);

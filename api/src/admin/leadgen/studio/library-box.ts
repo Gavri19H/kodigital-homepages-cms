@@ -1,3 +1,4 @@
+import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 
 export interface LibraryRow {
@@ -96,10 +97,10 @@ export const module: StudioModule = {
     if (!box || !panel || !tab) return;
     panel.appendChild(box);
     box.hidden = false;
-    var libraryText = ${libraryText.toString()};
-    var filterRows = ${matchingRows.toString()};
-    var isPopupRow = ${isPopupRow.toString()};
-    var splitRows = ${groupRows.toString()};
+    var libraryText = ${embedFn(libraryText)};
+    var filterRows = ${embedFn(matchingRows)};
+    var isPopupRow = ${embedFn(isPopupRow)};
+    var splitRows = ${embedFn(groupRows)};
     var api = '/api/admin/leadgen';
     var editor = document.getElementById('lg-section-editor');
     var quote = box.getAttribute('data-library-quote') || (editor && editor.getAttribute('data-lg-quote-id'));

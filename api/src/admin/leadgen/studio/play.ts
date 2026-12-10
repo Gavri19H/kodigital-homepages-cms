@@ -1,3 +1,4 @@
+import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { previewRequestBody } from "./preview";
@@ -353,8 +354,8 @@ export const module: StudioModule = {
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
     .studio-root .studio-play-surface iframe{position:absolute;left:50%;top:0;max-width:none;border:0;transform-origin:top center}`,
   script: `window.__LG_INSPECTOR__.module('play', { mount: function (root, studio) {
-    var buildBody = ${previewRequestBody.toString()};
-    var continueRule = ${parseSectionContinueVisibleWhen.toString()};
+    var buildBody = ${embedFn(previewRequestBody)};
+    var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
     var host = document.querySelector('.studio-cell-canvas');
     var preview = document.querySelector('[data-studio-module="preview"]');
     var picker = preview && preview.querySelector('[data-preview-in]');
