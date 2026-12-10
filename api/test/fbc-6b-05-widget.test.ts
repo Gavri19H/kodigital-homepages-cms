@@ -52,6 +52,8 @@ function editor(alt?: string, label = "Second answer") {
     def.source.script,
     // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
     studioCode("  var studioListeners =", "  // Register before"),
+    // INT-M19 gate fix: 1874574f (L1-29 Save guard) reads studioSaveButton and guardInspectorSave in the inspectorApi block.
+    studioCode("  var studioSaveButton =", "  if (studioSaveButton) {"),
     studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
     studioCode("  function markDirty()", "\n"),
     "function afterModelChange() { markDirty(); }",

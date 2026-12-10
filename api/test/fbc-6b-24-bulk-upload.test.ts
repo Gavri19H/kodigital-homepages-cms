@@ -203,6 +203,8 @@ describe.skipIf(!hasSqlite)("bulk pictures in the inspector and media library", 
       widget.script,
       // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
       studioCode("  var studioListeners =", "  // Register before"),
+      // INT-M19 gate fix: 1874574f (L1-29 Save guard) reads studioSaveButton and guardInspectorSave in the inspectorApi block.
+      studioCode("  var studioSaveButton =", "  if (studioSaveButton) {"),
       studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
       studioCode("  function trimStr(", "\n  function "), studioCode("  function findChoice(", "  function selectedChoiceKey("),
       studioCode("  var mediaPickTarget = null;", "  // --- §5.4 Move to funnel layout"),
