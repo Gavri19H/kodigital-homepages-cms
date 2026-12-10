@@ -39,7 +39,8 @@ it.skipIf(!hasSnapshot)("refuses to save the Walk PayPro offer while its sale it
   expect(expected.map(row => row.message).join(" ")).toMatch(/4-Week.*1-Week.*12-Week/);
 
   const before = offerRow();
-  const error = await saveProductOffer(env.DB, walkPayPro, doc).catch((caught: unknown) => caught);
+  // A real edit (an untouched Save is a no-op per the ruling; see r2-sell-minor1-offer-noop-save).
+  const error = await saveProductOffer(env.DB, walkPayPro, { ...doc, name: "Walk PayPro edited" }).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(InvalidProductOffer);
   expect(offerRow()).toEqual(before);
 

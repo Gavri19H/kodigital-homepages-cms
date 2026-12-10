@@ -495,7 +495,8 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
   if (stripe && product.plan_type_label !== undefined && product.plan_type_label !== planType) return "plan_type_label";
 }
 
-export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynIssue[] } {
+// `couponRule: false` reads an offer as it was saved before the coupon rule (used only to tell an untouched Save).
+export function validateOfferDoc(value: unknown, options: { couponRule?: boolean } = {}): { doc?: OfferDoc; issues: DynIssue[] } {
   const issues: DynIssue[] = [];
   if (!isRecord(value)) {
     issue(issues, "offer", "Enter the details for a product offer.");
@@ -533,7 +534,7 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
       issue(issues, "settings.promo_from_link", "Promotion codes from the link work only with Stripe offers.");
     }
     // The payment step charges a sale or extra price only through its coupon (l10/server/intent.ts readSelection).
-    if (price_lists && Array.isArray(value.price_lists) && price_lists.length === value.price_lists.length) {
+    if (options.couponRule !== false && price_lists && Array.isArray(value.price_lists) && price_lists.length === value.price_lists.length) {
       const names = new Map((products ?? []).map(product => [product.key, product.name]));
       for (const [index, priceList] of price_lists.entries()) {
         if (priceList.kind !== "sale" && priceList.kind !== "extra") continue;

@@ -95,8 +95,10 @@ export class InvalidProductOffer extends Error {
   }
 }
 
-function validated(value: unknown): OfferDoc {
-  const { doc, issues } = validateOfferDoc(value);
+type ReadOptions = Parameters<typeof validateOfferDoc>[1];
+
+function validated(value: unknown, options?: ReadOptions): OfferDoc {
+  const { doc, issues } = validateOfferDoc(value, options);
   if (!doc) throw new InvalidProductOffer(issues);
   return doc;
 }
@@ -107,8 +109,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type CatalogRow = { id?: string; key?: string; name: string };
 
-function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
-  if (!isRecord(value) || !Array.isArray(value.products) || !Array.isArray(value.price_lists)) return validated(value);
+function validatedEdit(value: unknown, saved: OfferDoc, options?: ReadOptions): OfferDoc {
+  if (!isRecord(value) || !Array.isArray(value.products) || !Array.isArray(value.price_lists)) return validated(value, options);
   const savedProducts = new Map(saved.products.map(p => [p.id, p]));
   const savedProductsByKey = new Map(saved.products.map(p => [p.key, p]));
   const savedLists = new Map(saved.price_lists.map(l => [l.id, l]));
@@ -138,7 +140,7 @@ function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
     payment_settings: value.payment_settings === undefined ? saved.payment_settings : value.payment_settings,
     label_settings: value.label_settings === undefined ? saved.label_settings : value.label_settings,
   };
-  const { doc, issues } = validateOfferDoc(input);
+  const { doc, issues } = validateOfferDoc(input, options);
   if (doc) return doc;
   if (!removedKeys.size) throw new InvalidProductOffer(issues);
 
@@ -159,7 +161,7 @@ function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
   });
   const remainingIssues = issues.filter(issue => !removedPricePaths.has(issue.path));
   if (remainingIssues.length) throw new InvalidProductOffer(remainingIssues);
-  return validated({ ...input, price_lists: retainedLists });
+  return validated({ ...input, price_lists: retainedLists }, options);
 }
 
 function identifyRows<T extends CatalogRow>(
@@ -185,7 +187,7 @@ function identifyRows<T extends CatalogRow>(
 
 type OfferToWrite = OfferDoc & { id: string };
 
-function identifyOffer(doc: OfferDoc, saved?: OfferDoc): OfferToWrite {
+function identifyOffer(doc: OfferDoc, saved?: OfferDoc, options?: ReadOptions): OfferToWrite {
   const taken = new Set<string>();
   for (const row of [...(saved?.products ?? []), ...(saved?.price_lists ?? [])]) {
     if (row.key !== undefined) taken.add(row.key);
@@ -210,7 +212,7 @@ function identifyOffer(doc: OfferDoc, saved?: OfferDoc): OfferToWrite {
   };
   // An edited key is an alias for its saved row. Restoring it must not give
   // a different row the same key.
-  if (saved) validated(result);
+  if (saved) validated(result, options);
   return result;
 }
 
@@ -293,6 +295,16 @@ function canonical(value: unknown): string {
     : item);
 }
 
+function untouched(value: unknown, saved: OfferDoc): boolean {
+  try {
+    const relaxed = { couponRule: false };
+    return canonical(identifyOffer(validatedEdit(value, saved, relaxed), saved, relaxed)) === canonical(saved);
+  } catch (error) {
+    if (error instanceof InvalidProductOffer) return false;
+    throw error;
+  }
+}
+
 export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
   await writeOffer(db, doc);
@@ -303,9 +315,10 @@ export async function saveProductOffer(db: D1Database, publicId: string, value: 
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
-    const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
-    if (canonical(doc) === canonical(saved.doc)) return saved.doc;
+    // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
+    if (untouched(value, saved.doc)) return saved.doc;
+    const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
     try {
       return await writeOffer(db, doc, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
     } catch (error) {

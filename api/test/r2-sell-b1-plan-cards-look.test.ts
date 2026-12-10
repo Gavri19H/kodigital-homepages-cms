@@ -111,7 +111,8 @@ const walk: OfferAnswer = {
   currency: { code: "USD", display: "USD", decimals: 2, rate: 1 }, arm: "fixed", ticket: "fixture", applied: {}, price_lists: [],
   products: [{ key: "4_week", id: "lgpi_4", name: "4-Week", kind: "subscription", addon: false, interval: { unit: "week", count: 4 }, regular_cents: 2999 }],
 };
-function draw(props: CheckoutProps) {
+function draw(projected: object) {
+  const props = projected as CheckoutProps;
   const document = miniDocument("<html><head></head><body></body></html>");
   document.createElement = tag => new PlanElement(tag);
   vi.stubGlobal("document", document);

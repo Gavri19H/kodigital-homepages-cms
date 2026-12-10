@@ -50,3 +50,28 @@ it.skipIf(!hasSnapshot)("one edit still saves and moves updated_at", async () =>
   expect(after.offer).toMatchObject({ name: "Walk Stripe (renamed)" });
   expect((after.offer as { updated_at: string }).updated_at).not.toBe((before.offer as { updated_at: string }).updated_at);
 });
+
+// Ruling: an untouched Save stays a no-op even on an offer saved before the coupon rule (Walk PayPro's
+// Black Friday sale has no coupon IDs); a real edit to that offer still gets the coupon refusal.
+const walkPayPro = "lgpo_01M99E3Y6D6ZSPSMBBEJ06ZQ3E";
+
+it.skipIf(!hasSnapshot)("Save with no edit on Walk PayPro (no sale coupons) neither errors nor writes", async () => {
+  const opened = await call(sqlite, "GET", `${api}/${walkPayPro}`);
+  expect(opened.status).toBe(200);
+  const before = state(walkPayPro);
+  const saved = await call(sqlite, "PUT", `${api}/${walkPayPro}`, opened.json);
+  expect(saved.status).toBe(200);
+  expect(state(walkPayPro)).toEqual(before);
+  expect(opened.json).toMatchObject(saved.json);
+});
+
+it.skipIf(!hasSnapshot)("a real edit to Walk PayPro is still refused for the missing coupons, and writes nothing", async () => {
+  const opened = await call(sqlite, "GET", `${api}/${walkPayPro}`);
+  const before = state(walkPayPro);
+  const saved = await call(sqlite, "PUT", `${api}/${walkPayPro}`, { ...opened.json, name: "Walk PayPro (renamed)" });
+  expect(saved.status).toBe(400);
+  expect(saved.json.error).toBe('Enter the coupon ID for 4-Week in "Black Friday". Without it, buyers cannot pay this price.');
+  expect((saved.json.issues as { path: string }[]).map(issue => issue.path)).toEqual(
+    [0, 1, 2].map(at => `price_lists[0].items[${at}].provider_ref`));
+  expect(state(walkPayPro)).toEqual(before);
+});
