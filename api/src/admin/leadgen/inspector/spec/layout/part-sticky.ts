@@ -3,10 +3,15 @@ import type { Binding, ControlId } from "../../types";
 import { groupBackground, stickyShadow, stickyPadding, spaces, choices, displayField, layoutKey } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
+import { layoutWidget } from "./part-columns";
+
 export const entry = "part-sticky";
+
+const room = entry + "/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-sticky"),
+  [room]: layoutWidget(room, "r6-p07-3", "room", ["stick.leave_room"]),
   "part-sticky/content/parts-inside": {
     kind: "widget", widget: "list", covers: ["part-sticky/content/parts-inside"], owns: [], config: { mode: "children" },
   },
@@ -38,8 +43,4 @@ export const bindings: Record<ControlId, Binding> = {
   },
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge":
-    "NEEDS: a default-on toggle for K6a-31. The renderer needs boolean value mappings, while conformance rejects mapped labels on this toggle without options.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
