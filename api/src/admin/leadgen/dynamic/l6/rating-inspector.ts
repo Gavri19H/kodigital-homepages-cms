@@ -139,6 +139,16 @@ export const ratingInspector: DynInspectorGroup = {
   // R5-REV-B: Look "Store badges" draws the badges from Content › Store badges; with no badge row the stars show
   // (l6/rating.ts renderRating). The V2 inspector says so under Look while Look reads Store badges.
   var STORE_BADGES_HINT = 'Store badges show the rows in Content \u203a Store badges. With no badge row, the stars show.';
+  // The rows as the inspector holds them (a row added or removed and not saved yet counts).
+  function hasStoreBadgeRows() {
+    var inspector = window.__LG_INSPECTOR__;
+    var studio = inspector && inspector.studio;
+    var node = studio && typeof studio.selected === 'function' ? studio.selected() : null;
+    if (!node || node.type !== 'Rating') return false;
+    var record = typeof inspector.collect === 'function' ? inspector.collect(node).record : node;
+    var rows = record && record.props ? record.props.store_badges : undefined;
+    return Array.isArray(rows) && rows.length > 0;
+  }
   function storeBadgesHint() {
     var looks = document.querySelectorAll('[data-insp-control="part-rating/style/look"]');
     Array.prototype.forEach.call(looks, function (look) {
@@ -153,7 +163,8 @@ export const ratingInspector: DynInspectorGroup = {
         look.appendChild(hint);
       }
       var picked = look.querySelector('[data-insp-option="Store badges"]');
-      hint.hidden = !picked || picked.getAttribute('aria-pressed') !== 'true';
+      // R5-REV-D: the hint is for a part with no badge row; once Content › Store badges has a row it says nothing.
+      hint.hidden = !picked || picked.getAttribute('aria-pressed') !== 'true' || hasStoreBadgeRows();
     });
   }
   var hintListening = false;

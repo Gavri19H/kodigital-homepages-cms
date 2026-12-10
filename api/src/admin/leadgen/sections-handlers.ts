@@ -1501,7 +1501,71 @@ async function prepareSectionPatch(c: AdminContext) {
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
+  if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   return { existing, body, stored, merged, prepared, guardParts };
+}
+
+// R-TAPVAL: a Ranked list ordered "By the tap order of an answer" (props.dyn.limit.tap_order / tap_rows,
+// public/leadgen/dynamic/l3/options.ts) names a multi-choice answer of the funnel and options of it. The shape is
+// checked by the option validator; here a changed pick is checked against the answers of every funnel that uses
+// this section (the same list the Studio picker offers: GET dyn/l1/variables, l1/samples.ts readVariableSamples).
+// A pick saved before, or a section no funnel uses, is accepted unchanged.
+type TapPick = { order: unknown; rows: unknown };
+function tapPicks(components: unknown, into = new Map<string, TapPick>()): Map<string, TapPick> {
+  if (!Array.isArray(components)) return into;
+  for (const node of components) {
+    if (!isRecord(node)) continue;
+    const dyn = isRecord(node.props) ? node.props.dyn : undefined;
+    const limit = isRecord(dyn) ? dyn.limit : undefined;
+    if (isRecord(limit) && limit.tap_order !== undefined && typeof node.question_id === "string") {
+      into.set(node.question_id, { order: limit.tap_order, rows: limit.tap_rows });
+    }
+    tapPicks(node.children, into);
+  }
+  return into;
+}
+
+async function tapOrderProblems(
+  db: D1Database, sectionId: number, before: unknown, after: unknown,
+): Promise<Record<string, string> | null> {
+  const old = tapPicks(isRecord(before) ? before.components : undefined);
+  const changed = [...tapPicks(isRecord(after) ? after.components : undefined)].filter(([id, pick]) =>
+    typeof pick.order === "string" && JSON.stringify(old.get(id) ?? null) !== JSON.stringify(pick));
+  if (!changed.length) return null;
+  const quotes = await db.prepare(
+    `SELECT DISTINCT COALESCE(fvs.quote_id, f.quote_id) AS quote_id
+       FROM leadgen_funnel_variant_sections fvs
+       LEFT JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+       LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE fvs.section_id = ? AND COALESCE(fvs.quote_id, f.quote_id) IS NOT NULL`,
+  ).bind(sectionId).all<{ quote_id: number }>();
+  const quoteIds = (quotes.results ?? []).map(row => row.quote_id).filter(id => Number.isSafeInteger(id));
+  if (!quoteIds.length) return null;
+  const { readL1Settings } = await import("../../public/leadgen/dynamic/l1/area");
+  const { readVariableSamples } = await import("../../public/leadgen/dynamic/l1/samples");
+  const problems: Record<string, string> = {};
+  for (const quoteId of quoteIds) {
+    const { answersByRef } = await readVariableSamples(db, quoteId, await readL1Settings(db, quoteId), Date.now());
+    for (const [id, pick] of changed) {
+      if (problems[id]) continue;
+      const answer = answersByRef.get(pick.order as string)?.variable;
+      if (!answer || answer.multiChoice !== true) {
+        problems[id] = "Ranked list: the tap-order answer is not a multi-choice answer of the funnel that uses this " +
+          "section. Pick it again from the list.";
+        continue;
+      }
+      const options = new Set((answer.choices ?? []).flatMap(choice =>
+        choice.authoredValue === undefined ? [choice.value] : [choice.value, choice.authoredValue]));
+      const rows = isRecord(pick.rows) ? Object.values(pick.rows) : [];
+      if (rows.some(option => typeof option !== "string" || !options.has(option))) {
+        problems[id] = "Ranked list: an item is linked to an option the tap-order answer does not have. " +
+          "Pick the option again.";
+      }
+    }
+  }
+  const ids = Object.keys(problems);
+  return ids.length ? Object.fromEntries(ids.map(id => [`content.${id}.tap_order`, problems[id]!])) : null;
 }
 
 export async function patchSectionHandler(c: AdminContext): Promise<Response> {
