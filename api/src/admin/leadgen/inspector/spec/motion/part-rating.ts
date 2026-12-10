@@ -57,6 +57,26 @@ export const part: EntrySpecPart = {
     [entry + "/content/score"]: { ...ratingKey("K7a-42"), absentOption: "" },
     [entry + "/content/line-under-the-stars"]: { ...ratingKey("K7a-43"), absentOption: "" },
     [entry + "/style/laurel-badge-text"]: { ...ratingKey("K7a-45"), absentOption: "" },
+    // R5-H, K7a-46, l6/rating.ts:11,23,35,124–128: props.show takes the six looks; absent draws "stars". The two
+    // avatar looks also need props.avatar (l6/rating.ts:153–157) and this editor has no avatar source picker yet
+    // (L1-G4-21), so they read back by name but cannot be picked here.
+    [entry + "/style/look"]: {
+      ...ratingKey("K7a-46"), absentOption: "Stars", valueMap: [
+        { option: "Stars", stored: "stars" }, { option: "Avatar and stars", stored: "stars_avatar" },
+        { option: "Avatar only", stored: "avatar" }, { option: "Big score", stored: "big_score" },
+        { option: "Laurel badge", stored: "laurel" }, { option: "Store badges", stored: "store_badges" },
+      ],
+      unavailable: ["Avatar and stars", "Avatar only"],
+    },
+    // R5-H, l6/rating.ts:10,22,35,119–122: props.colour takes the theme's success or accent role; absent draws success.
+    // "Pick a theme colour" has no storage (the validator accepts only these two roles).
+    [entry + "/style/star-colour"]: {
+      kind: "scalar", owner: "part", forTypes: ["Rating"], key: "existing:props.colour", path: "props.colour",
+      absentOption: "Theme success", valueMap: [
+        { option: "Theme success", stored: "success" }, { option: "Theme accent", stored: "accent" },
+      ],
+      unavailable: ["Pick a theme colour"],
+    },
     // dynamic/l6/rating.ts:145–151.
     [entry + "/style/size"]: {
       ...ratingKey("K7a-47"), absentOption: "Medium", valueMap: [
@@ -80,8 +100,6 @@ export const part: EntrySpecPart = {
   pendingReasons: {
     [`${entry}/content/avatar-shows`]: "NEEDS: L1-G4-21. K7a-51 requires a picked picture, letter or variable when switching the avatar source.",
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Rating look.",
-    [`${entry}/style/look`]: "NEEDS: L1-G4-21. Switching K7a-46 to an avatar look on the default Rating also requires a picked avatar (l6/rating.ts:153–157).",
-    [`${entry}/style/star-colour`]: "NEEDS: a Rating theme-role option for “Pick a theme colour”. The stored colour accepts success and accent.",
     [`${entry}/style/card-around-it`]: "NEEDS: a Studio action to put the Rating inside a CardPanel and take it out.",
     [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor for the custom height measured by dragging the edge.",
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action to put this part and its neighbour in the same row.",
