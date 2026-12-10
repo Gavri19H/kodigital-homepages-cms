@@ -44,31 +44,89 @@ export const bindings: Record<string, Binding> = {
       { option: "Every time", stored: false },
     ],
   },
+  // P13 (R6) addressing: the Exit offer view edits the pop-up rule row (primary owner) and the pop-up section the
+  // Studio has open. Section columns and section dyn go through the section owner; the claim and decline buttons
+  // (ContinueButton with a price_list / other button_action, as in walk's exit pop-ups) are edited in place in the
+  // Studio's content by the r6-p13 widget (widgets/r6/p13.ts), which marks the section changed for the Studio Save.
+  [exitContent + "small-line-on-top"]: {
+    kind: "scalar", owner: "section", path: "subheadline_text", key: "existing:subheadline_text", absentOption: "",
+  },
+  [exitContent + "headline"]: { kind: "scalar", owner: "section", path: "headline_text", key: "existing:headline_text" },
+  [exitContent + "when-an-answer-is-empty-show"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitContent + "when-an-answer-is-empty-show"],
+    owns: ["dyn.vars_section"], config: { use: "fallback" },
+  },
+  // K9a-26 / K9a-24 live on the paywall's Checkout (the rule's "On screens"); r6-p13-2 reads and saves that section.
+  [exitContent + "show-the-old-and-new-price-of-the-picked-plan"]: {
+    kind: "widget", widget: "r6-p13-2", owner: "quote-area:p13-paywall-checkout",
+    covers: [exitContent + "show-the-old-and-new-price-of-the-picked-plan", exitOffer + "/animation/new-price"],
+    owns: ["summary_look.show_old_new", "summary_look.new_price"], config: {},
+  },
+  [exitContent + "claim-button"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitContent + "claim-button"], owns: [],
+    config: { use: "label", target: "claim" },
+  },
+  [exitContent + "decline-text"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitContent + "decline-text"], owns: [],
+    config: { use: "label", target: "decline" },
+  },
+  [exitContent + "price-list-claim-applies"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitContent + "price-list-claim-applies"], owns: [],
+    config: { use: "list" },
+  },
+  [exitContent + "offers-in-the-split-without-this-price-list"]: {
+    kind: "readonly", source: "computed", describe: "p13-exit-gaps", owner: popupOwner,
+  },
+  [exitContent + "advanced/part-id"]: { kind: "readonly", source: "computed", describe: "p13-exit-id", owner: popupOwner },
+  [exitContent + "advanced/raw-part-data"]: {
+    kind: "widget", widget: "r6-p13", owner: popupOwner, covers: [exitContent + "advanced/raw-part-data"], owns: ["rules"],
+    config: { use: "raw" },
+  },
+  [exitStyle + "decline-as"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitStyle + "decline-as"], owns: [],
+    config: { use: "decline-as" },
+  },
+  // Section dyn.exit_offer (dynamic/r6-p13/index.ts), drawn by the r6-p13 pack when the pop-up opens and closes.
+  [exitOffer + "/animation/how-it-appears"]: {
+    kind: "scalar", owner: "section", path: "dyn.exit_offer.appear", key: "KR6-P13-12", absentOption: "Funnel default",
+    valueMap: [
+      { option: "Funnel default", stored: "default" }, { option: "None", stored: "none" },
+      { option: "Fade up", stored: "fade_up" }, { option: "Rise from the bottom", stored: "rise" }, { option: "Pop", stored: "pop" },
+    ],
+  },
+  [exitOffer + "/animation/how-it-leaves"]: {
+    kind: "scalar", owner: "section", path: "dyn.exit_offer.leave", key: "KR6-P13-13", absentOption: "Fade out",
+    valueMap: [{ option: "Fade out", stored: "fade" }, { option: "Drop down", stored: "drop" }],
+  },
+  [exitAction + "claim-does"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitAction + "claim-does"], owns: [],
+    config: { use: "does", target: "claim" },
+  },
+  [exitAction + "decline-does"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitAction + "decline-does"], owns: [],
+    config: { use: "does", target: "decline" },
+  },
+  [exitStyle + "more-placement/fine-tune-position-up-to-48-px-each-way"]: {
+    kind: "widget", widget: "r6-p13", owner: "section", covers: [exitStyle + "more-placement/fine-tune-position-up-to-48-px-each-way"],
+    owns: ["dyn.exit_offer.nudge"], config: { use: "nudge" },
+  },
+  // The pop-up look (rule shape + panel colour) for every exit offer of the funnel, or back to the theme's.
+  [exitStyle + "look-for-the-whole-funnel"]: {
+    kind: "widget", widget: "r6-p13", owner: popupOwner, covers: [exitStyle + "look-for-the-whole-funnel"], owns: ["rules"],
+    config: { use: "funnel-look" },
+  },
+  [exitAction + "name-in-reports"]: {
+    kind: "scalar", owner: "section", path: "dyn.exit_offer.name", key: "KR6-P13-14", absentOption: "",
+  },
 };
 
 const reasons: Record<ControlId, string> = {};
-const exitChild = "NEEDS: the selected pop-up section’s component in the Exit offer view. Studio opens the quote-area:popups rule row.";
-Object.assign(reasons, {
-  [exitContent + "small-line-on-top"]: exitChild + " The top text part holds this line.",
-  [exitContent + "headline"]: exitChild + " The headline part holds its copy.",
-  [exitContent + "when-an-answer-is-empty-show"]: exitChild + " K5b-38 is on the headline’s variable span.",
-  [exitContent + "show-the-old-and-new-price-of-the-picked-plan"]: exitChild + " K9a-26 belongs to the Checkout node.",
-  [exitContent + "claim-button"]: exitChild + " The claim button holds its label.",
-  [exitContent + "decline-text"]: exitChild + " The decline button holds its label.",
-  [exitContent + "price-list-claim-applies"]: exitChild + " The claim button holds the price_list action.",
-  [exitContent + "offers-in-the-split-without-this-price-list"]: "NEEDS: the claim button’s list and the Checkout source to select the matching L10-20 price list gaps.",
-  [exitStyle + "decline-as"]: exitChild + " K9a-27 belongs to the decline button’s button_look group.",
-  [exitOffer + "/animation/how-it-appears"]: "NEEDS: a per-rule entrance setting for the pop-up. The section’s child motion belongs to each child.",
-  [exitOffer + "/animation/new-price"]: exitChild + " K9a-24 belongs to the Checkout node.",
-  [exitOffer + "/animation/how-it-leaves"]: "NEEDS: a per-rule exit animation setting accepted by the pop-ups validator.",
-  [exitAction + "claim-does"]: exitChild + " The claim button owns its button_action.",
-  [exitAction + "decline-does"]: exitChild + " The decline button owns its button_action.",
-  [exitAction + "show-when"]: exitChild + " The component owns its conditional. Only when edits the rule’s show_when.",
-  [exitAction + "name-in-reports"]: "NEEDS: an editable reporting name for the pop-up. Its rule ID identifies the saved rule.",
-});
+const noNode = "NEEDS: a part node. The Exit offer is a pop-up rule and its pop-up section; this part control acts on a " +
+  "stored part (the M01–M05 mechanisms and std() placement) and has no target here.";
 for (const id of allControlsOf([exitOffer])) {
-  if (id.startsWith(exitContent + "advanced/") || id.startsWith(exitStyle + "more-placement/") || id === exitStyle + "look-for-the-whole-funnel") {
-    reasons[id] = exitChild + " This part control needs the component whose identity, data or look it edits.";
+  if ((id.startsWith(exitStyle + "more-placement/") || id === exitStyle + "look-for-the-whole-funnel" ||
+      id === exitContent + "advanced/saved-looks" || id === exitAction + "show-when") && !Object.hasOwn(bindings, id)) {
+    reasons[id] = noNode;
   }
 }
 

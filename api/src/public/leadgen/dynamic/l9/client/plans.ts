@@ -2,7 +2,7 @@ import type { FunnelTokenRole } from "../../../designs/theme";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
 import { formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
-import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, role } from "./style";
+import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
 
 // Browser projection of the Checkout settings used by the plan picker.
@@ -23,6 +23,11 @@ export type CheckoutProps = {
     size?: "compact" | "regular" | "large";
     line_under_button?: string;
     tap_action?: "picks" | "picks_opens_checkout";
+    selected?: string;
+    crossed?: string;
+    crossed_colour?: FunnelTokenRole;
+    badge_colour?: FunnelTokenRole;
+    plans_in?: "together" | "one_by_one";
   };
   products?: string[];
   picked_first?: string;
@@ -146,7 +151,9 @@ export function renderPlans(
   const tabs = look === "tabs";
   const addon = props.mode === "one_tap";
   const buyCards = look === "cards" && !addon;
-  const circleLeft = buyCards && document.documentElement.getAttribute("data-l9-selected") === "circle_left";
+  // P13: a part's own Picked plan / Old price / colours / reveal win over the theme's checkout look (style.ts).
+  const own = installPlanOverrideStyle(host, cardLook);
+  const circleLeft = buyCards && (own ?? document.documentElement.getAttribute("data-l9-selected")) === "circle_left";
   const sideBySide = props.plan_cards_look?.columns_desktop === "side_side";
   const motion = props.plan_cards_look?.plan_picked;
   const animatePick = motion === "pop" || motion === "glow";

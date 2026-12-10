@@ -2,6 +2,7 @@ import type { Binding, ControlId } from "../../types";
 import { std } from "../../engine";
 import { checkout, checkoutField, checkoutChoice, checkoutContent, methods, summary, legal, checkoutStyle, checkoutAction, productOffers, checkoutMessageTables, messagePaths } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+import { p13Field } from "../../../../../public/leadgen/dynamic/r6-p13/fields";
 
 export const entry = checkout;
 
@@ -57,11 +58,20 @@ export const bindings: Record<string, Binding> = {
   [checkoutStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [checkoutStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
   [checkoutStyle + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },
+  // P13 (R6): the section check's findings for this part (widgets/advanced.ts part-warnings view).
+  [checkoutContent + "warnings-on-this-part"]: {
+    kind: "widget", widget: "advanced", covers: [checkoutContent + "warnings-on-this-part"], owns: [], config: { view: "part-warnings" },
+  },
+  // P13 (R6): today's only failure behaviour (l9/client/pay.ts: the message stays under the form with Try again);
+  // the approved catalogue offers no other choice, so the row shows it read-only.
+  [checkoutAction + "if-payment-fails"]: { kind: "readonly", source: "computed", describe: "p13-payment-fails" },
+  // P13 (R6): KR6-P13-11. Absent = on (today). Off stores false; the l10 pack then preloads the payment script when the page starts.
+  [checkoutAction + "load-the-payment-form-only-when-this-screen-opens"]: {
+    kind: "widget", widget: "r6-p13", forTypes: ["Checkout"], owns: ["props.pay_look.load_on_open"],
+    covers: [checkoutAction + "load-the-payment-form-only-when-this-screen-opens"],
+    config: { use: "default-on", path: "props.pay_look.load_on_open" },
+  },
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  [checkoutContent + "warnings-on-this-part"]: "NEEDS: L1-23 part-warnings view in the advanced widget.",
-  [checkoutAction + "if-payment-fails"]: "NEEDS: stored key not found (searched: l9/model.ts, l9/client/pay.ts, l10/client/pack-checkout.ts)",
-  [checkoutAction + "load-the-payment-form-only-when-this-screen-opens"]: "NEEDS: stored key not found (searched: l9/model.ts, l9/client/pack.ts, l9/client/pack-payment.ts, l9/client/pay.ts)",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

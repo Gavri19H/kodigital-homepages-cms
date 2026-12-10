@@ -101,10 +101,15 @@ it("binds the offer wallets as readonly facts and the offer link, with no stored
   expect(spec.bindings[legal + "guarantee-line"]).toMatchObject({ key: "existing:props.texts.guarantee" });
 });
 
-it("names the stored-key search for the two payment-failure controls and does not invent keys", () => {
+// R6 P13 bound both payment-failure controls (was: pending with "stored key not found"): today's only failure behaviour
+// shows read-only, and the load switch stores KR6-P13-11 (props.pay_look.load_on_open, absent = on).
+it("binds the two payment-failure controls: a read-only failure behaviour and the KR6-P13-11 load switch", () => {
+  expect(spec.bindings[checkoutEntry + "/action/if-payment-fails"]).toMatchObject({ kind: "readonly", describe: "p13-payment-fails" });
+  expect(spec.bindings[checkoutEntry + "/action/load-the-payment-form-only-when-this-screen-opens"]).toMatchObject({
+    kind: "widget", widget: "r6-p13", owns: ["props.pay_look.load_on_open"],
+  });
+  expect(ALL_KEYS.find(key => key.id === "KR6-P13-11")).toMatchObject({ path: "props.pay_look.load_on_open" });
   for (const suffix of ["action/if-payment-fails", "action/load-the-payment-form-only-when-this-screen-opens"]) {
-    const id = checkoutEntry + "/" + suffix;
-    expect(spec.pending).toContain(id);
-    expect(spec.pendingReasons?.[id]).toMatch(/stored key not found \(searched: /);
+    expect(spec.pending).not.toContain(checkoutEntry + "/" + suffix);
   }
 });
