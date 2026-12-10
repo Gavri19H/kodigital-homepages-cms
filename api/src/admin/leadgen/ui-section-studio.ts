@@ -3852,10 +3852,7 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // the page shell and appends the #lg-section-data blob it owns).
 // ---------------------------------------------------------------------------
 
-// Read at render time: studio/outline.ts → inspector/spec → rule-fields → ui-quotes → ui-sections reaches this
-// module, so a caller that imports studio/outline first evaluates this file before outline's export exists
-// (INT-M19 gate fix — cycle closed by L9a-40 5a22120f parts-offers → rule-fields).
-const studioModules = (): readonly StudioModule[] => [outline, addPart, libraryBox, preview, play];
+const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
 // Every part panel, plus the section's own settings, opened when the section (not a part) is selected
 // (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
 // INT-M18 ruling: union (no duplicates) with int/scr's screen entries (screen-settings, section-settings, existing-funnels).
@@ -3901,11 +3898,11 @@ export function renderSectionStudio(
     ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
-    return studioModules().filter(mod => mod.region === region).map(mod =>
+    return studioModules.filter(mod => mod.region === region).map(mod =>
       `<div data-studio-module-region="${region}" data-studio-module="${escapeHtml(mod.key)}">${mod.html(inspector)}</div>`
     ).join("");
   }
-  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules().map(mod => mod.css).join("\n")}</style>` : "";
+  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
   // configured (the exact no-op contract copy). Key state rides as a data
@@ -5258,7 +5255,7 @@ function studioInspectorClient(live: boolean): string {
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
-  ${studioModules().map(mod => mod.script).join("\n;\n")}
+  ${studioModules.map(mod => mod.script).join("\n;\n")}
   ${checkPanelScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
