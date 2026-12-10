@@ -5,5 +5,4 @@ import { theme } from "./reasons";
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
   "theme-frame/footer/selected-block-logo/link": theme,
-  "theme-frame/footer/social-links-block-uses": theme,
 };

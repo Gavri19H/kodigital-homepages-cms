@@ -1,4 +1,9 @@
-// Dynamic lane "r6-p15" of full-editor slice P15. Register its components, option groups and option-group type
-// extensions here (lane: "r6-p15"). Visitor packs go in ./client/pack[-name].ts (discovered by folder, no list).
-// Empty at S0.
-export function register(): void {}
+import { registerBoardAb } from "./board-ab-server";
+import { registerCheckPreference } from "./check-preference";
+import { registerThemeDefaults } from "./theme-defaults";
+
+export function register(): void {
+  registerBoardAb();
+  registerCheckPreference();
+  registerThemeDefaults();
+}

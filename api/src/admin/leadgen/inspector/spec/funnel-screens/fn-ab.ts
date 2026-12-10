@@ -2,7 +2,7 @@ import { collector, screen } from "./shared";
 
 export const entry = "fn-ab";
 const ab = screen(entry);
-const { bindings, pendingReasons, bind, defer } = collector();
+const { bindings, pendingReasons, bind } = collector();
 
 bind({
   kind: "widget", widget: "funnel-ab", config: { selector: '[data-panel="ab"]' }, owns: [],
@@ -12,12 +12,12 @@ bind({
     ...ab("Who gets what", "Sample visit ID", "Show the version", "Result"),
   ],
 });
-defer(ab("Test", "Test"),
-  "NEEDS: a stored discriminator for a screens, theme or page-frame test (quotes-handlers.ts:8765)");
-defer(ab("Test", "Version B uses theme"),
-  "NEEDS: theme fork picker in the A/B panel (currently in the theme editor, quotes-tabs/themes.ts:441)");
-defer(ab("Test", "Version B uses page frame"),
-  "NEEDS: page-frame fork picker in the A/B panel (currently in the template editor, quotes-tabs/templates.ts:1198)");
+bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-test-kind", config: { path: "kind" },
+  owns: ["kind"], covers: ab("Test", "Test") });
+for (const [label, path] of [["Version B uses theme", "theme_id"], ["Version B uses page frame", "frame_template_id"]] as const) {
+  bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-arm", config: { path },
+    owns: [path], covers: ab("Test", label) });
+}
 // The Flow tab form keeps its A/B version names with the rest of the Flow record and saves them with
 // its own "Save flow settings" (dynamic/l12/flow-tab.ts:179, :483). The block moves whole, Save included.
 bind({

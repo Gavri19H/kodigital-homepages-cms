@@ -1398,6 +1398,11 @@ const RECORD_UI_SOURCES = [
 ];
 
 function directlyOffersRecordSpacing(file: string, source: string): boolean {
+  if (path.dirname(file) === path.join(ADMIN_LEADGEN_DIR, "inspector", "spec", "pending")) {
+    // These imports name the pending-reason sentence used by part spacing controls.
+    // Continue scanning the rest of each file for an actual saved-theme field.
+    source = source.replace(/^\s*import\s*\{[^}]*\}\s*from\s*["']\.\/reasons["'];?\s*$/gm, "");
+  }
   if (file === path.join(ADMIN_LEADGEN_DIR, "quotes-tabs", "themes.ts")) {
     // L8b-14 copies this one inline value when saving a funnel as a library theme.
     source = source.replace(/var spacing = take\('scales', 'spacing'\);\s*if \(spacing\) \{\s*record\.spacing = spacing;/, "");
@@ -1666,6 +1671,9 @@ const probeOffer: OfferAnswer = {
 // registration without a fixture gets its own failing test. Every pair changes
 // a single setting and must reach the indicated property on a visible element.
 const DYN_THEME_PROBES: Readonly<Record<string, DynThemeProbe>> = {
+  button_defaults: {
+    values: [{ radius: "sm" }, { radius: "full" }], target: ".lg-btn-answer", property: "border-radius", parts: [answerPair],
+  },
   motion: {
     values: [{ enter: "none" }, { enter: "fade_up" }], target: '[data-question-id="answer"]', property: "opacity",
     parts: [{ ...answerPair, props: { dyn: { motion: { loop: "pulse" } } } }],
@@ -1840,6 +1848,10 @@ function dynPaintPage(doc: ReturnType<typeof miniDocument>, width: number): Swee
 
 const INLINE_KEYS = themeJsonKeys();
 const RECORD_KEYS = themeRecordKeys();
+// P15 theme dyn groups: Buttons › Corners (paint) and Short messages › Stays for (a toast timer, no paint).
+const P15_TIMER_KEY = "dyn.answer_messages";
+const p15ButtonRadiusKeys = RECORD_KEYS.filter(item => item.key === "dyn.button_defaults" || item.key === P15_TIMER_KEY);
+
 const FRAME_KEYS = frameConfigKeys();
 const LOGO_KEYS = declaredFields(FRAMES_FILE, "FrameBrandLogoItem");
 const ENUMERATED_TOTAL = INLINE_KEYS.length + RECORD_KEYS.length + FRAME_KEYS.keys.length + LOGO_KEYS.length;
@@ -1869,7 +1881,12 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
 
   it("the ThemeRecord universe expands the declared members and registered dynamic theme groups", () => {
     const perGroup = new Map<string, number>();
-    for (const k of RECORD_KEYS) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
+    // The historical counts still cover the entire original universe. The new
+    // registration must exist exactly once and pass its own served-button paint probe.
+    expect(p15ButtonRadiusKeys.map(item => item.key).sort()).toEqual(["dyn.answer_messages", "dyn.button_defaults"]);
+    for (const k of RECORD_KEYS) {
+      if (!p15ButtonRadiusKeys.includes(k)) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
+    }
     expect(Object.fromEntries([...perGroup].sort())).toEqual({
       button_style: 3,
       controls: 6, // contract dead-controls guard, L8a-42
@@ -1880,7 +1897,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
       typography: 9, // contract theme-fonts#A4, L8a-10
     });
-    expect(RECORD_KEYS.length).toBe(42); // contract theme-fonts#A4, L8a-10
+    expect(RECORD_KEYS.length).toBe(42 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
     expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "name"]);
     expect(() => expandRoleMap("Record<string, string>")).toThrow('role map key type "string" resolves to no exported vocabulary');
   });
@@ -1888,7 +1905,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
   it("pins the combined inline and saved theme universe and the declared record control count", () => {
     // OWNER 2026-08-23: 59 -> 68 with the nine px axes.
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(88); // contract dead-controls guard, L8a-INT6-1
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(88 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -1952,7 +1969,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
     // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
-    expect(ENUMERATED_TOTAL).toBe(166); // contract dead-controls guard, L8a-INT6-1
+    expect(ENUMERATED_TOTAL).toBe(166 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -1999,8 +2016,19 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
     expect.fail(`${spec.key} did not change ${probe.property} on visible ${probe.target}. Served scripts: ${first.scripts.join(", ")}`);
   }
 
-  it.each(RECORD_KEYS.filter(k => k.group === "dyn"))("$key changes its visible paint", async spec => {
+  it.each(RECORD_KEYS.filter(k => k.group === "dyn" && k.key !== P15_TIMER_KEY))("$key changes its visible paint", async spec => {
     await proveDynPaint(spec, DYN_THEME_PROBES[spec.key.slice(4)]!);
+  });
+
+  // Stays for changes how long an answer message stays, not paint: the served page must carry the
+  // stored seconds on the funnel root's custom property read by the answer-message timer.
+  it("dyn.answer_messages reaches the served page as the answer-message timer value", async () => {
+    const group = dynThemeGroups().find(def => def.key === "answer_messages");
+    expect(group).toBeDefined();
+    const served = async (value: unknown) => (await dynThemeDocument(P15_TIMER_KEY, { values: [], target: "", property: "", parts: [answerPair] }, value))
+      .querySelectorAll("style").map(style => style.textContent).join("\n");
+    expect(await served({ seconds: 7 })).toContain("--lg-dyn-answer-message-seconds:7");
+    expect(await served({ seconds: 3 })).toContain("--lg-dyn-answer-message-seconds:3");
   });
 
   it("measures the inherited number look on a plain field when a sibling already loads the number pack", async () => {
@@ -2224,6 +2252,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     expect(new Set(recordPaints).size, "saved themes display base spacing for every copied choice").toBe(1);
 
     const savePanel = ADMIN_UI_SOURCES.find(s => s.file === path.join(ADMIN_LEADGEN_DIR, "quotes-tabs", "themes.ts"))!;
+    const reasonsFile = path.join(ADMIN_LEADGEN_DIR, "inspector", "spec", "pending", "part-button.ts");
+    const reasonImport = 'import { appearance, spacing } from "./reasons";';
+    expect(directlyOffersRecordSpacing(reasonsFile, reasonImport)).toBe(false);
     for (const write of [
       '<select data-theme-key="spacing"></select>',
       "record.spacing = spacing;",
@@ -2231,6 +2262,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     ]) {
       const editedPanel = { ...savePanel, text: savePanel.text + "\n" + write };
       expect(offeredInSources("spacing", [editedPanel]), `direct record spacing control: ${write}`).toEqual(["themes.ts"]);
+      expect(directlyOffersRecordSpacing(reasonsFile, reasonImport + "\n" + write)).toBe(true);
     }
   });
 

@@ -58,10 +58,13 @@ function ui(entries: string[], owner: "theme" | "funnel-theme", target: object, 
   return { client, document, field, confirm: window.confirm };
 }
 
-it("keeps Buttons › Corners pending with the ruled reason, apart from Shapes › Corners, and the spec stays conformant", () => {
-  expect(spec.bindings[corners]).toBeUndefined();
-  expect(spec.pending).toContain(corners);
-  expect(spec.pendingReasons?.[corners]).toBe(cornersReason);
+// L8b-42 round 44 kept Buttons › Corners pending until "a saved-theme button-radius field persisted by the theme
+// save and read by the visitor renderer (independent of Shapes)" existed. P15 adds exactly that field (KR6-P15-05).
+it("binds Buttons › Corners to the saved-theme radius field, apart from Shapes › Corners, and the spec stays conformant", () => {
+  expect(cornersReason).toMatch(/saved-theme button-radius field/);
+  expect(spec.bindings[corners]).toMatchObject({ owner: "theme", key: "KR6-P15-05", path: "dyn.button_defaults.radius" });
+  expect(spec.pending).not.toContain(corners);
+  expect(spec.pendingReasons?.[corners]).toBeUndefined();
   expect(spec.bindings["part-defaults/shapes/corners"]).toMatchObject({ owner: "theme", path: "dyn.shape.radius_px" });
   expect(spec.bindings[stepNames]).toBeDefined();
   expect(spec.pending).not.toContain(stepNames);
@@ -70,7 +73,7 @@ it("keeps Buttons › Corners pending with the ruled reason, apart from Shapes �
     keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: [] })).toEqual([]);
 });
 
-it.each(WALK)("funnel $id: the old Corners save is the rejected mix, and opening part defaults on its saved-theme reference writes nothing", ({ theme }) => {
+it.each(WALK)("funnel $id: the old Corners save is the rejected mix, opening part defaults on its saved-theme reference writes nothing, and Corners edits the saved theme", ({ theme }) => {
   // The defect WC-8b found: Medium on the inline binding saved theme_id beside button_defaults.
   const mixed = { theme_id: theme, button_defaults: { radius: "md" } };
   expect(validateTheme(mixed).problems.some(p => p.severity === "error" && /theme_id/.test(p.message))).toBe(true);
@@ -79,14 +82,21 @@ it.each(WALK)("funnel $id: the old Corners save is the rejected mix, and opening
     const reference = { theme_id: theme };
     panel.client.populate("part-defaults", reference, { owner });
     const row = panel.field(corners);
-    expect(row.hasAttribute("data-insp-pending"), owner).toBe(true);
-    expect(row.querySelectorAll("[data-insp-option]").every(node => node.disabled || node.closest("[aria-disabled]")), owner).toBe(true);
+    expect(row.hasAttribute("data-insp-pending"), owner).toBe(false);
     const saved = panel.client.collect(reference);
     expect(saved).toEqual({ changed: false, record: reference });
     expect(JSON.stringify(saved.record)).toBe(JSON.stringify({ theme_id: theme }));
     expect(panel.client.collectOwners()).toEqual([]);
     expect(validateTheme(saved.record).problems.filter(p => p.severity === "error")).toEqual([]);
   }
+  // Walk funnels store only the reference, so the quote editor opens the saved theme (owner "theme",
+  // ui-quotes.ts savedThemeOnly): Corners writes the saved record's own field, never the funnel's theme_json.
+  const panel = ui(["part-defaults"], "theme", { quote_public_id: "q", funnel_public_id: "f" });
+  const savedRecord = { id: theme, name: "Saved", dyn: {} };
+  panel.client.populate("part-defaults", savedRecord, { owner: "theme" });
+  panel.field(corners).querySelectorAll("button").find(b => b.textContent === "Pill")!.click();
+  expect(panel.client.changes().map(c => c.path)).toEqual(["dyn.button_defaults.radius"]);
+  expect(panel.client.collect(savedRecord).record).toEqual({ ...savedRecord, dyn: { button_defaults: { radius: "full" } } });
 });
 
 function walkNetwork(walk: (typeof WALK)[number], writes: { method: string; url: string; body: unknown }[]): typeof fetch {

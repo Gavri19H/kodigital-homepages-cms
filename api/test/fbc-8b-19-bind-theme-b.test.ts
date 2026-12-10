@@ -41,7 +41,8 @@ const popups = "theme-popups/pop-up-frame/";
 const charts = "theme-charts/charts/";
 const parts = "part-defaults/";
 const library = "theme-library/";
-const missingDuration = parts + "short-messages/stays-for";
+// Short messages › Stays for is bound since P15 (KR6-P15-07, dyn.answer_messages.seconds).
+const staysFor = parts + "short-messages/stays-for";
 
 const snapshot = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
 const savedCopy = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-2/kv/lg-funnel-themes.json", import.meta.url);
@@ -72,13 +73,19 @@ beforeAll(() => {
 afterAll(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(MiniNode.prototype, "dispatchEvent"); });
 
 const openTarget = { quote_public_id: "q", funnel_public_id: "f", selected_variant: "v" };
-function ui(entry: string, owner: Owner, fetch?: typeof globalThis.fetch, target = openTarget) {
+function ui(entry: string, owner: Owner, fetch?: typeof globalThis.fetch, target = openTarget, parsed?: () => void) {
   if (!html.has(entry)) html.set(entry, renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
   const boot = '<script type="application/json" id="lg-quote-data">' + JSON.stringify(target) + '</script>';
   const document = miniDocument("<html><body>" + boot + html.get(entry) + "</body></html>");
   const window = { location: { hash: "", search: "" }, confirm: vi.fn(() => true), prompt: vi.fn<() => string | null>(() => null),
     addEventListener() {}, setTimeout, clearTimeout };
-  class DOMParser { parseFromString(markup: string) { return miniDocument(markup); } }
+  class DOMParser {
+    parseFromString(markup: string) {
+      const document = miniDocument(markup);
+      parsed?.();
+      return document;
+    }
+  }
   scripts.get(owner === "frame" ? "funnel-theme" : owner)!.runInNewContext({ document, window, Event, FormData, fetch, setTimeout, DOMParser });
   const client = (window as typeof window & { __LG_INSPECTOR__: Client }).__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector('[data-insp-control="' + id + '"]')!;
@@ -107,13 +114,12 @@ it("checks all ten entries with the product validators and accounts for each of 
     keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: [], liveFunnels: live })).toEqual([]);
   const controls = allControlsOf(screens);
   expect(controls).toHaveLength(78);
-  // contract part-defaults Buttons › Corners, L8b-42: pending by conductor ruling round 44.
-  const buttonCorners = parts + "buttons/corners";
-  expect(controls.filter(id => !spec.bindings[id])).toEqual([buttonCorners, missingDuration]);
-  expect(spec.pending.filter(id => controls.includes(id))).toEqual([buttonCorners, missingDuration]);
+  expect(controls.filter(id => !spec.bindings[id])).toEqual([]);
+  expect(spec.pending.filter(id => controls.includes(id))).toEqual([]);
+  expect(spec.bindings[staysFor]).toMatchObject({ owner: "theme", key: "KR6-P15-07", path: "dyn.answer_messages.seconds" });
   for (const id of spec.pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
   const alreadyBound = new Set([parts + "shapes/corners", parts + "shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px", parts + "shapes/borders"]);
-  for (const id of controls.filter(id => !alreadyBound.has(id))) expect(Object.hasOwn(PENDING_CONTROLS, id), id).toBe(id === missingDuration);
+  for (const id of controls.filter(id => !alreadyBound.has(id))) expect(Object.hasOwn(PENDING_CONTROLS, id), id).toBe(false);
 });
 
 it.skipIf(!existsSync(savedCopy) && !requireCopy)("round-trips every saved KV record in the source snapshot and edits only its field look", () => {
@@ -389,16 +395,26 @@ it.skipIf(!hasSqlite)("populates the readability and text-size tables from the s
   }, bindings);
   expect(created.status).toBe(201);
   const record = (await created.json() as { item: ThemeRecord }).item;
-  const local: typeof fetch = async (input, init) => admin.request(String(input), init, bindings);
   for (const [entry, tab, id] of [
     ["theme-colours", "Readable", "theme-colours/readable/readability-check-every-text-on-its-background"],
     ["theme-fonts", "Sizes", "theme-fonts/sizes/size-scale-phone-desktop"],
   ] as const) {
-    const panel = ui(entry, "theme", local);
+    let parsed!: () => void, failed!: (reason: unknown) => void;
+    const loaded = new Promise<void>((resolve, reject) => { parsed = resolve; failed = reject; });
+    const local: typeof fetch = async (input, init) => {
+      try {
+        const response = await admin.request(String(input), init, bindings);
+        if (!response.ok) throw new Error(`Theme manager returned ${response.status}`);
+        return response;
+      } catch (error) { failed(error); throw error; }
+    };
+    const panel = ui(entry, "theme", local, openTarget, parsed);
     panel.open(record);
     panel.document.querySelector('[data-insp-tab-btn="' + tab + '"]')!.click();
     const table = panel.field(id).querySelector("tbody")!;
-    await vi.waitFor(() => expect(table.children.length).toBeGreaterThan(2));
+    // The table is painted immediately after the real manager response is parsed.
+    await loaded;
+    expect(table.children.length).toBeGreaterThan(2);
     expect(table.textContent).toMatch(tab === "Sizes" ? /px/ : /Readable/);
     unchanged(panel.client, record);
   }
