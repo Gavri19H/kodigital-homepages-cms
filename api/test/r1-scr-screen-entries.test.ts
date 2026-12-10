@@ -183,3 +183,43 @@ describe.skipIf(!haveSnapshot)("the Themes page draws the theme screens on the w
     }
   });
 });
+
+// The quote editor's Templates tab (funnel context: the walk / walk-fit quotes 16 and 17).
+function seedFromSnapshot(db: ReturnType<typeof createDb>, table: string, keep: (row: Record<string, unknown>) => boolean) {
+  const rows = (JSON.parse(readFileSync(new URL(table + ".json", snapshot), "utf8")) as Record<string, unknown>[]).filter(keep);
+  const columns = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(column => column.name));
+  for (const row of rows) {
+    const names = Object.keys(row).filter(name => columns.has(name));
+    db.prepare(`INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`)
+      .run(...names.map(name => row[name] as never));
+  }
+  return rows;
+}
+
+describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the theme screens", () => {
+  it("draws the theme-* entries and Part and motion defaults on the walk quotes only under ?inspector=2, editing the assigned saved theme", async () => {
+    const db = createDb();
+    try {
+      // Only the walk rows are copied; rows they point at (designs, templates) are not needed to draw the tab.
+      db.prepare("PRAGMA foreign_keys = OFF").run();
+      const quotes = seedFromSnapshot(db, "leadgen_quotes", row => String(row.id) === "16" || String(row.id) === "17");
+      const funnels = seedFromSnapshot(db, "leadgen_funnels", row => String(row.quote_id) === "16" || String(row.quote_id) === "17");
+      seedFromSnapshot(db, "leadgen_funnel_variants", row => funnels.some(funnel => String(funnel.id) === String(row.funnel_id)));
+      expect(quotes.length).toBe(2);
+      for (const quote of quotes) {
+        const path = `/admin/leadgen/quotes/${quote.public_id}/edit`;
+        const v2 = await page(db, path + "?inspector=2");
+        const host = v2.slice(v2.indexOf("data-insp-templates-host"));
+        expect(v2).toContain('<div class="lg-qpanel" data-panel="templates" data-insp-templates-host>');
+        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES]);
+        // theme_json is {"theme_id": …} only, so the screens edit that saved theme (owner "theme"), not an inline copy.
+        // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings with Object.assign(data.bindings, …).)
+        expect(v2).not.toContain("Object.assign(data.bindings,");
+        expect(v2).toContain("var updated = false;"); // the theme screen script is served
+        const classic = await page(db, path);
+        expect(panels(classic)).toEqual([]);
+        expect(classic).not.toContain("data-insp-templates-host");
+      }
+    } finally { db.close(); }
+  });
+});

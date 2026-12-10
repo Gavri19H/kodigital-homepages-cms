@@ -122,6 +122,9 @@ import { renderAbPanel } from "./quotes-tabs/ab";
 import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
+import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { themeScreenClientScript } from "./inspector/spec/screens-theme";
+import { studioRecordsScript } from "./inspector/studio-records";
 export {
   PREFLIGHT_BLOCK_CODE_LABELS,
   PROBLEM_SCOPE_ORDER,
@@ -831,6 +834,8 @@ function quoteEditorHtml(
   // FIX 8c: whether POST /api/admin/ai/image is usable — false hides the
   // picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
+  // C2 screen host: the new editor's theme screens on the Templates tab (?inspector=2 only).
+  inspectorV2 = false,
 ): string {
   const q = structure.quote;
   const sites = previewSiteOptions(activation);
@@ -908,7 +913,10 @@ function quoteEditorHtml(
   <p id="lg-quote-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
   ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
-  ${renderTemplatesTabPanel(selectedIsControl, answerFields)}
+  ${renderTemplatesTabPanel(selectedIsControl, answerFields)}${inspectorV2 ? `
+  <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
+    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, THEME_SCREEN_ENTRIES,
+  )}</div>` : ""}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
   ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
@@ -932,10 +940,18 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script,
+    scripts: (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+      // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
+      + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
+        + "\n;\n" + studioRecordsScript() + "\n;\n" + screenHostScript(false) : ""),
   });
 }
 
+
+// Same rule as the inspector's saved-theme provider (studio-records.ts savedThemeUrl).
+function savedThemeOnly(theme: Record<string, unknown> | null | undefined): boolean {
+  return !!theme && typeof theme.theme_id === "string" && theme.theme_id.trim() !== "" && Object.keys(theme).length === 1;
+}
 
 function quoteNotFoundPage(brand: LeadgenBranding): string {
   const content = `${renderLeadgenTabs("quotes")}
@@ -1176,6 +1192,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
       dynamicTabs,
       branding(c),
       typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
+      c.req.query("inspector") === "2",
   );
   marks.push(`render=${Date.now() - renderStart}`);
   console.log(`[EDITORPERF] cold=${wasCold} total=${Date.now() - t0} ${marks.join(" ")} bytes=${html.length}`);
