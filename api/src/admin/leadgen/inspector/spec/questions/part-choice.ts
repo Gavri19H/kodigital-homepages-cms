@@ -31,6 +31,8 @@ const answerLayout = choiceId("on-phones");
 const requiredWhen = choiceId("must-be-answered-only-when");
 const afterAnswer = choiceId("after-an-answer");
 const spacing = getFunnelDesign(null).spacing; // The Studio's curatedTokenOptions (ui-section-studio.ts:1849).
+const mediaPlace = choiceId("pictures-and-icons-on-the-answers/place");
+const mediaRows = [mediaPlace, choiceId("pictures-and-icons-on-the-answers/size"), choiceId("picture-reaches-the-card-edge")];
 
 const choiceBindings: Record<ControlId, Binding> = {
   // The Choice spec already includes the full std() group.
@@ -42,6 +44,22 @@ const choiceBindings: Record<ControlId, Binding> = {
   [otherList]: {
     kind: "widget", widget: "answers-table", owns: ["props.other"], covers: [otherList, otherLabel],
     config: { use: "other", rows: { [otherLabel]: "[data-other-label]" } },
+  },
+  // WC-3. The Studio answer_media editor (dynamic/l2/media.ts) saves place, size, edge and answer items together.
+  [mediaPlace]: {
+    kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"], covers: mediaRows,
+  },
+  // WC-3. The Studio hook (studio.swapType, WC-1b in ui-section-studio.ts) switches Buttons <-> Icon cards through
+  // setCardStyle and applies the K5a-13 look. Until WC-1b is merged the hook refuses and the row repaints unchanged.
+  [choiceId("style/look")]: {
+    kind: "swap", unavailable: ["Tall cards"],
+    options: [
+      { option: "Buttons", type: "ButtonAnswerGroup" },
+      { option: "List with circles", type: "ButtonAnswerGroup", look: "list_circles" },
+      { option: "Icon cards", type: "IconCardAnswerGrid" },
+      { option: "Picture on the right", type: "ButtonAnswerGroup", look: "picture_right" },
+      { option: "Pills", type: "ButtonAnswerGroup", look: "pills" },
+    ],
   },
   [choiceId("help-line-under-the-answers")]: choiceField("props.helper", "ui-section-studio.ts:474–476", { absentOption: "" }),
   // An inherited order remains absent; an explicit As listed is valid even on a previously shuffled question.
@@ -118,7 +136,6 @@ const choiceBindings: Record<ControlId, Binding> = {
   }),
 };
 
-const mediaReason = "NEEDS: a widget over the answer_media group. A first edit requires both place and size, and answer buttons also require a media item.";
 const revealReason = "NEEDS: a Choice editor for K5a-05 and K5a-06. All together must clear both reveal and gap. The current Limits editor also offers container-only settings.";
 const unitsReason = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const layoutRowReason = "NEEDS: choice_look row support in the dynamic group adapter. On phones already exposes this setting.";
@@ -131,12 +148,8 @@ const choicePendingReasons: Record<ControlId, string> = {
   [choiceId("follow-the-unit-picked-on")]: unitsReason,
   [choiceId("units-for-these-answers/start-in")]: unitsReason,
   [choiceId("countries-that-start-in-the-second-unit")]: unitsReason,
-  [choiceId("style/look")]: "NEEDS: lane 1 picture picker for K5a-13 that can also change the part type when picking Buttons, Tall cards or Icon cards.",
   [choiceId("style/width")]: "NEEDS: measured width from the canvas drag for the Custom chip.",
   [choiceId("picked-answer-looks")]: "NEEDS: a picked-answer override for Outline. The part stores a wash or a mark, and Outline is a theme setting.",
-  [choiceId("pictures-and-icons-on-the-answers/place")]: mediaReason,
-  [choiceId("pictures-and-icons-on-the-answers/size")]: mediaReason,
-  [choiceId("picture-reaches-the-card-edge")]: mediaReason,
   [choiceId("picture-fit")]: "NEEDS: visitor support for picture fit on Choice answer media. The visitor reads props.image_fit on native picture grids.",
   [choiceId("answer-text-colour")]: "NEEDS: a theme-role picker that clears any saved props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
   [choiceId("question-label-on-the-page")]: layoutRowReason,

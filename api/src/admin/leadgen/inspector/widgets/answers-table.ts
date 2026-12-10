@@ -9,7 +9,7 @@ const answers = { roots: [rows, "#lg-choice-add"], populate: "renderChoiceEditor
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "3",
-  owns: ["choices", "props.other"],
+  owns: ["choices", "props.other", "props.dyn.only_this"],
   source: {
     kind: "legacy-dom",
     selector: rows,
@@ -21,6 +21,11 @@ registerInspectorWidget({
       // without asking text inputs to serialize the previously saved answers again.
       range: { roots: answers.roots, populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },
       other: { roots: ["[data-other-editor-block]"], populate: "populateOtherEditor", collect: "collectOther" },
+      // Multi-select rows add the catalogue's "Clears the others" column (props.dyn.only_this.values, l2/only-this.ts).
+      multi: {
+        roots: answers.roots, populate: "populateMultiAnswers", fill: ["record", "slot"],
+        collect: "collectMultiAnswers", save: ["record", "slot"],
+      },
     },
   },
 });
@@ -163,8 +168,68 @@ const rangeGroup = CATALOGUE.find(entry => entry.id === "part-dropdown")!.contro
   .find(control => control.label === "Fill answers from a number range")!;
 const drawn = Object.fromEntries(rangeGroup.items!.map(control => [control.label, control.drawn]));
 
+// Multi-select answers: Studio's rows plus one "Clears the others" checkbox per row.
+// A row without a checkbox (a Studio redraw) keeps its saved membership; an unchanged
+// set leaves props.dyn.only_this exactly as stored.
+const onlyThisAnswersScript = `
+function paintOnlyThis(record, slot) {
+  var saved = record && record.props && record.props.dyn && record.props.dyn.only_this;
+  var values = saved && Array.isArray(saved.values) ? saved.values.map(String) : [];
+  Array.prototype.forEach.call(slot.querySelectorAll('[data-choice-row]'), function (row) {
+    if (row.querySelector('[data-only-this]')) return;
+    var input = row.querySelector('[data-choice-field="value"]');
+    var label = document.createElement('label');
+    label.className = 'form-label';
+    label.setAttribute('data-only-this-cell', '');
+    var box = document.createElement('input');
+    box.type = 'checkbox';
+    box.setAttribute('data-only-this', '');
+    box.checked = !!input && values.indexOf(String(input.value)) !== -1;
+    box.inspectorSaved = box.checked;
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(' Clears the others'));
+    row.appendChild(label);
+  });
+}
+function populateMultiAnswers(record, slot) {
+  if (typeof renderChoiceEditor === 'function') renderChoiceEditor(record);
+  paintOnlyThis(record, slot);
+  if (slot.onlyThisWired) return;
+  slot.onlyThisWired = true;
+  // Studio's + Add answer appends a row at its own target. Give it a checkbox once it exists.
+  slot.addEventListener('click', function () {
+    var node = typeof selectedNode === 'function' ? selectedNode() : null;
+    if (node) paintOnlyThis(node, slot);
+  });
+}
+function collectMultiAnswers(node, slot) {
+  if (typeof collectChoices === 'function') collectChoices();
+  var dyn = node.props && node.props.dyn;
+  var saved = dyn && dyn.only_this;
+  var before = saved && Array.isArray(saved.values) ? saved.values.map(String) : [];
+  var changed = false;
+  var values = [];
+  var rows = slot.querySelectorAll('[data-choice-row]');
+  (node.choices || []).forEach(function (choice, index) {
+    var value = String(choice.value);
+    var box = rows[index] && rows[index].querySelector('[data-only-this]');
+    if (box && box.checked !== box.inspectorSaved) changed = true;
+    var on = box ? box.checked : before.indexOf(value) !== -1;
+    if (on && values.indexOf(value) === -1) values.push(value);
+  });
+  // A renamed or removed answer also changes the set (the validator rejects a missing value).
+  if (!changed && values.length === before.length && values.every(function (value) { return before.indexOf(value) !== -1; })) return;
+  if (values.length) {
+    node.props = node.props || {};
+    node.props.dyn = node.props.dyn || {};
+    node.props.dyn.only_this = Object.assign({}, saved, { values: values });
+  } else if (dyn) {
+    delete dyn.only_this;
+  }
+}`;
+
 // The legacy widget calls this populate function inside the Studio island.
-export const numberRangeScript = `
+export const numberRangeScript = onlyThisAnswersScript + `
 function populateRangeAnswers(record, slot) {
   if (typeof renderChoiceEditor === 'function') renderChoiceEditor(record);
   if (slot.resetNumberRange) { slot.resetNumberRange(record.question_id); return; }

@@ -93,7 +93,9 @@ function orderedChoices(drawn: readonly CatalogueOption[], labels: string[]): Ca
 
 function choiceOptions(control: CatalogueControl, binding: Binding | undefined): readonly CatalogueOption[] {
   const options = control.options ?? [];
-  if (binding?.kind === "swap") return orderedChoices(options, binding.options.map(entry => entry.option));
+  if (binding?.kind === "swap") {
+    return orderedChoices(options, [...binding.options.map(entry => entry.option), ...binding.unavailable ?? []]);
+  }
   const fixed = fixedChoicesInRecordPickers.get(control.id);
   if (!fixed) return options;
   if (binding?.kind === "scalar") {
@@ -232,7 +234,9 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
         const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}" title="Not available yet"` : "";
-        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${disabled}>${drawing}${text}</button>`;
+        const missing = (binding?.kind === "scalar" || binding?.kind === "swap") && binding.unavailable?.includes(option.label)
+          ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
+        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }

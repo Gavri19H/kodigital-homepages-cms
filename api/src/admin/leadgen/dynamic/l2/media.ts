@@ -131,6 +131,45 @@ const script = String.raw`
     });
   }
 
+  // New editor only (WC-3): this editor sits in the catalogue's Place row. The Size chips and the
+  // edge switch drawn in their own covered rows drive the select and checkbox hidden here.
+  function catalogueRows(root) {
+    var host = root.closest && root.closest('[data-insp-control]');
+    var panel = host && root.closest('[data-insp-entry]');
+    if (!panel || root.mediaRows) { return root.mediaRows || null; }
+    var size = control(root, 'size');
+    var bleed = control(root, 'bleed');
+    var rows = root.mediaRows = { chips: [], edge: null };
+    size.closest('label').hidden = true;
+    bleed.closest('label').hidden = true;
+    panel.querySelectorAll('[data-insp-covered-by="' + host.getAttribute('data-insp-control') + '"]').forEach(function (row) {
+      var type = row.getAttribute('data-insp-type');
+      if (type === 'chips') {
+        rows.chips = Array.prototype.slice.call(row.querySelectorAll('[data-insp-option]'));
+        rows.chips.forEach(function (chip, index) {
+          chip.addEventListener('click', function () { size.value = size.querySelectorAll('option')[index].value; });
+        });
+      } else if (type === 'toggle') {
+        rows.edge = row.querySelector('input[type="checkbox"]');
+        ['click', 'change'].forEach(function (type) {
+          rows.edge.addEventListener(type, function () { bleed.checked = rows.edge.checked; });
+        });
+      }
+    });
+    return rows;
+  }
+
+  function paintCatalogueRows(root) {
+    var rows = catalogueRows(root);
+    if (!rows) { return; }
+    var size = control(root, 'size');
+    var sizes = size.querySelectorAll('option');
+    rows.chips.forEach(function (chip, index) {
+      chip.setAttribute('aria-pressed', String(!!sizes[index] && sizes[index].value === size.value));
+    });
+    if (rows.edge) { rows.edge.checked = control(root, 'bleed').checked; }
+  }
+
   function populate(node, root) {
     // Removing a focused, edited field fires its change event. Commit that
     // edit to the previous answer group before these controls are reused.
@@ -161,6 +200,7 @@ const script = String.raw`
     selectStored(control(root, 'size'), saved.size || 'm');
     control(root, 'bleed').checked = saved.bleed === true;
     control(root, 'note').hidden = !nativeMedia;
+    paintCatalogueRows(root);
     var rows = control(root, 'rows');
     rows.textContent = '';
     rows.hidden = nativeMedia;

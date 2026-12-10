@@ -79,6 +79,11 @@ export const part: EntrySpecPart = {
     [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
     [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
     // A new Number has no live_line_under. The visitor applies these choices only to an authored line.
+    // WC-3. K5b-09 (dynamic/l2/units.ts:96 accepts big and stepper on Number). Box and Label above have no storage yet.
+    [control("look")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.number_look.look", key: "K5b-09",
+      valueMap: choices({ "Big number": "big", "Stepper − 3 +": "stepper" }), unavailable: ["Box", "Label above"],
+    },
     [control("live-line-look")]: {
       kind: "scalar", owner: "part", key: "K5b-07", path: "props.dyn.live_line.live_line_look",
       valueMap: choices({ Banner: "banner", Card: "card", "Plain text": "plain_text" }),
@@ -118,7 +123,6 @@ export const part: EntrySpecPart = {
     [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. The catalogue select has no icon options.",
     [control("values-from-answers")]: "NEEDS: L3-09 lossless span edits. Editing a format can clear another span's saved as_is format and discard unreferenced spans (studio-vars.ts:519,550).",
     [control("saved-looks")]: "NEEDS: L1-G3-6 actions for applying and saving a part look.",
-    [control("look")]: "NEEDS: L5b-23 (K5b-09) for Stepper and L1-G3-16 storage for the separate Box and Label above choices.",
     [control("unit-switch")]: "NEEDS: L3-43",
     [control("width")]: "NEEDS: canvas width picker for the measured custom_px value of Custom (drag the edge).",
     [control("height")]: "NEEDS: canvas height picker for the measured custom_px value of Custom (drag the edge).",

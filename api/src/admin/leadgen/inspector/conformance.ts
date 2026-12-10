@@ -528,6 +528,7 @@ function checkOptions(binding: ScalarBinding | SwapBinding, control: CatalogueCo
   }
   for (const label of labels) {
     if (binding.kind === "scalar" && !binding.multi && label === binding.absentOption) continue;
+    if (binding.unavailable?.includes(label)) continue;
     if (!mapped.has(label)) issue(`Catalogue option "${label}" has no stored mapping.`);
   }
 }

@@ -385,6 +385,11 @@ export function inspectorClientScript(): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
+    if (stored === undefined && binding.clears) binding.clears.forEach(function (clear) {
+      var kept = readPath(record, clear);
+      if (kept !== undefined && !custom) { stored = kept; value = undefined; custom = true; }
+    });
     return { stored: stored, value: value, custom: custom };
   }
   function listedOption(select, value) {
@@ -488,8 +493,12 @@ export function inspectorClientScript(): string {
     updateScalarSource(id, binding, reading, input);
   }
   function matchingSwap(binding, record) {
+    var looks = binding.options.some(function (item) { return item.look !== undefined; });
+    var dyn = record.props && record.props.dyn;
+    var look = dyn && dyn.choice_look ? dyn.choice_look.look : undefined;
     return binding.options.find(function (item) {
-      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format));
+      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format)) &&
+        (!looks || item.look === look);
     });
   }
   function populateSwap(id, field, binding, record) {
@@ -525,6 +534,8 @@ export function inspectorClientScript(): string {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
+    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
+    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }
