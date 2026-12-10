@@ -326,6 +326,24 @@ registerInspectorWidget({
     }
     return answerLoads.get(quoteId);
   }
+  // R5-REV-A: opened from the Sections list the inspector has no quote. A section only one funnel uses carries that
+  // funnel's quote on the editor (R5-H: ui-sections.ts sectionOnlyQuoteId -> #lg-section-editor[data-lg-quote-id]),
+  // so the pickers list its questions. The inspector's own quote and its requests stay as they are.
+  function pickerQuote(quoteId) {
+    if (quoteId !== null && quoteId !== undefined) return quoteId;
+    var editor = typeof document !== 'undefined' && document.querySelector('#lg-section-editor[data-lg-quote-id]');
+    var id = editor && editor.getAttribute('data-lg-quote-id');
+    return id && id !== '0' ? id : null;
+  }
+  var NO_QUESTIONS = 'This section is not opened from one funnel, so its questions cannot be listed. The saved setting is kept as it is.';
+  // Stack a control to the panel's width (the row's .studio-pair select rule fixes selects at 160px).
+  function fill(el) {
+    el.style.width = '100%';
+    el.style.maxWidth = '100%';
+    el.style.minWidth = '0';
+    el.style.boxSizing = 'border-box';
+    return el;
+  }
   function choiceLabel(question, value) {
     var text = String(value);
     var match = question && question.choices.filter(function (choice) { return choice.value === text; })[0];
@@ -389,13 +407,18 @@ registerInspectorWidget({
     var catalogue = null;
     var status = '';
     var n = ' ' + (index + 1);
-    var select = document.createElement('select');
+    var select = fill(document.createElement('select'));
     select.className = 'form-select';
     select.setAttribute('aria-label', field.label + n);
     parent.appendChild(select);
+    // R5-REV-A: question, comparison and value stack under each other inside the panel; tick boxes wrap.
     var editor = document.createElement('div');
-    editor.className = 'studio-pair';
     editor.setAttribute('data-insp-answer-rule', '');
+    editor.style.flexDirection = 'column';
+    editor.style.alignItems = 'stretch';
+    editor.style.gap = '4px';
+    editor.style.minWidth = '0';
+    editor.style.marginTop = '4px';
     parent.appendChild(editor);
     function commit() {
       if (!ruleComplete(rule)) return;
@@ -417,9 +440,10 @@ registerInspectorWidget({
     function drawEditor() {
       editor.textContent = '';
       editor.hidden = mode !== 'rule';
+      editor.style.display = mode !== 'rule' ? 'none' : 'flex';
       if (mode !== 'rule') return;
       var question = catalogue && catalogue.get(rule.var);
-      var picker = document.createElement('select');
+      var picker = fill(document.createElement('select'));
       picker.className = 'form-select';
       picker.setAttribute('aria-label', 'Question' + n);
       questionOptions(picker);
@@ -433,7 +457,7 @@ registerInspectorWidget({
         drawEditor();
       });
       editor.appendChild(picker);
-      var comparison = document.createElement('select');
+      var comparison = fill(document.createElement('select'));
       comparison.className = 'form-select';
       comparison.setAttribute('aria-label', 'Comparison' + n);
       RULE_OPS.forEach(function (item) { option(comparison, item.op, item.label); });
@@ -457,8 +481,18 @@ registerInspectorWidget({
         var picked = ruleValues(rule.value).map(String);
         var shown = choices.map(function (choice) { return choice.value; });
         picked.forEach(function (value) { if (shown.indexOf(value) === -1) shown.push(value); });
+        var ticks = document.createElement('div');
+        ticks.style.display = 'flex';
+        ticks.style.flexWrap = 'wrap';
+        ticks.style.gap = '2px 10px';
+        ticks.style.minWidth = '0';
+        editor.appendChild(ticks);
         shown.forEach(function (value) {
           var box = document.createElement('label');
+          box.style.display = 'inline-flex';
+          box.style.alignItems = 'center';
+          box.style.gap = '4px';
+          box.style.maxWidth = '100%';
           var tick = document.createElement('input');
           tick.setAttribute('type', 'checkbox');
           var text = choiceLabel(question, value);
@@ -475,10 +509,10 @@ registerInspectorWidget({
           var caption = document.createElement('span');
           caption.textContent = text;
           box.appendChild(caption);
-          editor.appendChild(box);
+          ticks.appendChild(box);
         });
       } else if (choices.length && (rule.op === 'eq' || rule.op === 'neq')) {
-        var answer = document.createElement('select');
+        var answer = fill(document.createElement('select'));
         answer.className = 'form-select';
         answer.setAttribute('aria-label', 'Answer' + n);
         option(answer, '', 'Pick an answer');
@@ -495,7 +529,7 @@ registerInspectorWidget({
         });
         editor.appendChild(answer);
       } else {
-        var input = document.createElement('input');
+        var input = fill(document.createElement('input'));
         var numeric = rule.op === 'gt' || rule.op === 'lt';
         input.setAttribute('type', numeric ? 'number' : 'text');
         if (numeric) input.setAttribute('step', 'any');
@@ -522,12 +556,19 @@ registerInspectorWidget({
         hint.textContent = 'Pick a question and an answer. The word keeps its saved setting until the rule is complete.';
         editor.appendChild(hint);
       }
+      if (pickerQuote(draft.quoteId) === null) {
+        var none = document.createElement('p');
+        none.className = 'form-help';
+        none.setAttribute('data-insp-no-questions', '');
+        none.textContent = NO_QUESTIONS;
+        editor.appendChild(none);
+      }
     }
     // The questions load only for a rule: an Always / Never row opens with no request.
     var requested = false;
     function load() {
       if (requested || mode !== 'rule') return;
-      var loading = answerCatalogue(draft.quoteId);
+      var loading = answerCatalogue(pickerQuote(draft.quoteId));
       if (!loading) return;
       requested = true;
       status = 'Loading questions…';
@@ -580,6 +621,9 @@ registerInspectorWidget({
     return keys.length === Object.keys(right).length && keys.every(function (key) { return own(right, key) && right[key] === left[key]; });
   }
   function tapOrder(record, slot, host, ctx) {
+    // R5-REV-A: the "Ranked list · multi-choice answer" picker is drawn inside this widget; the covered
+    // catalogue row would be a second, empty copy of it.
+    Object.keys(ctx.covered || {}).forEach(function (id) { ctx.covered[id].hidden = true; });
     var engineOwner = sessions[ctx.owner] && sessions[ctx.owner].owner;
     var storedOrder = readPath(record, TAP_ORDER);
     var storedRows = readPath(record, TAP_ROWS);
@@ -609,8 +653,9 @@ registerInspectorWidget({
       draft.edited = true;
       api.onInput(ctx.controlId);
     }
+    // R5-REV-A: the catalogue chips (render.ts .lg-insp-chips) fill the picked way.
     var chips = document.createElement('div');
-    chips.className = 'studio-pair';
+    chips.className = 'lg-insp-chips';
     chips.setAttribute('role', 'group');
     chips.setAttribute('aria-label', 'Ranked list · order');
     host.appendChild(chips);
@@ -661,6 +706,13 @@ registerInspectorWidget({
       help.textContent = draft.ref ? 'Items take their places in the order the visitor tapped the answers. An item set to an option shows only when that option is tapped.'
         : 'Pick the multi-choice answer whose tap order orders the items. Nothing is saved until an answer is picked.';
       body.appendChild(help);
+      if (pickerQuote(ctx.quoteId) === null) {
+        var none = document.createElement('p');
+        none.className = 'form-help';
+        none.setAttribute('data-insp-no-questions', '');
+        none.textContent = NO_QUESTIONS;
+        body.appendChild(none);
+      }
       if (!draft.ref) return;
       var question = catalogue && catalogue.get(draft.ref);
       var links = tapLinks(draft, draft.ref);
@@ -703,7 +755,7 @@ registerInspectorWidget({
     var requested = false;
     function load() {
       if (requested) return;
-      var loading = answerCatalogue(ctx.quoteId);
+      var loading = answerCatalogue(pickerQuote(ctx.quoteId));
       if (!loading) return;
       requested = true;
       status = 'Loading answers…';
@@ -752,6 +804,10 @@ registerInspectorWidget({
       var number = field.kind === 'num-ref' && (value === undefined || (value && typeof value.num === 'number'));
       if (field.kind === 'answer-rule') {
         var ruleBox = document.createElement('div');
+        // R5-REV-A: the rule takes its own full-width line under the word.
+        parent.style.flexWrap = 'wrap';
+        ruleBox.style.flex = '1 1 100%';
+        ruleBox.style.minWidth = '0';
         var ruleCaption = document.createElement('span');
         ruleCaption.className = 'form-label';
         ruleCaption.textContent = field.label;
