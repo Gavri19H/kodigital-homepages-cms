@@ -4,6 +4,7 @@ import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-scale";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
@@ -85,26 +86,20 @@ export const part: EntrySpecPart = {
     // dynamic/l3/options.ts:161–170: an empty object enables count-up, and an authored object carries its settings.
     "part-scale/animation/number-counts-up-with-the-marker": { ...scaleKey("K7a-19"), presence: { on: {} } },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-scale", {
     "part-scale/content/numbers-under-the-zone-edges": scaleSettings,
     "part-scale/content/message-for-the-visitor-s-zone": "NEEDS: L1-G4-22. Pick a zone by name for each distinct stored zone index (visual-model.ts:421–427).",
-    "part-scale/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Scale look.",
     "part-scale/style/track": scaleSettings,
     "part-scale/style/marker": scaleSettings,
     "part-scale/style/zone-labels": "NEEDS: a stored Scale setting for hiding zone labels. The renderer always draws them under the track.",
     "part-scale/style/visitor-s-zone-label": scaleSettings,
     "part-scale/style/thickness": "NEEDS: a stored Scale track thickness. The renderer fixes the height at 10 px.",
     "part-scale/style/card-around-it": "NEEDS: a Studio binding for wrapping and unwrapping the parent Card.",
-    "part-scale/style/more-placement/height": "NEEDS: a placement editor for the custom height measured by dragging the edge.",
-    "part-scale/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a Studio placement action to group the adjacent parts in the same row.",
     // dynamic/l3/options.ts:12,567 restricts pull_up to containers.
     "part-scale/style/more-placement/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Visual validator accepts. The existing group applies only to containers.",
-    "part-scale/style/look-for-the-whole-funnel": "NEEDS: a Scale entry in FUNNEL_DEFAULT_TARGETS for the funnel look actions.",
     "part-scale/animation/marker": scaleSettings,
     "part-scale/animation/bubble": scaleSettings,
-    "part-scale/action/when-it-finishes": "NEEDS: a Scale finish action and destination binding. The visitor emits a finish event and section timing controls Continue.",
     "part-scale/action/moves-at-once-when-an-answer-on-this-screen-changes": "NEEDS: a stored opt-out for the Visual’s automatic refresh when an answer changes.",
-    "part-scale/action/events-it-sends": "NEEDS: a quote-aware list link to the selected funnel’s Event plan in its Connectors tab.",
-  },
+  }, "INLINE"),
   typeMap: { "Visual:scale": entry },
 };

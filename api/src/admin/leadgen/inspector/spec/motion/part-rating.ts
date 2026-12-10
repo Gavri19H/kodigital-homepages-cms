@@ -4,6 +4,7 @@ import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-rating";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
@@ -97,17 +98,11 @@ export const part: EntrySpecPart = {
       presence: { on: {} }, seed: "drawn",
     },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-rating", {
     [`${entry}/content/avatar-shows`]: "NEEDS: L1-G4-21. K7a-51 requires a picked picture, letter or variable when switching the avatar source.",
-    [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Rating look.",
     [`${entry}/style/card-around-it`]: "NEEDS: a Studio action to put the Rating inside a CardPanel and take it out.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor for the custom height measured by dragging the edge.",
-    [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action to put this part and its neighbour in the same row.",
-    // l3/options.ts:12,567 restricts pull_up to containers.
-    [`${entry}/style/more-placement/pull-up-over-the-part-above`]: "NEEDS: a pull-up setting that the Rating validator accepts. The existing group applies only to containers.",
-    [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: a Rating destination in FUNNEL_DEFAULT_TARGETS for this funnel’s look.",
     // l4/button-action.ts:45–52,116–123 validates the destination; l4/button-inspector.ts:489 targets ContinueButton.
     [`${entry}/action/on-tap`]: "NEEDS: a Rating button_action editor for Nothing, Open a pop-up and Open a link with its destination.",
-  },
+  }, "INLINE"),
   typeMap: { Rating: entry },
 };

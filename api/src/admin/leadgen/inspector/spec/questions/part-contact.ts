@@ -1,6 +1,7 @@
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-contact";
 const ids = allControlsOf([entry]);
@@ -62,13 +63,9 @@ export const part: EntrySpecPart = {
     // The limit editor clears gap_s along with reveal and removes an otherwise empty group.
     [reveal]: { kind: "widget", widget: "dyn-group", config: { groupKey: "limit" }, covers: [reveal], owns: ["props.dyn.limit"] },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-contact", {
     [control("group-tools")]: "NEEDS: Studio actions for Ungroup and Move a box out that update the containing list.",
-    [control("saved-looks")]: "NEEDS: Studio actions to apply and save a part look.",
-    [control("height")]: "NEEDS: a Stack height picker that gets custom_px from dragging the canvas edge.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: a Studio row action that updates both neighbours and enforces the three-part limit.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) validation and projection of answer_motion.wrong on Stack.",
     [reportName]: "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
-  },
+  }, "INLINE"),
   typeMap: {},
 };

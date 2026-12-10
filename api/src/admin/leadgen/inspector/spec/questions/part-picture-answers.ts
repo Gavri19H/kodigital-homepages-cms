@@ -4,6 +4,7 @@ import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding, WidgetBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
 import { vehicleSource, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-picture-answers";
 const type = "ImageCardAnswerGrid";
@@ -136,8 +137,6 @@ const bindings: Record<ControlId, Binding> = {
 
 const aiSetRows = "NEEDS: L6b matching-set controls in the part inspector. The shared Pictures dialog owns the set editor.";
 const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
-const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the group and its gap. A gap alone fails validation.";
-const afterRows = "NEEDS: L1-G3-11 to connect this catalogue row to the after_answer editor and its answer or screen choices.";
 const pendingReasons: Record<ControlId, string> = {
   [control("picture-description-for-screen-readers")]: "NEEDS: a selected-answer control for the image_alt field of the active picture row.",
   [control("describe-the-set")]: aiSetRows,
@@ -155,22 +154,12 @@ const pendingReasons: Record<ControlId, string> = {
   [control("units-for-these-answers/start-in")]: units,
   [control("countries-that-start-in-the-second-unit")]: units,
   [control("style/look")]: "NEEDS: Picture Look picker for all five compositions. choice_look.look has no photo-with-label-bar or overlay value.",
-  [control("style/width")]: "NEEDS: Studio canvas width for Custom (drag the edge). A size preset cannot supply the measured custom_px.",
   [control("picked-answer-looks")]: "NEEDS: Picture grid picked-look override for Outline. The part supports wash and mark.",
   [control("picked-answer-colour")]: "NEEDS: Picture grid selected colour. The visitor reads buttonBackground on answer buttons and ignores it on this grid.",
   [control("question-label-on-the-page")]: "NEEDS: choice_look row forwarding. The On phones editor can clear the last setting and remove the empty group.",
   [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: choice_look.subtitles on picture grids. The validator only accepts it on ButtonAnswerGroup.",
   [control("label-band-colour")]: "NEEDS: A stored role for the resting label band. card_look uses the theme Brand colour for this band.",
   [control("answer-text-colour")]: "NEEDS: A role picker that replaces a saved props.choice_text.text_color_hex. The validator rejects a hex and a role together.",
-  [control("more-style/height")]: "NEEDS: Studio canvas height for Custom (drag the edge).",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: Studio placement action to assign the same layout.row to the adjacent parts.",
-  [control("answers-come-in")]: reveal,
-  [control("animation/gap-between-answers")]: reveal,
-  [control("wait-before-moving-on")]: afterRows,
-  [control("pop-up-to-open")]: afterRows,
-  [control("only-after-these-answers")]: afterRows,
-  [control("next-screen-per-answer")]: "NEEDS: L1-G3-11 destination picker for K5a-11. The group already accepts saved answer-to-screen mappings.",
-  [control("message-per-answer")]: afterRows,
 };
 
 // Some keys reach the registry before their option group can save them on a picture grid.
@@ -200,4 +189,4 @@ bindWhenSupported(control("when-the-answer-is-wrong"), field("props.dyn.answer_m
   valueMap: choices({ None: "none", Shake: "shake" }), seed: "drawn",
 }), "NEEDS: L5a-07 to validate and project K5a-10 on picture answers.");
 
-export const part: EntrySpecPart = { entry, bindings, pendingReasons, typeMap: {} };
+export const part: EntrySpecPart = { entry, bindings, pendingReasons: mechanismRows("part-picture-answers", pendingReasons, "INLINE"), typeMap: {} };

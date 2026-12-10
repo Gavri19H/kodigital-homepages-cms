@@ -2,6 +2,7 @@ import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-name";
 const ids = allControlsOf([entry]);
@@ -89,15 +90,8 @@ const pendingReasons: Record<ControlId, string> = {
   [control("letters-only-the-cms-letters-rule")]: "NEEDS: a part binding for the CMS letters rule. free_text_pattern belongs to the offer payload. L5b-19's visitor pattern_preset is a separate setting.",
   [rawData]: "NEEDS: L1-12 live protection for NameFieldsGroup.props.fields in Raw part data. The widget owns props, including both answer keys.",
   [control("style/look")]: "NEEDS: a NameFieldsGroup look setting for Label above, Label inside, Box only and Underline. K5b-32 applies to QuestionGrid and Stack.",
-  [control("style/width")]: "NEEDS: a width picker that uses the canvas measurement for Custom (drag the edge).",
   [control("question-label-on-the-page")]: "NEEDS: NameFieldsGroup label visibility. The choice_look validator excludes this type.",
-  [control("more-style/height")]: "NEEDS: a height picker that uses the canvas measurement for Custom (drag the edge).",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row-pairing action to update both adjacent parts and enforce the three-part limit.",
-  [control("when-the-answer-is-valid")]: "NEEDS: L5a-09 (K5a-21) to validate and project answer_motion.valid on NameFieldsGroup.",
-  [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) to validate and project answer_motion.wrong on NameFieldsGroup.",
   [control("save-the-answer-as")]: "NEEDS: a live-locked editor for both answer keys in props.fields. NameFieldsGroup has no single internal_field.",
-  [control("then-go-to")]: "NEEDS: a funnel screen picker for K5a-11 that writes the chosen screen under go_to['*']. The after_answer editor only supplies the mode for a typed answer.",
-  [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) and a SpanText editor that preserves message_valid's variable spans.",
 };
 
-export const part: EntrySpecPart = { entry, bindings, pendingReasons, typeMap: {} };
+export const part: EntrySpecPart = { entry, bindings, pendingReasons: mechanismRows("part-name", pendingReasons, "INLINE"), typeMap: {} };

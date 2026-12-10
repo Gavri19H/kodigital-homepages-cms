@@ -3,6 +3,7 @@ import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/vis
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-line-chart";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
@@ -154,21 +155,16 @@ export const part: EntrySpecPart = {
       valueMap: [{ option: "Steady", stored: "steady" }, { option: "Slows at the end", stored: "slows_end" }],
     }),
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-line-chart", {
     [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
     // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
     [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
     [entry + "/style/start-colour"]: endpointColours,
     [entry + "/style/end-colour"]: endpointColours,
     [entry + "/style/card-around-it"]: "NEEDS: a Studio action to wrap or unwrap the selected chart in a CardPanel.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio layout action that puts both neighbouring parts in the same row.",
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The registered option group accepts containers.",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Line chart target for the funnel look actions.",
     [entry + "/animation/line-draws"]: "NEEDS: an instant-draw setting on a line Visual. Its fill duration is at least 0.2 seconds.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Section visual timing supports advance and unlock.",
     [entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes"]: "NEEDS: a stored redraw choice. The chart refreshes automatically on an answer change.",
-    [entry + "/action/events-it-sends"]: "NEEDS: a link to the selected funnel's Event plan in its Connectors tab.",
-  },
+  }, "INLINE"),
   typeMap: { "Visual:line": entry },
 };

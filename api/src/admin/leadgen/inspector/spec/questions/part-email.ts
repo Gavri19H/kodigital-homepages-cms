@@ -2,6 +2,7 @@ import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
 import { drawnLabel, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-email";
 const controls = allControlsOf([entry]);
@@ -96,19 +97,12 @@ export const part: EntrySpecPart = {
       covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-email", {
     [control("kind-of-answer")]: "NEEDS: L1-X05 conformance support for the Studio's eight format choices on a catalogue select with no enumerated options.",
     [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This catalogue select supplies no icon options.",
     [control("emails-that-are-never-accepted")]: "NEEDS: L4-03 list support for clearing K5b-21. Removing the last domain must delete blocked_domains because its validator requires 1–50 domains when present.",
     [control("style/look")]: "NEEDS: a stored Email look for Label above, Label inside, Box only and Underline.",
-    [control("style/width")]: "NEEDS: the Studio width drag measurement for the Custom choice on design_overrides.size.width.",
     [control("icon-colour")]: "NEEDS: a theme-role setting the Email leading icon reads. Studio limits design_overrides.iconColor to card grids (ui-section-studio.ts:5225).",
-    [control("more-style/height")]: "NEEDS: the Studio height drag measurement for the Custom choice on design_overrides.size.height.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio placement operation that assigns a shared row to adjacent parts and enforces the three-part limit.",
-    [control("when-the-answer-is-valid")]: "NEEDS: L5a-09 validator and visitor support for K5a-21 on Email.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 validator and visitor support for K5a-10 on Email.",
-    [control("then-go-to")]: 'NEEDS: L1-G3-11 screen picker for K5a-11. A typed answer stores the selected screen public ID under "*".',
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 and a SpanText editor for K5a-20 that retains the picked variables.",
-  },
+  }, "INLINE"),
   typeMap: {},
 };

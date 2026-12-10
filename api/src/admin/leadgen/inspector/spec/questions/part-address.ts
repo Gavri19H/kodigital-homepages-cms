@@ -3,6 +3,7 @@ import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-address";
 const ids = allControlsOf([entry]);
@@ -108,13 +109,7 @@ const pendingReasons: Record<ControlId, string> = {
   [control("kind-of-answer")]: "NEEDS: conformance support for the eight Studio type-swap options on a select with no catalogue option list.",
   [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This select has no catalogue option list for the validated icons.",
   [control("lookup-service")]: "NEEDS: a provider picker mapping Google Maps to props.provider = google (the renderer default) and preserving old providers. This select has no catalogue option list.",
-  [control("advanced/saved-looks")]: "NEEDS: Studio actions for applying a saved look and saving this look.",
   [control("style/look")]: "NEEDS: Address look settings for Label inside, Box only and Underline. The part has no validated mapping for all four pictures.",
-  [control("style/width")]: "NEEDS: the canvas width picker. Custom (drag the edge) stores the measured design_overrides.size.width.custom_px.",
-  [control("more-style/height")]: "NEEDS: a measured custom height for design_overrides.size.height.custom_px.",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row action that pairs neighbouring parts and enforces the three-part limit.",
-  [control("then-go-to")]: "NEEDS: K5a-11 screen picker for the current funnel. The typed answer destination is after_answer.go_to[\"*\"].",
-  [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 validation, projection and SpanText editing for K5a-20.",
 };
 
 // The registry reserves both keys before the answer_motion validator and visitor support land.
@@ -144,7 +139,7 @@ bindMotion("when-the-lookup-fills-the-boxes", "K5b-27", "lookup_fills_boxes",
 bindMotion("when-the-answer-is-wrong", "K5a-10", "wrong", { None: "none", Shake: "shake" }, "L5a-07");
 
 export const part: EntrySpecPart = {
-  entry, bindings, pendingReasons,
+  entry, bindings, pendingReasons: mechanismRows("part-address", pendingReasons, "INLINE"),
   // The Address tile supplies the AddressAutocompleteQuestion row in the assembled type map.
   typeMap: {},
 };

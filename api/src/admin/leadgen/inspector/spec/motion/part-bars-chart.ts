@@ -4,6 +4,7 @@ import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-bars-chart";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
@@ -87,25 +88,19 @@ export const part: EntrySpecPart = {
     // l3/options.ts:162–174 accepts an authored {} and preserves options such as from and seconds.
     [entry + "/animation/numbers-count-up-with-the-bars"]: { ...barKey("K7a-19"), presence: { on: {} } },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-bars-chart", {
     [entry + "/content/order"]: "NEEDS: tap order on Visual. K7a-24 accepts Biggest first only. The tap-order choice needs a ranked container and a picked answer.",
     [entry + "/content/answer-whose-taps-set-the-order"]: limit,
     [entry + "/content/show-at-most"]: limit,
     [entry + "/content/show-at-least-fills-with-the-first-hidden-bars"]: limit,
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions for applying and saving a Visual look.",
     [entry + "/style/colour"]: "NEEDS: Visual colour modes for a single colour, position and per-bar colours.",
     [entry + "/style/first-last"]: "NEEDS: two theme-role endpoints for the bars. The existing featureColor overrides one line colour.",
     [entry + "/style/bar-thickness"]: "NEEDS: a bar thickness field. The drawer uses theme spacing.",
     [entry + "/style/card-around-it"]: "NEEDS: a card wrapper editor. The card is a parent component.",
-    [entry + "/style/more-placement/height"]: "NEEDS: the Studio height picker with its custom pixel measurement.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio row editor to assign the same layout.row to both parts.",
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Visual funnel-default target and its apply/reset actions.",
     [entry + "/animation/bars-grow"]: "NEEDS: a Visual bar reveal mode. The drawer staggers the rows by rank.",
     [entry + "/animation/each-bar-takes"]: "NEEDS: per-bar duration. props.fill.seconds times the whole chart.",
     [entry + "/animation/gap-between-bars"]: "NEEDS: a per-bar animation gap. The container reveal gap applies to child parts.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: an editor for the completion action and its destination. Continue timing belongs to the screen.",
-    [entry + "/action/events-it-sends"]: "NEEDS: the link to this funnel's Event plan. The section Studio has no Event plan anchor.",
-  },
+  }, "INLINE"),
   typeMap: { "Visual:bars": entry },
 };

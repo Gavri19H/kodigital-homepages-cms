@@ -5,6 +5,7 @@ import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
 import { vehicleSource, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-car";
 const ids = allControlsOf([entry]);
@@ -126,27 +127,15 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const layoutRow = "NEEDS: L1-G3-11 to connect this row to the Answer layout editor. Clearing the last setting must remove choice_look.";
-const reveal = "NEEDS: K5a-05/K5a-06 answer reveal editor. All together must clear both the reveal and gap. Dropdowns currently reject limit.";
 const pendingReasons: Record<ControlId, string> = {
-  [control("style/width")]: "NEEDS: the measured canvas width for Custom (drag the edge).",
   [control("picked-answer-looks")]: "NEEDS: a part-level Outline choice. The selected_marker setting supports wash and mark.",
   [control("question-label-on-the-page")]: layoutRow,
   [control("show-each-answer-s-small-line-under-its-label")]: layoutRow,
   [control("icon-colour")]: "NEEDS: a vehicle icon that consumes design_overrides.iconColor. Make cards draw database logos and year cards omit the icon.",
   [control("answer-text-colour")]: "NEEDS: a theme-role picker that also clears the mutually exclusive saved choice_text.text_color_hex.",
-  [control("more-style/height")]: "NEEDS: the measured canvas height for Custom (drag the edge).",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement to assign a shared row ID to adjacent parts and enforce the three-part limit.",
-  [control("answers-come-in")]: reveal,
-  [control("animation/gap-between-answers")]: reveal,
-  [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 wrong-answer motion validator.",
-  [control("wait-before-moving-on")]: "NEEDS: L1-G3-11 to connect this row to the delay picker in After an answer.",
-  [control("pop-up-to-open")]: "NEEDS: L1-G3-11 to connect this row to the saved pop-up picker in After an answer.",
-  [control("only-after-these-answers")]: "NEEDS: vehicle answer IDs for the popup_for picker and validator. They currently read typed choices.",
-  [control("next-screen-per-answer")]: "NEEDS: K5a-11 screen picker for vehicle answer IDs. Only the Any answer fallback validates without typed choices.",
-  [control("message-per-answer")]: "NEEDS: vehicle answer IDs for the per-answer message editor and validator. They currently read typed choices.",
 };
 
 export const part: EntrySpecPart = {
-  entry, bindings, pendingReasons,
+  entry, bindings, pendingReasons: mechanismRows("part-car", pendingReasons, "INLINE"),
   typeMap: Object.fromEntries(Array.from(VEHICLE_SOURCE_TYPES, type => [`${type}?props.choice_source=vehicle`, entry])),
 };

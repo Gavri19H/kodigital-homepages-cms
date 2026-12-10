@@ -2,6 +2,7 @@ import { KEYS_7B } from "../../../../../public/leadgen/dynamic/keys/7b";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-in-page-progress";
 const componentType = "InPageProgress";
@@ -76,19 +77,15 @@ export const part: EntrySpecPart = {
       ],
     }),
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-in-page-progress", {
     [`${entry}/content/current-step`]: "NEEDS: a fixed-step mode and a picker that supplies the VarRef string required with K7b-20's From a value (K7b-34).",
     [`${entry}/content/step`]: "NEEDS: a stored fixed step index on InPageProgress.",
-    [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio handlers for applying and saving a look.",
     [`${entry}/style/labels`]: "NEEDS: an InPageProgress setting for label visibility.",
     [`${entry}/style/line-between-the-steps`]: "NEEDS: an InPageProgress theme-role override for the line between steps.",
     [`${entry}/style/current-step`]: "NEEDS: an InPageProgress theme-role override for the current step.",
     [`${entry}/style/size`]: "NEEDS: an InPageProgress setting for step size.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor that can take the custom height from dragging the edge.",
-    [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that groups both neighbouring parts in the same layout row.",
-    [`${entry}/style/more-placement/pull-up-over-the-part-above`]: "NEEDS: pull_up support for InPageProgress. The shared validator accepts containers only.",
     [`${entry}/animation/steps-down-the-page-appear`]: "NEEDS: an InPageProgress setting for revealing individual steps.",
     [`${entry}/animation/gap-between-steps`]: "NEEDS: an InPageProgress setting for the delay between successive steps.",
-  },
+  }, "INLINE"),
   typeMap: { [componentType]: entry },
 };

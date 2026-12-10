@@ -1,0 +1,43 @@
+import type { ControlId } from "../../types";
+import { questions, spacing } from "./reasons";
+
+// Shared reason rows of part-slider (moved from spec/pending.ts). The slice that binds a control deletes its row here
+// in the same commit.
+export const ROWS: Readonly<Record<ControlId, string>> = {
+  "part-slider/content/question-label": questions,
+  "part-slider/content/lowest": questions,
+  "part-slider/content/highest": questions,
+  "part-slider/content/step": questions,
+  "part-slider/content/starts-at": questions,
+  "part-slider/content/label-at-the-low-end": questions,
+  "part-slider/content/label-at-the-high-end": questions,
+  "part-slider/content/show-a-currency-sign-before-the-number": questions,
+  "part-slider/content/number-format": questions,
+  "part-slider/content/help-line": questions,
+  "part-slider/content/advanced/part-id": questions,
+  "part-slider/content/advanced/raw-part-data": questions,
+  "part-slider/style/look": questions,
+  "part-slider/style/value-shown": questions,
+  "part-slider/style/track-thickness": questions,
+  "part-slider/style/filled-part-of-the-track": questions,
+  "part-slider/style/handle-and-icon-colour": questions,
+  "part-slider/style/alignment": questions,
+  "part-slider/style/more-style/fine-tune-position-up-to-48-px-each-way": questions,
+  "part-slider/style/more-style/width-in-its-row": questions,
+  "part-slider/style/more-style/pull-up-over-the-part-above": questions,
+  "part-slider/style/more-style/space-above-and-below-overrides-the-section-gap": spacing,
+  "part-slider/style/look-for-the-whole-funnel": questions,
+  "part-slider/animation/how-it-appears": questions,
+  "part-slider/animation/starts": questions,
+  "part-slider/animation/extra-wait-before-it-starts": questions,
+  "part-slider/animation/while-dragging": questions,
+  "part-slider/animation/keeps-drawing-attention": questions,
+  "part-slider/action/save-the-answer-as": questions,
+  "part-slider/action/name-in-reports": questions,
+  "part-slider/action/must-be-answered": questions,
+  "part-slider/action/must-be-answered-only-when": questions,
+  "part-slider/action/if-it-is-not-answered-say": questions,
+  "part-slider/action/show-when": questions,
+  "part-slider/action/where-the-answer-goes": questions,
+  "part-slider/action/after-the-answer": questions,
+};

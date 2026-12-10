@@ -2,6 +2,7 @@ import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding, ValueMapEntry } from "../../types";
 import { WIDGET_IDS } from "../../widgets/ids";
 import { drawnLabel, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-phone";
 const ids = allControlsOf([entry]);
@@ -84,7 +85,7 @@ export const part: EntrySpecPart = {
       covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-phone", {
     [control("kind-of-answer")]: "NEEDS: L1-G3-10 support for the Studio's eight type-swap choices on a catalogue select with no option list.",
     [control("icon-in-the-box")]: "NEEDS: Studio leading-icon picker for props.icon. The catalogue select has no icon options.",
     [control("if-the-answer-is-wrong-say")]: phoneFormat,
@@ -95,17 +96,9 @@ export const part: EntrySpecPart = {
     [control("countries-offered")]: country,
 
     [control("look")]: "NEEDS: a stored Phone look for Label above, Label inside, Box only and Underline.",
-    [control("style/width")]: "NEEDS: canvas width picker for the measured design_overrides.size.width.custom_px.",
     [control("icon-colour")]: "NEEDS: a theme colour the Phone leading icon reads. Studio limits design_overrides.iconColor to card grids.",
-    [control("more-style/height")]: "NEEDS: canvas height picker for the measured design_overrides.size.height.custom_px.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement on both adjacent parts with its three-part limit.",
-
-    [control("when-the-answer-is-valid")]: "NEEDS: K5a-21 Phone visitor projection",
-    [control("when-the-answer-is-wrong")]: "NEEDS: K5a-10 Phone visitor projection",
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    [control("then-go-to")]: "NEEDS: L1-G3-11 destination picker",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: K5a-20 Phone visitor projection",
-  },
+  }, "INLINE"),
   // The Phone tile already maps PhoneInputQuestion to this entry.
   typeMap: {},
 };

@@ -2,6 +2,7 @@ import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry"
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-multi-select";
 const ids = allControlsOf([entry]);
@@ -146,13 +147,11 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
-const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the saved gap and the empty limit group. The gap starts at 0.1 seconds on new parts.";
-const afterRow = "NEEDS: L1-G3-11 to connect this catalogue row to the corresponding record-based field in the After an answer editor.";
 
 export const part: EntrySpecPart = {
   entry,
   bindings,
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-multi-select", {
     [control("pre-picked-answers")]: "NEEDS: validated multi-answer defaults and a picker for this part’s saved answers. Section validation rejects props.defaultValue on Multi-select.",
     [control("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: K5a-02 default-on toggle. An absent setting keeps special answers last and the first Off edit must store false.",
     [control("custom-pair-first-unit-saved-second-unit")]: units,
@@ -161,23 +160,13 @@ export const part: EntrySpecPart = {
     [control("countries-that-start-in-the-second-unit")]: units,
     [control("switch-sits")]: "NEEDS: L5a-06 / K5a-03 validation and projection of units.switch_place for choice parts.",
     [control("unit-switch-on-the-page")]: "NEEDS: L5a-06 / K5a-04 validation and projection of units.switch_look for choice parts, including Text links.",
-    [control("style/width")]: "NEEDS: canvas drag measurement for the Custom width option.",
     [control("picked-answer-looks")]: "NEEDS: a stored Multi-select Outline option alongside the existing wash and mark overrides.",
     [control("picked-answer-colour")]: "NEEDS: a theme-role override consumed by selected Multi-select cards. The buttonBackground override paints answer buttons.",
     [control("question-label-on-the-page")]: "NEEDS: a separate catalogue row wired to the label field in the On phones layout editor, including removal of the last choice_look setting.",
     [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: Multi-select subtitle visibility. Cards always draw a saved subtitle and choice_look.subtitles is restricted to ButtonAnswerGroup.",
     [control("icon-colour")]: "NEEDS: a Multi-select icon colour role consumed by the renderer. The current iconColor override applies to native icon and picture grids.",
     [control("answer-text-colour")]: "NEEDS: a theme-role picker that replaces a saved choice_text.text_color_hex when the operator selects a role.",
-    [control("more-style/height")]: "NEEDS: canvas drag measurement for the Custom height option.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: a placement action that assigns one layout.row to the adjacent parts and enforces the three-part limit.",
-    [control("answers-come-in")]: reveal,
-    [control("animation/gap-between-answers")]: reveal,
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 validation and projection of answer_motion.wrong.",
-    [control("pop-up-to-open")]: afterRow,
-    [control("only-after-these-answers")]: afterRow,
-    [control("then-go-to")]: "NEEDS: K5a-11 picker for a screen from this funnel. Multi-select stores one destination for Any answer under go_to.*.",
-    [control("message-per-answer")]: afterRow,
-  },
+  }, "INLINE"),
   // The Multi-select tile already maps MultiChoiceCardGroup in parts-questions.ts.
   typeMap: {},
 };

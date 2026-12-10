@@ -4,7 +4,9 @@ import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
-export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page";
+export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
+  // S0: one lane per full-editor slice.
+  | "r6-m01" | "r6-m02" | "r6-m03" | "r6-m04" | "r6-m05" | "r6-m06" | "r6-m07" | "r6-m08" | "r6-p01" | "r6-p02" | "r6-p03" | "r6-p04" | "r6-p05" | "r6-p06" | "r6-p07" | "r6-p08" | "r6-p09" | "r6-p10" | "r6-p11" | "r6-p12" | "r6-p13" | "r6-p14" | "r6-p15" | "r6-p16" | "r6-p17";
 
 export interface DynIssue {
   path: string;
@@ -194,8 +196,52 @@ export function createDynRegistry<T>(kind: string, keyOf: (entry: T) => string) 
 
 export const { register: registerDynComponent, read: dynComponents } =
   createDynRegistry<DynComponentDef>("component", def => def.type);
-export const { register: registerDynOptionGroup, read: dynOptionGroups } =
-  createDynRegistry<DynOptionGroupDef>("option group", def => def.key);
+const optionGroups = createDynRegistry<DynOptionGroupDef>("option group", def => def.key);
+export const registerDynOptionGroup = optionGroups.register;
+
+// S0 option-group type extension hook: a full-editor slice lets an EXISTING stored group accept more component
+// types from its own lane folder (e.g. pull_up on Visual, show_as on Reviews), without editing the group's owner
+// file (dynamic/l3/options.ts). The group keeps its own validate; validateExtra adds issues on the added types only.
+export interface DynOptionGroupTypeExtension {
+  lane: DynLane;
+  key: string;
+  types: readonly string[];
+  validateExtra?(value: unknown, node: Record<string, unknown>): DynIssue[];
+}
+const optionGroupExtensions = createDynRegistry<DynOptionGroupTypeExtension>("option group type extension",
+  def => `${def.key}:${def.lane}`);
+export function extendDynOptionGroupTypes(
+  lane: DynLane, key: string, types: readonly string[],
+  validateExtra?: DynOptionGroupTypeExtension["validateExtra"],
+): void {
+  optionGroupExtensions.register({ lane, key, types: [...types], ...(validateExtra && { validateExtra }) });
+}
+
+function extendedGroup(group: DynOptionGroupDef, extensions: readonly DynOptionGroupTypeExtension[]): DynOptionGroupDef {
+  if (extensions.length === 0) return group;
+  const added = [...new Set(extensions.flatMap(extension => extension.types))];
+  return {
+    ...group,
+    forTypes: group.forTypes === "*" ? "*" : [...group.forTypes, ...added.filter(type => !group.forTypes.includes(type))],
+    validate(value, node) {
+      const issues = group.validate(value, node);
+      for (const extension of extensions) {
+        if (extension.validateExtra && extension.types.includes(String(node.type))) {
+          issues.push(...extension.validateExtra(value, node));
+        }
+      }
+      return issues;
+    },
+  };
+}
+
+// With no extension registered this returns the registry's own list, exactly as before S0.
+export function dynOptionGroups(): readonly DynOptionGroupDef[] {
+  const groups = optionGroups.read();
+  const extensions = optionGroupExtensions.read();
+  if (extensions.length === 0) return groups;
+  return groups.map(group => extendedGroup(group, extensions.filter(extension => extension.key === group.key)));
+}
 export const { register: registerDynSectionField, read: dynSectionFields } =
   createDynRegistry<DynSectionFieldDef>("section field", def => def.key);
 export const { register: registerDynContinueTimingValidator, read: dynContinueTimingValidators } =

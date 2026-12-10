@@ -2,6 +2,7 @@ import { KEYS_7B } from "../../../../../public/leadgen/dynamic/keys/7b";
 import { std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-timer";
 // The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23).
@@ -57,8 +58,7 @@ export const part: EntrySpecPart = {
       option("Smoothly", "smoothly"), option("Each second", "second"),
     ]),
   },
-  pendingReasons: {
-    "part-timer/style/more-placement/width-in-its-row": timerSample,
+  pendingReasons: mechanismRows("part-timer", {
     "part-timer/action/name-in-reports": timerSample,
     "part-timer/content/words-before": "NEEDS: a stored Timer field for the words before the digits; readTimerProps accepts none.",
     // Catalogue: "Hours, minutes, seconds and words under the digits (the Funnel › Values timer formats)".
@@ -68,21 +68,15 @@ export const part: EntrySpecPart = {
     "part-timer/content/words-under-the-digits":
       "NEEDS: a stored Timer field for the words under the digits; readTimerProps stores none.",
     "part-timer/content/values-from-answers": "NEEDS: a Timer text field the values widget can insert into.",
-    "part-timer/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Timer look.",
     "part-timer/style/size": "NEEDS: a stored Timer size; readTimerProps accepts none.",
     "part-timer/style/separator": "NEEDS: a stored Timer separator; readTimerProps accepts none.",
     "part-timer/style/digits-colour": "NEEDS: a stored Timer digits colour; readTimerProps accepts none.",
     "part-timer/style/background": "NEEDS: a stored Timer background colour; readTimerProps accepts none.",
-    "part-timer/style/more-placement/height": "NEEDS: a placement editor for the custom height measured by dragging the edge.",
-    "part-timer/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a Studio placement action to group the adjacent parts in the same row.",
-    "part-timer/style/more-placement/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Timer validator accepts. The existing group applies only to containers.",
-    "part-timer/style/look-for-the-whole-funnel": "NEEDS: a Timer entry in FUNNEL_DEFAULT_TARGETS for the funnel look actions.",
     "part-timer/action/at-zero": valuesTimer + " end action is not stored on the Timer part.",
     "part-timer/action/message-at-zero": valuesTimer + " end message is not stored on the Timer part.",
     "part-timer/action/screen": valuesTimer + " end screen is not stored on the Timer part.",
     "part-timer/action/also-when-this-timer-runs-or-ends-set-where-they-live":
       "NEEDS: quote-aware links to the price list and pop-up rules that use this timer.",
-    "part-timer/action/events-it-sends": "NEEDS: a quote-aware list link to the selected funnel’s Event plan in its Connectors tab.",
-  },
+  }, "INLINE"),
   typeMap: { Timer: entry },
 };

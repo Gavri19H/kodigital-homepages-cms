@@ -2,6 +2,7 @@ import { embedFn } from "../../embed-fn";
 import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
+import { mechanismRows } from "./pending/mechanisms";
 
 const entries = ["part-button"] as const;
 const controls = allControlsOf(entries);
@@ -125,11 +126,8 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const pendingReasons: Record<ControlId, string> = {
-  [control("saved-looks")]: "The Studio has no registered handlers for applying and saving a Button look.",
   [control("shadow")]: "The Button has no independent shadow override. Its look supplies the shadow.",
   [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
-  [control("height")]: "Custom height needs the pixel measurement from dragging the edge. It has no fixed chip value.",
-  [control("side-by-side-with-the-next-part")]: "Section validation rejects layout.row on a ContinueButton. Pairing also edits its neighbour.",
 };
 
 const bound = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
@@ -140,7 +138,7 @@ export const spec: SpecFile = {
   entries,
   bindings,
   pending: controls.filter(id => !bound.has(id)),
-  pendingReasons,
+  pendingReasons: mechanismRows("part-button", pendingReasons, "INLINE"),
 };
 
 export const typeMap: Readonly<Record<string, string>> = { ContinueButton: "part-button" };

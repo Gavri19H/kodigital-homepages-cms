@@ -4,6 +4,7 @@ import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry"
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { vehicleSource, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const choiceIds = allControlsOf(["part-choice"]);
 
@@ -143,11 +144,8 @@ const choiceBindings: Record<ControlId, Binding> = {
     owner: "theme", number: { min: 2, max: 10, step: 0.1 },
   }),
 };
-
-const revealReason = "NEEDS: a Choice editor for K5a-05 and K5a-06. All together must clear both reveal and gap. The current Limits editor also offers container-only settings.";
 const unitsReason = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const layoutRowReason = "NEEDS: choice_look row support in the dynamic group adapter. On phones already exposes this setting.";
-const afterAnswerRowReason = "NEEDS: after_answer row support in the dynamic group adapter. After an answer already exposes this setting.";
 const choicePendingReasons: Record<ControlId, string> = {
   [otherToggle]: "NEEDS: answers-table support for forwarding this toggle to the Other list checkbox. Its Studio change handler creates the required first answer.",
   [choiceId("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: default-on toggles for K5a-02. A missing keep_special_last means On, and the catalogue supplies no option labels.",
@@ -156,22 +154,12 @@ const choicePendingReasons: Record<ControlId, string> = {
   [choiceId("follow-the-unit-picked-on")]: unitsReason,
   [choiceId("units-for-these-answers/start-in")]: unitsReason,
   [choiceId("countries-that-start-in-the-second-unit")]: unitsReason,
-  [choiceId("style/width")]: "NEEDS: measured width from the canvas drag for the Custom chip.",
   [choiceId("picked-answer-looks")]: "NEEDS: a picked-answer override for Outline. The part stores a wash or a mark, and Outline is a theme setting.",
   [choiceId("picture-fit")]: "NEEDS: visitor support for picture fit on Choice answer media. The visitor reads props.image_fit on native picture grids.",
   [choiceId("answer-text-colour")]: "NEEDS: a theme-role picker that clears any saved props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
   [choiceId("question-label-on-the-page")]: layoutRowReason,
   [choiceId("show-each-answer-s-small-line-under-its-label")]: layoutRowReason,
-  [choiceId("more-style/height")]: "NEEDS: measured height in pixels for the Custom chip.",
-  [choiceId("side-by-side-with-the-next-part")]: "NEEDS: the Studio’s placement action to assign a shared row ID to adjacent parts and check the three-part limit.",
-  [choiceId("answers-come-in")]: revealReason,
-  [choiceId("animation/gap-between-answers")]: revealReason,
   [choiceId("where-the-answer-goes")]: "NEEDS: lane 1 — section-owned record read from the open Studio section, no request on open or on a blocked Save (fbc-1-w0f-6-live-lock)",
-  [choiceId("wait-before-moving-on")]: afterAnswerRowReason,
-  [choiceId("pop-up-to-open")]: afterAnswerRowReason,
-  [choiceId("only-after-these-answers")]: afterAnswerRowReason,
-  [choiceId("message-per-answer")]: afterAnswerRowReason,
-  [choiceId("next-screen-per-answer")]: "NEEDS: K5a-11 destination picker for each saved answer value. After an answer already offers Go to a screen.",
 };
 
 // The registered key alone does not guarantee the choice validator or visitor projection has landed.
@@ -218,6 +206,6 @@ export const part: EntrySpecPart = {
     ...choiceBindings,
     [choiceId("answers-come-from")]: vehicleSource("part-choice"),
   },
-  pendingReasons: choicePendingReasons,
+  pendingReasons: mechanismRows("part-choice", choicePendingReasons, "INLINE"),
   typeMap: { IconCardAnswerGrid: "part-choice" },
 };

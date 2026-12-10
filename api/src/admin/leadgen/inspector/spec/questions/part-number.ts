@@ -2,6 +2,7 @@ import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-number";
 const ids = allControlsOf([entry]);
@@ -112,7 +113,7 @@ export const part: EntrySpecPart = {
       owns: ["answer_maps"], covers: [offerMap],
     } as const }),
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-number", {
     [control("kind-of-answer")]: "NEEDS: L1-G3-10 support for the Studio format choices on a catalogue select with no options.",
     [control("shows")]: liveLine,
     [control("title")]: liveLine,
@@ -122,16 +123,9 @@ export const part: EntrySpecPart = {
     [control("icon")]: liveLine,
     [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. The catalogue select has no icon options.",
     [control("values-from-answers")]: "NEEDS: L3-09 lossless span edits. Editing a format can clear another span's saved as_is format and discard unreferenced spans (studio-vars.ts:519,550).",
-    [control("saved-looks")]: "NEEDS: L1-G3-6 actions for applying and saving a part look.",
     [control("unit-switch")]: "NEEDS: L3-43",
-    [control("width")]: "NEEDS: canvas width picker for the measured custom_px value of Custom (drag the edge).",
-    [control("height")]: "NEEDS: canvas height picker for the measured custom_px value of Custom (drag the edge).",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement that groups adjacent parts and enforces the three-part limit.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) Number wrong-answer motion validator and projection.",
     ...(!hasOfferMap && { [offerMap]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    [control("then-go-to")]: "NEEDS: L1-G3-11 screen picker for the wildcard destination in K5a-11.",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) and L1-G3-15 editor for the message and its variable spans.",
-  },
+  }, "INLINE"),
   // The Number tile in parts-questions.ts supplies the NumberInputQuestion mapping.
   typeMap: {},
 };

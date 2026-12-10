@@ -2,6 +2,7 @@ import { allControlsOf, std } from "../../engine";
 import type { ReadOnlyBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-question-group";
 const ids = allControlsOf([entry]);
@@ -67,17 +68,11 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: {
+  pendingReasons: mechanismRows("part-question-group", {
     [control("questions-in-this-group")]: gridEditor,
     [control("per-question")]: gridEditor,
     [control("show-how-many-when")]: gridEditor,
-    [control("saved-looks")]: "NEEDS: Studio actions to apply and save a part look.",
-    [control("height")]: "NEEDS: a QuestionGrid height picker that gets custom_px from dragging the canvas edge.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: a Studio row action that updates both neighbours and enforces the three-part limit.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) validation and projection of answer_motion.wrong on QuestionGrid.",
-    [control("then-go-to")]: "NEEDS: a funnel screen picker for K5a-11 that saves the screen public ID under after_answer.go_to['*'].",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: a SpanText editor for K5a-20 that saves message_valid with its picked variables and clears the complete message.",
-  },
+  }, "INLINE"),
   // The tile in parts-questions.ts maps QuestionGrid to this entry.
   typeMap: {},
 };

@@ -1,3 +1,12 @@
+// S0 mechanism std() hooks first: leaf modules, evaluated before the engine/spec import cycle starts.
+import { bind as stdM01 } from "./spec/std/M01";
+import { bind as stdM02 } from "./spec/std/M02";
+import { bind as stdM03 } from "./spec/std/M03";
+import { bind as stdM04 } from "./spec/std/M04";
+import { bind as stdM05 } from "./spec/std/M05";
+import { bind as stdM06 } from "./spec/std/M06";
+import { bind as stdM07 } from "./spec/std/M07";
+import { bind as stdM08 } from "./spec/std/M08";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
@@ -1691,21 +1700,32 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const bindings: Record<ControlId, Binding> = {};
   const motionIds: ControlId[] = [];
   for (const control of flattenControls(entry.controls)) {
+    if (bindStdForm(control)) continue;
+    // S0 mechanism hooks (spec/std/<Mxx>.ts): consulted only for controls the forms above leave unbound.
+    for (const hook of [stdM01, stdM02, stdM03, stdM04, stdM05, stdM06, stdM07, stdM08]) {
+      const hooked = hook(entryId, control);
+      if (hooked) { bindings[control.id] = hooked; break; }
+    }
+  }
+  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
+  return bindings;
+
+  function bindStdForm(control: CatalogueControl): boolean {
     const form = forms[control.label];
-    if (!form || form.t !== control.t) continue;
+    if (!form || form.t !== control.t) return false;
     const options = form.options ?? [];
     const drawnOptions = control.options ?? [];
-    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) continue;
+    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) return false;
     const binding = form.binding;
     if (binding.kind === "scalar" && !binding.key.startsWith("existing:") &&
-        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) continue;
+        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) return false;
     if (binding.kind === "scalar" && binding.path.startsWith("props.dyn.")) {
       // The section save path checks the group's forTypes and calls validate(value, node).
       // A shared binding must accept every offered value on every type it covers.
       ensureDynamicRegistered();
       const [, , groupKey, ...fields] = binding.path.split(".");
       const group = dynOptionGroups().find(def => def.key === groupKey);
-      if (!group || !binding.valueMap?.length) continue;
+      if (!group || !binding.valueMap?.length) return false;
       const types = [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)];
       const values = binding.valueMap.map(({ stored }) =>
         fields.reduceRight<unknown>((value, field) => ({ [field]: value }), stored));
@@ -1713,13 +1733,12 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
       const accepted = intendedTypes.every(type => types.includes(type) &&
         (group.forTypes === "*" || group.forTypes.includes(type)) &&
         values.every(value => group.validate(value, { type, props: { dyn: { [group.key]: value } } }).length === 0));
-      if (!intendedTypes.length || !accepted) continue;
+      if (!intendedTypes.length || !accepted) return false;
     }
     if (binding === timeline) motionIds.push(control.id);
     else bindings[control.id] = binding.kind === "widget" ? { ...binding, covers: [control.id] } : binding;
+    return true;
   }
-  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
-  return bindings;
 }
 
 // Specs call this during the import cycle, before esbuild initializes its name helper.

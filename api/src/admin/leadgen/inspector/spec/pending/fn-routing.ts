@@ -1,0 +1,42 @@
+import type { ControlId } from "../../types";
+import { funnel } from "./reasons";
+
+// Shared reason rows of fn-routing (moved from spec/pending.ts). The slice that binds a control deletes its row here
+// in the same commit.
+export const ROWS: Readonly<Record<ControlId, string>> = {
+  "fn-routing/rule/routing-rules": funnel,
+  "fn-routing/rule/rule-name": funnel,
+  "fn-routing/rule/checked-at": funnel,
+  "fn-routing/rule/priority": funnel,
+  "fn-routing/rule/match": funnel,
+  "fn-routing/rule/conditions": funnel,
+  "fn-routing/rule/rule-is-on": funnel,
+  "fn-routing/rule/btns-9": funnel,
+  "fn-routing/then/send-to-funnel": funnel,
+  "fn-routing/then/funnel": funnel,
+  "fn-routing/then/traffic-tag": funnel,
+  "fn-routing/then/tag": funnel,
+  "fn-routing/then/facebook-value-multiplier": funnel,
+  "fn-routing/then/multiply-the-facebook-value-by": funnel,
+  "fn-routing/then/redirect-a-share-of-visitors": funnel,
+  "fn-routing/then/share": funnel,
+  "fn-routing/then/redirect-to": funnel,
+  "fn-routing/then/present-only-this-offer": funnel,
+  "fn-routing/then/offer-to-present": funnel,
+  "fn-routing/redirect-and-eligibility/eligibility-rules": funnel,
+  "fn-routing/redirect-and-eligibility/for": funnel,
+  "fn-routing/redirect-and-eligibility/status": funnel,
+  "fn-routing/redirect-and-eligibility/match": funnel,
+  "fn-routing/redirect-and-eligibility/rule-name": funnel,
+  "fn-routing/redirect-and-eligibility/type": funnel,
+  "fn-routing/redirect-and-eligibility/priority": funnel,
+  "fn-routing/redirect-and-eligibility/when": funnel,
+  "fn-routing/redirect-and-eligibility/show-the-offer-for": funnel,
+  "fn-routing/redirect-and-eligibility/show": funnel,
+  "fn-routing/redirect-and-eligibility/offer": funnel,
+  "fn-routing/redirect-and-eligibility/redirect": funnel,
+  "fn-routing/redirect-and-eligibility/or-address": funnel,
+  "fn-routing/redirect-and-eligibility/address-is-on-the-approved-list": funnel,
+  "fn-routing/redirect-and-eligibility/conditions": funnel,
+  "fn-routing/redirect-and-eligibility/btns-16": funnel,
+};

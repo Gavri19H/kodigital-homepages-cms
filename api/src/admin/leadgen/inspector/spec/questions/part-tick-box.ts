@@ -5,6 +5,7 @@ import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-tick-box";
 const ids = allControlsOf([entry]);
@@ -52,7 +53,7 @@ export const part: EntrySpecPart = {
   entry,
   // The widget index imports the question specs while it is being initialized.
   get bindings() { return buildBindings(WIDGET_IDS.includes("offer-map")); },
-  get pendingReasons() { return buildPendingReasons(WIDGET_IDS.includes("offer-map")); },
+  get pendingReasons() { return mechanismRows("part-tick-box", buildPendingReasons(WIDGET_IDS.includes("offer-map")), "INLINE"); },
   typeMap: { [`TwoButtonYesNo?props.dyn.${L2_KEYS.tickBox}`]: entry },
 };
 
@@ -98,11 +99,7 @@ function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReason
     [control("card-around-it")]: "NEEDS: Studio actions for wrapping this part in a CardPanel and taking it out.",
     [control("ticked-colour")]: "NEEDS: a theme-role override consumed by the tick indicator.",
     [control("linked-words-colour")]: "NEEDS: a theme-role override consumed by the consent links.",
-    [control("more-placement/height")]: "NEEDS: the canvas height for Custom (drag the edge).",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: Studio placement on adjacent parts with the three-part row limit.",
     ...motionPending,
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    [control("then-go-to")]: "NEEDS: K5a-11 screen picker for the current funnel's after_answer.go_to destination.",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 K5a-20 valid-message SpanText editor and projection on consent.",
   };
 }
