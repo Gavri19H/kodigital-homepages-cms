@@ -3852,6 +3852,12 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // ---------------------------------------------------------------------------
 
 const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
+// Every part panel, plus the section's own settings, opened when the section (not a part) is selected
+// (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
+// INT-M18 ruling: union (no duplicates) with int/scr's screen entries (screen-settings, section-settings, existing-funnels).
+export const STUDIO_INSPECTOR_ENTRIES: readonly string[] = [...new Set([
+  ...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), "section-settings", ...STUDIO_SCREEN_ENTRIES,
+])];
 
 export function renderSectionStudio(
   view: StudioSectionView,
@@ -3883,10 +3889,9 @@ export function renderSectionStudio(
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id);
   const inspectorHtml = inspector
-    // C2: the screen itself (no part selected) opens the catalogue's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, {
-      entries: [...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), ...STUDIO_SCREEN_ENTRIES],
-    }) || '<div data-insp-root></div>'}` : legacy;
+    // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
+    // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
     return studioModules.filter(mod => mod.region === region).map(mod =>

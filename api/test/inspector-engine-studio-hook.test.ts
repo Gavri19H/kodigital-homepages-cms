@@ -8,7 +8,7 @@ import { module as addPart } from "../src/admin/leadgen/studio/add-part";
 import { module as libraryBox } from "../src/admin/leadgen/studio/library-box";
 import { module as preview } from "../src/admin/leadgen/studio/preview";
 import { module as play } from "../src/admin/leadgen/studio/play";
-import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
+import { renderSectionStudio, SECTION_STUDIO_SCRIPT, STUDIO_INSPECTOR_ENTRIES, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 
@@ -64,8 +64,11 @@ it.each([false, true])("keeps V2 out of both flag-off outputs across requests (d
 it("places the legacy inspector, engine root and each module in their Studio cells", () => {
   const render = vi.spyOn(engine, "renderInspectorV2").mockReturnValue('<div data-insp-root>Settings</div>');
   const doc = miniDocument(page(inspector).html);
-  expect(render).toHaveBeenCalledWith(inspector);
-  const [legacy, root] = doc.querySelector(".studio-cell-inspector")!.children;
+  // INT-M18 ruling: one entries list = R1-order's part panels + section-settings, united with R1-scr's screen
+  // entries (screen-settings, section-settings, existing-funnels); R1-scr's screen switcher sits before the root.
+  expect(render).toHaveBeenCalledWith(inspector, { entries: STUDIO_INSPECTOR_ENTRIES });
+  const [legacy, nav, root] = doc.querySelector(".studio-cell-inspector")!.children;
+  expect(nav!.hasAttribute("data-insp-screens")).toBe(true); // INT-M18 ruling: int/scr switcher kept
   expect(legacy!.hidden && legacy!.hasAttribute("data-insp-legacy")).toBe(true);
   expect(legacy!.querySelector("#lg-studio-inspector")).toBeTruthy();
   expect(root!.textContent).toBe("Settings");

@@ -27,9 +27,8 @@ import "./funnel-board";
 import "./flow-settings";
 import "./checkout";
 export { publishFieldsScript } from "./publish";
-import { registerInspectorWidget } from "../adapter";
-import { sectionSettingsWidget } from "../spec/screens-editor";
-
-registerInspectorWidget(sectionSettingsWidget);
+// INT-M18 union: section-settings (L2-40) registers before section-reveal (R1-order), matching WIDGET_IDS merge order.
+import "./section-settings";
+import "./section-reveal";
 
 export { inspectorWidgets } from "../adapter";

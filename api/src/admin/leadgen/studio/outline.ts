@@ -325,11 +325,16 @@ export const module: StudioModule = {
         return;
       }
       if (label && label.getAttribute('data-outline-row') === 'part') selectPartRow(label);
-      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) {
-        studio.select(null);
-        if (inspector.openView && event.target.closest('[data-outline-current-section]')) inspector.openView('section-settings', {}, { owner: 'part' });
-      }
+      else if (event.target.closest('[data-outline-current-section]')) openSectionSettings();
+      else if (label && label.getAttribute('data-outline-row') === 'screen') studio.select(null);
     });
+    // Section-level settings (order and timing, colours, show when) live on the section (owner 12-08).
+    // The Studio island registers sectionProvider for the section owner, as for the pop-up view.
+    function openSectionSettings() {
+      studio.select(null);
+      var record = typeof sectionProvider !== 'undefined' && sectionProvider.read();
+      if (record && inspector && typeof inspector.openView === 'function') inspector.openView('section-settings', record, { owner: 'section' });
+    }
 
     function renamePart(label) {
       if (label.hidden) return;
@@ -650,6 +655,7 @@ export const module: StudioModule = {
       row.focus();
       if (kind === 'view') row.click();
       else if (kind === 'part') selectPartRow(row);
+      else if (row.hasAttribute('data-outline-current-section')) openSectionSettings();
       else studio.select(null);
     }
 

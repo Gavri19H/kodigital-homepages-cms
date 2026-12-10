@@ -71,13 +71,17 @@ const bindings: Record<ControlId, Binding> = {
   },
 
   [timing("Parts, in order (drag here or in the outline)")]: studio("outline:arrange"),
-  [appear]: { kind: "widget", widget: "section-settings", owner: "section", config: { key: "K7b-31" },
-    owns: ["dyn.reveal"], covers: [appear, gap] },
   // The existing section timing editor switches the whole discriminated object and uses
   // Studio's guarded writer for last-answer auto-advance (dynamic/l4/timing-inspector.ts:123).
   [whenToMove]: {
     kind: "widget", widget: "dyn-group", owner: "section", config: { groupKey: "continue_timing" },
     owns: ["continue_timing", "continue_mode"], covers: [whenToMove, seconds, fills, afterVisual],
+  },
+  // Section dyn.reveal (K7b-31): one widget writes the whole object so "All at once" removes it,
+  // never leaving a gap without "one_by_one" (l5 validateSectionReveal).
+  [timing("Parts appear")]: {
+    kind: "widget", widget: "section-reveal", owner: "section",
+    owns: ["dyn.reveal"], covers: [timing("Parts appear"), timing("Gap between parts")],
   },
   [timing("Screen timeline (read-only)")]: computed("studio:outline:screen-timeline"),
   [palette]: { kind: "widget", widget: "section-settings", owner: "section",
