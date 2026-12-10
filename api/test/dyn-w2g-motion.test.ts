@@ -1,6 +1,6 @@
 // W2-G: motion to match the source walk funnel (owner ruling 2026-12-10: obvious additions needed to match the
 // source are added). Walk 03 ring "Ring starts full, only the number counts"; walk 18 line chart "A dot travels
-// along the line" + "Running value label".
+// along the line" + "Running value label". W2-G2: dyn runtime pages dim a waiting Continue to 0.4 (classic keeps 0.6).
 // Drawings run the real built l6 packs on the live walk props (GET thecontentandcareer.com/lg/walk, 2026-12-10).
 import { createContext, runInContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,12 @@ import { validateSectionContent, type LeadgenComponentNode } from "../src/public
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { visualDef } from "../src/public/leadgen/dynamic/l6/visual-def";
 import { projectVisualProps, validateVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
+import { Hono } from "hono";
+import type { Env } from "../src/env";
+import { serveFunnelShell } from "../src/public/leadgen/serve";
+import type { PublicSiteVariables } from "../src/public/middleware";
+import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
+import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -222,4 +228,43 @@ describe("editor controls", () => {
       input.fire("change");
       expect(JSON.stringify(inspector.collect(node).record)).toBe(before);
     });
+});
+
+describe("W2-G2 dimmed Continue on dyn runtime pages only", () => {
+  const rule = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
+  async function page(components: unknown[]) {
+    const ulid = "0".repeat(26);
+    const resolved = makeResolved([{ public_id: "lgs_" + ulid, content_version: 1 }]);
+    resolved.funnel.public_id = "lgf_" + ulid;
+    resolved.variant.public_id = "lgn_" + ulid;
+    resolved.quote.public_id = "lgq_" + ulid;
+    resolved.funnel.frame_config_json = '{"template":"centered"}';
+    const section = resolved.sections[0]!.section;
+    section.headline_text = "Daily goals = gift cards";
+    section.content_json = JSON.stringify({ components });
+    const app = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>();
+    app.get("/lg", c => {
+      c.set("siteContext", { siteId: "site-1", site_id: "site-1", hostname: "walk.example", status: "active",
+        vertical_slug: "health", content_version: 1, settings_version: 1 });
+      return serveFunnelShell(c, null, { resolved, shell: { answerMapVersions: {}, themeRecord: null, clickEvents: false } });
+    });
+    const response = await app.request("/lg", {}, buildEnv(makeFakeDb().db));
+    expect(response.status).toBe(200);
+    return response.text();
+  }
+  beforeAll(() => { ensureDynamicRegistered(); });
+
+  it("the walk 03 screen (a Visual loads the dyn runtime) carries the 0.4 rule in its dyn sheet", async () => {
+    const html = await page([{ type: "Visual", question_id: "q_mxdxp21s_5nda", dyn_id: "q_mxdxp21s_5nda", props: walk03() }]);
+    expect(html).toContain("/lg/runtime/dyn/");
+    expect(html).toMatch(/<style id="lg-dyn-theme">[^<]*\{opacity:\.4\}<\/style>/);
+    expect(html).toContain(rule.replace(/</g, "\\3c "));
+  });
+
+  it("a classic page (no dyn runtime) has no such rule and keeps the 0.6 token", async () => {
+    const html = await page([{ type: "TextBlock", question_id: "t", props: { role: "heading", text: "Hello" } }]);
+    expect(html).not.toContain("/lg/runtime/dyn/");
+    expect(html).not.toContain("{opacity:.4}");
+    expect(html).toContain("opacity:0.6");
+  });
 });
