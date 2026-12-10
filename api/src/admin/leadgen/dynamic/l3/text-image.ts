@@ -822,4 +822,61 @@ const iconList: DynInspectorGroup = {
     });`,
 };
 
-export const textImageGroups: DynInspectorGroup[] = [countUp, media, compare, highlight, clamp, iconList];
+// R5-D2 (conductor ruling C-5): the Text part's Background. Soft pill stores the soft box
+// and its pill shape in one change, None removes both, so a shape is never stored alone
+// (public/leadgen/dynamic/l3/options.ts:863-871). An unchanged choice writes nothing.
+const textBox: DynInspectorGroup = {
+  lane: "l3", key: "text_look", target: { kind: "component", forTypes: ["TextBlock"] },
+  tab: "style", title: "Background",
+  html: () => `
+    <div class="form-group lg-inspector-field" role="radiogroup" aria-label="Background">
+      <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="none" /> None</label>
+      <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="box" /> Soft box in a theme colour</label>
+      <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="pill" /> Soft pill in a theme colour</label>
+      <p class="form-help">Uses the Card part\u2019s colour as a light tint (Brand outside a card).</p>
+    </div>`,
+  script: `
+    var SOFT_BOX = 'soft_box_theme_colour';
+    function textBoxShown(node) {
+      var look = node.props && node.props.dyn && node.props.dyn.text_look;
+      var background = look && look.background;
+      if (background === undefined || background === 'none') { return 'none'; }
+      if (background !== SOFT_BOX) { return ''; }
+      return look.box_shape === 'pill' ? 'pill' : 'box';
+    }
+    window.__LG_STUDIO_DYN__.group('text_look', {
+      populate: function (node, root) {
+        var shown = textBoxShown(node);
+        root.querySelectorAll('[data-l3-text-box]').forEach(function (radio) { radio.checked = radio.value === shown; });
+        root.l3TextBoxShown = shown;
+      },
+      collect: function (node, root) {
+        var picked = '';
+        root.querySelectorAll('[data-l3-text-box]').forEach(function (radio) { if (radio.checked) { picked = radio.value; } });
+        if (!picked || picked === root.l3TextBoxShown) { return; }
+        root.l3TextBoxShown = picked;
+        var dyn = node.props && node.props.dyn;
+        var look = dyn && dyn.text_look;
+        if (picked === 'none') {
+          if (!look) { return; }
+          var rest = Object.assign({}, look);
+          delete rest.background;
+          delete rest.box_shape;
+          if (Object.keys(rest).length) { dyn.text_look = rest; }
+          else {
+            delete dyn.text_look;
+            if (!Object.keys(dyn).length) { delete node.props.dyn; }
+          }
+          return;
+        }
+        var next = Object.assign({}, look, { background: SOFT_BOX });
+        if (picked === 'pill') { next.box_shape = 'pill'; }
+        else { delete next.box_shape; }
+        node.props = node.props || {};
+        node.props.dyn = dyn || {};
+        node.props.dyn.text_look = next;
+      }
+    });`,
+};
+
+export const textImageGroups: DynInspectorGroup[] = [countUp, media, compare, highlight, clamp, iconList, textBox];

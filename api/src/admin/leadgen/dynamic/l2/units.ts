@@ -144,20 +144,53 @@ function unitsScript(choice: boolean): string {
     select.value = selected || '';
   }
 
-  function loadFollow(root) {
-    var quoteId = quoteIdFor(root);
-    if (!quoteId || typeof fetch !== 'function') { return; }
-    var request = {};
-    root.l2FollowRequest = request;
-    fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId)).then(function (response) {
+  // R5-D: a section opened from the Sections list has no quote on the page. Its
+  // funnels come from the section's own usage, so the picker still lists their questions.
+  function sectionIdFor(root) {
+    var owner = root.closest('[data-section-public-id]') ||
+      (typeof document !== 'undefined' && document.querySelector('[data-section-public-id]'));
+    return owner ? owner.getAttribute('data-section-public-id') || '' : '';
+  }
+
+  function readJson(url) {
+    return fetch(url).then(function (response) {
       if (!response.ok) { throw new Error('Could not list questions.'); }
       return response.json();
-    }).then(function (data) {
-      if (root.l2FollowRequest !== request) { return; }
+    });
+  }
+
+  function usageQuoteIds(root) {
+    var section = sectionIdFor(root);
+    if (!section) { return Promise.resolve([]); }
+    return readJson('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage').then(function (data) {
+      var quotes = [];
+      (data && data.usage && data.usage.variants || []).forEach(function (row) {
+        if (row.quote_public_id && quotes.indexOf(row.quote_public_id) === -1) { quotes.push(row.quote_public_id); }
+      });
+      return quotes;
+    });
+  }
+
+  function loadFollow(root) {
+    if (typeof fetch !== 'function') { return; }
+    var request = {};
+    root.l2FollowRequest = request;
+    function variables(quotes) {
+      return Promise.all(quotes.map(function (quote) {
+        return readJson('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
+          .catch(function () { return { groups: [] }; });
+      }));
+    }
+    var quoteId = quoteIdFor(root);
+    (quoteId ? variables([quoteId]) : usageQuoteIds(root).then(variables)).then(function (lists) {
+      if (root.l2FollowRequest !== request || !lists.length) { return; }
       var items = [];
-      data.groups.forEach(function (group) {
-        group.items.forEach(function (item) {
-          if (item.id.indexOf(FOLLOW_PREFIX) === 0) { items.push(item); }
+      var seen = Object.create(null);
+      lists.forEach(function (data) {
+        (data && data.groups || []).forEach(function (group) {
+          group.items.forEach(function (item) {
+            if (item.id.indexOf(FOLLOW_PREFIX) === 0 && !seen[item.id]) { seen[item.id] = true; items.push(item); }
+          });
         });
       });
       root.l2FollowItems = items;

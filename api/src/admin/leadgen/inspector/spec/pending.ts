@@ -1171,7 +1171,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-text/style/size": content,
   "part-text/style/weight": content,
   "part-text/style/width": content,
-  "part-text/style/background": "NEEDS: L6a-30 / K6a-05. The text_look validator must accept background.",
   "part-text/style/box-shape": "NEEDS: L6a-30 / K6a-06. The text_look validator must accept box_shape.",
   "part-text/style/more-placement/height": content,
   "part-text/style/more-placement/side-by-side-with-the-next-part": content,
