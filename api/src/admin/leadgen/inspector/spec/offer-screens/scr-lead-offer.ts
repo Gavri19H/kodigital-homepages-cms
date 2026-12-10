@@ -1,6 +1,7 @@
 import type { LeadgenOfferRow } from "../../../db-types";
 import { CATALOGUE } from "../../catalogue.generated";
 import type { CatalogueControl, ScalarBinding, WidgetBinding } from "../../types";
+import { P17_ACTIONS, P17_FIELD_WIDGET, P17_PROVIDERS } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-lead-offer";
@@ -216,6 +217,28 @@ export const part: EntrySpecPart = {
     ...block("#lg-cap-conditional fieldset", ["cap_fallback_offer_id", "cap_fallback_url"],
       who("When capped, show instead"), who("Or send to this link")),
 
+    // P17. Readouts of the saved offer and its own GET routes; the buttons drive the page's existing saves and runs.
+    // GET /offers/:id clickout_meta_last_* plus the server's token status ([data-lg-clickout-meta-status]).
+    [facebook("Facebook status")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.offerFacebook },
+    // Save = #lg-offer-save, Archive = PATCH status, Duplicate…/Delete… = the list page's dialogs, ← Offers = the list.
+    [partner("Page buttons")]: { kind: "action", action: P17_ACTIONS.offerPage },
+    // GET /dyn/l8/quotes/:quote_id/test-visits (last 7 days) fills the test's sample answers; nothing is stored.
+    [test("From a test visit")]: { kind: "action", action: P17_ACTIONS.offerTestVisit },
+    // #lg-test-run keeps its schema check and live-address confirmation (ui-payload-builder.ts:5399).
+    [test("Run")]: { kind: "action", action: P17_ACTIONS.offerTestRun },
+    // The saved last_test_status, as the payload chip shows it (ui-payload-builder.ts:5361).
+    [test("Test status")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.offerTestStatus },
+    [who("Today")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.offerCap },
+    [usage("Used by")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.offerUsage },
+    // A screen-only switch: shows #lg-schema-preview (the whole list, chosen field highlighted). It writes nothing.
+    [sends("Show the whole list as it will be sent, chosen field highlighted")]: {
+      kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [],
+      covers: [sends("Show the whole list as it will be sent, chosen field highlighted")],
+      config: { view: "#lg-schema-preview" },
+    },
+    // Save a new version = #lg-schema-save, Copy as code = #lg-schema-copy, Open the Test tab = [data-pb-open-test].
+    [sends("Save")]: { kind: "action", action: P17_ACTIONS.offerSchema },
+
     // The list page owns these dialogs. Their forms act on the selected offer
     // through the existing duplicate, usage/409 and delete handlers.
     ...block("#lg-offer-duplicate-modal", [], duplicate("New name"), duplicate("New default placement id"),
@@ -236,16 +259,5 @@ export const part: EntrySpecPart = {
       newOffer("How it gets a price"), newOffer("Fixed price, currency, order"),
       newOffer("Daily cap (set it up in the editor)"), newOffer("Tag and partner"), newOffer("New offer buttons")),
   },
-  pendingReasons: {
-    [test("From a test visit")]: "NEEDS: L9b-16 offer-specific test-visit list and sample routes (N2/A3)",
-    [test("Run")]: "NEEDS: lead-offer inspector action for #lg-test-run (schema check and live-address confirmation)",
-    [test("Test status")]: "NEEDS: lead-offer readonly provider for the saved test chip (ui-payload-builder.ts:5361,5643)",
-    [who("Today")]: "NEEDS: lead-offer readonly provider for GET /offers/:id/cap including counter date and time zone",
-    [usage("Used by")]: "NEEDS: lead-offer usage provider for GET /offers/:id/usage with per-kind links and deletion checks",
-    [partner("Page buttons")]: "NEEDS: lead-offer page action for Save, Archive, Duplicate…, Delete… and ← Offers (Duplicate and Delete are in the offers list)",
-    [facebook("Facebook status")]: "NEEDS: lead-offer readonly provider combining the server token status and the last click (ui-offers.ts:1946–1947)",
-    [sends("Show the whole list as it will be sent, chosen field highlighted")]:
-      "NEEDS: lead-offer preview toggle for #lg-schema-preview (ui-payload-builder.ts:1008,2429 draws the highlighted preview)",
-    [sends("Save")]: "NEEDS: payload action for Save a new version, Copy as code and Open the Test tab (ui-payload-builder.ts:1017–1022 has separate button blocks)",
-  },
+  pendingReasons: {},
 };
