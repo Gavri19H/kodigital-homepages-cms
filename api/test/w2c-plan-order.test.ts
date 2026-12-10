@@ -43,13 +43,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it("draws the plans in the stored order 1, 4, 12 week, not the offer's 4, 1, 12", async () => {
-  const { renderPlans } = await vi.importActual<typeof import("../src/public/leadgen/dynamic/l9/client/plans")>(client + "plans");
+  const { renderPlans } = await vi.importActual<{
+    renderPlans(host: never, settings: never, state: never, variant: string, format: (text: string) => string): void;
+  }>(client + "plans");
   const { initOfferPage } = await vi.importActual<{ initOfferPage(quote: string): void }>(client + "offer");
   initOfferPage("walk-order");
   const host = new PlanElement("div");
   host.dataset.l9Look = "list";
   const state = { key: "walk", answer, views: new Map() };
-  renderPlans(host as unknown as HTMLElement, stored as never, state as never, "A", text => text);
+  renderPlans(host as never, stored as never, state as never, "A", text => text);
   const drawn = host.querySelectorAll("[data-l9-plan]").map(node => node.getAttribute("data-l9-plan"));
   expect(drawn).toEqual(["1_week", "4_week", "12_week"]);
   // Picked first still follows the stored choice, not the first drawn row.
@@ -57,7 +59,9 @@ it("draws the plans in the stored order 1, 4, 12 week, not the offer's 4, 1, 12"
 });
 
 it("keeps the offer order when no list is stored, and ignores stored keys the offer does not sell", async () => {
-  const { shownPlans } = await vi.importActual<typeof import("../src/public/leadgen/dynamic/l9/client/plans")>(client + "plans");
+  const { shownPlans } = await vi.importActual<{
+    shownPlans(products: OfferProduct[], props: { products?: string[] }): OfferProduct[];
+  }>(client + "plans");
   expect(shownPlans(answer.products, {}).map(p => p.key)).toEqual(["4_week", "1_week", "12_week"]);
   expect(shownPlans(answer.products, { products: ["12_week", "gone", "1_week", "12_week"] }).map(p => p.key))
     .toEqual(["12_week", "1_week"]);

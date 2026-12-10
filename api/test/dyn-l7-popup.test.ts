@@ -59,12 +59,13 @@ function popupDocument(config: LgSectionConfig[], fallback: boolean) {
   const doc = Object.assign(miniDocument(`<html><head></head><body><main id="${fallback ? "frame" : "lg-funnel-root"}">
     <article>${markup}</article><footer></footer></main></body></html>`), {
     activeElement: null as MiniNode | null,
+    focusOptions: undefined as { preventScroll?: boolean } | undefined,
     createComment: () => new MiniNode("#comment", 8),
   });
   function wire(el: MiniNode) {
     return Object.assign(el, {
       dataset: {}, tabIndex: ["A", "BUTTON", "INPUT"].includes(el.tagName) ? 0 : -1,
-      focus: () => { doc.activeElement = el; },
+      focus: (options?: { preventScroll?: boolean }) => { doc.activeElement = el; doc.focusOptions = options; },
       remove: () => el.parentNode?.removeChild(el),
       replaceChild(child: MiniNode, old: MiniNode) {
         child.parentNode?.removeChild(child);
@@ -218,6 +219,14 @@ describe("L7 pop-up pages", () => {
     h.answers.membership = "guest";
     h.open();
     expect(h.find("[data-lg-node]").hidden).toBe(true);
+  });
+
+  // W2-C (2): walk P1 at 1280 opened scrolled 198 px down its own scroll box (focus jumped to a lower control).
+  it("focuses the first control without scrolling a tall sheet past its headline", () => {
+    const h = visit({ theme: { shape: "sheet" } });
+    h.open("notice", "pointer");
+    expect(h.document.activeElement).toBe(h.find("#terms"));
+    expect(h.document.focusOptions).toEqual({ preventScroll: true });
   });
 
   it("moves the section into a themed sheet and restores its position, focus, scroll and inline styles after 200 ms", () => {
