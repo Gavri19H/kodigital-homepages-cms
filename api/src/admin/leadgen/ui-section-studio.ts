@@ -5238,13 +5238,27 @@ function studioInspectorClient(live: boolean): string {
       if (target && target.format === undefined && target.type === 'MultiChoiceCardGroup') {
         if (node.type !== 'MultiChoiceCardGroup') { return false; }
         var multiLook = node.props && node.props.dyn && node.props.dyn.choice_look ? node.props.dyn.choice_look.look : undefined;
-        if (multiLook === target.look) { return false; }
+        // R5-REV-B: "2 per row" / "3 per row" are Icon cards with design_overrides.columns ("Answers per row").
+        var multiColumns = node.design_overrides ? node.design_overrides.columns : undefined;
+        var perRow = multiColumns === 2 || multiColumns === 3;
+        if (target.columns !== undefined ? (multiLook === undefined && multiColumns === target.columns)
+          : (multiLook === target.look && !(target.look === undefined && perRow))) { return false; }
         if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
-        if (target.look !== undefined) {
+        if (target.columns !== undefined) {
+          ensureObj(node, 'design_overrides').columns = target.columns;
+        } else if (target.look === undefined && perRow) {
+          delete node.design_overrides.columns;
+          cleanupEmpty(node, 'design_overrides');
+        }
+        // A per-row look is Icon cards: no choice_look.look.
+        var wantLook = target.columns !== undefined ? undefined : target.look;
+        if (multiLook === wantLook) {
+          // the look is already right; only the column count changed
+        } else if (wantLook !== undefined) {
           var multiGroup = ensureObj(ensureObj(ensureObj(node, 'props'), 'dyn'), 'choice_look');
-          multiGroup.look = target.look;
+          multiGroup.look = wantLook;
           // R5-A4: Circle side belongs to List with circles only (the choice_look validator refuses it elsewhere).
-          if (target.look !== 'list_circles') { delete multiGroup.circle_side; }
+          if (wantLook !== 'list_circles') { delete multiGroup.circle_side; }
         } else {
           delete node.props.dyn.choice_look.look;
           delete node.props.dyn.choice_look.circle_side;

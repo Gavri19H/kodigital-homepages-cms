@@ -344,6 +344,8 @@ const displayScript = `
       }, record);
     }
     function paintSwatch(select) {
+      // A widget can redraw (and detach) the select before its change event reaches the root.
+      if (!select.parentNode) return;
       var swatch = select.parentNode.querySelector('[data-insp-swatch]');
       if (!swatch) return;
       var colour = select.value;

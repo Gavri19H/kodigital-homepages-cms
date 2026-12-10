@@ -171,19 +171,44 @@ function unitsScript(choice: boolean): string {
     });
   }
 
+  // R5-REV-A: a failed questions request says so in plain words instead of leaving a silent, short list.
+  var FOLLOW_FAILED = 'Could not load the questions of this funnel, so some may be missing here. ' +
+    'The saved link is kept. Reload the page to try again.';
+  function followNotice(root, text) {
+    var row = root.querySelector('[data-l2="units-follow-row"]');
+    if (!row) { return; }
+    var note = row.querySelector('[data-l2="units-follow-error"]');
+    if (!text) {
+      if (note) { note.hidden = true; note.textContent = ''; }
+      return;
+    }
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'form-help';
+      note.setAttribute('data-l2', 'units-follow-error');
+      note.setAttribute('role', 'status');
+      row.appendChild(note);
+    }
+    note.textContent = text;
+    note.hidden = false;
+  }
+
   function loadFollow(root) {
     if (typeof fetch !== 'function') { return; }
     var request = {};
     root.l2FollowRequest = request;
+    var failed = false;
     function variables(quotes) {
       return Promise.all(quotes.map(function (quote) {
         return readJson('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
-          .catch(function () { return { groups: [] }; });
+          .catch(function () { failed = true; return { groups: [] }; });
       }));
     }
     var quoteId = quoteIdFor(root);
     (quoteId ? variables([quoteId]) : usageQuoteIds(root).then(variables)).then(function (lists) {
-      if (root.l2FollowRequest !== request || !lists.length) { return; }
+      if (root.l2FollowRequest !== request) { return; }
+      followNotice(root, failed ? FOLLOW_FAILED : '');
+      if (!lists.length) { return; }
       var items = [];
       var seen = Object.create(null);
       lists.forEach(function (data) {
@@ -195,7 +220,9 @@ function unitsScript(choice: boolean): string {
       });
       root.l2FollowItems = items;
       renderFollow(root, field(root, 'follow').value);
-    }).catch(function () {});
+    }).catch(function () {
+      if (root.l2FollowRequest === request) { followNotice(root, FOLLOW_FAILED); }
+    });
   }
 
   function readControls(root) {

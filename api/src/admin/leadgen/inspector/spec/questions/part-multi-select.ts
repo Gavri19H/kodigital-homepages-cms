@@ -52,15 +52,19 @@ const bindings: Record<ControlId, Binding> = {
   [unitPair]: { kind: "widget", widget: "units", covers: [unitPair], owns: ["props.dyn.choice_units"] },
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
   // R5-A2. The Studio hook (studio.swapType) stores the K5a-13 choice_look.look on the same Multi-select part;
-  // Icon cards = no look (today's cards). Multi-select has no buttons type; the per-row looks are column counts.
+  // Icon cards = no look (today's cards). R5-REV-B: "2 per row" / "3 per row" are Icon cards stored with
+  // design_overrides.columns, the same storage as "Answers per row". Buttons stays unavailable: a Multi-select
+  // has no buttons type and choice_look has no buttons look for it (dynamic/l2/choice-look.ts isLookForPart).
   [control("style/look")]: {
-    kind: "swap", unavailable: ["Buttons", "2 per row", "3 per row"],
+    kind: "swap", unavailable: ["Buttons"],
     options: [
       { option: "List with tick boxes", type: "MultiChoiceCardGroup", look: "list_ticks" },
       { option: "List with circles", type: "MultiChoiceCardGroup", look: "list_circles" },
       { option: "Picture on the right", type: "MultiChoiceCardGroup", look: "picture_right" },
       { option: "Pills", type: "MultiChoiceCardGroup", look: "pills" },
       { option: "Icon cards", type: "MultiChoiceCardGroup" },
+      { option: "2 per row", type: "MultiChoiceCardGroup", columns: 2 },
+      { option: "3 per row", type: "MultiChoiceCardGroup", columns: 3 },
     ],
   },
 

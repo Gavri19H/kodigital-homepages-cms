@@ -94,9 +94,10 @@ it("draws the Multi-select Look enabled, shows the stored look, and opening or r
   expect(look.querySelector("[data-insp-pending-note]")).toBeNull();
   const buttons = look.querySelectorAll("[data-insp-option]");
   expect(buttons.filter(button => !button.hasAttribute("disabled")).map(button => button.getAttribute("data-insp-option")))
-    .toEqual(["List with tick boxes", "List with circles", "Picture on the right", "Pills", "Icon cards"]);
+    .toEqual(["List with tick boxes", "List with circles", "Picture on the right", "Pills", "Icon cards", "2 per row", "3 per row"]);
+  // R5-REV-B: the per-row looks are bound to design_overrides.columns; a Multi-select has no Buttons storage.
   expect(buttons.filter(button => button.hasAttribute("disabled")).map(button => button.getAttribute("data-insp-option")))
-    .toEqual(["Buttons", "2 per row", "3 per row"]);
+    .toEqual(["Buttons"]);
   expect(look.querySelectorAll('[aria-pressed="true"]').map(button => button.getAttribute("data-insp-option"))).toEqual(["Icon cards"]);
   buttons.find(button => button.getAttribute("data-insp-option") === "Icon cards")!.click();
   expect(inspector.changes()).toEqual([]);
