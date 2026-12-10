@@ -99,6 +99,19 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Glow", stored: "glow" },
     ],
   },
+  // W2-E: the whole timing object is one setting (catalogue FINISH_NOTE), so a pick replaces it and
+  // "Always" removes it; no stale fields survive a switch. Timer and Button-authored part/until
+  // timings match no option and read as Custom (kept) until the operator picks.
+  // l4/shared/timing-plan.ts:31 accepts { mode: "valid_answers" }; l4/client/timing.ts:68–110 greys
+  // (aria-disabled) and disables Continue until the screen's answers are valid.
+  [control("can-be-tapped")]: {
+    kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
+    absentOption: "Always",
+    valueMap: [
+      { option: "When the answers on this screen are valid", stored: { mode: "valid_answers" } },
+      { option: "When a part finishes", stored: { mode: "visual", after: "unlock" } },
+    ],
+  },
   [control("which-part")]: {
     kind: "scalar", owner: "section", path: "continue_timing.part", key: "K5b-43", absentOption: "",
   },
@@ -117,7 +130,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
   [control("height")]: "Custom height needs the pixel measurement from dragging the edge. It has no fixed chip value.",
   [control("side-by-side-with-the-next-part")]: "Section validation rejects layout.row on a ContinueButton. Pairing also edits its neighbour.",
-  [control("can-be-tapped")]: "A section scalar on continue_timing.mode leaves stale timing fields on a switch and an invalid object on reset. The timing must be replaced or cleared together.",
 };
 
 const bound = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
