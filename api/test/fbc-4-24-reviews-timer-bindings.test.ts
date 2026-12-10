@@ -87,10 +87,12 @@ describe.each(entries)("$entry catalogue bindings", ({ entry, type, node: makeNo
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     for (const [id, binding] of Object.entries(std(entry))) {
-      // contract §5, L4-27. Reviews now has a valid tile. Timer's tile still needs a picked timer_id.
-      if (binding.kind === "scalar" && ((type === "Timer" && binding.key.startsWith("existing:")) ||
-          (binding.forTypes && !binding.forTypes.includes(type)))) {
-        expect(pending, id).toContain(id);
+      // contract §5, L4-27. Reviews has a valid tile; FULL-INT (P12 hunk 2a): the Timer conformance sample carries a
+      // picked timer_id, so the Timer keeps std()'s existing: keys too.
+      if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes(type)) {
+        // R6-P11 (P11 hunk 2): Reviews binds pull_up itself (forTypes ["Reviews"]); otherwise the control stays pending.
+        if (spec.bindings[id]) expect((spec.bindings[id] as { forTypes?: string[] }).forTypes, id).toEqual([type]);
+        else expect(pending, id).toContain(id);
       } else expect(spec.bindings[id], id).toEqual(binding);
     }
     for (const [id, b] of Object.entries(spec.bindings)) {
