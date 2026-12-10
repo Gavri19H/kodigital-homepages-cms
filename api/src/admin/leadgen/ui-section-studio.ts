@@ -4777,6 +4777,9 @@ function studioInspectorClient(live: boolean): string {
         // write targets the copy, never the shared original.
         copied = true;
         state.public_id = body.public_id;
+        // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
+        // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
+        state.revision = null;
         liveCount = 0;
         notice.hidden = true;
         if (!inspectorApi.canSave()) { return openCopy(); }
@@ -5036,32 +5039,55 @@ function studioInspectorClient(live: boolean): string {
     }
     return columns;
   }
+  // Nothing of the section changed: no request at all. The reply stands in for the
+  // section as opened so other records (progress, checkout…) still save their own edits.
+  function unchangedSectionReply() {
+    var body = Object.assign({ public_id: state.public_id }, savedSectionBody);
+    return {
+      ok: true, status: 200, headers: { get: function () { return null; } },
+      json: function () { return Promise.resolve(body); }
+    };
+  }
+  var saveInFlight = false;
   function submitInspectorSection(url, options) {
+    saveInFlight = true;
+    function settled() { saveInFlight = false; }
+    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+      function (error) { settled(); throw error; });
+  }
+  function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
     function send() {
       var body = collectSection();
-      if (savedSectionBody) {
-        var mapsEdited = inspectorMapsEdited(sectionEdit);
-        Object.keys(body).forEach(function (key) {
-          if ((mapPath(key) && !mapsEdited) ||
-              (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
-            delete body[key];
-          }
-        });
-      }
-      if (options.method === 'PATCH' && !Object.keys(body).length) {
-        // Only a different owner (e.g. the funnel theme) needs its save handler.
-        var unchanged = Object.assign({ public_id: state.public_id }, savedSectionBody);
-        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(unchanged); } });
+      var submitted = JSON.stringify(body);
+      options.body = submitted;
+      if (!savedSectionBody) { return fetch(url, options); }
+      // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
+      var mapsEdited = inspectorMapsEdited(sectionEdit);
+      Object.keys(body).forEach(function (key) {
+        if ((mapPath(key) && !mapsEdited) ||
+            (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
+          delete body[key];
+        }
+      });
+      if (options.method === 'PATCH') {
+        // "The editor never writes a value you did not change": send only the columns that
+        // differ from the section as opened. An untouched column could overwrite another
+        // operator's newer edit, and the opened revision makes the server refuse a save made
+        // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
+        if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
+        if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
-        if (reply.ok && savedSectionBody) {
+        if (reply.ok) {
+          var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+          if (tag) { state.revision = tag; }
           Object.assign(savedSectionBody, JSON.parse(options.body));
-          if (body.content_json) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
+          if (body.content_json && inspectorApi.acceptSavedParts) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          inspectorApi.refreshChanges(true);
+          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
         }
         return reply;
       });
@@ -21271,6 +21297,41 @@ const SECTION_STUDIO_SCRIPT = (
       design_overrides: state.design_overrides || null
     }${inspector || dyn ? ")" : ""};
   }
+${inspector ? "" : `
+  // "The editor never writes a value you did not change": a PATCH carries only the columns
+  // that differ from the section as opened, and nothing at all when none do. The opened copy
+  // is read from a clone, so the save-time rewrites in collectSection still run only on Save.
+  var openedSectionBody = null;
+  function sectionAsOpened() {
+    var live = state;
+    state = cloneJson(live);
+    try { return cloneJson(collectSection()); } finally { state = live; }
+  }
+  function submitClassicSection(url, options) {
+    var body = collectSection();
+    var submitted = JSON.stringify(body);
+    if (options.method === 'PATCH' && openedSectionBody) {
+      Object.keys(body).forEach(function (key) {
+        if (JSON.stringify(body[key]) === JSON.stringify(openedSectionBody[key])) { delete body[key]; }
+      });
+      if (!Object.keys(body).length) {
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ public_id: state.public_id }); } });
+      }
+    }
+    options.body = JSON.stringify(body);
+    if (options.method === 'PATCH' && state.revision) {
+      options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision });
+    }
+    return fetch(url, options).then(function (reply) {
+      if (reply.ok) {
+        openedSectionBody = JSON.parse(submitted);
+        var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+        if (tag) { state.revision = tag; }
+      }
+      return reply;
+    });
+  }
+`}
   // §8.2 save-time warning: the (saved) pair matches zero active Offers —
   // non-blocking, but never silent.
   function renderZeroOffersWarning() {
@@ -21544,11 +21605,10 @@ const SECTION_STUDIO_SCRIPT = (
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      ${inspector ? "submitInspectorSection" : "fetch"}(url, {
+      ${inspector ? "submitInspectorSection" : "submitClassicSection"}(url, {
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }${inspector ? "" : `,
-        body: JSON.stringify(collectSection())`}
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
@@ -21657,8 +21717,64 @@ const SECTION_STUDIO_SCRIPT = (
     watched[wi].addEventListener('input', markDirty);
     watched[wi].addEventListener('change', markDirty);
   }${inspector ? `
-  installInspectorSaveGuard();` : ""}
-
+  installInspectorSaveGuard();
+  // INT-M18: L1-29/L2's guard captures the opened section when the V2 engine is mounted; otherwise
+  // R1-b2 captures the served form before first paint, selection or any operator input.
+  if (!savedSectionBody && state.section_settings_loaded) { savedSectionBody = cloneJson(collectSection()); }
+  // Save stays off while nothing has changed, as the changes panel says. Some controls
+  // (the headline strip) change the section without marking it dirty, so the served
+  // fields and the section model are also compared with the section as opened.
+  function sectionLooksChanged() {
+    if (!savedSectionBody) { return true; }
+    function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
+    var sub = value('lg-section-subheadline');
+    var now = {
+      section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
+      headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
+      continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      design_overrides: state.design_overrides || null
+    };
+    return Object.keys(now).some(function (key) {
+      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
+  }
+  function refreshSaveEnabled() {
+    if (!saveBtn || !state.public_id || saveInFlight) { return; }
+    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+      (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0) || sectionLooksChanged());
+  }
+  if (saveBtn && state.public_id) {
+    inspectorApi.studio.on('change', refreshSaveEnabled);
+    if (inspectorApi.on) { inspectorApi.on('changes', refreshSaveEnabled); }
+    // The headline strip edits the section without marking it dirty; the engine's Save
+    // guard reads dirty too.
+    ['lg-section-headline', 'lg-section-subheadline'].forEach(function (id) {
+      var strip = document.getElementById(id);
+      if (strip) { strip.addEventListener('input', markDirty); }
+    });
+    // Document listeners run after the control's own handler has updated the model.
+    ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
+      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
+    });
+    refreshSaveEnabled();
+  }` : ""}
+${inspector ? "" : `
+  if (state.public_id) { openedSectionBody = sectionAsOpened(); }${dyn ? `
+  if (hasSectionGroups && !dynSectionReady) {
+    // The section's own columns (pop-up, timing…) arrive after first paint. Add them to
+    // the opened copy once loaded, so an untouched stored setting is never re-sent.
+    var rememberOpenedColumns = rememberDynSection;
+    rememberDynSection = function (section) {
+      rememberOpenedColumns(section);
+      rememberDynSection = rememberOpenedColumns;
+      Promise.resolve().then(function () {
+        if (!openedSectionBody || !dynSectionReady) { return; }
+        var opened = sectionAsOpened();
+        dynSectionKeys.forEach(function (key) { if (key in opened) { openedSectionBody[key] = opened[key]; } });
+      });
+    };
+  }` : ""}`}
   // --- first paint ---------------------------------------------------------------------------
   renderDirtyIndicator();
   updatePendingUi();
@@ -21739,7 +21855,8 @@ const SECTION_STUDIO_SCRIPT = (
   if (savedSectionBody) {
     // First paint applies the existing auto-advance eligibility rule, before operator input.
     savedSectionBody.continue_mode = state.continue_mode || 'button';
-    inspectorApi.refreshChanges(true);
+    // INT-M18: R1-b2 also captures savedSectionBody without the V2 engine (no refreshChanges there).
+    if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
   }
   studioBooted = true;
   Object.keys(studioModulesByKey).forEach(mountStudioModule);` : ""}

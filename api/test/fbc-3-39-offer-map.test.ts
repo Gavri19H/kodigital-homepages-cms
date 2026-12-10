@@ -176,21 +176,35 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 
     expect(studio.ui.api.collectOwners()).toEqual([]);
     const writes = db.prepare("SELECT total_changes() AS writes");
     const before = writes.get();
-    const body = await studio.save();
-    expect(JSON.stringify(body.answer_maps)).toBe(original);
-    expect(body.selected_offers).toEqual(studio.input.selected_offers);
+    // R1-b2 ruling: an untouched Save is disabled and sends nothing (the map above is collected byte for byte).
+    const saveButton = studio.document.getElementById("lg-section-save")!;
+    expect(saveButton.disabled).toBe(true);
+    saveButton.click();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(studio.patches).toEqual([]);
     expect(writes.get()).toEqual(before);
   });
 
   it("opens the Mapping drawer without admitting a section edit or dropping answer_maps from the PATCH", async () => {
-    const { ui, input, button, document, save } = await openStudio(db);
+    const { ui, input, button, document, save, patches } = await openStudio(db);
     const before = storedMaps(db);
     button.click();
     expect(document.querySelector('[data-studio-drawer-tab="mapping"]')!.focused).toBe(true);
     expect(document.querySelector('[data-studio-drawer-panel="mapping"]')!.hidden).toBe(false);
     const changes = ui.api.collectOwners();
+    // R1-b2 ruling: opening the drawer is not an edit, so Save stays disabled and sends nothing.
+    const saveButton = document.getElementById("lg-section-save")!;
+    expect(saveButton.disabled).toBe(true);
+    saveButton.click();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(patches).toEqual([]);
+    // A real edit sends only its own column, so the stored answer_maps are never dropped or rewritten.
+    const name = document.getElementById("lg-section-name")!;
+    name.value = "Credit Score renamed";
+    name.fire("input");
     const body = await save();
-    expect(JSON.stringify(body.answer_maps)).toBe(JSON.stringify(input.answer_maps));
+    expect(body).toEqual({ section_name: "Credit Score renamed" });
+    expect(ui.collectSection().answer_maps).toEqual(input.answer_maps);
     expect(changes).toEqual([]);
     expect(storedMaps(db)).toEqual(before);
   });

@@ -110,7 +110,12 @@ it("renames a nested question and its group, saves through PATCH and reopens fro
   expect(ui.studio.state().content).toEqual(saved.content_json);
   const writes = db.prepare("SELECT total_changes() AS count");
   const untouched = writes.get();
-  await ui.save();
+  // R1-b2 ruling: an untouched Save is disabled and sends nothing.
+  const saveButton = ui.document.getElementById("lg-section-save")!;
+  expect(saveButton.disabled).toBe(true);
+  saveButton.click();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(ui.fetch.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
   expect(writes.get()).toEqual(untouched);
 
   ui.edit(ui.row("group"))("  Contact questions  ");
