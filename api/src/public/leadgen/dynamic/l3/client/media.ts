@@ -66,6 +66,8 @@ export const mediaHooks: Partial<LgDynHooks> = {
       video.style.aspectRatio = img.style.aspectRatio;
       video.style.objectFit = img.style.objectFit;
       video.style.objectPosition = img.style.objectPosition;
+      // The picture's own Corners ride its inline style (presets.ts renderImageBlockMedia), not its class.
+      video.style.borderRadius = img.style.borderRadius;
       img.hidden = true;
     }
     video.addEventListener("error", () => {

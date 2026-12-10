@@ -25,6 +25,8 @@ const title = { ...visual, key: "existing:props.title", path: "props.title", abs
 // visual-model.ts:437–447,534. A valid saved Visual can omit scale. Its first scale edit then needs both required fields.
 const scaleSettings = "NEEDS: L1-G4-21. Initialize the optional scale with zones and you_label before writing a nested setting on an older Visual.";
 
+const scaleParent = { path: "props.scale", value: defaultVisualProps("scale").scale };
+
 const zones = "part-scale/content/zones-2-to-6";
 // visual-model.ts:64,388–407: 2 to 6 zones { upto, label, tone? } with rising upper limits, so rows keep their order.
 // zone_messages point at zones by index (visual-model.ts:409–425): a referenced zone and those before it stay.
@@ -63,6 +65,10 @@ export const part: EntrySpecPart = {
       ...visual, key: "existing:props.scale.you_label", path: "props.scale.you_label",
       parent: { path: "props.scale", value: defaultVisualProps("scale").scale },
     },
+    // W2-I (walk-fit 40 BMI summary): the title row above the track (client/scale.ts:212–232). Both settings are
+    // stored inside the optional scale object, so a first edit on an older Visual stores the neutral default scale too.
+    "part-scale/content/show-the-title-on-the-page": { ...scaleKey("K7a-34"), parent: scaleParent },
+    "part-scale/content/reference-mark": { ...scaleKey("K7a-35"), absentOption: "", parent: scaleParent },
     // dynamic/l6/visual-model.ts:553–556. This setting is stored outside the optional scale object.
     "part-scale/style/grid-lines-behind": { ...scaleKey("K7a-13"), valueMap: [
       { option: "None", stored: "none" }, { option: "Dashed", stored: "dashed" },
@@ -80,8 +86,6 @@ export const part: EntrySpecPart = {
     "part-scale/animation/number-counts-up-with-the-marker": { ...scaleKey("K7a-19"), presence: { on: {} } },
   },
   pendingReasons: {
-    "part-scale/content/show-the-title-on-the-page": scaleSettings,
-    "part-scale/content/reference-mark": scaleSettings,
     "part-scale/content/numbers-under-the-zone-edges": scaleSettings,
     "part-scale/content/message-for-the-visitor-s-zone": "NEEDS: L1-G4-22. Pick a zone by name for each distinct stored zone index (visual-model.ts:421–427).",
     "part-scale/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Scale look.",
