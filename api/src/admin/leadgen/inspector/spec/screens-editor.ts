@@ -60,6 +60,12 @@ const bindings: Record<ControlId, Binding> = {
     kind: "widget", widget: "dyn-group", owner: "section", config: { groupKey: "continue_timing" },
     owns: ["continue_timing", "continue_mode"], covers: [whenToMove],
   },
+  // Section dyn.reveal (K7b-31): one widget writes the whole object so "All at once" removes it,
+  // never leaving a gap without "one_by_one" (l5 validateSectionReveal).
+  [timing("Parts appear")]: {
+    kind: "widget", widget: "section-reveal", owner: "section",
+    owns: ["dyn.reveal"], covers: [timing("Parts appear"), timing("Gap between parts")],
+  },
   [timing("Screen timeline (read-only)")]: computed("studio:outline:screen-timeline"),
 
   [part("Arrange")]: studio("outline:arrange"),
@@ -159,9 +165,6 @@ progressSteps(look("Progress"), "progress_hidden");
 const sectionFields = "NEEDS: L1-41";
 const pendingReasons: Record<ControlId, string> = {
   [part("Name in the outline")]: "NEEDS: L2-12 part-name field",
-  // L7b-17 accepts K7b-31 at reveal. The Studio exposes dyn.reveal, which rule 4 cannot match to that key.
-  [timing("Parts appear")]: sectionFields,
-  [timing("Gap between parts")]: sectionFields,
   // Rule 4 probes these leaves without the required timer/visual mode. The legacy group
   // reads its own inputs, so merely claiming the neighbouring rows in covers loses edits.
   [timing("Move on after")]: sectionFields,

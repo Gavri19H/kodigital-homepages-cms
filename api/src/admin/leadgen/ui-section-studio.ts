@@ -86,6 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { CATALOGUE } from "./inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
@@ -3849,6 +3850,11 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // ---------------------------------------------------------------------------
 
 const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
+// Every part panel, plus the section's own settings, opened when the section (not a part) is selected
+// (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
+export const STUDIO_INSPECTOR_ENTRIES: readonly string[] = [
+  ...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), "section-settings",
+];
 
 export function renderSectionStudio(
   view: StudioSectionView,
@@ -3880,7 +3886,7 @@ export function renderSectionStudio(
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id);
   const inspectorHtml = inspector
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
     return studioModules.filter(mod => mod.region === region).map(mod =>

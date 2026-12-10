@@ -27,5 +27,6 @@ import "./funnel-board";
 import "./flow-settings";
 import "./checkout";
 export { publishFieldsScript } from "./publish";
+import "./section-reveal";
 
 export { inspectorWidgets } from "../adapter";
