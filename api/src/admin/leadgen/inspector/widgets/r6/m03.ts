@@ -49,9 +49,16 @@ const script = `
     return node || null;
   }
   function eligible(node) {
-    // R6 C-13: the Studio's row eligibility (placement parts + the Button).
-    if (typeof rowEligible === 'function') return rowEligible(node);
+    // R6 C-13: side-by-side rows also take the Button (ContinueButton); its other placement stays the Quote Builder's.
+    if (node && node.type === 'ContinueButton') return true;
     return typeof placementEligible === 'function' ? placementEligible(node) : true;
+  }
+  // R6 C-13: the Studio's own row helper (joinRowBeside) refuses placement-excluded parts. For this action only, the
+  // Button (ContinueButton) may join a row; the Studio script itself is unchanged (flag-off Studio stays byte-identical).
+  function withButtonRows(run) {
+    var original = placementEligible;
+    placementEligible = function (node) { return original(node) || (!!node && node.type === 'ContinueButton'); };
+    try { run(); } finally { placementEligible = original; }
   }
   function members(list, rowId) {
     var n = 0;
@@ -136,11 +143,11 @@ const script = `
       if (studio && typeof studio.afterModelChange === 'function') studio.afterModelChange();
     } else if (info.row) {
       // The next part joins this part's row.
-      joinRowBeside(info.next.question_id, node.question_id, 'right');
+      withButtonRows(function () { joinRowBeside(info.next.question_id, node.question_id, 'right'); });
       if (current() !== node && studio && typeof studio.select === 'function') studio.select(node.question_id);
     } else {
       // This part joins the next part's row, or the two start a new row.
-      joinRowBeside(node.question_id, info.next.question_id, 'left');
+      withButtonRows(function () { joinRowBeside(node.question_id, info.next.question_id, 'left'); });
     }
     refresh();
   });

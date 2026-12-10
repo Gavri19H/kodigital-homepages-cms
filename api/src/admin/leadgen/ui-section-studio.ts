@@ -7903,10 +7903,6 @@ const SECTION_STUDIO_SCRIPT = (
   function placementEligible(node) {
     return !!node && typeMeta(node.type).scope !== 'frame' && typeMeta(node.type).placement_excluded !== true;
   }
-  // R6 C-13: side-by-side rows also take the Button (ContinueButton); its other placement stays the Quote Builder's.
-  function rowEligible(node) {
-    return placementEligible(node) || (!!node && node.type === 'ContinueButton' && typeMeta(node.type).scope !== 'frame');
-  }
   // row-id shape [A-Za-z0-9_-] ≤64 (content-schema.ts PLACEMENT_ROW_ID_RE) — a
   // stored token, never CSS. base36 time + random keeps it short + collision-safe.
   function newRowId() {
@@ -7980,7 +7976,7 @@ const SECTION_STUDIO_SCRIPT = (
     if (draggedQid === hostQid) { return false; }
     var d = findRef(draggedQid), h = findRef(hostQid);
     if (!d || !h) { return false; }
-    if (!rowEligible(d.node) || !rowEligible(h.node)) { return false; }
+    if (!placementEligible(d.node) || !placementEligible(h.node)) { return false; }
     if (subtreeMaxContainerDepth(d.node, h.depth) > MAX_DEPTH) { return false; }
     var hostParentQid = h.parent ? h.parent.question_id : null;
     if (hostParentQid && isInSubtree(d.node, hostParentQid)) { return false; }
@@ -7996,7 +7992,7 @@ const SECTION_STUDIO_SCRIPT = (
   function joinRowBeside(draggedQid, hostQid, side) {
     var d = findRef(draggedQid), h = findRef(hostQid);
     if (!d || !h || draggedQid === hostQid) { return; }
-    if (!rowEligible(d.node) || !rowEligible(h.node)) {
+    if (!placementEligible(d.node) || !placementEligible(h.node)) {
       showRefusal('Side-by-side rows are a Section-element layout \\u2014 funnel-layout items are placed in the Quote Builder.');
       return;
     }
