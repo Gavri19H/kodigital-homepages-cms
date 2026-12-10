@@ -32,4 +32,6 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "checkout",
   "account-messages",
   "publish",
+  "timer-pick",
+  "scratch-content",
 ]);

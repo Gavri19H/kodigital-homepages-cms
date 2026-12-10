@@ -27,6 +27,19 @@ export const part: EntrySpecPart = {
       forTypes: L3_CONTAINER_TYPES, absentOption: "",
     },
     [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    // K6a-34 (dynamic/l3/options.ts L6a-26): absent = no check, the same as Parts I add. No seed: a new card has
+    // no text or picture child yet, so Text or Picture would fail the check until one is added.
+    [`${entry}/content/under-the-cover`]: {
+      kind: "scalar", owner: "part", key: "K6a-34", path: "props.dyn.scratch.under_cover", forTypes: L3_CONTAINER_TYPES,
+      absentOption: "Parts I add", valueMap: [
+        { option: "Text", stored: "text" }, { option: "Picture", stored: "picture" }, { option: "Parts I add", stored: "parts_i_add" },
+      ],
+    },
+    // The revealed copy is the card's first text part; the cover is a theme role or the first picture (widgets/scratch-content.ts).
+    [`${entry}/content/hidden-text`]: {
+      kind: "widget", widget: "scratch-content", owns: ["props.dyn.scratch.cover", "children"],
+      covers: [`${entry}/content/hidden-text`, `${entry}/content/cover`], config: { cover: `${entry}/content/cover` },
+    },
     // dynamic/l3/options.ts:1089–1092,1106–1117,1144–1148.
     [entry + "/style/cover-pattern"]: {
       ...scratchKey("K6a-36"), absentOption: "Plain", valueMap: [
@@ -63,9 +76,6 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: {
-    [`${entry}/content/under-the-cover`]: "NEEDS: L1-G4-21. K6a-34 requires a matching text or picture child distinct from the cover (dynamic/l3/options.ts:1134–1143).",
-    [`${entry}/content/hidden-text`]: "NEEDS: a child text editor. The revealed copy belongs to the container's text parts.",
-    [`${entry}/content/cover`]: "NEEDS: a cover picker that keeps the current theme role and offers A picture when the container has an ImageBlock.",
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Scratch card look.",
     [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor that reads the custom height from dragging the edge.",
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that puts both neighbouring parts in the same row.",

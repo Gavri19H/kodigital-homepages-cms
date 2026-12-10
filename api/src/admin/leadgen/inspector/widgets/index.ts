@@ -27,5 +27,7 @@ import "./funnel-board";
 import "./flow-settings";
 import "./checkout";
 export { publishFieldsScript } from "./publish";
+import "./timer-pick";
+import "./scratch-content";
 
 export { inspectorWidgets } from "../adapter";

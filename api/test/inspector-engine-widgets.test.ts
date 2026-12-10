@@ -5,10 +5,10 @@ import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/wid
 describe("inspector widget registry", () => {
   // contract ENGINE-EXT C8 (L1-X06) + L10-28 funnel widgets (L10-WREG) — integrator merge
   // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-  it("loads all 32 widgets in contract order with their owner lanes", () => { // contract fn-publish, L10-45
+  it("loads all 34 widgets in contract order with their owner lanes", () => { // contract fn-publish, L10-45; R1-tm timer-pick, scratch-content
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(32); // contract fn-publish, L10-45
+    expect(widgets).toHaveLength(34); // contract fn-publish, L10-45; R1-tm timer-pick, scratch-content
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -43,6 +43,8 @@ describe("inspector widget registry", () => {
       ["checkout", "9a"],
       ["account-messages", "9a"],
       ["publish", "10"], // contract fn-publish, L10-45
+      ["timer-pick", "7b"], // R1-tm: part-timer "Timer (from Funnel › Values)"
+      ["scratch-content", "6a"], // R1-tm: part-scratch "Hidden text" and "Cover"
     ]);
   });
 
@@ -55,6 +57,6 @@ describe("inspector widget registry", () => {
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
     // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-    expect(inspectorWidgets()).toHaveLength(32); // contract fn-publish, L10-45
+    expect(inspectorWidgets()).toHaveLength(34); // contract fn-publish, L10-45; R1-tm timer-pick, scratch-content
   });
 });

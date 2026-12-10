@@ -163,11 +163,15 @@ describe("part-timer keys (K7b-33, K7b-12, K7b-13, K7b-14)", () => {
     expect(kept.client.collect(odd)).toEqual({ changed: false, record: odd });
   });
 
-  it("binds Position and keeps the unavailable format fields and Values picker pending", () => {
+  it("binds Position and the Values timer picker, and keeps the unavailable format fields pending", () => {
     // contract part-timer Position, L4-27
     expect(spec.bindings["part-timer/style/position"]).toMatchObject({ owns: ["props.dyn.stick"] });
-    for (const id of ["part-timer/content/show", "part-timer/content/words-under-the-digits",
-      "part-timer/content/timer-from-funnel-values"]) {
+    // R1-tm: review MAJOR 1 — the picker is the required K7b-15 props.timer_id (widgets/timer-pick.ts).
+    expect(spec.bindings["part-timer/content/timer-from-funnel-values"]).toMatchObject({
+      kind: "widget", widget: "timer-pick", owns: ["props.timer_id"],
+      covers: ["part-timer/content/timer-from-funnel-values", "part-timer/content/btns-2"],
+    });
+    for (const id of ["part-timer/content/show", "part-timer/content/words-under-the-digits"]) {
       expect(spec.bindings[id], id).toBeUndefined();
       expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     }
