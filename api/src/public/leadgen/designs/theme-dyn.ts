@@ -256,5 +256,14 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
   return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock +
-    partShapeCss(vars, record) + pageLinkCss(record);
+    partShapeCss(vars, record) + pageLinkCss(record) + cardSlotLayoutCss + answerFontCss;
 }
+
+// A button does not inherit the page font. Every answer button takes the
+// theme font; the zero-specificity root lets any authored font still win.
+const answerFontCss = ":where(#lg-funnel-root) button[data-lg-choice]{font-family:inherit}";
+
+// The chrome widens a columns or grid part to the page on a wide screen. In a
+// card slot that puts the part past the card's edges, so it stays in the card.
+const cardSlotLayoutCss =
+  "#lg-funnel-root .lg-frame-slot--card .lg-question-card :is(.lg-columns,.lg-grid-container){width:auto;margin-inline:0}";
