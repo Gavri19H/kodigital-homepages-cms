@@ -200,6 +200,13 @@ const bindings: Record<ControlId, Binding> = {
     ...partKey("K6a-07", "TextBlock"), absentOption: "All at once",
     valueMap: [{ option: "All at once", stored: "all_once" }, { option: "Typed out", stored: "typed_out" }],
   },
+  // R5-D: dynamic/l3/options.ts:863–867,891–895 store and draw the Text part's soft box (K6a-05). None removes it
+  // and, as the validator requires (options.ts:868–871), any K6a-06 shape saved with it.
+  "part-text/style/background": {
+    ...partKey("K6a-05", "TextBlock"), forTypes: ["TextBlock"], absentOption: "None",
+    valueMap: [{ option: "None", stored: "none" }, { option: "Soft box in a theme colour", stored: "soft_box_theme_colour" }],
+    clears: { None: ["props.dyn.text_look.box_shape"] },
+  },
   ...std("part-highlight"),
   // highlight/model.ts:38–69 accepts plain text in these four optional fields.
   "part-highlight/content/before-the-number": { ...statField("K6b-34"), absentOption: "" },
@@ -535,7 +542,6 @@ export const spec: SpecFile = {
     "part-text/style/size": "NEEDS: a stored TextBlock size for the role-relative choices.",
     "part-text/style/weight": "NEEDS: a stored TextBlock weight for the role-relative choices.",
     "part-text/style/width": "NEEDS: a pixel measurement from the Custom (drag the edge) width editor.",
-    "part-text/style/background": "NEEDS: L1-G4-21. Removing K6a-05 must also clear any K6a-06 shape (dynamic/l3/options.ts:868–871).",
     "part-text/style/box-shape": "NEEDS: L1-G4-21. K6a-06 requires a soft-box background.",
     // highlight/model.ts:177–185 rejects a stored number_to when switching a populated range to one.
     "part-highlight/content/number": "NEEDS: a range editor for K6b-02 and K6b-30. Switching to One number must also clear the far endpoint.",
