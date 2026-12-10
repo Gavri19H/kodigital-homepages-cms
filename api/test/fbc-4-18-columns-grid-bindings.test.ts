@@ -121,7 +121,13 @@ it.each(types)("keeps the ordered children and a custom width on a live %s", typ
   const lists = type === "Columns" ? ["content/left-column", "content/right-column"] : ["content/parts-inside"];
   const ids = lists.map(suffix => entries[type] + "/" + suffix);
   expect(spec.bindings[ids[0]!]).toMatchObject({ kind: "widget", widget: "list", covers: ids, owns: [], config: { mode: "children" } });
-  expect(field(lists[0]!).querySelectorAll("[data-insp-list] li").map(li => li.textContent)).toEqual(["Plan", "Details"]);
+  // W3 (owner gap B4-wf2: "both land in the left column"): Columns lists each part under the column it is drawn in.
+  if (type === "Columns") {
+    expect(field(lists[0]!).querySelectorAll("li").map(li => li.textContent)).toEqual(["Plan"]);
+    expect(field(lists[1]!).querySelectorAll("li").map(li => li.textContent)).toEqual(["Details"]);
+  } else {
+    expect(field(lists[0]!).querySelectorAll("[data-insp-list] li").map(li => li.textContent)).toEqual(["Plan", "Details"]);
+  }
   const custom = field("style/more-placement/width-in-its-row").querySelector('[data-insp-custom-kept][aria-pressed="true"]')!;
   expect(custom.textContent).toBe("Custom (kept)");
   expect(custom.disabled).toBe(true);

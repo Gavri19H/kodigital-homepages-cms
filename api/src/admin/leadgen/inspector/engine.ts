@@ -1091,12 +1091,15 @@ export function inspectorClientScript(): string {
     }
   }
   // The choice_look validator requires at least one field. Only an edit to
-  // Look can clear this group here, and a sibling from the canvas still wins.
+  // Look or to the question label (W3) can clear this group here, and a
+  // sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    if (paths.indexOf('props.dyn.choice_look.look') !== -1) {
+    if (paths.indexOf('props.dyn.choice_look.look') !== -1 || paths.indexOf('props.dyn.choice_look.label') !== -1) {
       var layout = readPath(record, 'props.dyn.choice_look');
       if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
         delete record.props.dyn.choice_look;
+        // W3: a dyn object this left empty goes too (the part had no other dynamic setting).
+        if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
       }
     }
     // R5-REV-B: the same for the trust look. Badges look Pills -> Side by side clears trust_look.badges_look;

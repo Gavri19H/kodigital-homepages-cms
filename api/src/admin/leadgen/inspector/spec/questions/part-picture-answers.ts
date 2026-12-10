@@ -65,6 +65,22 @@ const bindings: Record<ControlId, Binding> = {
   }),
   // The layout collector also removes the group when the last override is cleared.
   [layout]: widget(layout, "dyn-group", ["props.dyn.choice_look"], { groupKey: "choice_look" }),
+  // W3: the label field of the same group. Show removes the field, and the engine drops a group it leaves empty.
+  [control("question-label-on-the-page")]: field("props.dyn.choice_look.label", "dynamic/l2/choice-look.ts:36", {
+    absentOption: "Show above the answers", valueMap: choices({ Hide: "hidden" }),
+  }),
+  // W3 (walk-fit 07). Photo with label bar = no answer look. Picture on the right (catalogue C-8) is the Choice look the
+  // grid already validates and draws (dynamic/l2/choice-look.ts:24, shared/choice-look-css.ts picture_right on .lg-card-grid).
+  // The other compositions have no part-level storage: the photo shape and label style are theme rows below.
+  [control("style/look")]: field("props.dyn.choice_look.look", "dynamic/l2/choice-look.ts:24", {
+    absentOption: "Photo with label bar", valueMap: choices({ "Picture on the right": "picture_right" }),
+    unavailable: ["Round photo rising above", "Label on the photo", "Label under the photo", "Small icon"],
+  }),
+  // W3. The card grid takes design_overrides.size.width as its max-width (presets.ts renderCardGrid). Custom needs the
+  // canvas drag measurement.
+  [control("style/width")]: field("design_overrides.size.width", "components/content-schema.ts:598", {
+    valueMap: choices({ Small: "s", Medium: "m", Large: "l", Full: "full" }), unavailable: ["Custom (drag the edge)"],
+  }),
   [control("answer-height")]: field("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
   }),
@@ -153,10 +169,8 @@ const pendingReasons: Record<ControlId, string> = {
   [control("follow-the-unit-picked-on")]: units,
   [control("units-for-these-answers/start-in")]: units,
   [control("countries-that-start-in-the-second-unit")]: units,
-  [control("style/look")]: "NEEDS: Picture Look picker for all five compositions. choice_look.look has no photo-with-label-bar or overlay value.",
   [control("picked-answer-looks")]: "NEEDS: Picture grid picked-look override for Outline. The part supports wash and mark.",
   [control("picked-answer-colour")]: "NEEDS: Picture grid selected colour. The visitor reads buttonBackground on answer buttons and ignores it on this grid.",
-  [control("question-label-on-the-page")]: "NEEDS: choice_look row forwarding. The On phones editor can clear the last setting and remove the empty group.",
   [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: choice_look.subtitles on picture grids. The validator only accepts it on ButtonAnswerGroup.",
   [control("label-band-colour")]: "NEEDS: A stored role for the resting label band. card_look uses the theme Brand colour for this band.",
   [control("answer-text-colour")]: "NEEDS: A role picker that replaces a saved props.choice_text.text_color_hex. The validator rejects a hex and a role together.",

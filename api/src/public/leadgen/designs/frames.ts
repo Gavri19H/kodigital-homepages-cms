@@ -109,7 +109,9 @@ export const FRAME_PROGRESS_WIDTHS = ["content", "full"] as const;
 // ADDITIVE enum values. No stored config carries them, so every existing
 // frame renders byte-identically; frame.ts emits their rules only when used.
 export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button", "round_icon"] as const;
-export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress"] as const;
+// W3: "in_header" (the arrow in the header row, left of the logo; walk-fit I2) is
+// additive in the same way: frame.ts draws it only when a frame stores it.
+export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"] as const;
 // The operator words for both, shared by the Templates "H - Back button" card
 // and the validator's own error sentence (one vocabulary).
 export const FRAME_BACK_STYLE_LABELS: Readonly<Record<(typeof FRAME_BACK_STYLES)[number], string>> = {
@@ -125,6 +127,7 @@ export const FRAME_BACK_POSITION_LABELS: Readonly<Record<(typeof FRAME_BACK_POSI
   below_card: "Below the card",
   footer: "In the footer",
   beside_progress: "Beside the progress bar",
+  in_header: "In the header, left of the logo",
 };
 export const FRAME_DISCLOSURE_LOCATIONS = ["top_bar", "header", "footer", "modal"] as const;
 export const FRAME_FOOTER_SHOW_ON = ["all", "first", "final", "never"] as const;
@@ -2926,6 +2929,7 @@ const BACK_POSITION_WORDS: Record<string, string> = {
   below_card: "below the card",
   footer: "into the footer",
   beside_progress: "beside the progress bar",
+  in_header: "into the header row, left of the logo",
 };
 
 // enabled-flag lines, in the order the owner reads the page.

@@ -111,6 +111,8 @@ it("accounts for all 87 real controls exactly once, including every shared widge
     const labels = (b.valueMap ?? []).map(pair => pair.option);
     expect(new Set(labels).size, c.id).toBe(labels.length);
     if (b.absentOption !== undefined) labels.push(b.absentOption);
+    // W3: Look and Width draw their storage-less catalogue options disabled ("Not available yet").
+    labels.push(...(b.unavailable ?? []));
     expect(new Set(labels), c.id).toEqual(new Set(c.options.map(o => o.label)));
   }
 });

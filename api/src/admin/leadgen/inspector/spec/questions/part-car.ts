@@ -124,12 +124,16 @@ const bindings: Record<ControlId, Binding> = {
   [control("stays-for")]: existing("dyn.popups.toast_seconds", "dynamic/l7/theme-popups.ts:37", {
     owner: "theme", number: { min: 2, max: 10, step: 0.1 },
   }),
+  // W3: every answer part can hide its label (choice_look.label). Show removes the field, and the engine drops a
+  // group it leaves empty; a saved car_look stays.
+  [control("question-label-on-the-page")]: existing("props.dyn.choice_look.label", "dynamic/l2/choice-look.ts:36", {
+    absentOption: "Show above the answers", valueMap: choices({ Hide: "hidden" }),
+  }),
 };
 
 const layoutRow = "NEEDS: L1-G3-11 to connect this row to the Answer layout editor. Clearing the last setting must remove choice_look.";
 const pendingReasons: Record<ControlId, string> = {
   [control("picked-answer-looks")]: "NEEDS: a part-level Outline choice. The selected_marker setting supports wash and mark.",
-  [control("question-label-on-the-page")]: layoutRow,
   [control("show-each-answer-s-small-line-under-its-label")]: layoutRow,
   [control("icon-colour")]: "NEEDS: a vehicle icon that consumes design_overrides.iconColor. Make cards draw database logos and year cards omit the icon.",
   [control("answer-text-colour")]: "NEEDS: a theme-role picker that also clears the mutually exclusive saved choice_text.text_color_hex.",

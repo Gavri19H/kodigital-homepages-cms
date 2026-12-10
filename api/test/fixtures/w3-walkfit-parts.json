@@ -1,0 +1,374 @@
+{
+ "source": "GET https://thecontentandcareer.com/lg/walkfit lg-config (public projection of quote lgq_01M9AX1KXYHGXDQWSVBRFYKE31), read 2026-12-10; node.dyn is the stored props.dyn",
+ "parts": {
+  "age": {
+   "section": "lgs_01M9AXFRD6FAPK9AQZ8XD05HDT",
+   "node": {
+    "type": "ImageCardAnswerGrid",
+    "question_id": "q_mxeqj46m_6vbq",
+    "props": {
+     "label": "Age group",
+     "choice_text": {
+      "align": "center",
+      "emphasis": "strong"
+     }
+    },
+    "internal_field": "age_group",
+    "answer_type": "enum",
+    "required": true,
+    "choices": [
+     {
+      "label": "25-49",
+      "value": "25_49",
+      "analytics_id": "25_49",
+      "imageMediaId": "2026/12/10/f6673707-9511-4888-a30e-98627e342dcb.png",
+      "image_alt": "Age 25-49"
+     },
+     {
+      "label": "50-59",
+      "value": "50_59",
+      "analytics_id": "50_59",
+      "imageMediaId": "2026/12/10/2cd45332-b240-4e14-9022-56941def183d.png",
+      "image_alt": "Age 50-59"
+     },
+     {
+      "label": "60-69",
+      "value": "60_69",
+      "analytics_id": "60_69",
+      "imageMediaId": "2026/12/10/17e79a4b-66ee-4c59-b2df-5115b6d3658c.png",
+      "image_alt": "Age 60-69"
+     },
+     {
+      "label": "70+",
+      "value": "70_plus",
+      "analytics_id": "70_plus",
+      "imageMediaId": "2026/12/10/60e1eed8-42ec-4f25-b15e-b41b5a253ec4.png",
+      "image_alt": "Age 70+"
+     }
+    ],
+    "design_overrides": {
+     "columns": 2
+    },
+    "client_validation": {
+     "required": true
+    },
+    "dyn": {
+     "answer_media": {
+      "tile_size": "medium"
+     },
+     "choice_look": {
+      "label": "hidden",
+      "phone_cols": 2
+     }
+    }
+   }
+  },
+  "goals": {
+   "section": "lgs_01M9FDJF2JH0HSCQCNKE36T88G",
+   "node": {
+    "type": "MultiChoiceCardGroup",
+    "question_id": "q_mxh8hrjc_9hcq",
+    "props": {},
+    "internal_field": "field_mxh8hrjc_9hcq",
+    "answer_type": "array",
+    "required": true,
+    "choices": [
+     {
+      "label": "Lose weight",
+      "value": "lose_weight",
+      "analytics_id": "lose_weight"
+     },
+     {
+      "label": "Get firm and toned",
+      "value": "get_firm_and_toned",
+      "analytics_id": "get_firm_and_toned"
+     },
+     {
+      "label": "Relieve stress",
+      "value": "relieve_stress",
+      "analytics_id": "relieve_stress"
+     },
+     {
+      "label": "Lower biological age",
+      "value": "lower_biological_age",
+      "analytics_id": "lower_biological_age"
+     },
+     {
+      "label": "Improve heart health",
+      "value": "improve_heart_health",
+      "analytics_id": "improve_heart_health"
+     }
+    ],
+    "design_overrides": {
+     "size": {
+      "height": "large"
+     }
+    },
+    "client_validation": {
+     "required": true
+    },
+    "dyn": {
+     "answer_order": {
+      "order": "as_listed"
+     },
+     "answer_motion": {
+      "picked": "tick_draws"
+     },
+     "choice_look": {
+      "look": "picture_right"
+     },
+     "answer_media": {
+      "place": "right",
+      "size": "xl",
+      "bleed": true,
+      "items": {
+       "lose_weight": {
+        "kind": "picture",
+        "src": "/media/2026/12/10/b3e11d8e-b520-4f10-a2e3-32e63adcddb1.png",
+        "alt": "Lose weight"
+       },
+       "get_firm_and_toned": {
+        "kind": "picture",
+        "src": "/media/2026/12/10/09695be3-9444-4330-bc7d-619e497501b7.png",
+        "alt": "Get firm and toned"
+       },
+       "relieve_stress": {
+        "kind": "picture",
+        "src": "/media/2026/12/10/23954ac4-01d4-4a7f-9c30-a105884b7875.png",
+        "alt": "Relieve stress"
+       },
+       "lower_biological_age": {
+        "kind": "picture",
+        "src": "/media/2026/12/10/b68456dc-b130-4172-8eb5-32e9ef93f51d.png",
+        "alt": "Lower biological age"
+       },
+       "improve_heart_health": {
+        "kind": "picture",
+        "src": "/media/2026/12/10/5050b44b-974a-41c4-8a99-b3721e08b2a1.png",
+        "alt": "Improve heart health"
+       }
+      }
+     }
+    }
+   }
+  },
+  "body_type": {
+   "section": "lgs_01M9AYM1MEEHVAAFJF2PCEEQWC",
+   "node": {
+    "type": "ImageCardAnswerGrid",
+    "question_id": "q_mxer8skg_dkm7",
+    "props": {
+     "label": "Body type",
+     "choice_text": {
+      "align": "left",
+      "emphasis": "strong"
+     },
+     "image_fit": "cover"
+    },
+    "internal_field": "body_type",
+    "answer_type": "enum",
+    "required": true,
+    "choices": [
+     {
+      "label": "Regular",
+      "value": "regular",
+      "analytics_id": "regular",
+      "imageMediaId": "2026/12/10/ef945a52-c043-4f12-b61a-70c255f35fcf.png",
+      "image_alt": "Regular"
+     },
+     {
+      "label": "Flabby",
+      "value": "flabby",
+      "analytics_id": "flabby",
+      "imageMediaId": "2026/12/10/fab34dd5-22fd-43de-ad22-d3aaa9acf703.png",
+      "image_alt": "Flabby"
+     },
+     {
+      "label": "Extra",
+      "value": "extra",
+      "analytics_id": "extra",
+      "imageMediaId": "2026/12/10/561c5ae8-9487-4227-8ef2-d54db4d59b28.png",
+      "image_alt": "Extra"
+     }
+    ],
+    "design_overrides": {
+     "columns": 1
+    },
+    "client_validation": {
+     "required": true
+    },
+    "dyn": {
+     "answer_media": {
+      "tile_size": "medium"
+     }
+    }
+   }
+  },
+  "target_picture": {
+   "section": "lgs_01M9FE8JBFYAJVGKV975MP307B",
+   "node": {
+    "type": "ImageBlock",
+    "question_id": "q_mxh9e087_3u0u",
+    "props": {
+     "logoMediaId": "2026/12/10/725fc289-2cd5-4074-9968-0412ed99f815.png",
+     "alt": "Woman showing body zones"
+    }
+   }
+  },
+  "target_zones": {
+   "section": "lgs_01M9FE8JBFYAJVGKV975MP307B",
+   "node": {
+    "type": "MultiChoiceCardGroup",
+    "question_id": "q_mxh8x9by_24a7",
+    "props": {},
+    "internal_field": "field_mxh8x9by_24a7",
+    "answer_type": "array",
+    "required": true,
+    "choices": [
+     {
+      "label": "Lower back",
+      "value": "lower_back",
+      "analytics_id": "lower_back"
+     },
+     {
+      "label": "Belly",
+      "value": "belly",
+      "analytics_id": "belly"
+     },
+     {
+      "label": "Buttocks",
+      "value": "buttocks",
+      "analytics_id": "buttocks"
+     },
+     {
+      "label": "Hips",
+      "value": "hips",
+      "analytics_id": "hips"
+     },
+     {
+      "label": "Thighs",
+      "value": "thighs",
+      "analytics_id": "thighs"
+     },
+     {
+      "label": "Knees",
+      "value": "knees",
+      "analytics_id": "knees"
+     },
+     {
+      "label": "Calves",
+      "value": "calves",
+      "analytics_id": "calves"
+     },
+     {
+      "label": "Whole body",
+      "value": "whole_body",
+      "analytics_id": "whole_body"
+     }
+    ],
+    "client_validation": {
+     "required": true
+    },
+    "dyn": {
+     "answer_order": {
+      "order": "as_listed"
+     },
+     "answer_motion": {
+      "picked": "tick_draws"
+     },
+     "choice_look": {
+      "look": "picture_right"
+     }
+    }
+   }
+  },
+  "activity": {
+   "section": "lgs_01M9AXW86DYB749CBSMZRKEJ7E",
+   "node": {
+    "type": "ButtonAnswerGroup",
+    "question_id": "q_mxeqsctz_58zw",
+    "props": {
+     "label": "Activity level"
+    },
+    "internal_field": "level",
+    "answer_type": "enum",
+    "required": true,
+    "choices": [
+     {
+      "label": "Beginner",
+      "value": "beginner",
+      "analytics_id": "beginner",
+      "title": "Beginner",
+      "subtitle": "I'm just starting out"
+     },
+     {
+      "label": "Intermediate",
+      "value": "intermediate",
+      "analytics_id": "intermediate",
+      "title": "Intermediate",
+      "subtitle": "I exercise somewhat consistently"
+     },
+     {
+      "label": "Advanced",
+      "value": "advanced",
+      "analytics_id": "advanced",
+      "title": "Advanced",
+      "subtitle": "I do regular workouts"
+     }
+    ],
+    "client_validation": {
+     "required": true
+    }
+   }
+  },
+  "height": {
+   "section": "lgs_01M9AY18C03FENCDEWZGB3R2W4",
+   "node": {
+    "type": "NumberInputQuestion",
+    "question_id": "q_mxeqvq0f_ivz2",
+    "props": {
+     "label": "Height",
+     "helper": "Enter a value from 40 to 250 cm",
+     "min": 40,
+     "max": 250,
+     "step": 1
+    },
+    "internal_field": "height_cm",
+    "answer_type": "number",
+    "required": true,
+    "client_validation": {
+     "required": true,
+     "min": 40,
+     "max": 250,
+     "step": 1
+    },
+    "dyn": {
+     "units": {
+      "pair": "cm_ftin",
+      "start": "a",
+      "base": "cm",
+      "alt": "in",
+      "factor": 0.39370078740157477
+     },
+     "number_look": {
+      "look": "big"
+     }
+    }
+   }
+  },
+  "card": {
+   "section": "lgs_01M9AXZJ9JHPHTR3GG147P9QNE",
+   "node": {
+    "type": "CardPanel",
+    "question_id": "q_mxeqtvos_3lb4",
+    "props": {},
+    "dyn": {
+     "card_colour": {
+      "colour": "card_background",
+      "strength": "solid"
+     }
+    }
+   }
+  }
+ }
+}

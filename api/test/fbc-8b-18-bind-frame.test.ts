@@ -173,10 +173,10 @@ it("shows stored custom choices, the fixed alignment and every supported Back po
   expect(positions.map(button => button.textContent)).toEqual([
     "In the header, left of the logo", "Under the header, left", "Inside the card", "Below the card", "In the footer", "Beside the progress",
   ]);
-  const unsupported = positions[0]!;
-  expect(unsupported.disabled).toBe(true);
-  unsupported.click();
-  unchanged(ui.client, record);
+  // W3: In the header (back.position in_header) is stored and drawn; every position is available.
+  for (const position of positions) expect(position.disabled).toBe(false);
+  ui.press(where, "In the header, left of the logo");
+  expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "in_header" } });
   ui.press(where, "Below the card");
   expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "below_card" } });
 });

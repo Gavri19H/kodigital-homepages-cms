@@ -33,6 +33,10 @@ const mediaPlace = control("pictures-and-icons-on-the-answers/place");
 const mediaRows = [mediaPlace, control("pictures-and-icons-on-the-answers/size"), control("picture-reaches-the-card-edge")];
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  // W3: the label field of the On phones layout group. Show removes the field, and the engine drops a group it leaves empty.
+  [control("question-label-on-the-page")]: existing("props.dyn.choice_look.label", "dynamic/l2/choice-look.ts:36", {
+    absentOption: "Show above the answers", valueMap: options({ Hide: "hidden" }),
+  }),
   // WC-3: Studio's answer rows plus the catalogue's "Clears the others" column (only_this.values).
   [answers]: {
     kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices", "props.dyn.only_this"], config: { use: "multi" },
@@ -162,7 +166,6 @@ export const part: EntrySpecPart = {
     [control("unit-switch-on-the-page")]: "NEEDS: L5a-06 / K5a-04 validation and projection of units.switch_look for choice parts, including Text links.",
     [control("picked-answer-looks")]: "NEEDS: a stored Multi-select Outline option alongside the existing wash and mark overrides.",
     [control("picked-answer-colour")]: "NEEDS: a theme-role override consumed by selected Multi-select cards. The buttonBackground override paints answer buttons.",
-    [control("question-label-on-the-page")]: "NEEDS: a separate catalogue row wired to the label field in the On phones layout editor, including removal of the last choice_look setting.",
     [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: Multi-select subtitle visibility. Cards always draw a saved subtitle and choice_look.subtitles is restricted to ButtonAnswerGroup.",
     [control("icon-colour")]: "NEEDS: a Multi-select icon colour role consumed by the renderer. The current iconColor override applies to native icon and picture grids.",
     [control("answer-text-colour")]: "NEEDS: a theme-role picker that replaces a saved choice_text.text_color_hex when the operator selects a role.",
