@@ -64,6 +64,12 @@ const bindings: Record<ControlId, Binding> = {
     ],
   },
 
+  // R5-A4 (owner 2026-12-10): Circle side on List with circles. Left = no setting; the validator refuses
+  // circle_side on any other look, so the row shows only while Look reads "List with circles".
+  [control("style/circle-side")]: existing("props.dyn.choice_look.circle_side", "dynamic/l2/choice-look.ts:76", {
+    absentOption: "Left", valueMap: options({ Right: "right" }), parent: { path: "props.dyn.choice_look", value: { look: "list_circles" } },
+    showIf: { control: control("style/look"), equals: ["List with circles"] },
+  }),
   [control("answers-per-row")]: existing("design_overrides.columns", "components/presets.ts:2197", {
     valueMap: options({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),
   }),

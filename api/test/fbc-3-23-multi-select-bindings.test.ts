@@ -85,11 +85,11 @@ function open(node: LeadgenComponentNode) {
   return { client, panel, field: (label: string, tab?: string) => panel.querySelector(`[data-insp-control="${id(label, tab)}"]`)! };
 }
 
-it("accounts for the 72 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
+it("accounts for the 73 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
   const ids = allControlsOf([entry.id]);
   const prefix = entry.id + "/";
   expect(ids).toEqual(controls.map(control => control.id));
-  expect(ids).toHaveLength(72);
+  expect(ids).toHaveLength(73); // R5-A4: + owner-approved Circle side (2026-12-10)
   const claims: string[] = [];
   for (const [host, binding] of Object.entries(spec.bindings).filter(([key]) => key.startsWith(prefix))) {
     claims.push(host);

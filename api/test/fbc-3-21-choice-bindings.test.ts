@@ -88,7 +88,7 @@ function unexpected(id: string): never {
 
 it("accounts for every catalogue control once, preserves the shared bindings, and maps each offered label", () => {
   const ids = engine.allControlsOf([entry.id]);
-  expect(ids).toHaveLength(75);
+  expect(ids).toHaveLength(76); // R5-A4: + owner-approved Circle side (2026-12-10)
   expect(ids).toEqual(drawn.map(item => item.id));
   const prefix = entry.id + "/";
   const claims = Object.entries(spec.bindings).filter(([id]) => id.startsWith(prefix)).flatMap(([id, binding]) => {

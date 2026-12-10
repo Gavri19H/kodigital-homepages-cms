@@ -34,6 +34,8 @@ const spacing = getFunnelDesign(null).spacing; // The Studio's curatedTokenOptio
 const mediaPlace = choiceId("pictures-and-icons-on-the-answers/place");
 const mediaRows = [mediaPlace, choiceId("pictures-and-icons-on-the-answers/size"), choiceId("picture-reaches-the-card-edge")];
 
+// R5-A4: circle_side is valid only beside look list_circles; a write on a part with no layout group stores both.
+const circleParent = { path: "props.dyn.choice_look", value: { look: "list_circles" } };
 const choiceBindings: Record<ControlId, Binding> = {
   // The Choice spec already includes the full std() group.
   ...std("part-choice"),
@@ -61,6 +63,12 @@ const choiceBindings: Record<ControlId, Binding> = {
       { option: "Pills", type: "ButtonAnswerGroup", look: "pills" },
     ],
   },
+  // R5-A4 (owner 2026-12-10): Circle side on List with circles. Left = no setting; the validator refuses
+  // circle_side on any other look, so the row shows only while Look reads "List with circles".
+  [choiceId("style/circle-side")]: choiceField("props.dyn.choice_look.circle_side", "dynamic/l2/choice-look.ts:76", {
+    absentOption: "Left", valueMap: choices({ Right: "right" }), forTypes: ["ButtonAnswerGroup"], parent: circleParent,
+    showIf: { control: choiceId("style/look"), equals: ["List with circles"] },
+  }),
   [choiceId("help-line-under-the-answers")]: choiceField("props.helper", "ui-section-studio.ts:474–476", { absentOption: "" }),
   // An inherited order remains absent; an explicit As listed is valid even on a previously shuffled question.
   [choiceId("answer-order")]: choiceField("props.dyn.answer_order.order", "K5a-01", {
