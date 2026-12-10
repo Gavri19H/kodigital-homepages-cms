@@ -182,6 +182,21 @@ it.each(offerIds)("round-trips snapshot offer %s, then changes only one product 
   const before = tableRows();
   const product = offer.products[0]!;
   product.regular_cents++;
+  // INT-M19 gate fix (4838fcd8 R2-2 + c00a53be R2-6 ruling): a real edit to an offer saved before the coupon rule
+  // (Walk PayPro's Black Friday sale items have no coupon ID) is refused with each item named, and writes nothing.
+  const blank = offer.price_lists.flatMap((list, index) => list.kind === "sale" || list.kind === "extra"
+    ? list.items.flatMap((item, at) => item.provider_ref.trim() ? [] : [`price_lists[${index}].items[${at}].provider_ref`]) : []);
+  if (blank.length) {
+    vi.clearAllMocks();
+    const refused = await admin.request("/api/admin/leadgen/dyn/" + path, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(offer),
+    }, bindings, ctx);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { issues: { path: string }[] }).issues.map(issue => issue.path)).toEqual(blank);
+    expect(differentTables(before, tableRows())).toEqual([]);
+    expect(effects.batch).not.toHaveBeenCalled();
+    return;
+  }
   before.leadgen_dyn_products!.find(row => row.public_id === product.id)!.regular_cents = product.regular_cents;
   const { split, ...doc } = offer;
   expect(await (await request(path, offer)).text() === JSON.stringify(doc)).toBe(true);

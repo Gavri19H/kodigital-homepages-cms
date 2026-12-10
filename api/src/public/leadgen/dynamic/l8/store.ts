@@ -287,23 +287,6 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.str
   return offer!.meta.changes > 0;
 }
 
-// Key order differs between a submitted body and a stored read; compare the values only.
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) => isRecord(item)
-    ? Object.fromEntries(Object.keys(item).sort().filter(key => item[key] !== undefined).map(key => [key, item[key]]))
-    : item);
-}
-
-function untouched(value: unknown, saved: OfferDoc): boolean {
-  try {
-    const relaxed = { couponRule: false };
-    return canonical(identifyOffer(validatedEdit(value, saved, relaxed), saved, relaxed)) === canonical(saved);
-  } catch (error) {
-    if (error instanceof InvalidProductOffer) return false;
-    throw error;
-  }
-}
-
 export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
   await writeOffer(db, doc);
@@ -320,16 +303,28 @@ function catalogText({ name, provider, mode, status, products, price_lists, code
   return JSON.stringify([name, provider, mode, status, rows, price_lists, codes]);
 }
 
+// INT-M19 gate fix: R2-6 (c00a53be) reads the Save without the coupon rule; L9b-27 (200ef176) compares the bytes
+// that would be stored, so a new key order inside a stored value (e.g. label_settings.static) is a change and writes.
+function untouched(value: unknown, saved: { doc: OfferDoc; storedSettings: string }): boolean {
+  try {
+    const relaxed = { couponRule: false };
+    const doc = identifyOffer(validatedEdit(value, saved.doc, relaxed), saved.doc, relaxed);
+    return JSON.stringify(settingsForStorage(doc)) === saved.storedSettings && catalogText(doc) === catalogText(saved.doc);
+  } catch (error) {
+    if (error instanceof InvalidProductOffer) return false;
+    throw error;
+  }
+}
+
 export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
-    if (untouched(value, saved.doc)) return saved.doc;
+    if (untouched(value, saved)) return saved.doc;
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
     const settings = JSON.stringify(settingsForStorage(doc));
-    if (settings === saved.storedSettings && catalogText(doc) === catalogText(saved.doc)) return saved.doc;
     try {
       return await writeOffer(db, doc, settings, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
     } catch (error) {
