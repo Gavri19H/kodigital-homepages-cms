@@ -275,9 +275,12 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const live = offer.mode === "live";
     expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["false", "true"] : ["true", "false"]);
     expect(client.collect(offer)).toEqual({ record: offer, changed: false });
-    // A pick goes through Plans › Mode, the one stored field.
+    // RULING C-14: a pick only switches the key set shown; the offer's mode is never written (byte-identical record).
+    const modeBefore = JSON.stringify(offer.mode);
     keys[live ? 0 : 1]!.click();
-    expect(client.collect(offer)).toEqual({ record: { ...offer, mode: live ? "test" : "live" }, changed: true });
+    expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["true", "false"] : ["false", "true"]);
+    expect(client.collect(offer)).toEqual({ record: offer, changed: false });
+    expect(JSON.stringify(offer.mode)).toBe(modeBefore);
 
     // Apple Pay: the sites from the site directory; Save file runs the same PUT as the Apple Pay page.
     const apple = field("scr-product-offer/payment/apple-pay-domain-file-per-site/sites");

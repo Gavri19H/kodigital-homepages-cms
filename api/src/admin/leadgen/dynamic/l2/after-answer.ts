@@ -119,10 +119,18 @@ ${MESSAGE_CHIPS_SCRIPT}
     }
   }
 
+  // RULING C-15: in the inspector panel the catalogue draws its own rows for the per-answer messages (M07), the wait
+  // and the pop-up with its answers (M06). This editor then keeps only its own row (After an answer) so no control is
+  // drawn twice; its hidden fields keep their loaded values, so they write nothing.
+  function drawnElsewhere(root, suffix) {
+    if (!root.hasAttribute || !root.hasAttribute('data-insp-widget-slot')) { return false; }
+    var panel = root.closest && root.closest('[data-insp-entry]');
+    return !!(panel && panel.querySelector('[data-insp-control$="' + suffix + '"]'));
+  }
   function showMode(root, mode, selectedPopup) {
-    control(root, 'messages').hidden = !withMessage(mode);
-    control(root, 'delay-field').hidden = !timed(mode);
-    control(root, 'popup-fields').hidden = mode !== 'popup';
+    control(root, 'messages').hidden = !withMessage(mode) || drawnElsewhere(root, '/message-per-answer');
+    control(root, 'delay-field').hidden = !timed(mode) || drawnElsewhere(root, '/wait-before-moving-on');
+    control(root, 'popup-fields').hidden = mode !== 'popup' || drawnElsewhere(root, '/pop-up-to-open');
 
     var select = control(root, 'popup');
     // The Studio reuses this block when changing question or preview quote.

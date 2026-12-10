@@ -587,6 +587,15 @@ const shared = String.raw`
 // picker that mirrors another control (a pick presses that control's option, so only that control writes);
 // config.view = a screen-only switch that shows the element it names. Collect writes config.path only when changed.
 const fieldScript = String.raw`
+  // C-14: show the key fields of one key set (test / live) without touching the offer's mode.
+  function p17ShowKeys(selector, mode) {
+    var card = document.querySelector(selector);
+    if (!card || !mode) return;
+    card.setAttribute('data-keys-for', mode);
+    Array.prototype.forEach.call(card.querySelectorAll('[data-l8-key] .form-label'), function (label) {
+      label.textContent = label.textContent.replace(/\((test|live)\)\s*$/, '(' + mode + ')');
+    });
+  }
   function p17Mirror(id, label) {
     var target = p17Field(id);
     var button = target && target.querySelector('[data-insp-option="' + label + '"]');
@@ -633,6 +642,7 @@ const fieldScript = String.raw`
           button.setAttribute('aria-pressed', 'false');
           button.addEventListener('click', function () {
             if (config.via) { if (p17Mirror(config.via, option)) view.press(option); return; }
+            if (config.keys) { view.press(option); p17ShowKeys(config.keys, config.stored[config.options.indexOf(option)]); return; }
             view.press(option);
             inspector.onInput(ctx.controlId);
           });
@@ -670,7 +680,7 @@ const fieldScript = String.raw`
     collect: function (scratch, slot) {
       var view = slot.p17;
       var config = view.config;
-      if (config.view || config.via) return;
+      if (config.view || config.via || config.keys) return;
       if (view.buttons) {
         var pressed = view.buttons.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
         var option = pressed ? pressed.getAttribute('data-p17-option') : null;
