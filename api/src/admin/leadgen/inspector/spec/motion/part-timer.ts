@@ -6,12 +6,11 @@ import { partScalar, partWidget, choices } from "../../../../../public/leadgen/d
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-timer";
-// The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23).
+// The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23); the
+// conformance sample carries one (conformance.ts, FULL-INT P12 hunk 2a), so std()'s existing: placement and report
+// keys stay bound (Name in reports, Width in its row; Pull up through the M05 hook). Forms for other types drop.
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
-  (!binding.key.startsWith("existing:") && (!binding.forTypes || binding.forTypes.includes("Timer")))));
-// BLOCKED (integrator hunk run/P12/integrator-hunks.md, conformance.ts): binding std()'s report-name control turns
-// the w0f-4 conformance pin red, because conformance's synthetic Timer sample has no timer_id.
-const timerSample = "NEEDS: L1-G4-11. The Timer conformance sample needs a picked timer_id. Its registered library tile supplies empty props.";
+  !binding.forTypes || binding.forTypes.includes("Timer")));
 const face = (path: string, settings?: Parameters<typeof partScalar>[2]) => partScalar("Timer", "props.dyn.timer_face." + path, settings);
 const screen = entry + "/action/screen";
 const links = entry + "/action/also-when-this-timer-runs-or-ends-set-where-they-live";
@@ -78,8 +77,6 @@ export const part: EntrySpecPart = {
       option("Smoothly", "smoothly"), option("Each second", "second"),
     ]),
   },
-  pendingReasons: mechanismRows(entry, {
-    "part-timer/action/name-in-reports": timerSample,
-  }, "INLINE"),
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { Timer: entry },
 };

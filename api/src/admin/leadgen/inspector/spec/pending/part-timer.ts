@@ -19,5 +19,4 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-timer/animation/bar-that-empties": motion,
   "part-timer/animation/keeps-drawing-attention": motion,
   "part-timer/action/show-when": motion,
-  "part-timer/action/name-in-reports": motion,
 };

@@ -108,6 +108,11 @@ if (window.addEventListener) {
     }
   });
 }
+runtime.actions.restart_timer = id => {
+  if (typeof id === "string" && engine && timers?.restartEnded(id)) {
+    reapplyValueRules(engine, engine.current(), "force");
+  }
+};
 runtime.register("l1-calc", {
   boot(api) {
     engine = api;

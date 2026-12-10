@@ -55,6 +55,7 @@ const scalarRows: Row[] = [
   [1, "style/size", "props.dyn.timer_face.size", "small", "Medium", "medium", "wide"],
   [1, "action/at-zero", "props.dyn.timer_end.action", "go_screen", "Show a message", "message", "explode"],
   [1, "action/message-at-zero", "props.dyn.timer_end.message", "Over", "Offer ended", "Offer ended", {}],
+  [1, "action/name-in-reports", "question_key", "OFFER_TIMER", "OFFER_CLOCK", "OFFER_CLOCK", 7],
   [2, "style/labels", "props.labels", "under", "Hidden", "hidden", "on"],
   [2, "style/line-between-the-steps", "props.dyn.steps.colour", "accent", "brand_primary", "brand_primary", "orange"],
   [2, "style/current-step", "design_overrides.featureColor", "accent", "success", "success", "orange"],

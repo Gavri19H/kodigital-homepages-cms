@@ -269,6 +269,9 @@ function sampleForType(type: string, mapKey: string, entry: string, tileProps?: 
   } else if (type === "Checkout") {
     // A saved Checkout needs a source. Its Show defaults also type the boolean routing predicate.
     node.props = { ...CHECKOUT_DEFAULTS, source: { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" } };
+  } else if (type === "Timer") {
+    // A saved Timer needs a picked Funnel › Values timer (dynamic/timer/model.ts). Values assigns ids t1, t2, … (l1/area.ts).
+    node.props = { timer_id: "t1" };
   } else if (type === "BigNumber") {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
