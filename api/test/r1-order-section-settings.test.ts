@@ -205,8 +205,10 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
 
   it("When to move on / Move on after / button fills: edits the walk timer and persists only continue_timing", async () => {
     const ui = await open(WALK_TIMER);
-    const seconds = ui.timing('[data-l4="move-seconds"]');
-    const fill = ui.timing('[data-l4="move-fill"]');
+    // INT-M18b ruling: L2's widened "When to move on" control draws the seconds and the fill in their own catalogue rows.
+    const seconds = ui.field("Move on after").querySelector('[data-l4="move-seconds"]')!;
+    const fill = ui.field("Button fills while it waits; a tap skips the wait").querySelector('[data-l4="move-fill"]')!;
+    expect(ui.field("Move on after").hidden).toBe(false);
     expect(seconds.value).toBe("9");
     expect(fill.checked).toBe(true);
     seconds.value = "6.5";
@@ -222,12 +224,13 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
 
   it("When the visual finishes: turns on Continue on the walk loading screen", async () => {
     const ui = await open(WALK_VISUAL);
-    const unlock = ui.timing('[data-l4="visual-after"][value="unlock"]');
-    expect(ui.timing("[data-l4-visual]").hidden).toBe(false);
-    expect(unlock.checked).toBe(false);
-    unlock.checked = true;
-    ui.timing('[data-l4="visual-after"][value="move"]').checked = false;
-    unlock.fire("change");
+    // INT-M18b ruling: L2's widened "When to move on" control draws the visual's choice in its own catalogue row.
+    const after = ui.field("When the visual finishes");
+    expect(after.hidden).toBe(false);
+    const choices = after.querySelectorAll("[data-insp-option]");
+    expect(choices.map(button => button.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    choices[1]!.click();
+    expect(choices.map(button => button.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     const edit = ui.client.collect(ui.section);
     expect(edit).toEqual({ changed: true, record: { ...ui.section, continue_timing: { mode: "visual", after: "unlock" } } });
     const stored = await save(WALK_VISUAL, { continue_timing: edit.record.continue_timing });

@@ -160,20 +160,26 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
     button!.click();
     expect(ui.client.changes()).toEqual([]);
     expect(ui.client.collectOwners()).toEqual([]);
+    // R1-b2 ruling: an untouched Save is disabled and sends nothing.
+    expect(ui.save.disabled).toBe(true);
     ui.clickSave();
-    await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
+    await new Promise(resolve => setImmediate(resolve));
     const writes = ui.fetch.mock.calls.filter(([, init]) => init?.method === "PATCH" || init?.method === "PUT");
     expect(writes.map(([path, init]) => [init?.method, path])).toEqual([]);
     expect(ui.client.changes()).toEqual([]);
     expect(JSON.stringify(ui.client.studio.state().content)).toBe(ui.row.content_json);
     expect(count.get()).toEqual(before);
 
-    const field = ui.document.getElementById("lg-section-name")!;
-    field.value = "Renamed here";
+    // R1-b2 ruling: the actual edit goes to a column the second editor did not save, so it
+    // merges; an edit to their newer name is refused (dyn-r1-b2-studio-save-revision.test.ts).
+    const field = ui.document.getElementById("lg-section-headline")!;
+    field.value = "Headline here";
     field.fire("input");
+    expect(ui.save.disabled).toBe(false);
     ui.clickSave();
-    await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
+    await vi.waitFor(() => expect(db.prepare("SELECT headline_text FROM leadgen_sections WHERE id = ?").get(ui.row.id))
+      .toEqual({ headline_text: "Headline here" }));
     expect(db.prepare("SELECT section_name FROM leadgen_sections WHERE id = ?").get(ui.row.id))
-      .toEqual({ section_name: "Renamed here" });
+      .toEqual({ section_name: "Renamed elsewhere" });
   });
 });
