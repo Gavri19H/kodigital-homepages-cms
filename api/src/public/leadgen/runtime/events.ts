@@ -1,3 +1,4 @@
+/// <reference path="./dyn-globals.d.ts" />
 // LeadGen runtime — beacon client for POST /lg/track (fix-contract v2.4 03
 // §3.2 events.ts row, envelope per §3.7 / 10 §10.4).
 //
@@ -217,6 +218,13 @@ export class LgBeaconClient {
       event_id: ulidLike(this.adapters.now(), this.adapters.rand),
       timestamp: this.adapters.now(),
     };
+    /*LG_DYN*/ if (__LG_DYN__) {
+      // INT-F11b (D13): a test visit marks every CMS analytics event too, so the
+      // quote reports leave it out. `test` is the signed test token, or true when
+      // the quote marks every visit; the server confirms either before trusting it.
+      const ready = (globalThis as unknown as { __LG_DYN_READY__?: Record<string, unknown> }).__LG_DYN_READY__;
+      if (ready && ready["ready:test_visit"]) event.test = ready["ready:test_token"] || true;
+    } /*END_LG_DYN*/
     // Owner 2026-10-08 (R2): the funnel's Meta pixel (serve.ts
     // metaPixelShellScript, emitted only when a pixel is configured) learns
     // "first answer" / "offers shown" from this one emission path. With no
