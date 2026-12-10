@@ -286,11 +286,11 @@ it("retains stored extensions on a classic edge or slide edit while their visito
 });
 
 // Run the served V2 Studio island up to its network loaders, with the real component seeds and insertion rules.
-function studio(components: Part[]) {
+function studio(components: Part[], saveButton = true) {
   const view = { ...section, content: { components } };
   // INT-M19 gate fix: 1874574f (L1-29 Save guard) paints the top bar Save, which the served page always renders.
   const document = miniDocument('<html><body><script type="application/json" id="lg-section-data">' +
-    JSON.stringify(view).replace(/</g, "\\u003c") + '</script><button type="button" id="lg-section-save">Save</button><div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
+    JSON.stringify(view).replace(/</g, "\\u003c") + '</script>' + (saveButton ? '<button type="button" id="lg-section-save">Save</button>' : "") + '<div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
   const api: { inspector: Inspector; saveBody(): { content_json: string } } = studioScript.runInNewContext({
     document, window: { document, location: {}, confirm: () => true, addEventListener() {} }, URLSearchParams,
     MutationObserver: class { observe() {} disconnect() {} },
@@ -356,4 +356,15 @@ it("offers stepped controls only on compatible saved slide modes", async () => {
     expect(JSON.stringify(result.record)).toBe(JSON.stringify(node));
     expect(saveBody().content_json).toBe(JSON.stringify({ components }));
   }
+});
+
+it("mounts the inspector panels without a top-bar Save and the save guard does nothing", () => {
+  // INT-M19: installInspectorSaveGuard returns early when the Save button is missing instead of throwing.
+  const original = part("CardPanel", { show_as: folded, limit: { max: 3 } });
+  let mounted!: ReturnType<typeof studio>;
+  expect(() => { mounted = studio([original], false); }).not.toThrow();
+  expect(mounted.document.getElementById("lg-section-save")).toBeNull();
+  mounted.inspector.studio.select(original.question_id);
+  expect(JSON.stringify(mounted.inspector.collect(mounted.inspector.studio.selected()).record)).toBe(JSON.stringify(original));
+  expect(mounted.saveBody().content_json).toBe(JSON.stringify({ components: [original] }));
 });
