@@ -147,6 +147,12 @@ registerInspectorWidget({
           return;
         }
       } else if (value !== undefined && !numberRef(value)) return;
+      // WC-4m: an optional settings object the validator requires whole (e.g. props.line, visual-model.ts:299–321).
+      // A first value is stored inside its complete default; the binding also owns config.parent.path.
+      var parent = ctx.config.parent;
+      if (value !== undefined && parent && readPath(scratch, parent.path) === undefined) {
+        writePath(scratch, parent.path, JSON.parse(JSON.stringify(parent.value)));
+      }
       writePath(scratch, ctx.config.path, value);
     }
   });`,

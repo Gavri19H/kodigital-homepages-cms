@@ -1,4 +1,5 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -7,10 +8,15 @@ const entry = "part-line-chart";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 
+// visual-model.ts:270–280,299–321,532: line is optional, but a stored line needs shape, points, labels, area and
+// gradient. A first write under props.line on a Visual without one stores the complete neutral default around it.
+const line = { path: "props.line", value: defaultVisualProps("line").line };
+
 function existing(
   path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "showIf"> = {},
 ): ScalarBinding {
-  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...options };
+  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...options,
+    ...(path.startsWith(line.path + ".") && { parent: line }) };
 }
 
 function valueRef(id: string, path: string): WidgetBinding {
@@ -43,7 +49,7 @@ function chartField(id: string, choices?: Record<string, string>): ScalarBinding
     kind: "scalar", owner: "part", forTypes: ["Visual"], key: key.id, path: key.path,
     ...(key.drawnStart !== undefined && { seed: "drawn" }),
     ...(choices ? { valueMap: Object.entries(choices).map(([option, stored]) => ({ option, stored })) } : { absentOption: "" }),
-    ...(key.path.startsWith("props.line.") && { showIf: hasShape }),
+    ...(key.path.startsWith("props.line.") && { showIf: hasShape, parent: line }),
   };
 }
 // visual-model.ts:314–319: a zone is { after, label } and a callout { point, text }; both fields are required, and a
@@ -125,7 +131,10 @@ export const part: EntrySpecPart = {
       clears: { "A number of weeks": ["props.line.to_date"] },
     },
     // visual-model.ts:300–301 accepts a literal or a picked value; the walk screens pick their goal date (calc:c8).
-    [entry + "/content/to-date"]: valueRef(entry + "/content/to-date", "props.line.to_date"),
+    [entry + "/content/to-date"]: {
+      kind: "widget", owner: "part", widget: "value-ref", covers: [entry + "/content/to-date"],
+      owns: ["props.line.to_date", line.path], config: { path: "props.line.to_date", parent: line },
+    },
     [calloutPoint]: anchor("callout", "point", "text", "Last point", "Point number…"),
     [zoneAfter]: anchor("zone", "after", "label", "After the last point", "After point…"),
     [entry + "/content/callout-text"]: annotationText("callout", "point", "text"),

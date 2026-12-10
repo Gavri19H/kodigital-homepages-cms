@@ -3,6 +3,7 @@
 // section 87 "Walk 21 interstitial_reframe", 111 "Walk 37 results", 116 "Walk 26 starting_point".
 import { Script } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-motion";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
@@ -580,5 +581,48 @@ describe("Line chart: Runs across and To date (walk 18 and 38, walk-fit 12)", ()
     props.axis_ticks = { weeks: true };
     expect(result).toEqual({ changed: true, record: expected });
     valid(result.record);
+  });
+});
+
+describe("Line chart fields on a Visual without a line (WC-4m)", () => {
+  const entry = "part-line-chart";
+  // Section 103 "Walk P1 paywall exit offer" shape without its line: a valid older line Visual.
+  const lineless = (): Node => {
+    const node = walk38Line();
+    delete (node.props as { line?: unknown }).line;
+    return node;
+  };
+
+  it("To date saves nothing untouched, then stores its value inside a complete valid line", () => {
+    const node = lineless();
+    valid(node);
+    const bytes = JSON.stringify(node);
+    const ui = open(entry, node);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    const number = ui.field("content/to-date").querySelector('input[type="number"]')!;
+    number.value = "12";
+    number.fire("input");
+    const result = ui.client.collect(node);
+    expect(result.changed).toBe(true);
+    expect((result.record.props as { line?: unknown }).line).toEqual({ ...defaultVisualProps("line").line, to_date: { num: 12 } });
+    expect(validateSectionContent({ components: [result.record] }).errors).toEqual([]);
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("every scalar line field stores a complete valid line around its first value", () => {
+    const cases = [
+      ["content/points-on-the-line", 6], ["content/labels-on-the-points", "Every point"], ["style/line-shape", "Straight"],
+      ["style/fill-under-the-line", true], ["style/colour-changes-from-start-to-end", true],
+      ["content/runs-across", "From today to a date"],
+    ] as const;
+    for (const [suffix, input] of cases) {
+      const node = lineless();
+      const id = entry + "/" + suffix;
+      const state = load(node, { live: true });
+      touch(state, id);
+      const result = collect(state, spec.bindings, () => input, () => { throw new Error("no widget"); });
+      expect(result.changed, id).toBe(true);
+      expect(validateSectionContent({ components: [result.record] }).errors, id).toEqual([]);
+    }
   });
 });
