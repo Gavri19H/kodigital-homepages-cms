@@ -38,7 +38,8 @@ export function screenHistory(): Partial<LgDynHooks> {
       engine = api;
       // Without the engine's Back (an older engine) or inside the Studio preview,
       // the page keeps the browser's own Back.
-      if (!api.back || document.querySelector('[data-lg-preview="1"]')) return;
+      // A page with no history API (an embedded or scripted host) keeps its own Back too.
+      if (!api.back || typeof history === "undefined" || document.querySelector('[data-lg-preview="1"]')) return;
       depth = level(history.state);
       // The engine picks its first screen right after the packs boot.
       queueMicrotask(() => { at = engine.current(); });

@@ -200,7 +200,9 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
       const hosts = document.querySelectorAll<HTMLElement>(selector);
-      if (hosts.length) {
+      // Only a row with Back beside it is a flex box (the frame's --with-back class); other
+      // frames' [hidden] already hides the row, so their head keeps its sheets (R6-INT).
+      if (Array.from(hosts).some(host => host.closest(".lg-frame-progress--with-back"))) {
         const rowStyle = document.createElement("style");
         rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
         (document.head ?? document.documentElement).appendChild(rowStyle);

@@ -5,6 +5,7 @@ import { gatewayFetch } from "../src/edge/gateway";
 import type { Env } from "../src/env";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents, renderSectionComponentsVisible } from "../src/public/leadgen/components/presets";
+import { stuckLayoutResetCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
 import { dynThemeCss, type ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
@@ -17,7 +18,7 @@ import {
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
-import { metaPixelShellScript } from "../src/public/leadgen/serve";
+import { DYN_DIMMED_BUTTON_CSS, metaPixelShellScript } from "../src/public/leadgen/serve";
 import publicRouter from "../src/public/router";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { parseHtml } from "./helpers/mini-dom";
@@ -345,7 +346,10 @@ it("serves a dynamic section with empty pack lists and no theme groups", async (
   expect(doc.querySelectorAll("script[src]").map(script => script.getAttribute("src")))
     .toEqual([dynBase + LG_DYN_ENGINE_FILE]);
   expect(doc.querySelector("#lg-dyn")).toBeNull();
-  expect(doc.querySelector("#lg-dyn-theme")).toBeNull();
+  // No theme CSS. Only the page-wide dynamic rules every dyn runtime page carries: the W2-C
+  // stuck-part Columns reset and the W2-G2 dimmed Continue (R6-INT).
+  expect(doc.querySelector("#lg-dyn-theme")!.textContent)
+    .toBe(stuckLayoutResetCss(getFunnelDesign().breakpoints) + DYN_DIMMED_BUTTON_CSS);
 });
 
 it.each([

@@ -68,9 +68,10 @@ it("lists every shown plan of the offer, in offer order with the offer's names",
 
 it("leaves out an unticked plan and uses a renamed plan's own name", async () => {
   const ui = studio({ products: ["12_week", "1_week"], items: { "1_week": { name: "Starter" } } });
+  // W2-C: the stored list is also the order the visitor sees ("Order: as listed above"); the first one is picked.
   await vi.waitFor(() => expect(ui.rows()).toEqual([
-    ["Starter", true, "— per day"],
-    ["12-Week Plan", false, "— per day"],
+    ["12-Week Plan", true, "— per day"],
+    ["Starter", false, "— per day"],
   ]));
 });
 
