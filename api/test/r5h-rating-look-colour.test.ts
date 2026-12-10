@@ -74,15 +74,17 @@ describe("Rating Look and Star colour (walk 30, 38; walk-fit 48)", () => {
     expect(JSON.stringify(node)).toBe(bytes);
   });
 
-  it("offers every look with storage; the avatar looks and Pick a theme colour stay unavailable", () => {
+  it("offers every catalogue look and star colour on the saved Walk 38 Rating", () => {
     const ui = open(walk38());
     // The served markup carries the disabled attribute (mini-dom's parser does not mirror it onto .disabled).
     const off = (id: string, label: string) => [ui.option(id, label).hasAttribute("disabled"),
       ui.option(id, label).hasAttribute("data-insp-option-unavailable")];
-    for (const label of ["Stars", "Big score", "Laurel badge", "Store badges"]) expect(off(look, label), label).toEqual([false, false]);
-    for (const label of ["Avatar and stars", "Avatar only"]) expect(off(look, label), label).toEqual([true, true]);
-    for (const label of ["Theme success", "Theme accent"]) expect(off(colour, label), label).toEqual([false, false]);
-    expect(off(colour, "Pick a theme colour")).toEqual([true, true]);
+    for (const label of ["Stars", "Avatar and stars", "Avatar only", "Big score", "Laurel badge", "Store badges"]) {
+      expect(off(look, label), label).toEqual([false, false]);
+    }
+    for (const label of ["Theme success", "Theme accent", "Pick a theme colour"]) {
+      expect(off(colour, label), label).toEqual([false, false]);
+    }
   });
 
   it("Walk 38: Store badges writes only props.show and the visitor draws both store cards", () => {

@@ -1,3 +1,13 @@
-// Inspector widgets of full-editor slice P10 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
-// Register only the ids listed in ./p10-ids.ts, in that order. Empty at S0.
-export {};
+import { registerInspectorWidget } from "../../adapter";
+import { visualWidgetScript } from "../../../../../public/leadgen/dynamic/r6-p10/editor-controls";
+import { barsWidgetScript } from "../../../../../public/leadgen/dynamic/r6-p10/bars-widget";
+import { registerRatingWidget } from "../../../../../public/leadgen/dynamic/r6-p10/rating-widget";
+import { bindChartCanvas } from "../../../../../public/leadgen/dynamic/r6-p10/canvas";
+
+registerInspectorWidget({ id: "r6-p10", lane: "4", owns: [],
+  source: { kind: "script", html: () => "", script: visualWidgetScript + bindChartCanvas },
+});
+registerInspectorWidget({ id: "r6-p10-2", lane: "4", owns: [],
+  source: { kind: "script", html: () => "", script: barsWidgetScript },
+});
+registerRatingWidget();

@@ -1,3 +1,4 @@
+import { chartField, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
@@ -36,6 +37,8 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/style/lit-words"]: chartField("KR6-P10-10", "lit_colour", { colour: "theme-role", absentOption: "Theme: Accent" }),
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
     [wordsList]: {
       kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path, wordsConfig.parent.path], config: wordsConfig,
     } satisfies WidgetBinding,
@@ -95,9 +98,6 @@ export const part: EntrySpecPart = {
       valueMap: [{ option: "Once", stored: "once" }, { option: "A glow keeps travelling round the loop", stored: "glow_keeps_travelling_round" }],
     },
   },
-  pendingReasons: mechanismRows("part-cycle", {
-    [entry + "/style/lit-words"]: "NEEDS: a part-level highlight role. Lit words read the theme's visuals.highlight, while featureColor changes the lines.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
-  }, "INLINE"),
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { "Visual:cycle": entry },
 };

@@ -87,7 +87,11 @@ describe.each(entries)("$entry catalogue bindings", ({ entry, node: makeNode, co
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     for (const [id, binding] of Object.entries(std(entry))) {
-      if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes(makeNode().type)) {
+      if (id === scale + "/style/more-placement/pull-up-over-the-part-above") {
+        expect(spec.bindings[id], id).toMatchObject({ kind: "scalar", forTypes: ["Visual"], path: "props.dyn.pull_up" });
+        const node = makeNode();
+        valid({ ...node, props: { ...node.props, dyn: { pull_up: { step: "sm" } } } });
+      } else if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes(makeNode().type)) {
         expect(pending, id).toContain(id);
       } else expect(spec.bindings[id], id).toEqual(binding);
     }

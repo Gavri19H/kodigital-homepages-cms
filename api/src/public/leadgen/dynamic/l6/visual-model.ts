@@ -1,6 +1,7 @@
 /// <reference lib="es2022.object" />
 // The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
@@ -51,7 +52,10 @@ type Line = {
   running_value?: boolean;
 };
 type ItemConditional = LgConditional | LgConditionGroup;
-type Bar = { label: string; value: ValueRef; icon?: string; conditional?: ItemConditional };
+type Bar = {
+  label: string; value: ValueRef; icon?: string; conditional?: ItemConditional;
+  colour?: FunnelTokenRole; tap_value?: string;
+};
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
@@ -61,7 +65,7 @@ type Bars = {
   tick?: boolean;
   number_headline_follows?: boolean;
   icon?: "none" | "plain" | "circle";
-  sort?: "biggest_first";
+  sort?: "biggest_first" | "tap_order";
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
@@ -375,6 +379,9 @@ export const readItemConditional: Reader<ItemConditional> = (value, path, issues
 const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
   label: text("The bar label", 60), value: valueRef("the bar value"),
   icon: optional(readBarIcon), conditional: readItemConditional,
+  colour: optional((value, path, issues) => isFunnelTokenRole(value) ? value : invalid(path, "Choose a theme colour for the bar.", issues)),
+  tap_value: optional((value, path, issues) => typeof value === "string" && value.trim() && value.length <= 120
+    ? value : invalid(path, "Choose an answer option for the bar.", issues)),
 }));
 
 const readBars = object("Bar settings", defaultBars, {
@@ -389,7 +396,7 @@ const readBars = object("Bar settings", defaultBars, {
   tick: optional(flag("Tick when full")),
   number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
   icon: optional(choice("bar icon style", ["none", "plain", "circle"])),
-  sort: optional(choice("bar order", ["biggest_first"])),
+  sort: optional(choice("bar order", ["biggest_first", "tap_order"])),
   value_position: optional(choice("bar value position", ["end_row", "inside_bar", "above_bar"])),
 });
 

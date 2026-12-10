@@ -270,6 +270,7 @@ registerDrawer("scale", ctx => {
   }
   const labels = chart.appendChild(part("labels"));
   Object.assign(labels.style, { display: "flex", textAlign: "center" });
+  if (ctx.chart) ctx.effects?.styleScale(ctx.chart, bar, labels);
 
   function tick(boundary: number, left: number, bound?: ValueRef) {
     if (!ticks) return;
