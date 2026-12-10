@@ -1058,12 +1058,13 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
   const inspectorEnabled = c.req.query("inspector") === "2";
-  let quoteId = providers.length || inspectorEnabled ? await studioRuleQuoteId(c) : 0;
-  if (inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined) {
-    quoteId = await sectionOnlyQuoteId(c.env.DB, data.section.id);
-  }
-  const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId })))).flat();
-  const ruleQuoteAttr = quoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${quoteId}"` : "";
+  const quoteId = providers.length || inspectorEnabled ? await studioRuleQuoteId(c) : 0;
+  // The section's only quote feeds the Show when picker alone. The editor's own quote context, and the
+  // requests it makes, stay those of the link that opened it.
+  const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
+    ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
+  const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
+  const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);

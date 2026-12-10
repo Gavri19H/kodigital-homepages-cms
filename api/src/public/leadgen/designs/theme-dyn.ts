@@ -256,7 +256,7 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
   return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock +
-    partShapeCss(vars, record) + pageLinkCss(record) + cardSlotLayoutCss + answerFontCss;
+    partShapeCss(vars, record) + pageLinkCss(record);
 }
 
 // A button does not inherit the page font. Every answer button takes the
@@ -267,3 +267,7 @@ const answerFontCss = ":where(#lg-funnel-root) button[data-lg-choice]{font-famil
 // card slot that puts the part past the card's edges, so it stays in the card.
 const cardSlotLayoutCss =
   "#lg-funnel-root .lg-frame-slot--card .lg-question-card :is(.lg-columns,.lg-grid-container){width:auto;margin-inline:0}";
+
+// Served after the theme sheet on a dynamic page only. The theme sheet keeps
+// the bytes pinned for the classic live funnels' themes.
+export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + answerFontCss;

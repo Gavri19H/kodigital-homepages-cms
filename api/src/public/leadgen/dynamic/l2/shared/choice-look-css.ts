@@ -79,6 +79,9 @@ export function choiceLookCss(): string {
   const row = `${list} > button[data-lg-choice]`;
   const ticks = '[data-component-type][data-l2-look="list_ticks"]';
   const tickRow = `${ticks} > button[data-lg-choice]`;
+  // Only a List with circles stores a circle side (choice-look.ts), so the attribute alone marks the look.
+  // Four attributes keep the specificity of the list rule this one follows.
+  const circleRight = '[data-component-type][data-l2-circle="right"][data-l2-circle][data-l2-circle]';
   // Circle rows take their height from the label and the active theme's padding.
   const rowLayout = "grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--lg-space-sm,.5rem)";
   // A placed icon can give a button its own flex direction and order. Keep
@@ -104,7 +107,7 @@ ${row}:not([hidden]){${rowLayout};box-sizing:border-box;width:100%;min-width:0;m
 ${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){${rowLayout};min-height:2.75rem;padding:.5rem .75rem;text-align:start}
 ${mediaRow}{flex-direction:row}
 ${mediaRow}::before{order:-2}
-${list}[data-l2-circle="right"][data-l2-circle] > button[data-lg-choice]:not([hidden])::before{order:1;margin-inline-start:auto}
+${circleRight} > button[data-lg-choice]:not([hidden])::before{order:1;margin-inline-start:auto}
 ${row} > ${markers},${tickRow} > ${markers}{position:absolute;visibility:hidden}
 ${row}::before,${tickRow}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
 ${tickRow}::before{order:-2;border-radius:0}

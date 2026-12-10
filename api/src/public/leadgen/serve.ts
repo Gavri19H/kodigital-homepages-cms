@@ -80,7 +80,7 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
-import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
+import { DYN_ANSWER_PAGE_CSS, dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
 import { dynFrameCss } from "./designs/dyn-frame";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
@@ -1148,7 +1148,8 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynThemeCss(themeRecord, roles) +
+  const themeCss = dynThemeCss(themeRecord, roles);
+  const css = themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "") +
     frameCss;
   return `<link rel="preload" as="script" href="${engine}">` +
