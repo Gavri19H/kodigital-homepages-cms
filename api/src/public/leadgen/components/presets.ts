@@ -40,6 +40,7 @@ import { mediaHtml, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "
 import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
+import { withPartHeight } from "../dynamic/r6-m04/height";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -5924,7 +5925,25 @@ export function renderComponent(
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
-  return withPreviewAnswerMedia(raw, withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId)));
+  // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
+  // when the part stores no such size or its own renderer already draws it.
+  return withPreviewAnswerMedia(raw, withPartHeight(raw, withServerAttrs(raw, withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId)))));
+}
+
+// R6 M05: Style › Width (design_overrides.size.width) on the parts whose own renderer does not read it. A fixed width
+// caps the part's root and centres it (the same s/m/l/full/custom_px resolver as the field parts); absent or Full
+// leaves the markup byte-identical.
+const OWN_WIDTH_TYPES: ReadonlySet<string> = new Set(["QuestionHeadline", "Subheadline", "TextBlock", "ImageBlock", "NumberRangeQuestion", "NameFieldsGroup"]);
+function withOwnWidth(node: DynamicComponentNode, html: string): string {
+  if (!html || !OWN_WIDTH_TYPES.has(node.type)) return html;
+  const leaf = node as LeadgenComponentNode;
+  if (leaf.design_overrides?.size?.width === undefined) return html;
+  const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
+  if (width === undefined || width === "100%") return html;
+  const css = `max-width:${width};margin-inline:auto`;
+  return html.replace(/<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/, tag => / style="/.test(tag)
+    ? tag.replace(/ style="([^"]*)"/, (_all, current: string) => ` style="${mergePartAttr("style", current, css)}"`)
+    : tag.slice(0, -1) + ` style="${css}">`);
 }
 
 function renderComponentMarkup(

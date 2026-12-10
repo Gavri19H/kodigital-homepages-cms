@@ -4176,6 +4176,10 @@ export function validateSectionContent(
     const dynamicPart = dynamicParts.find(def => def.type === type);
     if (dynamicPart) {
       addDynamicIssues(base, dynamicPart.validate(part));
+      // R6 M04 H4: Style › Height (design_overrides.size) is checked on dyn parts too; other stored keys untouched.
+      if (isRecord(raw["design_overrides"]) && raw["design_overrides"]["size"] !== undefined) {
+        validateSizeOverride(raw["design_overrides"]["size"], `${base}.design_overrides.size`, push);
+      }
       for (const { record, path } of ITEM_RULE_KEYS) {
         if (record !== `part-type:${dynamicPart.type}`) continue;
         const [listPath, ruleKey] = path.split("[].");
@@ -4482,6 +4486,10 @@ export function validateSectionContent(
 
       // Token-enum props (§8.5 table) — typed container_prop_invalid.
       validateContainerProps(type, props, base, push);
+      // R6 M04 H4: Style › Height (design_overrides.size) on layout containers.
+      if (isRecord(raw["design_overrides"]) && raw["design_overrides"]["size"] !== undefined) {
+        validateSizeOverride(raw["design_overrides"]["size"], `${base}.design_overrides.size`, push);
+      }
 
       // conditional on a container: validated for SHAPE + known field like
       // any node (harmless if authored; visibility logic runs on the

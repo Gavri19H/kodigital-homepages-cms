@@ -2,6 +2,7 @@ import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { alignment, picture, imageKey, imageField, imageAlt, imageCorners, mediaPicker, pictureMedia } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+import { pictureWidthBinding } from "../std/M05";
 
 export const entry = "part-picture";
 
@@ -24,16 +25,10 @@ export const bindings: Record<ControlId, Binding> = {
     ],
   }),
   [picture + "/style/alignment"]: alignment,
-  // W2-B: the width preset is design_overrides.size.width (content-schema.ts:589 s/m/l/full), as Before / after stores
-  // it; Edge to edge is K6b-13 props.dyn.picture.edge_to_edge (l2/media.ts:234, drawn by l3/client/picture.ts:117).
-  // Picking one clears the other. A custom pixel width reads as Custom (kept) until a preset is picked.
-  [picture + "/style/width"]: imageField("design_overrides.size.width", {
-    valueMap: [
-      { option: "Small", stored: "s" }, { option: "Medium", stored: "m" }, { option: "Large", stored: "l" },
-      { option: "Full", stored: "full" }, { option: "Edge to edge", stored: true, path: imageKey("K6b-13").path },
-    ],
-    unavailable: ["Custom (drag the edge)"],
-  }),
+  // W2-B: the width preset is design_overrides.size.width (content-schema.ts:589 s/m/l/full); Edge to edge is K6b-13
+  // props.dyn.picture.edge_to_edge (l2/media.ts:234, drawn by l3/client/picture.ts:117). Picking one clears the other.
+  // R6 M05: the width widget (widgets/r6/m05.ts) also stores Custom (drag the edge) as the measured custom_px.
+  [picture + "/style/width"]: pictureWidthBinding(),
   [picture + "/animation/picture-motion"]: {
     ...imageKey("K7b-03"), absentOption: "None",
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],

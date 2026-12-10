@@ -1703,12 +1703,15 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const bindings: Record<ControlId, Binding> = {};
   const motionIds: ControlId[] = [];
   for (const control of flattenControls(entry.controls)) {
-    if (bindStdForm(control)) continue;
-    // S0 mechanism hooks (spec/std/<Mxx>.ts): consulted only for controls the forms above leave unbound.
+    // S0 mechanism hooks (spec/std/<Mxx>.ts) first: a hook that binds a control wins over the standard form (R6 M05:
+    // the containers-only "Pull up over the part above" form on GetApp, InPageProgress, PlanStages, Rating, Story, Timer).
+    let hooked: Binding | undefined;
     for (const hook of [stdM01, stdM02, stdM03, stdM04, stdM05, stdM06, stdM07, stdM08]) {
-      const hooked = hook(entryId, control);
-      if (hooked) { bindings[control.id] = hooked; break; }
+      hooked = hook(entryId, control);
+      if (hooked) break;
     }
+    if (hooked) { bindings[control.id] = hooked; continue; }
+    bindStdForm(control);
   }
   if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
   return bindings;

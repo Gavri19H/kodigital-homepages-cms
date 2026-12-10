@@ -236,25 +236,15 @@ describe("M04 storage: the save validator on real stored parts", () => {
       expect(saveErrors(sectionBody(sized, sized.content_json)), JSON.stringify(size)).toEqual({});
     }
   });
-  // The save validator checks design_overrides only on classic leaf parts (content-schema.ts validateDesignOverridesBag).
-  // Dyn parts (Visual, Rating, Checkout, …) return from their own reader and layout containers from the container
-  // branch before that check: integrator hunk H4 (run/M04/integrator-hunks.md). The drawing ignores such values.
-  const unchecked = new Set(["Visual", "Rating", "Checkout", "Stack", "CardPanel", "Columns", "GridContainer"]);
+  // FULL-INT applied integrator hunk H4 (run/M04/integrator-hunks.md): dyn parts (Visual, Rating, Checkout, …) and
+  // layout containers now check design_overrides.size like classic leaf parts.
   const bad = [{ height: "huge" }, { height: { custom_px: 2 } }, { height: { custom_px: 601 } }, { height: { custom_px: 122 } },
     { height: { custom_px: 120.5 } }, { height: { px: 120 } }];
-  it.each(samples.filter(sample => !unchecked.has(sample.type)))("rejects a Height outside the stored vocabulary on a stored $type",
+  it.each(samples)("rejects a Height outside the stored vocabulary on a stored $type",
     ({ row, qid }) => {
       for (const size of bad) {
         const sized = withHeight(row, qid, size);
         expect(saveErrors(sectionBody(sized, sized.content_json)), JSON.stringify(size)).not.toEqual({});
-      }
-    });
-  it.each(samples.filter(sample => unchecked.has(sample.type)))("H4 gap: a stored $type is saved without a size check; nothing is drawn",
-    ({ row, qid }) => {
-      for (const size of bad) {
-        const sized = withHeight(row, qid, size);
-        expect(saveErrors(sectionBody(sized, sized.content_json)), JSON.stringify(size)).toEqual({});
-        if (typeof size.height === "string" || "px" in size.height) expect(partHeightCss({ design_overrides: { size } })).toBeUndefined();
       }
     });
 });
