@@ -2009,13 +2009,11 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "section-settings/show-when/show-this-section-when": editor,
 
   // existing-funnels
-  "existing-funnels/when-it-opens/what-you-see": engine,
   "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par": engine,
   "existing-funnels/protected/locked-on-live-sections": engine,
   "existing-funnels/protected/btns-2": engine,
   "existing-funnels/protected/asks-first": engine,
   "existing-funnels/when-you-save/changes-waiting-to-save": engine,
-  "existing-funnels/when-you-save/save": engine,
 
   // fn-check
   "fn-check/blocks/publishing-is-blocked-by": engine,

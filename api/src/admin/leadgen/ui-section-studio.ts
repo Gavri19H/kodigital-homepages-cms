@@ -90,6 +90,8 @@ import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
+import { CATALOGUE } from "./inspector/catalogue.generated";
+import { STUDIO_SCREEN_ENTRIES, renderScreenNav, screenHostScript } from "./inspector/screen-host";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline } from "./studio/outline";
@@ -3881,7 +3883,10 @@ export function renderSectionStudio(
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id);
   const inspectorHtml = inspector
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector) || '<div data-insp-root></div>'}` : legacy;
+    // C2: the screen itself (no part selected) opens the catalogue's screen entries.
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, {
+      entries: [...CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id), ...STUDIO_SCREEN_ENTRIES],
+    }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
     return studioModules.filter(mod => mod.region === region).map(mod =>
@@ -5009,6 +5014,7 @@ function studioInspectorClient(live: boolean): string {
     }
   }
   ${studioRecordsScript()}
+  ${screenHostScript(true)}
   function pendingSectionEdit() {
     return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
   }
@@ -10270,7 +10276,8 @@ const SECTION_STUDIO_SCRIPT = (
     if (quote) { parts.push('quote_id=' + encodeURIComponent(quote.getAttribute('data-insp-quote-id'))); }` : hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
     ${inspector ? `var entry = visibleInspectorEntry();
-    var activeTab = entry && entry.querySelector('[data-insp-tab-btn][aria-selected="true"]');
+    // Only a part's panel reopens on a tab; the screen's own settings open when no part is selected.
+    var activeTab = entry && selectedQuestionId && entry.querySelector('[data-insp-tab-btn][aria-selected="true"]');
     if (activeTab) { parts.push('tab=' + encodeURIComponent(activeTab.getAttribute('data-insp-tab-btn').toLowerCase())); }
     else ` : ""}if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';

@@ -45,6 +45,9 @@
 
 import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
+import { renderScreenHost, savedThemeProviderScript, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { themeScreenClientScript } from "./inspector/spec/screens-theme";
+import { studioRecordsScript } from "./inspector/studio-records";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
 import { getThemeRecord, validateThemeBody } from "./themes-handlers";
@@ -2978,6 +2981,9 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   if (funnelId) context.set("funnel", funnelId);
   const desktop = c.req.query("device") === "desktop";
   if (desktop) context.set("device", "desktop");
+  // C2 screen host: the new editor's theme screens, behind the same switch as the Studio.
+  const inspectorV2 = c.req.query("inspector") === "2";
+  if (inspectorV2) context.set("inspector", "2");
   const primary = selected && primaryUsage(usageForTheme(usage, selected.id));
   const target = funnelId ? funnels.find(f => f.funnelPublicId === funnelId)
     : funnels.find(f => f.funnelId === primary?.funnelId) ?? (tab === "preview" ? funnels[0] : undefined);
@@ -3015,7 +3021,11 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // at 1280: with no themes the three columns stay beside each other
   // (list 300 / centre 360 / rail 320 across .tm-body's 980).
   const libraryBody = () => {
-    const centerHtml = selected !== null
+    const centerHtml = selected !== null && inspectorV2
+      ? `<div data-pin="8.4-center-pane" style="flex:1 1 680px;padding:20px;min-width:0">${renderScreenHost(
+        { sectionPublicId: null, quoteId: null, live: false, themeId: selected.id }, THEME_SCREEN_ENTRIES,
+      )}<div data-tm-canvas>${canvasHtml}</div></div>`
+      : selected !== null
       ? renderCenterEditor(selected, usageForTheme(usage, selected.id), canvasHtml, tabs, shapes)
       : `<div data-pin="8.4-center-pane" style="flex:1 1 348px;padding:28px;color:${TM_COLOR.footerText};font-size:13px">Create a theme to get started.</div>`;
     const rightHtml = selected !== null
@@ -3042,7 +3052,11 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // interpolate `scripts` at the end of <body>, so this page's own island runs
   // after it exactly as before, and neither shell touches templates/layout.ts.
   const slotScripts = selected && tab === "library" ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
-  const scripts = THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
+  const v2Scripts = selected && tab === "library" && inspectorV2
+    ? themeScreenClientScript("theme") + "\n;\n" + studioRecordsScript() + "\n;\n" + savedThemeProviderScript(selected.id)
+      + "\n;\n" + screenHostScript(false) + "\n;\n"
+    : "";
+  const scripts = v2Scripts + THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(
     embed
