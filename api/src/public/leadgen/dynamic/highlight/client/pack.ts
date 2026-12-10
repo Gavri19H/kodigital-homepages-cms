@@ -3,36 +3,66 @@ import { toggleHidden } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { fillText, formatRef, type Spans } from "../../l1/client/fill";
-import { questionsFor, readAnswerField } from "../../l1/client/resolve";
+import { createResolver } from "../../l1/client/resolve";
 import { countUpIsOn } from "../../l3/client/count-up";
-import { countUpInTurn, countUpText, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
+import { countUpInTurn, countUpText, parseNumberTokens, type CountText, type CountUpSpeed } from "../../l3/client/count-up-core";
 import type { ValueRef } from "../../l6/visual-model";
-import { EVENT_DYN_VARS, EVENT_PART_ENTER } from "../../shared/actions";
+import { EVENT_DYN_VARS, EVENT_PART_ENTER, GLOBAL_TEXT } from "../../shared/actions";
 import { highlightCss } from "./css";
 
-declare const window: Window & { __LG_DYN__: LgDynRuntime };
+declare const window: Window & { __LG_DYN__: LgDynRuntime; [GLOBAL_TEXT]?: unknown };
 
-type Tile = { value: string; spans?: Spans; rule?: Parameters<typeof conditionMet>[0] };
-type CountUp = { on: true; from?: number; seconds?: number; in_turn?: boolean };
+type Tile = { label: string; value: string; icon?: string; spans?: Spans; rule?: Parameters<typeof conditionMet>[0] };
+type CountUp = { on: true; from?: number; seconds?: number; in_turn?: boolean; speed?: CountUpSpeed };
 type NumberSlot = CountText & { element: HTMLElement; ref: ValueRef };
 type Props = { number?: ValueRef; number_to?: ValueRef; number_mode?: "one" | "range"; tiles_under_number?: Tile[] };
 
 const runtime = window.__LG_DYN__;
 let engine: LgDynEngineApi;
+let localValues: ReturnType<typeof createResolver> | undefined;
 const highlights = new Map<HTMLElement, ReturnType<typeof bindHighlight>>();
 
 function picked(ref: string): unknown {
   const value = runtime.vars(ref);
-  if (value !== undefined || !ref.startsWith("answer:")) return value;
-  // Without the L1 pack, the engine's base resolver only indexes explicit question keys.
-  return readAnswerField(engine, questionsFor(engine.config).find(ref.slice(7)).field);
+  if (value !== undefined || window[GLOBAL_TEXT]) return value;
+  // A picked stat alone need not load the variables pack. Use the same
+  // resolver for visit clocks, request data and fields on grouped questions.
+  localValues ??= createResolver(engine, runtime.vars);
+  return localValues(ref);
+}
+
+// The shared rule picker stores US Eastern dates as YYYYMMDD, times as HHMM
+// and weekdays as lowercase names. Derive them from one visitor-side instant.
+function visitorClock() {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+    weekday: "long", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+  const parts = formatter.formatToParts(new Date());
+  const part = (name: string) => parts.find(value => value.type === name)!.value;
+  const hour = Number(part("hour")) % 24;
+  return {
+    date_et: Number(part("year") + part("month") + part("day")), hour_et: hour,
+    time_et: hour * 100 + Number(part("minute")), weekday_et: part("weekday").toLowerCase(),
+  };
 }
 
 function ruleAnswers(): Record<string, unknown> {
-  // Like runtime/engine.ts's dependency pass, resolve a picker key against its recorded field.
+  let clock: ReturnType<typeof visitorClock> | undefined;
   return new Proxy(engine.answers(), {
     get(answers, field) {
-      return typeof field === "string" && field.startsWith("answer:") ? picked(field) : Reflect.get(answers, field);
+      if (typeof field !== "string") return Reflect.get(answers, field);
+      if (field.startsWith("answer:")) return picked(field);
+      if (Object.prototype.hasOwnProperty.call(answers, field)) return answers[field];
+      switch (field) {
+        case "state": return picked("ready:visitor_region") ?? undefined;
+        case "device": case "os": return picked("ready:" + field);
+        case "utm_source": case "utm_medium": case "utm_campaign": case "utm_content": case "placement":
+          return new URL(location.href).searchParams.get(field) || undefined;
+        case "date_et": case "time_et": case "hour_et": case "weekday_et":
+          clock ??= visitorClock();
+          return clock[field];
+      }
     },
   });
 }
@@ -45,7 +75,9 @@ function bindHighlight(host: HTMLElement, props: Props, count?: CountUp) {
     if (ref) slots.push({ element, ref, original: "", tokens: [] });
   });
   const tiles = Array.from(host.querySelectorAll<HTMLElement>("[data-hl-tile]")).map((element, index) => ({
-    element, value: element.querySelector<HTMLElement>("[data-hl-tile-value]"), row: props.tiles_under_number?.[index],
+    element, row: props.tiles_under_number?.[index],
+    fields: { label: element.querySelector<HTMLElement>("[data-hl-tile-label]"),
+      value: element.querySelector<HTMLElement>("[data-hl-tile-value]"), icon: element.querySelector<HTMLElement>('[aria-hidden="true"]') },
   }));
   const from = count?.from ?? 0;
   const duration = (count?.seconds ?? 1.5) * 1000;
@@ -59,8 +91,8 @@ function bindHighlight(host: HTMLElement, props: Props, count?: CountUp) {
       let value = slot.original;
       if (progress < 1 && slot.tokens.length) {
         // Both range ends share one clock. A formatted end can itself contain several numbers.
-        value = count?.in_turn ? countUpInTurn([slot], from, progress)[0]!
-          : countUpText(slot.original, slot.tokens, from, progress);
+        value = count?.in_turn ? countUpInTurn([slot], from, progress, count.speed)[0]!
+          : countUpText(slot.original, slot.tokens, from, progress, count?.speed);
       }
       if (slot.element.textContent !== value) slot.element.textContent = value;
     }
@@ -76,11 +108,15 @@ function bindHighlight(host: HTMLElement, props: Props, count?: CountUp) {
       }
     }
     drawNumbers();
-    for (const { element, value, row } of tiles) {
+    for (const { element, fields, row } of tiles) {
       if (!row) continue;
-      if (value && row.spans) {
-        const filled = fillText(row.value, row.spans, picked, engine.config, true);
-        if (value.textContent !== filled) value.textContent = filled;
+      if (row.spans) {
+        for (const key of ["label", "value", "icon"] as const) {
+          const target = fields[key], template = row[key];
+          if (!target || !template?.includes("{{")) continue;
+          const filled = fillText(template, row.spans, picked, engine.config, true);
+          if (target.textContent !== filled) target.textContent = filled;
+        }
       }
       if (row.rule) {
         const visible = conditionMet(row.rule, answers);
@@ -144,13 +180,14 @@ const hooks: Partial<LgDynHooks> = {
     for (const highlight of highlights.values()) highlight.leave();
     highlights.clear();
     engine = api;
+    localValues = undefined;
   },
   renderComponent(component: LgComponentConfig & { dyn?: { count_up?: CountUp } }, host) {
     if (component.type !== "BigNumber") return false;
     const props: Props = component.props;
     const option = component.dyn?.count_up;
     const count = countUpIsOn(option) ? option : undefined;
-    if (!props.number || (!props.number_mode && !props.tiles_under_number && !count)) return true;
+    if (!props.number || (!("var" in props.number) && !props.number_mode && !props.tiles_under_number && !count)) return true;
     if (!highlights.has(host)) {
       const highlight = bindHighlight(host, props, count);
       if (!highlights.size) window.addEventListener(EVENT_DYN_VARS, refreshHighlights);
@@ -161,6 +198,7 @@ const hooks: Partial<LgDynHooks> = {
   },
   answer: refreshHighlights,
   screenEnter(index, _section, root) {
+    localValues?.screenEnter();
     for (const [host, highlight] of highlights) {
       if (root.contains(host)) {
         highlight.refresh(ruleAnswers());

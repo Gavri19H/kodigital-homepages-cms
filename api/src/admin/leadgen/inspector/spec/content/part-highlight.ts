@@ -1,12 +1,53 @@
 import { std } from "../../engine";
-import type { Binding, ControlId } from "../../types";
-import { alignment, groupFields, countUpControls, statField, tileRows, statStyle } from "./shared";
+import type { Binding, ControlId, WidgetBinding } from "../../types";
+import { alignment, groupFields, countUpControls, statField, partKey } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-highlight";
 
+function widget(control: string, owns: string[], otherControls: string[] = [], config?: WidgetBinding["config"]): WidgetBinding {
+  return {
+    kind: "widget", owner: "part", widget: "r6-p05", forTypes: ["BigNumber"], owns,
+    covers: [control, ...otherControls].map(id => entry + "/" + id), config,
+  };
+}
+
+function appearance(control: string, keyId: string, choices: Record<string, string>, fallback: string): WidgetBinding {
+  const { path } = partKey(keyId, "BigNumber");
+  return widget(control, [path], [], { path, choices, fallback });
+}
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-highlight"),
+  "part-highlight/content/number": widget("content/number", ["props.number_mode", "props.number", "props.number_to"],
+    ["content/or-a-value", "content/written-as"]),
+  "part-highlight/content/several-stats": widget("content/several-stats", []),
+  "part-highlight/content/tiles-under-the-number": widget("content/tiles-under-the-number", ["props.tiles_under_number"],
+    ["action/show-a-tile-only-when"]),
+  "part-highlight/style/number-size": appearance("style/number-size", "KR6-P05-01",
+    { Large: "large", "Extra large": "extra_large", Huge: "huge" }, "Huge"),
+  "part-highlight/style/number-weight": appearance("style/number-weight", "KR6-P05-02",
+    { Regular: "regular", Bold: "bold" }, "Bold"),
+  "part-highlight/style/label-position": appearance("style/label-position", "KR6-P05-03",
+    { "Under the number": "under", "Above the number": "above", "Beside it": "beside" }, "Under the number"),
+  "part-highlight/style/tile-labels": appearance("style/tile-labels", "KR6-P05-04",
+    { Aa: "normal", "CAPITALS, spaced": "caps_spaced" }, "CAPITALS, spaced"),
+  "part-highlight/style/number-colour": {
+    ...partKey("KR6-P05-05", "BigNumber"), colour: "theme-role", absentOption: "Theme: Text",
+  },
+  "part-highlight/animation/speed": widget("animation/speed", ["props.dyn.count_up.speed"], [], {
+    path: "props.dyn.count_up.speed", choices: { Steady: "steady", "Slows at the end": "slows_end" }, fallback: "Slows at the end",
+  }),
+  // r6-p05/highlight.ts readStyle: absent = All at once (today's drawing). All at once also clears the gap, which the
+  // validator accepts only with One by one; the gap's absent value is the drawn 0.15 s (tileRevealRow).
+  "part-highlight/animation/tiles-appear": {
+    ...partKey("KR6-P05-11", "BigNumber"), absentOption: "All at once", valueMap: [{ option: "One by one", stored: "one_by_one" }],
+    clears: { "All at once": [partKey("KR6-P05-12", "BigNumber").path] },
+  },
+  "part-highlight/animation/gap-between-tiles": {
+    ...partKey("KR6-P05-12", "BigNumber"), absentOption: "0.15", number: { min: 0.1, max: 5, step: 0.05 },
+    showIf: { control: "part-highlight/animation/tiles-appear", equals: ["One by one"] },
+  },
   // highlight/model.ts:38–69 accepts plain text in these four optional fields.
   "part-highlight/content/before-the-number": { ...statField("K6b-34"), absentOption: "" },
   "part-highlight/content/after-the-number": { ...statField("K6b-35"), absentOption: "" },
@@ -55,24 +96,4 @@ export const bindings: Record<ControlId, Binding> = {
   ...groupFields("part-highlight", "count_up", countUpControls),
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  // highlight/model.ts:177–185 rejects a stored number_to when switching a populated range to one.
-  "part-highlight/content/number": "NEEDS: a range editor for K6b-02 and K6b-30. Switching to One number must also clear the far endpoint.",
-  "part-highlight/content/or-a-value": "NEEDS: L1-G4-32. The value-ref picker needs a format action and the selected range endpoint.",
-  "part-highlight/content/written-as": "NEEDS: L1-G4-32. A format belongs only to the variable branch of the selected ValueRef.",
-  "part-highlight/content/tiles-under-the-number": tileRows,
-  "part-highlight/action/show-a-tile-only-when": tileRows,
-  "part-highlight/style/number-size": statStyle,
-  "part-highlight/style/number-weight": statStyle,
-  "part-highlight/style/label-position": statStyle,
-  "part-highlight/style/tile-labels": statStyle,
-  "part-highlight/style/number-colour": statStyle,
-  "part-highlight/animation/speed": "NEEDS: L1-G4-21. K6a-08 must follow the count_up widget's enabled state. Creating the group to store speed also turns count-up on.",
-  "part-highlight/animation/tiles-appear": "NEEDS: a BigNumber tile reveal setting.",
-  "part-highlight/animation/gap-between-tiles": "NEEDS: a BigNumber tile reveal interval.",
-  "part-highlight/content/several-stats":
-    "NEEDS: a grouped-stat insertion action. Chips emit data-insp-option (render.ts:233). X04 dispatches actions from data-insp-action buttons (engine.ts:1329). " +
-    "Studio insert applies defaultProps only to the Stack (ui-section-studio.ts:7046–7054). " +
-    "BigNumber children need a number seed (highlight/model.ts:170, conductor register row).",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
