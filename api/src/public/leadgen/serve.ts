@@ -93,7 +93,7 @@ import { flattenComponents } from "./components/content-schema";
 // warning (frame_scope_component) already reads.
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
-import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR } from "./designs/default-funnel/styles";
+import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
 import { LEADGEN_FONT_FACE_CSS } from "./designs/fonts.generated";
 // 03 §3.2a / 09 §9.1: the ONE shared renderer — the same presets that power
 // admin preview, quote preview, and persisted content_html render the live
@@ -1287,7 +1287,7 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints)) :
+        dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints)) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
