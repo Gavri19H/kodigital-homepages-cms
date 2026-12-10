@@ -18,15 +18,15 @@ const savedMessage = "Include all the digits in your callback number.";
 const usFormat = { mask: { message: savedMessage, pattern: "(3) 3-4" } };
 
 beforeAll(() => {
-  // L3-30 supplies the catalogue binding. Its production binding takes precedence when present.
-  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{
+  // Isolate the legacy Studio mask widget. P03 exercises the current catalogue binding on the same stored formats.
+  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...specs.SPEC_FILES, {
     lane: "3", entries: ["part-phone"], pending: [], bindings: {
       [typingPattern]: {
         kind: "widget", widget: "phone", owns: ["props.phone_format"],
         covers: [typingPattern, "part-phone/content/custom-pattern", "part-phone/content/if-the-answer-is-wrong-say"],
       },
     },
-  }, ...specs.SPEC_FILES]);
+  }]);
   vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([{ PhoneInputQuestion: "part-phone" }, ...specs.TYPE_MAPS]);
 });
 afterAll(() => { vi.restoreAllMocks(); });
