@@ -1,0 +1,26 @@
+[
+ {
+  "id": 84,
+  "public_id": "lgs_01M99E1RJ2A2A406MGG7TPTZ4Z",
+  "section_name": "Walk 01 motivation",
+  "activity": "Walk challenge",
+  "vertical": "Walking",
+  "headline_text": "What would motivate your weight loss journey more?",
+  "subheadline_text": null,
+  "image_json": null,
+  "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwxbik_fyll\",\"props\":{\"role\":\"category_label\",\"text\":\"WALK MORE. EARN REWARDS.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdwxd20_bmgi\",\"props\":{\"role\":\"heading\",\"text\":\"What would motivate your weight loss journey more?\"}},{\"internal_field\":\"motivation\",\"required\":true,\"choices\":[{\"label\":\"Walking with a community\",\"value\":\"community\",\"analytics_id\":\"community\",\"icon\":\"🤝\"},{\"label\":\"Earning gift cards while I walk\",\"value\":\"gift_cards\",\"analytics_id\":\"gift_cards\",\"icon\":\"🎁\"},{\"label\":\"Personalized guidance\",\"value\":\"guidance\",\"analytics_id\":\"guidance\",\"icon\":\"🧭\"},{\"label\":\"All of the above\",\"value\":\"all\",\"analytics_id\":\"all\",\"icon\":\"✨\"}],\"answer_type\":\"enum\",\"type\":\"IconCardAnswerGrid\",\"question_id\":\"q_mxdwxekv_9b73\",\"props\":{\"label\":\"Motivation\",\"dyn\":{\"answer_media\":{\"place\":\"left\",\"size\":\"m\"},\"after_answer\":{\"then\":\"message_move\",\"delay_ms\":1700,\"messages\":{\"community\":{\"text\":\"You're never walking alone here.\"},\"gift_cards\":{\"text\":\"Great choice — rewards make it fun.\"},\"guidance\":{\"text\":\"Built for YOUR body.\"},\"all\":{\"text\":\"You got it — all of it.\"}}},\"choice_look\":{\"label\":\"hidden\"}}},\"design_overrides\":{\"columns\":1}}]}",
+  "content_html": "<div class=\"lg-question-card\"><p class=\"lg-subheadline\" data-component-type=\"Subheadline\" data-question-id=\"q_bound_subheadline\" style=\"color:#63707F\"></p><div class=\"lg-category\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdwxbik_fyll\" style=\"color:#E85D26;letter-spacing:2px\">WALK MORE. EARN REWARDS.</div><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdwxd20_bmgi\" style=\"font-family:&#39;Newsreader&#39;,serif;color:#16324f\">What would motivate your weight loss journey more?</h2><span class=\"lg-label\">Motivation</span><div class=\"lg-card-grid\" role=\"radiogroup\" data-component-type=\"IconCardAnswerGrid\" data-question-id=\"q_mxdwxekv_9b73\" data-internal-field=\"motivation\" data-answer-type=\"enum\" data-lg-question=\"q_mxdwxekv_9b73\" data-lg-field=\"motivation\" data-required=\"true\" style=\"--lg-cols:1;gap:0.5rem\" data-l2-place=\"left\" data-l2-size=\"m\" data-l2-label=\"hidden\"><button type=\"button\" class=\"lg-card\" role=\"radio\" aria-checked=\"false\" data-value=\"community\" data-lg-choice=\"community\" data-analytics-id=\"community\"><span class=\"lg-card-icon\" style=\"color:#1B3A5C\" aria-hidden=\"true\">🤝</span><span class=\"lg-card-title\">Walking with a community</span></button><button type=\"button\" class=\"lg-card\" role=\"radio\" aria-checked=\"false\" data-value=\"gift_cards\" data-lg-choice=\"gift_cards\" data-analytics-id=\"gift_cards\"><span class=\"lg-card-icon\" style=\"color:#1B3A5C\" aria-hidden=\"true\">🎁</span><span class=\"lg-card-title\">Earning gift cards while I walk</span></button><button type=\"button\" class=\"lg-card\" role=\"radio\" aria-checked=\"false\" data-value=\"guidance\" data-lg-choice=\"guidance\" data-analytics-id=\"guidance\"><span class=\"lg-card-icon\" style=\"color:#1B3A5C\" aria-hidden=\"true\">🧭</span><span class=\"lg-card-title\">Personalized guidance</span></button><button type=\"button\" class=\"lg-card\" role=\"radio\" aria-checked=\"false\" data-value=\"all\" data-lg-choice=\"all\" data-analytics-id=\"all\"><span class=\"lg-card-icon\" style=\"color:#1B3A5C\" aria-hidden=\"true\">✨</span><span class=\"lg-card-title\">All of the above</span></button><p class=\"lg-error lg-error-auto\" role=\"alert\" aria-live=\"polite\" hidden data-lg-error-for=\"motivation\" style=\"color:#D32F2F\"></p></div></div>",
+  "continue_mode": "auto_advance",
+  "design_overrides_json": null,
+  "address_validation_enabled": 0,
+  "section_mapping_version": 2,
+  "content_version": 2,
+  "status": "active",
+  "created_by": null,
+  "created_at": 1796686799,
+  "updated_at": 1796718418,
+  "display_mode": null,
+  "continue_timing_json": null,
+  "dyn_json": null
+ }
+]

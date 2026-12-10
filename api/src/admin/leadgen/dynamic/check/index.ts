@@ -1,24 +1,33 @@
 import type { Env } from "../../../../env";
+import type { LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { funnelImagePixels, sectionLogoUrls } from "../../../../public/leadgen/components/presets";
 import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { parseSavedFrameTemplateDefaults } from "../../../../public/leadgen/designs/frames";
 import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import type { Problem } from "../../../../public/leadgen/designs/theme";
+import { groups as mediaGroups } from "../../../../public/leadgen/dynamic/l2/media";
+import { MEDIA_SIZE_PX, TILE_SIZE_PX, type PublicAnswerMedia } from "../../../../public/leadgen/dynamic/l2/shared/media-markup";
+import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { checkoutTimedListWarning } from "../../../../public/leadgen/dynamic/l9/rules";
+import { fixedSlotSection, loadSharedPages, loadVariantPages } from "../../../../public/leadgen/resolver";
 import { resolveFrameComposition, type LeadgenFrameSource } from "../../../../public/leadgen/serve";
+import { isPendingMediaRef, mediaUrl } from "../../../../public/view-models/media-url";
+import { pictureSizeFindings, type MediaCrudRow, type PictureBox } from "../../../media-crud-handlers";
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
 import { isLiveQuote, levelFor, liveChangeRows } from "./live";
 import { RULES as PAYMENT_RULES } from "./payment";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
-import { RULES as READABLE_RULES } from "./readable";
+import { RULES as READABLE_RULES, textReadable } from "./readable";
 import { RULES as SCREEN_RULES } from "./screens";
 import {
-  isRecord, pagesOf, RULES as TRAP_RULES, walkNodes,
+  isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, walkNodes,
   type CheckContext, type CheckFinding, type CheckModel, type CheckNode, type CheckRule, type CheckScreen,
 } from "./traps";
 
 type Quote = { id: number; public_id: string; quote_name: string };
+type LinkedFinding = CheckFinding & { fix_url?: string };
 type Funnel = CheckModel["funnels"][number];
 type Placement = CheckScreen["continuePlacement"];
 type RouteRow = Funnel & LeadgenFrameSource & {
@@ -169,12 +178,124 @@ export const timerWaiting: CheckRule = model => {
   return findings;
 };
 
+type PictureUse = { ref: string; slot: string; box: PictureBox };
+const answerMedia = mediaGroups.find(group => group.key === L2_KEYS.media)!;
+// Width presets from presets.ts:2971; the full-width image request uses the design column at :5527.
+const pictureWidths = { s: 300, m: 384, l: 480, full: funnelImagePixels(getFunnelDesign(null).content.maxWidth, 600) };
+// media-crud-handlers.ts:163–165 accepts exactly 10 MB. pictureSizeFindings takes an exclusive limit.
+const uploadLimit = 10 * 1024 * 1024 + 1;
+
+function picturesOn(node: LeadgenComponentNode): PictureUse[] {
+  const uses: PictureUse[] = [];
+  function add(ref: unknown, slot: string, box: PictureBox) {
+    if (typeof ref !== "string" || isPendingMediaRef(ref)) return;
+    const url = mediaUrl(ref);
+    if (url?.startsWith("/media/")) uses.push({ ref: url.slice("/media/".length), slot, box });
+  }
+  const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {};
+  if (node.type === "BackgroundPanel" || (node.type === "ImageBlock" && node.props?.source !== "auto_logo")) {
+    const stored = node.layout?.width;
+    const width = typeof stored === "object" && stored ? stored.custom_px : pictureWidths[stored ?? "full"];
+    const compare = node.type === "ImageBlock" && isRecord(dyn.compare) ? dyn.compare : null;
+    // The side-by-side comparison has two equal columns and a 2px gap (l3/client/compare.ts:60).
+    const box = { width: compare?.look === "side_by_side" ? (width - 2) / 2 : width, maxBytes: uploadLimit };
+    add(node.type === "BackgroundPanel" ? node.props?.imageMediaId : node.props?.logoMediaId, "picture", box);
+    add(compare?.right, "right", box);
+  }
+  // These logos have natural widths (presets.ts:4878–4888). Only their byte limits apply here.
+  sectionLogoUrls(node).forEach((ref, index) => add(ref, `logo.${index}`, { width: 0, maxBytes: uploadLimit }));
+  if (!answerMedia.forTypes.includes(node.type)) return uses;
+  const storedMedia = dyn[L2_KEYS.media];
+  const options = storedMedia === undefined ? undefined : answerMedia.project(storedMedia, node) as PublicAnswerMedia | undefined;
+  // presets.ts:2110–2113 and l2/shared/media-markup.ts:19–33 supply the actual answer-picture widths.
+  const width = options?.tile_size ? TILE_SIZE_PX[options.tile_size] : MEDIA_SIZE_PX[options?.size ?? "m"];
+  // Catalogue part-picture-answers: at least twice the tile width, strictly under 300 KB.
+  const box = node.type === "ImageCardAnswerGrid" || options?.tile_size
+    ? { width, scale: 2, maxBytes: 300 * 1024 } : { width, maxBytes: uploadLimit };
+  if (node.type === "ImageCardAnswerGrid" && node.props?.choice_source !== "vehicle" && Array.isArray(node.choices)) {
+    for (const choice of node.choices) {
+      if (choice && !options?.items?.[String(choice.value)]) add(choice.imageMediaId, String(choice.value), box);
+    }
+  }
+  for (const [value, item] of Object.entries(options?.items ?? {})) {
+    if (item.kind === "picture") add(item.src, value, box);
+  }
+  return uses;
+}
+
+const pictureSizes: CheckRule = async (model, { db }) => {
+  const first = new Set<string>();
+  for (const { number, page } of numberedPages(model)) {
+    if (number === 1) for (const screen of page) first.add(screen.section);
+  }
+  const uses: (PictureUse & { section: string; qid?: string; part: string })[] = [];
+  for (const [section, screen] of new Map(model.screens.map(s => [s.section, s]))) {
+    let ordinal = 0;
+    walkNodes(screen.nodes, node => {
+      ordinal++;
+      for (const use of picturesOn(node as LeadgenComponentNode)) {
+        uses.push({ ...use, section, qid: node.question_id, part: node.question_id || `#${ordinal}` });
+      }
+    });
+  }
+  if (!uses.length) return [];
+  const keys = [...new Set(uses.map(use => use.ref))];
+  const { results } = await db.prepare(`SELECT storage_key, width, height, size_bytes FROM media
+    WHERE storage_key IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(keys))
+    .all<Pick<MediaCrudRow, "storage_key" | "width" | "height" | "size_bytes">>();
+  const pictures = new Map(results.map(row => [row.storage_key, row]));
+  const findings: CheckFinding[] = [];
+  for (const { ref, slot, box, section, part, qid } of uses) {
+    const row = pictures.get(ref);
+    if (!row) continue;
+    // L6b-21 (media-crud-handlers.ts:488–518) owns all comparisons, including unknown dimensions.
+    for (const finding of pictureSizeFindings(row, { ...box, firstScreen: first.has(section) })) {
+      let message = finding.message;
+      if (finding.code === "smaller_than_box" && !box.scale) message = `Picture is ${row.width} px wide; it shows at ${box.width}`;
+      if (finding.code === "too_heavy" && box.maxBytes === uploadLimit) message = "Picture is over the 10 MB size limit";
+      findings.push({ rule: finding.code, key: `${finding.code}.${section}.${part}.${slot}`, message,
+        level: finding.code === "too_heavy" ? "block" : "warning", section, qid, tab: "content" });
+    }
+  }
+  return findings;
+};
+
+const duplicateScreens: CheckRule = async (model, { db }) => {
+  const sharedIds = new Set(model.screens.filter(s => s.page === "shared").map(s => s.section));
+  const candidates = model.screens.flatMap(s => s.variant && sharedIds.has(s.section) ? [s.variant] : []);
+  if (!candidates.length) return [];
+  // L10-12, quotes-handlers.ts:7704–7722: only fixed slots on both first pages.
+  // Use its page loaders, including their handling of pre-slot placements and A/B arms.
+  const [shared] = await loadSharedPages(db, model.quote.id);
+  const fixed = new Set(shared?.slots.map(slot => fixedSlotSection(slot)?.id));
+  const { results } = await db.prepare(`SELECT v.id, v.public_id, v.variant_label, f.funnel_name, f.public_id AS funnel
+    FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE v.public_id IN (SELECT value FROM json_each(?)) ORDER BY f.id, v.variant_label, v.id`)
+    .bind(JSON.stringify([...new Set(candidates)])).all<{ id: number; public_id: string; variant_label: string; funnel_name: string; funnel: string }>();
+  const groups = await Promise.all(results.map(async variant => {
+    const [page] = await loadVariantPages(db, variant.id);
+    const findings = new Map<string, LinkedFinding>();
+    for (const slot of page?.slots ?? []) {
+      const s = fixedSlotSection(slot);
+      if (!s || !fixed.has(s.id)) continue;
+      const finding: CheckFinding = { rule: "section_overlap", key: `section_overlap.${variant.public_id}.${s.public_id}`, level: "block",
+        message: `“${s.section_name}” is on the Shared first page and page 1 of “${variant.funnel_name}” (variant ${variant.variant_label})`,
+      };
+      findings.set(s.public_id, { ...finding, section: s.public_id,
+        fix_url: fixUrl(finding, model) + "?variant=" + encodeURIComponent(variant.public_id)
+          + "#tab=builder&funnel=" + encodeURIComponent(variant.funnel) });
+    }
+    return [...findings.values()];
+  }));
+  return groups.flat();
+};
+
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES,
+  ...READABLE_RULES, pictureSizes, duplicateScreens,
 ];
 
-async function findingsFor(model: CheckModel, ctx: CheckContext): Promise<CheckFinding[]> {
+async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES): Promise<CheckFinding[]> {
   const screens = new Map(model.screens.map(screen => [screen.section, screen]));
   const parts = new Map<string, Map<string, CheckNode>>();
   if (model.live) {
@@ -184,7 +305,7 @@ async function findingsFor(model: CheckModel, ctx: CheckContext): Promise<CheckF
       parts.set(section, byId);
     }
   }
-  const groups = await Promise.all(CHECK_RULES.map(async rule => {
+  const groups = await Promise.all(rules.map(async rule => {
     try {
       const findings = await rule(model, ctx);
       return findings.map(finding => {
@@ -231,27 +352,61 @@ export async function quotesPlacingSections(db: D1Database, sectionIds: readonly
   return results;
 }
 
+function studioFix(finding: LinkedFinding, model: CheckModel, screen?: CheckScreen): LinkedFinding {
+  if (finding.fix_url) return finding;
+  let qid = finding.qid;
+  if (!qid && finding.tab && screen) {
+    // A dead end is recorded against the screen. Open the question whose Action
+    // can move it forward, falling back to an editable part for a copy-only screen.
+    let question: string | undefined, leaf: string | undefined, first: string | undefined;
+    walkNodes(screen.nodes, node => {
+      first ??= node.question_id;
+      if (!node.children?.length) leaf ??= node.question_id;
+      if (node.internal_field) question ??= node.question_id;
+    });
+    qid = question ?? leaf ?? first;
+  }
+  const target = { ...finding, qid };
+  let href = fixUrl(target, model);
+  if (href.startsWith("/admin/leadgen/sections/")) {
+    href += (href.includes("?") ? "&" : "?inspector=2&") + "quote_id=" + encodeURIComponent(model.quote.public_id);
+  }
+  return { ...target, fix_url: href };
+}
+
 export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
   const selector = idSelector("section", c.req.param("id") ?? "");
   const section = selector && await db.prepare(`SELECT id, public_id FROM leadgen_sections WHERE ${selector.column} = ?`)
     .bind(selector.value).first<{ id: number; public_id: string }>();
   if (!section) return c.json({ error: "Not Found" }, 404);
+  // The part-warnings widget reads its section only. The Studio board also
+  // needs findings elsewhere in each owning quote, with their edit destinations.
+  const wholeQuote = c.req.query("scope") === "quotes";
   const quotes = await quotesPlacingSections(db, [section.id]);
   const findings = [];
   for (const quote of quotes) {
-    for (const finding of await runCheck(db, quote, c.env)) {
-      if (finding.section === section.public_id) findings.push({
-        ...finding, quote: quote.public_id, quote_name: quote.quote_name,
-      });
+    const model = await loadCheckModel(db, quote);
+    const ctx = { db, env: c.env };
+    const [checks, text] = await Promise.all([
+      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [],
+    ]);
+    const owner = { quote: quote.public_id, quote_name: quote.quote_name };
+    const screens = new Map(model.screens.map(s => [s.section, s]));
+    for (const finding of checks) {
+      if (wholeQuote) findings.push({ ...studioFix(finding, model, screens.get(finding.section ?? "")), ...owner });
+      else if (finding.section === section.public_id) findings.push({ ...finding, ...owner });
     }
+    for (const finding of text) findings.push({ ...finding, ...owner });
   }
   return c.json({ findings });
 }
 
 export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env): Promise<Problem[]> {
   const model = await loadCheckModel(db, quote);
-  const findings = await findingsFor(model, { db, env });
+  // L10-12 already publishes activation.section_overlap; theme.palette.* is also
+  // produced by the existing preflight. Neither Studio projection adds a publish row.
+  const findings = await findingsFor(model, { db, env }, CHECK_RULES.filter(rule => rule !== duplicateScreens));
   // quotes-handlers.ts:7051-7055 drops and recomputes activation.* rows on a stored verdict.
   return findings.map(finding => ({
     path: `activation.check.${finding.key}`, scope: finding.qid ? "component" : "section",

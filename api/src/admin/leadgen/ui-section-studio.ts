@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
@@ -3616,7 +3617,7 @@ const MAPPING_TABLE_COLUMNS = [
 // in §2/Appendix A) — kept reachable (preserve-every-mechanism) as a smaller,
 // visually-subordinate 4th control so it never competes with the 3 golden
 // pills for attention.
-export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null): string {
+export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null, inspector?: InspectorContext): string {
   // v3.1 §10.2 fix round (M1): same ?from= completion as renderStudioInspector's
   // Style-tab link, for the drawer's "Preview theme" → "Manage theme →" link.
   // No server-known "current preview theme_id" exists at this SSR point (the
@@ -3736,7 +3737,7 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="validation" hidden>
     <p class="form-help">Structural issues, live from the studio model — the server re-validates on save. Click an issue to focus its component.</p>
-    <ul class="studio-issue-list" data-studio-validation-list></ul>
+    ${inspector ? renderCheckPanel(inspector) : ""}<ul class="studio-issue-list" data-studio-validation-list></ul>
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="design" hidden>
     ${renderSectionOverridesPanel()}
@@ -3919,7 +3920,7 @@ ${mapsJobRiskBanner}
   <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
-${renderStudioDrawer(summary, answerMapCount, view.public_id)}
+${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
@@ -4569,6 +4570,7 @@ function studioInspectorClient(live: boolean): string {
   }
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
+  var guardInspectorSave;
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -4581,6 +4583,14 @@ function studioInspectorClient(live: boolean): string {
   }
   ${inspectorClientScript()}
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
+  if (studioSaveButton) {
+    studioSaveButton.addEventListener('click', function (event) {
+      if (guardInspectorSave && !guardInspectorSave()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
   // These three values live in the top bar and settings strip. collectSection reads those same controls.
   var sectionInputs = {
     section_name: document.getElementById('lg-section-name'),
@@ -4604,6 +4614,233 @@ function studioInspectorClient(live: boolean): string {
   var recordLabels = Object.create(null);
   var sendSectionDraft;
   var savedSectionBody;
+  var mapsWidgetTouched = false;
+  function inspectorFormValues() {
+    var fields = { continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      design_overrides: state.design_overrides || null };
+    ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) {
+      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var value = el ? el.value : state[key] || '';
+      fields[key] = key === 'subheadline_text' && !trimStr(value) ? null : value;
+    });
+    return fields;
+  }
+  function mapPath(path) {
+    var key = path.split('.')[0];
+    return key === 'answer_maps' || key === 'selected_offers';
+  }
+  function inspectorMapsEdited(edit) {
+    if (edit && edit.paths.some(mapPath)) { return true; }
+    return mapsWidgetTouched && ['answer_maps', 'selected_offers'].some(function (key) {
+      return JSON.stringify(state[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
+  }
+  function changedFormFields(bound) {
+    var fields = inspectorFormValues();
+    var labels = { section_name: 'Section name', activity: 'Activity', vertical: 'Vertical', headline_text: 'Headline text',
+      subheadline_text: 'Subheadline', continue_mode: 'When answered', address_validation_enabled: 'Address validation',
+      design_overrides: 'Design overrides', content_json: 'Section content', answer_maps: 'Offer mapping', selected_offers: 'Selected offers' };
+    if (mapsWidgetTouched) {
+      fields.answer_maps = state.answer_maps;
+      fields.selected_offers = state.selected_offers;
+    }
+    // Canvas insertion, removal and Undo edit the tree directly. A selected
+    // part can also be reverting a previously flushed edit in that same tree.
+    if (!bound.some(function (change) { return change.part; }) && JSON.stringify(state.content) !== savedSectionBody.content_json) {
+      fields.content_json = JSON.stringify(inspectorApi.studio.draftSection().content);
+    }
+    return Object.keys(fields).filter(function (key) {
+      return JSON.stringify(fields[key]) !== JSON.stringify(savedSectionBody[key]) &&
+        !bound.some(function (change) { return !change.part && change.path.split('.')[0] === key; });
+    }).map(function (key) { return { control: key, path: key, label: labels[key], part: null }; });
+  }
+  function saveGuardJson(path, init) {
+    return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
+      return reply.json().then(function (body) {
+        if (!reply.ok) { throw new Error(body.error || 'Could not check where this section is used.'); }
+        return body;
+      });
+    });
+  }
+  function distinctUsage(rows, key) {
+    return Array.from(new Set(rows.map(function (row) { return row[key]; }).filter(Boolean)));
+  }
+  function liveVariantRows(rows, count) {
+    if (!count) { return Promise.resolve([]); }
+    var variants = new Map();
+    function add(row) {
+      if (row.variant_status === 'active' && row.variant_public_id) { variants.set(row.variant_public_id, row); }
+    }
+    rows.forEach(add);
+    // /usage represents a quote-wide placement or pop-up with one null variant.
+    var shared = rows.filter(function (row) { return !row.variant_public_id; });
+    return Promise.all(distinctUsage(shared, 'quote_public_id').map(function (id) {
+      return saveGuardJson('quotes/' + encodeURIComponent(id));
+    })).then(function (quotes) {
+      quotes.forEach(function (quote) {
+        quote.funnels.forEach(function (funnel) {
+          if (funnel.status !== 'active') { return; }
+          funnel.variants.forEach(function (variant) {
+            add({ quote_public_id: quote.public_id, quote_name: quote.quote_name,
+              funnel_public_id: funnel.public_id, funnel_name: funnel.funnel_name,
+              variant_public_id: variant.public_id, variant_label: variant.variant_label, variant_status: variant.status });
+          });
+        });
+      });
+      var candidates = Array.from(variants.values());
+      var ids = distinctUsage(candidates, 'funnel_public_id');
+      if (ids.length === count) { return candidates; }
+      // Usage rows also include archived funnels and disabled site links.
+      // getFunnelHandler's live_sites=1 checks both (quotes-handlers.ts:483,2475).
+      return Promise.all(ids.map(function (id) {
+        return saveGuardJson('funnels/' + encodeURIComponent(id) + '?live_sites=1').then(function (funnel) {
+          return funnel.live_sites.length ? id : null;
+        });
+      })).then(function (liveIds) {
+        if (liveIds.filter(Boolean).length !== count) { throw new Error('Section usage changed. Check it again before saving.'); }
+        return candidates.filter(function (row) { return liveIds.indexOf(row.funnel_public_id) !== -1; });
+      });
+    });
+  }
+  function installInspectorSaveGuard() {
+    savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
+    }));
+    inspectorApi.studio.formChanges = changedFormFields;
+    // The classic Save fills new choice values into every map. In V2 that
+    // preparation belongs to a mapping edit, just like the two mapping fields.
+    var fillMappings = fillNewChoicesOnLists;
+    fillNewChoicesOnLists = function () {
+      if (inspectorMapsEdited(pendingSectionEdit())) { fillMappings(); }
+    };
+    var notice = document.querySelector('[data-insp-live-notice]');
+    var liveText = notice.querySelector('[data-insp-live-text]');
+    var saveAll = notice.querySelector('[data-insp-save-all]');
+    var copy = notice.querySelector('[data-insp-edit-copy]');
+    var picker = notice.querySelector('[data-insp-copy-picker]');
+    var choices = notice.querySelector('[data-insp-copy-variants]');
+    var status = document.querySelector('[data-insp-save-status]');
+    var error = document.getElementById('lg-section-error');
+    var liveCount = state.public_id ? null : 0;
+    var usageRequest, waitingForUsage = false, approved = false, copying = false;
+    function feedback(message) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+    function paint(changes) {
+      var off = changes.length === 0;
+      studioSaveButton.setAttribute('aria-disabled', String(off));
+      studioSaveButton.style.opacity = off ? '0.55' : '';
+      studioSaveButton.style.cursor = off ? 'default' : 'pointer';
+      if (!studioSaveButton.disabled && (!off || !error || error.hidden)) {
+        dirty = !off;
+        renderDirtyIndicator();
+      }
+      if (off) { saveAll.hidden = true; }
+      else if (status.textContent === 'No changes to save') { feedback(''); }
+    }
+    function editCopy(row) {
+      if (copying || studioSaveButton.disabled || picker.hidden) { return; }
+      copying = true;
+      picker.disabled = copy.disabled = saveAll.disabled = true;
+      feedback('');
+      saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ for_variant: row.variant_public_id })
+      }).then(function (body) {
+        if (!body.public_id || body.public_id === state.public_id || !body.swapped || body.swapped.variant_public_id !== row.variant_public_id) {
+          throw new Error('Could not identify the copy for this funnel.');
+        }
+        var params = new URLSearchParams(reopenQuery());
+        params.set('funnel', row.funnel_public_id);
+        params.set('quote_id', row.quote_public_id);
+        dirty = false;
+        window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+      }).catch(function (error) {
+        copying = false;
+        picker.disabled = copy.disabled = saveAll.disabled = false;
+        feedback(error.message);
+      });
+    }
+    // Replace the classic usage reader in V2 so the scope header and Save
+    // guard share the very same GET. No Save-time read for an untouched form.
+    loadUsage = function () {
+      if (!state.public_id || usageRequest) { return usageRequest; }
+      usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
+        if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) { throw new Error('Could not check where this section is used.'); }
+        usageRows = body.usage.variants;
+        usageQuoteCount = distinctUsage(usageRows, 'quote_public_id').length;
+        renderScopeHeader();
+        renderFramePreviewEmpty();
+        return liveVariantRows(usageRows, body.live_funnels).then(function (rows) {
+          liveCount = body.live_funnels;
+          notice.hidden = !liveCount;
+          if (liveCount) {
+            var names = new Map();
+            rows.forEach(function (row) {
+              names.set(row.funnel_public_id, row.funnel_name);
+              var choice = document.createElement('button');
+              choice.type = 'button';
+              choice.className = 'btn btn-sm btn-outline';
+              var label = row.funnel_name + ' · ' + row.variant_label;
+              choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
+              choice.addEventListener('click', function () { editCopy(row); });
+              choices.appendChild(choice);
+            });
+            liveText.textContent = 'This section is used in ' + liveCount + (liveCount === 1 ? ' live funnel: ' : ' live funnels: ') +
+              Array.from(names.values()).join(', ') + '. Changes reach all ' + liveCount + '.';
+          }
+          feedback('');
+          if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
+        });
+      }).catch(function (error) {
+        usageRequest = null;
+        waitingForUsage = false;
+        feedback(error.message);
+      });
+      return usageRequest;
+    };
+    guardInspectorSave = function () {
+      if (copying || studioSaveButton.disabled) { return false; }
+      if (!inspectorApi.canSave()) { feedback('No changes to save'); return false; }
+      if (liveCount === null) {
+        waitingForUsage = true;
+        feedback('Checking where this section is used…');
+        loadUsage();
+        return false;
+      }
+      if (liveCount && !approved) {
+        picker.hidden = true;
+        saveAll.hidden = false;
+        saveAll.focus();
+        return false;
+      }
+      saveAll.hidden = picker.hidden = true;
+      feedback('');
+      return true;
+    };
+    saveAll.addEventListener('click', function () {
+      if (saveAll.hidden || copying) { return; }
+      approved = true;
+      try { studioSaveButton.click(); } finally { approved = false; }
+    });
+    copy.addEventListener('click', function () {
+      if (studioSaveButton.disabled || copying) { return; }
+      saveAll.hidden = true;
+      picker.hidden = false;
+      choices.firstChild.focus();
+    });
+    var mapping = document.querySelector('[data-studio-inspector-mapping]');
+    if (mapping) {
+      ['click', 'input', 'change'].forEach(function (event) {
+        mapping.addEventListener(event, function () { mapsWidgetTouched = true; }, true);
+      });
+    }
+    inspectorApi.on('changes', paint);
+    inspectorApi.studio.on('change', function () { inspectorApi.refreshChanges(true); });
+    inspectorApi.refreshChanges(true);
+  }
   function readSectionRecord() {
     var open = openStudioSectionRecord();
     if (open) { return open; }
@@ -4738,27 +4975,31 @@ function studioInspectorClient(live: boolean): string {
   }
   function submitInspectorSection(url, options) {
     var sectionEdit = pendingSectionEdit();
-    var panel = savedSectionBody && visibleInspectorEntry();
-    var sectionPanel = panel && ['fn-outline', 'screen-settings', 'section-settings']
-      .indexOf(panel.getAttribute('data-insp-entry')) !== -1;
     function send() {
       var body = collectSection();
-      var submitted = JSON.stringify(body);
-      options.body = submitted;
-      if (!savedSectionBody) { return fetch(url, options); }
-      if ((sectionEdit || sectionPanel) && options.method === 'PATCH') {
-        // Use the save handler's partial PATCH, including any independent classic form edits.
-        // Sending an untouched column could overwrite an edit made since this Studio was opened.
+      if (savedSectionBody) {
+        var mapsEdited = inspectorMapsEdited(sectionEdit);
         Object.keys(body).forEach(function (key) {
-          if (JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) { delete body[key]; }
+          if ((mapPath(key) && !mapsEdited) ||
+              (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
+            delete body[key];
+          }
         });
-        if (!Object.keys(body).length) {
-          return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
-        }
-        options.body = JSON.stringify(body);
       }
+      if (options.method === 'PATCH' && !Object.keys(body).length) {
+        // Only a different owner (e.g. the funnel theme) needs its save handler.
+        var unchanged = Object.assign({ public_id: state.public_id }, savedSectionBody);
+        return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(unchanged); } });
+      }
+      options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
-        if (reply.ok) { savedSectionBody = JSON.parse(submitted); }
+        if (reply.ok && savedSectionBody) {
+          Object.assign(savedSectionBody, JSON.parse(options.body));
+          if (body.content_json) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
+          if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
+              JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
+          inspectorApi.refreshChanges(true);
+        }
         return reply;
       });
     }
@@ -4833,6 +5074,30 @@ function studioInspectorClient(live: boolean): string {
       return true;
     },
     swapType: function (node, target) {
+      // WC-1b: Choice Look. Buttons <-> Icon cards through setCardStyle (choices carry over unchanged), plus the
+      // K5a-13 choice_look.look a Buttons look names (absent = plain Buttons / Icon cards).
+      if (target && target.format === undefined && (target.type === 'ButtonAnswerGroup' || target.type === 'IconCardAnswerGrid')) {
+        var cardStyle = cardStyleOf({ type: target.type });
+        if (node.type !== 'ButtonAnswerGroup' && node.type !== 'IconCardAnswerGrid') { return false; }
+        var lookNow = node.props && node.props.dyn && node.props.dyn.choice_look ? node.props.dyn.choice_look.look : undefined;
+        if (node.type === target.type && lookNow === target.look) { return false; }
+        if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+        if (lookNow !== target.look) {
+          if (target.look !== undefined) {
+            var lookDyn = ensureObj(ensureObj(node, 'props'), 'dyn');
+            ensureObj(lookDyn, 'choice_look').look = target.look;
+          } else {
+            delete node.props.dyn.choice_look.look;
+            cleanupEmpty(node.props.dyn, 'choice_look');
+            cleanupEmpty(node.props, 'dyn');
+            cleanupEmpty(node, 'props');
+          }
+        }
+        // setCardStyle calls afterModelChange (undo step); a look-only change records it here.
+        if (node.type === target.type || !setCardStyle(node, cardStyle)) { afterModelChange(); }
+        selectComponent(node.question_id);
+        return true;
+      }
       if (!target || typeof target.format !== 'string' || !Object.prototype.hasOwnProperty.call(ACCEPT_FORMAT_TYPE, target.format) ||
           ACCEPT_FORMAT_TYPE[target.format] !== target.type || !acceptFormatOfNode(node)) { return false; }
       // Flush the outgoing panel first. Otherwise reopening can restore a pending limit
@@ -4866,7 +5131,7 @@ function studioInspectorClient(live: boolean): string {
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length) { return true; }
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
@@ -4891,6 +5156,7 @@ function studioInspectorClient(live: boolean): string {
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
+  ${checkPanelScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
@@ -21327,8 +21593,7 @@ const SECTION_STUDIO_SCRIPT = (
     watched[wi].addEventListener('input', markDirty);
     watched[wi].addEventListener('change', markDirty);
   }${inspector ? `
-  // Capture the served form before first paint, selection or any operator input.
-  if (state.section_settings_loaded) { savedSectionBody = cloneJson(collectSection()); }` : ""}
+  installInspectorSaveGuard();` : ""}
 
   // --- first paint ---------------------------------------------------------------------------
   renderDirtyIndicator();
@@ -21407,6 +21672,11 @@ const SECTION_STUDIO_SCRIPT = (
   // mapping drawer tab directly.
   if (window.location.hash === '#mapping') { setDrawerTab('mapping'); }
   runPreview();${inspector ? `
+  if (savedSectionBody) {
+    // First paint applies the existing auto-advance eligibility rule, before operator input.
+    savedSectionBody.continue_mode = state.continue_mode || 'button';
+    inspectorApi.refreshChanges(true);
+  }
   studioBooted = true;
   Object.keys(studioModulesByKey).forEach(mountStudioModule);` : ""}
 }());
