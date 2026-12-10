@@ -60,7 +60,8 @@ it("Picture answers Look and Width are bound (not pending) with the catalogue op
   for (const id of [look, width]) expect(row(document, id).field.querySelector("[data-insp-pending-note]"), id).toBeNull();
   expect(row(document, look).options()).toEqual([
     ["Photo with label bar", false], ["Round photo rising above", true], ["Label on the photo", true],
-    ["Label under the photo", true], ["Picture on the right", false], ["Small icon", true],
+    // FULL-INT: catalogue cc14a126 lists 'Picture on the right' after the approved 'Small icon'.
+    ["Label under the photo", true], ["Small icon", true], ["Picture on the right", false],
   ]);
   expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
   expect(row(document, width).options()).toEqual([

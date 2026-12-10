@@ -21,7 +21,14 @@ export type M02LookEntry = typeof M02_LOOK_ENTRIES[number];
 // The inspector's type map (engine.ts mergedTypeMap) for every component type one of these entries uses — including
 // the keys that send the same type to another entry (CardPanel → part-card …), so a part resolves to exactly the entry
 // the editor opens for it. test/r6-M02-looks.test.ts keeps this equal to the engine's map.
+// FULL-INT: regenerated from the merged type maps (P04 Contact routes, P07 containers joined).
 export const M02_TYPE_MAP: Readonly<Record<string, string>> = {
+  "Stack?children.0.type=NameFieldsGroup&children.1.type=EmailInputQuestion&children.2.type=PhoneInputQuestion": "part-contact",
+  "Stack?children.0.type=NameFieldsGroup&children.1.type=PhoneInputQuestion&children.2.type=EmailInputQuestion": "part-contact",
+  "Stack?children.0.type=EmailInputQuestion&children.1.type=NameFieldsGroup&children.2.type=PhoneInputQuestion": "part-contact",
+  "Stack?children.0.type=EmailInputQuestion&children.1.type=PhoneInputQuestion&children.2.type=NameFieldsGroup": "part-contact",
+  "Stack?children.0.type=PhoneInputQuestion&children.1.type=NameFieldsGroup&children.2.type=EmailInputQuestion": "part-contact",
+  "Stack?children.0.type=PhoneInputQuestion&children.1.type=EmailInputQuestion&children.2.type=NameFieldsGroup": "part-contact",
   "QuestionHeadline": "part-headline",
   "Subheadline": "part-subheadline",
   "TextBlock": "part-text",

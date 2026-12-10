@@ -57,7 +57,10 @@ it.each(["part-choice", "part-picture-answers", "part-multi-select", "part-car"]
   const row = miniDocument(html).querySelector(`[data-insp-control="${entry}/style/question-label-on-the-page"]`)!;
   expect(row).not.toBeNull();
   expect(row.querySelector("[data-insp-pending-note]")).toBeNull();
-  expect(row.querySelectorAll("[data-insp-option]").map(b => b.getAttribute("data-insp-option"))).toEqual(["Show above the answers", "Hide"]);
+  // FULL-INT: on Car the row is P04's car-label editor (r6-p04 widget, one binding per row), not W3's chip scalar.
+  if (entry !== "part-car") {
+    expect(row.querySelectorAll("[data-insp-option]").map(b => b.getAttribute("data-insp-option"))).toEqual(["Show above the answers", "Hide"]);
+  }
 });
 
 it.each(cases)("$entry ($name): untouched = no write; Hide writes only the label; Show removes it", ({ entry, name, type }) => {

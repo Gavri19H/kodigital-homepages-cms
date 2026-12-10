@@ -326,8 +326,8 @@ export function widgetClientTable(): string {
         changed = true;
       }
       if (from.tagName === 'SELECT' && from.multiple) {
-        Array.prototype.forEach.call(from.options, function (option, i) {
-          if (to.options[i].selected === option.selected) return;
+        Array.prototype.forEach.call(from.options || [], function (option, i) {
+          if (!to.options || !to.options[i] || to.options[i].selected === option.selected) return;
           to.options[i].selected = option.selected;
           changed = true;
         });

@@ -152,7 +152,7 @@ export const canvasScript = `
       }).catch(function (error) { console.warn('Part canvas preview', error); });
     }
     frame.addEventListener('load', bind);
-    document.addEventListener('change', function (e) { if (e.target.matches('[data-frame-pick-quote],[data-preview-in]')) paint(); });
+    document.addEventListener('change', function (e) { if (e.target && typeof e.target.matches === 'function' && e.target.matches('[data-frame-pick-quote],[data-preview-in]')) paint(); });
     bind();
   })();
 `;

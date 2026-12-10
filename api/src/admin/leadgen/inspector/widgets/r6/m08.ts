@@ -135,10 +135,20 @@ const funnelsScript = `
       }).catch(function () { /* The fallback list link stays. */ });
     }));
   };
-  if (document.querySelector('[data-insp-root] a[data-insp-follow]')) m08.followLinks();
-  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () {
-    if (document.querySelector('[data-insp-root] a[data-insp-follow]')) m08.followLinks();
-  });
+  // FULL-INT: resolve the follow links once one is on screen (opening the editor or a part reads nothing; the byte
+  // pins fix the request list of opening a part). Without an observer the fallback list links stay.
+  function m08WatchFollow() {
+    var links = Array.prototype.slice.call(document.querySelectorAll('[data-insp-root] a[data-insp-follow]'));
+    if (!links.length || typeof window.IntersectionObserver !== 'function') return;
+    var watcher = new window.IntersectionObserver(function (entries) {
+      if (!entries.some(function (entry) { return entry.isIntersecting; })) return;
+      watcher.disconnect();
+      m08.followLinks();
+    });
+    links.forEach(function (a) { watcher.observe(a); });
+  }
+  if (document.querySelector('[data-insp-root] a[data-insp-follow]')) m08WatchFollow();
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', m08WatchFollow);
 `;
 
 // Action › Events it sends. The Event plan (l11) sends a part's events at the "part_seen" moment: a cell picks parts
