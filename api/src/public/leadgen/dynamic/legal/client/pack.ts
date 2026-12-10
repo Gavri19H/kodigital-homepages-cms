@@ -85,16 +85,17 @@ window.__LG_DYN__.register("legal", {
   answer: afterRefill,
   decorateComponent(component: LegalComponent, root) {
     const links = component.dyn?.legal?.links;
-    if (component.type !== "LegalNote" || !links?.length || typeof component.props.html !== "string") return;
+    if (!links?.length || (component.type !== "LegalNote" && !(component.type === "TextBlock" && component.props.role === "legal"))) return;
+    const raw = component.type === "TextBlock" ? component.props.text : component.props.html;
+    if (typeof raw !== "string") return;
     const pattern = root.getAttribute("data-legal-href-pattern");
     const safeHref = pattern ? new RegExp(pattern, root.getAttribute("data-legal-href-flags") ?? "") : null;
-    const raw = component.props.html;
     // Match the first occurrence in the authored text, even when an answer
     // displayed earlier in the note happens to contain the same words.
     const parts = splitLinked(raw, links.map(row => ({ words: row.label })));
     const hasValues = raw.includes("{{");
     const draw = () => {
-      if (root.querySelector(".lg-legal-link")) return;
+      if (root.querySelector(".lg-legal-link") && !root.querySelector("[data-lg-legal-preview]")) return;
       const variables = root.querySelectorAll("[data-lg-var]");
       // Use the variable pack's own split to keep its live span nodes (including
       // empty answers) in the correct link. Before L1 runs, leave its tokens intact.

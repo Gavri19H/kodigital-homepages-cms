@@ -79,6 +79,9 @@ export function readLegal(
   const unknownKey = Object.keys(value).find(key => key !== "links" && key !== "link_colour");
   if (unknownKey !== undefined) return invalid(unknownKey, "Unknown legal link setting.");
 
+  if (node.type === "TextBlock" && (!isRecord(node.props) || node.props.role !== "legal")) {
+    return invalid("", "Legal links belong to text with the Legal role.");
+  }
   const settings: LegalSettings = {};
   if ("link_colour" in value) {
     if (!isFunnelTokenRole(value.link_colour)) return invalid("link_colour", "Choose a theme colour for the links.");
@@ -88,7 +91,7 @@ export function readLegal(
     if (!Array.isArray(value.links) || value.links.length < 1 || value.links.length > 10) {
       return invalid("links", "Choose 1 to 10 links.");
     }
-    const html = isRecord(node.props) ? node.props.html : undefined;
+    const html = isRecord(node.props) ? (node.type === "TextBlock" ? node.props.text : node.props.html) : undefined;
     settings.links = [];
     for (const [index, row] of value.links.entries()) {
       const link = readLink(row, `links[${index}]`, html, pageTypes, safeHref);

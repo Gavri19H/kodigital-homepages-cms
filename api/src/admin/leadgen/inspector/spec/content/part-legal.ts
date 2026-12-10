@@ -1,6 +1,7 @@
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
-import { textLookField, legal, legalValues, partKey } from "./shared";
+import { textLookField, legal, partKey } from "./shared";
+import { answerValueBindings } from "./part-beforeafter";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-legal";
@@ -13,8 +14,10 @@ export const bindings: Record<ControlId, Binding> = {
     kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
     typePaths: { TextBlock: "props.text" },
   },
-  [legalValues]: {
-    kind: "widget", owner: "part", widget: "values", covers: [legalValues], owns: ["props.dyn.vars"],
+  ...answerValueBindings(entry, "part", "props.dyn.vars"),
+  [entry + "/content/pop-up-text-for-partners"]: {
+    kind: "widget", widget: "r6-p06-2", covers: [entry + "/content/pop-up-text-for-partners"],
+    owns: ["props.dyn.legal.links"], config: { mode: "legal-popup" },
   },
   // A legal TextBlock links its phrases through linked_words (l2/tick-box.ts:259 accepts TextBlock, not LegalNote,
   // whose K6b-27 links stay pending), as part-text/content/linked-words/links does.
@@ -50,8 +53,71 @@ export const bindings: Record<ControlId, Binding> = {
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  // legal/model.ts:36–73,87–96 checks each destination against its linked words in props.html.
-  [legal + "/content/pop-up-text-for-partners"]: "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
-  [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
+
+export const legalPopupScript = String.raw`
+  function legalPopup(record, slot, ctx) {
+    var path = 'props.dyn.legal.links';
+    var links = readPath(record, path) || [];
+    var field = textOf(panelOf(slot));
+    var raw = record.props && (record.type === 'TextBlock' ? record.props.text : record.props.html) || '';
+    var partners = raw.match(/partners/i);
+    var choices = links.filter(function (link) { return link.to === 'text_popup'; });
+    var select = element(slot, 'select', 'Linked words for the text pop-up');
+    var popup = element(slot, 'textarea', 'Pop-up text for "partners"');
+    popup.maxLength = 2000;
+    var target = choices.find(function (link) { return /partners/i.test(link.label); }) || choices[0];
+    var edits = new Map();
+    function addChoice(label) {
+      if (!Array.from(select.querySelectorAll('option')).some(function (opt) { return opt.value === label; })) option(select, label, label);
+    }
+    choices.forEach(function (link) { addChoice(link.label); });
+    if (partners && !links.some(function (link) { return link.label === partners[0] && link.to !== 'text_popup'; })) addChoice(partners[0]);
+    if (target) select.value = target.label;
+    function displayed() {
+      var link = choices.find(function (link) { return link.label === select.value; });
+      return edits.has(select.value) ? edits.get(select.value) : (link && link.text || '');
+    }
+    function refresh() {
+      var hasChoice = !!select.value;
+      select.hidden = select.children.length < 2;
+      popup.value = displayed();
+      popup.disabled = !hasChoice;
+      if (!hasChoice) popup.placeholder = 'Select the linked words in Text first.';
+    }
+    function selection(input) {
+      if (!field || input !== field || typeof field.selectionStart !== 'number') return;
+      var words = field.value.slice(field.selectionStart, field.selectionEnd);
+      if (!words.trim() || Array.from(words).length > 80 || links.some(function (link) {
+        return link.label === words && link.to !== 'text_popup';
+      })) return;
+      addChoice(words);
+      select.value = words;
+      refresh();
+    }
+    visitPanel(slot, 'select', selection);
+    visitPanel(slot, 'mouseup', selection);
+    visitPanel(slot, 'keyup', selection);
+    // Typing or pasting the legal copy before choosing a pop-up on a new part.
+    visitPanel(slot, 'input', function (input) {
+      if (input !== field || select.value) return;
+      var match = field.value.match(/partners/i);
+      if (match) { addChoice(match[0]); refresh(); }
+    });
+    select.addEventListener('change', refresh);
+    function edit() { if (select.value) edits.set(select.value, popup.value); }
+    popup.addEventListener('input', edit); popup.addEventListener('change', edit);
+    refresh();
+    slot.p06Collect = function (scratch) {
+      if (!edits.size) return;
+      var next = cloneRecord(readPath(scratch, path) || []);
+      edits.forEach(function (text, label) {
+        var index = next.findIndex(function (link) { return link.label === label && link.to === 'text_popup'; });
+        if (index >= 0) {
+          if (text === '') next.splice(index, 1);
+          else next[index].text = text;
+        } else if (text !== '') next.push({ label: label, to: 'text_popup', text: text });
+      });
+      writePath(scratch, path, next.length ? next : undefined);
+    };
+  }`;

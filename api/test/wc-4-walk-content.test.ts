@@ -162,7 +162,7 @@ it("edits a hand-built Trust badge list (the Add part TrustBar) with the walk's 
   expect(field(alignment).hidden).toBe(true);
   const row = field(badges);
   expect(row.hidden).toBe(false);
-  const text = row.querySelectorAll('[data-insp-widget-slot="list"] input').find(el => el.getAttribute("aria-label") === "Text 1")!;
+  const text = row.querySelectorAll("input").find(el => el.getAttribute("aria-label") === "Text 1")!;
   expect(text.value).toBe("Secure checkout");
   text.value = "Secure 256-bit SSL encryption";
   text.fire("input");
