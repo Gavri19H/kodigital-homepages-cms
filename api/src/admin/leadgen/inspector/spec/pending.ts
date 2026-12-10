@@ -1179,7 +1179,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
 
   // part-highlight
   "part-highlight/content/number": "NEEDS: a range editor for K6b-02 and K6b-30. Switching to One number must also clear the far endpoint.",
-  "part-highlight/content/the-number": "NEEDS: L1-G4-32. The value-ref widget edits one path. A range edits both K6b-06 and K6b-30.",
   "part-highlight/content/or-a-value": "NEEDS: L1-G4-32. The value-ref picker needs a format action and the selected range endpoint.",
   "part-highlight/content/written-as": "NEEDS: L1-G4-32. A format belongs only to the variable branch of the selected ValueRef.",
   "part-highlight/content/several-stats": content,
@@ -1210,7 +1209,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-picture/content/picture-for-each-answer": "NEEDS: L6b-20 / K6b-10 and L4-03b for picked answer and media rows.",
   "part-picture/content/video-and-moving-picture/sound-off-plays-by-itself": "NEEDS: a stored sound and autoplay choice. Videos always play muted.",
   "part-picture/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
-  "part-picture/style/width": "NEEDS: a width editor combining K6b-13 with the width preset and the pixel width measured by dragging.",
   "part-picture/style/height": "NEEDS: the pixel measurement for Custom (drag the edge).",
   "part-picture/style/shadow": "NEEDS: L6b-20 / K6b-11 in the ImageBlock picture validator.",
   "part-picture/style/more-placement/height": "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
@@ -1265,7 +1263,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-legal/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
   "part-legal/style/size": "NEEDS: a stored legal text size for Extra small and Small.",
   "part-legal/style/alignment": "NEEDS: a stored alignment for the legal text.",
-  "part-legal/style/position": "NEEDS: L6a-22. The stick validator must accept LegalNote before this can write props.dyn.stick.to.",
   "part-legal/style/more-placement/height": "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
   "part-legal/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a placement action that updates both neighbours' row membership.",
   "part-legal/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
