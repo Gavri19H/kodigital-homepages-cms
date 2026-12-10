@@ -10,7 +10,8 @@ import type { InspectorContext } from "./types";
 // and is written by saveOwners(), and an open with no edits writes nothing.
 export const SCREEN_HOST_OWNER = "screen";
 
-export const STUDIO_SCREEN_ENTRIES = ["screen-settings", "section-settings", "existing-funnels"] as const;
+// INT-M19 gate fix: defined in the import-free leaf ./screen-entries (see there).
+export { STUDIO_SCREEN_ENTRIES } from "./screen-entries";
 export const THEME_SCREEN_ENTRIES = [
   "theme-colours", "theme-fonts", "theme-header", "theme-progress", "theme-frame",
   "theme-templates", "theme-popups", "theme-charts", "theme-library", "part-defaults",
