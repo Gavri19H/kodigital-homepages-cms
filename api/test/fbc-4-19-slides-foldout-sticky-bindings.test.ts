@@ -288,8 +288,9 @@ it("retains stored extensions on a classic edge or slide edit while their visito
 // Run the served V2 Studio island up to its network loaders, with the real component seeds and insertion rules.
 function studio(components: Part[]) {
   const view = { ...section, content: { components } };
+  // INT-M19 gate fix: 1874574f (L1-29 Save guard) paints the top bar Save, which the served page always renders.
   const document = miniDocument('<html><body><script type="application/json" id="lg-section-data">' +
-    JSON.stringify(view).replace(/</g, "\\u003c") + '</script><div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
+    JSON.stringify(view).replace(/</g, "\\u003c") + '</script><button type="button" id="lg-section-save">Save</button><div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
   const api: { inspector: Inspector; saveBody(): { content_json: string } } = studioScript.runInNewContext({
     document, window: { document, location: {}, confirm: () => true, addEventListener() {} }, URLSearchParams,
     MutationObserver: class { observe() {} disconnect() {} },
