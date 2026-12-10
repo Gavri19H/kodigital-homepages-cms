@@ -1,16 +1,34 @@
 import { escapeHtml } from "../../../templates/layout";
-import { branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
+import { apiJson, branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
 import {
   DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
+import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { OFFER_EDITOR_SCRIPT } from "./ui-offer-script";
-import { offerSettingsTemplates, productLabelRow, renderOfferSettings, renderPaymentSettings } from "./ui-offer-settings";
+import {
+  offerPriceAmount, offerSettingsTemplates, planRuleLines, productLabelRow, renderOfferSettings, renderPaymentSettings,
+} from "./ui-offer-settings";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers";
 const providers = { stripe: "Stripe", paypro: "PayPro" };
 const modes = { test: "Test", live: "Live" };
+
+export async function productOfferListEntries(c: UiContext) {
+  const offers = await listProductOffers(c.env.DB);
+  if (!offers.length) return [];
+  const [usage, ready] = await Promise.all([
+    listOfferFunnels(c.env.DB, "product"),
+    apiJson<{ items: Array<{ id: string; check: string }> }>(c.env, "/api" + offersPath + "/ready"),
+  ]);
+  const checks = new Map(ready.ok ? ready.body.items.map(item => [item.id, item.check]) : []);
+  return offers.map(offer => ({
+    kind: "product" as const, id: offer.id, name: offer.name, href: offersPath + "/" + encodeURIComponent(offer.id),
+    provider: providers[offer.provider], mode: modes[offer.mode], status: offer.status,
+    usedBy: usage.get(offer.id) ?? [], check: checks.get(offer.id) ?? "Check unavailable",
+  }));
+}
 
 const styles = `
 .l8-header,.l8-actions,.l8-choices{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
@@ -78,9 +96,7 @@ function radios(label: string, name: string, choices: Record<string, string>, va
 }
 
 function money(label: string, name: string, cents?: number): string {
-  const digits = String(cents ?? 0).padStart(3, "0");
-  const amount = cents === undefined ? "" : digits.slice(0, -2) + "." + digits.slice(-2);
-  return input(label, name, amount, 'type="number" min="0" step="0.01" inputmode="decimal"');
+  return input(label, name, offerPriceAmount(cents), 'type="number" min="0" step="0.01" inputmode="decimal"');
 }
 
 function dateTime(label: string, name: string, utc?: string): string {
@@ -98,7 +114,7 @@ function rowAttrs(row?: OfferProduct | OfferPriceList): string {
   return `data-row-key="${escapeHtml(row?.key)}" data-row-id="${escapeHtml(row?.id)}"`;
 }
 
-function productCard(products: OfferProduct[], product?: OfferProduct): string {
+function productCard(products: OfferProduct[], product?: OfferProduct, rule?: string): string {
   const renewals: Choice[] = [["", "None"]];
   for (const other of products) {
     if (other.addon || other.kind !== "subscription") continue;
@@ -126,7 +142,8 @@ function productCard(products: OfferProduct[], product?: OfferProduct): string {
       ${paymentText("PayPro variant", "paypro_variant", product?.paypro_variant)}
     </div>
     <div data-l8-product-labels>${(product?.labels ?? []).map(label => productLabelRow(controls, label)).join("")}</div>
-    <div class="l8-actions">${button("Add product label", "add-product-label")}${button("Remove product", "remove-product")}</div>
+    <div class="l8-actions">${button("Add product label", "add-product-label")}${button("Remove product", "remove-product")}</div>${rule ? `
+    <p class="form-help" data-l8-plan-rule>${escapeHtml(rule)}</p>` : ""}
   </div>`;
 }
 
@@ -175,6 +192,7 @@ function codeRow(lists: OfferPriceList[], code?: OfferCode): string {
 function editor(doc: OfferDoc, payment: string, keys: string): string {
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
+  const ruleLines = planRuleLines(doc.products, doc);
   return `<a href="${offersPath}">Product offers</a>
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
   <form id="l8-offer" aria-labelledby="l8-offer-title" method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
@@ -187,7 +205,7 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
       </div>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Products</h2>${button("Add product", "add-product")}</div>
-        <div id="l8-products">${doc.products.map(product => productCard(doc.products, product)).join("")}</div>
+        <div id="l8-products">${doc.products.map((product, index) => productCard(doc.products, product, ruleLines[index])).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>

@@ -7,6 +7,7 @@ import { notifyCompleted, payProTokenCheck, refreshAccount } from "./account";
 import { methodChoice } from "./choice";
 import type { View, Returning } from "./pack";
 import type { CheckoutTools } from "./pack-checkout";
+import type { PaymentLook } from "./ui";
 
 const tabPayPro = new Map<string, PayProAttempt>();
 
@@ -104,8 +105,14 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
         (!saved.memberId || saved.memberId === currentAccount()?.userId) ? saved : undefined;
     },
   };
-  // Off unless a Stripe offer picks "Payment methods: as a choice".
-  if (provider === "stripe" && prepared.wallets?.layout === "choice") services.createPayUI = (el, text) => methodChoice(tools.createPayUI(el, text), text);
+  const look = (req as { look?: PaymentLook }).look;
+  const choice = provider === "stripe" && prepared.wallets?.layout === "choice";
+  if (look || choice) {
+    services.createPayUI = (el, text) => {
+      const ui = tools.createPayUI(el, text, look);
+      return choice ? methodChoice(ui, text) : ui;
+    };
+  }
   const ctx: Checkout = {
     get el() { return current().el; },
     req: { ...req, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,

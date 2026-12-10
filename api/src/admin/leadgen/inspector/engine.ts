@@ -12,6 +12,7 @@ import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
+import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
@@ -93,16 +94,23 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
     return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
   });
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
+  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
+    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
+    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Save for all</button>`
+    + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
+    + `<p data-insp-save-status role="status" hidden></p>`;
   const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
     + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
     + `<output data-insp-save-label>Save 0 changes</output>`
     + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
-  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${filled}${changes}</div>`
+  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
     + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
 }
 
 export function inspectorClientScript(): string {
   const bindings = mergedBindings();
+  const themePathsByEntry = Object.fromEntries(Object.entries(FUNNEL_DEFAULT_TARGETS).map(([entry, targets]) =>
+    [entry, targets.map(target => target.from)]));
   const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
   const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
   const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
@@ -123,6 +131,7 @@ export function inspectorClientScript(): string {
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;
   var data = JSON.parse(boot.textContent);
+  var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
   var resolveEntry = ${resolveEntry.toString()};
   var multiChoiceLabels = ${multiChoiceLabels.toString()};
@@ -373,7 +382,7 @@ export function inspectorClientScript(): string {
       return !option.hasAttribute('data-insp-record-option') && option.value === value;
     });
   }
-  function scalarSource(binding, reading, input) {
+  function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
     var stored = reading.stored;
@@ -390,11 +399,19 @@ export function inspectorClientScript(): string {
       case 'Section gap': case 'With the section timing': return 'section';
       case 'Template': case 'The page frame': return 'template';
       case 'Funnel default': case 'Funnel setting': return 'funnel';
-      default: return 'theme';
+      case 'Theme': case 'Role colour (theme)': return 'theme';
     }
+    var themePaths = themePathsByEntry[id.split('/')[0]] || [];
+    if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
+        (input && input.hasAttribute('data-insp-inherited-colour')) ||
+        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+    // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
+    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
+      binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
   }
   function updateScalarSource(id, binding, reading, input) {
-    var source = scalarSource(binding, reading, input);
+    var source = scalarSource(id, binding, reading, input);
     if (source) {
       sources[id] = source;
       paintSource(id);
@@ -1151,7 +1168,8 @@ export function inspectorClientScript(): string {
       if (error && error.name === 'InspectorSaveError') return [];
       throw error;
     }
-    return list;
+    var studio = window.__LG_INSPECTOR__.studio;
+    return studio && studio.formChanges ? list.concat(studio.formChanges(list)) : list;
   }
   function collectOwner(owner) {
     var record = providerDraft(owner);
@@ -1235,6 +1253,29 @@ export function inspectorClientScript(): string {
     return saveQueue.then(function () { publishChanges(); return report; });
   }
   function canSave() { return changes().length > 0; }
+  // A successful PATCH can stay on this page with validation findings. Advance
+  // only the submitted parts. Inputs changed during the request are still drafts.
+  function acceptSavedParts(components) {
+    acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    function visit(nodes) {
+      nodes.forEach(function (node) {
+        var owner = opened.get('part:' + node.question_id);
+        if (owner) {
+          var selected = primary && primary.owner === owner;
+          var current = selected ? draftRecord(primary) : owner.record;
+          owner.snapshot = node;
+          if (JSON.stringify(current) === JSON.stringify(node)) {
+            owner.paths = new Map();
+            if (selected) primary.selectionWrites = owner.paths;
+          }
+          if (selected) primary.draft = null;
+        }
+        if (node.children) visit(node.children);
+      });
+    }
+    visit(components);
+    publishChanges(true);
+  }
   function on(event, fn) {
     if (event === 'changes') listeners.push(fn);
     if (event === 'populate') populateListeners.push(fn);
@@ -1412,6 +1453,7 @@ export function inspectorClientScript(): string {
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
   if (studioSave) studioSave.addEventListener('click', function (event) {
+    if (window.__LG_INSPECTOR__.studio && window.__LG_INSPECTOR__.studio.formChanges) return;
     // The Studio would otherwise submit a section PATCH even for an untouched rule.
     var rulePanel = primaryOwner === popupOwner && panel === entries['${EXIT_OFFER_ENTRY}'];
     if (!popupLookup && !rulePanel && !(popupRuleNotice && !popupRuleNotice.hidden)) return;
@@ -1471,6 +1513,7 @@ export function inspectorClientScript(): string {
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
+    refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
   ${numberRangeScript}

@@ -6,6 +6,7 @@ import type { DynIssue } from "../registry";
 
 const MODES = ["buy", "one_tap"] as const;
 const PLAN_LOOKS = ["theme", "cards", "list", "tabs"] as const;
+const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
   { key: "plans", label: "Plans", height: "--lg-space-xxl" },
@@ -67,6 +68,7 @@ export interface CheckoutProps {
   plans_look: (typeof PLAN_LOOKS)[number];
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
+  pay_look?: { card_brand_logos?: boolean; card_fields?: (typeof CARD_FIELD_LOOKS)[number] };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
   most_popular?: string;
@@ -80,6 +82,7 @@ export interface CheckoutProps {
   cross_unit?: boolean;
   show_day_total?: boolean;
   only_on_discount?: boolean;
+  after_payment?: { after_payment_go: string };
 }
 
 export const CHECKOUT_DEFAULTS = {
@@ -91,7 +94,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", ...FLAGS, "timed_list", "addon_look", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "addon_look", "pay_look", "after_payment", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -153,6 +156,23 @@ function readShow(value: unknown, issues?: DynIssue[]): CheckoutProps["show"] {
   }
   if (!Object.values(show).some(Boolean)) issue(issues, "props.show", "Turn on at least one part of Checkout.");
   return show;
+}
+
+function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_look"] {
+  if (value === undefined) return;
+  const path = "props.pay_look";
+  if (!isRecord(value)) {
+    issue(issues, path, "Choose how the payment form looks.");
+    return;
+  }
+  checkFields(value, ["card_brand_logos", "card_fields"], path, issues);
+  const look: NonNullable<CheckoutProps["pay_look"]> = {};
+  if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
+  else if (value.card_brand_logos !== undefined) issue(issues, `${path}.card_brand_logos`, "Turn Card brand logos in the card field on or off.");
+  const cardFields = CARD_FIELD_LOOKS.find(choice => choice === value.card_fields);
+  if (cardFields) look.card_fields = cardFields;
+  else if (value.card_fields !== undefined) issue(issues, `${path}.card_fields`, "Choose Funnel default, Boxed or Filled for Card fields.");
+  return Object.keys(look).length ? look : undefined;
 }
 
 function isProductKey(value: unknown, path: string, issues?: DynIssue[]): value is string {
@@ -295,6 +315,8 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
       else issue(issues, "props.addon_look.steps_shown", "Choose Hidden or Shown for Steps on top.");
     } else issue(issues, "props.addon_look", "Choose how to show the steps above the add-on.");
   }
+  const payLook = readPayLook(raw.pay_look, issues);
+  if (payLook) props.pay_look = payLook;
   for (const key of PRODUCT_PICKERS) {
     const product = raw[key];
     if (product !== undefined && isProductKey(product, `props.${key}`, issues)) props[key] = product;
@@ -335,6 +357,18 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
       if (typeof timed.timer === "string") props.timed_list.timer = timed.timer;
     } else issue(issues, "props.timed_list", "Choose a price list and a timer.");
   }
+  const afterPayment = raw.after_payment;
+  if (afterPayment !== undefined) {
+    const path = "props.after_payment";
+    const message = "Choose a screen to go to after payment.";
+    if (isRecord(afterPayment)) {
+      checkFields(afterPayment, ["after_payment_go"], path, issues);
+      const destination = afterPayment.after_payment_go;
+      if (typeof destination === "string" && isPublicId("section", destination)) {
+        props.after_payment = { after_payment_go: destination };
+      } else issue(issues, `${path}.after_payment_go`, message);
+    } else issue(issues, path, message);
+  }
   return props;
 }
 
@@ -346,6 +380,29 @@ export function validateCheckout(node: Record<string, unknown>): DynIssue[] {
 
 export function projectCheckout(node: Record<string, unknown>): { props: ProjectedProps } {
   return { props: readCheckout(node) };
+}
+
+type CheckoutPlacement = {
+  page: "shared" | "funnel" | "popup";
+  pageId: number | null;
+  displayMode: "screen" | "popup" | null;
+};
+
+// Pass one variant's sections in journey order, including its shared first page.
+// runtime/engine.ts:2078-2086 finalizes at the end of the page before using a paid destination.
+export function isTerminalPaidCheckout(
+  props: Pick<CheckoutProps, "mode" | "show">, sections: readonly CheckoutPlacement[], sectionIndex: number,
+): boolean {
+  const checkout = sections[sectionIndex];
+  const isPopup = (section: CheckoutPlacement) => section.page === "popup" || section.displayMode === "popup";
+  if (props.mode !== "buy" || !props.show.payment || !checkout || isPopup(checkout)) return false;
+  for (let i = sections.length - 1; i > sectionIndex; i--) {
+    const last = sections[i]!;
+    if (isPopup(last)) continue;
+    // A legacy section with no page id occupies a page of its own.
+    return checkout.pageId !== null && checkout.pageId === last.pageId && checkout.page === last.page;
+  }
+  return true;
 }
 
 // Studio uses the server render without running visitor packs or resolving an offer.

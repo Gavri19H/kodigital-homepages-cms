@@ -118,8 +118,9 @@ it("compiles each offered pattern with the ordinary phone compiler and loads the
   expect(part.dyn?.phone_country).toMatchObject({ country: {
     countries_offered: ["il", "nanp", "e164_intl", { mask: { pattern: "3-4" } }, custom].map(format => ({ contract: contract(format) })),
   } });
-  expect(packsFor(configFor([node])).first).toEqual(["l1", "l1-inputs"]);
-  expect(packsFor(configFor([phone({ ...country, starts_in: "united_states" })])).first).toEqual(["l1-inputs"]);
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: the picker draws in l1-phone.
+  expect(packsFor(configFor([node])).first).toEqual(["l1", "l1-phone"]);
+  expect(packsFor(configFor([phone({ ...country, starts_in: "united_states" })])).first).toEqual(["l1-phone"]);
 });
 
 it("rejects unusable country lists and unknown checks on save and drops them from the public DTO", () => {

@@ -59,7 +59,15 @@ export type ShowAsOptions =
       scroll_s?: number;
       start_s?: number;
     }
-  | { mode: "collapsible"; first_open?: boolean; single_open?: boolean; open_title?: string };
+  | {
+      mode: "collapsible";
+      first_open?: boolean;
+      single_open?: boolean;
+      open_title?: string;
+      open_sign?: "arrow" | "plus_minus";
+      opening?: "instant" | "smooth";
+      fold_look?: "lines" | "cards" | "plain";
+    };
 export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
   tap_order?: string; tap_rows?: Record<string, string>;
@@ -145,6 +153,7 @@ const fieldNames = {
   labels: "Slide labels", continue_through: "Continue goes through the slides first",
   last_label: "Continue label on the last slide", ranked: "Ranked list", colour_by_position: "Colour by position",
   first_open: "First item starts open", single_open: "Only one open at a time",
+  open_sign: "Open sign", opening: "Opening", fold_look: "Look",
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
@@ -382,7 +391,7 @@ const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
   "start_s",
 ] as const;
-const collapsibleFields = ["first_open", "single_open", "open_title"] as const;
+const collapsibleFields = ["first_open", "single_open", "open_title", "open_sign", "opening", "fold_look"] as const;
 // Continuous scroll moves on its own; the one-at-a-time settings do not apply.
 const stepSlideFields = slideFields.filter(key => key !== "scroll_s");
 
@@ -436,6 +445,13 @@ export const showAsOption = optionGroup<ShowAsOptions>(
       const title = fields.open_title;
       if (typeof title === "string" && title.trim() !== "" && title.length <= 80) projected.open_title = title;
       else if (title !== undefined && title !== "") report("open_title", "Use up to 80 characters for the title while open.");
+      const { open_sign, opening, fold_look } = fields;
+      if (open_sign === "arrow" || open_sign === "plus_minus") projected.open_sign = open_sign;
+      else if (open_sign !== undefined) report("open_sign", "For Open sign, choose Arrow or Plus / minus.");
+      if (opening === "instant" || opening === "smooth") projected.opening = opening;
+      else if (opening !== undefined) report("opening", "For Opening, choose Instant or Smooth.");
+      if (fold_look === "lines" || fold_look === "cards" || fold_look === "plain") projected.fold_look = fold_look;
+      else if (fold_look !== undefined) report("fold_look", "For Look, choose Lines between, Cards or Plain.");
       return projected;
     }
     const projected: ShowAsOptions = { mode };
@@ -607,6 +623,60 @@ const spacingOption: DynOptionGroupDef = {
     if (!options) return {};
     const length = partSpaces[options.space_above_below];
     return { "data-lg-part-space": length, style: `margin-block:${length}!important` };
+  },
+};
+
+type DividerLook = {
+  word_middle_line?: string;
+  line?: "thin" | "thick" | "dashed";
+  line_width?: "full" | "short_centred";
+  line_colour?: FunnelTokenRole;
+};
+const dividerControls = {
+  word_middle_line: "Word in the middle of the line", line: "Line", line_width: "Line width", line_colour: "Line colour",
+} satisfies Record<keyof DividerLook, string>;
+const maxDividerWord = 40;
+
+const dividerLook = optionGroup<DividerLook>(
+  "divider_look", "l3", ["Spacer"], Object.keys(dividerControls), (fields, report, node) => {
+    const { word_middle_line, line, line_width, line_colour } = fields;
+    const word = typeof word_middle_line === "string" ? word_middle_line.trim() : word_middle_line;
+    if (!isRecord(node.props) || node.props.variant !== "line") {
+      for (const [key, label] of Object.entries(dividerControls)) {
+        if (fields[key] !== undefined && !(key === "word_middle_line" && word === "")) {
+          report(key, `Choose Divider line to use ${label}.`);
+        }
+      }
+      return undefined;
+    }
+    const look: DividerLook = {};
+    if (word !== undefined && word !== "") {
+      if (typeof word === "string" && [...word].length <= maxDividerWord) look.word_middle_line = word;
+      else report("word_middle_line", `Enter up to ${maxDividerWord} characters for ${dividerControls.word_middle_line}.`);
+    }
+    if (line === "thin" || line === "thick" || line === "dashed") look.line = line;
+    else if (line !== undefined) report("line", "Choose Thin, Thick or Dashed for Line.");
+    if (line_width === "full" || line_width === "short_centred") look.line_width = line_width;
+    else if (line_width !== undefined) report("line_width", "For Line width, choose Full or Short, centred.");
+    if (isFunnelTokenRole(line_colour)) look.line_colour = line_colour;
+    else if (line_colour !== undefined) report("line_colour", "Pick a theme colour for Line colour.");
+    return Object.keys(look).length ? look : undefined;
+  }, "Divider line",
+);
+const dividerLookOption: DynOptionGroupDef = {
+  ...dividerLook,
+  serverAttrs(value, node): Record<string, string> {
+    const look = dividerLook.project(value, node);
+    const attrs: Record<string, string> = {};
+    if (!look) return attrs;
+    if (look.line_colour) {
+      attrs.class = "lg-divider-colour";
+      attrs.style = `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})`;
+    }
+    if (look.word_middle_line) attrs["data-lg-divider-word"] = look.word_middle_line;
+    if (look.line) attrs["data-lg-divider-line"] = look.line;
+    if (look.line_width) attrs["data-lg-divider-width"] = look.line_width;
+    return attrs;
   },
 };
 
@@ -907,5 +977,5 @@ const labelForInputOption: DynOptionGroupDef = {
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
   highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
-  spacingOption,
+  spacingOption, dividerLookOption,
 ];

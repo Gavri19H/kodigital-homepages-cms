@@ -3,10 +3,16 @@ import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
-type FoldComponent = LgComponentConfig & {
-  dyn_id?: string;
-  dyn?: { show_as?: { mode: string; first_open?: boolean; single_open?: boolean; open_title?: string } };
+type FoldOptions = {
+  mode: string;
+  first_open?: boolean;
+  single_open?: boolean;
+  open_title?: string;
+  open_sign?: "arrow" | "plus_minus";
+  opening?: "instant" | "smooth";
+  fold_look?: "lines" | "cards" | "plain";
 };
+type FoldComponent = LgComponentConfig & { dyn_id?: string; dyn?: { show_as?: FoldOptions } };
 type SetExpanded = (expanded: boolean, animate: boolean) => void;
 
 const textTypes = ["TextBlock", "QuestionHeadline", "Subheadline"];
@@ -22,11 +28,7 @@ export function nextOpenSet(open: number[], clicked: number, single: boolean): n
   return single ? [clicked] : [...open, clicked];
 }
 
-function installStyle(): void {
-  if (document.getElementById("lg-l3-fold")) return;
-  const style = document.createElement("style");
-  style.setAttribute("id", "lg-l3-fold");
-  style.textContent = `
+const foldStyle = `
 [data-lg-fold-toggle]{display:flex;align-items:center;justify-content:space-between;gap:var(--lg-space-sm, .75em);width:100%;padding:var(--lg-space-md, .75em) 0;border:0;background:transparent;color:var(--lg-dyn-ink-on-card_background,inherit);font:inherit;text-align:start;cursor:pointer}
 [data-lg-show-as="collapsible"]>*+*>[data-lg-fold-toggle]{border-block-start:1px solid var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-border, #d8dde6))}
 [data-lg-fold-toggle]>svg{flex:none;width:1.25em;height:1.25em}
@@ -36,6 +38,19 @@ function installStyle(): void {
 [data-lg-fold-body]>div{min-height:0;overflow:hidden}
 [data-lg-fold-motion="true"]>*>[data-lg-fold-toggle]>svg{transition:transform var(--lg-dyn-motion-ms, 300ms) var(--lg-dyn-motion-ease, ease)}
 [data-lg-fold-motion="true"]>*>[data-lg-fold-body]{transition:grid-template-rows var(--lg-dyn-motion-ms, 300ms) var(--lg-dyn-motion-ease, ease)}`;
+
+const lookStyle = `
+[data-lg-fold-look="cards"]{gap:var(--lg-space-sm, .75em)!important}
+.lg-card-panel[data-lg-fold-look="cards"]:not([hidden]){display:grid}
+[data-lg-fold-look]>[data-lg-fold-item]>[data-lg-fold-toggle]{border-block-start:0}
+[data-lg-fold-look="cards"]>[data-lg-fold-item]{box-sizing:border-box;background:var(--lg-dyn-role-card_background,var(--lg-card))!important;border:1px solid var(--lg-dyn-role-border,var(--lg-border))!important;border-radius:var(--lg-radius-md, .5em);padding-inline:var(--lg-space-md, .75em)}
+[data-lg-fold-look="plain"]>[data-lg-fold-item]{background:none!important;border:0!important;box-shadow:none!important}`;
+
+function installStyle(id: string, css: string): void {
+  if (document.getElementById(id)) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", id);
+  style.textContent = css;
   document.head.appendChild(style);
 }
 
@@ -53,7 +68,7 @@ function hasBody(item: Element, title: Element): boolean {
   return false;
 }
 
-function buildFold(item: Element, title: HTMLElement, onToggle: () => void, openTitle?: string): SetExpanded {
+function buildFold(item: Element, title: HTMLElement, onToggle: () => void, options: FoldOptions): SetExpanded {
   const id = "lg-l3-fold-" + ++nextBodyId;
   const toggle = document.createElement("button");
   toggle.setAttribute("type", "button");
@@ -64,27 +79,29 @@ function buildFold(item: Element, title: HTMLElement, onToggle: () => void, open
   // R3 N-7a: the second title replaces the title while the item is open.
   // It takes the title's tag, class and style, so the theme look stays.
   let alternate: HTMLElement | undefined;
-  if (openTitle) {
+  if (options.open_title) {
     alternate = document.createElement(title.tagName);
     alternate.className = title.className;
     alternate.setAttribute("style", title.getAttribute("style") || "");
     alternate.setAttribute("data-lg-fold-open-title", "");
-    alternate.textContent = openTitle;
+    alternate.textContent = options.open_title;
     toggle.appendChild(alternate);
   }
 
   const svgNS = "http://www.w3.org/2000/svg";
-  const chevron = document.createElementNS(svgNS, "svg");
-  chevron.setAttribute("aria-hidden", "true");
-  chevron.setAttribute("focusable", "false");
-  chevron.setAttribute("viewBox", "0 0 24 24");
-  chevron.setAttribute("fill", "none");
-  chevron.setAttribute("stroke", "currentColor");
-  chevron.setAttribute("stroke-width", "2");
+  const sign = document.createElementNS(svgNS, "svg");
+  sign.setAttribute("aria-hidden", "true");
+  sign.setAttribute("focusable", "false");
+  sign.setAttribute("viewBox", "0 0 24 24");
+  sign.setAttribute("fill", "none");
+  sign.setAttribute("stroke", "currentColor");
+  sign.setAttribute("stroke-width", "2");
   const path = document.createElementNS(svgNS, "path");
-  path.setAttribute("d", "m6 9 6 6 6-6");
-  chevron.appendChild(path);
-  toggle.appendChild(chevron);
+  const plusMinus = options.open_sign === "plus_minus";
+  if (plusMinus) sign.setAttribute("style", "transform:none");
+  else path.setAttribute("d", "m6 9 6 6 6-6");
+  sign.appendChild(path);
+  toggle.appendChild(sign);
 
   const body = document.createElement("div");
   body.setAttribute("data-lg-fold-body", "");
@@ -108,6 +125,7 @@ function buildFold(item: Element, title: HTMLElement, onToggle: () => void, open
       if (animate) body.getBoundingClientRect();
     }
     toggle.setAttribute("aria-expanded", String(expanded));
+    if (plusMinus) path.setAttribute("d", expanded ? "M5 12h14" : "M5 12h14M12 5v14");
     if (alternate) {
       alternate.style.display = expanded ? "" : "none";
       title.style.display = expanded ? "none" : "";
@@ -130,15 +148,22 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
   decorateComponent(comp: FoldComponent, el) {
     const options = comp.dyn?.show_as;
     if (options?.mode !== "collapsible" || resets.has(el)) return;
-    installStyle();
+    installStyle("lg-l3-fold", foldStyle);
     el.setAttribute("data-lg-show-as", "collapsible");
+    const { fold_look, opening } = options;
+    const customLook = fold_look === "cards" || fold_look === "plain";
+    if (customLook) {
+      installStyle("lg-l3-fold-looks", lookStyle);
+      el.setAttribute("data-lg-fold-look", fold_look);
+    }
     const part = comp.dyn_id || comp.question_id;
     const folds = new Map<number, SetExpanded>();
     let open: number[] = [];
 
     function show(next: number[], visitor: boolean): void {
-      const animate = visitor && !(window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
-        window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0");
+      // An explicit Smooth respects reduced motion. Legacy folds use the theme's motion policy.
+      const animate = visitor && opening !== "instant" && !(window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+        (opening === "smooth" || window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0"));
       el.setAttribute("data-lg-fold-motion", String(animate));
       folds.forEach((setExpanded, index) => {
         const expanded = next.includes(index);
@@ -151,12 +176,13 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
       const parts = Array.from(item.querySelectorAll("[data-component-type]"));
       const title = parts[pickTitleIndex(parts.map(node => node.getAttribute("data-component-type")!))] as HTMLElement | undefined;
       if (!title || !hasBody(item, title)) return;
+      if (customLook) item.setAttribute("data-lg-fold-item", "");
       folds.set(index, buildFold(item, title, () => {
         show(nextOpenSet(open, index, options.single_open === true), true);
         if (open.includes(index)) {
           window.__LG_DYN__.emit("collapsible_opened", { part, index, text: (title.textContent ?? "").trim().slice(0, 100) });
         }
-      }, options.open_title));
+      }, options));
     });
 
     const reset = () => show(options.first_open && folds.has(0) ? [0] : [], false);

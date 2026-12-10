@@ -15,4 +15,8 @@ export function register(): void {
     lane: "f", method: "GET", path: "variables",
     handler: async c => (await import("../../../../admin/leadgen/dynamic/variables-handlers")).listVariablesHandler(c),
   });
+  registerDynAdminRoute({
+    lane: "f", method: "GET", path: "check/section/:id",
+    handler: async c => (await import("../../../../admin/leadgen/dynamic/check")).sectionCheckHandler(c),
+  });
 }

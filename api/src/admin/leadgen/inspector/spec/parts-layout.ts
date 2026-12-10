@@ -12,7 +12,6 @@ import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
 const displayEntries = ["part-slides", "part-foldout", "part-sticky"] as const;
 
 const entries = [
-  "part-divider",
   "part-card",
   "part-group",
   "part-columns",

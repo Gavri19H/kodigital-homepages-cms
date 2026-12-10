@@ -1797,11 +1797,17 @@ export const QUOTE_EDITOR_SCRIPT = `
       saveBtn.disabled = true;
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
+      var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
+        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
       var step1 = frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
+        if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
+          setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
         if (res1.body !== null) { frameDirty = false; }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
@@ -2033,11 +2039,19 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   function writeConfigValue(path, value) {
     var group = path.split('.')[0];
-    if (writeTargetFor(group) === 'overrides') {
-      setPath(workingOverrides, path, value);
+    var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
+    if (path === 'mobile.logo_size' && value === null) {
+      if (getPath(target, path) === undefined) { return; }
+      clearPath(target, path);
+      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      // Reopening the tab must not restore the deleted funnel size from the boot projection.
+      if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
+    } else {
+      setPath(target, path, value);
+    }
+    if (target === workingOverrides) {
       overridesDirty = true;
     } else {
-      setPath(workingFrame, path, value);
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
       frameDirty = true;

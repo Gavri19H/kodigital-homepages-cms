@@ -13,6 +13,7 @@ type StoryPart = LgComponentConfig & {
     slides?: { text: string }[];
     story_bars?: boolean;
     logo_photo_slides?: "shown" | "hidden";
+    text_comes?: "slide" | "fades_up_after";
     photo_motion?: "still" | "slow_zoom";
     visitor_can?: VisitorAction[];
   };
@@ -24,6 +25,7 @@ const runtime = window.__LG_DYN__;
 const captions = new Map<HTMLElement, Caption>();
 const mountedBars = new WeakSet<HTMLElement>();
 const mountedGestures = new WeakSet<HTMLElement>();
+const mountedTextMotion = new WeakSet<HTMLElement>();
 
 function setPhotoColours(host: HTMLElement): void {
   const palette = window.getComputedStyle(host);
@@ -145,6 +147,49 @@ function followDeck(host: HTMLElement): void {
   sync();
 }
 
+function fadeCaptionsAfterSlide(host: HTMLElement): void {
+  if (mountedTextMotion.has(host)) return;
+  mountedTextMotion.add(host);
+  if (!document.getElementById("lg-story-text-motion")) {
+    const style = document.createElement("style");
+    style.id = "lg-story-text-motion";
+    // The theme's fade_up distance, speed and easing (l5/theme-motion.ts:20–22,60–62).
+    style.textContent = `@keyframes lg-story-text-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: no-preference){
+  [data-lg-story-text="waiting"]{opacity:0}
+  [data-lg-slide-active] > [data-lg-story-text="in"]{animation:lg-story-text-enter var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,cubic-bezier(.22,1,.36,1)) backwards}
+}`;
+    document.head.appendChild(style);
+  }
+  let active: HTMLElement | null = null;
+  let visit = 0;
+  const sync = async () => {
+    const slide = host.closest("[hidden], [inert]") ? null :
+      host.querySelector<HTMLElement>("[data-lg-story-slide][data-lg-slide-active]");
+    if (active === slide) return;
+    active = slide;
+    const thisVisit = ++visit;
+    const caption = slide?.querySelector<HTMLElement>("[data-lg-story-text]");
+    if (!slide || !caption) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      caption.setAttribute("data-lg-story-text", "");
+      return;
+    }
+    caption.setAttribute("data-lg-story-text", "waiting");
+    // The deck marks the incoming slide in paint() (l3/client/slides.ts:153).
+    // Its own effects include Fade's delayed opacity transition (:54–56), but exclude the photo's zoom.
+    const changes = slide.getAnimations?.() ?? [];
+    await Promise.all(changes.map(change => change.finished.catch(() => undefined)));
+    if (visit === thisVisit) caption.setAttribute("data-lg-story-text", "in");
+  };
+  const observer = new MutationObserver(sync);
+  observer.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-lg-slide-active", "hidden", "inert"] });
+  for (let parent = host.parentElement; parent; parent = parent.parentElement) {
+    observer.observe(parent, { attributes: true, attributeFilter: ["hidden", "inert"] });
+  }
+  void sync();
+}
+
 function copyPhotoLogos(host: HTMLElement): void {
   const image = host.closest("#lg-funnel-root")?.querySelector(".lg-frame-header header.lg-header img.lg-logo-img");
   if (!image) return;
@@ -194,6 +239,7 @@ runtime.register("story", {
     const options = host.querySelector<HTMLElement>("[data-lg-story-deck]")?.dataset.lgStoryDeck;
     if (options) part.dyn = { ...part.dyn, show_as: JSON.parse(options) };
     applyLook(host, part.props.look);
+    if (part.props.text_comes === "fades_up_after") fadeCaptionsAfterSlide(host);
     if (part.props.photo_motion === "slow_zoom") zoomPhotos(host);
     if (part.props.visitor_can) bindGestures(host, part.props.visitor_can);
     if (part.props.story_bars) followDeck(host);

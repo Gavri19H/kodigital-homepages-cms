@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import { inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import type { Binding, Owner, ScalarBinding } from "../src/admin/leadgen/inspector/types";
 import { miniDocument } from "./helpers/mini-dom";
@@ -11,7 +11,6 @@ const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-
 const choice = "part-choice";
 const existing = "existing-funnels";
 const registeredSpecs = specs.SPEC_FILES;
-const standard = std(choice);
 const width = choice + "/style/more-style/width-in-its-row";
 const gap = choice + "/style/gap-between-answers";
 const colour = choice + "/style/picked-answer-colour";
@@ -39,8 +38,7 @@ function scalar(owner: Owner, path: string, extra: Partial<ScalarBinding> = {}):
 }
 
 function page(extra: Record<string, Binding> = {}, entries = [choice], browser = {}) {
-  const bindings = { ...standard, ...extra };
-  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...registeredSpecs, { lane: "1", entries, bindings, pending: [] }]);
+  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...registeredSpecs, { lane: "1", entries, bindings: extra, pending: [] }]);
   const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries });
   const document = miniDocument(html);
   const window = browser as { __LG_INSPECTOR__: Inspector };
@@ -68,27 +66,71 @@ function storage() {
 afterEach(() => { vi.restoreAllMocks(); });
 
 it("renders one empty, hidden span on every bound or widget-covered field, including nested controls", () => {
-  const link = choice + "/content/values-from-answers";
+  const link = choice + "/content/pre-picked-answer";
   const swap = choice + "/style/look";
   const ui = page({ [link]: { kind: "link", to: "/admin/leadgen" }, [swap]: { kind: "swap", options: [] } });
+  // contract existing-funnels#N1, L1-INT6-2. L3-21 registered the Choice-specific scalars and widget rows.
+  const bindings = new Map(specs.SPEC_FILES.flatMap(file => Object.entries(file.bindings)));
+  for (const binding of [...bindings.values()]) {
+    if (binding.kind === "widget") for (const id of binding.covers) bindings.set(id, binding);
+  }
   const fields = ui.document.querySelectorAll(`[data-insp-entry="${choice}"] [data-insp-control]`);
-  const bound = fields.filter(field => !field.hasAttribute("data-insp-pending"));
+  const bound = fields.filter(field => bindings.has(field.getAttribute("data-insp-control")!));
   expect(bound.length).toBeGreaterThan(0);
+  expect(bound.map(field => field.getAttribute("data-insp-control")).sort())
+    .toEqual([...bindings.keys()].filter(id => id.startsWith(choice + "/")).sort());
   expect(Buffer.byteLength(slotHtml)).toBe(35);
   expect(Buffer.byteLength(ui.html) - Buffer.byteLength(ui.html.replaceAll(slotHtml, ""))).toBe(35 * bound.length);
   for (const field of fields) {
     const id = field.getAttribute("data-insp-control")!;
     const slots = field.querySelectorAll("[data-lg-source]");
+    expect(field.hasAttribute("data-insp-pending"), id).toBe(!bindings.has(id));
     expect(slots.map(slot => [slot.tagName, slot.hidden, slot.textContent]), id)
-      .toEqual(field.hasAttribute("data-insp-pending") ? [] : [["SPAN", true, ""]]);
+      .toEqual(bindings.has(id) ? [["SPAN", true, ""]] : []);
   }
-  ui.client.populate(choice, { type: "ButtonAnswerGroup", props: {} });
+  const part = { type: "ButtonAnswerGroup", props: {} };
+  const labels = { theme: "Theme", section: "This screen", funnel: "Funnel" };
+  const namedDefaults: Record<string, keyof typeof labels> = {
+    Theme: "theme", "Theme: Brand": "theme", "Section gap": "section", "Funnel default": "funnel",
+  };
+  // The Choice grid, answer text and row placement also inherit the design without an explicit Theme option.
+  const themePaths = new Set([
+    "design_overrides.columns", "design_overrides.size.height", "design_overrides.gridGap",
+    "props.choice_text.align", "props.choice_text.emphasis", "props.choice_text.size", "layout.width", "layout.align",
+  ]);
+  ui.client.populate(choice, part);
   ui.client.showSources(true);
   for (const field of bound) {
     const id = field.getAttribute("data-insp-control")!;
-    if (standard[id]?.kind !== "scalar") ui.expectSource(id, null);
+    const binding = bindings.get(id)!;
+    let source: keyof typeof labels | null = null;
+    if (binding.kind === "scalar" && binding.owner === "part" && (!binding.forTypes || binding.forTypes.includes(part.type))) {
+      source = namedDefaults[binding.absentOption ?? ""] ?? (themePaths.has(binding.path) ? "theme" : null);
+    }
+    ui.expectSource(id, source, source ? labels[source] : "");
   }
   expect(ui.client.sourceOf("unknown")).toBeNull();
+  expect(ui.client.collect(part)).toEqual({ record: part, changed: false });
+});
+
+it("clears the source when optional help is erased and keeps the source of an inherited button look", () => {
+  const button = "part-button";
+  const ui = page({}, [choice, button]);
+  const part = { type: "ButtonAnswerGroup", props: { helper: "Pick one answer" } };
+  ui.client.populate(choice, part);
+  ui.client.showSources(true);
+  ui.expectSource(help, "part", "This part");
+  const input = ui.field(help).querySelector("[data-insp-input]")!;
+  input.value = "";
+  input.fire("input");
+  ui.expectSource(help, null);
+  expect(ui.client.collect(part)).toEqual({ record: { type: part.type, props: {} }, changed: true });
+
+  const buttonPart = { type: "ContinueButton", props: {} };
+  ui.client.populate(button, buttonPart);
+  ui.expectSource(button + "/style/look", "theme", "Theme");
+  ui.expectSource(button + "/style/position", null);
+  expect(ui.client.collect(buttonPart)).toEqual({ record: buttonPart, changed: false });
 });
 
 describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("existing-funnels#N1 on the W0 live copy", () => {
@@ -207,7 +249,7 @@ it("works in memory when the browser blocks access to localStorage", () => {
 it("uses each loaded owner's leaf and labels saved and inline themes separately", async () => {
   const cases = [
     { id: help, owner: "section", source: "section", label: "This screen", fallback: "theme", inherited: "Theme" },
-    { id: choice + "/content/other-label", owner: "theme", source: "theme", label: "Saved theme", fallback: "theme", inherited: "Theme" },
+    { id: choice + "/action/name-in-reports", owner: "theme", source: "theme", label: "Saved theme", fallback: "theme", inherited: "Theme" },
     { id: choice + "/content/pre-picked-answer", owner: "funnel-theme", source: "theme", label: "This funnel's theme", fallback: "theme", inherited: "Theme" },
     { id: choice + "/style/answer-text-size", owner: "frame", source: "template", label: "Template", fallback: "template", inherited: "Template" },
     { id: choice + "/action/must-be-answered", owner: "quote-area:popups", source: "funnel", label: "Funnel", fallback: "funnel", inherited: "Funnel" },

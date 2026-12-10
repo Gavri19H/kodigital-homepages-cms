@@ -31,6 +31,8 @@ const card = tab("Card look");
 const usage = tab("Used by");
 const deletion = group("Used by", "Delete");
 const reports = tab("Reports");
+const list = tab("List");
+const newSplit = group("List", "New split");
 
 // Paths are relative to the record saved by this particular form (/offers, /buckets,
 // /rules or /banner). Lists with their own row actions never replace an entire split.
@@ -53,6 +55,7 @@ const scalarIds = [
     "Card design", "Warn when offers are paid differently",
   ].map(settings),
   ...["Cards made", "Headline", "Subheadline", "Logo link", "Small print", "Button text", "Top card badge"].map(card),
+  ...["Name", "Quote it belongs to", "Type"].map(newSplit),
 ];
 // Keep the 16:50Z ruling's exact reason until L9b-34 lifts these bindings.
 // L1-37 has since accepted the 21 Settings paths. Its checkSplitField still
@@ -127,6 +130,13 @@ export const part: EntrySpecPart = {
     // GET /auctions/:id/analytics returns analytics.from, analytics.to and its metrics (auctions-handlers.ts:1985).
     [reports("Time range")]: readout("auction-analytics-range"),
     [reports("Numbers")]: readout("auction-analytics"),
+
+    // The widget moves one element. The toolbar (including Dates) and the table
+    // card share a parent on the list page (ui-auctions.ts:322,417–425).
+    ...block(":has(> .toolbar > .toolbar-filters):has(> .card .leadgen-auctions-list)", [],
+      list("Find a split"), list("Type"), list("Status"), list("Dates"), list("Columns"), list("Row buttons")),
+    // Keep Back with the form whose submit handler sends the create body (ui-auctions.ts:751,757,807).
+    ...block(":has(> .lg-editor-head):has(> .card > #lg-auction-new-form)", [], newSplit("New split buttons")),
   },
   pendingReasons: {
     ...Object.fromEntries(scalarIds.map(id => [id, offerCheck])),

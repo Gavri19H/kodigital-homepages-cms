@@ -1,9 +1,74 @@
 import { escapeHtml } from "../../../templates/layout";
-import { PURCHASE_FACTS, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings } from "../../../../public/leadgen/dynamic/l8/model";
+import {
+  DEFAULT_OFFER_SETTINGS, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
+} from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
 import { apiJsonAll, type UiContext } from "../../ui";
 import { renderVarPickerButton } from "../var-picker";
 import type { Choice, OfferControls } from "./ui-offers";
+
+export function offerPriceAmount(cents?: number): string {
+  if (cents === undefined) return "";
+  const digits = String(cents).padStart(3, "0");
+  return digits.slice(0, -2) + "." + digits.slice(-2);
+}
+
+function periodWords({ count, unit }: OfferProduct["interval"]): string {
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string): string {
+  const price = (cents: number) => (currency ? currency + " " : "") + offerPriceAmount(cents);
+  const first = product.first_cents ?? product.regular_cents;
+  const when = product.trial_days ? `After a ${product.trial_days}-day trial` : "Today";
+  const next = renewal ?? (product.interval.unit === "once" ? undefined : product);
+  let words = product.interval.unit === "once"
+    ? `${when}, the one-time charge is ${price(first)}.`
+    : `${when}, the first charge is ${price(first)} for ${periodWords(product.interval)}.`;
+  if (first !== product.regular_cents && next !== product) {
+    words += ` The regular price is ${price(product.regular_cents)}.`;
+  }
+  if (next) {
+    const target = next === product ? "the same plan" : next.name;
+    const frequency = next.interval.unit === "once" ? "once" : "every " + periodWords(next.interval);
+    words += ` It then renews into ${target} at ${price(next.regular_cents)} ${frequency}.`;
+  }
+  if (product.addon_route) words += ` It uses the ${product.addon_route.replace("_", " ")} add-on route.`;
+  if (product.app_plan_id?.trim()) words += ` App plan ID ${product.app_plan_id}.`;
+  return words;
+}
+
+type PlanRuleContext = Pick<OfferDoc, "provider" | "payment_settings"> & Partial<Pick<OfferDoc, "settings">>;
+
+export function planRuleLines(products: readonly OfferProduct[], doc: PlanRuleContext): string[] {
+  // Read the model's product issues (model.ts:535–562) once for all rows, including renewal references.
+  const { issues } = validateOfferDoc({
+    name: "Product offer", mode: "test", price_lists: [], codes: { from_link: false, items: [] },
+    settings: DEFAULT_OFFER_SETTINGS, ...doc, products,
+  });
+  const byKey = new Map(products.map(product => [product.key, product]));
+  return products.map((product, index) => {
+    const path = `products[${index}]`;
+    const issue = issues.find(issue => issue.path === path || issue.path.startsWith(path + "."));
+    if (issue) return issue.message;
+    const renewal = product.renews_into === undefined ? undefined : byKey.get(product.renews_into);
+    return describePlan(product, renewal, doc.settings?.currency.code);
+  });
+}
+
+export function planRuleWords(
+  product: OfferProduct, products: readonly OfferProduct[], doc: Pick<OfferDoc, "provider" | "payment_settings">,
+): string {
+  const rows = [...products];
+  let index = rows.indexOf(product);
+  if (index < 0) {
+    index = rows.findIndex(row => product.id !== undefined
+      ? row.id === product.id : product.key !== undefined && row.key === product.key);
+    if (index < 0) index = rows.length;
+    rows[index] = product;
+  }
+  return planRuleLines(rows, doc)[index]!;
+}
 
 function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number]): string {
   return `<div class="l8-entry l8-grid" data-l8-rate>

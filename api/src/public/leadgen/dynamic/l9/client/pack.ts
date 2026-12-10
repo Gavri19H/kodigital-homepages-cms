@@ -2,16 +2,17 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
-import { EVENT_TIMER_END } from "../../l1/client/timers";
+import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
 import { EVENT_DYN_VARS } from "../../shared/actions";
+import { formattedAmount } from "../../l10/client/money";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
-  loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe,
+  loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe, type OfferState,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
-import { productPrice, type OfferAnswer } from "./price";
+import { productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installStyle } from "./style";
 import type { SummarySettings } from "./summary";
 
@@ -25,6 +26,67 @@ const views: Record<number, ((leaving?: boolean) => void)[]> = {};
 const entered = new Set<number>();
 const seen = new Set<string>();
 const arrivals = new WeakMap<OfferAnswer, number>();
+let refreshTimerLines: ((rescan?: boolean) => void) | undefined;
+
+type CheckoutTotal = {
+  product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
+  amount?: string; requested?: () => string; draw?: (amount?: string) => void;
+};
+const totals = new WeakMap<HTMLElement, CheckoutTotal>();
+
+// An operator can place Summary and Payment in separate parts of the same page.
+function refreshSeparateSummaries(state: OfferState): void {
+  const visible: CheckoutTotal[] = [];
+  for (const host of state.views.keys()) {
+    const view = totals.get(host);
+    if (view?.current()) visible.push(view);
+  }
+  for (const summary of visible) {
+    if (summary.pays || !summary.draw) continue;
+    const candidates = visible.filter(view => view.pays && view.product === summary.product);
+    // A submitted form can still hold the timed price when its sibling has already seen zero.
+    const forms = candidates.length === 1 ? candidates : candidates.filter(form => form.listId === summary.listId);
+    const amounts = forms.map(form => form.amount ?? (form.listId !== summary.listId ? form.requested?.() : undefined));
+    summary.draw(amounts.every(value => value === amounts[0]) ? amounts[0] : undefined);
+  }
+}
+
+function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
+  const timers: { id: string; at_zero?: string }[] = timerDefinitions(config);
+  // An explicit quote-wide "Hide timer parts" outcome belongs to the Values pack.
+  const refs = timers.filter(timer => timer.at_zero !== "hide_parts").map(timer => "timer:" + timer.id);
+  if (!refs.length) return;
+  const checkoutSections = config.sections.map(section => section.components.some(part => part.type === "Checkout"));
+  if (!checkoutSections.includes(true)) return;
+  let ended = new Set<string>();
+  let hidden = new Set<HTMLElement>();
+  let style: HTMLStyleElement | undefined;
+
+  return (rescan = false) => {
+    const expired = refs.filter(ref => runtime.c("ruleValue", ref) === 0);
+    if (!rescan && expired.length === ended.size && expired.every(ref => ended.has(ref))) return;
+    ended = new Set(expired);
+    const parts = new Set<HTMLElement>();
+    if (ended.size && [...entered].some(index => checkoutSections[index])) {
+      for (const index of entered) {
+        engine.sectionEl(index)?.querySelectorAll("[data-lg-var]").forEach(span => {
+          if (!ended.has(span.getAttribute("data-lg-var")!)) return;
+          // A timer inside the hidden Studio preview must never hide the Checkout that contains it.
+          const part = span.closest<HTMLElement>("[data-question-id],[data-lg-dyn-id],[hidden]");
+          if (part && (part.hasAttribute("data-question-id") || part.hasAttribute("data-lg-dyn-id"))) parts.add(part);
+        });
+      }
+    }
+    // Show-when owns the hidden attribute. Releasing this rule preserves its current verdict.
+    if (parts.size && !style) {
+      style = appendElement(document.head, "style");
+      style.textContent = "[data-l9-expired-line]{display:none!important}";
+    }
+    for (const part of hidden) if (!parts.has(part)) part.removeAttribute("data-l9-expired-line");
+    for (const part of parts) if (!hidden.has(part)) part.setAttribute("data-l9-expired-line", "");
+    hidden = parts;
+  };
+}
 
 function update(index: number, leaving?: boolean): void {
   for (const draw of views[index] || []) draw(leaving);
@@ -39,12 +101,18 @@ function emitOnce(index: number, name: DynMoment, facts: Record<string, unknown>
 // Timed price lists: redraw a Checkout only when its list starts or stops applying. The timer
 // pack announces its timers when it arrives (also after the prices drew), every tick and at the end.
 const timedChecks: (() => void)[] = [];
-const recheck = () => timedChecks.forEach(check => check());
+function recheck(event: Event): void {
+  timedChecks.forEach(check => check());
+  if (!refreshTimerLines) return;
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  if (!ids?.length || ids.some(id => id.startsWith("timer:"))) refreshTimerLines(!ids?.length);
+}
 window.addEventListener(EVENT_TIMER_END, recheck);
 window.addEventListener(EVENT_DYN_VARS, recheck);
 runtime.register("l9", {
   boot(api: GuardEngine & PaymentEngine) {
     engine = api;
+    refreshTimerLines = watchCheckoutTimerLines(api.config);
     initOfferPage(api.config.quote_id);
     guards = api.l9Guards;
     payment = api.l9Payment;
@@ -54,11 +122,17 @@ runtime.register("l9", {
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
     themeLook ||= installStyle();
   },
-  screenEnter(index) { entered.add(index); guards?.enter(index); update(index); },
+  screenEnter(index) {
+    entered.add(index);
+    guards?.enter(index);
+    update(index);
+    refreshTimerLines?.(true);
+  },
   screenLeave(index) {
     entered.delete(index);
     payment.leave(index, entered);
     guards?.leave(index);
+    refreshTimerLines?.(true);
   },
   ruleValue(id) { return payment?.offerRule(id) ?? guards?.ruleValue(id); },
   back() { return guards?.back(); },
@@ -151,6 +225,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
     if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
     displayedPrice = price;
+    if (totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     const mount = guards?.mount ?? payment.mount;
     // Keep the server's reserved space during the initial request.
     if (answer === undefined) {
@@ -173,7 +248,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     host.textContent = "";
     if (answer.test_visit && current()) reportReachedOffer(engine, answer.offer.id);
     if (!addon && current()) {
-      if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), ab_variant: variantLabel });
+      if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), plan_type: planType, ab_variant: variantLabel });
       if (show.payment) once("checkout_opened", { plan_type: planType });
     }
     const receivedAt = arrivals.get(answer) ?? Date.now();
@@ -182,19 +257,42 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (code) once("code_applied", { code: code.code, discount_percent: price && price.savingPct, label: code.kind }, "code");
     if (!addon) {
       if (show.plans) renderPlans(host, props, { ...state!, onPick: () => render(true) }, variantLabel, format);
-      if (product && price && show.summary) {
+      let total: CheckoutTotal | undefined;
+      if (product && price && (show.summary || show.payment)) {
+        total = { product, listId: price.list?.id, pays: show.payment, current };
+        totals.set(host, total);
+      }
+      if (total && product && price && show.summary) {
         const summary = checkoutPart(host, "summary");
-        for (const [part, line] of payment.summary(answer, product, price, props)) {
-          checkoutPart(summary, part, format(line));
-        }
+        let last: string | undefined;
+        total.draw = payable => {
+          if (summary.firstChild && last === payable) return;
+          last = payable;
+          summary.textContent = "";
+          for (const [part, line] of payment.summary(answer, product, price, props, payable)) {
+            checkoutPart(summary, part, format(line));
+          }
+        };
       }
       const slot = show.payment && checkoutPart(host, "pay");
       const line = show.guarantee && format((props.texts && props.texts.guarantee) || "");
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
-      if (slot && current() && product && price) {
+      if (slot && current() && total && product && price) {
         const req = payment.request(answer, product, price, engine.config);
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
-        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick);
+        // For a timed price, Pay displays the charge currency even when the plan cards use a converted currency.
+        total.requested = () => formattedAmount(req.amountCents, req.currency, answer.offer.provider);
+        const quoted = props.timed_list?.timer ? total.requested() : undefined;
+        const showTotal = (payable = quoted) => {
+          total.amount = payable;
+          total.draw?.(payable);
+          if (state!.views.size > 1) refreshSeparateSummaries(state!);
+        };
+        showTotal();
+        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick, showTotal);
+      } else if (total?.draw) {
+        total.draw();
+        if (state!.views.size > 1) refreshSeparateSummaries(state!);
       }
     } else if (picker && addons) {
       addon.render(host, props, state!, picker, addons.products, addons.picked, price ?? undefined,

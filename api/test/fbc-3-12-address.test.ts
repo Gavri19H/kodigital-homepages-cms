@@ -264,7 +264,7 @@ it("reports no change when an Address box drag ends in its original position", (
   row.fire("dragstart");
   row.fire("dragend");
 
-  expect(ui.modelChanged).toHaveBeenCalledTimes(1);
+  expect(ui.modelChanged).not.toHaveBeenCalled(); // contract red line 8, L1-42
   expect(ui.collect().changed).toBe(false);
   expect(ui.changes()).toEqual([]);
   expectSaved(ui, content);
