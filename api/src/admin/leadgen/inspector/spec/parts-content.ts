@@ -28,6 +28,19 @@ const alignment: ScalarBinding = {
   ],
 };
 
+// W2-F (conductor ruling C-7): the text's own alignment, size and weight, stored in
+// text_look (dynamic/l3/options.ts textLook) and drawn on the part itself. Absent = the role's own look.
+function textLookField(field: string, options: Partial<ScalarBinding>): ScalarBinding {
+  const path = "props.dyn.text_look." + field;
+  return { kind: "scalar", owner: "part", path, key: "existing:" + path, ...options };
+}
+const textAlign = textLookField("align", {
+  forTypes: ["TextBlock"],
+  valueMap: [
+    { option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" },
+  ],
+});
+
 function headlineBindings(entry: string, inheritedColour: string): Record<ControlId, Binding> {
   return {
     ...std(entry),
@@ -188,7 +201,15 @@ const bindings: Record<ControlId, Binding> = {
     "content/shorten-long-text/shorten-with-more-less", "content/shorten-long-text/shorten-after",
     "content/shorten-long-text/count-by", "content/shorten-long-text/more-label", "content/shorten-long-text/less-label",
   ]),
-  "part-text/style/alignment": alignment,
+  "part-text/style/alignment": textAlign,
+  "part-text/style/size": textLookField("size", {
+    forTypes: ["TextBlock"], absentOption: "Role",
+    valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" }],
+  }),
+  "part-text/style/weight": textLookField("weight", {
+    forTypes: ["TextBlock"], absentOption: "Role",
+    valueMap: [{ option: "Regular", stored: "regular" }, { option: "Bold", stored: "bold" }],
+  }),
   // content-schema.ts:215–217,2390 and presets.ts:5062. Keep a legacy hex until the operator picks a theme role.
   "part-text/style/text-colour": {
     kind: "scalar", owner: "part", path: "design_overrides.featureColor", key: "existing:design_overrides.featureColor",
@@ -215,6 +236,11 @@ const bindings: Record<ControlId, Binding> = {
     ],
   },
   "part-highlight/style/alignment": alignment,
+  // highlight/model.ts panel_colour and render.ts panelColour. Absent = the Brand panel drawn today.
+  "part-highlight/style/panel-colour": {
+    kind: "scalar", owner: "part", path: "props.panel_colour", key: "existing:props.panel_colour", forTypes: ["BigNumber"],
+    colour: "theme-role", absentOption: "Theme: Brand",
+  },
   // content-schema.ts:2491–2503 and ui-section-studio.ts:12329–12341. All four are explicit width presets.
   "part-highlight/style/width": {
     kind: "scalar", owner: "part", path: "layout.width", key: "existing:layout.width",
@@ -413,6 +439,13 @@ const bindings: Record<ControlId, Binding> = {
     kind: "scalar", owner: "part", path: "design_overrides.featureColor", key: "existing:design_overrides.featureColor",
     colour: "theme-role", absentOption: "Theme: Muted text",
   },
+  // Both legal renderers draw .lg-legal at 0.75rem (default-funnel/styles.ts .lg-legal), the catalogue's Extra small.
+  [legal + "/style/size"]: textLookField("size", {
+    forTypes: ["TextBlock", "LegalNote"], absentOption: "Extra small", valueMap: [{ option: "Small", stored: "small" }],
+  }),
+  [legal + "/style/alignment"]: textLookField("align", {
+    forTypes: ["TextBlock", "LegalNote"], valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "center" }],
+  }),
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -479,8 +512,6 @@ export const spec: SpecFile = {
     // legal/model.ts:36–73,87–96 checks each destination against its linked words in props.html.
     [legal + "/content/pop-up-text-for-partners"]: "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
     [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
-    [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
-    [legal + "/style/alignment"]: "NEEDS: a stored alignment for the legal text.",
     [legal + "/style/position"]: "NEEDS: L1-G4-21. The LegalNote position editor must preserve stick details when repicking Bottom, clear the whole group for After the parts, and exclude TextBlock legal roles (dynamic/l3/options.ts:633–639).",
     ...placementAndLooksPending(table),
     ...placementAndLooksPending(divider),
@@ -532,8 +563,6 @@ export const spec: SpecFile = {
     "part-text/content/values-from-answers/btns-1": "NEEDS: L3-09. The values widget opens the picker beside the text field and edits formats in Values used. It has no handlers for these two catalogue buttons.",
     // content-schema.ts:2961–2983 and ui-section-studio.ts:10380–10390. Both badge roles store the actual glyph.
     "part-text/content/icon-before-the-text-reassurance-secure-badge": "NEEDS: a glyph picker for props.icon. Emoji and Icon identify kinds, not the character to store.",
-    "part-text/style/size": "NEEDS: a stored TextBlock size for the role-relative choices.",
-    "part-text/style/weight": "NEEDS: a stored TextBlock weight for the role-relative choices.",
     "part-text/style/width": "NEEDS: a pixel measurement from the Custom (drag the edge) width editor.",
     "part-text/style/background": "NEEDS: L1-G4-21. Removing K6a-05 must also clear any K6a-06 shape (dynamic/l3/options.ts:868–871).",
     "part-text/style/box-shape": "NEEDS: L1-G4-21. K6a-06 requires a soft-box background.",
@@ -549,7 +578,6 @@ export const spec: SpecFile = {
     "part-highlight/style/label-position": statStyle,
     "part-highlight/style/tile-labels": statStyle,
     "part-highlight/style/number-colour": statStyle,
-    "part-highlight/style/panel-colour": statStyle,
     "part-highlight/animation/speed": "NEEDS: L1-G4-21. K6a-08 must follow the count_up widget's enabled state. Creating the group to store speed also turns count-up on.",
     "part-highlight/animation/tiles-appear": "NEEDS: a BigNumber tile reveal setting.",
     "part-highlight/animation/gap-between-tiles": "NEEDS: a BigNumber tile reveal interval.",

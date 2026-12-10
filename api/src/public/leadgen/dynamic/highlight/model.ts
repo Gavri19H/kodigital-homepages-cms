@@ -1,5 +1,6 @@
 import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { FORMAT_DEFS } from "../l1/formats";
 import { varsOption } from "../l1/vars-option";
 import type { ValueRef } from "../l6/visual-model";
@@ -29,6 +30,8 @@ export type BigNumberProps = {
   inside_tile?: "value_over_label" | "label_above_value_icon";
   look?: (typeof HIGHLIGHT_LOOKS)[number];
   tiles_per_row?: (typeof HIGHLIGHT_TILES_PER_ROW)[number];
+  // W2-F (conductor ruling C-7): Style › Panel colour, a theme colour. Absent = Brand.
+  panel_colour?: FunnelTokenRole;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,7 +46,7 @@ const textFields = [
 ] as const;
 
 const otherProps = new Set([
-  "number", "number_mode", "number_to", "tiles_under_number", "inside_tile", "look", "tiles_per_row", "dyn",
+  "number", "number_mode", "number_to", "tiles_under_number", "inside_tile", "look", "tiles_per_row", "panel_colour", "dyn",
 ]);
 
 // The section HTML reads stored nodes directly. Give it the same text as the
@@ -174,7 +177,7 @@ export function projectHighlightProps(node: Record<string, unknown>, issues?: Dy
     const text = props[key];
     if (typeof text === "string") result[key] = text;
   }
-  const { number_mode, number_to, tiles_under_number, inside_tile } = props;
+  const { number_mode, number_to, tiles_under_number, inside_tile, panel_colour } = props;
   if (number_mode === "one" || number_mode === "range") result.number_mode = number_mode;
   else if (number_mode !== undefined) issue(issues, "number_mode", "Choose One number or A range.");
   if (number_to !== undefined) {
@@ -198,5 +201,7 @@ export function projectHighlightProps(node: Record<string, unknown>, issues?: Dy
   }
   if (inside_tile === "value_over_label" || inside_tile === "label_above_value_icon") result.inside_tile = inside_tile;
   else if (inside_tile !== undefined) issue(issues, "inside_tile", "Choose Value over label or Label above, value with icon.");
+  if (isFunnelTokenRole(panel_colour)) result.panel_colour = panel_colour;
+  else if (panel_colour !== undefined) issue(issues, "panel_colour", "Pick a theme colour for the panel.");
   return result;
 }
