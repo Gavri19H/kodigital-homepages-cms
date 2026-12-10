@@ -44,10 +44,13 @@ export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
   ]),
 };
 
-// Fields the walk funnels store on their selected connector (contract scr-connections, WC-9b).
+// Fields bound on the selected connector (contract scr-connections, WC-9b, WC-9b-3).
 const walkFields = [
+  id("Amplitude", "Name"), id("Facebook", "Send from the browser"), id("Facebook", "Send from the server"),
   id("Google", "Server address"), id("Google", "Google Ads tag ID"), id("AppLovin and Loops", "AppLovin event key"),
-  id("App account", "Address of the app account system"), id("Web address", "Name"),
+  id("AppLovin and Loops", "Test mode: only send for test email addresses"),
+  id("App account", "Address of the app account system"), id("Web address", "Name"), id("Web address", "Address"),
+  id("Web address", "Method"), id("Web address", "Body type"),
 ];
 
 export const part: EntrySpecPart = {

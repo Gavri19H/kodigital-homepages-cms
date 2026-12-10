@@ -359,6 +359,9 @@ const quoteAreaSamples: Record<string, Fields[]> = {
   flow: [{ v: 1 }],
   connectors: [
     { kind: "web", name: "Web address", web: { url: "https://example.com/collect", method: "POST", body: "json", headers: [] } },
+    { kind: "facebook", name: "Facebook", preset: "facebook_server",
+      web: { url: "https://graph.facebook.com", method: "POST", body: "json", headers: [] },
+      facebook: { pixel_ids: ["123456789012345"], browser: true, server: true, api_version: "v20.0" } },
     { kind: "google_ads", name: "Google Ads", google_ads: { tag_id: "AW-123456789" } },
     { kind: "applovin", name: "AppLovin", applovin: { event_key: "conformance-event-key" } },
     { kind: "app_account", name: "App account", app_account: { base_url: "https://example.com" } },

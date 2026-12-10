@@ -12,6 +12,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
+import { validateOfferDoc } from "../src/public/leadgen/dynamic/l8/model";
 import { dynQuoteAreas } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -37,6 +38,14 @@ const connectorControls = {
   applovinKey: "scr-connections/applovin-and-loops/applovin-event-key",
   appAccount: "scr-connections/app-account/address-of-the-app-account-system",
   webName: "scr-connections/web-address/name",
+  // WC-9b-3: the rest of the connector fields the samples make bindable.
+  amplitudeName: "scr-connections/amplitude/name",
+  fbBrowser: "scr-connections/facebook/send-from-the-browser",
+  fbServer: "scr-connections/facebook/send-from-the-server",
+  testMode: "scr-connections/applovin-and-loops/test-mode-only-send-for-test-email-addresses",
+  webAddress: "scr-connections/web-address/address",
+  webMethod: "scr-connections/web-address/method",
+  webBody: "scr-connections/web-address/body-type",
 };
 const offerControls = {
   name: "scr-product-offer/plans/offer-name",
@@ -133,19 +142,31 @@ describe("Connections of the walk funnels", () => {
     expect(index, quote).toBeGreaterThanOrEqual(0);
     return index;
   };
-  const cases = [
-    { quote: "16", control: connectorControls.serverAddress, row: rowOf("16", c => c.preset === "ga4_server"),
-      path: ["web", "url"], value: "https://tagging.example.com/g/collect" },
-    { quote: "16", control: connectorControls.webName, row: rowOf("16", c => c.preset === "ga4_server"),
-      path: ["name"], value: "Google Analytics server" },
-    { quote: "16", control: connectorControls.adsTag, row: rowOf("16", c => c.kind === "google_ads"),
-      path: ["google_ads", "tag_id"], value: "AW-123456789" },
-    { quote: "16", control: connectorControls.applovinKey, row: rowOf("16", c => c.kind === "applovin"),
-      path: ["applovin", "event_key"], value: "00000000-0000-4000-8000-000000000001" },
-    { quote: "16", control: connectorControls.appAccount, row: rowOf("16", c => c.kind === "app_account"),
-      path: ["app_account", "base_url"], value: "https://app.example.com" },
-    { quote: "17", control: connectorControls.appAccount, row: rowOf("17", c => c.kind === "app_account"),
-      path: ["app_account", "base_url"], value: "https://app.example.com" },
+  type Case = { quote: string; control: string; row: number; path: string[]; stored: unknown;
+    kind?: "text" | "toggle" | "chip"; option?: string; shown?: string };
+  const text = (quote: string, control: string, row: number, path: string[], value: string): Case =>
+    ({ quote, control, row, path, stored: value });
+  const amplitude = rowOf("16", c => c.preset === "amplitude");
+  const ga = rowOf("16", c => c.preset === "ga4_server");
+  const facebook = rowOf("16", c => c.kind === "facebook");
+  const loops = rowOf("16", c => c.preset === "loops");
+  const cases: Case[] = [
+    text("16", connectorControls.serverAddress, ga, ["web", "url"], "https://tagging.example.com/g/collect"),
+    text("16", connectorControls.webName, ga, ["name"], "Google Analytics server"),
+    text("16", connectorControls.adsTag, rowOf("16", c => c.kind === "google_ads"), ["google_ads", "tag_id"], "AW-123456789"),
+    text("16", connectorControls.applovinKey, rowOf("16", c => c.kind === "applovin"), ["applovin", "event_key"],
+      "00000000-0000-4000-8000-000000000001"),
+    text("16", connectorControls.appAccount, rowOf("16", c => c.kind === "app_account"), ["app_account", "base_url"], "https://app.example.com"),
+    text("17", connectorControls.appAccount, rowOf("17", c => c.kind === "app_account"), ["app_account", "base_url"], "https://app.example.com"),
+    text("16", connectorControls.amplitudeName, amplitude, ["name"], "Amplitude events"),
+    text("16", connectorControls.webAddress, amplitude, ["web", "url"], "https://api.example.com/2/httpapi"),
+    { quote: "16", control: connectorControls.fbBrowser, row: facebook, path: ["facebook", "browser"], kind: "toggle", stored: false },
+    { quote: "16", control: connectorControls.fbServer, row: facebook, path: ["facebook", "server"], kind: "toggle", stored: false },
+    { quote: "16", control: connectorControls.testMode, row: loops, path: ["web", "test_addresses_only"], kind: "toggle", stored: true },
+    { quote: "16", control: connectorControls.webMethod, row: amplitude, path: ["web", "method"], kind: "chip",
+      shown: "POST", option: "PUT", stored: "PUT" },
+    { quote: "16", control: connectorControls.webBody, row: ga, path: ["web", "body"], kind: "chip",
+      shown: "Address parameters", option: "Structured data", stored: "json" },
   ];
 
   it.each(cases)("quote $quote row $row: opening $control writes nothing; editing it writes only its path", c => {
@@ -153,20 +174,31 @@ describe("Connections of the walk funnels", () => {
     const ui = open<Fields>("scr-connections");
     const record = clone(stored);
     ui.client.populate("scr-connections", record, { owner: "quote-area:connectors", row: c.row });
-    const input = ui.field(c.control).querySelector("input[data-insp-input]")! as unknown as { value: string };
     let current: unknown = stored.connectors[c.row];
     for (const key of c.path) current = (current as Fields)[key];
-    expect(input.value).toBe(current);
+    const field = ui.field(c.control);
+    if (c.kind === "toggle") {
+      expect((field.querySelector('input[role="switch"]') as unknown as { checked: boolean }).checked).toBe(current);
+    } else if (c.kind === "chip") {
+      expect(field.querySelectorAll('[data-insp-option][aria-pressed="true"]').map(b => b.textContent)).toEqual([c.shown]);
+    } else {
+      expect((field.querySelector("input[data-insp-input]") as unknown as { value: string }).value).toBe(current);
+    }
     const untouched = ui.client.collect(record);
     expect(untouched.changed).toBe(false);
     expect(JSON.stringify(untouched.record)).toBe(JSON.stringify(stored));
 
-    ui.type(c.control, c.value);
+    if (c.kind === "toggle") {
+      const toggle = field.querySelector('input[role="switch"]')! as unknown as { checked: boolean; fire(t: string): void };
+      toggle.checked = c.stored as boolean;
+      toggle.fire("change");
+    } else if (c.kind === "chip") ui.pick(c.control, c.option!);
+    else ui.type(c.control, c.stored as string);
     const result = ui.client.collect(record);
     const expected = clone(stored);
     let target = expected.connectors[c.row] as Fields;
     for (const key of c.path.slice(0, -1)) target = target[key] as Fields;
-    target[c.path.at(-1)!] = c.value;
+    target[c.path.at(-1)!] = c.stored;
     expect(result).toEqual({ record: expected, changed: true });
     expect(areaValidate("connectors", result.record)).toEqual([]);
   });
@@ -242,4 +274,40 @@ describe("Product offers of the walk funnels", () => {
       reloaded?.(expected);
       expect(await get(id)).toEqual(expected);
     });
+
+  // WC-9b-3. validateOfferDoc defaults an absent identity to "email" and an absent plan source to "offer"
+  // (model.ts paymentSettings, defaulted). Picking the default on an offer that stores nothing writes nothing.
+  // An explicitly stored default is cleared to absence, the engine-wide absent-option rule
+  // (fbc-4-19 "removes only nav when the operator chooses the absent option"); the validator reads both the same.
+  it.each([
+    { control: offerControls.identity, option: "Email address", key: "identity", stored: "email" },
+    { control: offerControls.planSource, option: "This offer", key: "plan_source", stored: "offer" },
+  ])("picking the validator default $option on an offer that stores nothing writes nothing", async ({ control, option, key, stored: value }) => {
+    const created = await call(db, "POST", "/api/admin/leadgen/dyn/l8/offers", {
+      name: "Walking membership", provider: "stripe", mode: "test",
+      products: [{ key: "club", name: "Four weeks", kind: "subscription", addon: false,
+        regular_cents: 1800, interval: { unit: "week", count: 4 }, provider_ref: "price_club", labels: [] }],
+      price_lists: [], codes: { from_link: false, items: [] }, settings: JSON.parse(String(snapshot.leadgen_dyn_product_offers[0]!.settings_json)),
+    });
+    expect(created.status, JSON.stringify(created.json)).toBe(201);
+    const id = String((created.json as Fields).id);
+    const bare = await get(id);
+    expect(bare.payment_settings).toBeUndefined();
+    const ui = open<Fields>("scr-product-offer");
+    const live = clone(bare);
+    ui.client.populate("scr-product-offer", live, { owner: "offer" });
+    expect(ui.field(control).querySelectorAll('[data-insp-option][aria-pressed="true"]').map(b => b.textContent)).toEqual([option]);
+    ui.pick(control, option);
+    const result = ui.client.collect(live);
+    expect(result.changed).toBe(false);
+    expect(JSON.stringify(result.record)).toBe(JSON.stringify(bare));
+
+    // The validator gives the absent and the explicit default the same meaning.
+    const absent = validateOfferDoc({ ...bare, payment_settings: {} });
+    const explicit = validateOfferDoc({ ...bare, payment_settings: { [key]: value } });
+    expect(absent.issues).toEqual([]);
+    expect(explicit.issues).toEqual([]);
+    expect((absent.doc!.payment_settings as Fields)[key]).toBe(value);
+    expect(absent.doc!.payment_settings).toEqual(explicit.doc!.payment_settings);
+  });
 });

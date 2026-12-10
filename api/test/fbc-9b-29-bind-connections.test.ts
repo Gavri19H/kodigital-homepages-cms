@@ -65,14 +65,8 @@ it("accounts for every drawn control once and gives each deferred control its lo
 it.skipIf(!hasLegacyWidget)("leaves only controls with an independent prerequisite pending", () => {
   const connection = (tab: string, label: string) => controlId("scr-connections", tab, label);
   expect(controls.filter(id => spec.pending.includes(id)).sort()).toEqual([
-    // contract scr-connections, WC-9b: the walk funnels' connector fields (Google server address,
-    // Google Ads tag ID, AppLovin event key, app account address, Web address name) are bound now.
-    connection("Amplitude", "Name"),
-    connection("Facebook", "Send from the browser"), connection("Facebook", "Send from the server"),
-    connection("AppLovin and Loops", "Test mode: only send for test email addresses"),
-    connection("Web address", "Address"),
-    connection("Web address", "Method"), connection("Web address", "Body type"),
-    // The Facebook version also needs its fixed catalogue choices.
+    // contract scr-connections, WC-9b and WC-9b-3: every connector field is bound now except
+    // the Facebook version, which also needs its fixed catalogue choices.
     apiVersion,
     // Only Loops has a consumer and editor for test email endings.
     connection("Amplitude", "Test email endings"),
