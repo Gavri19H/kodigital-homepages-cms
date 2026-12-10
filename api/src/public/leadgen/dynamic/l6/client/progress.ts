@@ -35,10 +35,18 @@ function bar(parent: HTMLElement, height: string) {
 }
 
 // "Hide on these screens": the frame's own display rules (e.g. the back-beside-progress
-// flex row) outrank [hidden], so a hidden row also gets an inline display:none.
+// flex row) outrank [hidden], so a hidden row also gets an inline display:none (R5-I) --
+// unless a showing Back button sits in that row: then only Back stays (W2-A,
+// HIDDEN_PROGRESS_ROW_CSS). The engine sets Back's visibility after the screen enters,
+// so the inline rule is re-read once that settles.
 function hide(region: HTMLElement, hidden: boolean) {
   region.hidden = hidden;
-  region.style.display = hidden ? "none" : "";
+  const apply = () => {
+    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden);
+    region.style.display = region.hidden && !backShown ? "none" : "";
+  };
+  apply();
+  void Promise.resolve().then(apply);
 }
 
 function screenPositions(screens: Screen[], ids: string[]): number[] {
@@ -148,6 +156,13 @@ function screenHeaderVisibility(header: HTMLElement, rows: ScreenHeader[]): Draw
   };
 }
 
+// W2-A: Back beside the progress makes the progress row a flex box
+// (designs/default-funnel/styles.ts frameBackExtrasRules), which outranks the
+// [hidden] attribute set below. A hidden row keeps a showing Back button only.
+export const HIDDEN_PROGRESS_ROW_CSS =
+  '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
+  '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
+
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
   let draw: (() => void) | undefined;
   const refresh = () => draw?.();
@@ -166,7 +181,13 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
         if (header) updates.push(screenHeaderVisibility(header, headerRows));
       }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
-      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+      const hosts = document.querySelectorAll<HTMLElement>(selector);
+      if (hosts.length) {
+        const rowStyle = document.createElement("style");
+        rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
+        (document.head ?? document.documentElement).appendChild(rowStyle);
+      }
+      hosts.forEach(host => {
         const named = host.getAttribute("data-lg-dyn-progress") === "dyn_sections";
         // Never an empty progress box: unsaved styles draw their defaults, whoever loaded this pack.
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;

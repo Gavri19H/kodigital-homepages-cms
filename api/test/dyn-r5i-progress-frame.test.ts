@@ -42,7 +42,7 @@ function oneRulePerLine(css: string): string {
   return css.replace(/}/g, "}\n");
 }
 
-function visitorOn(current: string) {
+function visitorOn(current: string, backShown: boolean) {
   ensureDynamicRegistered();
   const sections = ids.map(id => ({ section_public_id: id, components: [] }));
   const frame = renderQuoteFrame({
@@ -51,6 +51,8 @@ function visitorOn(current: string) {
   });
   const doc = miniDocument(`<html><head></head><body>${frame}</body></html>`);
   doc.readyState = "loading";
+  // Back visibility is engine-owned (frame.ts): stand in for the engine's choice on this screen.
+  for (const back of doc.querySelectorAll(".lg-back")) back.hidden = !backShown;
   const context = createContext({
     window: new EventTarget(), document: doc, HTMLElement: MiniNode, CustomEvent,
     getComputedStyle: (node: MiniNode) => ({ getPropertyValue: (key: string) => node.style[key] ?? "" }),
@@ -68,8 +70,8 @@ function visitorOn(current: string) {
   return doc;
 }
 
-function progressDisplay(current: string): string | undefined {
-  const doc = visitorOn(current);
+function progressDisplay(current: string, backShown = false, part: "row" | "bars" = "row"): string | undefined {
+  const doc = visitorOn(current, backShown);
   const html = doc.documentElement.innerHTML;
   const styles = doc.querySelectorAll("style").map(style => style.textContent).join("");
   // The browser's own [hidden]{display:none} sits under every author rule.
@@ -82,7 +84,9 @@ function progressDisplay(current: string): string | undefined {
   for (const [prop, value] of Object.entries(live.style)) {
     if (value !== "") region!.inline.set(prop.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), value);
   }
-  return computedStyle(rulesFor(css, "desktop"), region!, els).get("display")?.value;
+  const target = part === "row" ? region : els.find(el => el.classes.has("lg-frame-progress-main"));
+  expect(target).toBeDefined();
+  return computedStyle(rulesFor(css, "desktop"), target!, els).get("display")?.value;
 }
 
 describe("R5-I progress hidden on chosen screens", () => {
@@ -92,6 +96,15 @@ describe("R5-I progress hidden on chosen screens", () => {
 
   it("still draws it on the other screens", () => {
     for (const id of ids.filter(id => !hideOn.includes(id))) expect(progressDisplay(id), id).not.toBe("none");
+  });
+
+  // R6-INT: W2-A keeps a showing Back beside a hidden progress row; the bars still never draw there.
+  it("with Back showing beside it, a hide-on screen draws no bars and keeps the row for Back", () => {
+    for (const id of hideOn) {
+      expect(progressDisplay(id, true, "bars"), id).toBe("none");
+      expect(progressDisplay(id, true, "row"), id).not.toBe("none");
+    }
+    for (const id of ids.filter(id => !hideOn.includes(id))) expect(progressDisplay(id, true, "bars"), id).not.toBe("none");
   });
 });
 
