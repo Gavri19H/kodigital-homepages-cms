@@ -115,6 +115,14 @@ export const part: EntrySpecPart = {
       "Pop in as the line reaches them": "with_line", "All at the end": "at_end",
     }),
     [entry + "/animation/callout"]: chartField("K7a-14", { "Pops in after the line": "after_line", "With the line": "with_line" }),
+    // W2-G (owner 2026-12-10 ruling on obvious additions): visual-model.ts Line.travelling_dot / running_value and
+    // client/line.ts. Absent = off (today's drawing); on stores true, off removes the key.
+    [entry + "/animation/a-dot-travels-along-the-line"]: {
+      ...existing("props.line.travelling_dot", { showIf: hasShape }), presence: { on: true },
+    },
+    [entry + "/animation/running-value-label"]: {
+      ...existing("props.line.running_value", { showIf: hasShape }), presence: { on: true },
+    },
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.

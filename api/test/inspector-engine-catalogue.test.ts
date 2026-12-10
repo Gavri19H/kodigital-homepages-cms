@@ -33,12 +33,14 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   });
   expect(new Set(nodes.map(c => c.id)).size).toBe(nodes.length);
   const notes = nodes.filter(c => c.t === "note");
-  expect(notes).toHaveLength(877);
+  // R5-A4: owner-approved "Circle side" row + its note on Choice and Multi-select (2026-12-10): +2 notes, +2 new controls.
+  expect(notes).toHaveLength(879);
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   expect(nodes.filter(c => c.t === "group")).toHaveLength(248);
   const controls = nodes.filter(c => c.t !== "group" && c.t !== "note");
-  expect(controls).toHaveLength(3383);
-  expect(controls.filter(c => c.isNew)).toHaveLength(430);
+  // W2-G: Ring loader "Ring" + Line chart "A dot travels along the line" / "Running value label": +3 new controls.
+  expect(controls).toHaveLength(3388);
+  expect(controls.filter(c => c.isNew)).toHaveLength(435);
   expect(controls.filter(c => c.label === "")).toHaveLength(58);
 }
 

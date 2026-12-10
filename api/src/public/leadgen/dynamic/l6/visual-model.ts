@@ -46,6 +46,9 @@ type Line = {
   callout?: { point: Point; text: string };
   callout_timing?: "after_line" | "with_line";
   points_appear?: "with_line" | "at_end";
+  // W2-G (walk 18 source motion): a dot rides the drawing edge; a label under the chart counts the value at that edge.
+  travelling_dot?: boolean;
+  running_value?: boolean;
 };
 type ItemConditional = LgConditional | LgConditionGroup;
 type Bar = { label: string; value: ValueRef; icon?: string; conditional?: ItemConditional };
@@ -99,6 +102,9 @@ export type RingCentre = {
   ring_ends?: "round" | "square";
   look?: "ring" | "dot" | "half";
   pulse_tick?: "nothing" | "tick_replaces_number" | "pulse_once";
+  // W2-G (walk 03 source motion): "starts_full" draws the whole ring from 0 ms while only the number counts.
+  // Absent (or "fills") = the arc fills with the count, as before.
+  animation?: "fills" | "starts_full";
 };
 
 export type VisualProps = {
@@ -319,6 +325,8 @@ const readLine = object("Line settings", defaultLine, {
   })),
   callout_timing: optional(choice("callout timing", ["after_line", "with_line"])),
   points_appear: optional(choice("point and label timing", ["with_line", "at_end"])),
+  travelling_dot: optional(flag("A dot travels along the line")),
+  running_value: optional(flag("Running value label")),
 });
 
 const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
@@ -510,6 +518,7 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
     ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
   pulse_tick: optional(choice("ring completion effect", ["nothing", "tick_replaces_number", "pulse_once"])),
+  animation: optional(choice("ring animation", ["fills", "starts_full"])),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {

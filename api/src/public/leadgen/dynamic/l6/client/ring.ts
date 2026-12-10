@@ -122,10 +122,13 @@ registerDrawer("ring", ctx => {
   }
 
   const target = props.fill.mode === "value" ? targetFraction(ctx) : 1;
+  // W2-G "Ring starts full, only the number counts" (walk 03 source): the arc is whole from the first frame.
+  const startsFull = settings?.animation === "starts_full";
+  if (startsFull) arc.setAttribute("stroke-dashoffset", "0");
   return {
     frame(t) {
       const fraction = t * target;
-      arc.setAttribute("stroke-dashoffset", String(length * (1 - fraction)));
+      if (!startsFull) arc.setAttribute("stroke-dashoffset", String(length * (1 - fraction)));
       if (dot) {
         const angle = 2 * Math.PI * fraction;
         dot.setAttribute("cx", String(mid + radius * Math.sin(angle)));
