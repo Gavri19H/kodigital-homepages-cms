@@ -18,7 +18,7 @@ function choices(options: Record<string, string>) {
 }
 
 function existing(path: string, source: string, options: Partial<Pick<ScalarBinding,
-  "owner" | "valueMap" | "absentOption" | "number" | "lock">> = {}): ScalarBinding {
+  "owner" | "valueMap" | "absentOption" | "number" | "lock" | "colour" | "clears">> = {}): ScalarBinding {
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
@@ -48,6 +48,17 @@ const bindings: Record<ControlId, Binding> = {
   // Studio's setYesNoStyle writes these bags independently (ui-section-studio.ts:13605).
   [control("yes-button/size")]: existing("props.yesStyle.size", "components/content-schema.ts:823", { valueMap: sizes }),
   [control("no-button/size")]: existing("props.noStyle.size", "components/content-schema.ts:823", { valueMap: sizes }),
+  // WC-3. One of the 14 theme roles (content-schema.ts:805-814). Picking one supersedes the same axis's off-theme hex,
+  // which content-schema rejects next to a role; Studio's buildStyleColorAxis deletes it the same way (ui-section-studio.ts:15418).
+  [control("yes-button/colour")]: existing("props.yesStyle.color_role", "components/content-schema.ts:810", {
+    colour: "theme-role", absentOption: "Theme: Brand", clears: ["props.yesStyle.color_hex"],
+  }),
+  [control("yes-button/text-colour")]: existing("props.yesStyle.text_color_role", "components/content-schema.ts:810", {
+    colour: "theme-role", absentOption: "Theme: Button text", clears: ["props.yesStyle.text_color_hex"],
+  }),
+  [control("no-button/colour")]: existing("props.noStyle.color_role", "components/content-schema.ts:810", {
+    colour: "theme-role", absentOption: "Theme: Brand", clears: ["props.noStyle.color_hex"],
+  }),
   [control("yes-button/text")]: existing("props.yesStyle.emphasis", "components/content-schema.ts:830", {
     valueMap: choices({ Regular: "normal", Bold: "strong" }),
   }),
@@ -97,7 +108,6 @@ const bindings: Record<ControlId, Binding> = {
 
 const media = "NEEDS: L5a-12 and an answer_media editor for the two boolean answers. The group requires place, size and a complete media item.";
 const buttonLook = "NEEDS: a per-answer fill setting. The Yes / No style validator has no field for Filled, Outline, Soft or Text link.";
-const buttonColour = "NEEDS: a 14-role colour picker that shows a saved hex as Custom (kept) and clears that hex when a role is picked.";
 const afterAnswerRow = "NEEDS: L1-G3-11. The after_answer editor collects this setting with its mode. Its separate catalogue row needs to forward edits to that editor.";
 const pendingReasons: Record<ControlId, string> = {
   [control("icon-on-each-answer")]: media,
@@ -106,9 +116,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("pre-picked-answer")]: "NEEDS: the Studio Yes / No default picker. It must save a boolean in props.defaultValue and clear the legacy props.default on edit.",
   [control("yes-button/look")]: buttonLook,
   [control("no-button/look")]: buttonLook,
-  [control("yes-button/colour")]: buttonColour,
-  [control("yes-button/text-colour")]: buttonColour,
-  [control("no-button/colour")]: buttonColour,
   [control("picked-answer-looks")]: "NEEDS: a part-level Outline override. The selected_marker validator accepts only wash and mark.",
   [control("more-style/height")]: "NEEDS: the measured canvas height for Custom (drag the edge). This chip has no fixed pixel value.",
   [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row placement action to assign a shared row ID to contiguous parts and enforce the three-part limit.",

@@ -89,6 +89,11 @@ export interface ScalarBinding extends BindingTarget {
   multi?: true;
   /** C6: toggle only. On = the path holds any value. Switching on writes `on` (only when absent); off deletes it. */
   presence?: { on: unknown };
+  /** WC-3: sibling paths superseded by this control (e.g. the same colour axis's off-theme hex). A touched edit
+   *  removes them; while the binding path is absent and one holds a value, the control shows Custom (kept). */
+  clears?: readonly string[];
+  /** WC-3: catalogue options with no storage yet. Drawn disabled ("Not available yet"); need no stored mapping. */
+  unavailable?: readonly string[];
 }
 
 export type WidgetId = string;

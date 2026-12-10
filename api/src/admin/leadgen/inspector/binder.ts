@@ -164,6 +164,12 @@ function collectEdits(
     }
     var value = readControl(id);
     if (value === undefined || value === null) return;
+    if (binding.clears) {
+      var kept = binding.clears.map(function (clear) { return stored.read(working, clear); });
+      // The Custom (kept) entry shows a superseded value; it is never written to this path.
+      if (kept.some(function (item) { return item !== undefined && item === value; })) return;
+      binding.clears.forEach(function (clear, index) { if (kept[index] !== undefined) stored.edit(id, clear, undefined); });
+    }
     if (binding.presence) {
       if (value === false) stored.edit(id, path, undefined);
       else if (value === true && stored.read(working, path) === undefined) stored.edit(id, path, binding.presence.on);

@@ -364,6 +364,11 @@ export function inspectorClientScript(): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
+    if (stored === undefined && binding.clears) binding.clears.forEach(function (clear) {
+      var kept = readPath(record, clear);
+      if (kept !== undefined && !custom) { stored = kept; value = undefined; custom = true; }
+    });
     return { stored: stored, value: value, custom: custom };
   }
   function listedOption(select, value) {
