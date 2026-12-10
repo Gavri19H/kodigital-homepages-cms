@@ -13,7 +13,7 @@ const text: LeadgenComponentNode = { type: "TextBlock", question_id: "t1", props
 const button: LeadgenComponentNode = { type: "ContinueButton", question_id: "c1", props: { label: "Go" } } as LeadgenComponentNode;
 const inRow = (node: LeadgenComponentNode): LeadgenComponentNode => ({ ...node, layout: { row: "row_c13" } }) as LeadgenComponentNode;
 const ctx = (placement: "inside_unit" | "below_unit"): LeadgenSectionRenderCtx => ({
-  headline_text: null, subheadline_text: null, continue_mode: "button", continue_placement: placement,
+  headline_text: "", subheadline_text: null, continue_mode: "button", continue_placement: placement,
   continue_style_role: "button_primary",
 });
 

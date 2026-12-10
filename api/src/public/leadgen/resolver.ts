@@ -2022,7 +2022,7 @@ async function resolvedBundle(
     resolved.dyn = dyn;
     // M02: every part of a kind draws its funnel look where the part sets none (quote area part_looks).
     applyQuotePartLooks(resolved.sections, dyn);
-    for (const page of resolved.pages) for (const slot of page.slots) applyQuotePartLooks(slot.candidates, dyn);
+    for (const page of resolved.pages ?? []) for (const slot of page.slots) applyQuotePartLooks(slot.candidates, dyn);
   }
 
   if (popupIds.size === 0 || resolved.sections.length === 0) return resolved;
