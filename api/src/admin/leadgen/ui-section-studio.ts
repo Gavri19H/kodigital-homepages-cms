@@ -4897,7 +4897,14 @@ function studioInspectorClient(live: boolean): string {
       });
     }
     inspectorApi.on('changes', paint);
-    inspectorApi.studio.on('change', function () { inspectorApi.refreshChanges(true); });
+    // INT-M19: collecting the changes runs widget collects (the legacy Rules collect calls markDirty),
+    // which emit 'change' again. The running refresh already reads that state; skip the nested one.
+    var refreshingChanges = false;
+    inspectorApi.studio.on('change', function () {
+      if (refreshingChanges) { return; }
+      refreshingChanges = true;
+      try { inspectorApi.refreshChanges(true); } finally { refreshingChanges = false; }
+    });
     inspectorApi.refreshChanges(true);
   }
   // The strip inputs are the one headline store (§5.2). V2 reads and writes them as the section's text columns.
