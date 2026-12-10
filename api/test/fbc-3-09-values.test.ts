@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -63,7 +64,6 @@ function afterEnd(this: MiniNode, position: string, sibling: MiniNode) {
 
 function openEditor(node: Question) {
   const sqlite = createDb("0084");
-  onTestFinished(() => sqlite.close());
   const bindings = env(sqlite);
   const quoteId = Number(sqlite.prepare(`INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json)
     VALUES (?, 'Application', 'quote_funnel', '[]')`).run(mintPublicId("quote")).lastInsertRowid);
@@ -76,6 +76,17 @@ function openEditor(node: Question) {
   const current = insert.run(section.public_id, "Birthday", JSON.stringify(section.content));
   place.run(quoteId, current.lastInsertRowid, 1);
   const fetch = vi.fn((url: string) => admin.request(url, {}, bindings));
+  let consumed = 0;
+  async function finishRequests() {
+    await nextTurn();
+    while (consumed < fetch.mock.results.length) {
+      const pending = fetch.mock.results.slice(consumed);
+      consumed += pending.length;
+      await Promise.all(pending.map(request => request.value));
+      await nextTurn();
+    }
+  }
+  onTestFinished(async () => { await finishRequests(); sqlite.close(); });
 
   const panel = renderInspectorV2({ live: true, sectionPublicId: section.public_id, quoteId }, { entries: [entry] });
   const document = miniDocument(`<body data-lg-quote-id="${quoteId}"><div data-insp-legacy hidden>
@@ -109,7 +120,7 @@ function openEditor(node: Question) {
   client.studio = studio;
   client.select(node);
   const slot = document.querySelector(`[data-insp-control="${valuesControl}"] [data-insp-widget-slot="values"]`)!;
-  return { field, label, slot, dialog, client, fetch, sectionId: section.public_id, quoteId };
+  return { field, label, slot, dialog, client, fetch, finishRequests, sectionId: section.public_id, quoteId };
 }
 
 it("registers Values from answers as the part's existing vars group", () => {
@@ -124,6 +135,7 @@ it("populates a saved label chip and collects the untouched live question byte-f
   const before = JSON.stringify(node);
   const ui = openEditor(node);
   expect(ui.field.value).toBe(node.props.label);
+  await ui.finishRequests();
   await vi.waitFor(() => {
     expect(ui.label.querySelector('[data-l1-chip="s1"]')?.textContent).toBe("First Name · As is");
     expect(ui.slot.querySelector('[data-l1-span="s1"] select')?.getAttribute("aria-label")).toBe("Format for First Name");
@@ -143,6 +155,7 @@ it.each([false, true])("inserts one earlier answer through the picker (existing 
   expect(button.closest("[hidden]")).toBeNull();
   button.click();
   expect(ui.dialog.hasAttribute("open")).toBe(true);
+  await ui.finishRequests();
   const answer = () => ui.dialog.querySelectorAll("[data-dyn-var-list] button")
     .find(option => option.firstChild?.textContent === "Last Name");
   await vi.waitFor(() => expect(answer()?.querySelector(".var-screen")?.textContent).toBe("Profile"));
