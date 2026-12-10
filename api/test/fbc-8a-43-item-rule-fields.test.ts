@@ -67,12 +67,9 @@ it("checks each field of a grouped rule at the registered Reviews item path", ()
     { ...review, conditional: { match: "any", conditions: [ageRule, { conditions: [missingRule] }] } },
   ] } };
   const result = validateSectionContent({ components: [reviews, age] });
-  // The real Reviews reader (L7a-22, merged) still refuses a rule on a review until K7a-23 lands
-  // (part-reviews spec: "NEEDS: K7a-23. reviews/model.ts:12,85–88 rejects conditional on a review.").
-  // The item field check still reports the missing field at the registered item path.
+  // R6-P11 landed K7a-23: the Reviews reader accepts a rule on a review (reviews/model.ts isReviewRule). The item
+  // field check still reports the missing field at the registered item path, and only there.
   expect(result.errors).toMatchObject([
-    { code: "invalid_reviews", path: "components[0].props.reviews[0].conditional" },
-    { code: "invalid_reviews", path: "components[0].props.reviews[1].conditional" },
     { code: "conditional_unknown_field", path: "components[0].props.reviews[1].conditional", message: expect.stringContaining("missing_age") },
   ]);
 });

@@ -4,11 +4,9 @@ import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
 import { KEYS_7B } from "../../../../../public/leadgen/dynamic/keys/7b";
 import type { Binding, ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { TOAST_COVERS, TOAST_ROW } from "../../widgets/r6/p11-ids";
 
 const entry = "part-answer-toast";
-const own = "NEEDS: a stored field of its own. The toast is the question's props.dyn.after_answer; it is not a separate part, so this";
-const needsView = `${own} setting has nowhere to be stored.`;
-const themeLook = `${own} look has no per-question field. The saved theme supplies the Short messages look, corners and position for every toast.`;
 const messages = `${entry}/content/message-for-each-answer`;
 
 // K7b-21 (dynamic/l2/after-answer.ts readAfterAnswer accepts message / tick / none; absent = From the message).
@@ -32,33 +30,18 @@ const bindings: Record<string, Binding> = {
   },
   [`${entry}/content/advanced/part-id`]: { kind: "readonly", source: "computed", describe: "question_id" },
   [`${entry}/style/icon`]: icon,
+  // R6-P11: the toast's own look, placement, motion and actions, stored on the same question at props.dyn.answer_toast
+  // (keys/r6-p11.ts KR6-P11-05..20, dynamic/r6-p11/toast-model.ts); absent = the funnel default (Short messages).
+  [TOAST_ROW]: {
+    kind: "widget", owner: "part", widget: "r6-p11-2", covers: [TOAST_ROW, ...TOAST_COVERS],
+    owns: ["props.dyn.answer_toast", "props.dyn.after_answer"],
+  },
 };
 
 export const part: EntrySpecPart = {
   entry,
   bindings,
-  pendingReasons: {
-    "part-answer-toast/content/values-from-answers": `${needsView} The message editor above has its own + Variable.`,
-    "part-answer-toast/content/advanced/raw-part-data": needsView,
-    "part-answer-toast/content/advanced/saved-looks": needsView,
-    "part-answer-toast/style/look": themeLook,
-    "part-answer-toast/style/corners": themeLook,
-    "part-answer-toast/style/position": themeLook,
-    "part-answer-toast/style/more-placement/width-in-its-row": needsView,
-    "part-answer-toast/style/more-placement/height": needsView,
-    "part-answer-toast/style/more-placement/side-by-side-with-the-next-part": needsView,
-    "part-answer-toast/style/more-placement/fine-tune-position-up-to-48-px-each-way": needsView,
-    "part-answer-toast/style/more-placement/pull-up-over-the-part-above": needsView,
-    "part-answer-toast/style/more-placement/space-above-and-below-overrides-the-section-gap": needsView,
-    "part-answer-toast/style/look-for-the-whole-funnel": needsView,
-    "part-answer-toast/animation/how-it-appears":
-      `${needsView} The shared appearance binding matches the Slide in option set. This row requires a Rise from the bottom binding.`,
-    "part-answer-toast/animation/stays-for": needsView,
-    "part-answer-toast/animation/how-it-leaves": `${needsView} K7b-35 belongs to the saved theme's toast settings.`,
-    "part-answer-toast/action/events-it-sends": needsView,
-    "part-answer-toast/action/show-when": needsView,
-    "part-answer-toast/action/name-in-reports": needsView,
-  },
+  pendingReasons: {},
   typeMap: {},
 };
 

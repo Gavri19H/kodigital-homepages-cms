@@ -1,4 +1,6 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { KEYS_R6_P11 } from "../../../../../public/leadgen/dynamic/keys/r6-p11";
+import { REVIEWS_DECK_COVERS, REVIEWS_DECK_ROW, REVIEWS_ROWS, REVIEWS_RULES } from "../../widgets/r6/p11-ids";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
@@ -25,7 +27,23 @@ function reviewChoice(id: string, choices: Record<string, string | number | bool
     ...(key.drawnStart !== undefined && { seed: "drawn" }) };
 }
 
-const deck = "NEEDS: L6a-27. dynamic/l3/options.ts:461 excludes Reviews from show_as.";
+// R6-P11 storage (keys/r6-p11.ts), absent by default.
+function p11Key(id: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number">): ScalarBinding {
+  const key = KEYS_R6_P11.find(def => def.id === id);
+  if (!key || key.record !== "part-type:Reviews") throw new Error("Missing Reviews key " + id);
+  return { kind: "scalar", owner: "part", forTypes: ["Reviews"], key: key.id, path: key.path, ...options };
+}
+
+// K7a-53 (reviews/model.ts readFields): the picked fields in catalogue order. At least one stays picked: an empty pick
+// has no stored mapping and writes nothing. Absent = today's Stars, Text and Name.
+const FIELD_VALUES: readonly [string, string][] = [
+  ["Stars", "stars"], ["Text", "text"], ["Name", "name"], ["Photo or letter", "photo_letter"], ["Date", "date"],
+  ["Country", "country"], ["Verified tag", "verified_tag"],
+];
+const fieldPicks = Array.from({ length: (1 << FIELD_VALUES.length) - 1 }, (_, n) => {
+  const picked = FIELD_VALUES.filter((_, bit) => (n + 1) & (1 << bit));
+  return { option: picked.map(([label]) => label).join(" + "), stored: picked.map(([, value]) => value) };
+});
 
 export const part: EntrySpecPart = {
   entry,
@@ -38,31 +56,42 @@ export const part: EntrySpecPart = {
     } satisfies WidgetBinding,
     // dynamic/reviews/model.ts:133–152,164–171. The card reads these fields independently.
     [entry + "/content/order"]: reviewChoice("K7a-54", { "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }),
-    [entry + "/style/layout"]: reviewChoice("K7a-59", { Stack: "stack", Carousel: "carousel", Grid: "grid" }, "Stack"),
+    // A slide deck belongs to a Carousel only (r6-p11/index.ts): leaving Carousel also removes its stored deck.
+    [entry + "/style/layout"]: {
+      ...reviewChoice("K7a-59", { Stack: "stack", Carousel: "carousel", Grid: "grid" }, "Stack"),
+      clears: { Stack: ["props.dyn.show_as"], Grid: ["props.dyn.show_as"] },
+    },
+    [REVIEWS_ROWS]: {
+      kind: "widget", owner: "part", widget: "r6-p11-3", forTypes: ["Reviews"], covers: [REVIEWS_ROWS, REVIEWS_RULES],
+      owns: [reviewsKey.path],
+    } satisfies WidgetBinding,
+    [entry + "/content/each-review-also-has/fields"]: {
+      kind: "scalar", owner: "part", forTypes: ["Reviews"], key: "K7a-53", path: "props.fields", multi: true,
+      absentOption: "Stars + Text + Name", valueMap: fieldPicks,
+    },
+    [entry + "/content/show-at-most"]: p11Key("KR6-P11-01", { absentOption: "", number: { min: 1, max: 50, step: 1 } }),
+    [entry + "/style/more-style/long-text"]: p11Key("KR6-P11-02", {
+      absentOption: "Shown in full", valueMap: [{ option: "Shortened with More", stored: "more" }],
+    }),
+    [entry + "/style/corners"]: p11Key("KR6-P11-03", {
+      absentOption: "Funnel default",
+      valueMap: [{ option: "Square", stored: "square" }, { option: "Rounded", stored: "rounded" }, { option: "Pill", stored: "pill" }],
+    }),
+    // l3/options.ts pull_up, extended to Reviews by r6-p11/index.ts; its serverAttrs draws the pull on the part.
+    [entry + "/style/more-style/pull-up-over-the-part-above"]: {
+      kind: "scalar", owner: "part", forTypes: ["Reviews"], key: "existing:props.dyn.pull_up.step", path: "props.dyn.pull_up.step",
+      absentOption: "None", valueMap: [{ option: "Small", stored: "sm" }, { option: "Medium", stored: "md" }, { option: "Large", stored: "lg" }],
+    },
+    [REVIEWS_DECK_ROW]: {
+      kind: "widget", owner: "part", widget: "r6-p11", forTypes: ["Reviews"], covers: [REVIEWS_DECK_ROW, ...REVIEWS_DECK_COVERS],
+      owns: ["props.dyn.show_as", "props.phone_swipe"],
+    } satisfies WidgetBinding,
     [entry + "/style/card"]: reviewChoice("K7a-60", { Plain: "plain", Outline: "outline", Filled: "filled" }),
     [entry + "/style/more-style/name"]: reviewChoice("K7a-55", { "Under the text": "under_text", "Above, with photo": "above_photo" }),
     [entry + "/style/more-style/stars"]: reviewChoice("K7a-56", { Shown: true, Hidden: false }),
     [entry + "/style/more-style/columns-on-desktop"]: reviewChoice("K7a-57", { "1": 1, "2": 2, "3": 3 }),
   },
   pendingReasons: mechanismRows("part-reviews", {
-    "part-reviews/content/reviews": "NEEDS: L1-G4-22. The row needs editors for its optional photo and verified flag alongside the stars, text and name (reviews/model.ts:91–113).",
-    "part-reviews/content/each-review-also-has/fields": "NEEDS: a multi-pick that keeps at least one field selected (reviews/model.ts:50–65). K7a-53 declares an enum and the validator requires an array.",
-    "part-reviews/content/show-at-most": "NEEDS: a Reviews display limit. reviews/model.ts:11 declares the part settings.",
-    "part-reviews/style/more-style/long-text": "NEEDS: a Reviews long-text setting. The clamp group accepts TextBlock.",
-    "part-reviews/style/more-style/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Reviews validator accepts. The existing group applies only to containers.",
-    "part-reviews/style/corners": "NEEDS: a corner override applied to the review card. reviews/render.ts:7 sets its radius from the theme.",
-    "part-reviews/animation/slides": deck,
-    "part-reviews/animation/seconds-per-slide": deck,
-    "part-reviews/animation/on-phones-visitors-can-swipe": deck,
-    "part-reviews/animation/more-motion/slides-move": deck,
-    "part-reviews/animation/more-motion/time-for-one-full-round-continuous-scroll": deck,
-    "part-reviews/animation/more-motion/slide-change": deck,
-    "part-reviews/animation/more-motion/slide-change-takes": deck,
-    "part-reviews/animation/more-motion/next-card-peeks-in": deck,
-    "part-reviews/animation/more-motion/wait-before-the-first-slide": deck,
-    "part-reviews/animation/more-motion/move-between-cards-with": deck,
-    "part-reviews/animation/more-motion/pause-while-touched": deck,
-    "part-reviews/action/show-a-review-only-when": "NEEDS: K7a-23. reviews/model.ts:12,85–88 rejects conditional on a review.",
   }, "INLINE"),
   typeMap: { Reviews: entry },
 };
