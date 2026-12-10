@@ -12768,7 +12768,7 @@ const SECTION_STUDIO_SCRIPT = (
     var pf = node.props ? node.props.phone_format : undefined;
     var mask = (pf && typeof pf === 'object' && pf.mask && typeof pf.mask === 'object') ? pf.mask : null;
     if (patEl) { patEl.value = (mask && typeof mask.pattern === 'string') ? mask.pattern : ''; }
-    ${editPhoneFields ? `// The legacy preset and regex shapes both display a blank mask pattern.
+    ${editPhoneFields ? `// The older preset and regex shapes both display a blank mask pattern.
     // A widget collect without an event can compare against the displayed value.
     if (patEl) { patEl.defaultValue = patEl.value; }
     if (msgEl) { populatePhoneMessage(msgEl, node.props); }` : "if (msgEl) { msgEl.value = (mask && typeof mask.message === 'string') ? mask.message : ''; }"}

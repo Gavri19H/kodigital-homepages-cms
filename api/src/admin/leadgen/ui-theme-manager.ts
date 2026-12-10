@@ -2130,7 +2130,7 @@ export const THEME_MGR_SCRIPT = `
     var el = document.getElementById(id);
     if (!el) { return; }
     var stacks = ${JSON.stringify(TM_FONT_PREVIEW_STACK)};
-    var legacy = ${JSON.stringify([...THEME_RECORD_FONT_LEGACY_NAMES])};
+    var retiredFonts = ${JSON.stringify([...THEME_RECORD_FONT_LEGACY_NAMES])};
     var pictures = field === 'headline_font' ? document.querySelectorAll('[data-tm-font-picture]') : [];
     var confirmed = el.value, requested = confirmed;
     function paint(font) {
@@ -2140,7 +2140,7 @@ export const THEME_MGR_SCRIPT = `
       });
     }
     function updateOptions(font) {
-      var isLegacy = legacy.indexOf(font) !== -1;
+      var isLegacy = retiredFonts.indexOf(font) !== -1;
       var note = document.querySelector('[data-tm-font-note="' + id + '"]');
       var group = el.querySelector('optgroup');
       if (isLegacy && !note) {
@@ -2158,7 +2158,7 @@ export const THEME_MGR_SCRIPT = `
         el.appendChild(group);
       }
       Array.prototype.forEach.call(el.querySelectorAll('option'), function (option) {
-        if (legacy.indexOf(option.value) === -1) return;
+        if (retiredFonts.indexOf(option.value) === -1) return;
         option.hidden = option.value !== font;
         if (group && option.parentNode !== group) group.appendChild(option);
       });
