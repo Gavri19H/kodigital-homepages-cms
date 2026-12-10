@@ -155,8 +155,13 @@ describe.skipIf(!hasSnapshot)("the moved Flow form saves the walk funnels' store
     expect(before).toBe(storedFlow(quote));
     const sql = vi.spyOn(db, "prepare");
     const ui = await openFlow(quote);
-    await ui.save();
-    expect(ui.puts).toHaveLength(1);
+    // INT-M19 gate fix (INT-F10 9a3a7d73): an untouched Save stays off, so clicking it sends no request at all.
+    const button = ui.form.querySelector("[data-l12-save]")!;
+    expect(button.disabled).toBe(true);
+    button.click();
+    await Promise.resolve();
+    expect(ui.form.querySelector("[data-l12-status]")!.textContent).toBe("");
+    expect(ui.puts).toHaveLength(0);
     expect(sql.mock.calls.filter(([query]) => /\b(?:INSERT|UPDATE|DELETE)\b/i.test(query))).toEqual([]);
     expect(raw(quote)).toBe(before);
   });
@@ -318,6 +323,8 @@ describe.skipIf(!hasSnapshot)("form Save and inspector Save on the same walk Flo
     await inspector.provider.write({ ...inspector.opened, remember: { days: 90 } }, ["remember.days"]);
     const days = form.form.querySelector('[name="days"]')!;
     days.value = "45";
+    // INT-M19 gate fix (INT-F10 9a3a7d73): Save turns on from the operator's typing, as in the editor.
+    days.fire("input");
     await form.save("Remember progress");
     expect(form.form.querySelector("[data-l12-status]")!.textContent).toBe(
       "These settings were changed elsewhere after this form opened: Remember progress. Reload the page to see them, then make your change again.");

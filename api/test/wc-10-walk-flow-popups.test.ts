@@ -63,11 +63,11 @@ describe.skipIf(!hasSnapshot)("walk Flow settings on the stored walk record (pro
     const stored = [WALK, WALKFIT].map(quote => ({ area: "flow", json: area(quote, "flow") }));
     const problems = checkConformance({ ...base, liveQuoteAreas: stored });
     expect(problems, formatProblems(problems)).toEqual([]);
-    // The coverage run passed no quote-area records, so check 4 edited {} — a record the Flow GET never returns
-    // (readL12Settings falls back to { v: 1 }). Each is refused for the missing version.
+    // The coverage run passes no quote-area records. Check 4 once edited {} there — a record the Flow GET never
+    // returns — and refused each Flow control for the missing version. INT-M19 gate fix (INT-F7j d7642af5): the
+    // empty fallback is now the real GET's { v: 1 } with one saved link, so the empty sample refuses none of them.
     const empty = checkConformance(base).filter(problem => Object.values(flowIds).includes(problem.control ?? ""));
-    expect(empty.map(problem => problem.control).sort()).toEqual(Object.values(flowIds).sort());
-    for (const problem of empty) expect(problem.message).toMatch(/invalid_version at quote-area:flow\.v/);
+    expect(empty, formatProblems(empty)).toEqual([]);
   });
 
   let db: SqliteDb;
@@ -194,14 +194,25 @@ describe.skipIf(!hasSnapshot)("walk Pop-ups condition through the covered Pop-up
     const document = editorDocument(html);
     const panel = document.querySelector(String(host()?.config?.selector ?? "[data-l7-quote]"))!;
     expect(panel).toBeTruthy();
-    runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch: vi.fn(request) });
+    const fetch = vi.fn(request);
+    runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch });
     const save = panel.querySelector("[data-l7-save]")!;
-    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    // INT-M19 gate fix (INT-F10 9a3a7d73): Save stays off until a change, so the rule fields are the loaded signal.
+    await vi.waitFor(() => expect(panel.querySelector("[data-l7-fields]")!.disabled).toBe(false));
     const saveRules = async () => {
       save.click();
       await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
     };
-    return { panel, box: panel.querySelector("#lg-l7-cond")!, saveRules };
+    // INT-M19 gate fix (INT-F10 9a3a7d73): an untouched Save stays off and sends no request.
+    const saveUnchanged = async () => {
+      const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+      const before = puts();
+      expect(save.disabled).toBe(true);
+      save.click();
+      await Promise.resolve();
+      expect(puts()).toBe(before);
+    };
+    return { panel, box: panel.querySelector("#lg-l7-cond")!, saveRules, saveUnchanged };
   }
 
   it.each([WALK, WALKFIT])("quote %i: open, open the condition editor, Done and Save keep the stored rules byte-identical", async quote => {
@@ -215,7 +226,7 @@ describe.skipIf(!hasSnapshot)("walk Pop-ups condition through the covered Pop-up
     set.click();
     expect(ui.box.hidden).toBe(false);
     ui.box.querySelector("[data-l7-cond-done]")!.click();
-    await ui.saveRules();
+    await ui.saveUnchanged();
     expect(raw(quote)).toBe(before);
   });
 
