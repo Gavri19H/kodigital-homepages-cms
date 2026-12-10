@@ -89,6 +89,8 @@ async function readOnly<T>(read: () => Promise<T>): Promise<T> {
 }
 const problems = () => readOnly(() => checkQuoteProblems(env.DB, quote, env));
 
+const emailMessage = "This offer pays with the visitor’s email, but no earlier screen asks for it: buyers see “Please enter your email before checking out” and cannot pay. Add an email question before this checkout.";
+
 function problem(key: string, severity: Problem["severity"], message: string, section: Id, qid?: string): Problem {
   return { path: "activation.check." + key, scope: qid ? "component" : "section", severity, message,
     fix_url: "/admin/leadgen/sections/" + section.public_id + "/edit" + (qid ? "?inspector=2&q=" + qid + "&tab=content" : "") };
@@ -141,12 +143,14 @@ it("returns exactly the six publish rows and applies live levels to the specific
   const rawCode = problem(`raw_code.${plans.public_id}.copy.0`, "error", "“{{v:missing}}” is not a known value", plans, "copy");
   const keys = problem(`payment_keys.${plans.public_id}.pay`, "error", "Checkout offer has no payment keys (Membership)", plans, "pay");
   const timer = problem(`timer_waiting.${plans.public_id}.pay`, "warning", timerMessage, plans, "pay");
+  // R2-3 ruling: the Membership offer pays by email and no earlier screen asks for it.
+  const email = problem(`email_identity_before_checkout.${funnel.public_id}.${plans.public_id}.pay`, "warning", emailMessage, plans, "pay");
   const old = (row: Problem) => ({ ...row, severity: "warning", message: "Old finding on a live funnel: " + row.message });
-  expect(await problems()).toEqual([old(deadEnd), old(backOnly), neverOpens, old(rawCode), keys,
+  expect(await problems()).toEqual([old(deadEnd), old(backOnly), neverOpens, old(rawCode), keys, email,
     problem("live_change.engine", "warning", "This switches the page to the new page engine", plans), timer]);
 
   await save("PUT", activation, { enabled: false, slug: "check-rows" });
-  expect(await problems()).toEqual([deadEnd, backOnly, neverOpens, rawCode, keys, timer]);
+  expect(await problems()).toEqual([deadEnd, backOnly, neverOpens, rawCode, keys, email, timer]);
 });
 
 it("loads stored page ids, alternative slot candidates and section settings in shared and variant order", async () => {
@@ -302,10 +306,15 @@ it("keeps other rules' findings when the real payment rule's offer read rejects"
   const findings = await readOnly(() => runCheck(env.DB, quote));
   expect(reader).toHaveBeenCalledWith(env.DB, undefined, offer.id);
   expect(findings.map(f => [f.rule, f.level, f.section, f.qid, f.tab])).toEqual([
-    ["raw_code", "block", plans.public_id, "copy", "content"], ["timer_waiting", "warning", plans.public_id, "pay", "content"],
+    ["raw_code", "block", plans.public_id, "copy", "content"],
+    // R2-3 ruling: the Membership offer pays by email and no earlier screen asks for it.
+    ["email_identity_before_checkout", "warning", plans.public_id, "pay", "content"],
+    ["timer_waiting", "warning", plans.public_id, "pay", "content"],
   ]);
   expect(await problems()).toEqual([
     problem(`raw_code.${plans.public_id}.copy.0`, "error", "“{{broken}}” is not a known value", plans, "copy"),
+    // R2-3 ruling: the Membership offer pays by email and no earlier screen asks for it.
+    problem(`email_identity_before_checkout.${funnel.public_id}.${plans.public_id}.pay`, "warning", emailMessage, plans, "pay"),
     problem(`timer_waiting.${plans.public_id}.pay`, "warning", timerMessage, plans, "pay"),
   ]);
   expect(reader).toHaveBeenCalledWith(env.DB, env, offer.id);
