@@ -1,4 +1,3 @@
-import { liveCalculation, liveText, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets";
@@ -37,31 +36,13 @@ const requiredWhen = control("must-be-answered-only-when");
 const offerMap = control("where-the-answer-goes");
 const afterAnswer = control("after-the-answer");
 const hasOfferMap = WIDGET_IDS.includes("offer-map");
+const liveLine = "NEEDS: L5b-22 (K5b-06) and L1-G3-15 live-line editor for the picked calculation, band and text spans.";
 
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     [pair]: { kind: "widget", widget: "units", owns: ["props.dyn.units"], covers: [pair, ...Object.keys(rows)], config: { rows } },
     ...std(entry),
-    [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
-    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
-    [control("shows")]: liveCalculation(control("shows"), "shows"),
-    [control("band-from-funnel-values")]: liveCalculation(control("band-from-funnel-values"), "band"),
-    [control("line")]: liveText(control("line"), "line"),
-    [control("title")]: liveText(control("title"), "title"),
-    [control("shows-when")]: {
-      kind: "scalar", owner: "part", path: "props.dyn.live_line.live_line_under.shows_when",
-      key: "existing:props.dyn.live_line.live_line_under.shows_when (dynamic/l1/inputs.ts)", absentOption: "As soon as the answer is valid",
-      valueMap: choices({ "As soon as the answer is valid": "as_soon_as_the_answer_is_valid", "After Continue": "after_continue" }),
-    },
-    [control("icon")]: questionField(control("icon"), "lineIcon", ["props.dyn.field_appearance.live_line_icon"]),
-    [control("values-from-answers")]: {
-      kind: "widget", widget: "r6-p03-3", covers: [control("values-from-answers")], owns: ["props.dyn.vars"], config: { groupKey: "vars" },
-    },
-    [control("unit-switch")]: {
-      kind: "scalar", owner: "part", path: "props.dyn.units.switch_look", key: "K5a-04", absentOption: "Segmented",
-      valueMap: choices({ Segmented: "segmented", "Text links": "text_links", Hidden: "hidden" }),
-    },
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3013", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:501", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:501", { absentOption: "" }),
@@ -99,15 +80,10 @@ export const part: EntrySpecPart = {
     [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
     [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
     // A new Number has no live_line_under. The visitor applies these choices only to an authored line.
+    // WC-3. K5b-09 (dynamic/l2/units.ts:96 accepts big and stepper on Number). Box and Label above have no storage yet.
     [control("look")]: {
       kind: "scalar", owner: "part", path: "props.dyn.number_look.look", key: "K5b-09",
-      valueMap: [
-        { option: "Big number", stored: "big" }, { option: "Stepper − 3 +", stored: "stepper" },
-        { option: "Box", stored: "box", path: "props.dyn.field_appearance.look" },
-        { option: "Label above", stored: "label_above", path: "props.dyn.field_appearance.look" },
-      ],
-      // number_look has only one valid member. Clear its empty group when changing to a boxed field.
-      clears: { Box: ["props.dyn.number_look"], "Label above": ["props.dyn.number_look"] },
+      valueMap: choices({ "Big number": "big", "Stepper − 3 +": "stepper" }), unavailable: ["Box", "Label above"],
     },
     [control("live-line-look")]: {
       kind: "scalar", owner: "part", key: "K5b-07", path: "props.dyn.live_line.live_line_look",
@@ -138,6 +114,16 @@ export const part: EntrySpecPart = {
     } as const }),
   },
   pendingReasons: mechanismRows("part-number", {
+    [control("kind-of-answer")]: "NEEDS: L1-G3-10 support for the Studio format choices on a catalogue select with no options.",
+    [control("shows")]: liveLine,
+    [control("title")]: liveLine,
+    [control("line")]: liveLine,
+    [control("band-from-funnel-values")]: liveLine,
+    [control("shows-when")]: liveLine,
+    [control("icon")]: liveLine,
+    [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. The catalogue select has no icon options.",
+    [control("values-from-answers")]: "NEEDS: L3-09 lossless span edits. Editing a format can clear another span's saved as_is format and discard unreferenced spans (studio-vars.ts:519,550).",
+    [control("unit-switch")]: "NEEDS: L3-43",
     ...(!hasOfferMap && { [offerMap]: "NEEDS: L3-39 integrator registration of offer-map" }),
   }, "INLINE"),
   // The Number tile in parts-questions.ts supplies the NumberInputQuestion mapping.

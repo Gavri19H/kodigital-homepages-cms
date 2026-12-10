@@ -1,4 +1,3 @@
-import { fieldInk, questionField } from "../../widgets/r6/p03-ids";
 import { FORMAT_DEFS, SLIDER_FORMAT_IDS } from "../../../../../public/leadgen/dynamic/l1/formats";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding } from "../../types";
@@ -32,8 +31,6 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
-    [control("starts-at")]: questionField(control("starts-at"), "start", ["props.defaultValue", "props.default"]),
-    [control("handle-and-icon-colour")]: fieldInk("Theme: Brand"),
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3013", { absentOption: "" }),
     [control("lowest")]: existing("props.min", "ui-section-studio.ts:10707", { number: {}, absentOption: "" }),
     [control("highest")]: existing("props.max", "ui-section-studio.ts:10707", { number: {}, absentOption: "" }),
@@ -107,6 +104,8 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: mechanismRows("part-slider", {
+    [control("starts-at")]: "NEEDS: a Starts at editor that writes props.defaultValue and props.default together as Studio's collectDefaultControl does (ui-section-studio.ts:13693).",
+    [control("handle-and-icon-colour")]: "NEEDS: a part theme-role override that the Slider handle consumes. rangeHandle reads the design's thumbBackground (components/presets.ts:1291).",
     ...(!hasOfferMap && { [offerMap]: "NEEDS: L3-39 integrator registration of offer-map" }),
   }, "INLINE"),
   // The shared Slider tile maps NumberRangeQuestion to this entry.

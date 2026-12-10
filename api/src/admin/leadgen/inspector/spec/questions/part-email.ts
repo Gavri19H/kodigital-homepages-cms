@@ -1,4 +1,3 @@
-import { fieldInk, fieldLook, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
@@ -28,11 +27,6 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
-    [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
-    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
-    [control("emails-that-are-never-accepted")]: questionField(control("emails-that-are-never-accepted"), "domains", ["props.dyn.email_check.blocked_domains"]),
-    [control("look")]: fieldLook,
-    [control("icon-colour")]: fieldInk("Theme: Muted text"),
     [control("question-label")]: {
       ...drawnLabel("props.label"), key: "existing:props.label (ui-section-studio.ts:3012)", absentOption: "",
     },
@@ -103,6 +97,12 @@ export const part: EntrySpecPart = {
       covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: mechanismRows("part-email", {}, "INLINE"),
+  pendingReasons: mechanismRows("part-email", {
+    [control("kind-of-answer")]: "NEEDS: L1-X05 conformance support for the Studio's eight format choices on a catalogue select with no enumerated options.",
+    [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This catalogue select supplies no icon options.",
+    [control("emails-that-are-never-accepted")]: "NEEDS: L4-03 list support for clearing K5b-21. Removing the last domain must delete blocked_domains because its validator requires 1–50 domains when present.",
+    [control("style/look")]: "NEEDS: a stored Email look for Label above, Label inside, Box only and Underline.",
+    [control("icon-colour")]: "NEEDS: a theme-role setting the Email leading icon reads. Studio limits design_overrides.iconColor to card grids (ui-section-studio.ts:5225).",
+  }, "INLINE"),
   typeMap: {},
 };

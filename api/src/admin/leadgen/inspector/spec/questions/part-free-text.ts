@@ -1,4 +1,3 @@
-import { fieldLook, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
@@ -24,18 +23,13 @@ const pageLabel = control("question-label-on-the-page");
 const requiredWhen = control("must-be-answered-only-when");
 const offerMap = control("where-the-answer-goes");
 const afterAnswer = control("after-the-answer");
+const passwordRow = "NEEDS: hidden_typing widget row forwarding. This field is available inside Hide typing. Its validator requires the companion secret setting.";
+const patternEditor = "NEEDS: Studio pattern editor. Changing the preset must clear an obsolete props.pattern, and selecting Custom rule again must keep the operator’s expression.";
 
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
-    [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
-    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
-    [control("allowed")]: {
-      ...questionField(control("allowed"), "textRule", ["props.pattern_preset", "props.pattern"]),
-      covers: [control("allowed"), control("custom-rule")],
-    },
-    [control("look")]: fieldLook,
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:499", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:499", { absentOption: "" }),
@@ -51,9 +45,8 @@ export const part: EntrySpecPart = {
     },
     // The Studio enables and clears the password options and secret flag together (dynamic/l2/hidden-typing.ts:90–115).
     [hideTyping]: {
-      kind: "widget", widget: "r6-p03-2", config: { groupKey: "hidden_typing" },
-      covers: [hideTyping, control("show-a-show-hide-button"), control("at-least"), control("message-when-it-is-too-short"),
-        control("must-match"), control("message-when-they-don-t-match")], owns: ["props.dyn.hidden_typing", "props.dyn.secret"],
+      kind: "widget", widget: "dyn-group", config: { groupKey: "hidden_typing" },
+      covers: [hideTyping], owns: ["props.dyn.hidden_typing", "props.dyn.secret"],
     },
     [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3025"),
     [control("saved-looks")]: { kind: "action", action: "look-apply" },
@@ -106,6 +99,17 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: mechanismRows("part-free-text", {}, "INLINE"),
+  pendingReasons: mechanismRows("part-free-text", {
+    [control("kind-of-answer")]: "NEEDS: conformance support for the eight Studio type-swap choices. This catalogue select supplies a drawn value only.",
+    [control("icon-in-the-box")]: "NEEDS: Studio leading-icon picker. The select has no catalogue options and needs the registered icon names for props.icon.",
+    [control("allowed")]: patternEditor,
+    [control("custom-rule")]: patternEditor,
+    [control("show-a-show-hide-button")]: passwordRow,
+    [control("at-least")]: passwordRow,
+    [control("message-when-it-is-too-short")]: passwordRow,
+    [control("must-match")]: passwordRow,
+    [control("message-when-they-don-t-match")]: passwordRow,
+    [control("look")]: "NEEDS: a FreeTextQuestion look setting for Label inside, Box only and Underline. The stored group looks apply to composite parts.",
+  }, "INLINE"),
   typeMap: {},
 };

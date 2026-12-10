@@ -4,6 +4,7 @@ import { questions, spacing } from "./reasons";
 // Shared reason rows of part-date (moved from spec/pending.ts). The slice that binds a control deletes its row here
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
+  "part-date/content/kind-of-answer": questions,
   "part-date/content/question-label": questions,
   "part-date/content/placeholder": questions,
   "part-date/content/help-line-under-the-box": questions,
@@ -12,6 +13,8 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-date/content/if-the-date-is-outside-the-limits-say": questions,
   "part-date/content/add-a-no-specific-date-answer": questions,
   "part-date/content/its-label": questions,
+  "part-date/content/live-line-under-the-date/line": questions,
+  "part-date/content/icon-in-the-box": questions,
   "part-date/content/values-from-answers": questions,
   "part-date/content/advanced/part-id": questions,
   "part-date/content/advanced/raw-part-data": questions,
