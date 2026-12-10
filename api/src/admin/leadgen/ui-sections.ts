@@ -50,6 +50,7 @@ import {
   SECTION_STUDIO_SCRIPT,
   SECTION_STUDIO_STYLES,
   renderSectionStudio,
+  type CanvasTheme,
   seededNewSectionContent,
   type StudioMappingSummary as MappingSummary,
   type StudioSectionView,
@@ -70,7 +71,9 @@ import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { sectionRevision } from "./section-revision";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector, parseJsonColumn } from "./offers-handlers";
-import { winningThemeId } from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId } from "../../public/leadgen/designs/theme";
+import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
+import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 
 // ---------------------------------------------------------------------------
 // API shapes (sections-handlers.ts)
@@ -1038,6 +1041,15 @@ async function studioPreviewThemeId(db: D1Database, quoteId: number): Promise<st
   return ids.size === 1 && only ? only : undefined;
 }
 
+// R5-REV-D: the design and colour roles POST /sections/preview resolves for theme_id (sections-handlers.ts), for the
+// Studio canvas's first paint. The canvas draws the default design (getFunnelDesign(null)).
+async function studioCanvasTheme(cache: KVNamespace, themeId: string): Promise<CanvasTheme | undefined> {
+  const record = await getThemeRecord(cache, themeId);
+  if (record === null) return undefined;
+  const tokens = resolveTokens(getFunnelDesign(null), { theme_id: record.id }, null, record);
+  return { design: tokens.design, roles: tokens.roles };
+}
+
 // R5-H: the new editor opened straight from the Sections list has no quote link. A section that only one funnel
 // uses names that funnel's quote, so the show-when picker offers its checkout facts (Exit discount claimed, Coupon
 // applied). Sections shared by several quotes, or used by none, keep zero. The classic editor never reads this.
@@ -1091,6 +1103,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     live,
     ...(previewThemeId !== undefined && { themeId: previewThemeId }),
   } : undefined;
+  // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
+  const canvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
   // tab / debug drawer), never in normal-mode chrome.
@@ -1108,7 +1122,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // way back to the list, matching golden.
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
-  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector)}
+  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme)}
   <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? await sectionRevision(s) : undefined)}</script>
 </div>`;
 
