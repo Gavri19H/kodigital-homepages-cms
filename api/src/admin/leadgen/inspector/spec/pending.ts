@@ -1992,7 +1992,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
 
   // theme-progress
   "theme-progress/style/style": theme,
-  "theme-progress/style/step-names-named-steps": theme,
   "theme-progress/style/marker-icon-on-track": theme,
   "theme-progress/style/marker-image": theme,
   "theme-progress/style/fills-by": theme,

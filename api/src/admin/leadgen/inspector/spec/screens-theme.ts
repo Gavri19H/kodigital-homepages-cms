@@ -138,6 +138,7 @@ const tagline = extras + "tagline-under-the-logo";
 const taglineSource = extras + "tagline-text";
 const ownTagline = extras + "own-tagline";
 const hideUnmapped = style + "hide-on-screens-that-are-in-no-step";
+const stepNames = style + "step-names-named-steps";
 const countCurrent = style + "count-the-current-screen-as-done";
 const track = look + "track-same-colour-as-chart-colours-track";
 
@@ -228,7 +229,6 @@ const themeDetailBindings: Record<string, Binding> = {
   [preview + "btns-5"]: act("use-preview-theme"),
   [buttonDefaults + "background"]: inlineField("button_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Button" }),
   [buttonDefaults + "text"]: inlineField("button_defaults.text_role", { colour: "theme-role", absentOption: "Theme: Button text" }),
-  [buttonDefaults + "corners"]: inlineField("button_defaults.radius", { valueMap: radiusSteps }),
   [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
   [buttonDefaults + "size"]: savedField("controls.button_size", { valueMap: sizes }),
   [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
@@ -490,6 +490,12 @@ const headerProgressBindings: Record<string, Binding> = {
   [style + "fills-by"]: keyedField("K6a-43", "quote-area:progress", {
     absentOption: "Screens passed", valueMap: choices({ "Screens passed": "screens_passed", "Steps passed": "steps_passed" }),
   }),
+  // l6/progress-area.ts stores each step's label with its screen IDs and optional spans. The list widget
+  // edits labels on a copy of each segment, so screens and spans stay as saved (widgets/list.ts rowShape).
+  [stepNames]: {
+    kind: "widget", widget: "list", owner: "quote-area:progress", covers: [stepNames], owns: ["sections.segments"],
+    config: { mode: "values", path: "sections.segments", max: 8, row: "text" },
+  },
   [hideUnmapped]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "theme_progress_sections" }, owner: "quote-area:progress",
     covers: [hideUnmapped, countCurrent], owns: ["sections.hide_unmapped", "sections.count_current"],
@@ -1329,10 +1335,15 @@ function themeLibraryClientScript(): string {
     }
     if (libraryPage) {
       var nameId = library + 'theme-name';
-      changed(assignment + 'theme', libraryPage, function (value) {
+      // The Theme select's bound action. The existing assignment routes write only the theme_id pointer:
+      // PUT /funnels/:id/theme {theme_json:{theme_id}} for all versions, frame_overrides_json.theme_id for one.
+      function assignSavedTheme(ctx) {
+        var value = ctx && ctx.value != null ? String(ctx.value) : select(assignment + 'theme').value;
         if (!value && themeScope === 'All versions' && funnel && funnel.theme_json && !funnel.theme_json.theme_id) return;
         return assignTheme(value);
-      });
+      }
+      inspector.action('assign-saved-theme', function (ctx) { return safe(libraryPage, function () { return assignSavedTheme(ctx); }); });
+      changed(assignment + 'theme', libraryPage, function (value) { return assignSavedTheme({ value: value }); });
       changed(preview + 'preview-this-funnel-in', libraryPage, choosePreview);
       inspector.action('theme-assignment-scope', function (ctx) { themeScope = ctx.caption; paintLibrary(); });
       inspector.action('theme-preview-device', function (ctx) { device = ctx.caption; paintLibrary(); choosePreview(previewFunnel); });
@@ -2451,7 +2462,8 @@ export const spec: SpecFile = {
     [logoBlock + "link"]: "NEEDS: a footer logo link destination. FrameFooterBlock.logo_url stores the image address.",
     [header + "logo"]: "NEEDS: a frame logo source for No logo. header.logo_source accepts site, manual and cms_fallback.",
     [header + "logo-description-for-screen-readers"]: "NEEDS: a header logo description field in FrameHeaderConfig. logo_alt belongs to footer logo blocks.",
-    [style + "step-names-named-steps"]: "NEEDS: a sections.segments widget that edits both step names and their assigned screens.",
+    // Conductor ruling, L8b-42 round 44. Shapes › Corners (dyn.shape) and controls.corners are other controls.
+    [buttonDefaults + "corners"]: "NEEDS: a saved-theme button-radius field persisted by the theme save and read by the visitor renderer (independent of Shapes)",
     "theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6":
       "NEEDS: connect the L8b-10 and L8b-10b suggestion buttons to the colour widget.",
     "theme-colours/readable/warn-me-while-i-pick-a-colour-same-check-as-the-publish-chec":

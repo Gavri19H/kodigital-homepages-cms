@@ -107,8 +107,10 @@ it("checks all ten entries with the product validators and accounts for each of 
     keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: [], liveFunnels: live })).toEqual([]);
   const controls = allControlsOf(screens);
   expect(controls).toHaveLength(78);
-  expect(controls.filter(id => !spec.bindings[id])).toEqual([missingDuration]);
-  expect(spec.pending.filter(id => controls.includes(id))).toEqual([missingDuration]);
+  // contract part-defaults Buttons › Corners, L8b-42: pending by conductor ruling round 44.
+  const buttonCorners = parts + "buttons/corners";
+  expect(controls.filter(id => !spec.bindings[id])).toEqual([buttonCorners, missingDuration]);
+  expect(spec.pending.filter(id => controls.includes(id))).toEqual([buttonCorners, missingDuration]);
   for (const id of spec.pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
   const alreadyBound = new Set([parts + "shapes/corners", parts + "shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px", parts + "shapes/borders"]);
   for (const id of controls.filter(id => !alreadyBound.has(id))) expect(Object.hasOwn(PENDING_CONTROLS, id), id).toBe(id === missingDuration);
