@@ -239,7 +239,8 @@ it("projects only a fixed shared-page/page-one overlap and leaves exactly one ex
   expect(overlap).toHaveLength(1);
   expect(overlap[0]).toMatchObject({ level: "block", section: start.public_id, fix_url: expect.stringContaining("#tab=builder") });
   expect((await checkQuoteProblems(env.DB, quote)).some(p => p.path.includes("section_overlap"))).toBe(false);
-  expect((await publishRows()).filter(p => p.path.includes("section_overlap")).map(p => p.severity)).toEqual(["error"]);
+  // INT-M19 gate fix (9ba28caa INT-F11e ruling): a stored shared-page repeat on page 1 is a publish warning on every quote.
+  expect((await publishRows()).filter(p => p.path.includes("section_overlap")).map(p => p.severity)).toEqual(["warning"]);
   db.prepare("UPDATE leadgen_funnel_page_slots SET ab_allocations_json=? WHERE id=?")
     .run(JSON.stringify([{ section_id: start.id, bp: 10000 }]), placement.slot_id);
   expect((await rows(start)).some(r => r.rule === "section_overlap")).toBe(false);
