@@ -241,13 +241,10 @@ const bindings: Record<ControlId, Binding> = {
   "part-slides/style/next-slide-peeks-in": displayField("props.dyn.show_as.peek"),
   "part-slides/animation/auto-play-every": displayField("props.dyn.show_as.autoplay_s", { absentOption: "0", number: { min: 0, max: 30 } }),
   "part-slides/action/continue-goes-through-the-slides-first": displayField("props.dyn.show_as.continue_through"),
-  // dynamic/l3/options.ts:498–507. Funnel default also clears the change time, which needs a picked change.
+  // dynamic/l3/options.ts:498–507. A pick never touches a saved change time (red line 8): Funnel default on a deck that
+  // keeps a time is refused at save with "Choose a slide change before its time." until the time row is bound.
   [slideChange]: displayField("props.dyn.show_as.transition", {
-    absentOption: "Funnel default",
-    valueMap: [
-      { option: "Funnel default", stored: undefined, path: "props.dyn.show_as.transition_s" },
-      ...choices({ Fade: "fade", "Slide across": "across", "Leave upward": "up" }),
-    ],
+    absentOption: "Funnel default", valueMap: choices({ Fade: "fade", "Slide across": "across", "Leave upward": "up" }),
   }),
   // dynamic/l3/options.ts:456–460 keeps only SLIDE_START_TIMES (0.2–5 s).
   // dynamic/l3/options.ts:524–527 refuses a start wait while the next slide peeks in.

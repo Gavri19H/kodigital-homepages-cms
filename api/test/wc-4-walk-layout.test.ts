@@ -172,22 +172,28 @@ it("picking a corner on a pulled-up group also clears pull_up, which the validat
   only(before, api.collect(node).record, copy => { copy.props!.dyn = { corner: { at: "top_right" } }; });
 });
 
-it("reads the Walk 33 slide change and returns it to Funnel default together with its time", () => {
+it("reads the Walk 33 slide change and switches it, keeping its saved 0.3 s change time", () => {
   const node = saved("q_mxdxdzzf_28k0", "Walk 33 review_loading");
   const { api, field, before } = open(node, "part-slides");
   const change = field("animation/slide-change");
   expect(pressed(change)).toEqual(["Fade"]);
-  pick(change, "Funnel default");
-  only(before, api.collect(node).record, copy => {
-    const showAs = dyn(copy).show_as as Record<string, unknown>;
-    delete showAs.transition;
-    delete showAs.transition_s;
-  });
+  pick(change, "Leave upward");
+  only(before, api.collect(node).record, copy => { dyn(copy).show_as.transition = "up"; });
+  expect(api.changes().map(edit => edit.path)).toEqual(["props.dyn.show_as.transition"]);
+  // Re-picking the saved choice writes nothing, and never the time.
   pick(change, "Fade");
-  // Re-picking the saved choice keeps the record as loaded apart from the time it cleared.
-  const refaded = api.collect(node).record;
-  valid(refaded);
-  expect((dyn(refaded).show_as as Record<string, unknown>).transition).toBe("fade");
+  expect(api.collect(node).changed).toBe(false);
+});
+
+it("sets and clears a slide change on Walk 36, writing only transition", () => {
+  const node = saved("q_mxdycz7a_1vkq", "Walk 36 journey_story");
+  const { api, field, before } = open(node, "part-slides");
+  const change = field("animation/slide-change");
+  expect(pressed(change)).toEqual(["Funnel default"]);
+  pick(change, "Slide across");
+  only(before, api.collect(node).record, copy => { dyn(copy).show_as.transition = "across"; });
+  pick(change, "Funnel default");
+  expect(api.collect(node).changed).toBe(false);
 });
 
 it("sets Walk 36's wait before the first slide to 0.4 s, writing only start_s", () => {
