@@ -107,7 +107,12 @@ function bindGestures(host: HTMLElement, choices: VisitorAction[]): void {
     if (!slide || (event.target as Element).closest("[data-lg-story-slide]") !== slide) return;
     // The next dot calls move(i) as a visitor (l3/client/slides.ts:310).
     const current = host.querySelector('[data-lg-slide-dot][aria-current="true"]');
-    (current?.nextElementSibling as HTMLButtonElement | null)?.click();
+    if (current) (current.nextElementSibling as HTMLButtonElement | null)?.click();
+    else {
+      // A dots-off Story still exposes tap-to-skip through the deck's directional navigation.
+      const rtl = window.getComputedStyle(host).direction === "rtl";
+      host.dispatchEvent(new KeyboardEvent("keydown", { key: rtl ? "ArrowLeft" : "ArrowRight" }));
+    }
   }, true);
 }
 
@@ -272,6 +277,7 @@ runtime.register("story", {
     markRuleHost(part, host);
     const options = host.querySelector<HTMLElement>("[data-lg-story-deck]")?.dataset.lgStoryDeck;
     if (options) part.dyn = { ...part.dyn, show_as: JSON.parse(options) };
+    host = host.querySelector<HTMLElement>("[data-lg-story-loop-deck]") ?? host;
     applyLook(host, part.props.look);
     if (part.props.text_comes === "fades_up_after") fadeCaptionsAfterSlide(host);
     if (part.props.photo_motion === "slow_zoom") zoomPhotos(host);

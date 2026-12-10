@@ -1,6 +1,6 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
-import type { ScalarBinding, ValueMapEntry } from "../../types";
+import type { ScalarBinding, ValueMapEntry, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
@@ -10,7 +10,21 @@ const values = entry + "/content/values-from-answers";
 // The pull-up group in dynamic/l3/options.ts:643–648 only applies to containers.
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Story")));
-const deck = "NEEDS: L1-G4-21. Story accepts show_as, but its library tile has no group. The first edit must supply mode=slides (l3/options.ts:461–466).";
+const deck = "props.dyn.show_as";
+const settings = "props.dyn.story_settings";
+const slides = entry + "/content/slides";
+
+function storyWidget(suffix: string, mode: string, owns: string[]): WidgetBinding {
+  return { kind: "widget", widget: "r6-p08-3", owner: "part", forTypes: ["Story"],
+    covers: [entry + suffix], owns, config: { mode } };
+}
+
+// A chip that represents the effective default can also have that value explicitly stored. The
+// widget retains that distinction when the selected chip is clicked, including any sibling duration.
+function single(suffix: string, path: string, options: Record<string, string | null>, clears: string[] = []): WidgetBinding {
+  const owns = path.startsWith(deck + ".") ? [deck, ...clears.filter(key => !key.startsWith(deck + "."))] : [path];
+  return { ...storyWidget(suffix, "single", owns), config: { mode: "single", path, options, clears } };
+}
 
 function storyKey(id: string, valueMap: ValueMapEntry[], absentOption?: string): ScalarBinding {
   const key = KEYS_7A.find(def => def.id === id);
@@ -23,6 +37,21 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [slides]: { kind: "widget", widget: "r6-p08", owner: "part", forTypes: ["Story"],
+      covers: [slides], owns: ["props.slides"], config: { mode: "story-rows" } },
+    [entry + "/style/shows-progress-with"]: storyWidget("/style/shows-progress-with", "progress", ["props.story_bars", deck]),
+    [entry + "/style/text-size"]: single("/style/text-size", settings + ".text_size", { Large: "large", "Extra large": "extra_large" }),
+    [entry + "/animation/each-slide-stays"]: {
+      kind: "scalar", owner: "part", forTypes: ["Story"], path: deck + ".autoplay_s", key: "existing:" + deck + ".autoplay_s",
+      absentOption: "3", number: { min: 1, max: 30, step: 0.1 }, parent: { path: deck, value: { mode: "slides" } },
+    },
+    [entry + "/animation/slide-change"]: single("/animation/slide-change", deck + ".transition", {
+      "Funnel default": null, Fade: "fade", "Slide across": "across", "Leave upward": "up",
+    }, [deck + ".transition_s", settings + ".transition_s"]),
+    [entry + "/animation/slide-change-takes"]: storyWidget("/animation/slide-change-takes", "duration", [deck + ".transition_s", settings + ".transition_s"]),
+    [entry + "/animation/wait-before-the-first-slide"]: storyWidget("/animation/wait-before-the-first-slide", "wait", [deck]),
+    [entry + "/animation/at-the-last-slide"]: single("/animation/at-the-last-slide", settings + ".last_slide", { Stop: "stop", Loop: "loop" }),
+    [entry + "/action/visitor-can"]: storyWidget("/action/visitor-can", "gestures", ["props.visitor_can", deck]),
     // dynamic/l1/vars-option.ts:73–85 accepts this part's picked spans.
     [values]: { kind: "widget", widget: "values", owns: ["props.dyn.vars"], covers: [values] },
     // dynamic/story/model.ts:40–43.
@@ -43,16 +72,6 @@ export const part: EntrySpecPart = {
       { option: "Still", stored: "still" }, { option: "Slow zoom", stored: "slow_zoom" },
     ]),
   },
-  pendingReasons: mechanismRows("part-story", {
-    [entry + "/content/slides"]: "NEEDS: L7a-40 / L1-G4-22. K7a-68 names seconds in keys/7a.ts:431, while story/model.ts:84–90 requires time from SLIDE_TIMES. The Picture cell needs a media picker for the selected row.",
-    [entry + "/style/shows-progress-with"]: "NEEDS: L1-G4-21. K7a-70 stores only bars (story/model.ts:44–46). Dots and bars can both be selected and use separate settings.",
-    [entry + "/style/text-size"]: "NEEDS: a Story text size setting. story/render.ts:19 fixes the caption size.",
-    [entry + "/animation/each-slide-stays"]: "NEEDS: a Story default slide duration. story/model.ts:88 requires time on every row and story/index.ts:12 uses those values.",
-    [entry + "/animation/slide-change"]: deck + " Funnel default also clears transition_s.",
-    [entry + "/animation/slide-change-takes"]: deck + " transition_s requires a transition and one of SLIDE_CHANGE_TIMES.",
-    [entry + "/animation/wait-before-the-first-slide"]: deck + " start_s requires a stepped deck without peek and one of SLIDE_START_TIMES.",
-    [entry + "/animation/at-the-last-slide"]: "NEEDS: a Story stop/loop setting. story/model.ts:66–68 rejects unlisted fields.",
-    [entry + "/action/visitor-can"]: "NEEDS: L1-G4-21. The gesture set (K7a-67, story/model.ts:59–65) and Pause while touched (K6a-24, l3/options.ts:537) must coexist on independent paths.",
-  }, "INLINE"),
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { Story: entry },
 };

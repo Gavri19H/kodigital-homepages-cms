@@ -1,4 +1,5 @@
 import type { LgDynRuntime } from "../../client/hooks";
+import type { PlanHost } from "./navigation";
 import { markRuleHost } from "../../shared/part-rule";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -13,7 +14,7 @@ const parts = new WeakMap<HTMLElement, StageControls>();
 const entered = new Map<number, { hosts: HTMLElement[]; leaveLabels?: () => void }>();
 let partCount = 0;
 
-function bindStages(host: HTMLElement): StageControls | undefined {
+function bindStages(host: PlanHost): StageControls | undefined {
   const row = host.querySelector<HTMLElement>('[role="tablist"]');
   const panel = host.querySelector<HTMLElement>('[role="tabpanel"]');
   const inactive = host.querySelector<HTMLElement>("[data-lg-plan-inactive]");
@@ -21,6 +22,11 @@ function bindStages(host: HTMLElement): StageControls | undefined {
   const tabs = Array.from(row.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const stages = Array.from(host.querySelectorAll<HTMLElement>("[data-lg-plan-stage]"));
   if (!tabs.length || tabs.length !== stages.length) return;
+  if (panel.hasAttribute("data-lg-plan-preview")) {
+    for (const stage of stages.slice(1)) {
+      if (!stage.hasAttribute("data-lg-plan-peeking")) inactive.appendChild(stage);
+    }
+  }
   const bar = host.querySelector<HTMLElement>('[role="progressbar"]');
   let current = 0;
   const panelId = `lg-plan-panel-${++partCount}`;
@@ -29,6 +35,7 @@ function bindStages(host: HTMLElement): StageControls | undefined {
 
   const select = (index: number): void => {
     const tab = tabs[index]!;
+    const previous = current;
     if (index !== current) {
       inactive.appendChild(stages[current]!);
       panel.appendChild(stages[index]!);
@@ -43,6 +50,7 @@ function bindStages(host: HTMLElement): StageControls | undefined {
       bar.style.width = (index + 1) * 100 / tabs.length + "%";
       bar.setAttribute("aria-valuenow", String(index + 1));
     }
+    host.lgPlanChanged?.(index, previous);
     controls.onSelect?.();
     // Scroll only this row, including when it runs right to left.
     const port = row.getBoundingClientRect();
@@ -54,6 +62,7 @@ function bindStages(host: HTMLElement): StageControls | undefined {
   tabs.forEach((tab, i) => {
     tab.setAttribute("id", `${panelId}-tab-${i + 1}`);
     tab.setAttribute("aria-controls", panelId);
+    if (tab.hasAttribute("disabled")) return;
     tab.addEventListener("click", () => select(i));
     tab.addEventListener("keydown", event => {
       let next: number;
@@ -79,6 +88,9 @@ function bindStages(host: HTMLElement): StageControls | undefined {
       return true;
     },
   };
+  host.lgPlanNavigation = { stages, panel, inactive, index: () => current, advance: controls.advance };
+  host.setAttribute("data-lg-plan-ready", "");
+  host.lgPlanChanged?.(current, current);
   return controls;
 }
 
@@ -109,14 +121,16 @@ function bindContinueLabel(button: Element): (text: string) => void {
 }
 
 function bindNextLabels(section: HTMLElement, hosts: HTMLElement[]): (() => void) | undefined {
-  if (!section.querySelector("[data-lg-plan-next]")) return;
+  if (!section.querySelector("[data-lg-plan-next]") && !section.querySelector("[data-lg-plan-last]")) return;
   const buttons = Array.from(section.querySelectorAll("[data-lg-continue]"));
   const setLabels = buttons.map(bindContinueLabel);
 
   // Use the same visible, unfinished part that beforeNext will advance in this section.
   function update(): void {
-    const host = hosts.find(host => parts.get(host)?.hasNext() && !host.closest("[hidden], [inert]"));
-    const text = host?.querySelector("[data-lg-plan-next]")?.textContent ?? "";
+    const visible = hosts.filter(host => parts.has(host) && !host.closest("[hidden], [inert]"));
+    const unfinished = visible.find(host => host.getAttribute("data-lg-plan-through") !== "off" && parts.get(host)!.hasNext());
+    const final = unfinished ? undefined : visible.slice().reverse().find(host => !parts.get(host)!.hasNext());
+    const text = unfinished?.querySelector("[data-lg-plan-next]")?.textContent ?? final?.querySelector("[data-lg-plan-last]")?.textContent ?? "";
     setLabels.forEach(setLabel => setLabel(text));
   }
 
@@ -127,9 +141,10 @@ function bindNextLabels(section: HTMLElement, hosts: HTMLElement[]): (() => void
     const controls = parts.get(host);
     if (!controls) continue;
     controls.onSelect = update;
-    const source = host.querySelector("[data-lg-plan-next]");
-    // L1 owns the picked-value text in the part, including changes after an answer.
-    if (source) observer?.observe(source, { childList: true, characterData: true, subtree: true });
+    // L1 owns the picked-value text in both button labels, including changes after an answer.
+    for (const source of Array.from(host.querySelectorAll("[data-lg-plan-next], [data-lg-plan-last]"))) {
+      observer?.observe(source, { childList: true, characterData: true, subtree: true });
+    }
     // A section can still be hidden on entry (l3/client/slides.ts:386–394).
     for (let el: Element | null = host; el; el = el.parentElement) {
       observer?.observe(el, { attributes: true, attributeFilter: ["hidden", "inert"] });
@@ -171,7 +186,7 @@ window.__LG_DYN__.register("plan-stages", {
     if (!entered.has(index)) return;
     for (const { hosts } of entered.values()) {
       for (const host of hosts) {
-        if (!host.closest("[hidden], [inert]") && parts.get(host)?.advance()) return false;
+        if (host.getAttribute("data-lg-plan-through") !== "off" && !host.closest("[hidden], [inert]") && parts.get(host)?.advance()) return false;
       }
     }
   },

@@ -1,3 +1,4 @@
+import { layoutScratchBindings } from "../../../../../public/leadgen/dynamic/r6-p08/scratch-editor";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { groupBackground, gapChoices, alignChoices, choices, existing, containerBindings } from "./shared";
@@ -7,7 +8,7 @@ export const entry = "part-group";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-group"),
-  ...containerBindings("part-group", "Stack"),
+  ...layoutScratchBindings(entry, "Stack", containerBindings(entry, "Stack")),
   "part-group/style/direction": {
     kind: "scalar",
     owner: "part",
@@ -36,17 +37,4 @@ export const bindings: Record<ControlId, Binding> = {
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-group/content/settings-for-the-chosen-way/scratch-text-on-the-cover":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-group/content/settings-for-the-chosen-way/scratch-cover":
-    "NEEDS: L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
-  "part-group/content/settings-for-the-chosen-way/scratch-hand-hint-until-the-first-touch":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-group/content/settings-for-the-chosen-way/scratch-confetti-on-reveal":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-group/content/settings-for-the-chosen-way/scratch-when-revealed-open":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-group/animation/gap-between-them":
-    "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
