@@ -5074,6 +5074,30 @@ function studioInspectorClient(live: boolean): string {
       return true;
     },
     swapType: function (node, target) {
+      // WC-1b: Choice Look. Buttons <-> Icon cards through setCardStyle (choices carry over unchanged), plus the
+      // K5a-13 choice_look.look a Buttons look names (absent = plain Buttons / Icon cards).
+      if (target && target.format === undefined && (target.type === 'ButtonAnswerGroup' || target.type === 'IconCardAnswerGrid')) {
+        var cardStyle = cardStyleOf({ type: target.type });
+        if (node.type !== 'ButtonAnswerGroup' && node.type !== 'IconCardAnswerGrid') { return false; }
+        var lookNow = node.props && node.props.dyn && node.props.dyn.choice_look ? node.props.dyn.choice_look.look : undefined;
+        if (node.type === target.type && lookNow === target.look) { return false; }
+        if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+        if (lookNow !== target.look) {
+          if (target.look !== undefined) {
+            var lookDyn = ensureObj(ensureObj(node, 'props'), 'dyn');
+            ensureObj(lookDyn, 'choice_look').look = target.look;
+          } else {
+            delete node.props.dyn.choice_look.look;
+            cleanupEmpty(node.props.dyn, 'choice_look');
+            cleanupEmpty(node.props, 'dyn');
+            cleanupEmpty(node, 'props');
+          }
+        }
+        // setCardStyle calls afterModelChange (undo step); a look-only change records it here.
+        if (node.type === target.type || !setCardStyle(node, cardStyle)) { afterModelChange(); }
+        selectComponent(node.question_id);
+        return true;
+      }
       if (!target || typeof target.format !== 'string' || !Object.prototype.hasOwnProperty.call(ACCEPT_FORMAT_TYPE, target.format) ||
           ACCEPT_FORMAT_TYPE[target.format] !== target.type || !acceptFormatOfNode(node)) { return false; }
       // Flush the outgoing panel first. Otherwise reopening can restore a pending limit
