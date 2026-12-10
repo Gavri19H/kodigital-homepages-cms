@@ -66,6 +66,7 @@ import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
 import { studioSectionBootstrap } from "./inspector/studio-records";
+import { sectionRevision } from "./section-revision";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector } from "./offers-handlers";
 
@@ -937,7 +938,7 @@ const EMPTY_SUMMARY: MappingSummary = {
 // v2.5 §5.2: a NEW Section (null) seeds the BOUND QuestionHeadline +
 // Subheadline pair — the blob and the SSR view use the SAME seed so the
 // island model matches the served canvas.
-function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolean): string {
+function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolean, revision?: string): string {
   const contentJson =
     section === null
       ? seededNewSectionContent()
@@ -957,6 +958,8 @@ function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolea
     offer_values: section?.offer_values ?? [],
     design_overrides: section?.design_overrides_json ?? null,
     ...(inspectorEnabled && studioSectionBootstrap(section)),
+    // The Studio sends this back as If-Match, so a save over another operator's newer save is refused.
+    ...(revision && { revision }),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
@@ -1064,7 +1067,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
   ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector)}
-  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled)}</script>
+  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? await sectionRevision(s) : undefined)}</script>
 </div>`;
 
   return leadgenStandalonePageShell({

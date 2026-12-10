@@ -45,6 +45,7 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults } from "../../pub
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
+import { SECTION_CHANGED_MESSAGE, sectionRevision, sectionTagMatches } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
@@ -1167,6 +1168,7 @@ async function sectionDetailJson(db: D1Database, row: LeadgenSectionRow, stored?
 export async function getSectionHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
+  c.header("ETag", await sectionRevision(sectionRowToApi(row)));
   return c.json(await sectionDetailJson(c.env.DB, row));
 }
 
@@ -1454,6 +1456,12 @@ async function patchMappingStatements(
 async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
+  // A save that names the revision it opened is refused once anyone else has saved since.
+  const ifMatch = c.req.header("If-Match")?.trim();
+  if (ifMatch !== undefined && ifMatch !== "*" &&
+      !sectionTagMatches(ifMatch, await sectionRevision(sectionRowToApi(existing)))) {
+    return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
+  }
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
@@ -1501,6 +1509,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const { value, parsed, offerSchemas } = prepared;
   const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
+    c.header("ETag", await sectionRevision(sectionRowToApi(existing)));
     return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
   }
 
@@ -1513,6 +1522,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     const renamed = await c.env.DB.prepare(`UPDATE leadgen_sections SET content_json = ?, updated_at = unixepoch()
       WHERE id = ? AND content_json = ? RETURNING *`).bind(value.content_json, existing.id, existing.content_json).first<LeadgenSectionRow>();
     if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name." }, 409);
+    c.header("ETag", await sectionRevision(sectionRowToApi(renamed)));
     return c.json({ ...(await sectionDetailJson(c.env.DB, renamed)), problems: prepared.problems });
   }
   const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
@@ -1573,6 +1583,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     .bind(existing.id)
     .first<LeadgenSectionRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
+  c.header("ETag", await sectionRevision(sectionRowToApi(updated)));
   // FIX 5 (03 §3.6): non-blocking validation problems ride the PATCH success
   // response (same shape as the POST leg — the island surfaces them inline).
   return c.json({ ...(await sectionDetailJson(c.env.DB, updated)), problems: prepared.problems });
