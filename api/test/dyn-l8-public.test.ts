@@ -111,6 +111,8 @@ describe("visitor checkout offer", () => {
   });
 
   it("serves the public offer, chosen prices and a verifiable ticket through the worker", async () => {
+    // This quote's pop-up applies the "exit" extra list (R2-1: an extra list is offered only where the quote applies it).
+    await placeComponents({ quoteId: 1 }, [{ type: "ContinueButton", question_id: "claim", props: { dyn: { button_action: { do: "price_list", list: "exit" } } } }]);
     const response = await post(JSON.stringify({ ...fixed, codes: { discount: "friend" } }), {
       headers: { "Content-Type": "application/json; charset=utf-8" },
     });

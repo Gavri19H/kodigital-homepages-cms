@@ -3,6 +3,7 @@ import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
+import { loadProductOffer } from "../../l8/store";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
 import { planTypeOf, type Product } from "../../shared/product-offer";
@@ -145,7 +146,10 @@ async function readSelection(c: PaymentContext) {
   if (!isRecord(body)) throw new OfferError("VALIDATION_BODY", 400);
   // Standalone mounts may select a regular product. Only an L8 ticket can select a price list.
   const useFallback = body.use_fallback === true;
-  const claims = body.ticket === undefined && !useFallback ? undefined : await checkTicket(c.env, body);
+  // An extra list the ticket did not grant (the quote applies it nowhere) prices at the normal price below.
+  const askedList = body.price_list_id;
+  const claims = body.ticket === undefined && !useFallback ? undefined
+    : await checkTicket(c.env, { ...body, price_list_id: typeof askedList === "string" ? undefined : askedList });
   if (typeof body.quote_id !== "string" || !body.quote_id || typeof body.offer_id !== "string" || !body.offer_id) {
     throw new OfferError("VALIDATION_BODY", 400);
   }
@@ -153,9 +157,13 @@ async function readSelection(c: PaymentContext) {
   const quote = await c.env.DB.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
     .bind(body.quote_id).first<{ id: number }>();
   if (!quote) throw new OfferError("QUOTE_NOT_FOUND", 404);
+  let priceListId = claims && typeof askedList === "string" ? askedList : undefined;
+  if (claims && priceListId !== undefined && !claims.pl.includes(priceListId)) {
+    if (!await ungrantedExtraList(c.env.DB, body.offer_id, priceListId)) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
+    priceListId = undefined;
+  }
   const offer = await loadPaymentOffer(c.env, body.offer_id);
   const product = findProduct(offer, body.product_id);
-  const priceListId = claims && typeof body.price_list_id === "string" ? body.price_list_id : undefined;
   if (priceListId !== undefined && !couponFor(offer, priceListId, product.id)) {
     // A signed list can change after the ticket is issued. Never silently charge the undiscounted price.
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
@@ -171,6 +179,12 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   }
   return { body, quoteId: quote.id, ...mapped };
+}
+
+// An extra list of this offer that the signed ticket left out: the quote never applies it.
+async function ungrantedExtraList(db: D1Database, offerId: string, priceListId: string): Promise<boolean> {
+  const doc = await loadProductOffer(db, offerId);
+  return !!doc?.price_lists.some(list => list.id === priceListId && list.kind === "extra");
 }
 
 export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, product: Product, priceListId?: string) {
