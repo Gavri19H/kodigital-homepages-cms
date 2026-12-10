@@ -1,4 +1,14 @@
-// Dynamic lane "r6-p09" of full-editor slice P09. Register its components, option groups and option-group type
-// extensions here (lane: "r6-p09"). Visitor packs go in ./client/pack[-name].ts (discovered by folder, no list).
-// Empty at S0.
-export function register(): void {}
+// Dynamic lane "r6-p09" of full-editor slice P09: the pop-up section's own settings (section dyn_json.popup_part).
+// The visitor pack (./client/pack.ts) loads only when a section stores popup_part.
+import { registerDynSectionField } from "../registry";
+import { POPUP_PART_KEY, projectPopupPart, validatePopupPart } from "./model";
+
+export function register(): void {
+  registerDynSectionField({
+    lane: "r6-p09",
+    key: POPUP_PART_KEY,
+    packs: ["r6-p09"],
+    validate: validatePopupPart,
+    project: projectPopupPart,
+  });
+}

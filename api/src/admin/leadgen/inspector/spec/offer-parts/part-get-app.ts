@@ -33,12 +33,17 @@ export const bindings: Record<string, Binding> = {
       { option: "Button look", stored: "button_look" },
     ],
   },
+  // KR6-P09-01 / -02 (get-app/model.ts readProps validates both; absent = no link / side by side).
+  [appContent + "open-the-app-link-text"]: {
+    kind: "scalar", owner: "part", path: "props.open_link_text", key: "KR6-P09-01", absentOption: "", forTypes: ["GetApp"],
+  },
+  [appStyle + "arrange"]: {
+    kind: "scalar", owner: "part", path: "props.arrange", key: "KR6-P09-02", absentOption: "Side by side", forTypes: ["GetApp"],
+    valueMap: [{ option: "One under another", stored: "stacked" }],
+  },
   [appStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [appStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  [appContent + "open-the-app-link-text"]: "NEEDS: a GetApp key and validator for the open-the-app link label.",
-  [appStyle + "arrange"]: "NEEDS: a GetApp key and validator for the arrangement of its store buttons.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
