@@ -91,7 +91,7 @@ it.skipIf(!stored.length)("saves the payment sheet's own timed price list from t
 // INT-M19 ruling: every other Checkout keeps the catalogue's single Offer-from select.
 it.skipIf(!stored.length)("keeps only the Offer from select for a Checkout that shows its plans", () => {
   const part = JSON.parse(JSON.stringify(stored[0]!)) as typeof stored[number];
-  part.props.show = { ...part.props.show, plans: true };
+  part.props.show = { ...(part.props.show as Record<string, unknown>), plans: true };
   const before = JSON.stringify(part);
   const { client, document } = panel("part-checkout");
   client.select(part);
