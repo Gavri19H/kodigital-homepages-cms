@@ -3,16 +3,20 @@ import { DEFAULT_FRAME_TEMPLATE_ID, FRAME_TEMPLATES } from "../../../../public/l
 import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import { REDIRECT_LOOK_DEFAULTS } from "../../../../public/leadgen/redirect/look";
 import {
-  FUNNEL_TOKEN_ROLES, THEME_HEADLINE_PX_OPTIONS, THEME_HEADLINE_WEIGHTS, THEME_HEADLINE_WEIGHT_LABELS,
+  baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS, THEME_PX_RANGES,
+  THEME_RECORD_ROLE_TO_TOKEN_ROLE, THEME_HEADLINE_PX_OPTIONS, THEME_HEADLINE_WEIGHTS, THEME_HEADLINE_WEIGHT_LABELS,
   THEME_FONT_STACKS, THEME_RECORD_EXTRA_ROLE_KEYS, THEME_RECORD_ROLE_KEYS,
   type ThemeButtonDefaults, type ThemeCardDefaults,
 } from "../../../../public/leadgen/designs/theme";
 import { ALL_KEYS } from "../../../../public/leadgen/dynamic/keys";
 import { VISUAL_PALETTE } from "../../../../public/leadgen/dynamic/l6/theme-visuals";
+import { TOAST_DEFAULTS, TOAST_RADII, TOAST_STYLES } from "../../../../public/leadgen/dynamic/l5/looks";
+import { MOTION_ENTER_FROM, MOTION_SCREEN_FROM, MOTION_SPEED_MS } from "../../../../public/leadgen/dynamic/l5/theme-motion";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { mediaFieldMarkup } from "../../quotes-tabs/shared";
 import { redirectPreviewBoot, REDIRECT_PREVIEW_ISLAND_JS } from "../../quotes-tabs/redirect-preview";
 import { FRAME_HEADER_CONTROLS_SCRIPT, FUNNEL_LOGO_PICK_SCRIPT, REMOVE_QUESTION_CARD } from "../../quotes-tabs/templates";
+import { THEME_LIBRARY_ACTIONS } from "../../quotes-tabs/themes";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, inspectorClientScript } from "../engine";
 import { renderControl } from "../render";
@@ -85,6 +89,29 @@ const fontControls = [
   "theme-fonts/fonts/body-font",
 ] as const;
 
+const templateTab = "theme-templates/templates/";
+const popupTab = "theme-popups/pop-up-frame/";
+const chartTab = "theme-charts/charts/";
+const thisFunnel = "theme-library/this-funnel/";
+const library = "theme-library/library/";
+const preview = "theme-library/preview/";
+const buttonDefaults = "part-defaults/buttons/";
+const cardDefaults = "part-defaults/cards/";
+const fieldDefaults = "part-defaults/fields/";
+const shapes = "part-defaults/shapes/";
+const messages = "part-defaults/short-messages/";
+const checkout = "part-defaults/checkout-plans/";
+const motion = "part-defaults/motion/";
+const selectedAnswer = motion + "picked-answer-motion-stored-read-by-question-parts";
+const answerDefaults = "part-defaults/answers/stored-values-parts-start-from-kept-change-them-on-the-part";
+const sizeScale = "theme-fonts/sizes/size-scale-phone-desktop";
+const readabilityTable = "theme-colours/readable/readability-check-every-text-on-its-background";
+
+const chartTokens = {
+  line: "line", "fill-under-a-line": "fill", good: "good", middle: "mid", bad: "bad", labels: "labels",
+  track: "track", highlight: "highlight",
+} as const;
+
 function themeKey(keyId: string, owner: "theme" | "frame" | "quote-area:progress" = "theme") {
   const key = ALL_KEYS.find(def => def.id === keyId);
   if (key?.record !== owner) throw new Error(`Missing ${owner} key ${keyId}`);
@@ -128,6 +155,116 @@ function keyedField(id: string, owner: "frame" | "quote-area:progress", options:
 }
 
 const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
+const radiusSteps = choices({ Small: "sm", Medium: "md", Large: "lg", "Extra large": "xl", Pill: "full" });
+const fillStyles = choices({ Filled: "fill", Outline: "outline", Soft: "soft" });
+
+function savedField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
+  return { kind: "scalar", owner: "theme", key: "existing:" + path, path, ...options };
+}
+function inlineField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
+  return { ...savedField(path, options), owner: "funnel-theme" };
+}
+function savedKey(id: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
+  const key = themeKey(id);
+  return { kind: "scalar", owner: "theme", key: key.id, path: key.path, ...options };
+}
+const act = (action: string): Binding => ({ kind: "action", action });
+const readout = (describe: string, source: "usage" | "computed" = "computed"): Binding =>
+  ({ kind: "readonly", source, describe });
+const exactSizes: Record<string, Binding> = {};
+for (const [tab, prefix, fields] of [
+  [buttonDefaults, "button_defaults", { height: "min_height_px", padding: "padding_px", "space-between": "gap_px",
+    "border-thickness": "border_width_px", "corner-radius": "radius_px" }],
+  [cardDefaults, "card_defaults", { padding: "padding_px", margin: "margin_px",
+    "border-thickness": "border_width_px", "corner-radius": "radius_px" }],
+] as const) {
+  for (const [label, key] of Object.entries(fields)) {
+    exactSizes[tab + "exact-sizes/" + label] = inlineField(prefix + "." + key, { number: THEME_PX_RANGES[key] });
+  }
+}
+
+const inheritedSwitches = [
+  { id: popupTab + "tap-outside-closes-the-pop-up", path: themeKey("K7b-28").path },
+  { id: motion + "respect-reduce-motion-on-phones", path: "dyn.motion.reduce" },
+] as const;
+const switchBindings = Object.fromEntries(inheritedSwitches.map(({ id, path }) => [id, {
+  kind: "widget", owner: "theme", widget: "dyn-group", config: { groupKey: path },
+  covers: [id], owns: [path],
+} satisfies Binding]));
+
+const themeDetailBindings: Record<string, Binding> = {
+  [readabilityTable]: { kind: "readonly", owner: "theme", source: "check", describe: "Theme manager readability results" },
+  [sizeScale]: { kind: "readonly", owner: "theme", source: "computed", describe: "Resolved text sizes" },
+  [templateTab + "this-funnel-uses"]: act("choose-frame-template"),
+  [templateTab + "btns-2"]: act("frame-template-dialog"),
+  [templateTab + "default-for-new-funnels-in-this-quiz"]: act("quiz-default-template"),
+  [templateTab + "saved-templates"]: readout("Saved template usage", "usage"),
+  [templateTab + "built-in-templates"]: readout("Built-in page templates"),
+  [templateTab + "apply-dialog/apply-to"]: act("frame-template-scope"),
+  [popupTab + "shape"]: savedKey("K7b-30", { valueMap: choices({
+    "Card over dimmed page": "card", "Sheet from bottom": "sheet", "Full screen": "full",
+    "Sheet on phones, card on desktop": "sheet_card", "Small toast": "toast",
+  }) }),
+  [popupTab + "corners"]: savedField("dyn.popups.corner", {
+    absentOption: "Funnel default", valueMap: choices({ Square: "none", Small: "small", Medium: "medium", Large: "large" }),
+  }),
+  [popupTab + "shadow"]: savedField("dyn.popups.shadow", { valueMap: choices({ None: "none", Soft: "soft", Strong: "strong" }) }),
+  [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { number: { min: 0, max: 90, step: 1 } }),
+  // popup.ts paints the panel with --lg-card. ThemeRecord roles.card supplies that colour.
+  [popupTab + "panel-colour"]: savedField("roles.card"),
+  [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
+  ...switchBindings,
+  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { number: { min: 280, max: 720, step: 1 } }),
+  ...Object.fromEntries(Object.entries(chartTokens).map(([id, token]) => [chartTab + id, savedField("dyn.visuals." + token, { absentOption: "" })])),
+  [thisFunnel + "theme"]: act("assign-saved-theme"),
+  [thisFunnel + "applies-to"]: act("theme-assignment-scope"),
+  [thisFunnel + "btns-3"]: act("funnel-theme-library"),
+  [library + "saved-themes"]: readout("Saved theme usage", "usage"),
+  [library + "theme-name"]: savedField("name"),
+  [library + "btns-3"]: act("edit-theme-library"),
+  [preview + "preview-this-funnel-in"]: act("preview-saved-funnel"),
+  [preview + "saved-funnels"]: readout("Saved funnels for preview"),
+  [preview + "show-on"]: act("theme-preview-device"),
+  [preview + "btns-5"]: act("use-preview-theme"),
+  [buttonDefaults + "background"]: inlineField("button_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Button" }),
+  [buttonDefaults + "text"]: inlineField("button_defaults.text_role", { colour: "theme-role", absentOption: "Theme: Button text" }),
+  [buttonDefaults + "corners"]: inlineField("button_defaults.radius", { valueMap: radiusSteps }),
+  [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
+  [buttonDefaults + "size"]: savedField("controls.button_size", { valueMap: sizes }),
+  [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
+  ...exactSizes,
+  [answerDefaults]: readout("Answer part defaults"),
+  [cardDefaults + "background"]: inlineField("card_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Cards and pop-ups" }),
+  [cardDefaults + "border"]: inlineField("card_defaults.border_role", { colour: "theme-role", absentOption: "Theme: Border" }),
+  [cardDefaults + "corners"]: inlineField("card_defaults.radius", { valueMap: radiusSteps }),
+  [cardDefaults + "shadow"]: inlineField("card_defaults.shadow", {
+    valueMap: choices({ None: "none", Small: "sm", Medium: "md", Large: "lg", "Extra large": "xl" }),
+  }),
+  [fieldDefaults + "field-height"]: savedField("controls.field_height", { valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }) }),
+  [fieldDefaults + "field-look"]: themeChoice("K8a-16", choices({ Outline: "outline", Filled: "filled", Underline: "underline" })),
+  [fieldDefaults + "label"]: themeChoice("K8a-17", choices({ "Above the field": "above_field", "Inside the field": "inside_field" })),
+  [fieldDefaults + "focus-colour"]: savedKey("K8a-18", { colour: "theme-role", absentOption: "Theme: Brand" }),
+  [shapes + "shadows"]: inlineField("scales.shadow", { valueMap: choices({ None: "none", Low: "low", Medium: "mid", High: "high" }) }),
+  [shapes + "spacing"]: inlineField("scales.spacing", { valueMap: choices({ Compact: "compact", Regular: "regular", Roomy: "roomy" }) }),
+  [messages + "style"]: savedField("dyn.toast.style", { valueMap: choices({ Soft: "soft", Solid: "solid", Outline: "outline" }) }),
+  [messages + "corners"]: savedField("dyn.toast.corner", { valueMap: choices({ Rounded: "rounded", Pill: "pill", Square: "square" }) }),
+  [messages + "position"]: savedField("dyn.toast.place", {
+    valueMap: choices({ "Under the answers": "inline", "Top of the screen": "top", "Bottom of the screen": "bottom" }),
+  }),
+  [messages + "btns-5"]: act("preview-answer-message"),
+  [checkout + "plans-shown-as"]: savedField("dyn.checkout.plans", { valueMap: choices({ Cards: "cards", List: "list", Tabs: "tabs" }) }),
+  [checkout + "picked-plan"]: savedField("dyn.checkout.selected", { valueMap: choices({ Outline: "outline", Filled: "filled", Tick: "tick" }) }),
+  [checkout + "badge-colour"]: savedField("dyn.checkout.badge", { colour: "theme-role", absentOption: "Theme: Accent" }),
+  [checkout + "crossed-price"]: savedField("dyn.checkout.crossed", {
+    valueMap: choices({ Strike: "strike", "Strike, muted": "strike_muted", "Strike in colour": "strike_colour" }),
+  }),
+  [checkout + "crossed-price-colour"]: savedField("dyn.checkout.crossed_colour", { colour: "theme-role", absentOption: "Theme: Error" }),
+  [motion + "speed"]: savedField("dyn.motion.speed", { valueMap: choices({ Calm: "calm", Normal: "normal", Quick: "quick" }) }),
+  [motion + "how-parts-appear"]: savedField("dyn.motion.enter", { valueMap: choices({ "Fade up": "fade_up", "Slide in": "slide", Pop: "pop", None: "none" }) }),
+  [motion + "change-to-the-next-screen"]: savedField("dyn.motion.screen", { valueMap: choices({ Fade: "fade", Slide: "slide", None: "none" }) }),
+  [selectedAnswer]: { kind: "widget", widget: "dyn-group", owner: "theme", config: { groupKey: "theme_picked_answer" },
+    covers: [selectedAnswer], owns: ["button_style.selected", "dyn.motion.selected"] },
+};
 const alignment = choices({ Left: "left", Centre: "center", Right: "right" });
 const phonePositions = choices({ "Top of page": "top", "Under the header": "under_header" });
 const counterPlace = themeKey("K8a-05", "quote-area:progress");
@@ -375,6 +512,8 @@ function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Bi
   const inline = owner === "funnel-theme";
   const config = { record: inline ? "inline" : "theme-record" };
   return {
+    [buttonDefaults + "default-look"]: inline ? inlineField("button_defaults.fill", { valueMap: fillStyles })
+      : savedField("button_style.fill", { valueMap: fillStyles }),
     [colourControls[0]]: {
       kind: "widget", widget: "colour", owner, config, covers: colourControls,
       owns: inline ? FUNNEL_TOKEN_ROLES.map(role => `palette.${role}`) : [
@@ -437,7 +576,845 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
       option.textContent = px + ' px';
       select.appendChild(option);
     });
-  }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}`;
+  }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}
+  ${themeDefaultsClientScript()}\n${themeLibraryClientScript()}\n${themeTablesScript}`;
+}
+
+// The saved-theme manager already produces both tables using the live token resolver and publish check.
+// Read its rendered cells when a table is opened, without substituting catalogue example rows.
+const themeTablesScript = `(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  if (!inspector) return;
+  function table(id, describe, tab, source, selector) {
+    var field = document.querySelector('[data-insp-control="' + id + '"]');
+    if (!field) return;
+    var panel = field.closest('[data-insp-entry]'), section = field.closest('[data-insp-tab]');
+    var sourceId, cached, rows = [], sequence = 0;
+    function read(doc) {
+      var table = doc.getElementById(source);
+      var body = table && table.querySelector('tbody');
+      return !body ? [] : Array.prototype.map.call(body.querySelectorAll(selector), function (row) {
+        return Array.prototype.map.call(row.children, function (cell) { return cell.textContent; });
+      });
+    }
+    function show(record) {
+      var id = record.id;
+      var signature = JSON.stringify(record);
+      if (sourceId !== signature) { sourceId = signature; rows = []; cached = ''; ++sequence; }
+      if (!section.hidden && id && cached !== id) {
+        var current = document.getElementById('tm-readability');
+        if (current && current.getAttribute('data-theme-id') === id) {
+          rows = read(document);
+        } else if (typeof fetch === 'function' && typeof DOMParser === 'function') {
+          cached = id;
+          var version = ++sequence;
+          fetch('/admin/leadgen/themes?theme=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (res) {
+            if (!res.ok) throw new Error('Could not load the theme.');
+            return res.text();
+          }).then(function (html) {
+            if (version !== sequence) return;
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var scope = doc.getElementById('tm-readability');
+            if (!scope || scope.getAttribute('data-theme-id') !== id) throw new Error('Theme unavailable.');
+            rows = read(doc);
+            inspector.readonly(describe, show);
+          }).catch(function () {
+            if (version !== sequence) return;
+            rows = [['Could not load the saved theme. Reopen this tab to retry.']];
+            inspector.readonly(describe, show);
+            cached = '';
+          });
+        }
+      }
+      return { rows: rows };
+    }
+    inspector.readonly(describe, show);
+    var button = panel.querySelector('[data-insp-tab-btn="' + tab + '"]');
+    button.addEventListener('click', function () {
+      Promise.resolve().then(function () { inspector.readonly(describe, show); });
+    });
+  }
+  table(${jsonForScriptTag(readabilityTable)}, 'Theme manager readability results', 'Readable', 'tm-read-results', '[data-tm-read-pair]');
+  table(${jsonForScriptTag(sizeScale)}, 'Resolved text sizes', 'Sizes', 'tm-size-scale', 'tr');
+}());`;
+
+function themeDefaultsClientScript(): string {
+  const base = Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTokenForRole(getFunnelDesign(), role)]));
+  // theme-dyn.ts scaleFillRoles. primary-dark is derived by the design, not one of the 14 roles.
+  const visualNames = { brand_primary: "primary", card_background: "card", accent: "accent", success: "success",
+    error: "error", text_primary: "text", surface_wash: "primary-wash", border: "border" } as const;
+  return `(function () {
+    var inspector = window.__LG_INSPECTOR__;
+    function field(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
+    function panel(id) { return document.querySelector('[data-insp-entry="' + id + '"]'); }
+    if (!inspector || !(panel('theme-charts') || panel('theme-popups') || panel('part-defaults'))) return;
+    var roles = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
+    var base = ${jsonForScriptTag(base)};
+    var boot = document.getElementById('lg-quote-data');
+    if (boot) base = Object.assign({}, base, JSON.parse(boot.textContent).base_tokens);
+    var bridge = ${jsonForScriptTag(THEME_RECORD_ROLE_TO_TOKEN_ROLE)};
+    var visualNames = ${jsonForScriptTag(visualNames)};
+    var charts = ${jsonForScriptTag(chartTokens)};
+    function hex(value) {
+      if (typeof value !== 'string') return '';
+      return value.toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3');
+    }
+    function kept(slot, value) {
+      var out = slot.querySelector('[data-insp-custom-kept]');
+      if (out) slot.removeChild(out);
+      if (value === undefined) return;
+      out = document.createElement('output'); out.setAttribute('data-insp-custom-kept', '');
+      out.setAttribute('title', typeof value === 'string' ? value : JSON.stringify(value));
+      out.textContent = 'Custom (kept)'; slot.appendChild(out);
+    }
+    function writeLeaf(record, path, value) {
+      var parent = record;
+      for (var i = 0; i < path.length - 1; i++) {
+        if (!parent[path[i]] && value === undefined) return;
+        parent = parent[path[i]] || (parent[path[i]] = {});
+      }
+      var key = path[path.length - 1];
+      if (value === undefined) delete parent[key]; else parent[key] = value;
+    }
+    function palette(record) {
+      var result = Object.assign({}, base, record.extra_roles);
+      Object.keys(bridge).forEach(function (key) {
+        if (record.roles && record.roles[key]) result[bridge[key]] = record.roles[key];
+      });
+      return result;
+    }
+    function colourChoices(id, colours, stored, chart) {
+      var row = field(id);
+      if (!row) return;
+      var select = row.querySelector('select');
+      var outgoing = select.value;
+      select.textContent = '';
+      function add(value, label, swatch) {
+        var option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        if (swatch) option.setAttribute('data-insp-colour', swatch);
+        select.appendChild(option);
+        return option;
+      }
+      if (chart) add('', 'Theme default');
+      Object.keys(roles).forEach(function (role) {
+        var rgb = hex(colours[role]);
+        var value = chart && visualNames[role] || rgb;
+        add(value, roles[role], rgb);
+      });
+      // Keep a stored literal (including case or shorthand) when it already represents a theme colour.
+      if (typeof stored === 'string' && stored.charAt(0) === '#' && !Array.prototype.some.call(select.querySelectorAll('option'), function (o) { return o.value === stored; })) {
+        var match = Object.keys(roles).find(function (role) { return hex(colours[role]) === hex(stored); });
+        if (match) add(stored, roles[match], stored);
+      }
+      // The engine flushes the previous record before populating the next one.
+      // Retain its current choice until populateScalar removes the temporary option.
+      if (outgoing && !Array.prototype.some.call(select.querySelectorAll('option'), function (o) { return o.value === outgoing; })) {
+        add(outgoing, outgoing).setAttribute('data-insp-record-option', '');
+      }
+      select.value = outgoing;
+    }
+    function prepare(entry, record) {
+      if (!record || (entry !== 'theme-charts' && entry !== 'theme-popups')) return;
+      var colours = palette(record);
+      if (entry === 'theme-charts') {
+        var visuals = record.dyn && record.dyn.visuals || {};
+        Object.keys(charts).forEach(function (suffix) {
+          colourChoices(${jsonForScriptTag(chartTab)} + suffix, colours, visuals[charts[suffix]], true);
+        });
+      } else if (entry === 'theme-popups') {
+        colourChoices(${jsonForScriptTag(popupTab + "panel-colour")}, colours, record.roles && record.roles.card, false);
+      }
+    }
+    var registry = window.__LG_STUDIO_DYN__ || (window.__LG_STUDIO_DYN__ = {
+      _groups: Object.create(null), group: function (key, impl) { this._groups[key] = impl; }
+    });
+    // These switches inherit On. An untouched or reverted switch must keep the original representation.
+    ${jsonForScriptTag(inheritedSwitches)}.forEach(function (spec) {
+      var row = field(spec.id);
+      if (!row) return;
+      var slot = row.querySelector('[data-insp-widget-slot]'), caption = row.querySelector('.form-label');
+      var label = document.createElement('label'); label.className = 'lg-insp-toggle';
+      var input = document.createElement('input');
+      input.setAttribute('type', 'checkbox'); input.setAttribute('role', 'switch'); input.setAttribute('data-insp-input', '');
+      input.setAttribute('aria-label', caption.textContent); label.appendChild(input); label.appendChild(caption); slot.appendChild(label);
+      var path = spec.path.split('.'), first;
+      input.addEventListener('change', function () { kept(slot); });
+      registry.group(spec.path, {
+        populate: function (record) {
+          var group = record.dyn && record.dyn[path[1]];
+          first = group && group[path[2]];
+          input.checked = first !== false;
+          input.indeterminate = first !== undefined && typeof first !== 'boolean';
+          kept(slot, input.indeterminate ? first : undefined);
+        },
+        collect: function (record) {
+          writeLeaf(record, path, input.checked === (first !== false) ? first : input.checked);
+        }
+      });
+    });
+    // A saved-theme reference and inline settings are mutually exclusive in validateTheme.
+    var inlineReference = 'This funnel uses a saved theme. Use the Themes tab to make an inline copy.';
+    function protectReference(entry, record, target) {
+      if (entry !== 'part-defaults') return;
+      var active = panel(entry);
+      var reference = target && target.owner === 'funnel-theme' && record && record.theme_id;
+      var hint = active.querySelector('[data-insp-reference-hint]');
+      if (reference && !hint) {
+        hint = document.createElement('p'); hint.className = 'form-help';
+        hint.setAttribute('data-insp-reference-hint', ''); hint.textContent = inlineReference;
+        active.appendChild(hint);
+      } else if (!reference && hint) active.removeChild(hint);
+      Array.prototype.forEach.call(active.querySelectorAll('[data-insp-control]'), function (row) {
+        var binding = definitions[row.getAttribute('data-insp-control')];
+        if (!binding || binding.owner !== 'funnel-theme') return;
+        Array.prototype.forEach.call(row.querySelectorAll('[data-insp-reference-disabled]'), function (node) {
+          node.removeAttribute('data-insp-reference-disabled');
+          if (!row.hasAttribute('data-insp-unavailable')) node.removeAttribute('disabled');
+        });
+        if (!reference) return;
+        Array.prototype.forEach.call(row.querySelectorAll('[data-insp-input], [data-insp-option]'), function (node) {
+          if (node.disabled) return;
+          node.setAttribute('disabled', ''); node.setAttribute('data-insp-reference-disabled', '');
+        });
+      });
+    }
+    var definitions = JSON.parse(document.getElementById('lg-inspector-bootstrap').textContent).bindings;
+    var secondaryTheme, themeProvider;
+    var register = inspector.records;
+    inspector.records = function (name, provider) {
+      if (name === 'funnel-theme') return register.call(inspector, name, Object.assign({}, provider, { read: function () {
+        function inline(value) { return value && value.theme_id ? null : value; }
+        var value = provider.read();
+        return value && typeof value.then === 'function' ? value.then(inline) : inline(value);
+      } }));
+      if (name !== 'theme') return register.apply(inspector, arguments);
+      themeProvider = provider;
+      secondaryTheme = null;
+      return register.call(inspector, name, Object.assign({}, provider, { read: function () {
+        function remember(record) {
+          if (themeProvider === provider) {
+            secondaryTheme = record;
+            ['theme-charts', 'theme-popups'].forEach(function (entry) {
+              if (panel(entry) && !panel(entry).hidden) prepare(entry, record);
+            });
+          }
+          return record;
+        }
+        var result = provider.read();
+        return result && typeof result.then === 'function' ? result.then(remember) : remember(result);
+      } }));
+    };
+    ['populate', 'openView'].forEach(function (method) {
+      var open = inspector[method];
+      inspector[method] = function (entry, record, target) {
+        prepare(entry, target && target.owner === 'theme' ? record : secondaryTheme);
+        var result = open.apply(inspector, arguments);
+        protectReference(entry, record, target);
+        return result;
+      };
+    });
+    if (!panel('part-defaults')) return;
+    inspector.readonly('Answer part defaults', function (record) {
+      var buttons = record.button_style || record.button_defaults || {};
+      var dyn = record.dyn || {};
+      return { rows: [['Answer layout', buttons.layout || 'grid'], ['Picked answer', buttons.selected || 'wash'],
+        ['Picture tiles', 'Shape, label style, band colour and tick are set on the part'], ['Number answers', dyn.number_look && dyn.number_look.look || 'field']] };
+    });
+    var selectedId = ${jsonForScriptTag(selectedAnswer)};
+    var slot = field(selectedId).querySelector('[data-insp-widget-slot]');
+    var sample = document.createElement('div');
+    sample.innerHTML = ${groupInput(selectedAnswer)};
+    slot.appendChild(sample.querySelector('[role="group"]'));
+    var buttons = slot.querySelectorAll('[data-insp-option]');
+    var picked, initial, initialStyle, initialMotion;
+    function press(value) {
+      picked = value;
+      Array.prototype.forEach.call(buttons, function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option').toLowerCase() === value));
+      });
+    }
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.addEventListener('click', function () {
+        kept(slot);
+        press(button.getAttribute('data-insp-option').toLowerCase());
+        inspector.onInput(selectedId);
+      });
+    });
+    registry.group('theme_picked_answer', {
+      populate: function (record) {
+        var motion = record.dyn && record.dyn.motion || {};
+        var style = initialStyle = record.button_style && record.button_style.selected;
+        initialMotion = motion.selected;
+        var unknown = style !== undefined && ['mark', 'wash'].indexOf(style) < 0 ? style
+          : motion.selected !== undefined && ['filled', 'outline', 'tick'].indexOf(motion.selected) < 0 ? motion.selected : undefined;
+        initial = unknown !== undefined ? null : style === 'mark' ? 'tick'
+          : motion.selected === 'outline' ? 'outline' : 'filled';
+        kept(slot, unknown);
+        press(initial);
+      },
+      collect: function (record) {
+        // Same two-field projection as the Motion tab's tmExtraPatch in dynamic/l5/theme-tab.ts.
+        var wanted = picked === 'tick' ? 'mark' : 'wash';
+        var style = picked === initial || wanted === (initialStyle || 'wash') ? initialStyle : wanted;
+        writeLeaf(record, ['button_style', 'selected'], style);
+        writeLeaf(record, ['dyn', 'motion', 'selected'], picked === initial ? initialMotion : picked);
+      }
+    });
+    function choice(id, fallback) {
+      var selected = field(id).querySelector('[data-insp-option][aria-pressed="true"]');
+      var value = selected && definitions[id].valueMap.find(function (option) {
+        return option.option === selected.getAttribute('data-insp-option');
+      });
+      return value ? value.stored : fallback;
+    }
+    var timer, toast;
+    inspector.action('preview-answer-message', function () {
+      if (timer) window.clearTimeout(timer);
+      if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
+      var styles = ${jsonForScriptTag(TOAST_STYLES)}, radii = ${jsonForScriptTag(TOAST_RADII)};
+      var defaults = ${jsonForScriptTag(TOAST_DEFAULTS)}, tab = ${jsonForScriptTag(messages)};
+      var style = styles[choice(tab + 'style', defaults.style)];
+      var place = choice(tab + 'position', defaults.place);
+      var frame = document.querySelector('.tm-canvas-frame');
+      var doc = frame && frame.contentDocument || document;
+      var host = doc.querySelector('[data-lg-section]') || field(tab + 'btns-5');
+      toast = host.ownerDocument ? host.ownerDocument.createElement('div') : document.createElement('div');
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('data-l2-toast', place);
+      toast.textContent = 'Answer received';
+      Object.assign(toast.style, { padding: '.75rem 1rem', width: 'fit-content', background: style.bg, color: style.fg,
+        border: style.border, boxShadow: style.shadow, borderRadius: radii[choice(tab + 'corners', defaults.corner)] });
+      if (place !== 'inline') {
+        toast.style.position = 'fixed'; toast.style[place] = '1rem'; toast.style.zIndex = '101';
+      }
+      host.appendChild(toast);
+      timer = window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 3000);
+    });
+    var playing = [];
+    inspector.action('replay-motion', function () {
+      playing.forEach(function (a) { a.cancel(); });
+      playing = [];
+      var tab = ${jsonForScriptTag(motion)};
+      if (field(tab + 'respect-reduce-motion-on-phones').querySelector('input').checked &&
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var frame = document.querySelector('.tm-canvas-frame');
+      var screen = frame && frame.contentDocument && frame.contentDocument.querySelector('[data-lg-section]');
+      var sample = screen || field(tab + 'btns-5');
+      var timing = { duration: ${jsonForScriptTag(MOTION_SPEED_MS)}[choice(tab + 'speed', 'normal')], easing: 'ease-out' };
+      function play(node, name, transforms) {
+        if (node && node.animate && name !== 'none') playing.push(node.animate(
+          [{ opacity: 0, transform: transforms[name] }, { opacity: 1, transform: 'none' }], timing));
+      }
+      play(sample, choice(tab + 'change-to-the-next-screen', 'fade'), ${jsonForScriptTag(MOTION_SCREEN_FROM)});
+      Array.prototype.forEach.call(screen ? screen.querySelectorAll('[data-component-type]') : sample.querySelectorAll('button'),
+        function (part) { play(part, choice(tab + 'how-parts-appear', 'fade_up'), ${jsonForScriptTag(MOTION_ENTER_FROM)}); });
+    });
+  }());`;
+}
+
+function themeLibraryClientScript(): string {
+  // Keep the immutable code templates separate from saved D1 records, including records copied from a built-in.
+  const builtins = Object.values(FRAME_TEMPLATES).map(({ id, label, defaults }) => ({ id, label, defaults }));
+  return `(function () {
+    var inspector = window.__LG_INSPECTOR__;
+    var templatesPage = document.querySelector('[data-insp-entry="theme-templates"]');
+    var libraryPage = document.querySelector('[data-insp-entry="theme-library"]');
+    if (!inspector || !(templatesPage || libraryPage)) return;
+    ${THEME_LIBRARY_ACTIONS}
+    var templates = ${jsonForScriptTag(templateTab)}, assignment = ${jsonForScriptTag(thisFunnel)};
+    var library = ${jsonForScriptTag(library)}, preview = ${jsonForScriptTag(preview)};
+    var api = '/api/admin/leadgen', builtin = ${jsonForScriptTag(builtins)};
+    var savedTemplates = [], themes = [], quotes = [], selectedTheme = '', quiz, funnel, version;
+    var templateScope, themeScope, previewFunnel, device = 'Phone', epoch = 0, previewEpoch = 0;
+    var loaded = '', boundTarget = '', pendingRead, modal;
+    function field(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
+    function select(id) { return field(id).querySelector('select'); }
+    function readBoot(id) {
+      var node = document.getElementById(id);
+      return node ? JSON.parse(node.textContent || '{}') : {};
+    }
+    function param(name, source) {
+      var found = (source || '').match(new RegExp('[?&#]' + name + '=([^&#]*)'));
+      return found ? decodeURIComponent(found[1]) : '';
+    }
+    function target() {
+      var boot = readBoot('lg-quote-data'), board = readBoot('lg-board-data'), location = window.location || {};
+      var carried = param('funnel', location.hash) || param('funnel', location.search);
+      var root = document.querySelector('[data-insp-root]');
+      var quote = boot.quote_public_id || board.quote_public_id || root.getAttribute('data-insp-quote-id') || '';
+      return { quote: quote, funnel: carried || boot.funnel_public_id || '',
+        version: param('variant', location.search) || (carried && carried !== boot.funnel_public_id ? '' : boot.selected_variant) || '' };
+    }
+    function sameId(a, b) { return a != null && b != null && String(a) === String(b); }
+    function byId(rows, id) { return rows.find(function (r) { return sameId(r.public_id, id) || sameId(r.id, id); }); }
+    function request(path, method, body) {
+      return libraryRequest(api + path, { method: method || 'GET', credentials: 'same-origin',
+        headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body) });
+    }
+    function status(page, text) {
+      var out = page.querySelector('[data-theme-screen-status]');
+      if (!out) {
+        out = document.createElement('p'); out.setAttribute('role', 'status'); out.setAttribute('data-theme-screen-status', '');
+        page.appendChild(out);
+      }
+      out.textContent = text || ''; out.hidden = !text;
+    }
+    function options(input, items, current, empty) {
+      input.textContent = '';
+      function add(value, label, kept) {
+        var opt = document.createElement('option'); opt.value = value; opt.textContent = label;
+        if (kept) { opt.disabled = true; opt.setAttribute('data-insp-custom-kept', ''); opt.setAttribute('title', value); }
+        input.appendChild(opt);
+      }
+      add('', empty);
+      items.forEach(function (row) { add(String(row[0]), row[1]); });
+      if (current && !items.some(function (row) { return sameId(row[0], current); })) add(String(current), 'Custom (kept)', true);
+      input.value = current == null ? '' : String(current);
+    }
+    function chips(id, value, disabled) {
+      Array.prototype.forEach.call(field(id).querySelectorAll('[data-insp-option]'), function (button) {
+        var label = button.getAttribute('data-insp-option');
+        button.setAttribute('aria-pressed', String(label === value));
+        button.disabled = label === disabled;
+      });
+    }
+    function publish(name, rows) {
+      inspector.readonly(name, function () { return { rows: rows }; });
+    }
+    function addButton(parent, caption, run) {
+      var button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn btn-sm btn-outline'; button.textContent = caption;
+      button.addEventListener('click', run); parent.appendChild(button);
+    }
+    function safe(page, run) {
+      if (page.themeScreenBusy) return;
+      page.themeScreenBusy = true;
+      var generation = epoch;
+      return Promise.resolve(pendingRead).then(function () {
+        if (page.hidden || generation !== epoch) return;
+        if (boundTarget !== JSON.stringify(target())) return loadPage(page, false);
+        return run();
+      }).catch(function (error) {
+        if (generation === epoch) {
+          status(page, error.message || 'Could not complete the change.');
+          if (page === templatesPage) paintTemplates(); else paintLibrary();
+        }
+      }).then(function () { page.themeScreenBusy = false; });
+    }
+    function templateName(id) { var tpl = byId(savedTemplates, id); return tpl && tpl.name; }
+    function numberLabel(count, unit) { return count + ' ' + unit + (count === 1 ? '' : 's'); }
+    function paintTemplates() {
+      var uses = select(templates + 'this-funnel-uses'), defaultSelect = select(templates + 'default-for-new-funnels-in-this-quiz');
+      var opts = savedTemplates.map(function (tpl) { return [tpl.id, tpl.name]; });
+      var perVersion = templateScope === 'This version only';
+      var pointer = perVersion && version ? version.frame_template_id : funnel && funnel.frame_template_id;
+      var fallback = templateName(perVersion && funnel && funnel.frame_template_id) || templateName(quiz && quiz.default_template_id);
+      var global = savedTemplates.find(function (tpl) { return tpl.is_default; });
+      options(uses, opts, pointer, 'Inherited' + (fallback || global ? ' · ' + (fallback || global.name) : ''));
+      uses.disabled = !funnel;
+      var chosenDefault = byId(savedTemplates, quiz && quiz.default_template_id);
+      options(defaultSelect, opts, chosenDefault ? chosenDefault.id : quiz && quiz.default_template_id, 'Use the global default');
+      defaultSelect.disabled = !quiz;
+      chips(templates + 'apply-dialog/apply-to', templateScope, version ? '' : 'This version only');
+      // Migration 0049 reserves IDs 1–6 for the built-ins. Copies receive new record IDs.
+      var own = savedTemplates.filter(function (tpl) { return tpl.id > 6; });
+      publish('Saved template usage', own.map(function (tpl) {
+        var counts = tpl.used_by;
+        return [tpl.name, counts ? numberLabel(counts.funnels, 'funnel') + ' · ' + numberLabel(counts.versions, 'version') : ''];
+      }));
+      var savedList = field(templates + 'saved-templates').querySelectorAll('li');
+      own.forEach(function (tpl, i) {
+        if (!savedList[i]) return;
+        ['Rename', 'Copy', 'Delete'].forEach(function (label) {
+          addButton(savedList[i], label, function () {
+            safe(templatesPage, function () {
+              var path = '/frame-template-records/' + encodeURIComponent(tpl.public_id);
+              var op;
+              if (label === 'Copy') op = request(path + '/duplicate', 'POST');
+              else if (label === 'Rename') {
+                var name = window.prompt('New template name', tpl.name);
+                if (!name || name === tpl.name) return;
+                op = request(path, 'PATCH', { name: name });
+              } else {
+                if (!window.confirm('Delete ' + tpl.name + '?')) return;
+                op = request(path, 'DELETE');
+              }
+              return op.then(refresh);
+            });
+          });
+        });
+      });
+      publish('Built-in page templates', builtin.map(function (tpl) { return [tpl.label]; }));
+      var builtList = field(templates + 'built-in-templates').querySelectorAll('li');
+      builtin.forEach(function (tpl, i) {
+        if (builtList[i]) addButton(builtList[i], 'Copy', function () { safe(templatesPage, function () {
+          var name = window.prompt('Name the saved copy', tpl.label + ' (copy)');
+          if (name) return request('/frame-template-records', 'POST', { name: name, frame_json: tpl.defaults }).then(refresh);
+        }); });
+      });
+    }
+    // L8b-15's apply dialog previews the same target/body that is subsequently confirmed.
+    function applyTemplate(value) {
+      if (!funnel || (templateScope === 'This version only' && !version)) return;
+      var scoped = templateScope === 'This version only';
+      var pointer = scoped ? version.frame_template_id : funnel.frame_template_id;
+      var next = value === '' ? null : Number(value);
+      if ((pointer == null && next === null) || sameId(pointer, next)) return;
+      var body = { template_id: next }, identity = JSON.stringify(target()), scope = templateScope, generation = epoch;
+      if (scoped) { body.scope = 'variant'; body.variant_id = version.public_id; }
+      var path = '/funnels/' + encodeURIComponent(funnel.public_id) + '/apply-template';
+      return request(path, 'POST', Object.assign({}, body, { dry_run: true })).then(function (draft) {
+        if (generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
+        var label = templateName(next) || 'the inherited template';
+        if (!window.confirm(['Apply ' + label + ' to ' + scope.toLowerCase() + '?'].concat(draft.confirmations || []).join('\\n'))) return;
+        return request(path, 'POST', body).then(refresh);
+      }).finally(paintTemplates);
+    }
+    function saveFrame(ctx) {
+      if (!funnel) throw new Error('Choose a funnel first.');
+      var name = window.prompt('Name this template (up to 60 characters)', '');
+      if (!name) return;
+      var draft = ctx.owner === 'frame' ? inspector.collect(ctx.record) :
+        inspector.collectOwners().find(function (entry) { return entry.owner === 'frame'; });
+      var identity = JSON.stringify(target());
+      return request('/funnels/' + encodeURIComponent(funnel.public_id) + '/frame').then(function (data) {
+        if (JSON.stringify(target()) !== identity || templatesPage.hidden) return;
+        // Same sparse draft as currentEffectiveFrameForDraft in quotes-tabs/templates.ts.
+        // This includes the inspector's unsaved scalars and list rows.
+        var frame = Object.assign({}, draft ? draft.record : data.frame_config);
+        if (!frame.template && data.effective_frame) frame.template = data.effective_frame.template;
+        frame.version = 1;
+        return request('/frame-template-records', 'POST', { name: name, frame_json: frame }).then(refresh);
+      });
+    }
+    function selectedThemeId() {
+      var overrides = themeScope === 'This version only' && version && version.frame_overrides_json;
+      return overrides && overrides.theme_id || (funnel && funnel.theme_json && funnel.theme_json.theme_id) || '';
+    }
+    function assignTheme(id, inline) {
+      if (!funnel) return;
+      var isVersion = themeScope === 'This version only', source = target(), scope = themeScope, generation = epoch;
+      var fid = funnel.public_id, vid = version && version.public_id;
+      if (isVersion && !vid) return;
+      // PUT /variants/:id replaces its override object. Re-read and retain the other override groups.
+      return request('/quotes/' + encodeURIComponent(quiz.public_id)).then(function (latest) {
+        if (generation !== epoch || scope !== themeScope || JSON.stringify(source) !== JSON.stringify(target())) return;
+        var f = byId(latest.funnels, fid);
+        if (!f) throw new Error('The selected funnel is no longer available.');
+        if (isVersion) {
+          var v = byId(f.variants, vid);
+          if (!v) throw new Error('The selected version is no longer available.');
+          var current = v.frame_overrides_json || {};
+          if ((current.theme_id || '') === id) return;
+          var overrides = Object.assign({}, current);
+          if (id) overrides.theme_id = id; else delete overrides.theme_id;
+          return request('/variants/' + encodeURIComponent(vid), 'PUT', {
+            frame_overrides_json: overrides
+          });
+        }
+        var theme = id ? { theme_id: id } : (inline || {});
+        if (JSON.stringify(f.theme_json || {}) === JSON.stringify(theme)) return;
+        if (f.theme_json && !f.theme_json.theme_id &&
+          !window.confirm('Replace the inline theme of ' + f.funnel_name + '?')) return;
+        return request('/funnels/' + encodeURIComponent(fid) + '/theme', 'PUT', { theme_json: theme });
+      }).then(refresh);
+    }
+    function inventory() {
+      return quotes.reduce(function (rows, quote) {
+        return rows.concat(quote.funnels.map(function (f) { return { quote: quote, funnel: f }; }));
+      }, []).sort(function (a, b) {
+        return a.quote.quote_name.localeCompare(b.quote.quote_name) || a.funnel.funnel_name.localeCompare(b.funnel.funnel_name);
+      });
+    }
+    function themeName(id) { var theme = byId(themes, id); return theme ? theme.name : id ? 'Custom (kept)' : ''; }
+    function sourceTheme(f) {
+      var first = f.variants.find(function (v) { return v.status === 'active'; }) || f.variants[0];
+      var overrides = first && first.frame_overrides_json || {};
+      return overrides.theme_id ? { theme_id: overrides.theme_id } : f.theme_json;
+    }
+    function previewSource(id) {
+      return inventory().find(function (item) { return sameId(item.funnel.public_id, id); });
+    }
+    function paintLibrary() {
+      var items = inventory();
+      var opts = themes.map(function (t) { return [t.id, t.name]; });
+      var picker = select(assignment + 'theme');
+      options(picker, opts, themeScope === 'This version only' ? version && version.frame_overrides_json && version.frame_overrides_json.theme_id : selectedThemeId(),
+        themeScope === 'This version only' ? 'Inherit funnel theme' : funnel && funnel.theme_json && !funnel.theme_json.theme_id ? 'Own theme' : 'Base design');
+      picker.disabled = !funnel;
+      chips(assignment + 'applies-to', themeScope, version ? '' : 'This version only');
+      // Same active-funnel/active-version scan and winning theme as ui-theme-manager.ts:279–309.
+      var use = new Map();
+      items.forEach(function (item) {
+        var f = item.funnel;
+        if (f.status !== 'active') return;
+        f.variants.filter(function (v) { return v.status === 'active'; }).sort(function (a, b) {
+          return a.variant_label.localeCompare(b.variant_label) || a.id - b.id;
+        }).forEach(function (v, i) {
+          var id = v.frame_overrides_json && v.frame_overrides_json.theme_id || (f.theme_json && f.theme_json.theme_id);
+          if (!id) return;
+          var count = use.get(id) || { funnels: new Set(), live: false };
+          count.funnels.add(f.public_id); count.live = count.live || i === 0; use.set(id, count);
+        });
+      });
+      publish('Saved theme usage', themes.map(function (t) {
+        var usage = use.get(t.id);
+        return [t.name, usage ? numberLabel(usage.funnels.size, 'funnel') : '—', usage ? usage.live ? 'Live' : 'A/B' : 'Draft'];
+      }));
+      var table = field(library + 'saved-themes').querySelector('tbody').children;
+      themes.forEach(function (t, i) {
+        if (!table[i]) return;
+        var name = table[i].querySelector('td'); name.textContent = '';
+        addButton(name, t.name, function () { openRecord(t.id); });
+      });
+      options(select(preview + 'preview-this-funnel-in'), items.map(function (item) {
+        return [item.funnel.public_id, item.quote.quote_name + ' · ' + item.funnel.funnel_name];
+      }), previewFunnel, 'Choose a saved funnel…');
+      publish('Saved funnels for preview', items.map(function (item) {
+        var f = item.funnel, source = sourceTheme(f);
+        return [f.funnel_name, themeName(source && source.theme_id) || (source ? 'Own theme' : 'Base design')];
+      }));
+      var rows = field(preview + 'saved-funnels').querySelectorAll('li');
+      items.forEach(function (item, i) {
+        if (!rows[i]) return;
+        var label = rows[i].textContent;
+        rows[i].textContent = '';
+        addButton(rows[i], label, function () { choosePreview(item.funnel.public_id); });
+      });
+      chips(preview + 'show-on', device);
+    }
+    function choosePreview(id) {
+      previewFunnel = id;
+      select(preview + 'preview-this-funnel-in').value = id;
+      var holder = field(preview + 'show-on'), generation = ++previewEpoch;
+      var frame = holder.querySelector('iframe');
+      if (frame) holder.removeChild(frame);
+      var source = previewSource(id);
+      if (!source || !version) return;
+      // Preview the open version's sections using the chosen funnel's theme. The override is render-only.
+      var other = Object.assign({}, version.frame_overrides_json);
+      delete other.theme_id; delete other.theme;
+      var body = { mode: 'section', viewport: device === 'Phone' ? 'mobile' : 'desktop',
+        draft_theme: sourceTheme(source.funnel), draft_frame_overrides: other };
+      var site = document.getElementById('lg-site-select');
+      if (site && site.value) body.site_id = site.value;
+      return request('/variants/' + encodeURIComponent(version.public_id) + '/preview', 'POST', body).then(function (data) {
+        if (generation !== previewEpoch) return;
+        if (!data.preview || !data.preview.section_count) { status(libraryPage, 'This funnel has no section to preview.'); return; }
+        frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-same-origin');
+        frame.setAttribute('title', 'Live theme preview'); frame.style.width = device === 'Phone' ? '390px' : '1280px';
+        frame.style.maxWidth = '100%'; frame.style.height = '420px';
+        frame.setAttribute('srcdoc', '<!doctype html><meta charset="utf-8"><style>' + data.preview.css + '</style>' + data.preview.html);
+        holder.appendChild(frame);
+      }).catch(function (error) { if (generation === previewEpoch) status(libraryPage, error.message); });
+    }
+    function openRecord(id) {
+      var t = byId(themes, id);
+      if (!t || (selectedTheme === id && !libraryPage.hidden)) return;
+      if (inspector.changes().length) { status(libraryPage, 'Save your changes before opening another theme.'); return; }
+      inspector.populate('theme-library', t, { owner: 'theme' });
+    }
+    function closeDialog() { if (modal && modal.parentNode) modal.parentNode.removeChild(modal); modal = null; }
+    // Reuse the actual quote-editor dialogs for A/B. Their fork, allocation, preflight and save rules live there.
+    function nativeDialog(page, tab, selector, candidate) {
+      var t = target(), generation = epoch;
+      if (!quiz || !funnel) throw new Error('Choose a funnel first.');
+      closeDialog();
+      var url = '/admin/leadgen/quotes/' + encodeURIComponent(quiz.public_id) + '/edit?variant=' +
+        encodeURIComponent(version && version.public_id || '') + '#tab=' + tab + '&funnel=' + encodeURIComponent(funnel.public_id);
+      var local = document.querySelector(selector);
+      function invoke(doc, button) {
+        if (!doc || !button || button.disabled) return false;
+        if (candidate) {
+          var picker = doc.getElementById('lg-theme-preset-select'); if (!picker) return false;
+          picker.value = candidate; if (picker.value !== candidate) return false;
+        }
+        button.click(); return true;
+      }
+      if (local && !local.closest('[hidden], .lg-hidden, [data-insp-root]') && invoke(document, local)) return;
+      modal = document.createElement('dialog'); page.appendChild(modal);
+      var opened = modal;
+      function current() { return modal === opened && generation === epoch && JSON.stringify(target()) === JSON.stringify(t); }
+      function done() { closeDialog(); if (!page.hidden) refresh(); }
+      addButton(modal, 'Close', done);
+      modal.addEventListener('cancel', done);
+      var frame = document.createElement('iframe'); frame.setAttribute('title', tab === 'templates' ? 'Page templates' : 'Theme test');
+      frame.style.width = 'min(80vw, 1100px)'; frame.style.height = '72vh';
+      frame.addEventListener('load', function ready() {
+        if (!current()) return;
+        var doc = frame.contentDocument, button = doc && doc.querySelector(selector);
+        if (invoke(doc, button)) { frame.removeEventListener('load', ready); return; }
+        if (!button || !window.MutationObserver) return;
+        var observer = new window.MutationObserver(function () {
+          if (!current() || invoke(doc, button)) observer.disconnect();
+        });
+        observer.observe(button.parentNode, { attributes: true, childList: true, subtree: true });
+      });
+      frame.src = url; modal.appendChild(frame);
+      if (modal.showModal) modal.showModal(); else modal.setAttribute('open', '');
+    }
+    function fetchQuotes(current, page) {
+      return request('/quotes?page_size=100&page=' + page).then(function (result) {
+        // The quote detail already includes its funnels and versions. Reuse the open quiz without another read.
+        return Promise.all(result.items.map(function (item) {
+          return current && current.public_id === item.public_id ? current : request('/quotes/' + encodeURIComponent(item.public_id));
+        })).then(function (rows) {
+          return result.paging.has_next ? fetchQuotes(current, page + 1).then(function (more) { return rows.concat(more); }) : rows;
+        });
+      });
+    }
+    function loadPage(page, force) {
+      var t = target(), key = JSON.stringify([page === templatesPage ? 'templates' : 'library', t]);
+      if (loaded === key && !force) return pendingRead;
+      loaded = key;
+      var generation = ++epoch; ++previewEpoch; boundTarget = '';
+      status(page, '');
+      var quote = t.quote ? request('/quotes/' + encodeURIComponent(t.quote)) : Promise.resolve(null);
+      var load = page === templatesPage ? Promise.all([quote, request('/frame-template-records')]) :
+        Promise.all([quote, request('/themes'), quote.then(function (q) { return fetchQuotes(q, 1); })]);
+      pendingRead = load.then(function (result) {
+        if (generation !== epoch || JSON.stringify(target()) !== JSON.stringify(t)) return;
+        boundTarget = JSON.stringify(t);
+        quiz = result[0];
+        if (page === libraryPage) {
+          themes = result[1].items; quotes = result[2];
+          if (!quiz && t.funnel) quiz = quotes.find(function (q) { return byId(q.funnels, t.funnel); });
+        } else savedTemplates = result[1].items;
+        funnel = quiz && (byId(quiz.funnels, t.funnel || quiz.default_funnel_id) ||
+          (!t.funnel && quiz.funnels.length === 1 ? quiz.funnels[0] : null));
+        version = funnel && (t.version ? byId(funnel.variants, t.version) :
+          funnel.variants.find(function (v) { return v.status === 'active'; }));
+        if (!force || !version) {
+          templateScope = version ? 'This version only' : 'All versions of this funnel';
+          themeScope = version && version.frame_overrides_json && version.frame_overrides_json.theme_id ? 'This version only' : 'All versions';
+        }
+        if (page === templatesPage) paintTemplates();
+        else paintLibrary();
+      }).catch(function (error) {
+        if (generation !== epoch) return;
+        loaded = ''; status(page, error.message || 'Could not load the saved records.');
+      });
+      return pendingRead;
+    }
+    function refresh() {
+      var page = templatesPage && !templatesPage.hidden ? templatesPage : libraryPage;
+      return page && loadPage(page, true);
+    }
+    function changed(id, page, fn) {
+      var input = select(id);
+      input.addEventListener('change', function () {
+        var value = input.value;
+        if (!input.disabled) safe(page, function () { return fn(value); });
+      });
+    }
+    if (templatesPage) {
+      changed(templates + 'this-funnel-uses', templatesPage, applyTemplate);
+      changed(templates + 'default-for-new-funnels-in-this-quiz', templatesPage, function (value) {
+        if (!quiz) return;
+        var row = byId(savedTemplates, value);
+        if (row ? row.public_id === quiz.default_template_id : !quiz.default_template_id) return;
+        return request('/quotes/' + encodeURIComponent(quiz.public_id), 'PATCH', { default_template_id: row ? row.id : null }).then(refresh);
+      });
+      inspector.action('frame-template-scope', function (ctx) { templateScope = ctx.caption; paintTemplates(); });
+      inspector.action('frame-template-dialog', function (ctx) {
+        safe(templatesPage, function () {
+          if (ctx.caption === 'Apply a template…') return nativeDialog(templatesPage, 'templates', '#lg-tpl-apply-btn');
+          if (ctx.caption === 'Test two templates (A/B)…') return nativeDialog(templatesPage, 'templates', '#lg-tpl-ab-btn');
+          return saveFrame(ctx);
+        });
+      });
+    }
+    if (libraryPage) {
+      var nameId = library + 'theme-name';
+      changed(assignment + 'theme', libraryPage, function (value) {
+        if (!value && themeScope === 'All versions' && funnel && funnel.theme_json && !funnel.theme_json.theme_id) return;
+        return assignTheme(value);
+      });
+      changed(preview + 'preview-this-funnel-in', libraryPage, choosePreview);
+      inspector.action('theme-assignment-scope', function (ctx) { themeScope = ctx.caption; paintLibrary(); });
+      inspector.action('theme-preview-device', function (ctx) { device = ctx.caption; paintLibrary(); choosePreview(previewFunnel); });
+      inspector.action('use-preview-theme', function () { safe(libraryPage, function () {
+        var source = previewSource(previewFunnel);
+        if (!source) throw new Error('Choose a saved funnel to preview first.');
+        var theme = sourceTheme(source.funnel);
+        if (themeScope === 'This version only' && !(theme && theme.theme_id)) {
+          var identity = JSON.stringify(target()), scope = themeScope;
+          return saveFunnelTheme(source.funnel.public_id, source.funnel.funnel_name).then(function (item) {
+            if (item && scope === themeScope && identity === JSON.stringify(target())) return assignTheme(item.id);
+          });
+        }
+        return assignTheme(theme && theme.theme_id || '', theme);
+      }); });
+      inspector.action('funnel-theme-library', function (ctx) {
+        safe(libraryPage, function () {
+          if (!funnel) throw new Error('Choose a funnel first.');
+          if (ctx.caption === 'Save as a new theme') return saveFunnelTheme(funnel.public_id, funnel.funnel_name).then(function (item) {
+            if (item) return refresh().then(function () { openRecord(item.id); });
+          });
+          closeDialog(); modal = document.createElement('dialog'); libraryPage.appendChild(modal);
+          var picker = document.createElement('select'); picker.setAttribute('aria-label', 'Theme to test');
+          options(picker, themes.map(function (t) { return [t.id, t.name]; }), '', 'Choose a theme…'); modal.appendChild(picker);
+          addButton(modal, 'Test', function () { if (picker.value) safe(libraryPage, function () { nativeDialog(libraryPage, 'themes', '#lg-theme-ab-this', picker.value); }); });
+          addButton(modal, 'Cancel', closeDialog);
+          if (modal.showModal) modal.showModal(); else modal.setAttribute('open', '');
+        });
+      });
+      inspector.action('edit-theme-library', function (ctx) {
+        safe(libraryPage, function () {
+          var id = selectedTheme, record = byId(themes, id), path = '/themes/' + encodeURIComponent(id);
+          if (ctx.caption === 'New theme') {
+            var button = document.getElementById('tm-new-theme');
+            if (button) { button.click(); return; }
+            var blank = { name: 'New theme', roles: { brand_primary: '#1B3A5C', accent: '#2E6BB0', page_bg: '#FFFFFF',
+              card: '#FFFFFF', text: '#1A1F36', success: '#0E7C3A', error: '#B23A2C' },
+              typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
+              controls: { field_height: 'medium', button_size: 'm', corners: 'rounded' } };
+            return createLibraryTheme(blank).then(function (item) { return refresh().then(function () { openRecord(item.id); }); });
+          }
+          if (!record) throw new Error('Choose a saved theme first.');
+          if (ctx.caption === 'Rename') {
+            var name = field(nameId).querySelector('input').value;
+            if (name === record.name) { field(nameId).querySelector('input').focus(); return; }
+            return request(path, 'PATCH', { name: name }).then(refresh);
+          }
+          if (ctx.caption === 'Copy') return readLibraryTheme(id).then(function (source) {
+            var name = source.name + ' (copy)';
+            if (name.length > 80) name = window.prompt('Name the copy (up to 80 characters)', source.name.slice(0, 73) + ' (copy)');
+            return name && createLibraryTheme(Object.assign({}, source, { name: name }));
+          }).then(function (item) { if (item) return refresh().then(function () { openRecord(item.id); }); });
+          if (window.confirm('Delete ' + record.name + '?')) return request(path, 'DELETE').then(function () {
+            selectedTheme = '';
+            return refresh().then(function () { inspector.populate('theme-library', themes[0] || {}, { owner: 'theme' }); });
+          });
+        });
+      });
+      inspector.on('populate', function () {
+        if (libraryPage.hidden) return;
+        // The owner record, including id, is supplied by the saved-theme name binding's host.
+        var button = document.querySelector('[data-tm-delete-theme]');
+        if (!selectedTheme && button) selectedTheme = button.getAttribute('data-tm-delete-theme');
+      });
+      var open = inspector.populate;
+      inspector.populate = function (entry, record, target) {
+        if (entry === 'theme-library' && record && target && target.owner === 'theme') selectedTheme = record.id || '';
+        return open.apply(inspector, arguments);
+      };
+    }
+    inspector.on('populate', function () {
+      var page = templatesPage && !templatesPage.hidden ? templatesPage : libraryPage && !libraryPage.hidden ? libraryPage : null;
+      if (!page) { loaded = ''; ++epoch; ++previewEpoch; return; }
+      if (typeof fetch !== 'function') return;
+      var previous = loaded;
+      loadPage(page, false);
+      if (previous && previous === loaded) {
+        if (page === templatesPage && savedTemplates.length) paintTemplates();
+        if (page === libraryPage && themes.length) paintLibrary();
+      }
+    });
+  }());`;
 }
 
 function pageFrameClientScript(): string {
@@ -1411,6 +2388,7 @@ const bindings: Record<string, Binding> = {
   ...themeFormatBindings("theme"),
   ...headerProgressBindings,
   ...pageFrameBindings,
+  ...themeDetailBindings,
   [ownFontControl]: {
     kind: "widget", widget: "media", owner: "theme", covers: [ownFontControl],
     owns: [ownFont.path], config: { path: ownFont.path },
@@ -1468,18 +2446,15 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !boundControls.has(id)),
   pendingReasons: {
+    [messages + "stays-for"]: "NEEDS: a duration read by answer messages. l2/client/after-answer.ts uses a fixed 3000 ms. dyn.popups.toast_seconds times a different pop-up.",
     [footer + "social-links-block-uses"]: "NEEDS: K8a-14 validator (L8a-11b) and socials source picker in the frame widget.",
     [logoBlock + "link"]: "NEEDS: a footer logo link destination. FrameFooterBlock.logo_url stores the image address.",
     [header + "logo"]: "NEEDS: a frame logo source for No logo. header.logo_source accepts site, manual and cms_fallback.",
     [header + "logo-description-for-screen-readers"]: "NEEDS: a header logo description field in FrameHeaderConfig. logo_alt belongs to footer logo blocks.",
     [style + "step-names-named-steps"]: "NEEDS: a sections.segments widget that edits both step names and their assigned screens.",
-    "theme-colours/readable/readability-check-every-text-on-its-background":
-      "NEEDS: expose the L8b-10 readability table in the colour widget.",
     "theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6":
       "NEEDS: connect the L8b-10 and L8b-10b suggestion buttons to the colour widget.",
     "theme-colours/readable/warn-me-while-i-pick-a-colour-same-check-as-the-publish-chec":
       "NEEDS: connect the L8b-10 screen preference to the colour widget.",
-    "theme-fonts/sizes/size-scale-phone-desktop":
-      "NEEDS: expose the L8b-11 size-scale table as an inspector read-only provider.",
   },
 };
