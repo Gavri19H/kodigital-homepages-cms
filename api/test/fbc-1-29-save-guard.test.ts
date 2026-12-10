@@ -137,7 +137,10 @@ it("sends zero requests for Save on every section in the W0 copy", async () => {
   for (const row of rows) {
     const ui = await open(row.public_id);
     await ui.ready;
-    expect(ui.el("[data-insp-save-status]").textContent, row.public_id).toBe("");
+    // INT-M18b ruling: an untouched Save is truly disabled; "No changes to save" is its status line.
+    expect(ui.save.disabled, row.public_id).toBe(true);
+    expect(ui.el("[data-insp-save-status]").textContent, row.public_id).toBe("No changes to save");
+    expect(ui.el("[data-insp-save-status]").hidden, row.public_id).toBe(false);
     const used = !ui.el("[data-insp-live-notice]").hidden;
     if (used) live++;
     // An untouched binder must never read an input or run a widget on the saved content.
@@ -327,6 +330,8 @@ it("duplicates once for the chosen variant and opens the copy in that funnel", a
     .get(v.id) as Entity;
   // The edit unsaved at "Edit a copy" is saved into the copy only.
   expect(sent.slice(1)).toEqual([{ method: "PATCH", path: api + "/sections/" + copy.public_id, body: { headline_text: "Unsaved" } }]);
+  // INT-M18b ruling: the copy's save never carries the shared original's revision.
+  expect((ui.fetch.mock.calls[1]![1]!.headers as Record<string, string>)["If-Match"]).toBeUndefined();
   expect(copy.public_id).not.toBe(s.public_id);
   const target = new URL(ui.location.href, "https://studio.test");
   expect(target.pathname).toBe("/admin/leadgen/sections/" + copy.public_id + "/edit");

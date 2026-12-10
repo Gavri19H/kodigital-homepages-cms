@@ -54,6 +54,13 @@ async function openStudio(publicId: string, groups: string, inspector = true) {
   save.addEventListener = (type, listener, capture = false) => {
     clicks.addEventListener(type, event => listener.call(save, event as unknown as MiniEvent), capture);
   };
+  // INT-M18b ruling: the harness clicks the real Save button. A disabled button dispatches nothing,
+  // as in the browser; the L1-29 guard's own re-click after its usage check goes the same way.
+  save.click = () => {
+    const event = new Event("click", { cancelable: true });
+    if (!save.disabled) clicks.dispatchEvent(event);
+    return event as unknown as MiniEvent;
+  };
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const start = script.indexOf("(function () {\n  var dataEl =");
   const end = script.indexOf("  renderDirtyIndicator();\n  updatePendingUi();", start);
@@ -66,7 +73,15 @@ async function openStudio(publicId: string, groups: string, inspector = true) {
   const writes = () => fetch.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET");
   return {
     document, fetch, save, writes, location,
-    clickSave: () => clicks.dispatchEvent(new Event("click")),
+    // Click Save; where the section is live the guard asks first, answered with "Change it everywhere".
+    async clickSave() {
+      save.click();
+      const status = document.querySelector("[data-insp-save-status]");
+      await vi.waitFor(() => expect(status?.textContent ?? "").not.toBe("Checking where this section is used…"), { interval: 1 });
+      await new Promise(resolve => setImmediate(resolve));
+      const saveAll = document.querySelector("[data-insp-save-all]");
+      if (saveAll && !saveAll.hidden) saveAll.click();
+    },
     rename(value: string) {
       const input = document.getElementById("lg-section-name")!;
       input.value = value;
@@ -83,9 +98,9 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", (name, 
     const before = stored(row().public_id);
     const studio = await openStudio(row().public_id, groups);
     expect(studio.save.disabled).toBe(true);
-    // A forced click on the disabled button still writes nothing.
-    studio.clickSave();
-    await vi.waitFor(() => expect(studio.save.disabled).toBe(false));
+    // INT-M18b ruling: clicking the disabled Save sends nothing and it stays off.
+    await studio.clickSave();
+    expect(studio.save.disabled).toBe(true);
     expect(studio.writes()).toEqual([]);
     expect(stored(row().public_id)).toEqual(before);
   });
@@ -96,7 +111,7 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", (name, 
     const studio = await openStudio(row().public_id, groups);
     studio.rename(name + " renamed");
     expect(studio.save.disabled).toBe(false);
-    studio.clickSave();
+    await studio.clickSave();
     await vi.waitFor(() => expect(studio.writes()).toHaveLength(1));
     const [url, init] = studio.writes()[0]!;
     expect([url, init!.method]).toEqual(["/api/admin/leadgen/sections/" + row().public_id, "PATCH"]);
@@ -107,6 +122,7 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", (name, 
     for (const key of columns.filter(key => !["section_name", "updated_at"].includes(key))) {
       expect([key, after[key]]).toEqual([key, before[key]]);
     }
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
   });
 
   it("keeps another operator's newer save: Save without an edit writes nothing and an edit to another column merges", async () => {
@@ -114,14 +130,16 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", (name, 
     const studio = await openStudio(row().public_id, groups);
     await otherSave(row().public_id, { headline_text: "Another operator's headline" });
     const theirs = stored(row().public_id);
-    studio.clickSave();
-    await vi.waitFor(() => expect(studio.save.disabled).toBe(false));
+    // INT-M18b ruling: the untouched Save stays disabled and sends nothing.
+    await studio.clickSave();
+    expect(studio.save.disabled).toBe(true);
     expect(studio.writes()).toEqual([]);
     expect(stored(row().public_id)).toEqual(theirs);
     studio.rename(name + " renamed");
-    studio.clickSave();
+    await studio.clickSave();
     await vi.waitFor(() => expect(stored(row().public_id).section_name).toBe(name + " renamed"));
     expect(stored(row().public_id).headline_text).toBe("Another operator's headline");
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
   });
 
   it("refuses an edit to a column another operator saved since it was opened, with a plain message", async () => {
@@ -130,12 +148,13 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", (name, 
     await otherSave(row().public_id, { section_name: "Their name" });
     const theirs = stored(row().public_id);
     studio.rename(name + " stale rename");
-    studio.clickSave();
+    await studio.clickSave();
     await vi.waitFor(() => expect(studio.document.getElementById("lg-section-error")!.hidden).toBe(false));
     expect(studio.document.getElementById("lg-section-error")!.textContent).toBe(REFUSED);
     expect(studio.writes().map(([url, init]) => [url, init!.method]))
       .toEqual([["/api/admin/leadgen/sections/" + row().public_id, "PATCH"]]);
     expect(stored(row().public_id)).toEqual(theirs);
+    await vi.waitFor(() => expect(studio.save.disabled).toBe(false)); // the save settles before the db closes
   });
 });
 

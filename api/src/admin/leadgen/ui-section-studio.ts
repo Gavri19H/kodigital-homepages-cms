@@ -4712,6 +4712,11 @@ function studioInspectorClient(live: boolean): string {
       });
     });
   }
+  // INT-M18b ruling: Save is also disabled while nothing changed (R1-b2). Only a save in
+  // flight is "busy"; "Edit a copy" and the live question still work on an untouched form.
+  function saveBusy() {
+    return studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
+  }
   function installInspectorSaveGuard() {
     // A partial mount without the V2 engine keeps the classic usage reader and Save.
     if (!inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
@@ -4738,6 +4743,8 @@ function studioInspectorClient(live: boolean): string {
     var liveCount = state.public_id ? null : 0;
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
     function feedback(message) {
+      // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
+      if (!message && studioSaveButton.disabled && !saveBusy() && !copying) { message = 'No changes to save'; }
       status.textContent = message;
       status.hidden = !message;
     }
@@ -4746,7 +4753,7 @@ function studioInspectorClient(live: boolean): string {
       studioSaveButton.setAttribute('aria-disabled', String(off));
       studioSaveButton.style.opacity = off ? '0.55' : '';
       studioSaveButton.style.cursor = off ? 'default' : 'pointer';
-      if (!studioSaveButton.disabled && (!off || !error || error.hidden)) {
+      if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
         renderDirtyIndicator();
       }
@@ -4754,7 +4761,7 @@ function studioInspectorClient(live: boolean): string {
       else if (status.textContent === 'No changes to save') { feedback(''); }
     }
     function editCopy(row) {
-      if (copying || studioSaveButton.disabled || picker.hidden) { return; }
+      if (copying || saveBusy() || picker.hidden) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
@@ -4844,7 +4851,7 @@ function studioInspectorClient(live: boolean): string {
       return usageRequest;
     };
     guardInspectorSave = function () {
-      if (copying || studioSaveButton.disabled) { return false; }
+      if (copying || saveBusy()) { return false; }
       if (!inspectorApi.canSave()) { feedback('No changes to save'); return false; }
       if (liveCount === null) {
         waitingForUsage = true;
@@ -4874,7 +4881,7 @@ function studioInspectorClient(live: boolean): string {
       try { studioSaveButton.click(); } finally { approved = false; }
     });
     copy.addEventListener('click', function () {
-      if (studioSaveButton.disabled || copying) { return; }
+      if (saveBusy() || copying) { return; }
       saveAll.hidden = true;
       picker.hidden = cancel.hidden = false;
       choices.firstChild.focus();
@@ -21739,20 +21746,33 @@ ${inspector ? "" : `
       return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
+  var saveOffUnchanged = false;
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
       (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0) || sectionLooksChanged());
+    saveOffUnchanged = saveBtn.disabled;
+    // INT-M18b ruling: an untouched Save is disabled and sends nothing; the guard's
+    // "No changes to save" is the status line shown while it is. Other messages stay.
+    var saveStatus = document.querySelector('[data-insp-save-status]');
+    if (saveStatus) {
+      if (saveBtn.disabled && !saveStatus.textContent) { saveStatus.textContent = 'No changes to save'; saveStatus.hidden = false; }
+      else if (!saveBtn.disabled && saveStatus.textContent === 'No changes to save') { saveStatus.textContent = ''; saveStatus.hidden = true; }
+    }
   }
   if (saveBtn && state.public_id) {
     inspectorApi.studio.on('change', refreshSaveEnabled);
     if (inspectorApi.on) { inspectorApi.on('changes', refreshSaveEnabled); }
     // The headline strip edits the section without marking it dirty; the engine's Save
     // guard reads dirty too.
-    ['lg-section-headline', 'lg-section-subheadline'].forEach(function (id) {
-      var strip = document.getElementById(id);
-      if (strip) { strip.addEventListener('input', markDirty); }
-    });
+    // INT-M18b: with the V2 Save guard the strip is one of the tracked form changes, so a
+    // reverted strip edit is no change at all (no dirty mark).
+    if (!(inspectorApi.studio && inspectorApi.studio.formChanges)) {
+      ['lg-section-headline', 'lg-section-subheadline'].forEach(function (id) {
+        var strip = document.getElementById(id);
+        if (strip) { strip.addEventListener('input', markDirty); }
+      });
+    }
     // Document listeners run after the control's own handler has updated the model.
     ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
       document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
