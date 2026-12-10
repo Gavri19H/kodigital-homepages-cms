@@ -133,7 +133,7 @@ import {
   VEHICLE_TYPED_ANSWER_MAX,
   type VehicleSourceConfig,
 } from "../../../leadgen/vehicles/props";
-import { cfTransform, srcsetWidths } from "../../templates/responsive-img";
+import { cfTransform, inPlainMediaScope, srcsetWidths } from "../../templates/responsive-img";
 import { croppedPictureAttrs } from "../dynamic/l2/media";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
 
@@ -5804,10 +5804,14 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
   if (!html || typeof options !== "object" || options === null || Array.isArray(options)) return html;
 
   const attrs = new Map<string, string>();
+  const preview = inPlainMediaScope();
   for (const group of dynOptionGroups()) {
-    if (!group.serverAttrs || !Object.hasOwn(options, group.key)) continue;
+    if (!Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     const value = (options as Record<string, unknown>)[group.key];
+    // A script-free admin preview also draws what the visitor pack adds after boot.
+    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html);
+    if (!group.serverAttrs) continue;
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node))) {
       const name = key.toLowerCase();
       if (!/^(?:class|style|data-[a-z0-9_.:-]+)$/.test(name)) continue;

@@ -20,6 +20,8 @@ export type ChoiceLook = BaseChoiceLook & {
   look?: AnswerLook;
   order?: "no_first" | "yes_first";
   dropdown_look?: "scroll_wheel";
+  // R5-A3: List with circles only. Absent = Left (the catalogue drawing).
+  circle_side?: "right";
 };
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
@@ -93,14 +95,16 @@ export function choiceLookCss(): string {
   // The ring separates the brand dot from a selected answer with the same fill.
   const card = "var(--lg-dyn-role-card_background,var(--lg-role-card_background,var(--lg-card,transparent)))";
   // Any answer part: the label sits right before the marked part, before the
-  // field box that holds it, or before a choice's unit switch.
+  // field box that holds it, before a choice's unit switch, or before the
+  // picture-tile <style> (presets.ts renderCardGrid).
   const hidden = "[data-l2-label=hidden]";
   return `
-.lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.lg-label:has(+style+${hidden}),.lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 ${row}:not([hidden]){${rowLayout};box-sizing:border-box;width:100%;min-width:0;min-height:0;overflow-wrap:anywhere;text-align:left}
 ${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){${rowLayout};min-height:2.75rem;padding:.5rem .75rem;text-align:start}
 ${mediaRow}{flex-direction:row}
 ${mediaRow}::before{order:-2}
+${list}[data-l2-circle="right"][data-l2-circle] > button[data-lg-choice]:not([hidden])::before{order:1;margin-inline-start:auto}
 ${row} > ${markers},${tickRow} > ${markers}{position:absolute;visibility:hidden}
 ${row}::before,${tickRow}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
 ${tickRow}::before{order:-2;border-radius:0}

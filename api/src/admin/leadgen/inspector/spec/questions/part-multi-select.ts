@@ -51,6 +51,18 @@ const bindings: Record<ControlId, Binding> = {
   [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
   [unitPair]: { kind: "widget", widget: "units", covers: [unitPair], owns: ["props.dyn.choice_units"] },
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
+  // R5-A2. The Studio hook (studio.swapType) stores the K5a-13 choice_look.look on the same Multi-select part;
+  // Icon cards = no look (today's cards). Multi-select has no buttons type; the per-row looks are column counts.
+  [control("style/look")]: {
+    kind: "swap", unavailable: ["Buttons", "2 per row", "3 per row"],
+    options: [
+      { option: "List with tick boxes", type: "MultiChoiceCardGroup", look: "list_ticks" },
+      { option: "List with circles", type: "MultiChoiceCardGroup", look: "list_circles" },
+      { option: "Picture on the right", type: "MultiChoiceCardGroup", look: "picture_right" },
+      { option: "Pills", type: "MultiChoiceCardGroup", look: "pills" },
+      { option: "Icon cards", type: "MultiChoiceCardGroup" },
+    ],
+  },
 
   [control("answers-per-row")]: existing("design_overrides.columns", "components/presets.ts:2197", {
     valueMap: options({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),
@@ -139,7 +151,6 @@ export const part: EntrySpecPart = {
     [control("countries-that-start-in-the-second-unit")]: units,
     [control("switch-sits")]: "NEEDS: L5a-06 / K5a-03 validation and projection of units.switch_place for choice parts.",
     [control("unit-switch-on-the-page")]: "NEEDS: L5a-06 / K5a-04 validation and projection of units.switch_look for choice parts, including Text links.",
-    [control("style/look")]: "NEEDS: L3-19 picture picker combining K5a-13 looks, Buttons, Icon cards and stored column counts while preserving multiple selection.",
     [control("style/width")]: "NEEDS: canvas drag measurement for the Custom width option.",
     [control("picked-answer-looks")]: "NEEDS: a stored Multi-select Outline option alongside the existing wash and mark overrides.",
     [control("picked-answer-colour")]: "NEEDS: a theme-role override consumed by selected Multi-select cards. The buttonBackground override paints answer buttons.",

@@ -65,6 +65,11 @@ export function withPlainMediaUrls<T>(render: () => T): T {
   }
 }
 
+// True only while an admin preview renders (inside withPlainMediaUrls).
+export function inPlainMediaScope(): boolean {
+  return plainMediaScopes > 0;
+}
+
 function transformsOn(): boolean {
   return imageTransformsEnabled && plainMediaScopes === 0;
 }

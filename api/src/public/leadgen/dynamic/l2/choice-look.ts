@@ -1,3 +1,4 @@
+import { escapeHtml } from "../../../../editor/sanitize";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES, L2_VALID_TICK_TYPES, type AnswerMotionSettings } from "./shared/answer-label";
@@ -72,6 +73,15 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("order", "Choose No first or Yes first."));
     }
   }
+  if (raw.circle_side !== undefined) {
+    if ((look.look ?? look.car_look) !== "list_circles") {
+      issues.push(invalid("circle_side", "Circle side is for List with circles only."));
+    } else if (raw.circle_side === "right") {
+      look.circle_side = raw.circle_side;
+    } else {
+      issues.push(invalid("circle_side", "Choose Right, or clear the setting for Left."));
+    }
+  }
   if (raw.dropdown_look !== undefined) {
     if (node.type !== "DropdownQuestion" && node.type !== "SearchableDropdownQuestion") {
       issues.push(invalid("dropdown_look", "The scroll wheel is for dropdown questions only."));
@@ -114,7 +124,27 @@ export const groups: DynOptionGroupDef[] = [
         ...(layout && { "data-l2-look": layout }),
         ...(look.order === "no_first" && { "data-l2-order": look.order }),
         ...(look.dropdown_look && { "data-l2-wheel": "" }),
+        ...(look.circle_side && { "data-l2-circle": look.circle_side }),
       };
+    },
+    // The Studio canvas and preview pane run no client script, so draw each
+    // answer's subtitle line where client/choice-look.ts appends it.
+    previewMarkup(value, node, html) {
+      const look = readChoiceLook(value, node, []);
+      if (!look?.subtitles || !Array.isArray(node.choices)) return html;
+      const subtitles = new Map<string, string>();
+      for (const choice of node.choices) {
+        if (isRecord(choice) && typeof choice.subtitle === "string" && choice.subtitle.trim()) {
+          subtitles.set(escapeHtml(String(choice.value)), choice.subtitle);
+        }
+      }
+      return html.replace(/(<button\b[^<>]*\sdata-lg-choice="([^"]*)"[^<>]*>)([\s\S]*?)(<\/button>)/g,
+        (button, open: string, choice: string, inner: string, close: string) => {
+          const text = subtitles.get(choice);
+          // A card layout already draws its own subtitle box.
+          if (text === undefined || /class="[^"]*\b(?:lg-tscard-subtitle|lg-card-subtitle|lg-card-desc|lg-l2-sub)\b/.test(inner)) return button;
+          return open + inner + `<span class="lg-l2-sub">${escapeHtml(text)}</span>` + close;
+        });
     },
   },
 ];

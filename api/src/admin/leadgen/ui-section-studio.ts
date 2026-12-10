@@ -5208,6 +5208,24 @@ function studioInspectorClient(live: boolean): string {
         selectComponent(node.question_id);
         return true;
       }
+      // R5-A2: Multi-select Look. The part keeps its type; only choice_look.look changes (absent = Icon cards).
+      if (target && target.format === undefined && target.type === 'MultiChoiceCardGroup') {
+        if (node.type !== 'MultiChoiceCardGroup') { return false; }
+        var multiLook = node.props && node.props.dyn && node.props.dyn.choice_look ? node.props.dyn.choice_look.look : undefined;
+        if (multiLook === target.look) { return false; }
+        if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+        if (target.look !== undefined) {
+          ensureObj(ensureObj(ensureObj(node, 'props'), 'dyn'), 'choice_look').look = target.look;
+        } else {
+          delete node.props.dyn.choice_look.look;
+          cleanupEmpty(node.props.dyn, 'choice_look');
+          cleanupEmpty(node.props, 'dyn');
+          cleanupEmpty(node, 'props');
+        }
+        afterModelChange();
+        selectComponent(node.question_id);
+        return true;
+      }
       if (!target || typeof target.format !== 'string' || !Object.prototype.hasOwnProperty.call(ACCEPT_FORMAT_TYPE, target.format) ||
           ACCEPT_FORMAT_TYPE[target.format] !== target.type || !acceptFormatOfNode(node)) { return false; }
       // Flush the outgoing panel first. Otherwise reopening can restore a pending limit
