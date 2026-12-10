@@ -1,21 +1,24 @@
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
+import { progressArea } from "../../../../public/leadgen/dynamic/l6/progress-area";
 import type { DynFrameProgressStyle } from "../slots";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
 import { visualFormatScript, visualPicker } from "./inspector-formats";
 
 const segmentControls = `
+  <p class="alert alert-warning" role="note" data-l6-no-steps hidden>No named steps are saved yet, so visitors see one bar called "Progress". Name each step, tick its screens, then press Save.</p>
+  <p class="form-label">Step names</p>
   <div data-l6-segments></div>
   <template data-l6-segment-template>
     <fieldset class="form-group" data-l6-segment>
       <legend class="form-label"></legend>
-      <label class="form-label">Label <input class="form-input" type="text" maxlength="40" required data-l6-label></label>
+      <label class="form-label">Step name <input class="form-input" type="text" maxlength="40" required data-l6-label></label>
       ${visualPicker("lg-l6-segment-label")}
       <span class="form-help" role="status" data-l6-label-status></span>
-      <div role="group" aria-label="Screens in this segment" data-l6-screens></div>
-      <button type="button" class="btn btn-secondary btn-sm" data-l6-remove>Remove segment</button>
+      <div role="group" aria-label="Screens in this step" data-l6-screens></div>
+      <button type="button" class="btn btn-secondary btn-sm" data-l6-remove>Remove step</button>
     </fieldset>
   </template>
-  <button type="button" class="btn btn-secondary btn-sm" data-l6-add>Add segment</button>`;
+  <button type="button" class="btn btn-secondary btn-sm" data-l6-add>+ Add a step</button>`;
 
 function controls(label: string, sections: boolean): string {
   return `<fieldset aria-label="${label} settings" data-l6-fields disabled style="border:0;padding:0;min-width:0">
@@ -24,7 +27,7 @@ function controls(label: string, sections: boolean): string {
       <legend class="form-label">Hide on these screens</legend>
       <div data-l6-hide-on></div>
     </fieldset>
-    ${sections ? `<label class="form-label"><input type="checkbox" data-l6-hide-unmapped> Hide on screens that are in no section</label>
+    ${sections ? `<label class="form-label"><input type="checkbox" data-l6-hide-unmapped> Hide on screens that are in no step</label>
     <label class="form-label"><input type="checkbox" data-l6-count-current> Count the current screen as done</label>` : ""}
   </fieldset>
   <p class="form-help" data-l6-status role="status"></p>`;
@@ -96,9 +99,9 @@ const editorScript = String.raw`
     function numberRows() {
       var rows = nodes(list, '[data-l6-segment]');
       rows.forEach(function (row, index) {
-        row.querySelector('legend').textContent = 'Segment ' + (index + 1);
+        row.querySelector('legend').textContent = 'Step ' + (index + 1);
         var remove = row.querySelector('[data-l6-remove]');
-        remove.setAttribute('aria-label', 'Remove segment ' + (index + 1));
+        remove.setAttribute('aria-label', 'Remove step ' + (index + 1));
         remove.disabled = rows.length <= 1;
       });
       add.disabled = rows.length >= 8;
@@ -127,7 +130,7 @@ const editorScript = String.raw`
           field.setAttribute('data-dyn-spans', beforePick.spans);
           field.selectionStart = beforePick.start;
           field.selectionEnd = beforePick.end;
-          status.textContent = 'Shorten the label so the variable fits within 40 characters.';
+          status.textContent = 'Shorten the step name so the variable fits within 40 characters.';
         } else status.textContent = '';
         beforePick = null;
       });
@@ -220,6 +223,7 @@ const editorScript = String.raw`
     var fields = block.querySelector('[data-l6-fields]');
     var hideOn = block.querySelector('[data-l6-hide-on]');
     var status = block.querySelector('[data-l6-status]');
+    var noSteps = block.querySelector('[data-l6-no-steps]');
     var ready = false;
     var busy = false;
     var dirty = false;
@@ -249,6 +253,7 @@ const editorScript = String.raw`
       showScreens(hideOn, screens, value.hide_on);
       if (parts) parts.show(value, screens);
       savedVersion = signature(saved);
+      if (noSteps) noSteps.hidden = !!savedVersion;
       cleanDraft = signature(read());
       dirty = false;
       ready = true;
@@ -338,9 +343,11 @@ function bindStyle(key: "sections" | "counter"): string {
 }
 
 export const progressStyles: DynFrameProgressStyle[] = [
-  { lane: "l6", key: "dyn_sections", label: "Sections with labels", controlsHtml: controls("Sections with labels", true),
+  { lane: "l6", key: "dyn_sections", label: "Named steps", controlsHtml: controls("Named steps", true),
+    packs: progressArea.packs,
     script: VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"))
       + "\n" + editorScript + "\n" + bindStyle("sections") },
   { lane: "l6", key: "dyn_counter", label: "Counter + bar", controlsHtml: controls("Counter + bar", false),
+    packs: progressArea.packs,
     script: bindStyle("counter") },
 ];

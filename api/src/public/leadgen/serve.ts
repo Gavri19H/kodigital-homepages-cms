@@ -118,7 +118,7 @@ import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 // fork"). Cache keys / sentinels / config blob mechanics are UNCHANGED — a
 // frame/theme edit reaches visitors via the 03 §3.1 content_version bump.
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
-import { effectiveFrame, validateFrameConfig } from "./designs/frames";
+import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig } from "./designs/frames";
 import type { EffectiveFrameConfig, FrameOverrides, StoredFrameConfig } from "./designs/frames";
 import { followTheme, resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
 import type {
@@ -1134,10 +1134,13 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 
 function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
+  framePacks: readonly string[] = [],
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const { first, later } = packsFor(config, themeRecord?.dyn);
+  const packs = packsFor(config, themeRecord?.dyn);
+  const first = [...new Set([...packs.first, ...framePacks])];
+  const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
@@ -1200,6 +1203,9 @@ function renderFunnelShell(
   // unchanged). resolveTokens keeps design.id, so the scope selector is the
   // same string on both paths.
   const composition = resolveFrameComposition(frameSourceOf(resolved, savedTemplateDefaults), design, themeRecord);
+  // A lane's progress style draws with its own packs even before the quote saves settings for it.
+  // Built-in styles return no packs, so pages without one render exactly as before.
+  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const effectiveDesign: FunnelDesign | EffectiveFunnelDesign =
     composition === null ? design : composition.effectiveTokens.design;
   const firstScreenFamilies = new Set([effectiveDesign.page.fontFamily, effectiveDesign.page.fontDisplay]
@@ -1268,8 +1274,8 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (usesDynamic(config, themeRecord?.dyn)
-      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles) :
+    (usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1294,7 +1300,7 @@ function renderFunnelShell(
     `<style>${chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
-    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn)
+    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
     rootHtml +
