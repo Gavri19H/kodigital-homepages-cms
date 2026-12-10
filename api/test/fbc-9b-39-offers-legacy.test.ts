@@ -395,7 +395,8 @@ describe("offers-legacy on the saved editors", () => {
     const sectionUrl = "/api/admin/leadgen/sections/" + section.public_id;
     const beforeSave = editor.fetch.mock.calls.length;
     find(document, "#lg-section-save").click();
-    await expectSave(editor, "PATCH", sectionUrl, JSON.stringify(after));
+    // R1-b2 ruling: a Save sends only the changed column (the picker changed answer_maps).
+    await expectSave(editor, "PATCH", sectionUrl, JSON.stringify({ answer_maps: after.answer_maps }));
     // Studio reloads available offers after a successful Save. Finish that read before closing SQLite.
     await vi.waitFor(async () => {
       const index = editor.fetch.mock.calls.findIndex(([url], i) => i >= beforeSave && url === sectionUrl + "/offers");

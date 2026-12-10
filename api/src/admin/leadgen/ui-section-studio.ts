@@ -4745,7 +4745,14 @@ function studioInspectorClient(live: boolean): string {
       json: function () { return Promise.resolve(body); }
     };
   }
+  var saveInFlight = false;
   function submitInspectorSection(url, options) {
+    saveInFlight = true;
+    function settled() { saveInFlight = false; }
+    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+      function (error) { settled(); throw error; });
+  }
+  function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
     function send() {
       var body = collectSection();
@@ -21374,15 +21381,42 @@ ${inspector ? "" : `
   }${inspector ? `
   // Capture the served form before first paint, selection or any operator input.
   if (state.section_settings_loaded) { savedSectionBody = cloneJson(collectSection()); }
-  // Save stays off while nothing has changed, as the changes panel says.
+  // Save stays off while nothing has changed, as the changes panel says. Some controls
+  // (the headline strip) change the section without marking it dirty, so the served
+  // fields and the section model are also compared with the section as opened.
+  function sectionLooksChanged() {
+    if (!savedSectionBody) { return true; }
+    function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
+    var sub = value('lg-section-subheadline');
+    var now = {
+      section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
+      headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
+      continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      design_overrides: state.design_overrides || null
+    };
+    return Object.keys(now).some(function (key) {
+      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
+  }
   function refreshSaveEnabled() {
-    if (!saveBtn || !state.public_id) { return; }
+    if (!saveBtn || !state.public_id || saveInFlight) { return; }
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
-      (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0));
+      (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0) || sectionLooksChanged());
   }
   if (saveBtn && state.public_id) {
     inspectorApi.studio.on('change', refreshSaveEnabled);
     if (inspectorApi.on) { inspectorApi.on('changes', refreshSaveEnabled); }
+    // The headline strip edits the section without marking it dirty; the engine's Save
+    // guard reads dirty too.
+    ['lg-section-headline', 'lg-section-subheadline'].forEach(function (id) {
+      var strip = document.getElementById(id);
+      if (strip) { strip.addEventListener('input', markDirty); }
+    });
+    // Document listeners run after the control's own handler has updated the model.
+    ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
+      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
+    });
     refreshSaveEnabled();
   }` : ""}
 ${inspector ? "" : `

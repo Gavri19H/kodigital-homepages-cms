@@ -45,7 +45,7 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults } from "../../pub
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
-import { SECTION_CHANGED_MESSAGE, sectionRevision, sectionTagMatches } from "./section-revision";
+import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
@@ -1456,17 +1456,18 @@ async function patchMappingStatements(
 async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
-  // A save that names the revision it opened is refused once anyone else has saved since.
-  const ifMatch = c.req.header("If-Match")?.trim();
-  if (ifMatch !== undefined && ifMatch !== "*" &&
-      !sectionTagMatches(ifMatch, await sectionRevision(sectionRowToApi(existing)))) {
-    return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
-  }
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const provided = SECTION_PATCH_FIELDS.filter((f) => body[f] !== undefined);
   if (provided.length === 0) return c.json({ error: "No updatable fields provided" }, 400);
+  // A save that names the revision it opened is refused when a column it changes was
+  // saved by someone else since. Changes to other columns merge.
+  const ifMatch = c.req.header("If-Match")?.trim();
+  const guardParts = ifMatch !== undefined && ifMatch !== "*" ? sectionPartsFor(provided) : null;
+  if (guardParts && !(await sectionPartsMatch(ifMatch!, sectionRowToApi(existing), guardParts))) {
+    return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
+  }
 
   const stored = await readSectionMappings(c.env.DB, existing.id);
   // Merge the provided fields over the stored state, then re-validate the whole
@@ -1499,13 +1500,13 @@ async function prepareSectionPatch(c: AdminContext) {
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
-  return { existing, body, stored, merged, prepared };
+  return { existing, body, stored, merged, prepared, guardParts };
 }
 
 export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const patch = await prepareSectionPatch(c);
   if (patch instanceof Response) return patch;
-  const { existing, body, stored, merged, prepared } = patch;
+  const { existing, body, stored, merged, prepared, guardParts } = patch;
   const { value, parsed, offerSchemas } = prepared;
   const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
@@ -1531,7 +1532,15 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const contentVersion = existing.content_version + (contentChanged || dynamicChanged ? 1 : 0);
   const mappingVersion = existing.section_mapping_version + (mappingProvided || contentChanged ? 1 : 0);
 
+  // The row must still hold the copy checked above when the batch runs: otherwise json()
+  // fails on the marker text and the whole batch rolls back (no partial write).
+  const guardColumns = guardParts ? sectionGuardColumns(existing) : [];
+  const unchangedSql = "SELECT 1 FROM leadgen_sections WHERE id = ?" + guardColumns.map(({ column }) => ` AND ${column} IS ?`).join("");
+  const unchangedBindings = [existing.id, ...guardColumns.map(({ value }) => value)];
   const statements: D1PreparedStatement[] = [
+    ...(guardColumns.length ? [c.env.DB.prepare(
+      `SELECT json(CASE WHEN EXISTS (${unchangedSql}) THEN '1' ELSE 'section changed since it was opened' END) AS guard`,
+    ).bind(...unchangedBindings)] : []),
     c.env.DB.prepare(
       `UPDATE leadgen_sections
          SET section_name = ?, activity = ?, vertical = ?, headline_text = ?, subheadline_text = ?,
@@ -1571,7 +1580,15 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ") RETURNING id")
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
       value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(parsed.edges.length > 0));
-  const consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
+  let consumers: number;
+  try {
+    consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
+  } catch (err) {
+    if (guardColumns.length && !(await c.env.DB.prepare(unchangedSql).bind(...unchangedBindings).first())) {
+      return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
+    }
+    throw err;
+  }
   if ((contentChanged || dynamicChanged) && consumers > 0) {
     const eviction = evictSectionKv(c, existing.id).catch(err => console.error("leadgen section KV eviction failed", err));
     const ctx = cacheExecutionCtx(c);
