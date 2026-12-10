@@ -4,8 +4,11 @@ import { registerInspectorWidget } from "../adapter";
 export const WIDGET_ID = "list";
 
 type ListField = {
-  key: string; label: string; kind: "text" | "num" | "media" | "value-ref" | "rule" | "choice" | "num-ref";
-  /** choice: the drawn options and the exact JSON each stores. Another stored value shows "Custom (kept)" in its cell. */
+  key: string; label: string;
+  kind: "text" | "num" | "media" | "value-ref" | "rule" | "choice" | "num-ref" | "answer-rule";
+  /** choice: the drawn options and the exact JSON each stores. Another stored value shows "Custom (kept)" in its cell.
+   *  answer-rule: the fixed options (Always / Never) beside an answer rule { var, op, value } (l6/visual-model.ts:255–287),
+   *  built from the funnel's questions: is, is not, is one of, includes any of, more than, less than. */
   options?: readonly { label: string; stored: unknown }[];
   /** The field is left out of a new row (an optional stored key). */
   optional?: true;
@@ -26,7 +29,10 @@ export type ListConfig =
   | { mode: "link"; to: string }
   // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
   // library section, created through POST /sections and picked back as a copy (router.ts GET/POST /sections).
-  | { mode: "library"; path: "props.reviews"; partType: "Reviews" };
+  | { mode: "library"; path: "props.reviews"; partType: "Reviews" }
+  // R5-E: a Ranked list's "By the tap order of an answer" (dynamic/l3/options.ts:585–598). Writes props.dyn.limit.tap_order
+  // ("answer:<id>" of a multi-choice answer) and tap_rows (item part ID -> option value) together.
+  | { mode: "tap-order" };
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -76,7 +82,9 @@ registerInspectorWidget({
         if (field.kind === 'text') put(blank, field.key, '');
         // WC-4: required row fields start valid (l6/visual-model.ts:367–369,466–468).
         if (field.kind === 'num-ref') put(blank, field.key, { num: 0 });
-        if (field.kind === 'choice' && field.options && field.options.length) put(blank, field.key, cloneRecord(field.options[0].stored));
+        if ((field.kind === 'choice' || field.kind === 'answer-rule') && field.options && field.options.length) {
+          put(blank, field.key, cloneRecord(field.options[0].stored));
+        }
       });
       return { blank: blank, fields: row.fields };
     }
@@ -139,6 +147,13 @@ registerInspectorWidget({
 
   var emptyDisplay = { text: '', num: '', media: 'No picture', 'value-ref': 'No value', rule: 'Always' };
   function typedDisplay(kind, value, field) {
+    if (kind === 'answer-rule') {
+      if (value === undefined) return;
+      var fixedJson = JSON.stringify(value);
+      var fixed = (field.options || []).filter(function (option) { return JSON.stringify(option.stored) === fixedJson; })[0];
+      if (fixed) return fixed.label;
+      return isAnswerRule(value) ? ruleSentence(value, null) : 'Custom (kept)';
+    }
     if (kind === 'choice') {
       if (value === undefined) return field.absent !== undefined ? field.absent : field.optional ? '' : undefined;
       var json = JSON.stringify(value);
@@ -279,6 +294,452 @@ registerInspectorWidget({
     parent.appendChild(input);
   }
 
+  // R5-E: the funnel's questions with their answer options (GET dyn/l1/variables: answers[] =
+  // { id: "answer:<key>", label, valueType, multiChoice?, choices?: [{ label, value }] }, l1/samples.ts:170–180).
+  var answerLoads = new Map();
+  function answerCatalogue(quoteId) {
+    if (quoteId === null || quoteId === undefined) return null;
+    if (!answerLoads.has(quoteId)) {
+      var request = Promise.resolve().then(function () {
+        return fetch('/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(quoteId));
+      }).then(function (response) {
+        if (!response.ok) throw new Error('Could not load the questions.');
+        return response.json();
+      }).then(function (data) {
+        var items = new Map();
+        (data && Array.isArray(data.answers) ? data.answers : []).forEach(function (item) {
+          if (!item || typeof item.id !== 'string' || item.id.indexOf('answer:') !== 0) return;
+          items.set(item.id, {
+            id: item.id, label: typeof item.label === 'string' && item.label ? item.label : item.id,
+            valueType: item.valueType, multiChoice: item.multiChoice === true,
+            choices: (Array.isArray(item.choices) ? item.choices : []).filter(function (choice) {
+              return choice && typeof choice.value === 'string' && typeof choice.label === 'string';
+            }),
+          });
+        });
+        return items;
+      }).catch(function (error) {
+        answerLoads.delete(quoteId);
+        throw error;
+      });
+      answerLoads.set(quoteId, request);
+    }
+    return answerLoads.get(quoteId);
+  }
+  function choiceLabel(question, value) {
+    var text = String(value);
+    var match = question && question.choices.filter(function (choice) { return choice.value === text; })[0];
+    return match ? match.label : text;
+  }
+
+  // l6/visual-model.ts:11,255–287 and l6/client/cycle.ts:9–28.
+  var RULE_OPS = [
+    { op: 'eq', label: 'is' }, { op: 'neq', label: 'is not' }, { op: 'in', label: 'is one of' },
+    { op: 'has_any', label: 'includes any of' }, { op: 'gt', label: 'more than' }, { op: 'lt', label: 'less than' },
+  ];
+  function ruleOp(op) { return RULE_OPS.filter(function (item) { return item.op === op; })[0]; }
+  function listOp(op) { return op === 'in' || op === 'has_any'; }
+  function ruleScalar(item) {
+    return typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && isFinite(item));
+  }
+  function isAnswerRule(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    var keys = Object.keys(value);
+    if (keys.length !== 3 || !own(value, 'var') || !own(value, 'op') || !own(value, 'value')) return false;
+    if (typeof value.var !== 'string' || !/^(answer|ready|calc|timer):[A-Za-z0-9_-]+$/.test(value.var) || !ruleOp(value.op)) return false;
+    return ruleScalar(value.value) || (Array.isArray(value.value) && value.value.every(ruleScalar));
+  }
+  function ruleValues(value) { return Array.isArray(value) ? value : (value === '' || value === undefined ? [] : [value]); }
+  function ruleSentence(rule, catalogue) {
+    var question = catalogue && catalogue.get(rule.var);
+    var values = ruleValues(rule.value).map(function (item) { return choiceLabel(question, item); });
+    return '{' + (question ? question.label : rule.var) + '} ' + ruleOp(rule.op).label + ' ' + values.join(', ');
+  }
+  function ruleComplete(rule) {
+    if (!rule.var || !ruleOp(rule.op)) return false;
+    if (listOp(rule.op)) return Array.isArray(rule.value) && rule.value.length > 0;
+    if (rule.op === 'gt' || rule.op === 'lt') return typeof rule.value === 'number' && isFinite(rule.value);
+    return ruleScalar(rule.value) && rule.value !== '';
+  }
+  // The same question, comparison and values (in any order) as the loaded rule.
+  function sameRule(rule, original) {
+    if (!isAnswerRule(original) || rule.var !== original.var || rule.op !== original.op) return false;
+    if (Array.isArray(rule.value) !== Array.isArray(original.value)) return false;
+    var mine = ruleValues(rule.value).map(String).sort();
+    var theirs = ruleValues(original.value).map(String).sort();
+    return JSON.stringify(mine) === JSON.stringify(theirs);
+  }
+  function option(select, value, text) {
+    var el = document.createElement('option');
+    el.value = value;
+    el.textContent = text;
+    select.appendChild(el);
+    return el;
+  }
+
+  // "Lights up when": Always / Never or an answer rule. Opening and re-picking the saved rule write nothing.
+  function ruleField(parent, draft, index, field, display) {
+    var original = draft.rows[index][field.key];
+    var fixed = field.options || [];
+    var kept = display === 'Custom (kept)';
+    var rule = isAnswerRule(original) ? cloneRecord(original) : { var: '', op: 'in', value: [] };
+    var mode = isAnswerRule(original) ? 'rule' : kept ? '-1' : String(fixed.map(function (item) {
+      return JSON.stringify(item.stored);
+    }).indexOf(JSON.stringify(original)));
+    var catalogue = null;
+    var status = '';
+    var n = ' ' + (index + 1);
+    var select = document.createElement('select');
+    select.className = 'form-select';
+    select.setAttribute('aria-label', field.label + n);
+    parent.appendChild(select);
+    var editor = document.createElement('div');
+    editor.className = 'studio-pair';
+    editor.setAttribute('data-insp-answer-rule', '');
+    parent.appendChild(editor);
+    function commit() {
+      if (!ruleComplete(rule)) return;
+      setInline(draft, index, field.key, sameRule(rule, original) ? original : rule);
+    }
+    function drawSelect() {
+      select.textContent = '';
+      if (kept) option(select, '-1', 'Custom (kept)');
+      fixed.forEach(function (item, at) { option(select, String(at), item.label); });
+      option(select, 'rule', ruleComplete(rule) ? ruleSentence(rule, catalogue) : 'An answer rule');
+      select.value = mode;
+    }
+    function questionOptions(picker) {
+      option(picker, '', catalogue ? 'Pick a question' : status || 'Pick a question');
+      if (catalogue) catalogue.forEach(function (question) { option(picker, question.id, question.label); });
+      if (rule.var && !(catalogue && catalogue.has(rule.var))) option(picker, rule.var, rule.var);
+      picker.value = rule.var;
+    }
+    function drawEditor() {
+      editor.textContent = '';
+      editor.hidden = mode !== 'rule';
+      if (mode !== 'rule') return;
+      var question = catalogue && catalogue.get(rule.var);
+      var picker = document.createElement('select');
+      picker.className = 'form-select';
+      picker.setAttribute('aria-label', 'Question' + n);
+      questionOptions(picker);
+      picker.addEventListener('change', function () {
+        if (picker.value === rule.var) return;
+        rule.var = picker.value;
+        rule.value = isAnswerRule(original) && original.var === rule.var && original.op === rule.op
+          ? cloneRecord(original.value) : listOp(rule.op) ? [] : '';
+        commit();
+        drawSelect();
+        drawEditor();
+      });
+      editor.appendChild(picker);
+      var comparison = document.createElement('select');
+      comparison.className = 'form-select';
+      comparison.setAttribute('aria-label', 'Comparison' + n);
+      RULE_OPS.forEach(function (item) { option(comparison, item.op, item.label); });
+      comparison.value = rule.op;
+      comparison.addEventListener('change', function () {
+        var op = comparison.value;
+        if (op === rule.op || !ruleOp(op)) return;
+        var values = ruleValues(rule.value);
+        if (isAnswerRule(original) && original.var === rule.var && original.op === op) rule.value = cloneRecord(original.value);
+        else if (listOp(op)) rule.value = values.slice();
+        else if (op === 'gt' || op === 'lt') rule.value = values.length && isFinite(Number(values[0])) && values[0] !== '' ? Number(values[0]) : '';
+        else rule.value = values.length ? values[0] : '';
+        rule.op = op;
+        commit();
+        drawSelect();
+        drawEditor();
+      });
+      editor.appendChild(comparison);
+      var choices = question ? question.choices : [];
+      if (choices.length && listOp(rule.op)) {
+        var picked = ruleValues(rule.value).map(String);
+        var shown = choices.map(function (choice) { return choice.value; });
+        picked.forEach(function (value) { if (shown.indexOf(value) === -1) shown.push(value); });
+        shown.forEach(function (value) {
+          var box = document.createElement('label');
+          var tick = document.createElement('input');
+          tick.setAttribute('type', 'checkbox');
+          var text = choiceLabel(question, value);
+          tick.setAttribute('aria-label', text + n);
+          tick.checked = picked.indexOf(value) !== -1;
+          tick.addEventListener('change', function () {
+            var current = ruleValues(rule.value).filter(function (item) { return String(item) !== value; });
+            if (tick.checked) current.push(value);
+            rule.value = current;
+            commit();
+            drawSelect();
+          });
+          box.appendChild(tick);
+          var caption = document.createElement('span');
+          caption.textContent = text;
+          box.appendChild(caption);
+          editor.appendChild(box);
+        });
+      } else if (choices.length && (rule.op === 'eq' || rule.op === 'neq')) {
+        var answer = document.createElement('select');
+        answer.className = 'form-select';
+        answer.setAttribute('aria-label', 'Answer' + n);
+        option(answer, '', 'Pick an answer');
+        var current = rule.value === '' ? '' : String(rule.value);
+        choices.forEach(function (choice) { option(answer, choice.value, choice.label); });
+        if (current && !choices.some(function (choice) { return choice.value === current; })) option(answer, current, current);
+        answer.value = current;
+        answer.addEventListener('change', function () {
+          if (answer.value === current) return;
+          current = answer.value;
+          rule.value = current;
+          commit();
+          drawSelect();
+        });
+        editor.appendChild(answer);
+      } else {
+        var input = document.createElement('input');
+        var numeric = rule.op === 'gt' || rule.op === 'lt';
+        input.setAttribute('type', numeric ? 'number' : 'text');
+        if (numeric) input.setAttribute('step', 'any');
+        input.className = 'form-input';
+        input.setAttribute('aria-label', 'Value' + n);
+        if (listOp(rule.op)) input.setAttribute('placeholder', 'Values, separated by commas');
+        input.value = ruleValues(rule.value).join(', ');
+        var typed = input.value;
+        input.addEventListener('input', function () {
+          if (input.value === typed) return;
+          typed = input.value;
+          var text = input.value.trim();
+          if (numeric) rule.value = text === '' || !isFinite(Number(text)) ? '' : Number(text);
+          else if (listOp(rule.op)) rule.value = text.split(',').map(function (item) { return item.trim(); }).filter(Boolean);
+          else rule.value = text;
+          commit();
+          drawSelect();
+        });
+        editor.appendChild(input);
+      }
+      if (!ruleComplete(rule)) {
+        var hint = document.createElement('p');
+        hint.className = 'form-help';
+        hint.textContent = 'Pick a question and an answer. The word keeps its saved setting until the rule is complete.';
+        editor.appendChild(hint);
+      }
+    }
+    // The questions load only for a rule: an Always / Never row opens with no request.
+    var requested = false;
+    function load() {
+      if (requested || mode !== 'rule') return;
+      var loading = answerCatalogue(draft.quoteId);
+      if (!loading) return;
+      requested = true;
+      status = 'Loading questions…';
+      loading.then(function (items) {
+        catalogue = items;
+        drawSelect();
+        drawEditor();
+      }, function () {
+        status = 'Could not load the questions';
+        drawEditor();
+      });
+    }
+    select.addEventListener('change', function () {
+      if (select.value === mode) return;
+      mode = select.value;
+      if (mode === '-1') setInline(draft, index, field.key, original);
+      else if (mode === 'rule') commit();
+      else setInline(draft, index, field.key, fixed[parseInt(mode, 10)].stored);
+      load();
+      drawEditor();
+    });
+    load();
+    drawSelect();
+    drawEditor();
+  }
+
+  // R5-E: Ranked list · order and Ranked list · multi-choice answer (catalogue chips + select). The order is the
+  // visitor's tap order at runtime (l3/client/limit.ts:259–285); each item may show only for one option of the answer.
+  var TAP_ORDER = 'props.dyn.limit.tap_order';
+  var TAP_ROWS = 'props.dyn.limit.tap_rows';
+  var TAP_CHOICES = ['As built', 'By the tap order of an answer'];
+  function plainObject(value) { return !!value && typeof value === 'object' && !Array.isArray(value); }
+  function itemText(part) {
+    var props = (part && part.props) || {};
+    var text = typeof props.text === 'string' ? props.text : (typeof props.label === 'string' ? props.label : '');
+    var children = (part && part.children) || [];
+    for (var i = 0; !text && i < children.length; i++) text = itemText(children[i]);
+    return text.replace(/[{][{][^}]*[}][}]/g, '').replace(/[ ]+/g, ' ').trim().slice(0, 40);
+  }
+  function tapLinks(draft, ref) {
+    if (!own(draft.links, ref)) draft.links[ref] = ref === draft.storedOrder && plainObject(draft.storedRows)
+      ? cloneRecord(draft.storedRows) : {};
+    return draft.links[ref];
+  }
+  function sameLinks(a, b) {
+    var left = a && Object.keys(a).length ? a : undefined;
+    var right = b && Object.keys(b).length ? b : undefined;
+    if (!left || !right) return left === right;
+    var keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every(function (key) { return own(right, key) && right[key] === left[key]; });
+  }
+  function tapOrder(record, slot, host, ctx) {
+    var engineOwner = sessions[ctx.owner] && sessions[ctx.owner].owner;
+    var storedOrder = readPath(record, TAP_ORDER);
+    var storedRows = readPath(record, TAP_ROWS);
+    var items = (Array.isArray(record && record.children) ? record.children : []).filter(function (child) {
+      return child && typeof child.question_id === 'string';
+    });
+    var original = JSON.stringify([storedOrder === undefined ? null : storedOrder, storedRows === undefined ? null : storedRows,
+      items.map(function (child) { return child.question_id; })]);
+    var previous = slot.tapDraft;
+    if (previous && previous.engineOwner === engineOwner && previous.host === host && host.firstChild) {
+      if (previous.original === original) return;
+      if (previous.edited && engineOwner && record !== engineOwner.record) return;
+    }
+    slot.listDraft = null;
+    host.textContent = '';
+    if ((storedOrder !== undefined && (typeof storedOrder !== 'string' || storedOrder.indexOf('answer:') !== 0)) ||
+        (storedRows !== undefined && !plainObject(storedRows))) {
+      slot.tapDraft = null;
+      host.textContent = 'Custom (kept)';
+      return;
+    }
+    var draft = slot.tapDraft = { engineOwner: engineOwner, host: host, original: original, storedOrder: storedOrder,
+      storedRows: storedRows, items: items, way: storedOrder ? 1 : 0, ref: storedOrder || '', links: {}, edited: false };
+    var catalogue = null;
+    var status = '';
+    function changed() {
+      draft.edited = true;
+      api.onInput(ctx.controlId);
+    }
+    var chips = document.createElement('div');
+    chips.className = 'studio-pair';
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Ranked list · order');
+    host.appendChild(chips);
+    var body = document.createElement('div');
+    host.appendChild(body);
+    function drawChips() {
+      chips.textContent = '';
+      TAP_CHOICES.forEach(function (label, at) {
+        var chip = button(chips, label, '', function () {
+          if (draft.way === at) return;
+          draft.way = at;
+          changed();
+          drawChips();
+          drawBody();
+        });
+        chip.setAttribute('data-insp-tap-choice', label);
+        chip.setAttribute('aria-pressed', draft.way === at ? 'true' : 'false');
+      });
+    }
+    function drawBody() {
+      body.textContent = '';
+      if (draft.way !== 1) return;
+      load();
+      var answerBox = document.createElement('label');
+      var caption = document.createElement('span');
+      caption.className = 'form-label';
+      caption.textContent = 'Ranked list · multi-choice answer';
+      answerBox.appendChild(caption);
+      var picker = document.createElement('select');
+      picker.className = 'form-select';
+      picker.setAttribute('aria-label', 'Ranked list · multi-choice answer');
+      option(picker, '', catalogue ? 'Choose an earlier answer' : status || 'Choose an earlier answer');
+      if (catalogue) catalogue.forEach(function (question) {
+        if (question.multiChoice || question.id === draft.ref) option(picker, question.id, question.label);
+      });
+      if (draft.ref && !(catalogue && catalogue.has(draft.ref))) option(picker, draft.ref, draft.ref);
+      picker.value = draft.ref;
+      picker.addEventListener('change', function () {
+        if (picker.value === draft.ref) return;
+        draft.ref = picker.value;
+        changed();
+        drawBody();
+      });
+      answerBox.appendChild(picker);
+      body.appendChild(answerBox);
+      var help = document.createElement('p');
+      help.className = 'form-help';
+      help.textContent = draft.ref ? 'Items take their places in the order the visitor tapped the answers. An item set to an option shows only when that option is tapped.'
+        : 'Pick the multi-choice answer whose tap order orders the items. Nothing is saved until an answer is picked.';
+      body.appendChild(help);
+      if (!draft.ref) return;
+      var question = catalogue && catalogue.get(draft.ref);
+      var links = tapLinks(draft, draft.ref);
+      var rows = document.createElement('ol');
+      rows.setAttribute('aria-label', 'Show each item');
+      body.appendChild(rows);
+      draft.items.forEach(function (child, at) {
+        var row = document.createElement('li');
+        var label = document.createElement('label');
+        var text = itemText(child);
+        var name = 'Item ' + (at + 1);
+        var title = document.createElement('span');
+        title.className = 'form-label';
+        title.textContent = name + (text ? ': ' + text : '');
+        label.appendChild(title);
+        var select = document.createElement('select');
+        select.className = 'form-select';
+        select.setAttribute('aria-label', name);
+        option(select, '', 'Always shown');
+        var linked = own(links, child.question_id) ? links[child.question_id] : '';
+        var choices = question ? question.choices : [];
+        choices.forEach(function (choice) { option(select, choice.value, 'Only when "' + choice.label + '" is tapped'); });
+        if (linked && !choices.some(function (choice) { return choice.value === linked; })) {
+          option(select, linked, 'Only when "' + linked + '" is tapped');
+        }
+        select.value = linked;
+        select.addEventListener('change', function () {
+          if (select.value === linked) return;
+          linked = select.value;
+          if (linked) links[child.question_id] = linked;
+          else delete links[child.question_id];
+          changed();
+        });
+        label.appendChild(select);
+        row.appendChild(label);
+        rows.appendChild(row);
+      });
+    }
+    // The answers load only for a tap order: As built opens with no request.
+    var requested = false;
+    function load() {
+      if (requested) return;
+      var loading = answerCatalogue(ctx.quoteId);
+      if (!loading) return;
+      requested = true;
+      status = 'Loading answers…';
+      loading.then(function (found) {
+        if (slot.tapDraft !== draft) return;
+        catalogue = found;
+        drawBody();
+      }, function () {
+        if (slot.tapDraft !== draft) return;
+        status = 'Could not load the answers';
+        drawBody();
+      });
+    }
+    drawChips();
+    drawBody();
+  }
+  function collectTapOrder(scratch, slot) {
+    var draft = slot.tapDraft;
+    if (!draft || !draft.edited) return;
+    if (draft.way === 1 && !draft.ref) return;
+    var order = draft.way === 1 ? draft.ref : undefined;
+    var links = order ? tapLinks(draft, order) : undefined;
+    // tap_rows keys must be the container's own items (dynamic/l3/options.ts:543–553).
+    var ids = draft.items.map(function (child) { return child.question_id; });
+    var rows = links ? Object.keys(links).filter(function (id) { return ids.indexOf(id) !== -1; })
+      .reduce(function (kept, id) { kept[id] = links[id]; return kept; }, {}) : undefined;
+    if (rows && order === draft.storedOrder && plainObject(draft.storedRows)) {
+      // Keep the saved map (and its key order) when the person re-picked the same links.
+      if (sameLinks(rows, draft.storedRows)) rows = draft.storedRows;
+    }
+    if (rows && !Object.keys(rows).length) rows = undefined;
+    if (order === draft.storedOrder && sameLinks(rows, draft.storedRows)) return;
+    if (readPath(scratch, TAP_ORDER) !== order) writePath(scratch, TAP_ORDER, order);
+    if (!sameLinks(readPath(scratch, TAP_ROWS), rows)) writePath(scratch, TAP_ROWS, rows === undefined ? undefined : cloneRecord(rows));
+  }
+
   function drawTypedFields(parent, draft, item, index) {
     var fields = draft.shape.fields;
     var displays = rowDisplays(draft.shape, item);
@@ -289,6 +750,16 @@ registerInspectorWidget({
     fields.forEach(function (field, column) {
       var value = item[field.key];
       var number = field.kind === 'num-ref' && (value === undefined || (value && typeof value.num === 'number'));
+      if (field.kind === 'answer-rule') {
+        var ruleBox = document.createElement('div');
+        var ruleCaption = document.createElement('span');
+        ruleCaption.className = 'form-label';
+        ruleCaption.textContent = field.label;
+        ruleBox.appendChild(ruleCaption);
+        parent.appendChild(ruleBox);
+        ruleField(ruleBox, draft, index, field, displays[column]);
+        return;
+      }
       if (field.kind === 'choice' || number) {
         var box = document.createElement('label');
         var caption = document.createElement('span');
@@ -618,6 +1089,7 @@ registerInspectorWidget({
       var host = slot.querySelector('[data-insp-list]');
       if (config && config.mode === 'values') { values(record, slot, host, ctx); return; }
       if (config && config.mode === 'library') { library(record, slot, host, ctx); return; }
+      if (config && config.mode === 'tap-order') { tapOrder(record, slot, host, ctx); return; }
       slot.listDraft = null;
       host.textContent = '';
       if (!config) return;
@@ -631,6 +1103,7 @@ registerInspectorWidget({
       }
     },
     collect: function (scratch, slot, ctx) {
+      if (ctx.config && ctx.config.mode === 'tap-order') { collectTapOrder(scratch, slot); return; }
       if (ctx.config && ctx.config.mode === 'library') {
         var picked = slot.libraryDraft && slot.libraryDraft.picked;
         if (picked === undefined) return;

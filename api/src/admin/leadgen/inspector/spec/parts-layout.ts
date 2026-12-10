@@ -99,6 +99,13 @@ function displayModes(entry: "part-card" | "part-group", type: ContainerType): R
       ...existing(type, "props.dyn.over_picture.backing", { absentOption: "None", valueMap: choices({ "Theme card": "card" }) }),
       showIf: { control: mode, equals: ["Over picture"] }, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
     },
+    // R5-E: dynamic/l3/options.ts:585–598. The order chips and the earlier-answer picker write tap_order and its tap_rows
+    // together; opening, or re-picking the saved answer and links, writes nothing.
+    [settings + "ranked-list-order"]: {
+      kind: "widget", owner: "part", widget: "list", forTypes: [type],
+      covers: [settings + "ranked-list-order", settings + "ranked-list-multi-choice-answer"],
+      owns: ["props.dyn.limit.tap_order", "props.dyn.limit.tap_rows"], config: { mode: "tap-order" },
+    },
     // dynamic/l3/options.ts:579–582 accepts colour by position only on a ranked list.
     [settings + "ranked-list-colour-by-position"]: {
       ...existing(type, "props.dyn.limit.colour_by_position", {}),
@@ -372,9 +379,11 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
       [settings + "over-picture-backing"]: overPicture,
       [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
     }),
-    // A tap order stores "answer:<id>" plus its tap_rows: the order chips and an earlier-answer picker write them together.
-    [settings + "ranked-list-order"]: ranked,
-    [settings + "ranked-list-multi-choice-answer"]: ranked,
+    // A tap order stores "answer:<id>" plus its tap_rows. Card and Group bind both (displayModes); the others have no modes.
+    ...(!modes && {
+      [settings + "ranked-list-order"]: ranked,
+      [settings + "ranked-list-multi-choice-answer"]: ranked,
+    }),
     [settings + "scratch-text-on-the-cover"]: scratch,
     [settings + "scratch-cover"]:
       "NEEDS: L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
