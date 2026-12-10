@@ -109,6 +109,7 @@ it("accounts for all 87 real controls exactly once, including every shared widge
     const b = spec.bindings[c.id];
     if (b?.kind !== "scalar" || !c.options) continue;
     const labels = (b.valueMap ?? []).map(pair => pair.option);
+    labels.push(...(b.unavailable ?? []));
     expect(new Set(labels).size, c.id).toBe(labels.length);
     if (b.absentOption !== undefined) labels.push(b.absentOption);
     expect(new Set(labels), c.id).toEqual(new Set(c.options.map(o => o.label)));
@@ -124,6 +125,9 @@ it("uses registered part keys at their exact paths and assigns cross-record edit
     "K5a-10": "props.dyn.answer_motion.wrong", "K5a-11": "props.dyn.after_answer.go_to",
     "K5a-12": "props.dyn.after_answer.then", "K5b-04": "props.dyn.messages.if_not_answered",
     "K6a-01": "props.dyn.spacing.space_above_below", "K6b-01": "props.dyn.answer_media.tile_size",
+    // R6 P01 answer looks (keys/r6-p01.ts).
+    "KR6-P01-10": "props.dyn.answer_style.search", "KR6-P01-11": "props.dyn.answer_style.picked_colour",
+    "KR6-P01-12": "props.dyn.answer_style.band_colour",
   };
   for (const [id, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });

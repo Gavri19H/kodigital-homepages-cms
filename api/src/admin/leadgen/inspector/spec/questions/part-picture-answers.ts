@@ -1,3 +1,5 @@
+import { recipeFields, recipePaths } from "../../../../../public/leadgen/dynamic/r6-p01/recipe";
+import { choiceUnitsBinding, pickedAnswerLookBinding } from "../../widgets/r6/p01-ids";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
 import { allControlsOf, std } from "../../engine";
@@ -38,6 +40,11 @@ const imageFields = ["choices.$row.imageMediaId", "choices.$row.image_alt"];
 const values = control("values-from-answers");
 const unitPair = control("units-for-these-answers/units");
 const layout = control("on-phones");
+const prePicked = control("pre-picked-answer");
+const keepSpecial = control("keep-only-this-answer-answers-and-other-last-when-shuffled");
+const imageAlt = control("picture-description-for-screen-readers");
+const makeSet = control("create-with-ai-a-matching-set/btns-8");
+const questionLabel = control("question-label-on-the-page");
 const requiredWhen = control("must-be-answered-only-when");
 const mapping = control("where-the-answer-goes");
 const afterAnswer = control("after-an-answer");
@@ -57,14 +64,39 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }), seed: "drawn",
   }),
   [values]: widget(values, "values", ["props.dyn.vars"]),
-  [unitPair]: widget(unitPair, "units", ["props.dyn.choice_units"]),
+  [unitPair]: choiceUnitsBinding(entry),
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("answers-per-row")]: field("design_overrides.columns", "components/presets.ts:1941", {
     valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),
   }),
   // The layout collector also removes the group when the last override is cleared.
-  [layout]: widget(layout, "dyn-group", ["props.dyn.choice_look"], { groupKey: "choice_look" }),
+  // C-12: the catalogue's On phones chips (r6-p01 widget); clearing the last setting removes choice_look.
+  [layout]: widget(layout, "r6-p01", ["props.dyn.choice_look"], { use: "phone-cols" }),
+  [prePicked]: widget(prePicked, "r6-p01", ["props.defaultValue", "props.default"], { use: "default" }),
+  [keepSpecial]: widget(keepSpecial, "r6-p01", ["props.dyn.answer_order.keep_special_last"], { use: "keep-special" }),
+  [imageAlt]: widget(imageAlt, "r6-p01", ["choices.$row.image_alt"], { use: "alt" }),
+  [makeSet]: {
+    kind: "widget", widget: "r6-p01-2",
+    covers: [makeSet, ...Object.keys(recipeFields).map(name => control("create-with-ai-a-matching-set/" + name))],
+    owns: ["choices", ...recipePaths],
+  },
+  [questionLabel]: widget(questionLabel, "r6-p01", ["props.dyn.choice_look"], { use: "question-label" }),
+  // Picture on the right is K5a-13 choice_look.look; the five tile looks are props.dyn.answer_style.look (KR6-P01-06).
+  [control("style/look")]: widget(control("style/look"), "r6-p01", ["props.dyn.choice_look", "props.dyn.answer_style"], { use: "picture-look" }),
+  [control("picked-answer-looks")]: pickedAnswerLookBinding(control("picked-answer-looks")),
+  [control("show-each-answer-s-small-line-under-its-label")]: widget(control("show-each-answer-s-small-line-under-its-label"), "r6-p01",
+    ["props.dyn.choice_look", "props.dyn.answer_style"], { use: "subtitles" }),
+  [control("add-a-search-box-above-the-pictures")]: field("props.dyn.answer_style.search", "KR6-P01-10", { presence: { on: true } }),
+  [control("picked-answer-colour")]: field("props.dyn.answer_style.picked_colour", "KR6-P01-11", {
+    colour: "theme-role", absentOption: "Theme: Brand",
+  }),
+  [control("label-band-colour")]: field("props.dyn.answer_style.band_colour", "KR6-P01-12", {
+    colour: "theme-role", absentOption: "Theme: Brand",
+  }),
+  [control("answer-text-colour")]: field("props.choice_text.text_color_role", "components/content-schema.ts:2740", {
+    colour: "theme-role", absentOption: "Theme: Text", clears: ["props.choice_text.text_color_hex"],
+  }),
   [control("answer-height")]: field("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
   }),
@@ -135,31 +167,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const aiSetRows = "NEEDS: L6b matching-set controls in the part inspector. The shared Pictures dialog owns the set editor.";
-const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const pendingReasons: Record<ControlId, string> = {
-  [control("picture-description-for-screen-readers")]: "NEEDS: a selected-answer control for the image_alt field of the active picture row.",
-  [control("describe-the-set")]: aiSetRows,
-  [control("one-picture-per-answer-changing-only")]: aiSetRows,
-  [control("create-with-ai-a-matching-set/picture-shape")]: "NEEDS: L6b matching-set aspect ratios. The AI dialog currently fixes the shape to square.",
-  [control("ai-style")]: aiSetRows,
-  [control("create-with-ai-a-matching-set/background")]: "NEEDS: L6b-22 to connect Keep and Remove (cut-out) to the AI set request.",
-  [control("create-with-ai-a-matching-set/btns-8")]: aiSetRows,
-  [control("keep-only-this-answer-answers-and-other-last-when-shuffled")]:
-    "NEEDS: K5a-02 default-on toggle support for a catalogue switch without labelled options. An absent setting keeps special answers last.",
-  [control("add-a-search-box-above-the-pictures")]: "NEEDS: Picture grid search setting and visitor filter. The Studio search switch applies to dropdowns.",
-  [control("pre-picked-answer")]: "NEEDS: L3-07 use for the Studio default picker. It lists this grid's saved answers and clears the legacy props.default on edit.",
-  [control("custom-pair-first-unit-saved-second-unit")]: units,
-  [control("follow-the-unit-picked-on")]: units,
-  [control("units-for-these-answers/start-in")]: units,
-  [control("countries-that-start-in-the-second-unit")]: units,
-  [control("style/look")]: "NEEDS: Picture Look picker for all five compositions. choice_look.look has no photo-with-label-bar or overlay value.",
-  [control("picked-answer-looks")]: "NEEDS: Picture grid picked-look override for Outline. The part supports wash and mark.",
-  [control("picked-answer-colour")]: "NEEDS: Picture grid selected colour. The visitor reads buttonBackground on answer buttons and ignores it on this grid.",
-  [control("question-label-on-the-page")]: "NEEDS: choice_look row forwarding. The On phones editor can clear the last setting and remove the empty group.",
-  [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: choice_look.subtitles on picture grids. The validator only accepts it on ButtonAnswerGroup.",
-  [control("label-band-colour")]: "NEEDS: A stored role for the resting label band. card_look uses the theme Brand colour for this band.",
-  [control("answer-text-colour")]: "NEEDS: A role picker that replaces a saved props.choice_text.text_color_hex. The validator rejects a hex and a role together.",
 };
 
 // Some keys reach the registry before their option group can save them on a picture grid.
@@ -176,12 +184,6 @@ function bindWhenSupported(id: ControlId, binding: ScalarBinding, reason: string
   else pendingReasons[id] = reason;
 }
 
-bindWhenSupported(control("switch-sits"), field("props.dyn.units.switch_place", "K5a-03", {
-  valueMap: choices({ "Above the answers": "above_answers", "Under the headline": "under_headline" }), seed: "drawn",
-}), "NEEDS: L5a-06b to validate and project K5a-03 on ImageCardAnswerGrid, whose unit pairs use choice_units.");
-bindWhenSupported(control("unit-switch-on-the-page"), field("props.dyn.units.switch_look", "K5a-04", {
-  valueMap: choices({ Hidden: "hidden", Segmented: "segmented", "Text links": "text_links" }),
-}), "NEEDS: L5a-06b to validate and project K5a-04, including Text links, on ImageCardAnswerGrid.");
 bindWhenSupported(control("when-an-answer-is-picked"), field("props.dyn.answer_motion.picked", "K5a-08", {
   valueMap: choices({ None: "none", Pop: "pop", "Tick draws in": "tick_draws", "Zoom the photo": "zoom_the_photo" }), seed: "drawn",
 }), "NEEDS: L5a-06a to validate and project K5a-08, including Zoom the photo.");
