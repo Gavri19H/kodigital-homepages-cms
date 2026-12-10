@@ -561,7 +561,9 @@ export function inspectorClientScript(): string {
       }
     } else if (binding.kind === 'scalar') {
       var type = session.owner.name === 'part' ? session.owner.record.type : activeRecord.type;
-      if (!acceptsType(binding, type)) return;
+      var typed = binding.typePaths && own(binding.typePaths, type);
+      if (!typed && !acceptsType(binding, type)) return;
+      if (typed) binding = Object.assign({}, binding, { path: binding.typePaths[type], forTypes: [type] });
       var path = ownedPath(session, binding.path);
       if (path !== undefined) {
         var usesRow = path !== binding.path;

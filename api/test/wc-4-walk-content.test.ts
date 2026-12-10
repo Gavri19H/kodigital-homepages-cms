@@ -34,6 +34,8 @@ const fallback: Record<string, LeadgenComponentNode> = {
     layout: { align: "center" } },
   q_mxdxtobb_968x: { type: "TextBlock", question_id: "q_mxdxtobb_968x", props: { role: "reassurance", text: "🎁 Reserved for you" },
     layout: { align: "center" } },
+  q_mxdxu0mz_gzq6: { type: "TextBlock", question_id: "q_mxdxu0mz_gzq6", props: { role: "legal",
+    text: "*Following exercise and diet plans is the key in your fitness journey and greatly impacts results. In 4 weeks users can typically expect to lose not more than 0.4-0.9 kg per week. Individual results may vary." } },
 };
 function saved(id: string, screen: string): LeadgenComponentNode {
   if (!rows.length) return structuredClone(fallback[id]!);
@@ -170,4 +172,29 @@ it("edits a hand-built Trust badge list (the Add part TrustBar) with the walk's 
   expect(JSON.stringify(edited.record)).toBe(JSON.stringify(expected));
   expect(api.changes().map(change => change.path)).toEqual(["props.items"]);
   valid(edited.record);
+});
+
+it("edits the Walk 41 legal line's own text (a legal TextBlock), writing only props.text; a LegalNote keeps props.html", () => {
+  const node = saved("q_mxdxu0mz_gzq6", "Walk 41 coaching_upsell");
+  const { api, field, before } = open(node, "part-legal");
+  const area = field("part-legal/content/text").querySelector("[data-insp-input]")!;
+  expect(field("part-legal/content/text").hidden).toBe(false);
+  expect(area.value).toBe((JSON.parse(before) as { props: { text: string } }).props.text);
+  area.value = "*Results vary. Follow the plan for 4 weeks.";
+  area.fire("input");
+  const edited = api.collect(node);
+  const expected = JSON.parse(before) as { props: { text: string } };
+  expected.props.text = area.value;
+  expect(JSON.stringify(edited.record)).toBe(JSON.stringify(expected));
+  expect(api.changes().map(change => change.path)).toEqual(["props.text"]);
+  valid(edited.record);
+
+  const note = { type: "LegalNote", question_id: "notice", props: { html: "<p>Read our Terms.</p>" } } satisfies LeadgenComponentNode;
+  const legalNote = open(note, "part-legal");
+  const html = legalNote.field("part-legal/content/text").querySelector("[data-insp-input]")!;
+  expect(html.value).toBe("<p>Read our Terms.</p>");
+  html.value = "<p>Read our Terms of Use.</p>";
+  html.fire("input");
+  expect(legalNote.api.collect(note).record.props).toEqual({ html: "<p>Read our Terms of Use.</p>" });
+  expect(legalNote.api.changes().map(change => change.path)).toEqual(["props.html"]);
 });

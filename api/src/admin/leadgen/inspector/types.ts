@@ -80,6 +80,9 @@ export interface ScalarBinding extends BindingTarget {
   number?: { min?: number; max?: number; step?: number; scale?: number };
   colour?: "theme-role" | "theme-role-or-off-theme";
   forTypes?: readonly string[];
+  /** WC-4: these part types store the same value at another path (a legal TextBlock's props.text beside LegalNote's
+   *  props.html). The control reads and writes that path on them; they count as accepted types. */
+  typePaths?: Readonly<Record<string, string>>;
   showIf?: { control: ControlId; equals: readonly string[] };
   lock?: LockRule;
   seed?: "drawn" | { value: unknown };

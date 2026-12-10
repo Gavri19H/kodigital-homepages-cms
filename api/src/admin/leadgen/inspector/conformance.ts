@@ -534,8 +534,16 @@ function unexpectedControl(id: string): never {
   throw new Error(`Unexpected binder callback for ${id}.`);
 }
 
+function typedBinding(binding: ScalarBinding, type: string): ScalarBinding {
+  const path = binding.typePaths && Object.hasOwn(binding.typePaths, type) ? binding.typePaths[type] : undefined;
+  return path === undefined ? binding : { ...binding, path, forTypes: [type], typePaths: undefined };
+}
+
 function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<ControlId, CatalogueControl>,
-  entryBindings: Record<ControlId, Binding>, report: Report): void {
+  untyped: Record<ControlId, Binding>, report: Report): void {
+  // WC-4: a typePaths binding is checked at the path this part's type stores.
+  const entryBindings = Object.fromEntries(Object.entries(untyped).map(([id, b]) =>
+    [id, b.kind === "scalar" ? typedBinding(b, part.node.type) : b]));
   const applicable = Object.entries(entryBindings).filter(([, b]) => {
     if (b.kind === "widget") return (b.owner ?? "part") === "part" && (!b.forTypes || b.forTypes.includes(part.node.type));
     return b.kind !== "scalar" || (b.owner === "part" && (!b.forTypes || b.forTypes.includes(part.node.type)));
@@ -717,6 +725,10 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
             ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
           const problem = checkExisting(probe, control, entry, parts, input);
           if (problem) report(4, spec.lane, entry, id, problem);
+          for (const type of Object.keys(binding.typePaths ?? {})) {
+            const typed = checkExisting(typedBinding(binding, type), control, entry, parts, input);
+            if (typed) report(4, spec.lane, entry, id, typed);
+          }
         }
       } catch (error) {
         report(4, spec.lane, entry, id, `Could not validate ${binding.path}. ${error}`);

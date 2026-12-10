@@ -389,9 +389,10 @@ const bindings: Record<ControlId, Binding> = {
   },
   ...std(legal),
   // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
-  // NEEDS: per-type text paths for this control. A legal TextBlock reads props.text (presets.ts:5104).
+  // A legal TextBlock (the walk and walk-fit legal lines) reads props.text (presets.ts:5104).
   [legal + "/content/text"]: {
     kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
+    typePaths: { TextBlock: "props.text" },
   },
   [legalValues]: {
     kind: "widget", owner: "part", widget: "values", covers: [legalValues], owns: ["props.dyn.vars"],
