@@ -313,9 +313,7 @@ const liveLine: DynOptionGroupDef = {
     const under = (value as { live_line_under?: LiveLineUnder })?.live_line_under;
     const calculation = under?.shows || under?.band ||
       Object.values(under?.spans ?? {}).some(span => parseVarRef(span.var)?.kind === "calc");
-    const packs = calculation ? ["l1", "l1-calc"] : ["l1"];
-    if (under?.shows_when === "after_continue") packs.push("r6-p03");
-    return packs;
+    return calculation ? ["l1", "l1-calc"] : ["l1"];
   },
   validate(value, node) {
     const issues: DynIssue[] = [];

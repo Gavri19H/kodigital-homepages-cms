@@ -17,7 +17,6 @@ import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
 import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
-import { validateTypedQuestionProps } from "../dynamic/r6-p03/question-props";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
 import type { LeadgenConditionOp, LeadgenContinueMode } from "../../../admin/leadgen/db-types";
@@ -4204,7 +4203,6 @@ export function validateSectionContent(
 
     const type = raw["type"];
     const authoredProps = isRecord(raw.props) ? raw.props : {};
-    addDynamicIssues(base, validateTypedQuestionProps(type, authoredProps));
     if (Object.hasOwn(authoredProps, "dyn")) {
       const options = authoredProps.dyn;
       const path = `${base}.props.dyn`;
