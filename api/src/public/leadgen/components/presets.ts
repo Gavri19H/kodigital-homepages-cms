@@ -36,7 +36,7 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
-import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { mediaHtml, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
@@ -5130,6 +5130,21 @@ function renderTextBlockLegal(
   );
 }
 
+// R5-C: a badge is an inline box at the start of its column, so the Studio's
+// Alignment (layout.align, content-schema.ts:2481–2490) never moved it. Centre
+// and Right give it its own shrink-wrapped line. No align, or Left, adds nothing.
+function badgeAlignEntries(node: LeadgenComponentNode): Record<string, string | undefined> {
+  const align = node.layout?.align;
+  if (align !== "center" && align !== "end") return {};
+  return {
+    display: "flex",
+    width: "fit-content",
+    "max-width": "100%",
+    "margin-left": "auto",
+    "margin-right": align === "center" ? "auto" : undefined,
+  };
+}
+
 // Byte-identical markup shape to renderReassuranceBadge (role="reassurance").
 // icon stays a free-form glyph (content-schema.ts's badge-role carve-out).
 function renderTextBlockReassurance(
@@ -5146,7 +5161,7 @@ function renderTextBlockReassurance(
   const color = ovColor(node, "featureColor", design, ctx) ?? rb.textColor;
   return (
     `<div class="lg-badge"${hydration(node)}` +
-    style({ border: rb.border, background: rb.background, color }) +
+    style({ border: rb.border, background: rb.background, color, ...badgeAlignEntries(node) }) +
     `>` +
     `<span class="lg-badge-icon"${style({ color: rb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-badge-text">${esc(text)}</span>` +
@@ -5167,7 +5182,7 @@ function renderTextBlockSecureBadge(
   const color = ovColor(node, "featureColor", design, ctx) ?? sb.textColor;
   return (
     `<div class="lg-secure-badge"${hydration(node)}` +
-    style({ border: sb.border, background: sb.background, color }) +
+    style({ border: sb.border, background: sb.background, color, ...badgeAlignEntries(node) }) +
     `>` +
     `<span class="lg-secure-badge-icon"${style({ color: sb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-secure-badge-text">${esc(text)}</span>` +
@@ -5841,6 +5856,32 @@ function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState
     `Hidden on this screen${text ? " · " + esc(text) : ""}</div>`;
 }
 
+// R5-C: the l2-media pack (dynamic/l2/client/media.ts) puts each answer's emoji,
+// icon or picture into its button on visitor pages and in Play. The Studio's
+// script-free previews render inside withPlainMediaUrls and never run that pack,
+// so they get the same markup here. Visitor pages never enter that scope, and
+// the pack skips a button that already holds its media.
+function withPreviewAnswerMedia(node: DynamicComponentNode, html: string): string {
+  if (!html || !inPlainMediaScope()) return html;
+  const options = node.props?.dyn;
+  if (typeof options !== "object" || options === null || Array.isArray(options) || !Object.hasOwn(options, "answer_media")) {
+    return html;
+  }
+  const group = dynOptionGroups().find(def => def.key === "answer_media");
+  if (!group?.project || (group.forTypes !== "*" && !group.forTypes.includes(node.type))) return html;
+  const media = group.project((options as Record<string, unknown>)["answer_media"], node) as PublicAnswerMedia | undefined;
+  const items = media?.items;
+  if (!items) return html;
+  const byChoice = new Map(Object.entries(items).map(([value, item]) => [esc(value), item]));
+  return html.replace(/(<button\b[^>]*\sdata-lg-choice="([^"]*)"[^>]*>)([\s\S]*?)(<\/button>)/g,
+    (whole: string, open: string, choice: string, inner: string, close: string) => {
+      const item = byChoice.get(choice);
+      if (!item || inner.includes("lg-l2-media")) return whole;
+      const markup = mediaHtml(item, media!.size ?? "m", media!.tile_size);
+      return media!.place === "right" ? open + inner + markup + close : open + markup + inner + close;
+    });
+}
+
 // Map a component node → its preset markup under the active design. The switch
 // is exhaustive over ComponentType (a new catalog type without a preset fails
 // typecheck at the `never` guard); unknown types are unreachable given
@@ -5859,7 +5900,7 @@ export function renderComponent(
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
-  return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
+  return withPreviewAnswerMedia(raw, withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId)));
 }
 
 function renderComponentMarkup(

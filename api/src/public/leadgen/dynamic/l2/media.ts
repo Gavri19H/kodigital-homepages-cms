@@ -6,6 +6,7 @@ import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated"
 import { L3_IMAGE_TYPES } from "../l3/options";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
+import { trustPreviewCss } from "../trust/preview-css";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
 import {
   MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, mediaHtml, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
@@ -473,5 +474,5 @@ const picturePreviewCss =
 export function answerMediaPreviewCss(nodes: unknown): string {
   const tiles = usesAnswerMedia(nodes, true);
   return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") + (usesLook(nodes) ? choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "");
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes);
 }

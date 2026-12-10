@@ -213,6 +213,33 @@ it.each([
   valid(cleared);
 });
 
+// R5-C (B2-4 walks 34, 35): the Badges look was "Not available yet", so a new Trust badges part could not get pills.
+it("picks Pills, One per line and Side by side on a Trust badges part through their stored places", () => {
+  const id = trust + "/style/badges-look";
+  const fresh = { type: "TrustBar", question_id: "fresh", props: { items: [{ icon: "🎁", text: "Limited-time offer" }] } } satisfies LeadgenComponentNode;
+  const { api, field } = open(fresh, trust);
+  const looks = field("style/badges-look");
+  expect(looks.hidden).toBe(false);
+  expect(looks.querySelectorAll("[data-insp-option]").filter(el => el.disabled).map(el => el.getAttribute("data-insp-option"))).toEqual([]);
+  expect(looks.querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe("Side by side");
+  const pills = { ...fresh, props: { ...fresh.props, dyn: { trust_look: { badges_look: "pills" } } } };
+  expect(change(fresh, id, "Pills")).toEqual({ changed: true, paths: ["props.dyn.trust_look.badges_look"], record: pills });
+  pick(looks, "Pills");
+  expect(api.collect(fresh)).toEqual({ changed: true, record: pills });
+  valid(pills);
+  expect(toPublicComponent(pills).dyn).toEqual({ trust_look: { badges_look: "pills" } });
+  const stacked = { ...fresh, props: { ...fresh.props, layout: "stacked" } };
+  expect(change(fresh, id, "One per line")).toEqual({ changed: true, paths: ["props.layout"], record: stacked });
+  valid(stacked);
+  // A pill part switched back to Side by side drops only the pill look.
+  const sideBySide = change(pills, id, "Side by side").record;
+  expect(sideBySide).toEqual({ ...fresh, props: { ...fresh.props, dyn: { trust_look: {} } } });
+  valid(sideBySide);
+  // The fixture stores a classic layout beside the pill look. It reads as Pills and opens unchanged.
+  const both = open(badges, trust);
+  expect(both.field("style/badges-look").querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe("Pills");
+});
+
 it("leaves an existing logo row unseeded and writes the optional title only when edited", () => {
   const bare = { ...strip, props: { logos: strip.props.logos } };
   const { api, field } = open(bare, trust);
