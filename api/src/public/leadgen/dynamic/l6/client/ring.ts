@@ -106,6 +106,8 @@ registerDrawer("ring", ctx => {
     }
   }
 
+  ctx.effects?.styleRing(ctx, root, track, count, centre ? 6 : half && count ? 3 : 2);
+
   const completion = settings?.pulse_tick;
   const tick = completion === "tick_replaces_number" ? document.createElement("span") : undefined;
   if (tick) {
@@ -121,13 +123,16 @@ registerDrawer("ring", ctx => {
     if (count) count.hidden = false;
   }
 
-  const target = props.fill.mode === "value" ? targetFraction(ctx) : 1;
+  const toValue = props.fill.mode === "value";
+  const target = toValue ? targetFraction(ctx) : 1;
+  const start = toValue && props.start ? ctx.value(props.start) : undefined;
+  const initial = start === undefined ? 0 : targetFraction(ctx, start);
   // W2-G "Ring starts full, only the number counts" (walk 03 source): the arc is whole from the first frame.
   const startsFull = settings?.animation === "starts_full";
   if (startsFull) arc.setAttribute("stroke-dashoffset", "0");
   return {
     frame(t) {
-      const fraction = t * target;
+      const fraction = initial + (target - initial) * t;
       if (!startsFull) arc.setAttribute("stroke-dashoffset", String(length * (1 - fraction)));
       if (dot) {
         const angle = 2 * Math.PI * fraction;

@@ -242,9 +242,11 @@ registerDrawer("line", ctx => {
   // User-space gradients also paint horizontal lines, whose bounding box has no height.
   // Point bubbles share the paint from a viewport in CSS pixels, so express its endpoints in both viewports' proportions.
   const gradientX = (x: number) => point_labels === "bubble" ? `${100 * x / width}%` : x;
+  const startColour = ctx.effects?.lineColour(ctx.chart?.line_start_colour);
+  const endColour = ctx.effects?.lineColour(ctx.chart?.line_end_colour);
   const stroke = gradient ? paint("stroke", {
     gradientUnits: "userSpaceOnUse", x1: gradientX(first.x), x2: gradientX(last.x), y1: 0, y2: 0,
-  }, color("bad"), color("good")) : color("line");
+  }, startColour ?? color("bad"), endColour ?? color("good")) : startColour ?? color("line");
   let clipRect: SVGElement | undefined;
   if (area) {
     const fill = color("fill");
@@ -312,7 +314,8 @@ registerDrawer("line", ctx => {
   const seriesRef = start && "var" in start ? start : end;
   const marks = points.map(({ x, y, value }, i) => {
     const ends = i === 0 || i === points.length - 1;
-    const pointPaint = !ends && middle_points === "grey" ? color("track") : stroke;
+    const endpointColour = i === 0 ? startColour : i === points.length - 1 ? endColour : undefined;
+    const pointPaint = endpointColour ?? (!ends && middle_points === "grey" ? color("track") : stroke);
     const dot = point_markers === "none" ? undefined : plot.appendChild(svg("circle", {
       cx: x, cy: y, r: 3.5, ...(point_markers === "ring"
         ? { fill: color("card_background"), stroke: pointPaint, "stroke-width": 1.5 } : { fill: pointPaint }),
@@ -332,17 +335,18 @@ registerDrawer("line", ctx => {
     }
     return { x, dot, text };
   });
-  if (ctx.props.axis_ticks?.weeks) {
+  const axis = ctx.chart?.axis_labels ?? (ctx.props.axis_ticks?.weeks ? "weeks" : "months");
+  if (axis === "weeks") {
     // "Weeks (Week 1...N)": one tick under each point; set start/goal labels still name the ends.
     // The operator's week word replaces "Week"; empty keeps it.
-    const { start_label, goal_label, week_word } = ctx.props.axis_ticks;
+    const { start_label, goal_label, week_word } = ctx.props.axis_ticks ?? {};
     const week = (week_word && ctx.text(week_word)) || "Week";
     points.forEach(({ x }, i) => {
       const last = i === points.length - 1;
       const caption = i ? last ? goal_label : undefined : start_label;
       label(x, axisBaseline, caption ? ctx.text(caption) : `${week} ${i + 1}`, i ? last ? "end" : "middle" : "start");
     });
-  } else monthAxis(ctx, first.x, last.x, axisBaseline, label);
+  } else if (axis === "months") monthAxis(ctx, first.x, last.x, axisBaseline, label);
   function fitLabels() {
     const scale = words.getBoundingClientRect().width / width;
     if (!scale) return false;

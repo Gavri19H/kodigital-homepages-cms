@@ -1,3 +1,4 @@
+import { cardBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { RATING_DEFAULTS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { std } from "../../engine";
@@ -36,6 +37,11 @@ function ratingKey(id: string): ScalarBinding {
     ...(key.drawnStart !== undefined && { seed: "drawn" }) };
 }
 
+function ratingWidget(id: string, mode: string, path: string): WidgetBinding {
+  return { kind: "widget", widget: "r6-p10-3", owner: "part", forTypes: ["Rating"],
+    covers: [entry + "/" + id], owns: [path], config: { mode, path } };
+}
+
 export const part: EntrySpecPart = {
   entry,
   bindings: {
@@ -45,6 +51,7 @@ export const part: EntrySpecPart = {
       kind: "scalar", owner: "part", forTypes: ["Rating"], key: "existing:props.stars", path: "props.stars",
       absentOption: String(RATING_DEFAULTS.stars), number: { min: 1, max: 5, step: 0.5 },
     },
+    [entry + "/content/avatar-shows"]: ratingWidget("content/avatar-shows", "avatar", "props.avatar"),
     // l6/rating.ts:30–42 accepts exactly one avatar arm. The picker replaces that whole arm on an edit.
     [avatarValue]: {
       kind: "widget", widget: "dyn-group", covers: [avatarValue], owns: ["props.avatar"],
@@ -58,26 +65,16 @@ export const part: EntrySpecPart = {
     [entry + "/content/score"]: { ...ratingKey("K7a-42"), absentOption: "" },
     [entry + "/content/line-under-the-stars"]: { ...ratingKey("K7a-43"), absentOption: "" },
     [entry + "/style/laurel-badge-text"]: { ...ratingKey("K7a-45"), absentOption: "" },
-    // R5-H, K7a-46, l6/rating.ts:11,23,35,124–128: props.show takes the six looks; absent draws "stars". The two
-    // avatar looks also need props.avatar (l6/rating.ts:153–157) and this editor has no avatar source picker yet
-    // (L1-G4-21), so they read back by name but cannot be picked here.
     [entry + "/style/look"]: {
       ...ratingKey("K7a-46"), absentOption: "Stars", valueMap: [
         { option: "Stars", stored: "stars" }, { option: "Avatar and stars", stored: "stars_avatar" },
         { option: "Avatar only", stored: "avatar" }, { option: "Big score", stored: "big_score" },
         { option: "Laurel badge", stored: "laurel" }, { option: "Store badges", stored: "store_badges" },
       ],
-      unavailable: ["Avatar and stars", "Avatar only"],
     },
-    // R5-H, l6/rating.ts:10,22,35,119–122: props.colour takes the theme's success or accent role; absent draws success.
-    // "Pick a theme colour" has no storage (the validator accepts only these two roles).
-    [entry + "/style/star-colour"]: {
-      kind: "scalar", owner: "part", forTypes: ["Rating"], key: "existing:props.colour", path: "props.colour",
-      absentOption: "Theme success", valueMap: [
-        { option: "Theme success", stored: "success" }, { option: "Theme accent", stored: "accent" },
-      ],
-      unavailable: ["Pick a theme colour"],
-    },
+    [entry + "/style/star-colour"]: ratingWidget("style/star-colour", "colour", "props.colour"),
+    [entry + "/style/card-around-it"]: cardBinding(entry),
+    [entry + "/action/on-tap"]: ratingWidget("action/on-tap", "action", "props.dyn.button_action"),
     // dynamic/l6/rating.ts:145–151.
     [entry + "/style/size"]: {
       ...ratingKey("K7a-47"), absentOption: "Medium", valueMap: [
@@ -98,11 +95,6 @@ export const part: EntrySpecPart = {
       presence: { on: {} }, seed: "drawn",
     },
   },
-  pendingReasons: mechanismRows("part-rating", {
-    [`${entry}/content/avatar-shows`]: "NEEDS: L1-G4-21. K7a-51 requires a picked picture, letter or variable when switching the avatar source.",
-    [`${entry}/style/card-around-it`]: "NEEDS: a Studio action to put the Rating inside a CardPanel and take it out.",
-    // l4/button-action.ts:45–52,116–123 validates the destination; l4/button-inspector.ts:489 targets ContinueButton.
-    [`${entry}/action/on-tap`]: "NEEDS: a Rating button_action editor for Nothing, Open a pop-up and Open a link with its destination.",
-  }, "INLINE"),
+  pendingReasons: mechanismRows("part-rating", {}, "INLINE"),
   typeMap: { Rating: entry },
 };

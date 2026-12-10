@@ -108,7 +108,12 @@ it("accounts for every drawn control, applicable standard binding and registered
   for (const id of pending) expect(spec.pendingReasons?.[id]?.trim(), id).toBeTruthy();
   for (const id of bound) expect(PENDING_CONTROLS[id], id).toBeUndefined();
   for (const [id, binding] of Object.entries(std(entry))) {
-    if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes("Visual")) {
+    if (id === prefix + "style/more-placement/pull-up-over-the-part-above") {
+      expect(spec.bindings[id], id).toMatchObject({ kind: "scalar", forTypes: ["Visual"], path: "props.dyn.pull_up" });
+      const node = forecast();
+      const pulled = { ...node, props: { ...node.props, dyn: { pull_up: { step: "sm" } } } };
+      expect(validateSectionContent({ components: [pulled] }).errors).toEqual([]);
+    } else if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes("Visual")) {
       expect(pending).toContain(id);
     } else expect(spec.bindings[id], id).toEqual(binding);
   }
