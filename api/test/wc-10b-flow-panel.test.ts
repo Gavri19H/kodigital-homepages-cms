@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import admin from "../src/admin/router";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-funnel";
 import type { WidgetBinding } from "../src/admin/leadgen/inspector/types";
 import "../src/admin/leadgen/inspector/widgets";
@@ -38,8 +39,10 @@ function loadSnapshot(db: SqliteDb): void {
   }
 }
 
-const visitsIds = ["fn-visits/links-to-a-screen/screen", "fn-visits/links-to-a-screen/btns-4",
-  "fn-visits/from-the-link/answers-from-the-link"];
+// contract WC-10c: the block also covers Who can open it (per link row), Link per active site and Extra click ID names.
+const visitsIds = ["fn-visits/links-to-a-screen/screen", "fn-visits/links-to-a-screen/who-can-open-it",
+  "fn-visits/links-to-a-screen/link-per-active-site", "fn-visits/links-to-a-screen/btns-4",
+  "fn-visits/from-the-link/answers-from-the-link", "fn-visits/from-the-link/extra-click-id-names"];
 const namesId = "fn-ab/names/version-names-in-reports";
 const hostOf = (id: string) =>
   Object.values(spec.bindings).find((b): b is WidgetBinding => b.kind === "widget" && b.covers.includes(id));
@@ -184,5 +187,140 @@ describe.skipIf(!hasSnapshot)("the moved Flow form saves the walk funnels' store
     const expected = JSON.parse(storedFlow(16));
     expected.ab_names[1].name = "twelve_weeks";
     expect(raw(16)).toBe(JSON.stringify(expected));
+  });
+});
+
+// Which of the form's parts the Flow tab <style> hides when the form sits in an inspector entry.
+async function formIn(entry: string | null) {
+  const tab = dynQuoteTabs().find(item => item.key === "flow")!;
+  const html = await tab.render({ quoteId: 16, db: {} as D1Database });
+  const document = miniDocument(entry === null ? `<div id="tab">${html}</div>`
+    : `<div data-insp-entry="${entry}"><div data-insp-widget-slot>${html}</div></div>`);
+  const css = document.querySelector("[data-l12-flow] style")!.textContent;
+  const rules = [...css.matchAll(/([^{}]+)\{display:none\}/g)].flatMap(match => match[1]!.split(","));
+  const hidden = new Set(rules.flatMap(selector => document.querySelectorAll(selector.trim())));
+  const shown = (node: MiniNode) => { for (let at: MiniNode | null = node; at; at = at.parentNode) if (hidden.has(at)) return false; return true; };
+  return { document, shown };
+}
+
+describe("the moved form shows only the catalogue rows of the entry it sits in", () => {
+  const titles = async (entry: string | null) => {
+    const { document, shown } = await formIn(entry);
+    return document.querySelectorAll("[data-l12-flow] section.card").filter(shown).map(card => card.querySelector("h3")!.textContent);
+  };
+  it("Flow tab: unchanged, every card and control shows", async () => {
+    expect(await titles(null)).toEqual(["Progress", "Links to a screen", "From the link", "Screens", "A/B version names in reports", "Test link"]);
+    const { document, shown } = await formIn(null);
+    expect(document.querySelectorAll("[data-l12-flow] input, [data-l12-flow] button").every(shown)).toBe(true);
+  });
+  it("Visits: link rows and From the link without the inspector's own Keep ad details and Apply codes", async () => {
+    expect(await titles("fn-visits")).toEqual(["Links to a screen", "From the link"]);
+    const { document, shown } = await formIn("fn-visits");
+    const named = (name: string) => document.querySelector(`[data-l12-flow] [name="${name}"]`)!;
+    for (const name of ["remember", "days", "ads", "codes", "test_all"]) expect(shown(named(name)), name).toBe(false);
+    expect(shown(named("extra_click_ids"))).toBe(true);
+    for (const attr of ["data-l12-add", "data-l12-prefill-add", "data-l12-save"]) {
+      expect(shown(document.querySelector(`[${attr}]`)!), attr).toBe(true);
+    }
+  });
+  it("A/B tests › Names: only the version names and Save", async () => {
+    expect(await titles("fn-ab")).toEqual(["A/B version names in reports"]);
+    const { document, shown } = await formIn("fn-ab");
+    expect(shown(document.querySelector("[data-l12-save]")!)).toBe(true);
+  });
+});
+
+describe.skipIf(!hasSnapshot)("form Save and inspector Save on the same walk Flow record keep each other's edits", () => {
+  let db: SqliteDb;
+  let environment: ReturnType<typeof env>;
+  beforeEach(() => {
+    db = createDb();
+    loadSnapshot(db);
+    environment = env(db);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    db.close();
+  });
+  const raw = () => JSON.parse((db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 16 AND area = 'flow'")
+    .get() as { json: string }).json);
+  const request = (url: string, init?: RequestInit) => admin.request(url, init, environment);
+  type Provider = { read(): unknown; write(record: unknown, paths: string[]): Promise<void> };
+
+  // The settings panel's real Flow record provider (studio-records.ts), opened from a walk screen.
+  async function inspectorFlow() {
+    const section = String(table("leadgen_sections").find(row => row.section_name === "Walk 01 motivation")!.public_id);
+    const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: section, live: true }, { entries: ["fn-visits"] }));
+    const location = { search: "" };
+    const window = { location } as { location: typeof location; __LG_INSPECTOR__: { records(owner: string, p: Provider): void } };
+    const context = createContext({ document, window, location, URLSearchParams, fetch: request });
+    runInContext(inspectorClientScript(), context);
+    let flow: Provider | undefined;
+    const register = window.__LG_INSPECTOR__.records;
+    window.__LG_INSPECTOR__.records = (owner, provider) => {
+      if (owner === "quote-area:flow") flow = provider;
+      register(owner, provider);
+    };
+    runInContext(studioRecordsScript(), context);
+    const opened = JSON.parse(JSON.stringify(await flow!.read())) as { remember: { days: number } };
+    return { provider: flow!, opened };
+  }
+
+  async function openForm() {
+    const publicId = String(table("leadgen_quotes").find(row => row.id === 16)!.public_id);
+    const document = miniDocument(await (await request("/admin/leadgen/quotes/" + publicId + "/edit")).text());
+    const form = document.querySelector("[data-l12-flow]")!;
+    runInNewContext(dynQuoteTabs().find(item => item.key === "flow")!.script!, { document, fetch: request, navigator: {} });
+    await vi.waitFor(() => expect(form.querySelector("fieldset")!.hasAttribute("disabled")).toBe(false));
+    const status = form.querySelector("[data-l12-status]")!;
+    const save = async (expected = "Saved") => {
+      status.textContent = "";
+      form.querySelector("[data-l12-save]")!.click();
+      await vi.waitFor(() => expect(status.textContent).not.toBe(""));
+      expect(status.textContent).toContain(expected);
+    };
+    const linkSelect = row(form, "data-l12-link", "k2").querySelector('[name="section"]')!;
+    const other = linkSelect.querySelectorAll("option").map(option => option.value)
+      .find(value => value && !["lgs_01M99E0ZY56BKHT7B44JAP2DJN", "lgs_01M99FA7Y68ZH5D1KBAK6NNRQ7"].includes(value))!;
+    const pickLink = () => { linkSelect.value = other; linkSelect.fire("change"); };
+    return { form, save, pickLink, other };
+  }
+
+  it("inspector Remember first, then the form's link edit: both are stored", async () => {
+    const form = await openForm();
+    const inspector = await inspectorFlow();
+    await inspector.provider.write({ ...inspector.opened, remember: { days: 90 } }, ["remember.days"]);
+    expect(raw().remember).toEqual({ days: 90 });
+    form.pickLink();
+    await form.save();
+    const expected = JSON.parse(storedFlow(16));
+    expected.remember = { days: 90 };
+    expected.links[1].section = form.other;
+    expect(raw()).toEqual(expected);
+  });
+
+  it("the form's link edit first, then inspector Remember: both are stored", async () => {
+    const inspector = await inspectorFlow();
+    const form = await openForm();
+    form.pickLink();
+    await form.save();
+    expect(raw().links[1].section).toBe(form.other);
+    await inspector.provider.write({ ...inspector.opened, remember: { days: 90 } }, ["remember.days"]);
+    const expected = JSON.parse(storedFlow(16));
+    expected.remember = { days: 90 };
+    expected.links[1].section = form.other;
+    expect(raw()).toEqual(expected);
+  });
+
+  it("refuses a form Save that changes a setting changed elsewhere since the form opened, keeping the other edit", async () => {
+    const form = await openForm();
+    const inspector = await inspectorFlow();
+    await inspector.provider.write({ ...inspector.opened, remember: { days: 90 } }, ["remember.days"]);
+    const days = form.form.querySelector('[name="days"]')!;
+    days.value = "45";
+    await form.save("Remember progress");
+    expect(form.form.querySelector("[data-l12-status]")!.textContent).toBe(
+      "These settings were changed elsewhere after this form opened: Remember progress. Reload the page to see them, then make your change again.");
+    expect(raw().remember).toEqual({ days: 90 });
   });
 });

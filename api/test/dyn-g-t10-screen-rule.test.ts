@@ -478,11 +478,13 @@ describe("T10 Flow tab: Show this screen only when", () => {
     const tab = dynQuoteTabs().find(entry => entry.key === "flow")!;
     const html = await tab.render({ db: {} as D1Database, quoteId: 41 });
     const document = miniDocument(`<div data-quote-public-id="lgq_walk">${html}</div>`);
+    // contract WC-10c: Save re-reads the stored record before writing, so the stand-in keeps what was saved.
+    let stored = settings;
     const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url === flowUrl && (init.method ?? "GET") === "GET") {
-        return Response.json({ settings, screens: tabScreens, activations: [], has_signing_key: true, rule_fields: ruleFields });
+        return Response.json({ settings: stored, screens: tabScreens, activations: [], has_signing_key: true, rule_fields: ruleFields });
       }
-      if (url === flowUrl) return Response.json({ settings: JSON.parse(String(init.body)) });
+      if (url === flowUrl) return Response.json({ settings: stored = JSON.parse(String(init.body)) });
       return Response.json({ items: [] });
     });
     runInNewContext(tab.script!, { document, fetch, navigator: {} });

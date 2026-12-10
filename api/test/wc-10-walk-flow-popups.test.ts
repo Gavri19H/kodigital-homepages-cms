@@ -1,6 +1,6 @@
 // WC-10 (walk-critical): the walk (quote 16) and walk-fit (quote 17) funnels' own stored records from
 // the production snapshot drive the real admin routes, the real quote editor page and the shipped specs.
-// 1. The five Flow scalars (remember, remember.days, links.$row.who, ads, codes): conformance check 4
+// 1. The Flow scalars (remember, remember.days, ads, codes; links.$row.who moved to the Flow form, WC-10c): conformance check 4
 //    passes on the walk's stored Flow record; open + save writes nothing; one edit writes only its path.
 // 2. Pop-ups "Condition (for “a condition is true”)" and "Only when" are covered by the moved Pop-ups panel,
 //    whose condition editor edits only the chosen rule's trigger.condition on the walk's stored rules.
@@ -51,7 +51,6 @@ function loadSnapshot(db: SqliteDb): void {
 const flowIds = {
   remember: "fn-visits/progress/remember-progress",
   days: "fn-visits/progress/keep-progress-for",
-  who: "fn-visits/links-to-a-screen/who-can-open-it",
   ads: "fn-visits/from-the-link/keep-ad-details-for-90-days",
   codes: "fn-visits/from-the-link/apply-codes-from-the-link-promo-coupon-ref",
 };
@@ -65,13 +64,10 @@ describe.skipIf(!hasSnapshot)("walk Flow settings on the stored walk record (pro
     const problems = checkConformance({ ...base, liveQuoteAreas: stored });
     expect(problems, formatProblems(problems)).toEqual([]);
     // The coverage run passed no quote-area records, so check 4 edited {} — a record the Flow GET never returns
-    // (readL12Settings falls back to { v: 1 }). Four are refused for the missing version, Who can open it for the missing link row.
+    // (readL12Settings falls back to { v: 1 }). Each is refused for the missing version.
     const empty = checkConformance(base).filter(problem => Object.values(flowIds).includes(problem.control ?? ""));
     expect(empty.map(problem => problem.control).sort()).toEqual(Object.values(flowIds).sort());
-    for (const problem of empty) {
-      expect(problem.message).toMatch(problem.control === flowIds.who
-        ? /no list row to validate/ : /invalid_version at quote-area:flow\.v/);
-    }
+    for (const problem of empty) expect(problem.message).toMatch(/invalid_version at quote-area:flow\.v/);
   });
 
   let db: SqliteDb;
@@ -118,11 +114,6 @@ describe.skipIf(!hasSnapshot)("walk Flow settings on the stored walk record (pro
   const edits = [
     { id: flowIds.remember, input: false, path: "remember", expected: () => without("remember") },
     { id: flowIds.days, input: 31, path: "remember.days", expected: () => ({ ...walk(), remember: { days: 31 } }) },
-    { id: flowIds.who, input: "Returning visitors", path: "links.1.who", expected: () => {
-      const next = walk();
-      next.links[1] = { ...next.links[1], who: "returning" };
-      return next;
-    } },
     { id: flowIds.ads, input: false, path: "ads", expected: () => without("ads") },
     { id: flowIds.codes, input: false, path: "codes", expected: () => without("codes") },
   ];

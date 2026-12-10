@@ -18,6 +18,9 @@ const FLOW_SCRIPT = `(function () {
   var testWarning = find('#l12-test-warning');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
+  var SETTING_NAMES = { remember: 'Remember progress', links: 'Links to a screen', ads: 'Keep ad details',
+    codes: 'Apply codes from the link', test_all: 'Treat every visit as a test', screens: 'Screens',
+    ab_names: 'A/B version names', prefill: 'Answers from the link' };
   // The Back choice "Stay on this screen". Screen ids never contain a colon.
   var STAY = ':stay';
   // "Show this screen only when": the picker's fields by id (GET rule_fields).
@@ -480,10 +483,41 @@ const FLOW_SCRIPT = `(function () {
         if (link.warning) testWarning.textContent = ' ' + link.warning;
       });
     });
+    // The form shows the record as it was opened. Save writes only the settings changed in this form,
+    // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
+    // the settings panel) is kept. A setting changed both here and elsewhere is refused.
     onAction('[data-l12-save]', function () {
-      return request(flowUrl, 'PUT', collectSettings(settings)).then(function (result) {
-        settings = result.settings;
-        status.textContent = 'Saved';
+      var edited = collectSettings(settings);
+      var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
+        return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
+      });
+      if (!changed.length) {
+        // Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
+        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; });
+      }
+      return request(flowUrl, 'GET').then(function (current) {
+        var fresh = current.settings;
+        var clashes = changed.filter(function (key) {
+          var now = JSON.stringify(fresh[key]);
+          return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
+        });
+        if (clashes.length) {
+          throw new Error('These settings were changed elsewhere after this form opened: '
+            + clashes.map(function (key) { return SETTING_NAMES[key] || key; }).join(', ')
+            + '. Reload the page to see them, then make your change again.');
+        }
+        changed.forEach(function (key) {
+          if (edited[key] === undefined) delete fresh[key];
+          else fresh[key] = edited[key];
+        });
+        return request(flowUrl, 'PUT', fresh).then(function () {
+          // The form now shows these settings as saved; the others stay as they were opened.
+          changed.forEach(function (key) {
+            if (edited[key] === undefined) delete settings[key];
+            else settings[key] = JSON.parse(JSON.stringify(edited[key]));
+          });
+          status.textContent = 'Saved';
+        });
       });
     });
     controls.removeAttribute('disabled');
@@ -508,22 +542,30 @@ export function registerL12FlowTab(): void {
   <style>
     [data-l12-flow] > fieldset{border:0;margin:0;padding:0;min-width:0}
     [data-l12-flow] .l12-add-icon::before{content:"+";margin-inline-end:.25em}
+    [data-insp-entry] [data-l12-flow] [data-l12-part="progress"],
+    [data-insp-entry] [data-l12-flow] [data-l12-part="screens"],
+    [data-insp-entry] [data-l12-flow] [data-l12-part="test-link"],
+    [data-insp-entry="fn-visits"] [data-l12-flow] [data-l12-part="ads"],
+    [data-insp-entry="fn-visits"] [data-l12-flow] [data-l12-part="codes"],
+    [data-insp-entry="fn-visits"] [data-l12-flow] [data-l12-part="ab-names"],
+    [data-insp-entry="fn-ab"] [data-l12-flow] [data-l12-part="links"],
+    [data-insp-entry="fn-ab"] [data-l12-flow] [data-l12-part="from-link"]{display:none}
   </style>
   <fieldset disabled>
-    <section class="card">
+    <section class="card" data-l12-part="progress">
       <h3 class="card-title">Progress</h3>
       <label class="form-label"><input type="checkbox" name="remember" aria-label="Remember progress — a returning visitor continues where they stopped"> Remember progress</label>
       <label class="form-label" for="l12-days">Keep progress for</label>
       <input class="form-input" id="l12-days" name="days" type="number" min="1" max="365" step="1" value="30" aria-label="Keep progress for (days)" aria-describedby="l12-days-unit">
       <span class="form-help" id="l12-days-unit">days (1–365)</span>
     </section>
-    <section class="card">
+    <section class="card" data-l12-part="links">
       <h3 class="card-title">Links to a screen</h3>
       <div data-l12-links></div>
       <p class="form-help" data-l12-no-sites hidden>Turn the funnel on for a site to get its link.</p>
       <button type="button" class="btn btn-secondary" data-l12-add><span class="l12-add-icon" aria-hidden="true"></span>Add a link</button>
     </section>
-    <section class="card">
+    <section class="card" data-l12-part="from-link">
       <h3 class="card-title">From the link</h3>
       <div class="table-wrapper"><table class="table">
         <caption class="form-label">Answers from the link</caption>
@@ -533,26 +575,26 @@ export function registerL12FlowTab(): void {
       <p class="form-help">A link word fills its question only if it has no answer yet. Hidden-typing questions are never filled.</p>
       <p class="form-help" data-l12-no-questions hidden>Place typed-answer questions on the funnel's pages to fill them from the link.</p>
       <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-prefill-add><span class="l12-add-icon" aria-hidden="true"></span>Add a link answer</button></div>
-      <label class="form-label"><input type="checkbox" name="ads" aria-label="Keep ad details for 90 days (first and latest ad, Facebook, Google, TikTok and AppLovin click ids)"> Keep ad details for 90 days</label>
+      <label class="form-label" data-l12-part="ads"><input type="checkbox" name="ads" aria-label="Keep ad details for 90 days (first and latest ad, Facebook, Google, TikTok and AppLovin click ids)"> Keep ad details for 90 days</label>
       <label class="form-label" for="l12-extra-click-ids">Extra click ID names</label>
       <input class="form-input" id="l12-extra-click-ids" name="extra_click_ids" type="text" aria-label="Extra click id names" aria-describedby="l12-click-help">
       <p class="form-help" id="l12-click-help">Separate URL parameter names with commas, e.g. msclkid.</p>
-      <label class="form-label"><input type="checkbox" name="codes"> Apply codes from the link (promo, coupon, ref)</label>
+      <label class="form-label" data-l12-part="codes"><input type="checkbox" name="codes"> Apply codes from the link (promo, coupon, ref)</label>
     </section>
-    <section class="card">
+    <section class="card" data-l12-part="screens">
       <h3 class="card-title">Screens</h3>
       <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Funnel completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
       <p class="form-help" data-l12-no-screens hidden>Place screens on the funnel's pages to set them here.</p>
       <div data-l12-screens></div>
       <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the funnel has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
     </section>
-    <section class="card">
+    <section class="card" data-l12-part="ab-names">
       <h3 class="card-title">A/B version names in reports</h3>
       <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
       <p class="form-help" data-l12-no-versions hidden>Add a funnel to the board to name its versions.</p>
       <div data-l12-versions></div>
     </section>
-    <section class="card">
+    <section class="card" data-l12-part="test-link">
       <h3 class="card-title">Test link</h3>
       <label class="form-label"><input type="checkbox" name="test_all"> Treat every visit as a test</label>
       <label class="form-label"><input type="checkbox" name="mark" checked> Mark as a test visit</label>

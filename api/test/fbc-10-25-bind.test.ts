@@ -188,8 +188,8 @@ describe("quote-area bindings through the admin routes", () => {
   const changes = [
     { control: "progress/remember-progress", input: false, path: "remember", expected: { ...flow, remember: undefined } },
     { control: "progress/keep-progress-for", input: 31, path: "remember.days", expected: { ...flow, remember: { days: 31 } } },
-    { control: "links-to-a-screen/who-can-open-it", input: "Returning visitors", path: "links.1.who",
-      expected: { ...flow, links: [flow.links[0], { ...flow.links[1], who: "returning" }] } },
+    // contract WC-10c: Who can open it is per link row and is edited in the moved Flow form's link rows
+    // (wc-10b-flow-panel.test.ts), not by an inspector scalar without a row picker.
     { control: "from-the-link/keep-ad-details-for-90-days", input: false, path: "ads", expected: { ...flow, ads: undefined } },
     { control: "from-the-link/apply-codes-from-the-link-promo-coupon-ref", input: false, path: "codes",
       expected: { ...flow, codes: undefined } },

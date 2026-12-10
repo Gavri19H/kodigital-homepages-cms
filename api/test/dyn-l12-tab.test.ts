@@ -324,6 +324,8 @@ it("shows every validation message on 400 and lets the operator correct and save
   field(panel, days).value = "0";
   field(panel, ads).checked = true;
   field(panel, extraIds).value = "utm_source";
+  // contract WC-10c: Save first re-reads the stored record, then writes the changed settings over it.
+  fetch.mockResolvedValueOnce(Response.json({ settings: { v: 1 }, screens, activations: sites, has_signing_key: true }));
   fetch.mockResolvedValueOnce(Response.json({ issues: [
     { path: "remember.days", code: "invalid_remember_days", message: "Choose 1 to 365 days." },
     { path: "ads.extra_click_ids[0]", code: "reserved_click_id", message: "Choose another click id." },

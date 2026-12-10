@@ -179,23 +179,21 @@ function flowScalar(tab: string, label: string, path: string,
 // Presence preserves a saved day count or click-ID list when the switch is already on.
 flowScalar("Progress", "Remember progress", "remember", { presence: { on: { days: 30 } } });
 flowScalar("Progress", "Keep progress for", "remember.days", { number: { min: 1, max: 365, step: 1 } });
-flowScalar("Links to a screen", "Who can open it", "links.$row.who", { valueMap: [
-  { option: "Returning visitors", stored: "returning" }, { option: "Anyone", stored: "anyone" },
-] });
 flowScalar("From the link", "Keep ad details for 90 days", "ads", { presence: { on: {} } });
 flowScalar("From the link", "Apply codes from the link (promo, coupon, ref)", "codes", { presence: { on: true } });
 
-// Link rows (screen picker, + Add a link, Remove) and link answers (typed-question picker) are the Flow
-// tab's own form; the whole block moves with its "Save flow settings" (flow-tab.ts:92, :396, :483).
+// Link rows (screen, who can open it, link per active site, + Add a link, Remove), link answers and extra
+// click IDs are the Flow tab's own form; the whole block moves with its "Save flow settings" (flow-tab.ts:92,
+// :396, :483). Inside the inspector the form hides its copies of the settings bound above (flow-tab.ts <style>).
+// Who can open it is per link row, so it stays in the row (no inspector row picker exists for Flow links).
 bind({
   kind: "widget", widget: "funnel-board", owner: "quote-area:flow", owns: [],
   config: { selector: "[data-l12-flow]" },
-  covers: [...visits("Links to a screen", "Screen", "+ Add a link"), ...visits("From the link", "Answers from the link")],
+  covers: [
+    ...visits("Links to a screen", "Screen", "Who can open it", "Link per active site", "+ Add a link"),
+    ...visits("From the link", "Answers from the link", "Extra click ID names"),
+  ],
 });
-defer(visits("Links to a screen", "Link per active site"),
-  "NEEDS: Flow link-row widget that shows and copies the selected screen’s URL for each active site (flow-tab.ts:74)");
-defer(visits("From the link", "Extra click ID names"),
-  "NEEDS: Flow comma-separated text editor for ads.extra_click_ids while ad tracking is enabled (flow-tab.ts:162)");
 
 function publishRow(tab: string, label: string, use: string) {
   bind({ kind: "widget", widget: "publish", config: { use }, owns: [], covers: publish(tab, label) });
