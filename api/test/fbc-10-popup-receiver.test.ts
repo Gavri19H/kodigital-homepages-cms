@@ -37,7 +37,8 @@ async function openTab(suffix: string) {
   expect(html).toContain(script);
   runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
   const save = panel.querySelector("[data-l7-save]")!;
-  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
+  await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
   return {
     panel, save, rows: panel.querySelector("[data-l7-rows]")!, status: panel.querySelector("[data-l7-status]")!,
     requests: () => fetch.mock.calls.map(([path, init]) => [init?.method ?? "GET", path]),
@@ -96,8 +97,11 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     expect(ui.rows.querySelectorAll('[name="popup"]').map(control => control.focused)).toEqual([false, true, false]);
     expect(ui.requests()).toEqual([["GET", settingsPath()]]);
     expect(changes()).toEqual(before);
+    // INT-F10 ruling: no-op save writes nothing — the untouched Save stays off and sends no request.
+    expect(ui.save.disabled).toBe(true);
     ui.save.click();
-    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+    await Promise.resolve();
+    expect(ui.requests()).toEqual([["GET", settingsPath()]]);
     expect(changes()).toEqual(before);
     expect((await request("GET", settingsPath())).rules).toEqual(rules);
   });

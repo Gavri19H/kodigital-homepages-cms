@@ -183,6 +183,7 @@ describe("Flow tab screen rows", () => {
     expect(rows[1]!.querySelector('[name="report_name"]')!.value).toBe("paywall");
     const name = rows[0]!.querySelector('[name="report_name"]')!;
     name.value = " results ";
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
     await settleRequests();
     const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;

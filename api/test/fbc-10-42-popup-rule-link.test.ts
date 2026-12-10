@@ -38,7 +38,8 @@ async function openTab(linkedPopup?: string) {
   expect(html).toContain(script);
   runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
   const save = document.querySelector("[data-l7-save]")!;
-  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
+  await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
   return { document, rows: document.querySelector("[data-l7-rows]")!, location, fetch, save };
 }
 

@@ -480,12 +480,25 @@ const FLOW_SCRIPT = `(function () {
         if (link.warning) testWarning.textContent = ' ' + link.warning;
       });
     });
+    // Save stays off until the operator changes something: opening and saving
+    // without a change never writes (a stored Flow turns a live funnel dynamic).
+    var save = find('[data-l12-save]');
+    var clean;
+    function signature() {
+      try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
+    }
+    function syncSave() { save.disabled = signature() === clean; }
+    ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
     onAction('[data-l12-save]', function () {
       return request(flowUrl, 'PUT', collectSettings(settings)).then(function (result) {
         settings = result.settings;
         status.textContent = 'Saved';
+        clean = signature();
+        syncSave();
       });
     });
+    clean = signature();
+    syncSave();
     controls.removeAttribute('disabled');
   }
 

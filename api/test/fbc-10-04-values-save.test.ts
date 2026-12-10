@@ -94,15 +94,14 @@ it.each([
   expect(status.textContent).toBe(message);
 });
 
-it("sends the original body for an untouched new timer and after Cancel discards edits", async () => {
-  const { click, edit, editor, status, putBodies } = await openTab();
-  const original = JSON.stringify(stored);
+// INT-F10 ruling: no-op save writes nothing — an untouched new timer, or edits discarded by Cancel, send no request.
+it("sends nothing for an untouched new timer and after Cancel discards edits", async () => {
+  const { click, edit, editor, putBodies } = await openTab();
   click("New timer");
   click("Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(putBodies()).toEqual([original]);
+  expect(putBodies()).toEqual([]);
   expect(editor.hidden).toBe(false);
-  expect(status.textContent).toBe("Saved");
 
   edit("Timer name", "Discard");
   edit("Starts when", "offer");
@@ -110,9 +109,8 @@ it("sends the original body for an untouched new timer and after Cancel discards
   click("Cancel", editor);
   click("Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(putBodies()).toEqual([original, original]);
+  expect(putBodies()).toEqual([]);
   expect(editor.hidden).toBe(true);
-  expect(status.textContent).toBe("Saved");
 });
 
 it("preserves a reverted timer byte for byte even if its starting screen is no longer listed", async () => {
@@ -122,11 +120,19 @@ it("preserves a reverted timer byte for byte even if its starting screen is no l
   click("Edit", timers);
   edit("Timer name", "Temporary label");
   edit("Timer name", timer.label);
+  // INT-F10 ruling: no-op save writes nothing. A reverted edit is no change: nothing is sent, the stored bytes stay.
   click("Save variables");
   await vi.advanceTimersByTimeAsync(0);
-
-  expect(putBodies()).toEqual([JSON.stringify(settings)]);
+  expect(putBodies()).toEqual([]);
   expect(editor.hidden).toBe(false);
+  // A real edit elsewhere still sends the reverted timer byte for byte.
+  const age = timers.closest("[data-l1-vars]")!.querySelectorAll("[aria-label]")
+    .find(node => node.getAttribute("aria-label") === "Sample value for Age")!;
+  age.value = "36";
+  age.fire("input");
+  click("Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(putBodies()).toEqual([JSON.stringify({ ...settings, samples: { "answer:age": 36 } })]);
   expect(status.textContent).toBe("Saved");
 });
 
@@ -135,18 +141,24 @@ it("keeps timer edits made during a PUT visibly unsaved and updates the same row
   click("Edit", timers);
   let finish!: (response: Response) => void;
   fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  // INT-F10 ruling: no-op save writes nothing, so the first save carries a real (sample) edit.
+  const age = timers.closest("[data-l1-vars]")!.querySelectorAll("[aria-label]")
+    .find(node => node.getAttribute("aria-label") === "Sample value for Age")!;
+  age.value = "36";
+  age.fire("input");
+  const sampled = { ...stored, samples: { "answer:age": 36 } };
   click("Save variables");
   edit("Seconds", "7");
-  finish(Response.json({ settings: stored }));
+  finish(Response.json({ settings: sampled }));
   await vi.advanceTimersByTimeAsync(0);
-  expect(putBodies()).toEqual([JSON.stringify(stored)]);
+  expect(putBodies()).toEqual([JSON.stringify(sampled)]);
   expect(status.textContent).toBe("Unsaved changes");
   expect(editor.hidden).toBe(false);
 
   click("Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  const updated = { ...stored, timers: [{ ...storedTimer, seconds: 67 }] };
-  expect(putBodies()).toEqual([JSON.stringify(stored), JSON.stringify(updated)]);
+  const updated = { ...sampled, timers: [{ ...storedTimer, seconds: 67 }] };
+  expect(putBodies()).toEqual([JSON.stringify(sampled), JSON.stringify(updated)]);
   const row = timers.querySelector('[data-l1-row="timer:t4"]')!;
   expect(row.querySelector("[data-l1-example]")!.textContent).toBe("01:07");
   expect(editor.hidden).toBe(true);

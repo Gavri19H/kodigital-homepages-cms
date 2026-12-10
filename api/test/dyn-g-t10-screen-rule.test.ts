@@ -490,6 +490,7 @@ describe("T10 Flow tab: Show this screen only when", () => {
     __resetDynamicRegistryForTests();
     const panel = document.querySelector("section[data-l12-flow]")!;
     const save = async () => {
+      panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
       panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
       await tick();
       const puts = fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
@@ -563,7 +564,9 @@ describe("T10 Flow tab: Show this screen only when", () => {
     // contract C28, L10-02
     expect(rules[3]!.querySelector('[name="rule_field"]')!.querySelectorAll("option")
       .find(option => option.value === "gone_field")!.textContent).toBe("Field no longer on this funnel");
-    expect(await save()).toEqual(saved);
+    // INT-F10 ruling: no-op save writes nothing. A real edit elsewhere saves the rule back unchanged.
+    panel.querySelector('[name="codes"]')!.checked = true;
+    expect(await save()).toEqual({ ...saved, codes: true });
   });
 
   it("supplies an ES5 ASCII script", async () => {

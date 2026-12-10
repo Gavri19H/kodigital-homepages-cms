@@ -152,6 +152,7 @@ describe("Flow tab: the Fill answers from the link rows", () => {
     ]);
     row.querySelector('input[name="prefill_param"]')!.value = " email ";
     select.value = "answer:email";
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     buttonNamed(panel, "Save flow settings").click();
     await settleRequests();
     expect(puts()).toEqual([{ v: 1, prefill: [{ param: "email", question: "answer:email" }] }]);
@@ -163,6 +164,7 @@ describe("Flow tab: the Fill answers from the link rows", () => {
     expect(row.querySelector('input[name="prefill_param"]')!.value).toBe("email");
     expect(row.querySelector('select[name="prefill_question"]')!.value).toBe("answer:email");
     buttonNamed(row, "Remove").click();
+    panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
     buttonNamed(panel, "Save flow settings").click();
     await settleRequests();
     expect(puts()).toEqual([{ v: 1 }]);

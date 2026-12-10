@@ -536,14 +536,18 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   const sentRevisions = () => fetch.mock.calls.filter(([, init]) => init.method === "PUT")
     .map(([, init]) => new Headers(init.headers).get("X-L1-Revision"));
 
+  // INT-F10 ruling: no-op save writes nothing, so each save follows a real edit.
+  edit(field(root, "Sample value for Weight"), "81");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(status.textContent).toBe("Saved");
+  edit(field(root, "Sample value for Weight"), "82");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(sentRevisions()).toEqual(["r-read", "r-saved"]);
 
   fetch.mockResolvedValueOnce(Response.json({ error: "Variables changed during this save." }, { status: 409 }));
+  edit(field(root, "Sample value for Weight"), "83");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   // contract C28, L10-02
@@ -555,6 +559,7 @@ it("sends back the revision it read or last saved and shows the stale-save messa
 
   // Removal conflicts (409 with issues) still list their own messages.
   fetch.mockResolvedValueOnce(Response.json({ issues: [{ message: "Used by a section." }] }, { status: 409 }));
+  edit(field(root, "Sample value for Weight"), "84");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(status.textContent).toBe("Used by a section.");
@@ -562,6 +567,7 @@ it("sends back the revision it read or last saved and shows the stale-save messa
 
 it("sends no revision when the read carried none (older server)", async () => {
   const { root, fetch } = await boot();
+  edit(field(root, "Sample value for Weight"), "81"); // INT-F10: Save is on only after a change
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   const put = fetch.mock.calls.find(([, init]) => init.method === "PUT")![1];
@@ -572,6 +578,7 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   const { root, status, bodies, fetch } = await boot();
   let finish!: (response: Response) => void;
   fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  edit(field(root, "Sample value for Weight"), "81"); // INT-F10: Save is on only after a change
   click(root, "Save variables");
   click(root, "Save variables");
   edit(field(root, "Sample value for Weight"), "93");
@@ -581,6 +588,6 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   expect(status.textContent).toBe("Unsaved changes");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([80, 93]);
+  expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([81, 93]);
   expect(status.textContent).toBe("Saved");
 });

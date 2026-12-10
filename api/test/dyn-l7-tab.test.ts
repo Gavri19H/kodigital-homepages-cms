@@ -361,12 +361,21 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   expect(warnings.children.map(line => line.textContent)).toEqual([
     "Sale ended", "Exit discount", "Welcome back",
   ].map(placementWarning));
+  // INT-F10 ruling: no-op save writes nothing — an untouched Save stays off, sends nothing, and the rules stay intact.
+  expect(ui.save.disabled).toBe(true);
+  ui.save.click();
+  await Promise.resolve();
+  expect(ui.fetch.mock.calls.some(([, request]) => request?.method === "PUT")).toBe(false);
+  expect((await get()).json.rules).toEqual(rules);
+  // A real edit still sends the displayed rules intact, apart from that edit.
+  changeField(ui.rows()[1]!, "once", "always");
   ui.save.click();
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
   const [path, init] = ui.fetch.mock.calls.find(([, request]) => request?.method === "PUT")!;
   expect(path).toBe(url());
-  expect(JSON.parse(String(init!.body))).toEqual({ rules });
-  expect((await get()).json.rules).toEqual(rules);
+  const edited = rules.map((rule, i) => i === 1 ? { ...rule, once: false } : rule);
+  expect(JSON.parse(String(init!.body))).toEqual({ rules: edited });
+  expect((await get()).json.rules).toEqual(edited);
 });
 
 it("uses the chosen question's own answer values and clears filters when the operator picks Any", async () => {

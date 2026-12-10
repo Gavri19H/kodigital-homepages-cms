@@ -156,6 +156,15 @@ export const L1_TAB_SCRIPT = `
   function markDirty() {
     revision++;
     status.textContent = 'Unsaved changes';
+    syncSave();
+  }
+
+  // Save stays off until the operator changes something: opening and saving
+  // without a change never writes (a stored area turns a live funnel dynamic).
+  var cleanRevision = 0;
+  var saving = false;
+  function syncSave() {
+    save.disabled = !vars.data || saving || (revision === cleanRevision && !hasCalcEdits() && !hasTimerEdits());
   }
 
   // Each line discards any response that predates its latest input or a cancel.
@@ -575,6 +584,7 @@ export const L1_TAB_SCRIPT = `
   }
 
   newTimer.addEventListener('click', function () { openTimer(null); });
+  ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
   timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
   find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
@@ -585,6 +595,7 @@ export const L1_TAB_SCRIPT = `
     if (calc) applyCalc(calc);
     var savingRevision = revision;
     var submitted = JSON.parse(JSON.stringify(vars.settings));
+    saving = true;
     save.disabled = true;
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
@@ -593,6 +604,7 @@ export const L1_TAB_SCRIPT = `
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
         vars.data.settings = submitted;
+        cleanRevision = savingRevision;
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
@@ -602,7 +614,8 @@ export const L1_TAB_SCRIPT = `
     }).catch(function () {
       return ['Could not save variables.'];
     }).then(function (messages) {
-      save.disabled = false;
+      saving = false;
+      syncSave();
       if (revision !== savingRevision) return;
       status.textContent = '';
       messages.forEach(function (message, index) {
@@ -621,7 +634,8 @@ export const L1_TAB_SCRIPT = `
     vars.data = data;
     vars.settings = JSON.parse(JSON.stringify(data.settings));
     vars.refresh(true);
-    [newCalc, newTimer, save].forEach(function (button) { button.disabled = false; });
+    [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
+    syncSave();
   }).catch(function () {
     status.textContent = 'Could not load variables.';
   });

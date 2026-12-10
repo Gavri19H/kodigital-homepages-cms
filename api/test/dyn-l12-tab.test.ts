@@ -158,9 +158,12 @@ it("fills all controls from the quote's GET and keeps the saved link id on PUT",
   const row = panel.querySelector("[data-l12-link]")!;
   expect(field(row, "Screen").value).toBe("lgs_paywall");
   expect(field(row, "Who can open it").value).toBe("anyone");
+  // INT-F10 ruling: no-op save writes nothing. A real edit keeps the saved link id on PUT.
+  field(panel, days).value = "74";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
-  expect(writes("PUT")).toEqual([{ url: flowUrl, body: settings }]);
+  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { ...settings, remember: { days: 74 } } }]);
   expect(status.textContent).toBe("Saved");
 });
 
@@ -199,9 +202,17 @@ it("saves only the version when nothing is ticked, even with unused values in th
   const { panel, writes, status } = await openTab();
   field(panel, days).value = "120";
   field(panel, extraIds).value = "msclkid";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
+  // INT-F10 ruling: no-op save writes nothing. Unused values are no change, so Save stays off.
+  expect(button(panel, "Save flow settings").disabled).toBe(true);
   button(panel, "Save flow settings").click();
   await settleRequests();
-  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { v: 1 } }]);
+  expect(writes("PUT")).toEqual([]);
+  field(panel, codes).checked = true;
+  panel.fire("change");
+  button(panel, "Save flow settings").click();
+  await settleRequests();
+  expect(writes("PUT")).toEqual([{ url: flowUrl, body: { v: 1, codes: true } }]);
   expect(status.textContent).toBe("Saved");
 });
 
@@ -214,6 +225,7 @@ it("saves all enabled settings and trimmed click ids, independently of the force
   button(panel, "Add a link").click();
   const row = panel.querySelector("[data-l12-link]")!;
   field(row, "Screen").value = "lgs_paywall";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
@@ -233,6 +245,7 @@ it("allocates distinct link ids around saved and removed rows and can save ad tr
   button(saved!, "Remove").click();
   field(panel, ads).checked = true;
   field(panel, extraIds).value = " , , ";
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
@@ -329,12 +342,14 @@ it("shows every validation message on 400 and lets the operator correct and save
     { path: "ads.extra_click_ids[0]", code: "reserved_click_id", message: "Choose another click id." },
   ] }, { status: 400 }));
   const save = button(panel, "Save flow settings");
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   save.click();
   await settleRequests();
   expect(status.textContent).toBe("Choose 1 to 365 days. Choose another click id.");
   expect(field(panel, days).value).toBe("0");
   field(panel, days).value = "1";
   field(panel, extraIds).value = "";
+  panel.fire("input");
   save.click();
   await settleRequests();
   expect(writes("PUT").map(write => write.body)).toEqual([
@@ -350,6 +365,7 @@ it("protects saved settings while the initial read is pending and if it fails", 
   const { panel, writes, status } = await openTab({ initialRead });
   const controls = panel.querySelector("fieldset")!;
   expect(controls.hasAttribute("disabled")).toBe(true);
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   // contract C28, L10-02
   finish(Response.json({ error: "Funnel not found" }, { status: 404 }));
@@ -357,6 +373,7 @@ it("protects saved settings while the initial read is pending and if it fails", 
   // contract C28, L10-02
   expect(status.textContent).toBe("Funnel not found");
   expect(controls.hasAttribute("disabled")).toBe(true);
+  panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   expect(writes("PUT")).toEqual([]);
 });

@@ -145,9 +145,11 @@ it("preserves the stored calculation bytes when an existing editor's changes are
   ui.find('[data-l1-row="calc:c7"] button').click();
   edit(ui.calc, "Calculation name", "New label");
   edit(ui.calc, "Calculation name", "  Points  ");
+  // INT-F10 ruling: no-op save writes nothing. A reverted edit is no change: Save stays off, nothing is sent.
+  expect(ui.save.disabled).toBe(true);
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
-  expect(ui.puts()[0]![1]!.body).toBe(original);
+  await Promise.resolve();
+  expect(ui.puts()).toEqual([]);
   expect(storedValues(id)!.json).toBe(original);
 });
 

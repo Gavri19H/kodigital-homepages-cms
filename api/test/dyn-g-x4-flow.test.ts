@@ -55,6 +55,7 @@ describe("Flow tab: The quiz ends after this screen", () => {
     await settleRequests();
     const box = (name: string) => panel.querySelectorAll("input").find(input => input.getAttribute("aria-label") === "The quiz ends after " + name)!;
     const save = async () => {
+      panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
       panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
       await settleRequests();
       return fetch.mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init?.body)));
@@ -75,7 +76,10 @@ describe("Flow tab: The quiz ends after this screen", () => {
   });
 
   it("saves no screen row when nothing is ticked", async () => {
-    const { save } = await open({ v: 1 });
-    expect(await save()).toEqual([{ v: 1 }]);
+    const { panel, save } = await open({ v: 1 });
+    // INT-F10 ruling: no-op save writes nothing; a real edit with nothing ticked still sends no screen row.
+    expect(await save()).toEqual([]);
+    panel.querySelector('[name="codes"]')!.checked = true;
+    expect(await save()).toEqual([{ v: 1, codes: true }]);
   });
 });

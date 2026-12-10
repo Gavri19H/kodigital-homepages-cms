@@ -86,15 +86,28 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return input;
   }
 
+  // Save stays off until the operator changes something: opening and saving
+  // without a change never writes (a stored area turns a live funnel dynamic).
+  var cleanRules;
+  var isBusy = true;
+  function syncSave() {
+    if (!data || isBusy) return;
+    save.disabled = JSON.stringify(data.rules) === cleanRules;
+  }
+  ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
+
   function setBusy(busy) {
+    isBusy = busy;
     fields.disabled = busy;
     add.disabled = busy || !data.popups.length;
     save.disabled = busy;
+    if (!busy) syncSave();
   }
 
   function edited(row) {
     status.textContent = '';
     if (row) row.querySelector('[data-l7-issues]').textContent = '';
+    syncSave();
   }
 
   function answerFields(parent, trigger) {
@@ -112,6 +125,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       parent.textContent = '';
       answerFields(parent, trigger);
       parent.querySelector('[name="question"]').focus();
+      // The rebuilt picker replaced this one, so its change may not reach the tab root.
+      syncSave();
     });
 
     var answers = current && current.choices ? current.choices.slice() : [];
@@ -510,11 +525,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     setBusy(true);
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.textContent = 'Saving...';
+    var sent = JSON.stringify(data.rules);
     fetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
       if (response.ok) {
+        cleanRules = sent;
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
@@ -540,6 +557,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
     data.rules.forEach(markRuleSaved);
+    cleanRules = JSON.stringify(data.rules);
     empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
     if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
     status.textContent = '';

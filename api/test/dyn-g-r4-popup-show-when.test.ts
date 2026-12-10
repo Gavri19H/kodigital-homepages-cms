@@ -214,7 +214,8 @@ describe("N-8 Pop-ups tab Only when control (real quote editor page)", () => {
     panel.hidden = false;
     runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch: vi.fn(request) });
     const save = panel.querySelector("[data-l7-save]")!;
-    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
+    await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
     const saveRules = async () => {
       save.click();
       await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));

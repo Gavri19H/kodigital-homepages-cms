@@ -83,6 +83,8 @@ describe("Flow tab: Stay on this screen and Address name", () => {
     __resetDynamicRegistryForTests();
     const panel = document.querySelector("section[data-l12-flow]")!;
     const save = async () => {
+      // The edits above set values directly; typing fires input (INT-F10: Save is on only after a change).
+      panel.fire("input");
       panel.querySelectorAll("button").find(node => node.textContent === "Save flow settings")!.click();
       await settleRequests();
       const put = fetch.mock.calls.filter(([, init]) => init?.method === "PUT").pop()!;
@@ -131,7 +133,9 @@ describe("Flow tab: Stay on this screen and Address name", () => {
     const paywall = panel.querySelector('[data-l12-screen="lgs_paywall"]')!;
     expect(paywall.querySelector('[name="back"]')!.value).toBe(":stay");
     expect(paywall.querySelector('[name="address"]')!.value).toBe("payment");
-    expect(await save()).toEqual(stayPaywall);
+    // INT-F10 ruling: no-op save writes nothing. A real edit elsewhere keeps the saved choices.
+    panel.querySelector('[name="codes"]')!.checked = true;
+    expect(await save()).toEqual({ ...stayPaywall, codes: true });
   });
 });
 

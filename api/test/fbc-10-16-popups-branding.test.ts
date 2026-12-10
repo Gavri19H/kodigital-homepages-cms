@@ -50,7 +50,8 @@ async function openTab(quote: Quote) {
   const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, bindings));
   runInNewContext(popupsQuoteTab.script!, { document, window: { crypto }, crypto, fetch });
   const save = document.querySelector("[data-l7-save]")!;
-  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
+  await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
   return { document, fetch, save };
 }
 
@@ -99,10 +100,11 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     }
     const writes = () => db.prepare("SELECT total_changes() AS writes").get();
     const beforeSave = writes();
+    // INT-F10 ruling: no-op save writes nothing — the untouched Save stays off and sends only the original GET.
+    expect(save.disabled).toBe(true);
     save.click();
-    await vi.waitFor(() => expect(document.querySelector("[data-l7-status]")?.textContent).toBe("Saved"));
-    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([[api + path, "GET"], [api + path, "PUT"]]);
-    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({ rules: settings.rules });
+    await Promise.resolve();
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([[api + path, "GET"]]);
     expect(writes()).toEqual(beforeSave);
     document.querySelector("[data-l7-add]")!.click();
     expect(table.querySelectorAll("tr").slice(-2)).toEqual(partRows);
@@ -140,9 +142,11 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     expect(table.querySelectorAll("th").map(th => th.textContent)).toEqual(["Open", "When", "Where", "How often", ""]);
     expect(table.querySelectorAll("tbody").flatMap(body => body.children)).toHaveLength(0);
     expect(document.querySelector("[data-l7-empty]")!.hidden).toBe(false);
+    // INT-F10 ruling: no-op save writes nothing — with no rules and no change, Save stays off and sends nothing.
+    expect(save.disabled).toBe(true);
     save.click();
-    await vi.waitFor(() => expect(document.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
-    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({ rules: [] });
+    await Promise.resolve();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toEqual([]);
   });
 
   it("names a target outside the picker on a legacy shared page without changing the screen picker", async () => {
