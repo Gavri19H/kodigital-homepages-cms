@@ -4,7 +4,8 @@ import type { Env } from "../../../../env";
 import { resolvePickedLegalPageLinks } from "../../../../leadgen/branding";
 import type { PublicSiteVariables } from "../../../middleware";
 import { SAFE_HREF_RE } from "../../designs/frames";
-import { isSafeLinkUrl } from "../l2/shared/linked-words";
+import { escapeHtml } from "../../../../editor/sanitize";
+import { isSafeLinkUrl, splitLinked } from "../l2/shared/linked-words";
 import { registerDynOptionGroup, registerDynPublicRoute } from "../registry";
 import { readLegal } from "./model";
 
@@ -24,6 +25,22 @@ export function register(): void {
     project(value, node) {
       const result = settings(value, node);
       return "code" in result ? undefined : result;
+    },
+    previewMarkup(value, node, html) {
+      const result = settings(value, node);
+      if ("code" in result || !result.links?.some(link => link.to === "text_popup")) return html;
+      const props = node.props as { text?: string; html?: string };
+      const raw = node.type === "TextBlock" ? props.text : props.html;
+      if (typeof raw !== "string") return html;
+      const start = html.indexOf(">") + 1, end = html.lastIndexOf("</div>");
+      if (!start || html.slice(start, end) !== escapeHtml(raw)) return html;
+      const links = result.links;
+      const marked = splitLinked(raw, links.map(link => ({ words: link.label }))).map(part => {
+        const link = part.link && links.find(row => row.label === part.text);
+        if (link?.to !== "text_popup") return escapeHtml(part.text);
+        return `<details class="lg-disclosure-wrap" data-lg-legal-preview><summary class="lg-legal-link lg-disclosure">${escapeHtml(part.text)}</summary><div class="lg-disclosure-panel">${escapeHtml(link.text)}</div></details>`;
+      }).join("");
+      return html.slice(0, start) + marked + html.slice(end);
     },
     serverAttrs(value, node) {
       const result = settings(value, node);

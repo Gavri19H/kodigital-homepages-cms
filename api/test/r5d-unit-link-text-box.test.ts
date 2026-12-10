@@ -120,23 +120,30 @@ function openText(node: Part) {
   const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", scope);
   Object.assign(client, { studio: { selected: () => node, state: () => ({}), on() {} } });
   client.select(node);
+  // C-11: catalogue soft box model — a Background row (None / Soft box in a theme colour) and a Box shape row (Box / Pill).
   const field = document.querySelector('[data-insp-control="part-text/style/background"]')!;
+  const shapeRow = document.querySelector('[data-insp-control="part-text/style/box-shape"]')!;
+  const pressed = (row: MiniNode) => row.querySelector('[aria-pressed="true"]')?.textContent;
   const choose = (value: string) => {
-    const radios = field.querySelectorAll("[data-l3-text-box]");
-    for (const radio of radios) radio.checked = radio.value === value;
-    radios.find((radio: MiniNode) => radio.checked)!.fire("change");
+    if (value === "none") { field.querySelector('[data-insp-option="None"]')!.click(); return; }
+    if (pressed(field) !== "Soft box in a theme colour") field.querySelector('[data-insp-option="Soft box in a theme colour"]')!.click();
+    shapeRow.querySelector('[data-insp-option="' + (value === "pill" ? "Pill" : "Box") + '"]')!.click();
   };
-  const shown = () => field.querySelectorAll("[data-l3-text-box]").find((radio: MiniNode) => radio.checked)?.value;
-  return { client, choose, shown };
+  const shown = () => pressed(field) === "None" ? "none" : pressed(shapeRow) === "Pill" ? "pill" : "box";
+  return { client, choose, shown, field, shapeRow };
 }
 
-it("offers None / Soft box / Soft pill; Soft pill stores the box and its shape in one change, never the shape alone", () => {
+// C-11: catalogue soft box model (20-content.js:139-141). The combined Soft pill radio (C-5) is withdrawn.
+it("offers Background None / Soft box and a separate Box shape row; a shape is never stored without the box", () => {
   expect(partsContent.pending).not.toContain("part-text/style/background");
-  // A shape alone still fails (fbc-6a-30), so the Box shape row stays pending (fbc-4-13).
-  expect(partsContent.pending).toContain("part-text/style/box-shape");
+  // C-11: catalogue soft box model. Box shape is its own row, shown only beside the soft box (a bare shape still fails).
+  expect(partsContent.pending).not.toContain("part-text/style/box-shape");
   const node = badge();
   const original = JSON.stringify(node);
-  const { client, choose, shown } = openText(node);
+  const { client, choose, shown, field, shapeRow } = openText(node);
+  expect(field.querySelectorAll("[data-insp-option]").map((chip: MiniNode) => chip.getAttribute("data-insp-option")))
+    .toEqual(["None", "Soft box in a theme colour"]);
+  expect(shapeRow.hidden).toBe(true);
   expect(shown()).toBe("none");
   expect(JSON.stringify(client.collect(node).record)).toBe(original);
   choose("none");
@@ -164,13 +171,15 @@ it("reads a stored pill, writes nothing on open or re-pick, Soft box drops the s
   const none = openText(again);
   none.choose("none");
   const cleared = none.client.collect(again).record;
-  expect(cleared.props.dyn).toEqual({ vars: again.props.dyn!.vars });
+  // C-11: catalogue soft box model. Each row deletes only its own leaf; the emptied look object stays (draws nothing).
+  expect(cleared.props.dyn).toEqual({ vars: again.props.dyn!.vars, text_look: {} });
   expect(validateSectionContent({ components: [cleared] } as never).errors).toEqual([]);
 });
 
 it("draws a stored Soft pill as a filled pill for visitors", () => {
   const text = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
   const html = renderComponent(text as never, defaultFunnelDesign);
-  expect(html).toContain("background:color-mix(in srgb,var(--lg-dyn-role-brand_primary,transparent) 8%,");
+  // C-11: catalogue soft box model. Outside a Card the tint is the Brand role (inside one it follows the Card's colour).
+  expect(html).toMatch(/background:color-mix\(in srgb,var\((?:--lg-card-tint-role,var\()?--lg-dyn-role-brand_primary,transparent\)\)? 8%,/);
   expect(html).toContain("border-radius:var(--lg-radius-full)");
 });

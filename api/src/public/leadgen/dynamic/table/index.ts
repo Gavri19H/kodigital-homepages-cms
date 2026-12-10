@@ -1,3 +1,5 @@
+import { inPlainMediaScope } from "../../../templates/responsive-img";
+import type { ValueSpan } from "../l1/formats";
 import { registerDynComponent, type DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { SPAN_TOKEN_RE } from "../shared/variables";
@@ -23,7 +25,10 @@ export function register(): void {
       const props = readTableProps(node.props);
       if (props.rows?.some(row => row.some(cell => cell.spans))) {
         // Only the public config carries the templates. The first paint has no visitor answers yet.
-        props.rows = props.rows.map(row => row.map(({ text }) => ({ text: text.replace(SPAN_TOKEN_RE, "") })));
+        const preview = inPlainMediaScope();
+        props.rows = props.rows.map(row => row.map(({ text, spans }) => ({
+          text: text.replace(SPAN_TOKEN_RE, (_, key: string) => preview ? (spans?.[key] as ValueSpan | undefined)?.fallback ?? "" : ""),
+        })));
       }
       return renderTable(props);
     },

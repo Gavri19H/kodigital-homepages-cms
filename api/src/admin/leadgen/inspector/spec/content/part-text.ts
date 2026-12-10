@@ -1,15 +1,22 @@
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
-import { textLookField, textAlign, groupFields, countUpControls, textValues, partKey } from "./shared";
+import { textLookField, textAlign, groupFields, countUpControls, partKey } from "./shared";
+import { answerValueBindings } from "./part-beforeafter";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-text";
 
+const badgeFields = ["props.icon", "props.dyn.trust_look"];
+const legalFields = ["props.dyn.legal"];
+const roleFields = [...badgeFields, ...legalFields];
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-text"),
-  // content-schema.ts:537–546,3150–3166 and ui-section-studio.ts:11594–11601. A role edit writes only props.role.
+  // Each role keeps its supported settings. A legal disclosure or badge glyph cannot validate on body text.
   "part-text/content/role": {
     kind: "scalar", owner: "part", path: "props.role", key: "existing:props.role",
+    clears: { Heading: roleFields, Body: roleFields, Kicker: roleFields, Helper: roleFields,
+      Legal: badgeFields, Reassurance: legalFields, "Secure badge": legalFields },
     valueMap: [
       { option: "Heading", stored: "heading" }, { option: "Body", stored: "body" },
       { option: "Kicker", stored: "category_label" }, { option: "Helper", stored: "helper" },
@@ -19,8 +26,10 @@ export const bindings: Record<ControlId, Binding> = {
   },
   // ui-section-studio.ts:542,10651–10670. An empty generic text input clears the property.
   "part-text/content/text": { kind: "scalar", owner: "part", path: "props.text", key: "existing:props.text", absentOption: "" },
-  [textValues]: {
-    kind: "widget", owner: "part", widget: "values", covers: [textValues], owns: ["props.dyn.vars"],
+  ...answerValueBindings(entry, "part", "props.dyn.vars"),
+  "part-text/content/icon-before-the-text-reassurance-secure-badge": {
+    kind: "widget", owner: "part", widget: "r6-p06-3",
+    covers: ["part-text/content/icon-before-the-text-reassurance-secure-badge"], owns: ["props.icon"], config: { mode: "glyph" },
   },
   // public/leadgen/dynamic/l3/options.ts:682–707 accepts the two phrase lists and their theme colours.
   ...groupFields("part-text", "highlight", ["content/highlight-words/btns-1", "content/highlight-words/highlighted"]),
@@ -52,16 +61,18 @@ export const bindings: Record<ControlId, Binding> = {
     ...partKey("K6a-07", "TextBlock"), absentOption: "All at once",
     valueMap: [{ option: "All at once", stored: "all_once" }, { option: "Typed out", stored: "typed_out" }],
   },
-  // R5-D2 (ruling C-5): admin/leadgen/dynamic/l3/text-image.ts textBox offers None / Soft box / Soft pill and writes
-  // K6a-05 with K6a-06 in one change. The Box shape row stays pending: a shape alone fails (options.ts:868–871).
-  // R5-REV-B: the Background group hides that pending row in the editor, since Soft pill already picks the shape.
-  ...groupFields("part-text", "text_look", ["style/background"]),
+  // C-11: catalogue soft box model (20-content.js:139-141). Background and Box shape are two rows. None removes the
+  // shape too, since dynamic/l3/options.ts accepts box_shape only beside the soft box. Absent = None / Box (today).
+  "part-text/style/background": {
+    ...partKey("K6a-05", "TextBlock"), forTypes: ["TextBlock"], seed: undefined, absentOption: "None",
+    valueMap: [{ option: "Soft box in a theme colour", stored: "soft_box_theme_colour" }],
+    clears: { None: ["props.dyn.text_look.box_shape"] },
+  },
+  "part-text/style/box-shape": {
+    ...partKey("K6a-06", "TextBlock"), forTypes: ["TextBlock"], seed: undefined, absentOption: "Box",
+    valueMap: [{ option: "Pill", stored: "pill" }],
+    showIf: { control: "part-text/style/background", equals: ["Soft box in a theme colour"] },
+  },
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-text/content/values-from-answers/btns-1": "NEEDS: L3-09. The values widget opens the picker beside the text field and edits formats in Values used. It has no handlers for these two catalogue buttons.",
-  // content-schema.ts:2961–2983 and ui-section-studio.ts:10380–10390. Both badge roles store the actual glyph.
-  "part-text/content/icon-before-the-text-reassurance-secure-badge": "NEEDS: a glyph picker for props.icon. Emoji and Icon identify kinds, not the character to store.",
-  "part-text/style/box-shape": "NEEDS: L1-G4-21. K6a-06 requires a soft-box background.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
