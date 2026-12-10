@@ -69,7 +69,8 @@ import { studioSectionBootstrap } from "./inspector/studio-records";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { sectionRevision } from "./section-revision";
 import type { LeadgenSectionApi } from "./db-types";
-import { idSelector } from "./offers-handlers";
+import { idSelector, parseJsonColumn } from "./offers-handlers";
+import { winningThemeId } from "../../public/leadgen/designs/theme";
 
 // ---------------------------------------------------------------------------
 // API shapes (sections-handlers.ts)
@@ -1021,6 +1022,22 @@ async function studioRuleQuoteId(c: UiContext): Promise<number> {
   return quote?.id ?? 0;
 }
 
+// R5-B3: the theme the Studio's "Preview theme" starts at when it is opened from a quote — the one saved theme
+// every non-archived funnel variant of that quote uses (variant override over funnel). None or several → none.
+// Preview only: the Studio never saves it.
+async function studioPreviewThemeId(db: D1Database, quoteId: number): Promise<string | undefined> {
+  if (quoteId <= 0) return undefined;
+  const { results } = await db.prepare(
+    `SELECT f.theme_json AS funnel_theme_json, v.frame_overrides_json AS frame_overrides_json
+       FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE f.quote_id = ? AND f.status != 'archived' AND v.status != 'archived'`,
+  ).bind(quoteId).all<{ funnel_theme_json: string | null; frame_overrides_json: string | null }>();
+  const ids = new Set((results ?? []).map(row =>
+    winningThemeId(parseJsonColumn(row.funnel_theme_json), parseJsonColumn(row.frame_overrides_json)) ?? ""));
+  const [only] = ids;
+  return ids.size === 1 && only ? only : undefined;
+}
+
 async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
@@ -1045,11 +1062,13 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
       usageNotice = '<p id="lg-section-usage-warning" class="alert alert-warning" role="alert">Could not check where this section is used — keys stay locked.</p>';
     }
   }
+  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, quoteId).catch(() => undefined) : undefined;
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,
     quoteId: quoteId || null,
     live,
+    ...(previewThemeId !== undefined && { themeId: previewThemeId }),
   } : undefined;
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced

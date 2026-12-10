@@ -2508,25 +2508,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // SAME precedence renderDesign already applies below, and scoped to
   // `frame !== null` for the SAME reason (a theme_id override has no effect
   // outside the composed branch — see the renderDesign comment above).
-  if (frame !== null) {
-    const themeControls = themeTokens?.theme_controls ?? frame.composition?.effectiveTokens.theme_controls;
-    if (themeControls !== undefined) sectionCtx.theme_controls = themeControls;
-  }
-  // The design the UNIT renders under. theme_id (§10.6 "Preview theme"
-  // switcher) applies ONLY inside the composed frame_context branch — §10.6
-  // says the switcher re-renders "via the composition preview (§12)", and
-  // scoping it there keeps the frame branch's markup + its own CSS custom-
-  // property sheet (below, both now read `themeTokens ?? …effectiveTokens`)
-  // consistent with EACH OTHER. The unit-only tail's CSS is built from the
-  // plain `design` (unchanged, existing code) — applying theme_id to
-  // `renderDesign` only in that path would bake themed values into inline
-  // markup while the accompanying stylesheet stayed untthemed, a mismatch.
-  // theme_id is still validated (an unknown id 400s) even without
-  // frame_context; it just has no visual effect there — an open item for a
-  // later phase if the Studio ever needs preview-theme without a frame.
+  // R5-B2: with no frame picked, a "Preview theme" pick (theme_id) themes the unit too: its controls here, its
+  // design for the markup and the unit-only stylesheet below. No theme_id leaves the unit-only path unchanged.
+  const themeControls = frame !== null
+    ? themeTokens?.theme_controls ?? frame.composition?.effectiveTokens.theme_controls
+    : themeTokens?.theme_controls;
+  if (themeControls !== undefined) sectionCtx.theme_controls = themeControls;
+  // The design the UNIT renders under. theme_id (§10.6 "Preview theme" switcher) wins in both branches.
+  // R5-B2: the unit-only tail now builds its stylesheet from the same themed design (unitDesign below), so the
+  // markup and the sheet stay consistent; with no theme_id both are the plain `design`, byte-identical to before.
   const renderDesign = (frame !== null
     ? (themeTokens?.design ?? frame.composition?.effectiveTokens.design ?? design)
-    : design) as FunnelDesign;
+    : themeTokens?.design ?? design) as FunnelDesign;
 
   // §12.3/§14.9 conditional-dependency preview: the answers BASIS is the
   // legacy `sample_answers` record overlaid by `sim.answers` overlaid by the
@@ -2730,8 +2723,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   );
   const desktopHtml = wrap("desktop", design.header.contentMaxWidth);
   const mobileHtml = wrap("mobile", design.breakpoints.mobileMax);
+  const unitDesign = themeTokens?.design ?? design;
   const preview: Record<string, unknown> = {
-    css: funnelChromeCss(design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes),
+    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

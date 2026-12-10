@@ -309,3 +309,32 @@ it("No on a pulled-up group's corner writes nothing", () => {
   pick(field("style/more-placement/sit-on-a-corner-of-the-part-above"), "No");
   expect(api.collect(node).changed).toBe(false);
 });
+
+// R5-B: the live hand build's raw read of Walk 24's outer Card (B/R4/B2-3/raw-24-card0-before.json), byte-copied.
+// The inner Card stores ranked=true, colour_by_position, reveal one_by_one, tap_order and five tap_rows.
+const walk24Card = JSON.parse(readFileSync(new URL("./fixtures/r5-b-walk-24-card.json", import.meta.url), "utf8")) as LeadgenComponentNode;
+
+it("shows Walk 24's stored inner Card as Ranked list and One by one, and re-picking them writes nothing", () => {
+  const node = structuredClone((walk24Card.children as LeadgenComponentNode[]).find(n => n.question_id === "q_mxdyq10t_h8xn")!);
+  expect(dyn(node).limit.tap_order).toBe("answer:q_q_mxdxjicx_k7om");
+  const { api, field, before } = open(node, "part-card");
+  const mode = field("content/show-the-parts-as");
+  const appear = field("animation/parts-inside-appear");
+  expect(pressed(mode)).toEqual(["Ranked list"]);
+  expect(pressed(appear)).toEqual(["One by one"]);
+  expect(field("content/settings-for-the-chosen-way/ranked-list-colour-by-position").querySelector("[data-insp-input]")!.checked).toBe(true);
+  pick(mode, "Ranked list");
+  pick(appear, "One by one");
+  const collected = api.collect(node);
+  expect(collected.changed).toBe(false);
+  expect(JSON.stringify(collected.record)).toBe(before);
+  expect(api.canSave()).toBe(false);
+});
+
+it("shows Walk 24's outer Card (no limit group) as List and All at once, writing nothing", () => {
+  const node = structuredClone(walk24Card);
+  const { api, field, before } = open(node, "part-card");
+  expect(pressed(field("content/show-the-parts-as"))).toEqual(["List"]);
+  expect(pressed(field("animation/parts-inside-appear"))).toEqual(["All at once"]);
+  expect(JSON.stringify(api.collect(node).record)).toBe(before);
+});

@@ -3622,6 +3622,29 @@ const MAPPING_TABLE_COLUMNS = [
 // in §2/Appendix A) — kept reachable (preserve-every-mechanism) as a smaller,
 // visually-subordinate 4th control so it never competes with the 3 golden
 // pills for attention.
+// R5-B3: opened from a funnel, "Preview theme" starts at that funnel's saved theme. Once the themes list lands,
+// the script picks it exactly as a person would (the select's own change listener re-renders the preview). Preview
+// only: the pick is never saved. No theme → no script, so every other Studio page keeps its bytes.
+function previewThemeStartScript(themeId: string | undefined): string {
+  if (!themeId) return "";
+  const start = JSON.stringify(themeId).replace(/</g, "\\u003c");
+  return `<script data-preview-theme-start>(function () {
+  var sel = document.getElementById('lg-preview-theme');
+  if (!sel || typeof MutationObserver !== 'function') { return; }
+  var observer = new MutationObserver(function () {
+    var listed = sel.querySelectorAll('option');
+    for (var i = 0; i < listed.length; i++) {
+      if (listed[i].value !== ${start}) { continue; }
+      observer.disconnect();
+      sel.value = ${start};
+      sel.dispatchEvent(new Event('change'));
+      return;
+    }
+  });
+  observer.observe(sel, { childList: true });
+})();</script>`;
+}
+
 export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null, inspector?: InspectorContext): string {
   // v3.1 §10.2 fix round (M1): same ?from= completion as renderStudioInspector's
   // Style-tab link, for the drawer's "Preview theme" → "Manage theme →" link.
@@ -3698,7 +3721,7 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
            discipline as the sibling .studio-pair select / .lg-preview-design
            (THIRD FINDING/PRODUCT FIX below) -- this select was missed by
            that pass; now closes the same gap. -->
-      <select id="lg-preview-theme" class="form-input" data-studio-preview-theme style="font-size:12px;padding:3px 6px;flex:0 0 130px;min-width:0;width:130px;max-width:130px"><option value="">Navy (default)</option></select>
+      <select id="lg-preview-theme" class="form-input" data-studio-preview-theme style="font-size:12px;padding:3px 6px;flex:0 0 130px;min-width:0;width:130px;max-width:130px"><option value="">Navy (default)</option></select>${previewThemeStartScript(inspector?.themeId)}
       <a href="${manageThemeHref}" data-studio-manage-theme-link style="font-size:12px;color:${STUDIO_COLOR.muted};font-weight:600;text-decoration:none">Manage theme &#8594;</a>
       <div style="width:1px;height:20px;background:${STUDIO_COLOR.linePanel}"></div>
       <button type="button" data-studio-drawer-expand aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:${STUDIO_COLOR.faintSub};cursor:pointer;background:none;border:0;padding:0">Expand<svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="${STUDIO_COLOR.faintSub}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
