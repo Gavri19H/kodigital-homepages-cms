@@ -34,6 +34,13 @@ function bar(parent: HTMLElement, height: string) {
   };
 }
 
+// "Hide on these screens": the frame's own display rules (e.g. the back-beside-progress
+// flex row) outrank [hidden], so a hidden row also gets an inline display:none.
+function hide(region: HTMLElement, hidden: boolean) {
+  region.hidden = hidden;
+  region.style.display = hidden ? "none" : "";
+}
+
 function screenPositions(screens: Screen[], ids: string[]): number[] {
   // Index the live screens in quote order. Removed screens and pop-ups cannot contribute.
   return screens.flatMap((screen, i) => ids.includes(screen.section_public_id) ? [i] : []);
@@ -69,7 +76,7 @@ function sectionsProgress(
   host.setAttribute("aria-valuemax", String(bySteps ? segments.length : total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
-    region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped);
+    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
     if (position < 0) return;
 
     const end = position + (settings.count_current ? 1 : 0);
@@ -108,7 +115,7 @@ function counterProgress(
   const fill = bar(host, "6px");
   host.setAttribute("aria-valuemax", String(total));
   return (position, screenId, reduced) => {
-    region.hidden = position < 0 || hideOn.includes(screenId);
+    hide(region, position < 0 || hideOn.includes(screenId));
     if (position < 0) return;
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
