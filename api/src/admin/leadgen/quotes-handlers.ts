@@ -1246,6 +1246,21 @@ export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
 
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, existing, redirectAllowlist(c.env));
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  // INT-F12a: a save that repeats every stored value writes nothing and purges nothing.
+  const sameSql = (a: unknown, b: unknown) => {
+    const n = (v: unknown) => typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v;
+    return n(a) === n(b);
+  };
+  const unchanged = ([
+    [value.ruleName, existing.rule_name], [value.priority, existing.priority], [value.status, existing.status],
+    [value.matchMode, existing.match_mode], [value.conditionsJson, existing.conditions_json],
+    [value.conditionsHash, existing.conditions_hash], [value.checkpointPage, existing.checkpoint_page],
+    [value.targetFunnelId, existing.target_funnel_id], [value.feedName, existing.feed_name],
+    [value.valueMultiplier, existing.value_multiplier], [value.redirectPct, existing.redirect_pct],
+    [value.targetOfferId, existing.target_offer_id], [value.redirectUrl, existing.redirect_url],
+    [value.redirectUrlAllowlisted, existing.redirect_url_allowlisted], [value.forceOfferId, existing.force_offer_id],
+  ] as [unknown, unknown][]).every(([a, b]) => sameSql(a, b));
+  if (unchanged) return c.json(quoteRoutingRuleRowToApi(existing));
 
   await c.env.DB.prepare(
     `UPDATE leadgen_quote_routing_rules SET
@@ -2518,6 +2533,12 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // save that repeats the stored values writes nothing and purges nothing.
+  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel) {
+    const variants = await readFunnelVariants(c.env.DB, existing.id);
+    return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
+  }
 
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
@@ -4599,6 +4620,9 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   if (body["funnel_design_id"] !== undefined) {
     const v = trimmedString(body["funnel_design_id"]);
     designId = v ?? "default"; // §14.1 unknown/blank id resolves to default at render
+    // INT-F12a: the picker shows a stored alias ('default') by its resolved id
+    // ('default-funnel'). The same design is not a change; keep the stored id.
+    if (getFunnelDesign(designId).id === getFunnelDesign(variant.funnel_design_id).id) designId = variant.funnel_design_id;
   }
 
   let auctionId: number | null = variant.auction_id;
@@ -4926,6 +4950,22 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
         return c.json({ error: "This would empty every page. Reload the board and try again." }, 409);
       }
     }
+  }
+
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // settings save that repeats every stored value writes nothing, bumps no
+  // content_version and purges nothing.
+  if (!placement && !pagesProvided && !sectionsProvided && !rulesProvided && !overridesProvided &&
+      frameTemplateId === variant.frame_template_id && variantLabel === variant.variant_label &&
+      trafficBp === variant.traffic_allocation_bp && designId === variant.funnel_design_id &&
+      auctionId === variant.auction_id && landerEnabled === variant.lander_enabled &&
+      landerHeadline === variant.lander_headline && landerSub === variant.lander_subheadline &&
+      landerBody === variant.lander_body_json && landerHeroUrl === variant.lander_hero_media_url &&
+      landerCta === variant.lander_cta_json) {
+    const [detail, preflight] = await Promise.all([
+      variantDetailJson(c.env.DB, variant), storeVariantPreflight(c, variant, owner.quote, false),
+    ]);
+    return c.json({ ...detail, activation_preflight: preflight });
   }
 
   // --- one atomic replace-set batch -----------------------------------------
@@ -8663,7 +8703,8 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       400,
     );
   }
-  const overrides = body["settings_overrides_json"] !== undefined || body["settings_overrides"] !== undefined
+  const overridesProvided = body["settings_overrides_json"] !== undefined || body["settings_overrides"] !== undefined;
+  const overridesInput = overridesProvided
     ? jsonStringOrNull(body["settings_overrides_json"] ?? body["settings_overrides"])
     : null;
 
@@ -8682,6 +8723,29 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     enabled,
     slug,
   };
+  // INT-F12a ("The editor never writes a value you did not change"): an absent
+  // overrides key keeps the stored overrides.
+  const overrides = overridesProvided ? overridesInput : existingForQuote?.settings_overrides_json ?? null;
+  // INT-F12a (owner: "saving without a change never changes a live page"): a
+  // re-save of the stored link writes nothing and purges nothing. The blocking
+  // verdict below is unchanged (the standing ruling: a keyless Checkout blocks).
+  const unchangedLink = existingForQuote !== null && !!existingForQuote.enabled === enabled &&
+    (existingForQuote.slug ?? null) === slug && (existingForQuote.settings_overrides_json ?? null) === overrides;
+  if (unchangedLink && existingForQuote !== null) {
+    const [preflight, domainRow] = await Promise.all([
+      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId }),
+      c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1").bind(siteId)
+        .first<{ domain: string | null }>().catch(() => null),
+    ]);
+    if (enabled && (!preflight.ok || preflight.problems.some((p) => p.severity === "error"))) {
+      return c.json({ ...activationBlockedReport(preflight), problems: preflight.problems }, 409);
+    }
+    return c.json({
+      ...siteQuoteRowToApi(existingForQuote),
+      preview_url: previewUrl(domainRow?.domain ?? null, existingForQuote.slug),
+      activation_preflight: preflight,
+    });
+  }
   const verdict = validateActivation(existingRows, newRow);
   if (!verdict.ok) {
     const fields: FieldErrors = {};
