@@ -53,13 +53,15 @@ const successMoments = new WeakSet<Fields>();
 let failed: { email: string; registration: number; message: string; emptyToken: boolean } | undefined;
 // The last sign-up answered 401/409: the address already has an account. Checkout cannot
 // charge without one, so a waiting checkout sends the visitor back to the email screen.
-let existing: { email: string; registration: number; message?: string } | undefined;
+let existing: { email: string; registration: number; message?: string; linkSent: boolean } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
 let showSignUpMessage: ((email: string, message: string, retry?: boolean) => void) | undefined;
 export const SIGN_UP_FAILED = "Registration failed. Please try again.";
 // A visitor sent back to the email screen is always told why; the editor shows this sentence as the hint.
 export const ACCOUNT_EXISTS = "You already have an account. We sent you a link to set your password.";
+// On existing "none" sends no sign-in link, so its default makes no link claim.
+export const ACCOUNT_EXISTS_NO_LINK = "You already have an account.";
 const SIGN_UP_WAIT_MS = 15_000;
 
 function publish(values: Fields) {
@@ -267,7 +269,8 @@ async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: st
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
     failed = undefined;
-    existing = { email: String(fields.email).trim(), registration, message: messages.already_has_account };
+    existing = { email: String(fields.email).trim(), registration, message: messages.already_has_account,
+      linkSent: cell.r?.on_existing !== "none" };
     publish({ [returningRef]: true });
     // Live runtime.ts:530-536 sends the sign-in link independently of the registration result.
     if (cell.r?.on_existing !== "none") void request(base, "/auth/forgot-password", "POST", { email: fields.email });
@@ -439,7 +442,7 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
       if (existing && existing.registration === latestRegistration) {
         // Walk 6620ff0 controller.ts:1512-1517,1619-1633: back to the email screen with ACCOUNT_EXISTS.
         // Continue does not register the same address again (beforeNext retries only a failure).
-        showMessage(existing.email, existing.message || ACCOUNT_EXISTS, true);
+        showMessage(existing.email, existing.message || (existing.linkSent ? ACCOUNT_EXISTS : ACCOUNT_EXISTS_NO_LINK), true);
         return "existing_account";
       }
     }

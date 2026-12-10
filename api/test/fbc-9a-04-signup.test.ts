@@ -13,6 +13,7 @@ const app = "https://account.example.test/app";
 const email = "visitor@example.test";
 const failedMessage = "Registration failed. Please try again.";
 const accountExists = "You already have an account. We sent you a link to set your password.";
+const accountExistsNoLink = "You already have an account.";
 const packUrl = (name: string) => "/lg/runtime/dyn/" + LG_DYN_PACKS[name]!.file;
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const registerCell: ProjectedCell = { k: "signup", c: "app", op: "register",
@@ -45,7 +46,7 @@ type Hooks = {
   beforeNext(index: number): void;
 };
 
-function visit({ authoredSlot = false, identity = "app_account", withRegister = true, existingText = "" } = {}) {
+function visit({ authoredSlot = false, identity = "app_account", withRegister = true, existingText = "", noLink = false } = {}) {
   const parts: LeadgenComponentNode[] = [
     { type: "FreeTextQuestion", question_id: "notes", internal_field: "notes" },
     { type: "EmailInputQuestion", question_id: "address", question_key: "address", internal_field: "contact_mail" },
@@ -88,8 +89,8 @@ function visit({ authoredSlot = false, identity = "app_account", withRegister = 
   const hooks: Record<string, Hooks> = {};
   const engine = {
     config: { quote_id: "signup-fixture", funnel_variant_id: "variant", sections, dyn: { quote: { connectors:
-      withRegister ? { app: { base_url: app }, m: { email_given: [existingText
-        ? { ...registerCell, msg: { already_has_account: existingText } } : registerCell] } } : { m: {} },
+      withRegister ? { app: { base_url: app }, m: { email_given: [{ ...registerCell,
+        ...(existingText && { msg: { already_has_account: existingText } }), ...(noLink && { r: { on_existing: "none" } }) }] } } : { m: {} },
     } } },
     answers: () => ({ contact_mail: input.value }), current: () => current, sectionEl: (i: number) => screens[i],
     goTo(i: number) {
@@ -209,6 +210,16 @@ it("uses the default already-has-an-account sentence when the operator wrote non
     p.backOnEmail(existingText || accountExists);
     expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
   }
+});
+
+it("makes no sign-in link claim by default when the cell sends no link (On existing: none)", async () => {
+  const p = visit({ noLink: true });
+  p.register.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await p.enterEmail();
+  expect(p.forgot).not.toHaveBeenCalled();
+  await p.next();
+  p.backOnEmail(accountExistsNoLink);
+  expect(p.fail).toHaveBeenCalledExactlyOnceWith("account_missing");
 });
 
 // INT-M17 ruling (Walk 6620ff0 controller.ts:1512-1517,1619-1633): a known address returns to the email
