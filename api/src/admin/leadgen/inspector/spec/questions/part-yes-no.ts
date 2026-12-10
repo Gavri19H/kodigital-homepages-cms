@@ -31,6 +31,12 @@ const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("icon-for-yes-icon-for-no")]: {
+    kind: "widget", widget: "r6-p02-3", config: { use: "yes-no" },
+    covers: ["icon-for-yes-icon-for-no", "icon-on-each-answer", "icon-place",
+      "yes-button/look", "no-button/look", "picked-answer-looks"].map(control),
+    owns: ["props.dyn.answer_media", "props.dyn.binary_look", "props.selected_marker"],
+  },
   [control("yes-label")]: existing("props.yesLabel", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("no-label")]: existing("props.noLabel", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("help-line")]: existing("props.helper", "ui-section-studio.ts:475", { absentOption: "" }),
@@ -107,16 +113,8 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const media = "NEEDS: L5a-12 and an answer_media editor for the two boolean answers. The group requires place, size and a complete media item.";
-const buttonLook = "NEEDS: a per-answer fill setting. The Yes / No style validator has no field for Filled, Outline, Soft or Text link.";
 const pendingReasons: Record<ControlId, string> = {
-  [control("icon-on-each-answer")]: media,
-  [control("icon-for-yes-icon-for-no")]: "NEEDS: L5a-12 and a paired media picker. This single row edits two complete answer_media items.",
-  [control("icon-place")]: media,
-  [control("pre-picked-answer")]: "NEEDS: the Studio Yes / No default picker. It must save a boolean in props.defaultValue and clear the legacy props.default on edit.",
-  [control("yes-button/look")]: buttonLook,
-  [control("no-button/look")]: buttonLook,
-  [control("picked-answer-looks")]: "NEEDS: a part-level Outline override. The selected_marker validator accepts only wash and mark.",
+  [control("pre-picked-answer")]: "NEEDS: components/content-schema.ts:4736 must reject a non-boolean props.defaultValue on TwoButtonYesNo.",
 };
 
 // The key registry can arrive before the visitor validator. In particular choice_look

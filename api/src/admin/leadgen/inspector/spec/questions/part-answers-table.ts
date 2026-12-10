@@ -1,6 +1,7 @@
 import { CHOICE_UNITS_KEY, L2_KEYS } from "../../../../../public/leadgen/dynamic/l2/shared/types";
 import { allControlsOf } from "../../engine";
 import { WIDGET_IDS } from "../../widgets";
+import type { WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-answers-table";
@@ -37,9 +38,14 @@ const rows = {
   ),
 };
 
-const dateRule = "NEEDS: selected-answer date editor that updates the value_calc carrier through Studio's mode, unit and amount handlers and preserves mixed offers.";
-const rowStyle = "NEEDS: selected-answer style editor that preserves selected_marker on sibling style edits (ui-section-studio.ts:15359).";
-const media = "NEEDS: selected-answer media picker for native card cells and answer_media items on answer buttons.";
+const styleTypes = ["ButtonAnswerGroup", "MultiChoiceCardGroup", "ImageCardAnswerGrid", "IconCardAnswerGrid"];
+const allChoiceTypes = [...styleTypes, "DropdownQuestion", "SearchableDropdownQuestion"];
+
+function editor(use: string, suffixes: string[], owns: string[], options: Pick<WidgetBinding, "forTypes" | "owner"> = {}) {
+  const covers = suffixes.map(control);
+  const binding: WidgetBinding = { kind: "widget", widget: "r6-p02-2", config: { use }, owns, covers, ...options };
+  return { [covers[0]!]: binding };
+}
 
 export const part: EntrySpecPart = {
   entry,
@@ -55,6 +61,20 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
       kind: "widget", widget: "answers-table", config: { use: "answers", rows },
       covers: [answers, ...Object.keys(rows)], owns: ["choices"],
     },
+    ...editor("style", ["this-answer-s-own-style/size", "this-answer-s-own-style/colour", "this-answer-s-own-style/text-colour",
+      "this-answer-s-own-style/text", "this-answer-s-own-style/text-alignment", "this-answer-s-own-style/picked-look",
+      "this-answer-s-own-style/btns-7"], ["choices.$row.style"], { forTypes: styleTypes }),
+    ...editor("media", ["picture-or-icon", "btns-6"],
+      ["choices.$row.icon", "choices.$row.emoji", "choices.$row.imageMediaId", "choices.$row.image_alt", "props.dyn.answer_media",
+        "props.dyn.hidden_answer_media"], { forTypes: styleTypes }),
+    ...editor("date", ["date-rule", "how-many"], ["choices.$row.value_calc"], { forTypes: allChoiceTypes }),
+    ...editor("exclusive", ["clears-the-other-answers-multi-select"], ["props.dyn.only_this"], { forTypes: ["MultiChoiceCardGroup"] }),
+    ...editor("offers", ["value-sent-to-each-offer"], ["answer_maps"], { owner: "section" }),
+    ...editor("destination", ["next-screen-after-this-answer"], ["props.dyn.after_answer"]),
+    ...editor("tools", ["row-tools"], ["choices", "props.defaultValue", "props.dyn.hidden_answer_media", "props.dyn.only_this", "props.dyn.answer_media",
+      "props.dyn.after_answer", "props.dyn.choice_units"]),
+    ...editor("overlay", ["show-which-offer-each-answer-reaches-editor-only"], []),
+    ...editor("routing", ["answers-drive-routing"], []),
     // Both Studio editors key their labelled inputs by saved answer value.
     [secondUnit]: {
       kind: "widget", widget: "units", covers: [secondUnit], owns: [`props.dyn.${CHOICE_UNITS_KEY}`],
@@ -73,25 +93,5 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
 }
 
 function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
-  return {
-    [control("picture-or-icon")]: media,
-    [control("btns-6")]: media,
-    [control("clears-the-other-answers-multi-select")]: "NEEDS: selected-answer only_this.values toggle restricted to MultiChoiceCardGroup.",
-    [control("value-sent-to-each-offer")]: "NEEDS: L3-39 section-owned offer-map cells for the selected saved value.",
-    [control("date-rule")]: dateRule,
-    [control("how-many")]: dateRule,
-    [control("next-screen-after-this-answer")]: "NEEDS: K5a-11/K5a-12 picker that writes the selected answer's destination and go_to mode together.",
-    [control("size")]: rowStyle,
-    [control("colour")]: rowStyle,
-    [control("text-colour")]: rowStyle,
-    [control("text")]: rowStyle,
-    [control("text-alignment")]: rowStyle,
-    [control("picked-look")]: "NEEDS: selected-answer editor for choices.$row.style.selected_marker.",
-    [control("btns-7")]: "NEEDS: selected-answer style reset. Studio supplies resets for individual axes.",
-    [control("row-tools")]: "NEEDS: selected-answer row tools that include the Studio toolbar's Duplicate alongside Move and Remove.",
-    [control("show-which-offer-each-answer-reaches-editor-only")]: "NEEDS: editor-only binding to Studio's offer mapping overlay.",
-    ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    // L9b-08 returns the Auction href for each matching bucket (auction-buckets-handlers.ts:326).
-    [control("answers-drive-routing")]: "NEEDS: quote-aware list of read-only Auction links from L9b-08 answer-buckets for the selected field and values.",
-  };
+  return hasOfferMap ? {} : { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" };
 }

@@ -30,6 +30,9 @@ function openStudio() {
     subheadline_text: row!.subheadline_text ?? null, continue_mode: row!.continue_mode ?? "button",
     address_validation_enabled: false, content: content(),
   };
+  // The swap remains inside Multi-select throughout this real Studio round trip.
+  const render = engine.renderInspectorV2;
+  vi.spyOn(engine, "renderInspectorV2").mockImplementation(context => render(context, { entries: ["part-multi-select"] }));
   const html = renderSectionStudio(view, {
     status: "ok", publishable: true, required_fields_total: 1, required_mapped_total: 1, required_missing_total: 0,
   }, "", false, 0, false, [], { live: true, sectionPublicId: row!.public_id, quoteId: null });
@@ -94,10 +97,8 @@ it("draws the Multi-select Look enabled, shows the stored look, and opening or r
   expect(look.querySelector("[data-insp-pending-note]")).toBeNull();
   const buttons = look.querySelectorAll("[data-insp-option]");
   expect(buttons.filter(button => !button.hasAttribute("disabled")).map(button => button.getAttribute("data-insp-option")))
-    .toEqual(["List with tick boxes", "List with circles", "Picture on the right", "Pills", "Icon cards", "2 per row", "3 per row"]);
-  // R5-REV-B: the per-row looks are bound to design_overrides.columns; a Multi-select has no Buttons storage.
-  expect(buttons.filter(button => button.hasAttribute("disabled")).map(button => button.getAttribute("data-insp-option")))
-    .toEqual(["Buttons"]);
+    .toEqual(["List with tick boxes", "List with circles", "Picture on the right", "Buttons", "Pills", "Icon cards", "2 per row", "3 per row"]);
+  expect(buttons.filter(button => button.hasAttribute("disabled"))).toEqual([]);
   expect(look.querySelectorAll('[aria-pressed="true"]').map(button => button.getAttribute("data-insp-option"))).toEqual(["Icon cards"]);
   buttons.find(button => button.getAttribute("data-insp-option") === "Icon cards")!.click();
   expect(inspector.changes()).toEqual([]);

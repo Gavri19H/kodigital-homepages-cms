@@ -214,15 +214,39 @@ it("keeps answer layout siblings when editing phone columns, and removes the gro
   for (const settings of [{ phone_cols: 1, label: "hidden", look: "list_ticks" }, { phone_cols: 1 }]) {
     const stored = { ...node, props: { ...node.props, dyn: { choice_look: settings } } };
     const { client, field } = open(stored);
-    const picker = field("On phones").querySelector('[data-l2="look-phone-cols"]')!;
-    expect(picker.value).toBe("1");
-    picker.value = "";
-    picker.fire("change");
+    // C-12: catalogue On phones chips (replaces the pre-catalogue look-phone-cols drop-down).
+    const row = field("On phones");
+    expect(row.querySelector('[data-l2="look-phone-cols"]')).toBeNull();
+    expect(row.querySelectorAll("[data-insp-option]").map(option => option.getAttribute("data-insp-option")))
+      .toEqual(["Same as above", "1 per row", "2 per row"]);
+    expect(row.querySelectorAll('[aria-pressed="true"]').map(option => option.getAttribute("data-insp-option"))).toEqual(["1 per row"]);
+    chip(row, "1 per row").click();
+    expect(client.collect(stored).changed).toBe(false);
+    chip(row, "Same as above").click();
     const edited = client.collect(stored);
     expect(edited.record.props?.dyn).toEqual(settings.look ? { choice_look: { label: "hidden", look: "list_ticks" } } : {});
     content.components[index] = edited.record;
     expect(validateSectionContent(content).errors).toEqual([]);
   }
+});
+
+it("C-12: catalogue On phones chips read Same as above when absent, write only choice_look.phone_cols, and re-picking writes nothing", () => {
+  const { node, content, index } = copiedPart();
+  const { client, field } = open(node);
+  const row = field("On phones");
+  expect(row.querySelector("[data-insp-pending-note]")).toBeNull();
+  expect(row.querySelectorAll('[aria-pressed="true"]').map(option => option.getAttribute("data-insp-option"))).toEqual(["Same as above"]);
+  chip(row, "Same as above").click();
+  expect(client.collect(node).changed).toBe(false);
+  chip(row, "2 per row").click();
+  const edited = client.collect(node);
+  expect(edited.record).toEqual({ ...node, props: { ...node.props, dyn: { ...(node.props?.dyn as Record<string, unknown> | undefined), choice_look: { phone_cols: 2 } } } });
+  content.components[index] = edited.record;
+  expect(validateSectionContent(content).errors).toEqual([]);
+  const again = open(edited.record);
+  expect(again.field("On phones").querySelectorAll('[aria-pressed="true"]').map(option => option.getAttribute("data-insp-option")))
+    .toEqual(["2 per row"]);
+  expect(again.client.collect(edited.record).changed).toBe(false);
 });
 
 it("uses the multi-select After an answer editor for messages keyed by the part's real answer values", () => {
