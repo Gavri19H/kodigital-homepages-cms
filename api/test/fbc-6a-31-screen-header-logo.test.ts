@@ -64,6 +64,7 @@ function visit(rows: L12Screen[], options: {
   const initialBody = doc.body!.innerHTML;
   const initialHeader = band.cloneNode(true);
   const initialProgress = progress.innerHTML;
+  const initialProgressClasses = progress.children.map(child => child.getAttribute("class"));
   const window = Object.assign(new EventTarget(), { crypto, location: new URL("https://walk.example/lg/walk") });
   const context = createContext({
     window, document: doc, URL, URLSearchParams, CustomEvent, HTMLElement: MiniNode,
@@ -87,7 +88,7 @@ function visit(rows: L12Screen[], options: {
     runInContext(progressPack.js, context);
   }
   return {
-    doc, flow, band, logo, progress, initialBody, initialHeader, initialProgress, requested,
+    doc, flow, band, logo, progress, initialBody, initialHeader, initialProgress, initialProgressClasses, requested,
     enter(index: number, shown = index) {
       current = index;
       runtime.c("screenEnter", shown, sections[shown], doc.createElement("section"));
@@ -121,8 +122,11 @@ describe("per-screen frame header and logo", () => {
     for (const [index, target] of [[1, page.band], [2, page.logo], [3, undefined], [2, page.logo], [0, undefined]] as const) {
       page.enter(index);
       expectHidden(page, target);
-      // A Flow-only load must leave the frame's unconfigured counter alone.
-      expect(page.progress.innerHTML).toBe(page.initialProgress);
+      // R1-prog ruling: never an empty progress box. A Flow-only load draws the unconfigured
+      // counter's default in its own host and changes nothing else in the progress region.
+      const host = page.progress.querySelector('[data-lg-dyn-progress="dyn_counter"]')!;
+      expect(host.querySelector("[data-lg-dyn-counter]")!.textContent).toBe(`${index + 1} / ${sections.length}`);
+      expect(page.progress.children.map(child => child.getAttribute("class"))).toEqual(page.initialProgressClasses);
       expect(page.progress.hidden).toBe(false);
     }
   });

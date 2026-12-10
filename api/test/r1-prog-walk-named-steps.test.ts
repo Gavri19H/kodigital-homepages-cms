@@ -1,7 +1,7 @@
 // R1 review fix (prog): named-step progress never fails silently.
 // Driven on the walk (quote 16, "Named steps") and walk-fit (quote 17, counter) records from the
 // read-only production snapshot. Neither quote has saved progress settings in production.
-// Scope is Named steps only; the unsaved counter keeps its current behaviour (fbc-6a-31).
+// R1-prog ruling: never an empty progress box (Named steps and Counter + bar).
 import { existsSync, readFileSync } from "node:fs";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 import { Hono } from "hono";
@@ -117,10 +117,10 @@ describe.skipIf(!hasSnapshot)("walk funnels with a progress style but no saved p
     expect(packScripts(doc)[2]).toBe(0);
   });
 
-  it("leaves the unsaved walk-fit counter's served packs as they were", async () => {
+  it("serves the progress packs for the walk-fit counter so it can draw", async () => {
     const doc = await serve(17);
     expect(doc.querySelectorAll('[data-lg-dyn-progress="dyn_counter"]')).toHaveLength(1);
-    expect(packScripts(doc)[2]).toBe(0);
+    expect(packScripts(doc)).toEqual([1, 1, 1]);
   });
 });
 
@@ -196,6 +196,16 @@ describe.skipIf(!hasSnapshot)("walk visitor progress", () => {
     page.enter(10);
     expect(page.labels().map(label => label.style.fontWeight)).toEqual(["600", "700", "500"]);
   });
+
+  it("shows the walk-fit counter's default when nothing is saved, Flow settings included", () => {
+    const page = visitor(17);
+    expect(page.data.flow.screens?.length).toBeGreaterThan(0);
+    page.enter(1);
+    expect(page.region.hidden).toBe(false);
+    expect(page.mount.querySelector("[data-lg-dyn-counter]")!.textContent).toBe(`1 / ${page.data.screens.length}`);
+    page.enter(4);
+    expect(page.mount.querySelector("[data-lg-dyn-counter]")!.textContent).toBe(`4 / ${page.data.screens.length}`);
+  });
 });
 
 // Templates > Progress on the walk screens: a plain warning while Named steps has nothing saved.
@@ -227,6 +237,16 @@ function editor(saved: ProgressSettings | null) {
 }
 
 describe.skipIf(!hasSnapshot)("walk Templates > Progress editor", () => {
+  it("uses the catalogue's words for the tile and the step list", () => {
+    const block = editor(null);
+    const tile = block.parentNode!.querySelector('#lg-tpl-progress-types input[value="dyn_sections"]')!.parentNode!;
+    expect(tile.textContent).toContain("Named steps");
+    expect(block.textContent).toContain("Step names");
+    expect(block.querySelector("[data-l6-add]")!.textContent).toBe("+ Add a step");
+    expect(block.textContent).toContain("Hide on screens that are in no step");
+    expect(block.textContent).toContain("Count the current screen as done");
+  });
+
   it("warns in plain words when Named steps is chosen and no steps are saved", async () => {
     const block = editor(null);
     await vi.waitFor(() => expect(block.querySelector("[data-l6-status]")!.textContent).toBe("Defaults shown."));

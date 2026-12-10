@@ -161,8 +161,7 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
       document.querySelectorAll<HTMLElement>(selector).forEach(host => {
         const named = host.getAttribute("data-lg-dyn-progress") === "dyn_sections";
-        // Flow can load this pack by itself. An unsaved counter stays as the frame drew it.
-        if (!named && headerRows?.length && !settings) return;
+        // Never an empty progress box: unsaved styles draw their defaults, whoever loaded this pack.
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
         host.textContent = "";
         if (named) {

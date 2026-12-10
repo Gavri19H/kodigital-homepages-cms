@@ -235,7 +235,8 @@ describe("quote progress settings", () => {
 });
 
 it.each([
-  ["dyn_sections", "Sections with labels"], ["dyn_counter", "Counter + bar"],
+  // R1-prog ruling: the tile uses the catalogue's Theme > Progress word.
+  ["dyn_sections", "Named steps"], ["dyn_counter", "Counter + bar"],
 ] as const)("offers %s on the Templates tab and renders its frame placeholder once", (style, label) => {
   ensureDynamicRegistered();
   const raw = { progress: { style } };
