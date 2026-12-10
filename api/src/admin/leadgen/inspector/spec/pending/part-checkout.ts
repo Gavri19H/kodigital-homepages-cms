@@ -5,7 +5,6 @@ import { offerParts, spacing } from "./reasons";
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-checkout/content/offer-from": offerParts,
-  "part-checkout/content/warnings-on-this-part": offerParts,
   "part-checkout/content/show": offerParts,
   "part-checkout/content/order-summary/total-line": offerParts,
   "part-checkout/content/order-summary/discount-line": offerParts,
@@ -52,8 +51,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-checkout/animation/when-the-total-changes": offerParts,
   "part-checkout/animation/keeps-drawing-attention": offerParts,
   "part-checkout/action/after-payment-go-to": offerParts,
-  "part-checkout/action/if-payment-fails": offerParts,
-  "part-checkout/action/load-the-payment-form-only-when-this-screen-opens": offerParts,
   "part-checkout/action/name-in-reports": offerParts,
   "part-checkout/action/show-when": offerParts,
 };

@@ -2,10 +2,9 @@ import type { Binding, ControlId } from "../../types";
 import { std } from "../../engine";
 import { planCards, content, checkoutField, checkoutChoice } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+import { p13Field } from "../../../../../public/leadgen/dynamic/r6-p13/fields";
 
 export const entry = planCards;
-
-const noPartKey = "NEEDS: a Plan cards override on Checkout. The existing checkout theme setting changes every part.";
 
 const onePlan = content + "one-plan-more-settings-4-week/";
 const style = planCards + "/style/";
@@ -81,14 +80,20 @@ export const bindings: Record<string, Binding> = {
   [style + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [style + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
   [style + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },
+  // P13 (R6): this part's own override of the theme's checkout look (l9/model.ts plan_cards_look; drawn by
+  // l9/client/style.ts installPlanOverrideStyle). Absent = the theme's choice, whose default each absent option names.
+  [style + "picked-plan"]: p13Field("KR6-P13-01", { absentOption: "Outline", valueMap: [
+    { option: "Outline", stored: "outline" }, { option: "Filled", stored: "filled" }, { option: "Tick", stored: "tick" },
+    { option: "Circle on the left", stored: "circle_left" }] }),
+  [style + "old-price"]: p13Field("KR6-P13-02", { absentOption: "Struck and muted", valueMap: [
+    { option: "Struck through", stored: "strike" }, { option: "Struck and muted", stored: "strike_muted" },
+    { option: "Struck in a colour", stored: "strike_colour" }] }),
+  [style + "old-price-colour"]: p13Field("KR6-P13-03", { colour: "theme-role", absentOption: "Theme: Error" }),
+  [style + "badge-colour"]: p13Field("KR6-P13-04", { colour: "theme-role", absentOption: "Theme: Accent" }),
+  [animation + "plans-come-in"]: p13Field("KR6-P13-05", { absentOption: "All together", valueMap: [
+    { option: "All together", stored: "together" }, { option: "One after another", stored: "one_by_one" }] }),
   // INT-M18: R2-4/R2-7 bindings for these controls already exist above (L9a checkoutField/checkoutChoice, same KEYS_9A keys).
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  [style + "picked-plan"]: noPartKey + " K9a-38 belongs to the saved theme.",
-  [style + "old-price"]: noPartKey,
-  [style + "old-price-colour"]: noPartKey,
-  [style + "badge-colour"]: noPartKey,
-  [animation + "plans-come-in"]: "NEEDS: a per-item reveal setting accepted by Checkout and used by its plan renderer.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

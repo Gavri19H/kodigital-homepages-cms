@@ -149,6 +149,59 @@ ${circle} [aria-checked=true]{border-color:${role("accent")}}
 `;
 }
 
+// P13 (R6): one Checkout's own plan-card look. The theme's choices sit on :root (installStyle); this part's choices
+// sit on its host and these rules out-rank them (doubled attribute). Installed only when a part stores one of them.
+const OWN_ATTRS = { selected: "data-l9-own-selected", crossed: "data-l9-own-crossed", plans_in: "data-l9-own-plans-in" } as const;
+export function installPlanOverrideStyle(
+  host: HTMLElement,
+  look: { selected?: string; crossed?: string; crossed_colour?: FunnelTokenRole; badge_colour?: FunnelTokenRole; plans_in?: string } | undefined,
+): string | undefined {
+  const colours: [string, FunnelTokenRole | undefined][] = [
+    ["--lg-dyn-checkout-crossed-colour", look?.crossed_colour], ["--lg-dyn-checkout-badge", look?.badge_colour]];
+  let any = false;
+  for (const [key, name] of Object.entries(OWN_ATTRS)) {
+    const value = look?.[key as keyof typeof OWN_ATTRS];
+    if (value && (key !== "plans_in" || value === "one_by_one")) { host.setAttribute(name, value); any = true; }
+    else host.removeAttribute(name);
+  }
+  // The theme's contrast inks were worked out for the theme colours: fall back to the plain colour instead.
+  const vars: [string, string | undefined][] = [
+    ...colours.map(([name, colour]): [string, string | undefined] => [name, colour && "var(--lg-dyn-role-" + colour + ")"]),
+    ["--lg-dyn-ink-checkout-card-crossed", look?.crossed_colour && "initial"],
+    ["--lg-dyn-ink-checkout-filled-crossed", look?.crossed_colour && "initial"],
+    ["--lg-dyn-ink-checkout-badge", look?.badge_colour && "initial"],
+  ];
+  for (const [name, value] of vars) {
+    if (value) { host.style.setProperty(name, value); any = true; }
+    else if (host.style.getPropertyValue?.(name)) host.style.removeProperty(name);
+  }
+  if (!any || document.getElementById("lg-l9-own-plan-style")) return look?.selected;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", "lg-l9-own-plan-style");
+  const picked = "[data-l9-plan]:is([aria-checked=true],[aria-selected=true])";
+  const own = (attr: string, value?: string) => value ? `[${attr}="${value}"][${attr}]` : `[${attr}][${attr}]`;
+  const sel = OWN_ATTRS.selected, crossed = OWN_ATTRS.crossed;
+  const circle = `${own(sel, "circle_left")}[data-l9-mode="buy"] .l9-cards`;
+  sheet.textContent = `
+${own(sel)} ${picked}{border-color:${role("border")};box-shadow:none;background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit);--l9-filled-muted:initial;--l9-filled-crossed:initial;--l9-filled-price:initial}
+${own(sel)} ${picked}::after{content:none}
+${own(sel)}:not([${sel}="circle_left"]) .l9-cards .l9-row{padding-inline-start:0}
+${own(sel, "outline")} ${picked},${own(sel, "circle_left")} ${picked}{border-color:${role("accent")};box-shadow:inset 0 0 0 1px ${role("accent")}}
+${own(sel, "filled")} ${picked}{background:${role("button_secondary_bg")};color:var(--lg-dyn-ink-on-button_secondary_bg,inherit);--l9-filled-muted:${role("text_muted")};--l9-filled-crossed:var(--lg-dyn-checkout-crossed-colour);--l9-filled-price:${role("success")}}
+${own(sel, "tick")} ${picked}::after{content:"\\2713";position:absolute;inset-inline-end:var(--lg-space-xs);inset-block-end:0}
+${circle} .l9-row{position:relative;grid-template-columns:minmax(0,1fr);padding-inline-start:calc(1.15em + var(--lg-space-sm))}
+${circle} .l9-dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%)}
+${own(crossed)} [data-l9-crossed]{color:inherit}
+${own(crossed, "strike_muted")} [data-l9-crossed]{color:var(--l9-filled-muted,${role("text_muted")})}
+${own(crossed, "strike_colour")} [data-l9-crossed]{color:var(--lg-dyn-checkout-crossed-colour)}
+${own(OWN_ATTRS.plans_in, "one_by_one")} .l9-plans > [data-l9-plan]{animation:l9-own-plan-in 360ms ease-out both}
+${[2, 3, 4, 5, 6].map(n => `${own(OWN_ATTRS.plans_in, "one_by_one")} .l9-plans > [data-l9-plan]:nth-of-type(${n}){animation-delay:${(n - 1) * 120}ms}`).join("\n")}
+@keyframes l9-own-plan-in{from{opacity:0;transform:translateY(.5em)}}
+@media (prefers-reduced-motion: reduce){[${OWN_ATTRS.plans_in}] .l9-plans > [data-l9-plan]{animation:none}}
+`;
+  return look?.selected;
+}
+
 export function installPlanLookStyle(): void {
   if (document.getElementById("lg-plan-look-style")) return;
   const sheet = appendElement(document.head, "style");
@@ -209,6 +262,9 @@ export function installOneTapStyle(): void {
 .l9-ribbons > *{position:relative;top:-.5em}
 [data-l9-add],[data-l9-skip]{display:block;width:100%;margin-top:var(--lg-space-md)}
 [data-l9-skip]{border:0;background:none;font:inherit;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")});text-decoration:underline;cursor:pointer}
+[data-l9-skip][data-l9-skip-button]{box-sizing:border-box;padding:var(--lg-space-sm) var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit);text-decoration:none}
+[data-l9-under-button]{margin:var(--lg-space-xs) 0 0;text-align:center;font-size:.8em;overflow-wrap:anywhere;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
+[data-l9-addon-lines=plain] [data-l9-plan]{border-width:0 0 1px;border-radius:0;background:none;box-shadow:none}
 `;
 }
 

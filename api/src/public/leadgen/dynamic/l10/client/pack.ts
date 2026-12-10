@@ -151,14 +151,20 @@ const host: StripeHost = {
   set mountPayPro(provider) { setPayProMount(provider); },
 };
 
-window.addEventListener(PAYWALL_SEEN, () => {
+let stripePreloaded = false;
+function preloadStripe(): void {
+  if (stripePreloaded) return;
+  stripePreloaded = true;
   const link = document.createElement("link");
   link.rel = "preload";
   link.as = "script";
   link.href = STRIPE_JS_URL;
   document.head.appendChild(link);
-}, { once: true });
+}
+window.addEventListener(PAYWALL_SEEN, preloadStripe, { once: true });
 runtime.register("l10", { boot(engine) {
+  // P13 (R6): a Checkout with "Load the payment form only when this screen opens" off loads it when the page starts.
+  if (JSON.stringify(engine.config.sections).includes('"load_on_open":false')) preloadStripe();
   const quote = engine.config.quote_id;
   setRefreshRejected(async (response, account, signal) => {
     try {
