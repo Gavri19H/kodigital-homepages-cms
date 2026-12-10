@@ -30,5 +30,7 @@ export { publishFieldsScript } from "./publish";
 // INT-M18 union: section-settings (L2-40) registers before section-reveal (R1-order), matching WIDGET_IDS merge order.
 import "./section-settings";
 import "./section-reveal";
+import "./timer-pick";
+import "./scratch-content";
 
 export { inspectorWidgets } from "../adapter";

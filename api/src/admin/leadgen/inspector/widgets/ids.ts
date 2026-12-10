@@ -34,4 +34,6 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "publish",
   "section-settings",
   "section-reveal",
+  "timer-pick",
+  "scratch-content",
 ]);

@@ -5,10 +5,10 @@ import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/wid
 describe("inspector widget registry", () => {
   // contract ENGINE-EXT C8 (L1-X06) + L10-28 funnel widgets (L10-WREG) — integrator merge
   // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-  it("loads all 34 widgets in contract order with their owner lanes", () => { // contract fn-publish, L10-45; Section settings, L2-40; section-reveal, R1-order (INT-M18 union)
+  it("loads all 36 widgets in contract order with their owner lanes", () => { // contract INT-M18 union (pin = real registry, 36; + int/tm)
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(34); // contract INT-M18 union: fn-publish L10-45 + Section settings L2-40 + section-reveal R1-order
+    expect(widgets).toHaveLength(36); // contract INT-M18 union: pin = real registry (36)
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -45,6 +45,8 @@ describe("inspector widget registry", () => {
       ["publish", "10"], // contract fn-publish, L10-45
       ["section-settings", "2"], // contract Section settings, L2-40 (INT-M18 union)
       ["section-reveal", "2"], // R1-order: section-settings › Order and timing › Parts appear + Gap between parts
+      ["timer-pick", "7b"], // R1-tm: part-timer "Timer (from Funnel › Values)"
+      ["scratch-content", "6a"], // R1-tm: part-scratch "Hidden text" and "Cover"
     ]);
   });
 
@@ -57,6 +59,6 @@ describe("inspector widget registry", () => {
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
     // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-    expect(inspectorWidgets()).toHaveLength(34); // contract INT-M18 union: fn-publish L10-45 + Section settings L2-40 + section-reveal R1-order
+    expect(inspectorWidgets()).toHaveLength(36); // contract INT-M18 union: pin = real registry (36)
   });
 });

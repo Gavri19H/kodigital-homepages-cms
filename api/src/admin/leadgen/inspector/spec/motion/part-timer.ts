@@ -26,6 +26,13 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    // K7b-15 props.timer_id: the funnel's Funnel › Values timers (widgets/timer-pick.ts). Its "+ New timer" and
+    // "Edit this timer" buttons open the funnel's Values tab.
+    "part-timer/content/timer-from-funnel-values": {
+      kind: "widget", widget: "timer-pick", owns: ["props.timer_id"],
+      covers: ["part-timer/content/timer-from-funnel-values", "part-timer/content/btns-2"],
+      config: { buttons: "part-timer/content/btns-2" },
+    },
     // dynamic/l3/options.ts:614–640 requires an edge whenever stick exists.
     // dynamic/l3/container.ts collects the entire group for In place and preserves its other fields on an edge change.
     "part-timer/style/position": {
@@ -53,9 +60,6 @@ export const part: EntrySpecPart = {
   pendingReasons: {
     "part-timer/style/more-placement/width-in-its-row": timerSample,
     "part-timer/action/name-in-reports": timerSample,
-    "part-timer/content/timer-from-funnel-values":
-      "NEEDS: a picker widget listing the Funnel › Values timers for K7b-15 props.timer_id (no timer picker widget is registered).",
-    "part-timer/content/btns-2": "NEEDS: Studio actions that open Funnel › Values to add or edit a timer.",
     "part-timer/content/words-before": "NEEDS: a stored Timer field for the words before the digits; readTimerProps accepts none.",
     // Catalogue: "Hours, minutes, seconds and words under the digits (the Funnel › Values timer formats)".
     // l1/formats.ts timer ids: hmmss = Hours + Minutes + Seconds, mmss = Minutes + Seconds, minutes = Minutes.
