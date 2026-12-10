@@ -33,7 +33,7 @@ function unexpected(id: string): never {
 const live = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
 const liveRows = existsSync(live) ? (JSON.parse(readFileSync(live, "utf8")) as { content_json: string | null }[]) : [];
 
-it("keeps every part-checkout control bound or pending with a reason, and every part-exit-offer control pending", () => {
+it("accounts for each Checkout and Exit offer control and explains missing owners", () => {
   const drawn = allControlsOf([checkoutEntry]);
   expect(drawn).toHaveLength(53);
   const pending = spec.pending.filter(id => id.startsWith(checkoutEntry + "/"));
@@ -44,9 +44,14 @@ it("keeps every part-checkout control bound or pending with a reason, and every 
   const exitIds = allControlsOf([exitEntry]);
   expect(exitIds).toHaveLength(33);
   const exitPending = spec.pending.filter(id => id.startsWith(exitEntry + "/"));
-  expect(exitPending.sort()).toEqual([...exitIds].sort());
-  for (const id of exitIds) expect(spec.pendingReasons?.[id], id).toContain("NEEDS: exit-offer addressing");
-  expect(Object.keys(spec.bindings).filter(id => id.startsWith(exitEntry + "/"))).toEqual([]);
+  // contract Exit offer rule addressing, L9a-40
+  expect(spec.bindings[exitEntry + "/action/never-right-after-another-pop-up-was-declined"]).toMatchObject({
+    owner: "quote-area:popups", path: "rules.$row.exit.never_right_after", key: "K9a-28",
+  });
+  const exitCovered = Object.entries(spec.bindings).filter(([id]) => id.startsWith(exitEntry + "/"))
+    .flatMap(([id, binding]) => binding.kind === "widget" ? [...binding.covers] : [id]);
+  expect([...exitCovered, ...exitPending].sort()).toEqual([...exitIds].sort());
+  for (const id of exitPending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: \S/);
   expect(pending.length + exitPending.length).toBeLessThan(86);
 });
 

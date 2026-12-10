@@ -85,7 +85,8 @@ it("accounts for each target control exactly once and names its missing prerequi
   for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: \S/);
   for (const id of [app + "/content/open-the-app-link-text", app + "/style/arrange"]) {
     expect(pending).toContain(id);
-    expect(spec.pendingReasons?.[id]).toBe("NEEDS: registry key");
+    // contract GetApp controls without a stored key, L9a-40
+    expect(spec.pendingReasons?.[id]).toMatch(/^NEEDS: a GetApp key and validator for /);
   }
   expect(spec.bindings[steps]).toMatchObject({ key: "K9a-29", path: "props.addon_look.steps_shown", seed: "drawn" });
   expect(spec.bindings[addon + "/style/more-placement/space-above-and-below-overrides-the-section-gap"])
