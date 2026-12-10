@@ -527,7 +527,7 @@ registerInspectorWidget({
   id: IDS[0], lane: "3", owns: [],
   source: { kind: "script", html: () => "", get script() {
     ensureDynamicRegistered();
-    const groups: Record<string, readonly string[]> = Object.fromEntries(dynOptionGroups().filter(group => group.forTypes !== "*").map(group => [group.key, group.forTypes]));
+    const groups: Record<string, readonly string[] | "*"> = Object.fromEntries(dynOptionGroups().filter(group => group.forTypes !== "*").map(group => [group.key, group.forTypes]));
     // The shared field_appearance group also covers P04's field questions; a kind change here keeps it only on P03's types.
     groups.field_appearance = fieldAppearanceP03.types;
     return "var groupTypes = " + JSON.stringify(groups) + ";\n" + fieldScript + "\n" + questionCanvasScript;

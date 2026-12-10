@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import { build } from "esbuild";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderComponent } from "../src/public/leadgen/components/presets";
@@ -7,6 +9,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { dynOptionGroups, packsFor } from "../src/public/leadgen/dynamic/registry";
 import { p03FieldTypes } from "../src/public/leadgen/dynamic/r6-p03/appearance";
 import { fieldTypes } from "../src/public/leadgen/dynamic/r6-p04/appearance";
+import { miniDocument } from "./helpers/mini-dom";
 
 // FULL-FA: P03 (typed questions) and P04 (field questions) both store props.dyn.field_appearance. Registering two
 // groups under one key threw "Duplicate dynamic option group" at startup; they are ONE group, picked by part type.
@@ -60,4 +63,32 @@ it("serves each part only its own slice's visitor pack", () => {
   expect(addressOnly).not.toContain("r6-p03");
   const both = packsFor(config(withLook(phone, { look: "box" }), withLook(address, { look: "underline" }))).first;
   expect(both).toEqual(expect.arrayContaining(["r6-p03", "r6-p04"]));
+});
+
+it("each visitor pack decorates only its own slice's part types", async () => {
+  type Hooks = { decorateComponent(part: object, el: ReturnType<ReturnType<typeof miniDocument>["querySelector"]>): void };
+  async function pack(name: "r6-p03" | "r6-p04") {
+    const document = miniDocument('<html><head></head><body><div id="phone"></div><div id="address"></div></body></html>');
+    const exposed: { hooks?: Hooks } = {};
+    const bundle = await build({ entryPoints: [`src/public/leadgen/dynamic/${name}/client/pack.ts`], bundle: true, platform: "browser", format: "iife", write: false });
+    runInNewContext(bundle.outputFiles[0]!.text, { document, CSS: { escape: (text: string) => text }, window: {
+      addEventListener() {}, removeEventListener() {}, __LG_DYN__: { register(_id: string, hooks: Hooks) { exposed.hooks = hooks; } },
+    } });
+    return { document, hooks: exposed.hooks! };
+  }
+  const phonePart = { type: "PhoneInputQuestion", dyn: { field_appearance: { look: "underline", icon_colour: "accent" } } };
+  const addressPart = { type: "AddressAutocompleteQuestion", dyn: { field_appearance: { look: "underline" } } };
+  const p03 = await pack("r6-p03");
+  p03.hooks.decorateComponent(phonePart, p03.document.querySelector("#phone")!);
+  p03.hooks.decorateComponent(addressPart, p03.document.querySelector("#address")!);
+  expect(p03.document.querySelector("#phone")!.getAttribute("data-p03-look")).toBe("underline");
+  expect(p03.document.querySelector("#phone")!.getAttribute("data-p03-ink")).toBe("accent");
+  expect(p03.document.querySelector("#address")!.getAttribute("data-p03-look")).toBeNull();
+  const namePart = { type: "NameFieldsGroup", props: { fields: ["first", "last"] }, dyn: { field_appearance: { boxes: "first" } } };
+  const textPart = { type: "FreeTextQuestion", props: { fields: ["first", "last"] }, dyn: { field_appearance: { boxes: "first" } } };
+  const p04 = await pack("r6-p04");
+  p04.hooks.decorateComponent(namePart, p04.document.querySelector("#address")!);
+  p04.hooks.decorateComponent(textPart, p04.document.querySelector("#phone")!);
+  expect(namePart.props.fields).toEqual(["first"]);
+  expect(textPart.props.fields).toEqual(["first", "last"]);
 });
