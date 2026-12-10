@@ -1470,10 +1470,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-line-chart/content/to-date": motion,
   "part-line-chart/content/along-the-bottom": motion,
   "part-line-chart/content/labels-along-the-bottom/label-every-month": motion,
-  "part-line-chart/content/callout-on-a-point": motion,
-  "part-line-chart/content/callout-text": motion,
-  "part-line-chart/content/zone-after-a-point": motion,
-  "part-line-chart/content/zone-label": motion,
   "part-line-chart/content/advanced/saved-looks": motion,
   "part-line-chart/style/start-colour": motion,
   "part-line-chart/style/end-colour": motion,
@@ -1487,7 +1483,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-line-chart/action/events-it-sends": motion,
 
   // part-bars-chart
-  "part-bars-chart/content/bars-1-to-8": motion,
   "part-bars-chart/content/show-as-shares-of-100": motion,
   "part-bars-chart/content/value-shown": motion,
   "part-bars-chart/content/order": motion,
@@ -1530,7 +1525,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-bars-chart/action/name-in-reports": motion,
 
   // part-cycle
-  "part-cycle/content/words-in-the-loop-3-to-8": motion,
   "part-cycle/content/word-in-the-middle": motion,
   "part-cycle/content/accessibility/described-for-screen-readers-as": motion,
   "part-cycle/content/advanced/part-id": motion,
@@ -1552,7 +1546,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-cycle/animation/how-it-appears": motion,
   "part-cycle/animation/starts": motion,
   "part-cycle/animation/extra-wait-before-it-starts": motion,
-  "part-cycle/animation/words-appear": motion,
   "part-cycle/animation/gap-between-words": motion,
   "part-cycle/animation/lines": motion,
   "part-cycle/animation/lit-words": motion,
@@ -1569,8 +1562,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-scale/content/value": motion,
   "part-scale/content/lowest": motion,
   "part-scale/content/highest": motion,
-  "part-scale/content/zones-2-to-6": motion,
-  "part-scale/content/you-label": motion,
   "part-scale/content/reference-mark": motion,
   "part-scale/content/numbers-under-the-zone-edges": motion,
   "part-scale/content/message-for-the-visitor-s-zone": motion,

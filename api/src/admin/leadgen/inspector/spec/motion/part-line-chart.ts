@@ -46,6 +46,31 @@ function chartField(id: string, choices?: Record<string, string>): ScalarBinding
     ...(key.path.startsWith("props.line.") && { showIf: hasShape }),
   };
 }
+// visual-model.ts:314–319: a zone is { after, label } and a callout { point, text }; both fields are required, and a
+// point is "end" or a zero-based index. The classic Studio offers Off / end / Point N and starts Point N at the
+// first point, index 0 (admin/leadgen/dynamic/l6/inspector-kinds-script.ts:170–190).
+function anchor(object: "callout" | "zone", key: "point" | "after", text: "text" | "label", last: string, numbered: string): ScalarBinding {
+  const path = "props.line." + object;
+  return {
+    ...existing(path + "." + key, {
+      absentOption: "Off", showIf: hasShape,
+      valueMap: [{ option: last, stored: "end" }, { option: numbered, stored: 0 }],
+    }),
+    clears: { Off: [path] },
+    parent: { path, value: { [key]: "end", [text]: "" } },
+  };
+}
+const calloutPoint = entry + "/content/callout-on-a-point";
+const zoneAfter = entry + "/content/zone-after-a-point";
+// The text belongs to its annotation (visual-model.ts:314–319). Off deletes the whole annotation; typing text while it
+// is off stores it at the last point, the classic Studio's first choice after Off (inspector-kinds.ts:84–86).
+function annotationText(object: "callout" | "zone", key: "point" | "after", text: "text" | "label"): ScalarBinding {
+  const path = "props.line." + object;
+  return {
+    ...existing(path + "." + text, { showIf: hasShape }),
+    parent: { path, value: { [key]: "end", [text]: "" } },
+  };
+}
 const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
 
 export const part: EntrySpecPart = {
@@ -87,6 +112,10 @@ export const part: EntrySpecPart = {
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
+    [calloutPoint]: anchor("callout", "point", "text", "Last point", "Point number…"),
+    [zoneAfter]: anchor("zone", "after", "label", "After the last point", "After point…"),
+    [entry + "/content/callout-text"]: annotationText("callout", "point", "text"),
+    [entry + "/content/zone-label"]: annotationText("zone", "after", "label"),
     [entry + "/animation/takes"]: existing("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 } }),
     // dynamic/l6/visual-model.ts:267 and client/core.ts:78–85. Absent and explicit steady both use elapsed time.
     [entry + "/animation/speed"]: existing("props.fill.curve", {
@@ -100,11 +129,6 @@ export const part: EntrySpecPart = {
     [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
     // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
     [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",
-    [entry + "/content/callout-on-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its text.",
-    [entry + "/content/zone-after-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its zone label.",
-    // Check 4 samples a line without annotations. A text-only annotation is invalid without point/after (visual-model.ts:281–286).
-    [entry + "/content/callout-text"]: "BLOCKED BY ENGINE GAP L1-G4-11",
-    [entry + "/content/zone-label"]: "BLOCKED BY ENGINE GAP L1-G4-11",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
     [entry + "/style/start-colour"]: endpointColours,
     [entry + "/style/end-colour"]: endpointColours,

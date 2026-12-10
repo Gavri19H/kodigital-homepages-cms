@@ -159,7 +159,8 @@ function samplePaths(record: Fields, binding: ScalarBinding): Map<string, string
 
 // Compute the selection independently of collect. An alternate path can be a child
 // of another option's path. Its loaded container and unowned siblings must survive.
-function expectedSelection<T extends Fields>(record: T, paths: readonly string[], path: string, value: unknown) {
+function expectedSelection<T extends Fields>(record: T, paths: readonly string[], path: string, value: unknown,
+  pick: { binding?: ScalarBinding; input?: unknown } = {}) {
   let edited = record;
   const writes: string[] = [];
   for (const other of paths) {
@@ -169,6 +170,22 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
     if (current !== null && typeof current === "object" && paths.some(child => child.startsWith(other + "."))) continue;
     edited = withValue(edited, other, undefined);
     writes.push(other);
+  }
+  // WC-4: model the binder's per-option clears and the parent object stored around a first write (binder.ts collect).
+  const { binding, input } = pick;
+  const row = binding?.row ?? 0;
+  if (binding?.clears && typeof input === "string" && Object.hasOwn(binding.clears, input)) {
+    for (const template of binding.clears[input]!) {
+      const cleared = resolveRowPath(edited, template, row);
+      if (cleared === undefined || readPath(edited, cleared) === undefined) continue;
+      edited = withValue(edited, cleared, undefined);
+      writes.push(cleared);
+    }
+  }
+  const parent = binding?.parent && resolveRowPath(edited, binding.parent.path, row);
+  if (value !== undefined && parent && path.startsWith(parent + ".") && readPath(edited, parent) === undefined) {
+    edited = withValue(edited, parent, structuredClone(binding!.parent!.value));
+    writes.push(parent);
   }
   if (value !== undefined && JSON.stringify(readPath(edited, path)) !== JSON.stringify(value)) {
     edited = withValue(edited, path, value);
@@ -331,7 +348,7 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
       }
       const value = fixed ? probe.stored : readPath(record, path) ?? probe.stored;
       reason = value === undefined ? "no stored value to validate"
-        : reject(expectedSelection(record, [...paths.values()], path, value).record, path, index);
+        : reject(expectedSelection(record, [...paths.values()], path, value, { binding, input: "input" in probe ? probe.input : undefined }).record, path, index);
       return reason === undefined;
     });
     if (!accepted) return `Validator refused ${probe.path} (${reason}).`;
@@ -470,7 +487,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     const paths = samplePaths(seeded, binding);
     const targets = [...paths.values()];
     if (!paths.has(binding.path) || !targets.includes(path)) return problem;
-    return validate(expectedSelection(seeded, targets, path, readPath(node, path)).record);
+    return validate(expectedSelection(seeded, targets, path, readPath(node, path), { binding }).record);
   });
 }
 
@@ -552,7 +569,7 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
     const paths = [...new Set(targets.values())];
     const probeBindings = { ...bindings, [id]: { ...binding, row: binding.row ?? 0 } };
     const probe = (before: Part, pick: Selection): void => {
-      const expected = expectedSelection(before, paths, pick.path, pick.stored);
+      const expected = expectedSelection(before, paths, pick.path, pick.stored, { binding, input: pick.input });
       const expectedJson = JSON.stringify(expected.record);
       const state = load(before, { live: true });
       touch(state, id);

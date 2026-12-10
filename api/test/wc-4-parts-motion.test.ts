@@ -404,3 +404,76 @@ describe("an older Visual without its kind's settings object", () => {
     valid(scaleSaved);
   });
 });
+
+// Section 82 "Walk 38 paywall" and 107 "Walk 18 weight_projection" (quote 16), verbatim.
+const walk38Line = (): Node => JSON.parse(String.raw`{"type": "Visual", "question_id": "q_mxdwyujh_aoe9", "props": {"kind": "line", "fill": {"mode": "time", "seconds": 2, "show": "none"}, "end": {"var": "answer:q_q_mxdwpvrh_6db9"}, "line": {"shape": "ease_out", "points": 4, "labels": "ends", "area": false, "gradient": false, "from_date": {"var": "ready:today"}, "to_date": {"var": "calc:c8"}, "zone": {"after": "end", "label": "Maintain weight"}, "callout": {"point": "end", "text": "Goal"}}, "axis_ticks": {"start_label": "NOW"}, "title": "Weight projection line chart", "start": {"var": "answer:q_q_mxdwpvs3_d4dk"}}}`);
+const walk18Line = (): Node => JSON.parse(String.raw`{"type": "Visual", "question_id": "q_mxdy87iq_9bt6", "props": {"kind": "line", "fill": {"mode": "time", "seconds": 2, "show": "number"}, "start": {"var": "answer:q_q_mxdwpvs3_d4dk", "format": "unit_visitor"}, "end": {"var": "answer:q_q_mxdwpvrh_6db9", "format": "unit_visitor"}, "line": {"shape": "ease_out", "points": 4, "labels": "ends", "area": true, "gradient": false, "from_date": {"var": "ready:today"}, "to_date": {"var": "calc:c8"}, "zone": {"after": "end", "label": ""}}}}`);
+
+describe("Line chart: callout and zone (walk screens 18 and 38)", () => {
+  const entry = "part-line-chart";
+  type Line = { line: Record<string, unknown> };
+  const ids = ["callout-on-a-point", "callout-text", "zone-after-a-point", "zone-label"].map(id => entry + "/content/" + id);
+
+  it("binds all four controls", () => {
+    for (const id of ids) {
+      expect(spec.bindings[id], id).toBeDefined();
+      expect(spec.pending).not.toContain(id);
+    }
+  });
+
+  it.each([["Walk 38", walk38Line], ["Walk 18", walk18Line]] as const)("%s shows its annotations and saves nothing untouched", (name, record) => {
+    const node = record();
+    valid(node);
+    const bytes = JSON.stringify(node);
+    const ui = open(entry, node);
+    const walk38 = name === "Walk 38";
+    expect(ui.pressed("content/callout-on-a-point")).toEqual([walk38 ? "Last point" : "Off"]);
+    expect(ui.field("content/callout-text").hidden).toBe(false);
+    if (walk38) expect(ui.field("content/callout-text").querySelector("[data-insp-input]")!.value).toBe("Goal");
+    expect(ui.pressed("content/zone-after-a-point")).toEqual(["After the last point"]);
+    expect(ui.field("content/zone-label").querySelector("[data-insp-input]")!.value).toBe(walk38 ? "Maintain weight" : "");
+    expect(ui.client.changes()).toEqual([]);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("Walk 18: turns the callout on at the last point and types its text into a whole valid callout", () => {
+    const node = walk18Line();
+    const ui = open(entry, node);
+    ui.pick("content/callout-on-a-point", "Last point");
+    const text = ui.field("content/callout-text").querySelector("[data-insp-input]")!;
+    text.value = "Goal";
+    text.fire("input");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    (expected.props as unknown as Line).line.callout = { point: "end", text: "Goal" };
+    expect(result).toEqual({ changed: true, record: expected });
+    valid(result.record);
+  });
+
+  it("Walk 18: typing callout text while it is Off stores a whole callout at the last point", () => {
+    const node = walk18Line();
+    const ui = open(entry, node);
+    const text = ui.field("content/callout-text").querySelector("[data-insp-input]")!;
+    text.value = "Goal";
+    text.fire("input");
+    expect(ui.client.changes().map(change => change.path).sort()).toEqual(["props.line.callout", "props.line.callout.text"]);
+    const result = ui.client.collect(node);
+    expect((result.record.props as unknown as Line).line.callout).toEqual({ point: "end", text: "Goal" });
+    valid(result.record);
+  });
+
+  it("Walk 38: Off deletes the whole zone; Point number… anchors the callout at the first point", () => {
+    const node = walk38Line();
+    const ui = open(entry, node);
+    ui.pick("content/zone-after-a-point", "Off");
+    ui.pick("content/callout-on-a-point", "Point number…");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    const line = (expected.props as unknown as Line).line;
+    delete line.zone;
+    line.callout = { point: 0, text: "Goal" };
+    expect(result).toEqual({ changed: true, record: expected });
+    valid(result.record);
+  });
+});
