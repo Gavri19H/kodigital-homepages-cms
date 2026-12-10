@@ -702,10 +702,25 @@ export function offerFieldsScript(): string {
       }
       showKeptSource();
     }
+    // INT-M19 ruling: a payment-only Checkout (the walk-fit payment sheet) stores its own timed exit price list
+    // (props.timed_list, l9/client/pay.ts) and nothing else edits it, so its Offer-from slot keeps that one list,
+    // in plain words. Every other Checkout shows only the catalogue's Offer-from select.
+    function showTimedList(slot) {
+      var form = slot.querySelector('[data-l9-plans-settings]');
+      var timed = form && form.querySelector('[data-l9-timed]');
+      if (!timed) return;
+      var plans = slot.querySelector('#l9-show-plans'), payment = slot.querySelector('#l9-show-payment');
+      var mode = slot.querySelector('#l9-mode');
+      var paymentOnly = !!(plans && payment && !plans.checked && payment.checked && (!mode || mode.value === 'buy'));
+      form.hidden = !paymentOnly;
+      Array.prototype.forEach.call(form.children, function (child) { if (child !== timed) child.hidden = true; });
+      timed.querySelector('legend').textContent = 'Price list during the timer';
+    }
     function showCheckoutParts(slot, ctx) {
       var field = ctx.covered[${jsonForScriptTag(checkoutContent + "show")}];
       if (!field) return;
       sourceOnly(slot);
+      showTimedList(slot);
       var keys = ['plans', 'summary', 'payment', 'guarantee'];
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-option]'), function (chip, i) {
         var input = slot.querySelector('#l9-show-' + keys[i]);
@@ -717,6 +732,7 @@ export function offerFieldsScript(): string {
           input.checked = !input.checked;
           chip.setAttribute('aria-pressed', String(input.checked));
           slot.checkoutInputs.add(input);
+          showTimedList(slot);
           api.onInput(checkoutSlot);
         });
       });

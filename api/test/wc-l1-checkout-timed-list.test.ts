@@ -70,6 +70,8 @@ it.skipIf(!stored.length)("saves the payment sheet's own timed price list from t
   const slot = document.querySelector('[data-insp-entry="part-checkout"] [data-insp-widget-slot="checkout"]')!;
   const list = slot.querySelector("#l9-timed-list")!;
   expect(shown(list)).toBe(true);
+  // INT-M19 ruling: shown in plain words, and only for a payment-only Checkout.
+  expect(slot.querySelector("[data-l9-timed]")!.querySelector("legend")!.textContent).toBe("Price list during the timer");
   expect(list.value).toBe("exit_discount");
   const option = list.appendChild(document.createElement("option"));
   option.value = "summer_sale";
@@ -83,6 +85,21 @@ it.skipIf(!stored.length)("saves the payment sheet's own timed price list from t
     .toEqual([["part-checkout/content/offer-from", "props.timed_list"]]);
   expect(edited.record).toEqual({ ...part, props: { ...part.props, timed_list: { list: "summer_sale", timer: "t1" } } });
   expect(validateCheckout(edited.record)).toEqual([]);
+  expect(JSON.stringify(part)).toBe(before);
+});
+
+// INT-M19 ruling: every other Checkout keeps the catalogue's single Offer-from select.
+it.skipIf(!stored.length)("keeps only the Offer from select for a Checkout that shows its plans", () => {
+  const part = JSON.parse(JSON.stringify(stored[0]!)) as typeof stored[number];
+  part.props.show = { ...part.props.show, plans: true };
+  const before = JSON.stringify(part);
+  const { client, document } = panel("part-checkout");
+  client.select(part);
+  const slot = document.querySelector('[data-insp-entry="part-checkout"] [data-insp-widget-slot="checkout"]')!;
+  expect(shown(slot.querySelector("#l9-source"))).toBe(true);
+  expect(shown(slot.querySelector("#l9-timed-list"))).toBe(false);
+  expect(slot.children.filter(child => !child.hidden)).toHaveLength(1);
+  expect(client.collect(part).changed).toBe(false);
   expect(JSON.stringify(part)).toBe(before);
 });
 
