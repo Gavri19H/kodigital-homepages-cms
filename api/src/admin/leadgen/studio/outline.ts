@@ -4,6 +4,7 @@ import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2"
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { TYPE_MAPS } from "../inspector/spec";
+import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
@@ -40,7 +41,7 @@ export const module: StudioModule = {
   region: "left",
   html: ctx => `<section class="studio-outline" aria-label="Outline"${ctx.quoteId ? ` data-outline-quote="${Number(ctx.quoteId)}"` : ""}>
     <div data-outline-identity></div>
-    <header><h3>Outline</h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
+    <header><h3><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Outline</button></h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
     <p data-outline-general hidden></p>
     <div class="studio-outline-tools" role="group" aria-label="Part">
       <button type="button" data-outline-act="undo" aria-label="Undo">↶ Undo</button>
@@ -132,6 +133,7 @@ export const module: StudioModule = {
     var screenContext = null, selectedPageId = null, screenWrite = null;
     var screenTools = root.querySelector('[data-outline-screen-tools]');
     var screenName = screenTools.querySelector('[data-outline-screen-name]');
+    ${outlineSettingsScript}
     var retryCopy = null;
     var screenHistory = Object.create(null);
     var orderError = root.querySelector('[data-outline-order-error]');
@@ -323,7 +325,10 @@ export const module: StudioModule = {
         return;
       }
       if (label && label.getAttribute('data-outline-row') === 'part') selectPartRow(label);
-      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) studio.select(null);
+      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) {
+        studio.select(null);
+        if (inspector.openView && event.target.closest('[data-outline-current-section]')) inspector.openView('section-settings', {}, { owner: 'part' });
+      }
     });
 
     function renamePart(label) {
@@ -557,6 +562,7 @@ export const module: StudioModule = {
         previous.setAttribute('aria-pressed', 'false');
       }
       screenTools.hidden = !item;
+      if (!item && inspectorName) { inspectorName.value = ''; inspectorName.disabled = true; }
       if (!item) return;
       heading.setAttribute('data-outline-selected', '');
       heading.setAttribute('aria-pressed', 'true');
@@ -571,6 +577,7 @@ export const module: StudioModule = {
       }
       var locked = index < 0 || !screenContext.active_variant_public_id || !!screenWrite;
       screenName.disabled = locked;
+      if (inspectorName) { inspectorName.disabled = locked; inspectorName.value = screenName.value; }
       Array.prototype.forEach.call(screenTools.querySelectorAll('[data-outline-screen-act]'), function (button) {
         var act = button.getAttribute('data-outline-screen-act');
         var lastPage = !locked && act === 'delete' && pages.length === 1;
@@ -894,20 +901,23 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-outline-screen-act]');
       if (button && !button.disabled) screenAction(button.getAttribute('data-outline-screen-act'));
     });
-    screenName.addEventListener('keydown', function (event) {
+    function editPageName(event) {
       if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();
       event.stopPropagation();
       var index = selectedPageIndex();
       if (index < 0 || screenName.disabled) return;
       var before = screenContext.active_variant_pages[index].name;
-      var value = screenName.value, after = value.trim() || null;
+      var value = event.target.value, after = value.trim() || null;
       selectedScreen().querySelector('[data-outline-row="screen"]').focus();
       screenName.value = before || '';
+      if (inspectorName) inspectorName.value = screenName.value;
       if (event.key === 'Enter' && value !== (before || '') && after !== before) {
         saveScreenStep(screenContext, { kind: 'rename', index: index, before: before, after: after }, 'edit');
       }
-    });
+    }
+    screenName.addEventListener('keydown', editPageName);
+    if (inspectorName) inspectorName.addEventListener('keydown', editPageName);
 
     function clearHint() {
       if (hint) hint.item.removeAttribute('data-outline-drop');
@@ -1353,6 +1363,47 @@ export const module: StudioModule = {
       change();
     });
     change();
+    // Section tab "Used in": one row per funnel from GET /sections/:id/usage. The
+    // "used in N live funnels" question and both Save choices are the Save guard's
+    // (ui-section-studio.ts installInspectorSaveGuard); this list never asks or writes.
+    var usedIn = [];
+    var editedFunnel = window.location && window.location.search && new URLSearchParams(window.location.search).get('funnel');
+    function readJson(path) {
+      return fetch('/api/admin/leadgen/' + path, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (response) {
+          if (!response.ok) throw new Error('Usage HTTP ' + response.status);
+          return response.json();
+        });
+    }
+    function loadUsedIn() {
+      var id = studio.state().public_id;
+      if (!id || !inspector.readonly) return Promise.resolve();
+      return readJson('sections/' + encodeURIComponent(id) + '/usage').then(function (body) {
+        var funnels = [], byId = Object.create(null);
+        body.usage.variants.forEach(function (row) {
+          var key = row.funnel_public_id || 'quote:' + row.quote_public_id;
+          if (!byId[key]) funnels.push(byId[key] = { id: row.funnel_public_id, quote: row.quote_name,
+            name: row.funnel_name || row.quote_name + ' (shared screen)', active: false });
+          if (row.variant_status === 'active') byId[key].active = true;
+        });
+        var candidates = body.live_funnels ? funnels.filter(function (f) { return f.id && f.active; }) : [];
+        // Same live rule as the Save guard: getFunnelHandler's live_sites (quotes-handlers.ts:2480).
+        return Promise.all(candidates.map(function (f) {
+          if (candidates.length === body.live_funnels) return true;
+          return readJson('funnels/' + encodeURIComponent(f.id) + '?live_sites=1').then(function (r) { return r.live_sites.length > 0; });
+        })).then(function (live) {
+          live.forEach(function (on, i) { candidates[i].live = on; });
+          usedIn = funnels.map(function (f) {
+            return [f.name, f.id && f.id === editedFunnel ? 'this funnel' : f.live ? 'live' : 'not live'];
+          });
+          inspector.readonly('usage', function () { return { rows: usedIn }; });
+        });
+      }).catch(function () {
+        usedIn = [['Could not load where this section is used', '']];
+        if (inspector.readonly) inspector.readonly('usage', function () { return { rows: usedIn }; });
+      });
+    }
+    loadUsedIn();
     function readStructure() {
       return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/structure', {
         credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }

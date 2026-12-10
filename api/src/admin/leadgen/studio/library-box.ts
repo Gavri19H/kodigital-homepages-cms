@@ -10,12 +10,20 @@ export interface LibraryRow {
 
 export type LibraryKind = "page" | "popup";
 
-export function splitByKind(items: readonly LibraryRow[]): Record<LibraryKind, LibraryRow[]> {
+export function isPopupRow(row: LibraryRow): boolean {
+  return row.display_mode === "popup";
+}
+
+function groupRows(items: readonly LibraryRow[], isPopup: typeof isPopupRow): Record<LibraryKind, LibraryRow[]> {
   var groups: Record<LibraryKind, LibraryRow[]> = { page: [], popup: [] };
   items.forEach(function (row) {
-    groups[row.display_mode === "popup" ? "popup" : "page"].push(row);
+    groups[isPopup(row) ? "popup" : "page"].push(row);
   });
   return groups;
+}
+
+export function splitByKind(items: readonly LibraryRow[]): Record<LibraryKind, LibraryRow[]> {
+  return groupRows(items, isPopupRow);
 }
 
 function libraryText(value: string): string {
@@ -90,7 +98,8 @@ export const module: StudioModule = {
     box.hidden = false;
     var libraryText = ${libraryText.toString()};
     var filterRows = ${matchingRows.toString()};
-    var splitRows = ${splitByKind.toString()};
+    var isPopupRow = ${isPopupRow.toString()};
+    var splitRows = ${groupRows.toString()};
     var api = '/api/admin/leadgen';
     var editor = document.getElementById('lg-section-editor');
     var quote = box.getAttribute('data-library-quote') || (editor && editor.getAttribute('data-lg-quote-id'));
@@ -110,9 +119,10 @@ export const module: StudioModule = {
     var modes = box.querySelectorAll('[data-library-mode]');
     var addAs = 'copy';
     var copiesForRetry = Object.create(null);
-    var kind = 'page', rows = splitRows([]);
+    var kind = 'page', rows = splitRows([], isPopupRow);
     var sectionRefs = Object.create(null), structure, targets = [];
     var vertical = 'All', loaded = false, busy = false, dragged = null;
+    var reloadPending = false;
 
     function request(path, options) {
       return fetch(api + path, options).then(function (response) {
@@ -263,19 +273,38 @@ export const module: StudioModule = {
         structure = body;
         return readSections(body && body.quote);
       }).then(function (items) {
-        rows = splitRows(items);
+        if (!finishRequest()) return;
+        rows = splitRows(items, isPopupRow);
         findTargets();
         drawVerticals();
         loaded = true;
-        busy = false;
         status.textContent = '';
         drawSections();
       }).catch(function (error) {
-        busy = false;
+        if (!finishRequest()) return;
         status.textContent = error.message || 'Could not load sections.';
         refresh.hidden = false;
       });
     }
+    // A save can arrive during a paginated read or a screen placement. Only
+    // publish the results when no newer save is waiting for a fresh list.
+    function finishRequest() {
+      busy = false;
+      if (!reloadPending) return true;
+      reloadPending = false;
+      load();
+      return false;
+    }
+    if (studio.on) studio.on('saved', function () {
+      var reload = loaded || !panel.hidden;
+      loaded = false;
+      rows = splitRows([], isPopupRow);
+      list.textContent = '';
+      popupList.textContent = '';
+      endDrag();
+      if (busy) reloadPending = true;
+      else if (reload) load();
+    });
     function filter() {
       if (!loaded || busy) return;
       status.textContent = '';
@@ -341,6 +370,7 @@ export const module: StudioModule = {
     }
     function sharedSectionId(id) {
       return request('/sections/' + encodeURIComponent(id) + '/usage', { cache: 'no-store' }).then(function (body) {
+        if (!loaded) return null;
         var count = body.live_funnels;
         if (!Number.isSafeInteger(count) || count < 0) throw new Error('Could not check where this section is used.');
         if (count > 0) {
@@ -350,6 +380,9 @@ export const module: StudioModule = {
         }
         return id;
       });
+    }
+    function pageListed(id) {
+      return rows.page.some(function (row) { return row.public_id === id; });
     }
     function copySectionId(id, key, stored) {
       // The duplicate and placement are separate requests. Reuse a saved copy
@@ -361,7 +394,7 @@ export const module: StudioModule = {
           status.textContent = 'Screen added.';
           return Promise.resolve(null);
         }
-        if (rows.page.some(function (row) { return row.public_id === previous.public_id; })) return Promise.resolve(previous.public_id);
+        if (pageListed(previous.public_id)) return Promise.resolve(previous.public_id);
         delete copiesForRetry[key];
         throw new Error('The saved copy is no longer available as a page section. Refresh sections.');
       }
@@ -371,7 +404,7 @@ export const module: StudioModule = {
         if (typeof copy.public_id !== 'string' || !copy.public_id || copy.public_id === id) {
           throw new Error('Could not identify the copied section.');
         }
-        if (copy.display_mode === 'popup') {
+        if (isPopupRow(copy)) {
           throw new Error('The copy “' + copy.section_name + '” was saved as a pop-up. Refresh sections to find it in Pop-up sections.');
         }
         var row = { public_id: copy.public_id, section_name: copy.section_name, activity: copy.activity, vertical: copy.vertical };
@@ -382,7 +415,7 @@ export const module: StudioModule = {
       });
     }
     function addScreen(id, target, index) {
-      if (!loaded || busy || !target) return;
+      if (!loaded || busy || !target || !pageListed(id)) return;
       busy = true;
       drawSections();
       status.textContent = 'Adding screen…';
@@ -399,10 +432,11 @@ export const module: StudioModule = {
         });
         return pagesTag(stored);
       }).then(function (version) {
+        if (!loaded) return null;
         tag = version;
         return copyKey ? copySectionId(id, copyKey, stored) : sharedSectionId(id);
       }).then(function (sectionId) {
-        if (!sectionId) return null;
+        if (!loaded || !sectionId) return null;
         // preparePages inherits an omitted name by position. Only the new screen starts unnamed.
         pages.splice(index, 0, { name: '', slots: [{ kind: 'fixed', section_id: sectionId }] });
         return request('/variants/' + encodeURIComponent(funnel.active_variant_public_id), {
@@ -410,16 +444,16 @@ export const module: StudioModule = {
           body: JSON.stringify({ pages: pages })
         });
       }).then(function (body) {
+        if (body && copyKey) delete copiesForRetry[copyKey];
+        if (!finishRequest()) return;
         if (body) {
-          if (copyKey) delete copiesForRetry[copyKey];
           funnel.active_variant_pages = body.pages;
           findTargets();
         }
-        busy = false;
         drawSections();
         if (body) status.textContent = 'Screen added.';
       }).catch(function (error) {
-        busy = false;
+        if (!finishRequest()) return;
         loaded = false;
         targets = [];
         drawSections();
@@ -437,8 +471,10 @@ export const module: StudioModule = {
     list.addEventListener('dragstart', function (event) {
       var button = event.target.closest('[data-library-section]');
       var target = currentTarget();
-      if (!button || button.disabled || !target || !event.dataTransfer) return;
-      dragged = button.getAttribute('data-library-section');
+      if (!loaded || busy || !button || button.disabled || !target || !event.dataTransfer) return;
+      var id = button.getAttribute('data-library-section');
+      if (!pageListed(id)) return;
+      dragged = id;
       event.dataTransfer.effectAllowed = 'copy';
       event.dataTransfer.setData('text/plain', 'section:' + dragged);
       var pages = target.funnel.active_variant_pages;

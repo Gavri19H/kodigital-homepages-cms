@@ -320,10 +320,13 @@ it("duplicates once for the chosen variant and opens the copy in that funnel", a
   pick.click();
   pick.click();
   await vi.waitFor(() => expect(ui.location.href).toContain("/edit?"));
-  expect(ui.writes()).toEqual([{ method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: v.public_id } }]);
-  expect(ui.fetch).toHaveBeenCalledTimes(1);
+  const sent = ui.writes();
+  expect(sent[0]).toEqual({ method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: v.public_id } });
+  expect(ui.fetch).toHaveBeenCalledTimes(2);
   const copy = db.prepare("SELECT s.public_id FROM leadgen_sections s JOIN leadgen_funnel_variant_sections p ON p.section_id=s.id WHERE p.variant_id=?")
     .get(v.id) as Entity;
+  // The edit unsaved at "Edit a copy" is saved into the copy only.
+  expect(sent.slice(1)).toEqual([{ method: "PATCH", path: api + "/sections/" + copy.public_id, body: { headline_text: "Unsaved" } }]);
   expect(copy.public_id).not.toBe(s.public_id);
   const target = new URL(ui.location.href, "https://studio.test");
   expect(target.pathname).toBe("/admin/leadgen/sections/" + copy.public_id + "/edit");

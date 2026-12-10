@@ -27,5 +27,9 @@ import "./funnel-board";
 import "./flow-settings";
 import "./checkout";
 export { publishFieldsScript } from "./publish";
+import { registerInspectorWidget } from "../adapter";
+import { sectionSettingsWidget } from "../spec/screens-editor";
+
+registerInspectorWidget(sectionSettingsWidget);
 
 export { inspectorWidgets } from "../adapter";
