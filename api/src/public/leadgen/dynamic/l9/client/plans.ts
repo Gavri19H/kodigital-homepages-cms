@@ -1,7 +1,9 @@
 import type { FunnelTokenRole } from "../../../designs/theme";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
-import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
+import type { PaymentEngine } from "./pack-payment";
+import { formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, role } from "./style";
+import type { SummarySettings } from "./summary";
 
 // Browser projection of the Checkout settings used by the plan picker.
 export type CheckoutProps = {
@@ -59,8 +61,34 @@ function span(parent: HTMLElement, className: string): HTMLElement {
   return el;
 }
 
+export function countsPriceChange(look: SummarySettings["summary_look"], exit: boolean): boolean {
+  return exit && look?.new_price ? look.new_price === "count_down_old_price" : look?.total_changes === "count_new_price";
+}
+
+export function createPlanPriceCounter(look: SummarySettings["summary_look"], count: PaymentEngine["l9Payment"]["count"]) {
+  if (!countsPriceChange(look, false) && !countsPriceChange(look, true)) return;
+  // Checkout rebuilds its buttons on a redraw. Keep each plan's starting price and time across those redraws.
+  const prices = new Map<string, { cents: number; claimed?: string; transition?: { from: number; start: number } }>();
+  return (key: string, node: HTMLElement, cents: number, currency: OfferCurrency, draw: (value: number) => void) => {
+    const previous = prices.get(key);
+    if (!previous) {
+      prices.set(key, { cents, claimed: appliedExtraKey });
+      return;
+    }
+    if (previous.cents !== cents) {
+      previous.transition = countsPriceChange(look, previous.claimed !== appliedExtraKey)
+        ? { from: previous.cents, start: Date.now() } : undefined;
+      previous.cents = cents;
+    }
+    previous.claimed = appliedExtraKey;
+    const transition = previous.transition;
+    if (transition) count(node, transition.from, cents, currency, transition.start, draw);
+  };
+}
+
 type PlanOptions = {
   activate?: () => void;
+  countPrice?: ReturnType<typeof createPlanPriceCounter>;
   formatLine?: (text: string) => string | undefined;
   formatLabel?: (text: string | undefined, fallback: string, defaultLabel?: string) => string;
   preserveControlsBefore?: HTMLElement;
@@ -267,7 +295,7 @@ export function renderPlans(
     const hasUnit = shown !== "total" && interval.unit !== "once";
     const prices = span(hasUnit && !addon ? info : amount, "l9-prices");
     const today = money(price.cents);
-    if (addon) part(prices, "price", today);
+    const addonPrice = addon ? part(prices, "price", today) : undefined;
     if (price.crossed !== undefined) {
       part(prices, "crossed", money(price.crossed), "s");
       if (!addon) {
@@ -276,15 +304,21 @@ export function renderPlans(
         arrow.textContent = "\u2192";
       }
     }
-    if (!addon) part(prices, "price", today);
+    const totalPrice = addon ? addonPrice : part(prices, "price", today);
+    let unitPrice: HTMLElement | undefined;
     if (hasUnit) {
       const unit = appendElement(amount, "span");
       unit.setAttribute("data-l9-unit", "");
       if (props.cross_unit && price.crossed !== undefined) part(unit, "crossed", money(perUnit(price.crossed, interval, shown)), "s");
-      writePrice(appendElement(unit, "b"), money(perUnit(price.cents, interval, shown)));
+      unitPrice = appendElement(unit, "b");
+      writePrice(unitPrice, money(perUnit(price.cents, interval, shown)));
       const label = formatLine(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
       if (label !== undefined) appendElement(unit, "small").textContent = label;
     }
+    if (totalPrice) options?.countPrice?.(key, totalPrice, price.cents, answer.currency, cents => {
+      writePrice(totalPrice, formatLine(money(cents)) ?? "");
+      if (unitPrice) writePrice(unitPrice, money(perUnit(cents, interval, shown)));
+    });
   });
 
   const template = cardLook?.line_under_button;

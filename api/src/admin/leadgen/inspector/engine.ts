@@ -11,6 +11,7 @@ import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
+import { offerFieldsScript } from "./spec/parts-offers";
 import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
@@ -580,7 +581,11 @@ export function inspectorClientScript(): string {
       var owner = bound.owners[depth++];
       if (list[bound.row] === owner.item) return bound.row;
       var index = list.indexOf(owner.item);
-      if (index !== -1 || list === owner.list) return index;
+      if (index !== -1) return index;
+      if (list === record.rules && owner.item && owner.item.id) {
+        return list.findIndex(function (rule) { return rule && rule.id === owner.item.id && rule.popup === owner.item.popup; });
+      }
+      if (list === owner.list) return -1;
       // Studio can rebuild the choice objects. Use its saved index/value rule
       // (ui-section-studio.ts:5038–5056) only when the list has been rebuilt.
       if (list === record.choices && typeof choiceIndexOf === 'function' && owner.item &&
@@ -818,7 +823,7 @@ export function inspectorClientScript(): string {
     var session = sessions[name];
     // Re-registering a page provider must retain edits already made through it.
     if (session && session !== primary) flushSession(session);
-    if (prior && (prior.paths.size || prior.saving)) prior.provider = provider;
+    if (prior && (prior.paths.size || prior.saving || (primary && primary.owner === prior))) prior.provider = provider;
     else providers[name] = { name: name, provider: provider, record: null, paths: new Map() };
     if (name !== primaryOwner && own(sessions, name)) showOwner(name, providerSession(name));
     if (name === popupOwner && initialPopupRule) {
@@ -909,7 +914,7 @@ export function inspectorClientScript(): string {
       if (record) {
         var identity = name === 'part' ? record.question_id : (record.public_id || record.id);
         var key = identity == null ? record : name + ':' + identity;
-        var owner = opened.get(key);
+        var owner = name === popupOwner && providers[name] && providers[name].record === record ? providers[name] : opened.get(key);
         if (!owner) {
           owner = { name: name, paths: new Map() };
           opened.set(key, owner);
@@ -1194,7 +1199,7 @@ export function inspectorClientScript(): string {
       });
       Object.keys(providers).forEach(function (name) {
         var owner = providers[name];
-        if (name !== primaryOwner && owner.record) add(owner, owner.record, providerDraft(owner));
+        if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) add(owner, owner.record, providerDraft(owner));
       });
     } catch (error) {
       if (error && error.name === 'InspectorSaveError') return [];
@@ -1212,7 +1217,7 @@ export function inspectorClientScript(): string {
     var changed = [];
     Object.keys(providers).forEach(function (name) {
       var owner = providers[name];
-      if (name !== primaryOwner && owner.record) {
+      if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) {
         var result = collectOwner(owner);
         if (result) changed.push(result);
       }
@@ -1234,9 +1239,15 @@ export function inspectorClientScript(): string {
     if (touched) session.state.touched = touched;
     session.selectionWrites = owner.paths;
     session.draft = null;
+    if (session === primary) {
+      activeRecord = owner.record;
+      state = session.state;
+      session.rowPaths = Object.create(null);
+      Object.keys(fields).forEach(function (id) { if (recordOwner(data.bindings[id]) === primaryOwner) bindField(id, session); });
+    }
   }
   function saveOwner(owner, report) {
-    if (!owner.record || owner.name === primaryOwner) return;
+    if (!owner.record || (owner.name === primaryOwner && (!primary || primary.owner !== owner))) return;
     var change = collectOwner(owner);
     if (!change) return;
     // New edits (including a revert) are relative to the submitted record.
@@ -1550,6 +1561,7 @@ export function inspectorClientScript(): string {
   ${publishFieldsScript}
   ${widgetClientTable()}
   ${numberRangeScript}
+  ${offerFieldsScript()}
   if (initialPopupRule) Promise.resolve().then(function () {
     if (initialPopupRule) popupRuleNotFound();
   });

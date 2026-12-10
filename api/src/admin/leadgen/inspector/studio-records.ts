@@ -606,7 +606,10 @@ export function studioRecordsScript(): string {
   register('quote-area:popups', {
     label: 'Pop-up settings',
     url: function (row) { return quoteUrl(row, 'l7/settings'); },
-    read: function (body) { return { rules: body.rules }; },
+    read: function (body) {
+      if (inspector.rememberPopupScreens) inspector.rememberPopupScreens(body.screens || []);
+      return { rules: body.rules };
+    },
     saved: function (reply, submitted) { return submitted; }
   });
   register('quote-area:progress', {

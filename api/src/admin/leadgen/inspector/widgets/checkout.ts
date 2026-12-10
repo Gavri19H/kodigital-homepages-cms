@@ -318,13 +318,14 @@ const script = String.raw`
     snapshot = JSON.stringify(reply.body);
     etag = reply.etag;
     var rows = registerRows(reply.body);
-    // The binder reads dot-separated own properties. Expose the two catalogue
+    // The binder reads dot-separated own properties. Expose the catalogue
     // paths as columns of matching cells. Only the original area goes on the wire.
     cached = {
       rows: rows.map(function (row) { return { label: row.label, key: row.cell.key, path: row.path }; }),
       'plan[]': { 'cells[op=register]': {
         messages: rows.map(function (row) { return row.cell.messages || null; }),
-        wait_s: rows.map(function (row) { return row.cell.wait_s === undefined ? null : row.cell.wait_s; })
+        wait_s: rows.map(function (row) { return row.cell.wait_s === undefined ? null : row.cell.wait_s; }),
+        rules: { on_existing: rows.map(function (row) { return row.cell.rules && row.cell.rules.on_existing || null; }) }
       } }
     };
     return cached;
@@ -363,6 +364,14 @@ const script = String.raw`
     var next = JSON.parse(snapshot);
     var edited = columns(record);
     registerRows(next).forEach(function (row, index) {
+      if (changedPaths.indexOf('plan[].cells[op=register].rules.on_existing') !== -1 &&
+          edited.rules.on_existing[index] !== (row.cell.rules && row.cell.rules.on_existing || null)) {
+        var existing = edited.rules.on_existing[index];
+        if (existing !== null) {
+          row.cell.rules = row.cell.rules || {};
+          row.cell.rules.on_existing = existing;
+        } else if (row.cell.rules) delete row.cell.rules.on_existing;
+      }
       ['messages', 'wait_s'].forEach(function (field, column) {
         if (changedPaths.indexOf(paths[column]) === -1) return;
         var value = edited[field][index];

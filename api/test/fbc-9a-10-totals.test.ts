@@ -213,7 +213,11 @@ it.each([
   ["Timer DISCOUNT", undefined, "Timer DISCOUNT (32%)"],
   ["FlashDiscount", undefined, "FlashDiscount (32%)"],
   ["Winter", undefined, "Winter discount (32%)"],
-  ["Timer discount", "{list} discount ({%})", "Timer discount discount (32%)"],
+  // contract B12, L9a-42
+  ["Timer discount", "{list} discount ({%})", "Timer discount (32%)"],
+  ["FlashDISCOUNT", "Saved with {list} DISCOUNT: {%} −{amount}", "Saved with FlashDISCOUNT: 32%"],
+  ["Winter", "Saved with {list} DISCOUNT: {%} −{amount}", "Saved with Winter DISCOUNT: 32%"],
+  ["Winter discount", "{list} discounted rate ({%})", "Winter discount discounted rate (32%)"],
 ] as const)("uses the list name %s and respects authored wording %s", async (listName, discount_line, expected) => {
   const page = await checkout({ listName, texts: { ...(discount_line && { discount_line }) } });
   expect(page.find("[data-l9-discount] [data-l9-label]")?.textContent).toBe(expected);

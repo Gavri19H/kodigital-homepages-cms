@@ -4,7 +4,7 @@ import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
-import { isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/leadgen/designs/theme";
+import { FUNNEL_TOKEN_ROLE_LABELS, isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
@@ -472,6 +472,10 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (!area) return `Unknown quote area "${key}" for ${binding.path}.`;
     const records = (input.liveQuoteAreas ?? []).filter(isObject).filter(row => row.area === key)
       .map(row => objectColumn(row, "json")).filter(isObject);
+    if (key === "popups" && binding.path.startsWith("rules.$row.") && !records.some(row => Array.isArray(row.rules) && row.rules.length)) {
+      // Optional rules have no row on an untouched funnel. Exercise their real validator on a selectable rule.
+      records.push({ rules: [{ id: "sample", popup: "lgs_example", trigger: { kind: "manual" } }] });
+    }
     return checkStoredValues(binding, control, records.length ? records : [emptyQuoteArea(key)], edited => {
       const issue = area.validate(edited)[0];
       return issue && `${issue.code} at ${owner}${issue.path ? "." + issue.path : ""}: ${issue.message}`;
@@ -517,6 +521,14 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
 }
 
 function checkOptions(binding: ScalarBinding | SwapBinding, control: CatalogueControl, issue: (message: string) => void): void {
+  // Colour selects can restrict the theme palette to roles accepted by their owner (e.g. paired pop-up colours).
+  if (control.t === "color" && !control.options && binding.kind === "scalar" && binding.colour === "theme-role" && binding.valueMap) {
+    for (const choice of binding.valueMap) {
+      const role = LEADGEN_THEME_ROLES.find(role => role === choice.stored);
+      if (!role || FUNNEL_TOKEN_ROLE_LABELS[role] !== choice.option) issue(`Invalid theme role or label for "${choice.option}".`);
+    }
+    return;
+  }
   const labels = control.options?.map(option => option.label) ?? [];
   const mapped = new Set<string>();
   if (binding.kind === "swap") {
