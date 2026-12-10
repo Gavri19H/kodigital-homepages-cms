@@ -47,7 +47,7 @@ function draft(): OfferDoc {
         starts_at: "2026-12-01T00:00:00Z", ends_at: "2026-12-31T23:59:59Z",
         items: [
           { product: "new_2", price_cents: 999, provider_ref: "price_sale" },
-          { product: "new_1", price_cents: 0, provider_ref: "" },
+          { product: "new_1", price_cents: 0, provider_ref: "coupon_trial" },
           { product: "cafe_club", price_cents: 0, provider_ref: "price_guide" },
         ],
       }, {
