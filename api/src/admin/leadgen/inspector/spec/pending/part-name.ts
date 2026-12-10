@@ -11,7 +11,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-name/content/last-name/placeholder": questions,
   "part-name/content/last-name/help-line": questions,
   "part-name/content/if-a-name-is-missing-say": questions,
-  "part-name/content/letters-only-the-cms-letters-rule": questions,
   "part-name/content/personal-data-store-it-scrambled-hashed": questions,
   "part-name/content/advanced/part-id": questions,
   "part-name/content/advanced/saved-looks": questions,

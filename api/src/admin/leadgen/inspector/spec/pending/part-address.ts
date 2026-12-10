@@ -29,7 +29,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-address/animation/how-it-appears": questions,
   "part-address/animation/starts": questions,
   "part-address/animation/extra-wait-before-it-starts": questions,
-  "part-address/animation/when-the-lookup-fills-the-boxes": questions,
   "part-address/animation/when-the-answer-is-wrong": questions,
   "part-address/animation/keeps-drawing-attention": questions,
   "part-address/action/save-the-answer-as": questions,

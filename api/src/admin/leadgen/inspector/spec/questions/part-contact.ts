@@ -1,3 +1,4 @@
+import { questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -15,17 +16,12 @@ function stackSetting(path: string, source: string, absentOption: string, valueM
   return { kind: "scalar", owner: "part", forTypes: ["Stack"], path, key: `existing:${path} (${source})`, absentOption, valueMap };
 }
 
-// The Ungroup / Move a box out tools exist (widgets/r6/p04.ts). A saved Contact still opens the Group panel: its
-// three-box route needs the conformance sampler to build "children.N.type=…&…" keys (run/P04/integrator-hunks.md H4).
-const routing = "NEEDS: Contact routing for a saved Contact group, blocked on the conformance sampler for multi-box keys (integrator hunk H4, conformance.ts:261).";
 const boxes = control("boxes-in-this-group");
 const reveal = control("boxes-come-in");
-const reportName = control("name-in-reports");
 const showWhen = control("show-when");
 const showGroup = control("show-this-group-when");
 const shared = { ...std(entry) };
 // The Contact tile saves a plain Stack (ui-section-studio.ts:330–331,7127–7137).
-delete shared[reportName];
 const width = control("width-in-its-row");
 const rowWidth = shared[width];
 if (rowWidth?.kind === "scalar") shared[width] = { ...rowWidth, forTypes: ["Stack"] };
@@ -39,10 +35,21 @@ shared[showWhen] = {
   config: { ...rule.config, rows: { [showGroup]: "[data-rules-always-row], [data-rules-condition-fields]" } },
 };
 
+// The Contact tile has no stored type tag. Its three usual boxes may be reordered in the list.
+const contactBoxes = ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"];
+const contactTypes: Record<string, string> = {};
+for (const first of contactBoxes) {
+  for (const second of contactBoxes.filter(type => type !== first)) {
+    const third = contactBoxes.find(type => type !== first && type !== second)!;
+    contactTypes[`Stack?children.0.type=${first}&children.1.type=${second}&children.2.type=${third}`] = entry;
+  }
+}
+
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...shared,
+    [control("group-tools")]: questionTool(control("group-tools"), "contact"),
     [boxes]: { kind: "widget", widget: "list", config: { mode: "children" }, covers: [boxes], owns: [] },
     [control("look")]: {
       kind: "scalar", owner: "part", forTypes: ["Stack"], key: "K5b-32", path: "props.dyn.group_look.look",
@@ -66,9 +73,6 @@ export const part: EntrySpecPart = {
     // The limit editor clears gap_s along with reveal and removes an otherwise empty group.
     [reveal]: { kind: "widget", widget: "dyn-group", config: { groupKey: "limit" }, covers: [reveal], owns: ["props.dyn.limit"] },
   },
-  pendingReasons: mechanismRows("part-contact", {
-    [control("group-tools")]: routing,
-    [reportName]: routing,
-  }, "INLINE"),
-  typeMap: {},
+  pendingReasons: mechanismRows("part-contact", {}, "INLINE"),
+  typeMap: contactTypes,
 };

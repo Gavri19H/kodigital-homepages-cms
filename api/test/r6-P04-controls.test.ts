@@ -93,6 +93,7 @@ const edits = [
   ["dropdown", "style/more-style/icon-colour", "props.dyn.field_appearance.icon_colour", "text_muted", "accent"],
   ["car", "style/more-style/icon-colour", "props.dyn.field_appearance.icon_colour", "brand_primary", "accent"],
   ["car", "style/more-style/answer-text-colour", "props.choice_text.text_color_role", "brand_primary", "accent"],
+  ["contact", "action/name-in-reports", "question_key", "Contact details", "Your details"],
 ] as const;
 it.each(edits)("reopens %s/%s and changes only %s", (entry, suffix, path, start, end, oldCaption?, caption?) => {
   const id = "part-" + entry + "/" + suffix;
@@ -116,6 +117,13 @@ it.each(edits)("reopens %s/%s and changes only %s", (entry, suffix, path, start,
   setPath(expected, path, end);
   expect(client.collect(node)).toEqual({ changed: true, record: expected });
   expect(validateSectionContent({ components: [expected] }).errors).toEqual([]);
+});
+
+it("resolves the saved three-child Contact without claiming ordinary Stacks", () => {
+  const contact = fixture("contact");
+  expect(entryForNode(contact)).toBe("part-contact");
+  const oneBox: LeadgenComponentNode = { ...contact, children: contact.children!.slice(0, 1) };
+  expect(entryForNode(oneBox)).not.toBe("part-contact");
 });
 
 it("keeps a legacy dropdown default on open, writes its real choice value, and clears only the superseded default", () => {
@@ -297,6 +305,14 @@ it("toggles dropdown search in Studio without changing choices, stored value, or
   toggle.checked=true;
   toggle.fire("change");
   expect(section()).toEqual([{...node,type:"SearchableDropdownQuestion"}]);
+});
+
+it("ungroups the actual stored Contact without dropping or renaming any answer", () => {
+  const node=fixture("contact");
+  const {field,section}=studio("contact",node);
+  expect(section()).toEqual([node]);
+  field("content/group-tools").querySelectorAll("button").find(b=>b.textContent==="Ungroup")!.click();
+  expect(section()).toEqual(node.children);
 });
 
 it("edits the actual Studio QuestionGrid starter and shows its move and condition rows", () => {

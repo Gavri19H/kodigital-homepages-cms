@@ -36,7 +36,7 @@ function variantDrawings(): Record<string, string> {
 registerInspectorWidget({
   id: IDS[0], lane: "3",
   owns: ["props.icon", "props.firstIcon", "props.lastIcon", "props.currency", "props.min", "props.max", "props.provider",
-    "props.defaultValue", "props.default", "props.fields", "props.dyn.field_appearance", "props.dyn.input_look", "props.dyn.number_look",
+    "props.defaultValue", "props.default", "props.fields", "props.pattern_preset", "props.dyn.field_appearance", "props.dyn.input_look", "props.dyn.number_look",
     "props.dyn.choice_look", "props.dyn.button_style.shadow", "props.selected_marker", "design_overrides.iconColor"],
   source: { kind: "script", html: () => "", get script() { return `
   var api = window.__LG_INSPECTOR__;
@@ -324,6 +324,16 @@ registerInspectorWidget({
       var current = readPath(node, ctx.path);
       var label = slot.closest('[data-insp-control]').querySelector('.form-label').textContent;
       if (Object.prototype.hasOwnProperty.call(drawings, ctx.config.use)) return variant(slot, ctx, node);
+      if (ctx.config.use === 'letters') {
+        var mark = element(slot, 'input', label);
+        mark.type = 'checkbox'; mark.setAttribute('role', 'switch');
+        var on = current === 'letters_hyphen_apostrophe';
+        mark.checked = on;
+        slot.collectField = function (scratch) {
+          if (mark.checked !== on) writePath(scratch, ctx.path, mark.checked ? 'letters_hyphen_apostrophe' : undefined);
+        };
+        return;
+      }
       if (ctx.config.use === 'currency') return currency(slot, ctx, current);
       if (ctx.config.use === 'names') return nameKeys(slot, ctx, node);
       if (ctx.config.use === 'bound') {

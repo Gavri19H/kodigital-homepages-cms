@@ -29,6 +29,7 @@ const afterAnswer = control("action/after-the-answer");
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
   [control("save-the-answer-as")]: questionField(control("save-the-answer-as"), "names", "props.fields"),
+  [control("letters-only-the-cms-letters-rule")]: questionField(control("letters-only-the-cms-letters-rule"), "letters", "props.pattern_preset"),
   [control("boxes")]: questionField(control("boxes"), "name-boxes", "props.dyn.field_appearance", ["props.dyn.input_look"]),
   [control("first-name/icon-in-the-box")]: questionField(control("first-name/icon-in-the-box"), "icon", "props.firstIcon"),
   [control("last-name/icon-in-the-box")]: questionField(control("last-name/icon-in-the-box"), "icon", "props.lastIcon"),
@@ -86,7 +87,6 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const pendingReasons: Record<ControlId, string> = {
-  [control("letters-only-the-cms-letters-rule")]: "NEEDS: the server to re-check the letters rule on submitted name answers (catalogue: checked on the page and again on the server; integrator hunk H2, leadgen/answers.ts:614).",
 };
 
 export const part: EntrySpecPart = { entry, bindings, pendingReasons: mechanismRows("part-name", pendingReasons, "INLINE"), typeMap: {} };

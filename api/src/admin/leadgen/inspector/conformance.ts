@@ -257,6 +257,23 @@ function sampleForType(type: string, mapKey: string, entry: string, tileProps?: 
     for (const key of required.numericProps ?? []) props[key] = key === "max" ? 100 : 0;
     if (Object.keys(props).length) node.props = props;
   }
+  // A "children.N.type=T&…" key (a stored group told apart by its boxes, e.g. Contact) needs every term:
+  // each named box is built from its own type's sample, with its own ids.
+  const terms = mapKey.startsWith(type + "?") ? mapKey.slice(type.length + 1).split("&") : [];
+  if (terms.length > 1 && terms.some(term => /^children\.\d+\.type=/.test(term))) {
+    const children: Part[] = [];
+    for (const term of terms) {
+      const at = term.indexOf("=");
+      const box = /^children\.(\d+)\.type$/.exec(term.slice(0, at));
+      if (!box) { node = withValue(node, term.slice(0, at), term.slice(at + 1)); continue; }
+      const child = sampleForType(term.slice(at + 1), term.slice(at + 1), entry).node;
+      child.question_id = "conformance_" + box[1];
+      if (child.internal_field !== undefined) child.internal_field = "field_conformance_" + box[1];
+      children[Number(box[1])] = child;
+    }
+    node = { ...node, children };
+    return { node, content: { components: [node] }, nodePath: "components.0", mapKey };
+  }
   // Type:kind is the stored props.kind discriminator. Keep the entire equality value, including any '='.
   const suffix = mapKey.slice(type.length + 1);
   const predicate = mapKey.startsWith(type + ":") ? "props.kind=" + suffix : suffix;

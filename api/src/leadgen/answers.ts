@@ -35,6 +35,7 @@ import {
   type LeadgenPayloadNode,
   type LeadgenPayloadNodeType,
   type LeadgenPayloadSchema,
+  FREE_TEXT_PRESET_RES,
   type LeadgenTransformStep,
 } from "./payload";
 import { answersEqual } from "../public/leadgen/runtime/state";
@@ -613,6 +614,8 @@ export function normalizeAnswers(
       }
 
       const normalized = normalizeAnswerValue(rawValue, spec.answerType);
+      if (node.type === "NameFieldsGroup" && node.props?.pattern_preset === "letters_hyphen_apostrophe" &&
+          (typeof normalized !== "string" || !FREE_TEXT_PRESET_RES.letters_hyphen_apostrophe.test(normalized))) continue;
       let source: LeadgenAnswerSource;
       if (touched) {
         // A touched value equal to the pre-set default is a CONFIRMED default.

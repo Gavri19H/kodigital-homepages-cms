@@ -3,6 +3,8 @@ import type { KeyDef } from "./index";
 export const KEYS_R6_P04: readonly KeyDef[] = [
   { id: "KR6-P04-01", owner: "3", record: "part", path: "props.fields", type: "ordered Name answer keys",
     status: "widen", backs: ["part-name/action/save-the-answer-as"] },
+  { id: "KR6-P04-02", owner: "3", record: "part", path: "props.pattern_preset", type: "letters_hyphen_apostrophe",
+    status: "widen", backs: ["part-name/content/letters-only-the-cms-letters-rule"] },
   { id: "KR6-P04-03", owner: "3", record: "part", path: "props.dyn.field_appearance.look",
     type: "per-type field look: above / inside / box / underline / sign / closed / arrow", status: "new",
     backs: ["part-name/style/look", "part-address/style/look", "part-zip/style/look", "part-amount/style/look", "part-dropdown/style/look"] },

@@ -5,7 +5,6 @@ import { questions, spacing } from "./reasons";
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-contact/content/boxes-in-this-group": questions,
-  "part-contact/content/group-tools": questions,
   "part-contact/content/advanced/part-id": questions,
   "part-contact/content/advanced/raw-part-data": questions,
   "part-contact/style/look": questions,
@@ -24,5 +23,4 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-contact/animation/keeps-drawing-attention": questions,
   "part-contact/action/show-this-group-when": questions,
   "part-contact/action/show-when": questions,
-  "part-contact/action/name-in-reports": questions,
 };

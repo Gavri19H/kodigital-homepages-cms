@@ -237,6 +237,8 @@ groups.push({
   key: ANSWER_MOTION_KEY,
   forTypes: ANSWER_MOTION_TYPES,
   packs: ["l2-choice"],
+  valuePacks: value => isRecord(value) && (value.lookup_fills_boxes === "one_by_one" || value.lookup_fills_boxes === "fade")
+    ? ["l1-inputs"] : [],
   validate(value, node) {
     const issues: DynIssue[] = [];
     readAnswerMotion(value, node, issues);

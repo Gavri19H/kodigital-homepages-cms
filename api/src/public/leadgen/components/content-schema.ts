@@ -3202,6 +3202,33 @@ function validateNewFieldProps(
     }
   }
 
+  if (type === "CurrencyInputQuestion") {
+    for (const key of ["min", "max"] as const) {
+      const amount = props[key];
+      if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount))) {
+        push("invalid_field_prop", `${base}.props.${key}`, "Enter a finite amount or clear the limit.");
+      }
+    }
+    if (props.currency !== undefined && (typeof props.currency !== "string" || !props.currency.trim())) {
+      push("invalid_field_prop", `${base}.props.currency`, "Choose a currency sign or enter one.");
+    }
+  }
+  if (type === "AddressAutocompleteQuestion" && props.provider !== undefined &&
+      (typeof props.provider !== "string" || !props.provider.trim())) {
+    push("invalid_field_prop", `${base}.props.provider`, "Choose a lookup service.");
+  }
+  if (type === "NameFieldsGroup" && props.pattern_preset !== undefined &&
+      (typeof props.pattern_preset !== "string" || !["none", "letters", "letters_hyphen_apostrophe", "digits", "custom"].includes(props.pattern_preset))) {
+    push("invalid_field_prop", `${base}.props.pattern_preset`, "Choose a saved name pattern.");
+  }
+  if (type === "NameFieldsGroup" && props.fields !== undefined) {
+    const fields = props.fields;
+    if (!Array.isArray(fields) || fields.length < 1 || fields.length > 2 ||
+        !fields.every(k => typeof k === "string" && k.trim() && !k.startsWith("__")) || new Set(fields).size !== fields.length) {
+      push("invalid_field_prop", `${base}.props.fields`, "Choose distinct name answer keys.");
+    }
+  }
+
   // PC-5/PC-A5 (P4b): a DateQuestion's min/max are real date BOUNDS — each an
   // ISO date (YYYY-MM-DD) or a dynamic token (today | year_end | +7d | +2w |
   // +1m …). Garbage was saved silently before (and silently disabled the native
