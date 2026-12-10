@@ -264,7 +264,9 @@ registerInspectorWidget({
     function readDetail(body) {
       return get(path).then(function (detail) {
         var node = findPart(rows(detail.content_json.components), qid);
-        if (!node) throw new Error('Question is no longer in the saved section');
+        // A part added since the last save is not in the saved section yet. No saved
+        // offer map, rule or bucket reads its values, so the confirmation lists none.
+        if (!node) return { count: body.live_funnels, feeds: [] };
         if ((field === 'question_key' || field === 'internal_field') && value !== undefined && value !== node[field]) {
           return { count: body.live_funnels, feeds: [] };
         }

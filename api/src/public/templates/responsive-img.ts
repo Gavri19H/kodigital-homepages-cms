@@ -65,6 +65,11 @@ export function withPlainMediaUrls<T>(render: () => T): T {
   }
 }
 
+// True while an admin preview renders. Those documents run no client script.
+export function inPlainMediaScope(): boolean {
+  return plainMediaScopes > 0;
+}
+
 function transformsOn(): boolean {
   return imageTransformsEnabled && plainMediaScopes === 0;
 }

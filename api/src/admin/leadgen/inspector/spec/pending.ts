@@ -1253,7 +1253,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-trust/content/show": "NEEDS: a stored choice for Both across badges and logos.",
   "part-trust/content/logos": "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
   "part-trust/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
-  "part-trust/style/badges-look": "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
   "part-trust/style/logo-height": "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
   "part-trust/style/more-placement/height": "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
   "part-trust/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a placement action that updates both neighbours' row membership.",
