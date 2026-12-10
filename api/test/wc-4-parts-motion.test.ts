@@ -528,3 +528,57 @@ describe("Rating: Store badges (walk screen 38)", () => {
     expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
   });
 });
+
+// Section 126 "WF 12 plan_ready" (quote 17 walk-fit), verbatim.
+const wf12Line = (): Node => JSON.parse(String.raw`{"type": "Visual", "question_id": "q_mxeqtyyu_l9mo", "props": {"kind": "line", "fill": {"mode": "value", "seconds": 1, "show": "none"}, "start": {"var": "answer:q_q_mxer85rd_4bek"}, "end": {"var": "answer:q_q_mxer8fbm_7lru"}, "line": {"shape": "ease_out", "points": 4, "labels": "words", "area": true, "gradient": true, "start_word": "Now", "end_word": "After 4 weeks"}, "axis_ticks": {"weeks": true, "week_word": "Week"}}}`);
+
+describe("Line chart: Runs across and To date (walk 18 and 38, walk-fit 12)", () => {
+  const entry = "part-line-chart";
+  type Line = { line: Record<string, unknown>; axis_ticks?: Record<string, unknown> };
+
+  it("binds both controls", () => {
+    for (const id of ["runs-across", "to-date"].map(suffix => entry + "/content/" + suffix)) {
+      expect(spec.bindings[id], id).toBeDefined();
+      expect(spec.pending).not.toContain(id);
+    }
+  });
+
+  it.each([["Walk 18", walk18Line, "From today to a date"], ["Walk 38", walk38Line, "From today to a date"],
+    ["Walk-fit 12", wf12Line, "A number of weeks"]] as const)("%s shows %s and saves nothing untouched", (_name, record, shown) => {
+    const node = record();
+    valid(node);
+    const bytes = JSON.stringify(node);
+    const ui = open(entry, node);
+    expect(ui.pressed("content/runs-across")).toEqual([shown]);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("Walk-fit 12: From today to a date stores ready:today and drops the weeks axis", () => {
+    const node = wf12Line();
+    const ui = open(entry, node);
+    expect(ui.field("content/to-date").querySelector('[data-insp-widget-slot="value-ref"]')).toBeTruthy();
+    ui.pick("content/runs-across", "From today to a date");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    const props = expected.props as unknown as Line;
+    props.line.from_date = { var: "ready:today" };
+    delete props.axis_ticks!.weeks;
+    expect(result).toEqual({ changed: true, record: expected });
+    valid(result.record);
+  });
+
+  it("Walk 18: A number of weeks turns the weeks axis on and removes both dates", () => {
+    const node = walk18Line();
+    const ui = open(entry, node);
+    ui.pick("content/runs-across", "A number of weeks");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    const props = expected.props as unknown as Line;
+    delete props.line.from_date;
+    delete props.line.to_date;
+    props.axis_ticks = { weeks: true };
+    expect(result).toEqual({ changed: true, record: expected });
+    valid(result.record);
+  });
+});

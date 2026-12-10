@@ -112,6 +112,20 @@ export const part: EntrySpecPart = {
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
+    // client/line.ts:53–81 draws dated labels from from_date to to_date; 262 draws Week 1..N under the points instead.
+    // "From today" is the classic Studio's ready:today value (walk screens 18 and 38). A number of weeks drops the dates.
+    [entry + "/content/runs-across"]: {
+      ...existing("props.line.from_date", {
+        showIf: hasShape,
+        valueMap: [
+          { option: "From today to a date", stored: { var: "ready:today" } },
+          { option: "A number of weeks", stored: true, path: "props.axis_ticks.weeks" },
+        ],
+      }),
+      clears: { "A number of weeks": ["props.line.to_date"] },
+    },
+    // visual-model.ts:300–301 accepts a literal or a picked value; the walk screens pick their goal date (calc:c8).
+    [entry + "/content/to-date"]: valueRef(entry + "/content/to-date", "props.line.to_date"),
     [calloutPoint]: anchor("callout", "point", "text", "Last point", "Point number…"),
     [zoneAfter]: anchor("zone", "after", "label", "After the last point", "After point…"),
     [entry + "/content/callout-text"]: annotationText("callout", "point", "text"),
@@ -124,8 +138,6 @@ export const part: EntrySpecPart = {
     }),
   },
   pendingReasons: {
-    [entry + "/content/runs-across"]: "NEEDS: a range editor for the start date and the weeks setting. Either can already be authored independently.",
-    [entry + "/content/to-date"]: "NEEDS: a value-ref picker conditional on an existing line. Writing to_date alone creates an invalid line.",
     [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
     // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
     [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",

@@ -1458,8 +1458,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-ring-loader/action/name-in-reports": motion,
 
   // part-line-chart
-  "part-line-chart/content/runs-across": motion,
-  "part-line-chart/content/to-date": motion,
   "part-line-chart/content/along-the-bottom": motion,
   "part-line-chart/content/labels-along-the-bottom/label-every-month": motion,
   "part-line-chart/content/advanced/saved-looks": motion,
@@ -1594,7 +1592,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-rating/content/stars": motion,
   "part-rating/content/avatar-shows": motion,
   "part-rating/content/value": motion,
-  "part-rating/content/store-badges": motion,
   "part-rating/content/values-from-answers": motion,
   "part-rating/content/advanced/part-id": motion,
   "part-rating/content/advanced/raw-part-data": motion,
