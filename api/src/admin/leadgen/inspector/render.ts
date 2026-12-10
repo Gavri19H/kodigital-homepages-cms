@@ -232,7 +232,9 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
         const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}" title="Not available yet"` : "";
-        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${disabled}>${drawing}${text}</button>`;
+        const missing = binding?.kind === "scalar" && binding.unavailable?.includes(option.label)
+          ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
+        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }

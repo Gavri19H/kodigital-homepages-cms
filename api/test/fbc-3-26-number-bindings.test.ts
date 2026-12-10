@@ -108,6 +108,8 @@ it("matches the Number keys to their registered owners and paths and maps every 
     expect(new Set(mapped).size, control.id).toBe(mapped.length);
     const labels = new Set(mapped);
     if (binding.absentOption !== undefined) labels.add(binding.absentOption);
+    // contract part-number/style/look, WC-3: options with no storage are drawn disabled (binding.unavailable).
+    for (const label of binding.unavailable ?? []) labels.add(label);
     expect([...labels].sort(), control.id).toEqual(control.options.map(option => option.label).sort());
   }
 });

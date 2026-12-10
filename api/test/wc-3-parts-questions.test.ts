@@ -200,12 +200,13 @@ it.each(mediaCases)("%s: Place and Size are bound to the answer_media editor", e
 
 // The new editor with the real Studio answer_media group script (dynamic/l2/media.ts), as fbc-3-21 does.
 type Inspector = Client & { select(node: LeadgenComponentNode): void; studio?: unknown };
-function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string) {
+function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string, groupKeys: readonly string[] = ["answer_media"]) {
   // The served Studio registers every dynamic lane (setup-dyn-lanes.ts turns them off by default in tests).
   // These cases run last in this file: the full-Studio cases above keep the default.
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   ensureDynamicRegistered();
-  const group = dynInspectorGroups().find(item => item.key === "answer_media")!;
+  const groupScripts = dynInspectorGroups().filter(item => groupKeys.includes(item.key))
+    .map(item => `(function () { ${item.script} }());`).join("\n");
   const html = engine.renderInspectorV2({ sectionPublicId: row.public_id, quoteId: null, live: true }, { entries: [entry] });
   const document = miniDocument(`<html><body>${html}</body></html>`);
   const groups: Record<string, unknown> = {};
@@ -214,7 +215,7 @@ function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string
     document, selectedNode: () => part, state, CHOICE_EMOJI_PALETTE: [], openMediaPicker() {},
     window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
   };
-  const inspector = new Script(`(function () { ${group.script} }());\n${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`)
+  const inspector = new Script(`${groupScripts}\n${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`)
     .runInNewContext(context) as Inspector;
   Object.assign(inspector, { studio: { selected: () => part, state: () => state, on() {} } });
   inspector.select(part);
@@ -269,4 +270,94 @@ it.each(mediaCases)("%s on section %i (%s): shows the stored left / Medium, save
   const content: LeadgenSectionContent = JSON.parse(copy.row.content_json);
   content.components = content.components.map(node => node.question_id === expected.question_id ? ui.collect().record : node);
   expect(validateSectionContent(content).errors).toEqual([]);
+});
+
+function validSection(copy: ReturnType<typeof copyPart>, record: LeadgenComponentNode) {
+  const content: LeadgenSectionContent = JSON.parse(copy.row.content_json);
+  const swap = (nodes: LeadgenComponentNode[]): LeadgenComponentNode[] => nodes.map(node =>
+    node.question_id === record.question_id ? record : node.children ? { ...node, children: swap(node.children) } : node);
+  content.components = swap(content.components);
+  return validateSectionContent(content).errors;
+}
+
+function pick(select: MiniNode, value: string) {
+  select.value = value;
+  select.fire("input");
+  select.fire("change");
+}
+
+// ---- Yes / No button colours (WF 11 email_consent) ----
+const yesColour = "part-yes-no/style/yes-button/colour";
+const yesText = "part-yes-no/style/yes-button/text-colour";
+const noColour = "part-yes-no/style/no-button/colour";
+type ButtonStyle = Record<string, string>;
+
+it("WF 11: the three button colours show the stored roles, save untouched, and a pick writes only that role", () => {
+  for (const id of [yesColour, yesText, noColour]) expect(pending.has(id), id).toBe(false);
+  const copy = copyPart(120, "marketing_optin");
+  const saved = JSON.stringify(copy.part);
+  const ui = openInspector(copy, "part-yes-no", []);
+  const select = (id: string) => ui.control(id).querySelector("select[data-insp-input]")!;
+  expect([select(yesColour).value, select(yesText).value, select(noColour).value])
+    .toEqual(["button_primary_bg", "button_primary_text", "page_background"]);
+  const untouched = ui.collect();
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(saved);
+  expect(ui.paths()).toEqual([]);
+
+  const expected: LeadgenComponentNode = JSON.parse(saved);
+  pick(select(noColour), "card_background");
+  (expected.props!.noStyle as ButtonStyle).color_role = "card_background";
+  const edited = ui.collect();
+  expect(edited).toEqual({ changed: true, record: expected });
+  expect(ui.paths()).toEqual(["props.noStyle.color_role"]);
+  expect(validSection(copy, edited.record)).toEqual([]);
+});
+
+it("a stored off-theme hex shows as Custom (kept), saves untouched, and picking a role removes that hex in the same edit", () => {
+  const copy = copyPart(120, "marketing_optin");
+  const props = copy.part.props as Record<string, unknown>;
+  props.yesStyle = { color_hex: "#123456", text_color_hex: "#FFFFFF", emphasis: "strong" };
+  const saved = JSON.stringify(copy.part);
+  const ui = openInspector(copy, "part-yes-no", []);
+  const colour = ui.control(yesColour).querySelector("select[data-insp-input]")!;
+  expect(colour.value).toBe("Custom (kept)");
+  expect(ui.control(yesColour).querySelector("[data-insp-custom-kept]")!.getAttribute("title")).toBe("#123456");
+  const untouched = ui.collect();
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(saved);
+  expect(ui.paths()).toEqual([]);
+
+  pick(colour, "brand_primary");
+  const expected: LeadgenComponentNode = JSON.parse(saved);
+  expected.props!.yesStyle = { text_color_hex: "#FFFFFF", emphasis: "strong", color_role: "brand_primary" };
+  const edited = ui.collect();
+  expect(edited).toEqual({ changed: true, record: expected });
+  expect(ui.paths().sort()).toEqual(["props.yesStyle.color_hex", "props.yesStyle.color_role"]);
+  expect(validSection(copy, edited.record)).toEqual([]);
+});
+
+// ---- Number Look (Walk 13 height, WF 05 height: number_look big) ----
+const numberLook = "part-number/style/look";
+
+it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section %i (%s): Big number shown, Box / Label above disabled, Stepper writes only the look", (id, field) => {
+  expect(pending.has(numberLook)).toBe(false);
+  const copy = copyPart(id, field);
+  const saved = JSON.stringify(copy.part);
+  const ui = openInspector(copy, "part-number", []);
+  const chips = ui.control(numberLook).querySelectorAll("[data-insp-option]");
+  expect(chips.map(chip => [chip.getAttribute("data-insp-option"), chip.getAttribute("aria-pressed"), chip.hasAttribute("disabled")]))
+    .toEqual([["Big number", "true", false], ["Box", "false", true], ["Label above", "false", true], ["Stepper − 3 +", "false", false]]);
+  expect(chips[1]!.getAttribute("title")).toBe("Not available yet");
+  const untouched = ui.collect();
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(saved);
+
+  chips[3]!.click();
+  const expected: LeadgenComponentNode = JSON.parse(saved);
+  (expected.props!.dyn as { number_look: { look: string } }).number_look.look = "stepper";
+  const edited = ui.collect();
+  expect(edited).toEqual({ changed: true, record: expected });
+  expect(ui.paths()).toEqual(["props.dyn.number_look.look"]);
+  expect(validSection(copy, edited.record)).toEqual([]);
 });
