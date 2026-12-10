@@ -52,6 +52,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
 import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem } from "../../public/leadgen/designs/theme";
+import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
 // flattened projection; ONLY the renderer receives the full tree (it recurses).
@@ -2336,6 +2337,15 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
   }));
 }
 
+// R5-REV-B: dynamic parts paint with the theme's --lg-dyn-role-* colours (a Text soft box mixes Brand into
+// the Card colour). The visitor page defines them in its dynamic theme sheet; the Studio canvas and preview
+// get the same block for the theme they draw, so the operator sees the visitor's colours. A unit with no
+// dynamic setting keeps its stylesheet bytes.
+function previewDynRoleCss(nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"]): string {
+  const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
+  return usesDynamic(config) ? dynRoleVarsCss(roles) : "";
+}
+
 async function previewRuntimeScripts(
   config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
 ): Promise<string> {
@@ -2688,7 +2698,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             frameRegions: true,
           });
     const preview: Record<string, unknown> = {
-      css: css + answerMediaPreviewCss(nodes),
+      css: css + answerMediaPreviewCss(nodes) + previewDynRoleCss(nodes,
+        (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles),
       desktop: composed,
       mobile: composed,
       component_count: componentCount,
@@ -2725,7 +2736,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const mobileHtml = wrap("mobile", design.breakpoints.mobileMax);
   const unitDesign = themeTokens?.design ?? design;
   const preview: Record<string, unknown> = {
-    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes),
+    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes) +
+      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

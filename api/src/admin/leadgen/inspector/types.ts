@@ -152,8 +152,9 @@ export interface LinkBinding { kind: "link"; to: string }
  *  (studio.swapType → setAcceptFormat) and reopens the panel. It owns no binder path. */
 export interface SwapBinding {
   kind: "swap";
-  /** WC-3: `look` = the K5a-13 props.dyn.choice_look.look the option names (absent = no look); the Studio hook applies it. */
-  options: readonly { option: string; type: string; format?: string; look?: string }[];
+  /** WC-3: `look` = the K5a-13 props.dyn.choice_look.look the option names (absent = no look); the Studio hook applies it.
+   *  R5-REV-B: `columns` = the design_overrides.columns ("Answers per row") the option names. */
+  options: readonly { option: string; type: string; format?: string; look?: string; columns?: number }[];
   /** WC-3: catalogue options with no storage yet, drawn disabled ("Not available yet"). */
   unavailable?: readonly string[];
 }

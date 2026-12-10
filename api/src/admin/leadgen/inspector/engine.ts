@@ -509,10 +509,14 @@ export function inspectorClientScript(): string {
     var looks = binding.options.some(function (item) { return item.look !== undefined; });
     var dyn = record.props && record.props.dyn;
     var look = dyn && dyn.choice_look ? dyn.choice_look.look : undefined;
-    return binding.options.find(function (item) {
+    // R5-REV-B: a per-row option ("2 per row") names a stored column count; it wins over the plain option.
+    var columns = record.design_overrides ? record.design_overrides.columns : undefined;
+    function fits(item) {
       return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format)) &&
         (!looks || item.look === look);
-    });
+    }
+    return binding.options.find(function (item) { return item.columns !== undefined && item.columns === columns && fits(item); }) ||
+      binding.options.find(function (item) { return item.columns === undefined && fits(item); });
   }
   function populateSwap(id, field, binding, record) {
     restorePlainField(field);
@@ -1080,11 +1084,19 @@ export function inspectorClientScript(): string {
   // The choice_look validator requires at least one field. Only an edit to
   // Look can clear this group here, and a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
-    var layout = readPath(record, 'props.dyn.choice_look');
-    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
-      delete record.props.dyn.choice_look;
+    if (paths.indexOf('props.dyn.choice_look.look') !== -1) {
+      var layout = readPath(record, 'props.dyn.choice_look');
+      if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+        delete record.props.dyn.choice_look;
+      }
     }
+    // R5-REV-B: the same for the trust look. Badges look Pills -> Side by side clears trust_look.badges_look;
+    // an emptied trust_look (and a dyn left empty by it) is removed, never saved as {}.
+    if (!paths.some(function (path) { return path.indexOf('props.dyn.trust_look.') === 0; })) return;
+    var trustLook = readPath(record, 'props.dyn.trust_look');
+    if (!trustLook || typeof trustLook !== 'object' || Array.isArray(trustLook) || Object.keys(trustLook).length) return;
+    delete record.props.dyn.trust_look;
+    if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
   }
   function edits(session) {
     var owner = session.owner;

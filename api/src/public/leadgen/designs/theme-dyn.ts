@@ -231,6 +231,13 @@ function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>
   return { inks, checkout };
 }
 
+// The theme's 14 colour roles as the --lg-dyn-role-* variables dynamic parts
+// paint with. The visitor page writes this block inside dynThemeCss; the
+// Studio canvas and preview write the same block so they draw the same colours.
+export function dynRoleVarsCss(roles: EffectiveTokens["roles"]): string {
+  return cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
+}
+
 export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
   const vars = dynThemeCssVars(record);
   const groups = dynThemeGroups();
@@ -255,7 +262,7 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
-  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock +
+  return declarations + rules + dynRoleVarsCss(roles) + inkBlock +
     partShapeCss(vars, record) + pageLinkCss(record);
 }
 
