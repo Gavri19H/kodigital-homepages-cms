@@ -1,4 +1,9 @@
-// Dynamic lane "r6-p02" of full-editor slice P02. Register its components, option groups and option-group type
-// extensions here (lane: "r6-p02"). Visitor packs go in ./client/pack[-name].ts (discovered by folder, no list).
-// Empty at S0.
-export function register(): void {}
+import { registerAnswersMedia } from "./answers-media";
+import { registerBinary } from "./binary";
+import { registerMulti } from "./multi";
+
+export function register(): void {
+  registerMulti();
+  registerAnswersMedia();
+  registerBinary();
+}

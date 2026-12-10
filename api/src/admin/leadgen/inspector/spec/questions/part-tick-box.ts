@@ -61,6 +61,20 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
   return {
     ...std(entry),
     ...motionBindings,
+    [control("card-around-it")]: {
+      kind: "widget", widget: "r6-p02-3", config: { use: "tick-box" },
+      covers: ["card-around-it", "style/look", "box-size", "text-size"].map(control),
+      // Converting consent to buttons clears its links, tick-only motions and valid-answer message.
+      owns: ["props.dyn.tick_box", "props.dyn.linked_words", "props.dyn.binary_look", "props.dyn.answer_motion", "props.dyn.after_answer"],
+    },
+    [control("ticked-colour")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.binary_look.tick_role", key: "KR6-P02-06",
+      colour: "theme-role", absentOption: "Theme: Brand",
+    },
+    [control("linked-words-colour")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.binary_look.link_role", key: "KR6-P02-07",
+      colour: "theme-role", absentOption: "Theme: Text, underlined",
+    },
     [control("text-next-to-the-box")]: existing("props.yesLabel", "dynamic/l2/client/tick-box.ts:245", { absentOption: "" }),
     [linked]: {
       kind: "widget", widget: "dyn-group", config: { groupKey: L2_KEYS.linkedWords },
@@ -93,12 +107,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
 
 function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
   return {
-    [control("look")]: "NEEDS: K5a-23 three-way look picker. Switch sets tick_box.look, Tick box clears that leaf, and Yes / No buttons must disable tick_box together with its linked_words.",
-    [control("box-size")]: "NEEDS: a stored size consumed by the consent checkbox.",
-    [control("text-size")]: "NEEDS: a stored text size consumed by the consent label.",
-    [control("card-around-it")]: "NEEDS: Studio actions for wrapping this part in a CardPanel and taking it out.",
-    [control("ticked-colour")]: "NEEDS: a theme-role override consumed by the tick indicator.",
-    [control("linked-words-colour")]: "NEEDS: a theme-role override consumed by the consent links.",
     ...motionPending,
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" }),
   };
