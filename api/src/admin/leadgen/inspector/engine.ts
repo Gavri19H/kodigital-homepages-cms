@@ -11,6 +11,7 @@ import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
+import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
@@ -116,6 +117,10 @@ export function inspectorClientScript(): string {
   const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
   const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
   const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
+  const whatYouSeeControl = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls
+    .find(c => bindings[c.id]?.kind === "readonly" && (bindings[c.id] as { describe?: string }).describe === EXISTING_WHAT_YOU_SEE);
+  const whatYouSeeDrawn = whatYouSeeControl?.drawn as { items?: unknown[] } | undefined;
+  const whatYouSee = (whatYouSeeDrawn?.items ?? []).map(item => Array.isArray(item) ? item.map(String) : [String(item)]);
   const drawn: Record<string, unknown> = Object.create(null);
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
@@ -294,6 +299,9 @@ export function inspectorClientScript(): string {
   function widgetContext(id) {
     var ctx = { owner: data.bindings[id].owner || 'part', quoteId: quote === null ? null : Number(quote), live: live,
       controlId: id, config: data.bindings[id].config };
+    // A standalone widget (e.g. the lock) reads the field path its binding names.
+    var fieldPath = data.bindings[id].path || (data.bindings[id].config && data.bindings[id].config.path);
+    if (typeof fieldPath === 'string' && fieldPath) ctx.path = fieldPath;
     // DOM references belong to this panel only. Keep them out of serialized widget metadata.
     Object.defineProperty(ctx, 'covered', { value: coveredFields[id] || Object.create(null) });
     var session = inputSessions[id];
@@ -1482,6 +1490,21 @@ export function inspectorClientScript(): string {
     collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+  // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
+  // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
+  action('${EXISTING_SAVE_ACTION}', function (ctx) {
+    var inspector = window.__LG_INSPECTOR__;
+    var studio = ctx.studio || inspector.studio;
+    if (ctx.caption === 'Undo') {
+      if (studio && typeof studio.undo === 'function') studio.undo();
+      return;
+    }
+    var studioSave = document.getElementById('lg-section-save');
+    if (studioSave) studioSave.click();
+    else if (typeof inspector.hostSave === 'function') inspector.hostSave();
+  });
+  var whatYouSeeRows = ${jsonForScriptTag(whatYouSee)};
+  readonly('${EXISTING_WHAT_YOU_SEE}', function () { return { rows: whatYouSeeRows }; });
   ${publishFieldsScript}
   ${widgetClientTable()}
   ${numberRangeScript}
