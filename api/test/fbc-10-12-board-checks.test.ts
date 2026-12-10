@@ -132,7 +132,11 @@ async function preflight() {
 }
 const overlap = (p: { path: string }) => p.path.startsWith("activation.section_overlap.");
 
-it.each(["primary", "secondary"])("lists each fixed overlap in the %s arm once, blocks activation and opens its owning column", async armKind => {
+// INT-F11a ruling: the public page skips a fixed repeat on page 1, so a visitor
+// sees the section once. The pin used to demand an error + 409 that encoded a
+// false "visitors would see it twice" claim; a stored repeat is now a warning
+// ("stored twice … visitors see it once … tidy it up") and never blocks.
+it.each(["primary", "secondary"])("lists each stored fixed repeat in the %s arm once as a warning, never blocks, and opens its owning column", async armKind => {
   const first = await section("Location <city>");
   const second = await section("Age");
   const other = await section("Start");
@@ -170,38 +174,32 @@ it.each(["primary", "secondary"])("lists each fixed overlap in the %s arm once, 
   const path = "activation.section_overlap." + arm.public_id;
   for (const name of ["Location <city>", "Age"]) {
     const row = rows.find(p => p.message.includes(name));
-    expect(row).toMatchObject({ path, severity: "error", fix_url: editorPath });
-    for (const part of ["Family cover", "Shared first page", "page 1", "twice"]) expect(row!.message).toContain(part);
+    expect(row).toMatchObject({ path, severity: "warning", fix_url: editorPath });
+    for (const part of ["Family cover", "Shared first page", "page 1", "stored twice", "Visitors see it once", "Tidy it up"]) {
+      expect(row!.message).toContain(part);
+    }
   }
-  const blocked = await call(db, "PUT", siteActivation, { enabled: true });
-  expect(blocked.status).toBe(409);
-  expect((blocked.json.problems as typeof rows).filter(overlap)).toEqual(rows);
+  const enabled = await call(db, "PUT", siteActivation, { enabled: true });
+  expect(enabled.status).toBe(200);
+  await save("PUT", siteActivation, { enabled: false });
 
   const ui = await openEditor();
-  for (const source of ["initial header", "refreshed activation row"]) {
-    if (source === "refreshed activation row") ui.repaint(verdict);
-    const selector = source === "initial header" ? "[data-publish-reason]" : '[data-problem-path="' + path + '"]';
-    const line = ui.document.querySelectorAll(selector).find(el => el.textContent.includes("Location <city>"))!;
-    ui.document.querySelector('[data-tab="activation"]')!.click();
-    line.querySelector("button,a")!.click();
-    const target = ui.document.querySelector("[data-publish-fix-flash]")!;
-    expect(target.closest("[data-funnel-col]")?.getAttribute("data-funnel-public-id")).toBe(affected.public_id);
-    expect(target.closest("[data-page-card]")?.getAttribute("data-page-index")).toBe("0");
-    expect(target.focused && target.scrolled).toBe(true);
-    expect(ui.document.querySelector('[data-tab="builder"]')!.classList.contains("active")).toBe(true);
+  ui.repaint(verdict);
+  // A warning is not a reason the funnel is blocked: no head-bar reason, no blocked note.
+  expect(ui.document.querySelectorAll("[data-publish-reason]").filter(el => el.textContent.includes("Location <city>"))).toEqual([]);
+  expect(ui.document.querySelectorAll('[data-col-block="section-overlap"]')).toEqual([]);
+  const line = ui.document.querySelectorAll('[data-problem-path="' + path + '"]').find(el => el.textContent.includes("Location <city>"))!;
+  expect(line.getAttribute("data-problem-severity")).toBe("warning");
+  ui.document.querySelector('[data-tab="activation"]')!.click();
+  line.querySelector("button,a")!.click();
+  const target = ui.document.querySelector("[data-publish-fix-flash]")!;
+  expect(target.closest("[data-funnel-col]")?.getAttribute("data-funnel-public-id")).toBe(affected.public_id);
+  expect(target.focused && target.scrolled).toBe(true);
+  expect(ui.document.querySelector('[data-tab="builder"]')!.classList.contains("active")).toBe(true);
+  if (armKind === "primary") {
     const firstPage = target.closest("[data-page-card]")!;
-    if (armKind === "primary") {
-      expect(firstPage.querySelector('[data-section-public-id="' + first.public_id + '"]')).toBeTruthy();
-    } else {
-      const note = firstPage.querySelectorAll('[data-col-block="section-overlap"]').find(el => el.textContent.includes("Location <city>"))!;
-      expect(note.textContent).toContain("variant 'B'");
-      const sharedButton = note.querySelector("button")!;
-      expect(sharedButton.textContent).toMatch(/Shared first page/i);
-      sharedButton.click();
-      const shared = ui.document.querySelector("[data-shared-col] [data-shared-page-card]")!;
-      expect(shared.hasAttribute("data-publish-fix-flash") && shared.focused).toBe(true);
-      expect(shared.querySelector('[data-section-public-id="' + first.public_id + '"]')).toBeTruthy();
-    }
+    expect(firstPage.getAttribute("data-page-index")).toBe("0");
+    expect(firstPage.querySelector('[data-section-public-id="' + first.public_id + '"]')).toBeTruthy();
   }
 });
 

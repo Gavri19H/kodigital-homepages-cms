@@ -1,8 +1,8 @@
 // INT-F11a: the publish check said "Blocked (1 error): Visitors would see
 // 'Walk 01 motivation' twice" on the live walk quote, but the public page skips
 // a fixed repeat on page 1 (resolver dedupeSharedFirstPage) and a driven
-// visitor sees it once. The row now says what the visitor sees, and on a quote
-// that is already live it is an old finding (a warning), never a block.
+// visitor sees it once. The row now says what the visitor sees, and (INT-F11a
+// ruling) it is a warning on every quote, never a block.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { QuoteActivationPreflight } from "../src/admin/leadgen/quotes-handlers";
 import { resolveActivatedFunnelByVariant, resolvePagePlan } from "../src/public/leadgen/resolver";
@@ -66,21 +66,23 @@ async function overlapRows() {
   return preflight.problems.filter(p => p.path.startsWith("activation.section_overlap."));
 }
 
-it("states that a visitor sees the repeated section once, and blocks only a funnel that is not live yet", async () => {
+it("states that a visitor sees the repeated section once, as a warning even before the funnel is live (INT-F11a ruling)", async () => {
   const rows = await overlapRows();
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ path: "activation.section_overlap." + variantB.public_id, severity: "error" });
-  expect(rows[0]!.message).toContain("'Walk 01 motivation'");
+  expect(rows[0]).toMatchObject({ path: "activation.section_overlap." + variantB.public_id, severity: "warning" });
+  expect(rows[0]!.message).toContain("'Walk 01 motivation' is stored twice");
   expect(rows[0]!.message).toContain("Visitors see it once");
   expect(rows[0]!.message).not.toContain("Visitors would see");
+  const enabled = await call(db, "PUT", api + "/quotes/" + quote.public_id + "/activation/walk-site", { enabled: true });
+  expect(((enabled.json.problems ?? []) as { path: string; severity: string }[])
+    .filter(p => p.path.startsWith("activation.section_overlap.") && p.severity === "error")).toEqual([]);
 });
 
-it("on a live funnel the old overlap is a warning, never a block, and the public page shows the section once", async () => {
+it("on a live funnel the overlap is a warning, never a block, and the public page shows the section once", async () => {
   db.prepare("INSERT INTO leadgen_site_quotes (site_id,quote_id,enabled) VALUES ('walk-site',?,1)").run(quote.id);
   const rows = await overlapRows();
   expect(rows).toHaveLength(1);
   expect(rows[0]!.severity).toBe("warning");
-  expect(rows[0]!.message).toMatch(/^Old finding on a live funnel: /);
   // Enabling the live quote on another site is not refused for this old finding.
   addSite(db, "walk-site-2", "Walk 2", "health");
   const enabled = await call(db, "PUT", api + "/quotes/" + quote.public_id + "/activation/walk-site-2", { enabled: true });

@@ -7711,26 +7711,21 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     if (section) sharedFixedIds.push(section.id);
   }
   if (sharedFixedIds.length === 0) return out.concat(await checkRows);
-  // INT-F11a: the public page skips a fixed repeat on page 1 (resolver.ts
-  // dedupeSharedFirstPage), so a visitor sees the section ONCE. The row states
-  // that truth and only flags a layout the page saves now refuse. On a funnel
-  // that is already live it is an old finding: a warning, never a block (the
-  // standing ruling; only a keyless Checkout blocks a live funnel).
-  const [rows, live] = await Promise.all([
-    Promise.all(overlapCandidates.map(async ({ variant, pageLabel }) => {
-      const [firstPage] = await loadVariantPages(db, variant.id);
-      return sharedRepeatNames(sharedFixedIds, firstPage).map(name => ({ variant, pageLabel, name }));
-    })),
-    import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false),
-  ]);
+  // INT-F11a ruling: the public page skips a fixed repeat on page 1 (resolver.ts
+  // dedupeSharedFirstPage), so a visitor sees the section ONCE. A stored repeat
+  // is therefore only untidy data: a warning on every quote, never a block.
+  const rows = await Promise.all(overlapCandidates.map(async ({ variant, pageLabel }) => {
+    const [firstPage] = await loadVariantPages(db, variant.id);
+    return sharedRepeatNames(sharedFixedIds, firstPage).map(name => ({ variant, pageLabel, name }));
+  }));
   for (const variantRows of rows) {
-    out.push(...variantRows.map(({ variant, pageLabel, name }) => {
-      const message = `${pageLabel} — '${name}' is fixed on both the Shared first page and page 1. ` +
-        `Visitors see it once, not twice, because page 1 skips the repeat, but this layout can no longer be saved. ` +
-        `Keep it fixed on either the Shared first page or page 1 of the funnel.`;
-      const row = mk(`activation.section_overlap.${variant.public_id}`, message);
-      return live ? { ...row, severity: "warning" as const, message: "Old finding on a live funnel: " + message } : row;
-    }));
+    out.push(...variantRows.map(({ variant, pageLabel, name }) => ({
+      ...mk(`activation.section_overlap.${variant.public_id}`,
+        `${pageLabel} — '${name}' is stored twice, on the Shared first page and on page 1. ` +
+        `Visitors see it once because page 1 skips the repeat. Tidy it up: keep it fixed on either ` +
+        `the Shared first page or page 1 of the funnel.`),
+      severity: "warning" as const,
+    })));
   }
   return out.concat(await checkRows);
 }
