@@ -1,3 +1,1 @@
-// Leaf module: NO imports. Widget ids of full-editor slice P07, in registration order (widgets/ids.ts appends them).
-// Reserved names: "r6-p07", "r6-p07-2", "r6-p07-3". Add an id here in the same commit that registers it in ./p07.ts.
-export const IDS: readonly string[] = [];
+export const IDS = ["r6-p07", "r6-p07-2", "r6-p07-3"] as const;

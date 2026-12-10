@@ -7,6 +7,14 @@ export const entry = "part-foldout";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-foldout"),
+  [entry + "/style/title-size"]: {
+    ...displayField("props.dyn.display_details.title_size", {
+      absentOption: "Medium", valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
+    }), key: "KR6-P07-02",
+  },
+  [entry + "/style/line-colour"]: {
+    ...displayField("props.dyn.display_details.line_colour"), key: "KR6-P07-02", colour: "theme-role", absentOption: "Theme: Border",
+  },
   // dynamic/l3/container.ts:137,251,316. The existing Items editor operates on the child tree.
   "part-foldout/content/items": {
     kind: "widget", widget: "dyn-group", covers: ["part-foldout/content/items"], owns: ["children"], config: { groupKey: "show_as" },
@@ -28,8 +36,4 @@ export const bindings: Record<ControlId, Binding> = {
   },
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-foldout/style/title-size": "NEEDS: a stored fold-out title size.",
-  "part-foldout/style/line-colour": "NEEDS: a stored fold-out line colour.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

@@ -1,13 +1,67 @@
 import { std } from "../../engine";
-import type { Binding, ControlId } from "../../types";
+import type { Binding, ControlId, WidgetBinding } from "../../types";
 import { columnsAlign, columnsGap, gapChoices, alignChoices, choices, existing, containerBindings } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-columns";
 
+// Some display choices are discriminated by several keys. Their inspector writes are
+// ordered with ordinary scalar edits and preserve every unrelated leaf in the group.
+export function layoutWidget(id: string, widget: string, setting: string, owns: string[], config = {}): WidgetBinding {
+  return { kind: "widget", widget, covers: [id], owns: owns.map(path => "props.dyn." + path), config: { setting, ...config } };
+}
+
+export function columnGridControls(entry: "part-columns" | "part-grid", type: "Columns" | "GridContainer"): Record<ControlId, Binding> {
+  const mode = entry + "/content/show-the-parts-as";
+  const settings = entry + "/content/settings-for-the-chosen-way/";
+  const appear = entry + (type === "Columns" ? "/animation/columns-appear" : "/animation/tiles-appear");
+  const rank = settings + "ranked-list-order";
+  const answer = settings + "ranked-list-multi-choice-answer";
+  const scratch = { control: mode, equals: ["Scratch to reveal"] };
+  const over = { control: mode, equals: ["Over picture"] };
+  const parent = { path: "props.dyn.scratch", value: { cover: "brand_primary" } };
+  return {
+    [mode]: layoutWidget(mode, "r6-p07", "display", ["steps", "limit", "over_picture", "scratch"]),
+    [settings + "over-picture-place"]: {
+      ...existing(type, "props.dyn.over_picture.place", {
+        absentOption: "Top", valueMap: choices({ Top: "top", Middle: "middle", Bottom: "bottom" }),
+      }), showIf: over, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    [settings + "over-picture-backing"]: {
+      ...existing(type, "props.dyn.over_picture.backing", {
+        absentOption: "None", valueMap: choices({ None: "none", "Theme card": "card" }),
+      }), showIf: over, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    [rank]: { ...layoutWidget(rank, "r6-p07-2", "rank", ["limit.tap_order", "limit.tap_rows"]), covers: [rank, answer] },
+    [settings + "ranked-list-colour-by-position"]: {
+      ...existing(type, "props.dyn.limit.colour_by_position", {}), showIf: { control: mode, equals: ["Ranked list"] },
+      parent: { path: "props.dyn.limit", value: { ranked: true } },
+    },
+    [settings + "scratch-text-on-the-cover"]: {
+      ...existing(type, "props.dyn.scratch.text", { absentOption: "" }), showIf: scratch, parent,
+    },
+    [settings + "scratch-cover"]: layoutWidget(settings + "scratch-cover", "r6-p07", "cover", ["scratch.cover"]),
+    [settings + "scratch-hand-hint-until-the-first-touch"]: {
+      ...existing(type, "props.dyn.scratch.hint", {}), showIf: scratch, parent,
+    },
+    [settings + "scratch-confetti-on-reveal"]: {
+      ...existing(type, "props.dyn.scratch.confetti", {}), showIf: scratch, parent,
+    },
+    [settings + "scratch-when-revealed-open"]: layoutWidget(settings + "scratch-when-revealed-open", "r6-p07-2", "popup", ["scratch.popup"]),
+    [appear]: layoutWidget(appear, "r6-p07", "reveal", ["limit"]),
+    ...(type === "GridContainer" && {
+      [entry + "/animation/gap-between-them"]: {
+        ...existing(type, "props.dyn.limit.gap_s", { number: { min: 0.1, max: 5, step: 0.01 }, absentOption: "0.4" }),
+        showIf: { control: appear, equals: ["One by one"] }, parent: { path: "props.dyn.limit", value: { reveal: "one_by_one" } },
+      },
+    }),
+  };
+}
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-columns"),
   ...containerBindings("part-columns", "Columns"),
+  ...columnGridControls(entry, "Columns"),
   "part-columns/style/split": {
     kind: "scalar",
     owner: "part",
@@ -41,30 +95,4 @@ export const bindings: Record<ControlId, Binding> = {
   },
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-columns/content/show-the-parts-as":
-    "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-columns/content/settings-for-the-chosen-way/over-picture-place":
-    "NEEDS: L1-G4-21. Over-picture settings require picture=first.",
-  "part-columns/content/settings-for-the-chosen-way/over-picture-backing":
-    "NEEDS: L1-G4-21. Over-picture settings require picture=first.",
-  "part-columns/content/settings-for-the-chosen-way/ranked-list-colour-by-position":
-    "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
-  "part-columns/content/settings-for-the-chosen-way/ranked-list-order":
-    "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-columns/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer":
-    "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-columns/content/settings-for-the-chosen-way/scratch-text-on-the-cover":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-columns/content/settings-for-the-chosen-way/scratch-cover":
-    "NEEDS: L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
-  "part-columns/content/settings-for-the-chosen-way/scratch-hand-hint-until-the-first-touch":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-columns/content/settings-for-the-chosen-way/scratch-confetti-on-reveal":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-columns/content/settings-for-the-chosen-way/scratch-when-revealed-open":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-columns/animation/columns-appear":
-    "NEEDS: L1-G4-21. Together must clear any gap_s and remove the limit group if reveal was its only setting.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

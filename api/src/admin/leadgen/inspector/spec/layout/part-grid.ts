@@ -3,11 +3,14 @@ import type { Binding, ControlId } from "../../types";
 import { gapChoices, choices, existing, containerBindings } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
+import { columnGridControls } from "./part-columns";
+
 export const entry = "part-grid";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-grid"),
   ...containerBindings("part-grid", "GridContainer"),
+  ...columnGridControls(entry, "GridContainer"),
   "part-grid/style/columns-on-phones": {
     kind: "scalar",
     owner: "part",
@@ -38,32 +41,4 @@ export const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-grid/content/show-the-parts-as":
-    "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-grid/content/settings-for-the-chosen-way/over-picture-place":
-    "NEEDS: L1-G4-21. Over-picture settings require picture=first.",
-  "part-grid/content/settings-for-the-chosen-way/over-picture-backing":
-    "NEEDS: L1-G4-21. Over-picture settings require picture=first.",
-  "part-grid/content/settings-for-the-chosen-way/ranked-list-colour-by-position":
-    "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
-  "part-grid/content/settings-for-the-chosen-way/ranked-list-order":
-    "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-grid/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer":
-    "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-grid/content/settings-for-the-chosen-way/scratch-text-on-the-cover":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-grid/content/settings-for-the-chosen-way/scratch-cover":
-    "NEEDS: L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
-  "part-grid/content/settings-for-the-chosen-way/scratch-hand-hint-until-the-first-touch":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-grid/content/settings-for-the-chosen-way/scratch-confetti-on-reveal":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-grid/content/settings-for-the-chosen-way/scratch-when-revealed-open":
-    "NEEDS: L1-G4-21. Scratch settings require a saved cover.",
-  "part-grid/animation/tiles-appear":
-    "NEEDS: L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
-  "part-grid/animation/gap-between-them":
-    "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

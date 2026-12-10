@@ -1,12 +1,40 @@
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
-import { slideChange, choices, displayField } from "./shared";
+import { slideChange, choices, displayField, layoutKey } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+
+import { layoutWidget } from "./part-columns";
 
 export const entry = "part-slides";
 
+const move = entry + "/animation/slides-move";
+const stepped = { control: move, equals: ["One at a time"] };
+const round = entry + "/animation/time-for-one-full-round-continuous-scroll";
+const times = entry + "/animation/time-on-each-slide-optional";
+const duration = entry + "/animation/slide-change-takes";
+const finish = entry + "/action/when-the-slides-finish";
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-slides"),
+  [move]: layoutWidget(move, "r6-p07", "move", ["show_as", "display_details"]),
+  [round]: layoutWidget(round, "r6-p07-3", "round", ["show_as.scroll_s"]),
+  [times]: layoutWidget(times, "r6-p07-3", "times", ["show_as.times"]),
+  [duration]: layoutWidget(duration, "r6-p07-3", "duration", ["show_as.transition_s"]),
+  [entry + "/style/space-between-slides"]: {
+    ...layoutKey("K6a-22"), absentOption: "Small", valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
+    showIf: stepped,
+  },
+  [entry + "/style/dot-and-tab-colour"]: {
+    ...layoutKey("K6a-23"), colour: "theme-role", absentOption: "Theme: Brand", showIf: stepped,
+  },
+  [entry + "/animation/pause-while-touched"]: {
+    ...layoutKey("K6a-24"), absentOption: "No", valueMap: choices({ No: false, Yes: true }), showIf: stepped,
+  },
+  [finish]: {
+    ...displayField("props.dyn.display_details.finish", {
+      absentOption: "Nothing", valueMap: choices({ "Move on to the next screen": "next", "Turn on Continue": "unlock" }),
+    }), key: "KR6-P07-02", showIf: stepped,
+  },
   "part-slides/content/slides": {
     kind: "widget", widget: "list", covers: ["part-slides/content/slides"], owns: [], config: { mode: "children" },
   },
@@ -38,16 +66,4 @@ export const bindings: Record<ControlId, Binding> = {
   "part-slides/animation/wait-before-the-first-slide": displayField("props.dyn.show_as.start_s", { number: { min: 0.2, max: 5 } }),
 };
 
-// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
-export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  "part-slides/style/space-between-slides": "NEEDS: L1-G4-21. K6a-22 applies only to stepped slides (dynamic/l3/options.ts:487–493).",
-  "part-slides/style/dot-and-tab-colour": "NEEDS: L1-G4-21. Continuous scroll rejects K6a-23.",
-  "part-slides/animation/slides-move": "NEEDS: L1-G4-21. Changing to continuous scroll must clear incompatible stepped settings.",
-  "part-slides/animation/time-for-one-full-round-continuous-scroll":
-    "NEEDS: a SCROLL_TIMES picker for continuous slides. A free number can invalidate the mode.",
-  "part-slides/animation/time-on-each-slide-optional": "NEEDS: L1-G4-22. The list widget edits text. Slide times require picked numbers.",
-  "part-slides/animation/slide-change-takes": "NEEDS: a conformance sample with a picked slide change. " +
-    "dynamic/l3/options.ts:502–506 refuses transition_s without transition, and no checked record stores one.",
-  "part-slides/animation/pause-while-touched": "NEEDS: L1-G4-21. Continuous scroll rejects K6a-24.",
-  "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
-}, "INLINE");
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
