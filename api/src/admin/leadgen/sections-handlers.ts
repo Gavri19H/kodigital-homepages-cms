@@ -2694,15 +2694,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         : funnelChromeCss((themeTokens ?? frame.composition.effectiveTokens).design, scope, {
             frameRegions: true,
           });
-    const preview: Record<string, unknown> = {
-      css: css + answerMediaPreviewCss(nodes),
-      desktop: composed,
-      mobile: composed,
+    const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
+      { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId });
+    const preview: Record<string, unknown> = { css: css + answerMediaPreviewCss(nodes),
+      desktop: drawn, mobile: drawn,
       component_count: componentCount,
       design_id: frame.design.id,
       sim_state: sim.state,
     };
-    if (viewport !== undefined) preview["html"] = composed;
+    if (viewport !== undefined) preview["html"] = drawn;
     const responseBody: Record<string, unknown> = { preview };
     if (dependencies !== null) {
       responseBody["dependencies"] = {
