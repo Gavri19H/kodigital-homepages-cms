@@ -1,3 +1,4 @@
+import type { TimerEnd, TimerFace } from "../../r6-p12/types";
 import type { LgDynRuntime } from "../../client/hooks";
 import { timerDefinitions } from "../../l1/client/timers";
 import { PRICE_LIST_START } from "../../l1/timer-start";
@@ -52,6 +53,7 @@ function installStyle(effect: DigitChange | LastMinute): void {
 }
 
 type TimerView = {
+  face?: TimerFace;
   ref: string;
   total: number;
   look: TimerLook;
@@ -61,6 +63,8 @@ type TimerView = {
   lastMinute?: LastMinute;
   fill: HTMLElement | null;
   smoothStart?: string;
+  // At zero with no stored ending: the catalogue default "Hide the timer". A stored ending is the r6-p12 pack's.
+  hideAtZero: boolean;
   barAnimation?: Animation;
   seconds?: number;
 };
@@ -86,9 +90,9 @@ function drawBar(view: TimerView, seconds: number, hasValue: boolean, restart: b
 
 function drawChangingDigits(view: TimerView, clock: string, change: DigitChange, animate: boolean): void {
   const previous = view.digits.textContent ?? "";
-  if (view.seconds === undefined || previous.length !== clock.length) {
+  if (view.seconds === undefined || previous.replace(/\d/g, "0") !== clock.replace(/\d/g, "0")) {
     // The slot holds its place (and its pulse) while the numeral inside it turns or slides.
-    view.digits.innerHTML = Array.from(clock, digit => digit === ":" ? "<span>:</span>"
+    view.digits.innerHTML = Array.from(clock, digit => !/\d/.test(digit) ? `<span>${digit}</span>`
       : `<span data-lg-timer-slot style="display:grid">${renderTimerDigits(view.look, digit)}</span>`).join("");
   }
   Array.from(view.digits.children).forEach((slot, index) => {
@@ -127,8 +131,13 @@ function draw(view: TimerView, restart = false): void {
   const hasValue = typeof value === "number" && Number.isFinite(value);
   const seconds = hasValue ? Math.max(0, Math.floor(value)) : view.seconds ?? view.total;
   drawBar(view, seconds, hasValue, restart);
+  if (view.hideAtZero) {
+    const ended = hasValue && seconds === 0 && runtime.c("ruleValue", "dyn:l1:timer_" + view.ref.slice(6) + "_ended") === true;
+    // The root carries an inline display, so the hidden attribute alone would leave it painted.
+    if (view.root.hidden !== ended) { view.root.hidden = ended; view.root.style.display = ended ? "none" : "grid"; }
+  }
   if (seconds === view.seconds) return;
-  const clock = timerText(seconds);
+  const clock = timerText(seconds, view.face);
   if (view.lastMinute) {
     const active = seconds > 0 && seconds <= 60;
     if (active !== view.digits.hasAttribute(lastMinuteAttribute)) {
@@ -160,7 +169,7 @@ function release(host: HTMLElement, view: TimerView): void {
   views.delete(host);
   view.barAnimation?.cancel();
   if (view.lastMinute) view.digits.removeAttribute(lastMinuteAttribute);
-  if (view.change && view.seconds !== undefined) view.digits.innerHTML = renderTimerDigits(view.look, timerText(view.seconds));
+  if (view.change && view.seconds !== undefined) view.digits.innerHTML = renderTimerDigits(view.look, timerText(view.seconds, view.face));
   for (const effect of [view.change, view.lastMinute]) {
     if (!effect || Array.from(views.values()).some(other => other.change === effect || other.lastMinute === effect)) continue;
     const style = document.getElementById(stylePrefix + effect);
@@ -214,9 +223,11 @@ runtime.register("timer", {
     if (previous) release(host, previous);
     markRuleHost(comp, host);
     const props = readTimerProps(comp.props);
+    const dyn = (comp as typeof comp & { dyn?: { timer_face?: TimerFace; timer_end?: TimerEnd } }).dyn;
+    const face = dyn?.timer_face;
     const timer = definitions.find(def => def.id === props.timer_id);
     if (!timer || !Number.isFinite(timer.seconds) || timer.seconds < 0) {
-      host.innerHTML = renderTimer(comp);
+      host.innerHTML = renderTimer(comp, undefined, face);
     } else {
       const look = props.digits_look ?? "plain";
       const change = props.digits_change === "tick" ? undefined : props.digits_change;
@@ -226,11 +237,11 @@ runtime.register("timer", {
       const selector = `[data-lg-timer="${look}"]`;
       let root = host.querySelector<HTMLElement>(selector);
       if (!root) {
-        host.innerHTML = renderTimer(comp, definitions);
+        host.innerHTML = renderTimer(comp, definitions, face);
         root = host.querySelector<HTMLElement>(selector)!;
       }
       const view: TimerView = {
-        ref: "timer:" + timer.id, total: timer.seconds, look, root, change, lastMinute,
+        face, ref: "timer:" + timer.id, total: timer.seconds, look, root, change, lastMinute, hideAtZero: !dyn?.timer_end?.action,
         digits: root.querySelector<HTMLElement>("[data-lg-timer-digits]")!,
         fill: root.querySelector<HTMLElement>("[data-lg-timer-fill]"),
         smoothStart: look === "bar_empties" && props.bar_that_empties !== "second" ? timer.start : undefined,

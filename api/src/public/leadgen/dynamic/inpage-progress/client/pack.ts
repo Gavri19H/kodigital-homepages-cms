@@ -1,3 +1,4 @@
+import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { finiteNumber } from "../../l1/calc";
 import type { VisualFormatters } from "../../l6/client/pack-text";
@@ -17,6 +18,7 @@ const badgeSize = "1.625rem";
 
 let engine: LgDynEngineApi;
 let segments: ProgressSegment[] = [];
+let screenSegments: ProgressSegment[] = [];
 type ProgressView = {
   section: Element | null;
   draw(current: number | null, entering?: boolean): void;
@@ -32,25 +34,25 @@ function append<K extends keyof HTMLElementTagNameMap>(
   return parent.appendChild(child);
 }
 
-function barFill(root: HTMLElement): HTMLElement {
+function barFill(root: HTMLElement, trackColour: string, currentColour: string, small: boolean): HTMLElement {
   const track = append(root, "div", {
-    height: ".375rem", backgroundColor: line, borderRadius: "1rem", overflow: "hidden", marginBottom: ".375rem",
+    height: small ? ".25rem" : ".375rem", backgroundColor: trackColour, borderRadius: "1rem", overflow: "hidden", marginBottom: ".375rem",
   });
   track.setAttribute("aria-hidden", "true");
-  const fill = append(track, "div", { height: "100%", borderRadius: "inherit", backgroundColor: brand });
+  const fill = append(track, "div", { height: "100%", borderRadius: "inherit", backgroundColor: currentColour });
   fill.setAttribute("data-lg-inpage-fill", "");
   return fill;
 }
 
-function stepMarker(item: HTMLElement, look: ProgressLook): HTMLElement | undefined {
+function stepMarker(item: HTMLElement, look: ProgressLook, small: boolean): HTMLElement | undefined {
   if (look === "bar") return;
   const marker = append(item, "span", { flex: "none", boxSizing: "border-box" });
   marker.setAttribute("data-lg-inpage-marker", "");
   marker.setAttribute("aria-hidden", "true");
   if (look === "segments") {
-    Object.assign(marker.style, { width: "100%", height: ".375rem", borderRadius: "1rem" });
+    Object.assign(marker.style, { width: "100%", height: small ? ".25rem" : ".375rem", borderRadius: "1rem" });
   } else {
-    const size = look === "dots" ? ".75rem" : badgeSize;
+    const size = look === "dots" ? (small ? ".5rem" : ".75rem") : small ? "1.25rem" : badgeSize;
     Object.assign(marker.style, {
       width: size, height: size, borderRadius: "50%", display: "grid", placeItems: "center",
       border: `2px solid ${line}`, fontSize: ".75rem", fontWeight: "700", lineHeight: "1",
@@ -59,17 +61,17 @@ function stepMarker(item: HTMLElement, look: ProgressLook): HTMLElement | undefi
   return marker;
 }
 
-function stepFromValue(ref: unknown): number {
+function stepFromValue(ref: unknown, count: number): number {
   const step = typeof ref === "string" ? finiteNumber(runtime.vars(ref)) : undefined;
-  return step !== undefined && Number.isInteger(step) && step >= 1 && step <= segments.length ? step - 1 : -1;
+  return step !== undefined && Number.isInteger(step) && step >= 1 && step <= count ? step - 1 : -1;
 }
 
 // Keep the unfilled track visible as the brand colour advances from its inline start.
-function paintTrack(track: HTMLElement, fraction: number, direction: string): void {
-  track.style.backgroundColor = fraction >= 1 ? brand : line;
+function paintTrack(track: HTMLElement, fraction: number, direction: string, unfilled: string, filled: string): void {
+  track.style.backgroundColor = fraction >= 1 ? filled : unfilled;
   if (fraction > 0 && fraction < 1) {
     const stop = `${fraction * 100}%`;
-    track.style.backgroundImage = `linear-gradient(to ${direction}, ${brand} ${stop}, transparent ${stop})`;
+    track.style.backgroundImage = `linear-gradient(to ${direction}, ${filled} ${stop}, transparent ${stop})`;
   } else if (track.style.backgroundImage) {
     track.style.backgroundImage = "";
   }
@@ -134,43 +136,59 @@ function playMotion(
   return stop;
 }
 
-function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressProps = {}): ProgressView {
+type Options = { steps?: { colour?: string }; limit?: { reveal?: string; gap_s?: number } };
+function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressProps, items: ProgressSegment[],
+  options: Options, currentColour: string): ProgressView {
+  const trackColour = options.steps?.colour ? `var(--lg-dyn-role-${options.steps.colour})` : line;
+  const small = props.size === "small";
+  const reveal = look === "down_page" && options.limit?.reveal === "one_by_one";
+  let reveals: Animation[] = [];
   const fromValue = props?.current_step_from === "value";
   if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
   const numbered = look === "numbered" || vertical;
   const doneSteps = props.done_steps ?? "tick";
-  const fill = look === "bar" ? barFill(root) : undefined;
+  const fill = look === "bar" ? barFill(root, trackColour, currentColour, small) : undefined;
   const list = append(root, "ol", {
     display: "flex", flexDirection: vertical ? "column" : "row", listStyle: "none",
     gap: vertical ? ".5rem" : look === "segments" ? ".375rem" : "0",
-    padding: "0", margin: "0", color: text, fontSize: ".8125rem", lineHeight: "1.25",
+    padding: "0", margin: "0", color: text, fontSize: small ? ".75rem" : ".8125rem", lineHeight: "1.25",
   });
   list.setAttribute("role", "list");
   list.setAttribute("aria-label", "Progress");
 
-  const cells = segments.map((segment, index) => {
+  const cells = items.map((segment, index) => {
     const item = append(list, "li", {
       position: "relative", flex: vertical ? "none" : "1 1 0", minWidth: "0", display: "flex",
       flexDirection: vertical ? "row" : "column", alignItems: "center", gap: vertical ? ".625rem" : ".375rem",
       textAlign: vertical ? "start" : "center",
     });
-    const marker = stepMarker(item, look);
+    const marker = stepMarker(item, look, small);
     const stepText = vertical ? props.step_texts?.[index] : undefined;
     const labelColumn = stepText ? append(item, "span", { display: "grid", minWidth: "0", overflowWrap: "anywhere" }) : item;
     const label = append(labelColumn, "span", { overflowWrap: "anywhere", minWidth: "0" });
     label.setAttribute("data-lg-inpage-label", "");
     label.textContent = segment.label;
+    if (props.labels === "hidden") {
+      label.hidden = true;
+      item.setAttribute("aria-label", segment.label);
+    }
     if (stepText) {
       const description = append(labelColumn, "span", { color: "var(--lg-dyn-role-text_muted)", fontSize: ".75rem" });
       description.setAttribute("data-lg-inpage-text", "");
       description.textContent = stepText;
     }
     let connector: HTMLElement | undefined;
-    if (look === "numbered" && index < segments.length - 1) {
+    if (vertical && options.steps?.colour && index < items.length - 1) {
       connector = append(item, "span", {
-        position: "absolute", top: "calc(.8125rem - 1px)", insetInlineStart: "calc(50% + .8125rem)",
-        width: `calc(100% - ${badgeSize})`, height: "2px", backgroundColor: line,
+        position: "absolute", top: small ? "1.25rem" : badgeSize, insetInlineStart: small ? ".625rem" : ".8125rem",
+        height: small ? "calc(100% - .75rem)" : "calc(100% - 1.125rem)", width: "2px", backgroundColor: trackColour,
+      });
+      connector.setAttribute("aria-hidden", "true");
+    } else if (look === "numbered" && index < items.length - 1) {
+      connector = append(item, "span", {
+        position: "absolute", top: small ? "calc(.625rem - 1px)" : "calc(.8125rem - 1px)", insetInlineStart: small ? "calc(50% + .625rem)" : "calc(50% + .8125rem)",
+        width: `calc(100% - ${small ? "1.25rem" : badgeSize})`, height: "2px", backgroundColor: trackColour,
       });
       connector.setAttribute("aria-hidden", "true");
     }
@@ -184,14 +202,15 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       return;
     }
     cells.forEach(({ marker, connector }, index) => {
-      if (connector) paintTrack(connector, active * fraction - index, direction);
+      if (connector) paintTrack(connector, active * fraction - index, direction, trackColour, options.steps?.colour ? trackColour : brand);
       if (!marker) return;
       const amount = Math.max(0, Math.min(1, filled - index));
       if (look === "segments") {
-        paintTrack(marker, amount, direction);
+        paintTrack(marker, amount, direction, trackColour, index === active ? currentColour : brand);
         return;
       }
-      const ink = amount === 0 ? line : amount === 1 ? brand : `color-mix(in srgb, ${brand} ${amount * 100}%, ${line})`;
+      const markerColour = index === active ? currentColour : brand;
+      const ink = amount === 0 ? line : amount === 1 ? markerColour : `color-mix(in srgb, ${markerColour} ${amount * 100}%, ${line})`;
       if (numbered) {
         const done = index < active && amount === 1;
         marker.style.borderColor = ink;
@@ -199,7 +218,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
           marker.style.backgroundColor = brand;
           marker.style.color = "var(--lg-dyn-role-button_primary_text)";
         } else {
-          marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
+          marker.style.backgroundColor = amount ? `color-mix(in srgb, ${markerColour} ${amount * 15}%, transparent)` : "transparent";
           if (doneSteps === "filled" && marker.style.color) marker.style.color = "";
         }
         const badge = done && doneSteps === "tick" ? "✓" : String(index + 1);
@@ -220,7 +239,15 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
     section: root.closest("[data-lg-section]"),
     draw(screenStep, entering = false) {
       if (entering) visible = true;
-      const current = fromValue && screenStep !== null ? stepFromValue(props.current_step_value) : screenStep;
+      if (entering && reveal && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        reveals.forEach(animation => animation.cancel());
+        reveals = cells.flatMap(({ item }, index) => index && item.animate ? [item.animate(
+          [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: index * (options.limit?.gap_s ?? 0.2) * 1000, fill: "backwards" },
+        )] : []);
+      }
+      const current = fromValue ? stepFromValue(props.current_step_value, items.length)
+        : props.current_step_from === "fixed" ? Math.min(items.length, props.current ?? 1) - 1
+        : screenStep === null ? null : items === screenSegments ? items.findIndex(item => item.screens.includes(engine.config.sections[engine.current()]!.section_public_id)) : screenStep;
       const changed = previous !== current;
       previous = current;
       root.hidden = current === null;
@@ -249,6 +276,8 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
     },
     leave() {
       visible = false;
+      reveals.forEach(animation => animation.cancel());
+      reveals = [];
       stopMotion?.();
       stopMotion = undefined;
     },
@@ -283,43 +312,77 @@ function revealCurrentRow(root: HTMLElement): void {
   else if (step.bottom > viewport.bottom) root.scrollTop += Math.min(step.top - viewport.top, step.bottom - viewport.bottom);
 }
 
+function renderPart(comp: LgComponentConfig, host: HTMLElement): boolean {
+  if (comp.type !== "InPageProgress") return false;
+  views.get(host)?.leave();
+  const look = displayLook(comp.props);
+  const selector = `[data-lg-inpage-progress="${look}"]`;
+  let root = host.querySelector<HTMLElement>(selector);
+  if (!root) {
+    host.innerHTML = renderProgressPlaceholder(look);
+    root = host.querySelector<HTMLElement>(selector)!;
+  }
+  root.textContent = "";
+  const authored = comp as typeof comp & { dyn?: Options; progress_colour?: string; progress_gap_s?: number };
+  const settings: InPageProgressProps = comp.props ?? {};
+  const hasSettings = settings.current_step_from !== undefined || settings.current !== undefined || settings.labels !== undefined ||
+    settings.size !== undefined || authored.progress_colour || authored.dyn?.steps || authored.dyn?.limit;
+  const items = segments.length || !hasSettings ? segments : screenSegments;
+  if (!items.length) {
+    host.hidden = true;
+    root.hidden = true;
+    root.setAttribute("aria-hidden", "true");
+    views.delete(host);
+    return true;
+  }
+  // A replay with a map can reclaim a host previously hidden for lack of one.
+  if (root.hidden && root.hasAttribute("aria-hidden")) host.hidden = false;
+  root.removeAttribute("aria-hidden");
+  markRuleHost(comp, host);
+  const options = authored.dyn ?? {};
+  const view = drawSteps(root, look, settings, items, authored.progress_gap_s === undefined ? options :
+    { ...options, limit: { ...options.limit, gap_s: authored.progress_gap_s } }, authored.progress_colour ?? brand);
+  views.set(host, view);
+  view.draw(currentStep());
+  return true;
+}
+
+function receivePlayMap(event: MessageEvent): void {
+  if (event.source !== window.parent.parent || event.data?.type !== "lg-p12-play-progress") return;
+  const map: unknown = event.data.segments;
+  if (!Array.isArray(map) || !map.length || map.length > 8 || !map.every(s => s && typeof s.label === "string" &&
+    Array.isArray(s.screens) && s.screens.every((id: unknown) => typeof id === "string"))) return;
+  segments = map;
+  engine.config.sections.forEach((section, index) => {
+    const el = engine.sectionEl(index);
+    if (!el) return;
+    for (const comp of section.components) {
+      if (comp.type !== "InPageProgress") continue;
+      const id = (comp as typeof comp & { dyn_id?: string }).dyn_id || comp.question_id;
+      const host = el.querySelector<HTMLElement>('[data-lg-dyn-id="' + CSS.escape(id) + '"]');
+      if (host) renderPart(comp, host);
+    }
+  });
+  const active = engine.sectionEl(engine.current());
+  if (active) drawViews(active);
+}
+
 runtime.register("inpage-progress", {
   boot(api) {
     if (engine) window.removeEventListener(EVENT_DYN_VARS, refresh);
     for (const view of views.values()) view.leave();
     engine = api;
+    if (api.config.quote_id === "lgq_preview" && document.getElementById("lg-funnel-root")?.getAttribute("data-lg-preview") === "1") {
+      window.addEventListener("message", receivePlayMap);
+    }
     views.clear();
     const config: typeof api.config & { dyn?: { quote?: { progress?: ProgressSettings } } } = api.config;
+    screenSegments = api.config.sections.filter(s => !("display_mode" in s && s.display_mode === "popup")).slice(0, 8)
+      .map(s => ({ label: s.headline || s.section_public_id, screens: [s.section_public_id] }));
     segments = config.dyn?.quote?.progress?.sections?.segments ?? [];
     if (segments.some(segment => segment.spans)) window.addEventListener(EVENT_DYN_VARS, refresh);
   },
-  renderComponent(comp, host) {
-    if (comp.type !== "InPageProgress") return false;
-    views.get(host)?.leave();
-    const look = displayLook(comp.props);
-    const selector = `[data-lg-inpage-progress="${look}"]`;
-    let root = host.querySelector<HTMLElement>(selector);
-    if (!root) {
-      host.innerHTML = renderProgressPlaceholder(look);
-      root = host.querySelector<HTMLElement>(selector)!;
-    }
-    root.textContent = "";
-    if (!segments.length) {
-      host.hidden = true;
-      root.hidden = true;
-      root.setAttribute("aria-hidden", "true");
-      views.delete(host);
-      return true;
-    }
-    // A replay with a map can reclaim a host previously hidden for lack of one.
-    if (root.hidden && root.hasAttribute("aria-hidden")) host.hidden = false;
-    root.removeAttribute("aria-hidden");
-    markRuleHost(comp, host);
-    const view = drawSteps(root, look, comp.props);
-    views.set(host, view);
-    view.draw(currentStep());
-    return true;
-  },
+  renderComponent: renderPart,
   screenEnter(_index, _section, el) {
     drawViews(el);
     const vertical = el.querySelectorAll<HTMLElement>('[data-lg-inpage-progress="down_page"]');

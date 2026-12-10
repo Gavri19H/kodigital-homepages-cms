@@ -1,6 +1,7 @@
 import { registerDynLibraryTile } from "../../../../admin/leadgen/dynamic/slots";
 import { registerDynComponent, type DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
+import { featureColour, isObject } from "../r6-p12/settings";
 import { displayLook, readProgressProps } from "./model";
 import { renderProgressPlaceholder } from "./render";
 
@@ -13,10 +14,15 @@ export function register(): void {
     validate(node) {
       const issues: DynIssue[] = [];
       readProgressProps(node.props, issues);
+      featureColour(node, issues);
       return issues;
     },
     project(node) {
-      return { props: readProgressProps(node.props), ...partRule(node) };
+      const colour = featureColour(node);
+      const dyn = isObject(node.props) && isObject(node.props.dyn) ? node.props.dyn : {};
+      const gap = isObject(dyn.limit) && dyn.limit.reveal === "one_by_one" ? dyn.limit.gap_s : undefined;
+      return { props: readProgressProps(node.props), ...(colour && { progress_colour: colour }),
+        ...(gap === 0.4 && { progress_gap_s: gap }), ...partRule(node) };
     },
     renderServer(node) {
       return renderProgressPlaceholder(displayLook(node.props));

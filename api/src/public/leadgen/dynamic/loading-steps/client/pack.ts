@@ -6,8 +6,10 @@ import { markRuleHost } from "../../shared/part-rule";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
+import type { LoadingStepsProps } from "../types";
+
 const DEFAULT_STEP_SECONDS = 4;
-type Component = LgComponentConfig & { dyn_id?: string; props: { step_seconds?: number[] } };
+type Component = LgComponentConfig & { dyn_id?: string; props: Partial<LoadingStepsProps> };
 type Visit = { stop(): void; hold(on: boolean): void };
 let parts = new WeakMap<HTMLElement, Component>();
 const visible = new Map<string, Visit[]>();
@@ -57,18 +59,28 @@ function stepDrawer(
     }
     const opacity = waiting ? "0.72" : "1";
     if (row.style.opacity !== opacity) row.style.opacity = opacity;
-    const fill = elapsed >= endMs ? 100 : Math.max(0, (elapsed - startMs) * 100 / durationMs);
+    const time = Math.max(0, Math.min(1, (elapsed - startMs) / durationMs));
+    const curve = props.fill?.curve;
+    let fraction = time;
+    if (curve === "slows_end") fraction = 1 - (1 - time) ** 2;
+    else if (curve === "stops_starts_like_real" && time < 0.75) {
+      const start = time < 0.375 ? 0 : 0.375;
+      fraction = start + Math.min(0.375, 1.5 * (time - start));
+    }
+    const fill = fraction * 100;
     if (lastFill === fill) return;
     lastFill = fill;
     row.style.setProperty("--lg-step-fill", `${fill}%`);
     const value = String(Math.floor(fill));
     if (row.getAttribute("aria-valuenow") !== value) {
       row.setAttribute("aria-valuenow", value);
-      status.textContent = fill === 100 ? "✓" : value + "%";
+      const tick = fill === 100 && props.bars?.tick !== false;
+      const percent = props.fill?.show !== "none" && props.fill?.counts !== "off";
+      status.textContent = tick ? "✓" : percent ? value + "%" : "";
       status.style.color = fill === 100 ? "var(--lg-step-success)" : "";
-      if (fill === 100 && props.tick_appears === "pops") {
+      if (tick && props.tick_appears === "pops") {
         motion?.play(status, [{ transform: "scale(0.5)" }, { transform: "scale(1.15)" }, { transform: "scale(1)" }]);
-      } else if (fill === 100 && props.tick_appears === "fades") {
+      } else if (tick && props.tick_appears === "fades") {
         motion?.play(status, [{ opacity: 0 }, { opacity: 1 }]);
       }
     }
@@ -82,16 +94,24 @@ function startVisit(host: HTMLElement, comp: Component, section: string): Visit 
   const seconds = comp.props.step_seconds;
   let totalMs = 0;
   const rows = Array.from(bars, (row, index) => {
-    const startMs = totalMs;
-    totalMs += (seconds?.[index] ?? DEFAULT_STEP_SECONDS) * 1000;
-    return stepDrawer(row, comp.props, motion, startMs, totalMs);
+    const startMs = comp.props.bars?.order === "together" ? 0 : totalMs;
+    const endMs = startMs + (seconds?.[index] ?? comp.props.fill?.seconds ?? DEFAULT_STEP_SECONDS) * 1000;
+    totalMs = Math.max(totalMs, endMs);
+    return stepDrawer(row, comp.props, motion, startMs, endMs);
   });
   // The finish carries the same host identity and section as l6/client/core.ts:248,368.
   const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
   let start = performance.now();
   let frame: number | undefined;
   let heldAt: number | undefined;
+  const messages = comp.props.fill?.messages;
+  const caption = messages?.length ? host.querySelector<HTMLElement>("[data-lg-step-message]") : null;
   function draw(elapsed: number) {
+    if (messages?.length && caption) {
+      const raw = messages[Math.min(messages.length - 1, Math.floor(elapsed / totalMs * messages.length))]!;
+      const text = window.__LG_DYN__.c("formatText", raw, comp) ?? raw;
+      if (caption.textContent !== text) caption.textContent = text;
+    }
     rows.forEach(paint => paint(elapsed));
   }
   function tick(now: number) {

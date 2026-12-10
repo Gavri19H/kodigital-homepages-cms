@@ -5,9 +5,12 @@ const maxStepTextLength = 120;
 export type ProgressLook = (typeof looks)[number];
 export type InPageProgressProps = {
   look?: ProgressLook;
+  current?: number;
+  size?: "small" | "medium";
+  labels?: "under" | "hidden";
   done_steps?: "tick" | "filled" | "number";
   step_texts?: string[];
-  current_step_from?: "screens" | "value";
+  current_step_from?: "screens" | "value" | "fixed";
   current_step_value?: VarRef;
   fills_current_step?: "on_open" | "at_once";
   fill_seconds?: number;
@@ -62,11 +65,20 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
         result.step_texts = texts;
       }
     } else if (key === "current_step_from") {
-      if (value === "screens" || value === "value") result.current_step_from = value;
+      if (value === "screens" || value === "value" || value === "fixed") result.current_step_from = value;
       else issues.push({
         path: "props.current_step_from", code: "invalid_progress_source",
-        message: "Choose From where the visitor is or From a value for the current step.",
+        message: "Choose A fixed step, From where the visitor is or From a value.",
       });
+    } else if (key === "current") {
+      if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 8) result.current = value;
+      else issues.push({ path: "props.current", code: "invalid_progress_step", message: "Pick one of the eight steps." });
+    } else if (key === "labels") {
+      if (value === "under" || value === "hidden") result.labels = value;
+      else issues.push({ path: "props.labels", code: "invalid_progress_labels", message: "Choose Under the steps or Hidden." });
+    } else if (key === "size") {
+      if (value === "small" || value === "medium") result.size = value;
+      else issues.push({ path: "props.size", code: "invalid_progress_size", message: "Choose Small or Medium." });
     } else if (key === "current_step_value") {
       if (typeof value === "string" && parseVarRef(value)) result.current_step_value = value;
     } else if (key === "fills_current_step") {
