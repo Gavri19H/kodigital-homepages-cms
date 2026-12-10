@@ -200,13 +200,9 @@ const bindings: Record<ControlId, Binding> = {
     ...partKey("K6a-07", "TextBlock"), absentOption: "All at once",
     valueMap: [{ option: "All at once", stored: "all_once" }, { option: "Typed out", stored: "typed_out" }],
   },
-  // R5-D: dynamic/l3/options.ts:863–867,891–895 store and draw the Text part's soft box (K6a-05). None removes it
-  // and, as the validator requires (options.ts:868–871), any K6a-06 shape saved with it.
-  "part-text/style/background": {
-    ...partKey("K6a-05", "TextBlock"), forTypes: ["TextBlock"], absentOption: "None",
-    valueMap: [{ option: "None", stored: "none" }, { option: "Soft box in a theme colour", stored: "soft_box_theme_colour" }],
-    clears: { None: ["props.dyn.text_look.box_shape"] },
-  },
+  // R5-D2 (ruling C-5): admin/leadgen/dynamic/l3/text-image.ts textBox offers None / Soft box / Soft pill and writes
+  // K6a-05 with K6a-06 in one change. The Box shape row stays pending: a shape alone fails (options.ts:868–871).
+  ...groupFields("part-text", "text_look", ["style/background"]),
   ...std("part-highlight"),
   // highlight/model.ts:38–69 accepts plain text in these four optional fields.
   "part-highlight/content/before-the-number": { ...statField("K6b-34"), absentOption: "" },

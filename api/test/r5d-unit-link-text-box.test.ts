@@ -1,10 +1,11 @@
 // R5-D fail-before/pass-after on the stored shapes of the Walk hand build (quote lgq_01M99DB8M0K7Y53H7NS2S9TE17).
 // 1. Walk 15's unit link opened from the Sections list (no quote on the page) lists Walk 14 by name and keeps it.
-// 2. The BMI badge Text part gets the catalogue's Background control (K6a-05), drawn as a filled box for visitors.
+// 2. The BMI badge Text part: Background None / Soft box / Soft pill (ruling C-5), drawn filled for visitors.
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { groups as adminGroups } from "../src/admin/leadgen/dynamic/l2/units";
 import * as slots from "../src/admin/leadgen/dynamic/slots";
+import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { studioDynClient, studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -12,7 +13,8 @@ import * as specs from "../src/admin/leadgen/inspector/spec";
 import { spec as partsContent } from "../src/admin/leadgen/inspector/spec/parts-content";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
-import { dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -109,45 +111,66 @@ function badge(dyn: Record<string, unknown> = {}): Part {
 function openText(node: Part) {
   const html = renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["part-text"] });
   const document = miniDocument(`<html><head></head><body><aside id="lg-studio-inspector" hidden></aside>${html}</body></html>`);
-  const window = { __LG_STUDIO_DYN__: { _groups: {}, group() {} } };
+  const implementations: Record<string, unknown> = {};
+  const window = { __LG_STUDIO_DYN__: { _groups: implementations, group: (key: string, group: unknown) => { implementations[key] = group; } } };
   const scope = { document, window, selectedNode: () => node, Event, URL, MutationObserver: class { observe() {} } };
+  const definition = dynInspectorGroups().find(group => group.key === "text_look")!;
+  expect(definition).toBeDefined();
+  runInNewContext("(function () {" + definition.script + "}());", scope);
   const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", scope);
   Object.assign(client, { studio: { selected: () => node, state: () => ({}), on() {} } });
   client.select(node);
   const field = document.querySelector('[data-insp-control="part-text/style/background"]')!;
-  return { client, field };
+  const choose = (value: string) => {
+    const radios = field.querySelectorAll("[data-l3-text-box]");
+    for (const radio of radios) radio.checked = radio.value === value;
+    radios.find((radio: MiniNode) => radio.checked)!.fire("change");
+  };
+  const shown = () => field.querySelectorAll("[data-l3-text-box]").find((radio: MiniNode) => radio.checked)?.value;
+  return { client, choose, shown };
 }
 
-function pick(field: MiniNode, label: string) {
-  const button = field.querySelectorAll("[data-insp-option]").find((item: MiniNode) => item.getAttribute("data-insp-option") === label);
-  expect(button, label).toBeDefined();
-  button!.click();
-}
-
-it("binds the Text part's Background to the stored soft box and draws it filled for visitors", () => {
+it("offers None / Soft box / Soft pill; Soft pill stores the box and its shape in one change, never the shape alone", () => {
   expect(partsContent.pending).not.toContain("part-text/style/background");
+  // A shape alone still fails (fbc-6a-30), so the Box shape row stays pending (fbc-4-13).
+  expect(partsContent.pending).toContain("part-text/style/box-shape");
   const node = badge();
   const original = JSON.stringify(node);
-  const { client, field } = openText(node);
+  const { client, choose, shown } = openText(node);
+  expect(shown()).toBe("none");
   expect(JSON.stringify(client.collect(node).record)).toBe(original);
-  pick(field, "Soft box in a theme colour");
+  choose("none");
+  expect(client.collect(node).changed).toBe(false);
+  choose("pill");
   const edited = client.collect(node);
   expect(edited.changed).toBe(true);
-  expect(edited.record.props.dyn).toEqual({ ...node.props.dyn, text_look: { background: "soft_box_theme_colour" } });
+  expect(edited.record.props.dyn).toEqual({ ...node.props.dyn, text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
   expect(validateSectionContent({ components: [edited.record] } as never).errors).toEqual([]);
-  const look = dynOptionGroups().find(group => group.key === "text_look")!;
-  const style = look.serverAttrs!(edited.record.props.dyn!.text_look, edited.record as never).style;
-  expect(style).toContain("background:color-mix(");
-  expect(style).toContain("padding:");
 });
 
-it("None removes the soft box and the shape saved with it", () => {
-  const node = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
-  expect(validateSectionContent({ components: [node] } as never).errors).toEqual([]);
-  const { client, field } = openText(node);
-  expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
-  pick(field, "None");
-  const edited = client.collect(node).record;
-  expect((edited.props.dyn as { text_look?: unknown }).text_look ?? {}).toEqual({});
-  expect(validateSectionContent({ components: [edited] } as never).errors).toEqual([]);
+it("reads a stored pill, writes nothing on open or re-pick, Soft box drops the shape and None clears both", () => {
+  const stored = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
+  const original = JSON.stringify(stored);
+  const pill = openText(stored);
+  expect(pill.shown()).toBe("pill");
+  pill.choose("pill");
+  expect(JSON.stringify(pill.client.collect(stored).record)).toBe(original);
+  pill.choose("box");
+  const box = pill.client.collect(stored).record;
+  expect(box.props.dyn!.text_look).toEqual({ background: "soft_box_theme_colour" });
+  expect(validateSectionContent({ components: [box] } as never).errors).toEqual([]);
+
+  const again = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
+  const none = openText(again);
+  none.choose("none");
+  const cleared = none.client.collect(again).record;
+  expect(cleared.props.dyn).toEqual({ vars: again.props.dyn!.vars });
+  expect(validateSectionContent({ components: [cleared] } as never).errors).toEqual([]);
+});
+
+it("draws a stored Soft pill as a filled pill for visitors", () => {
+  const text = badge({ text_look: { background: "soft_box_theme_colour", box_shape: "pill" } });
+  const html = renderComponent(text as never, defaultFunnelDesign);
+  expect(html).toContain("background:color-mix(in srgb,var(--lg-dyn-role-brand_primary,transparent) 8%,");
+  expect(html).toContain("border-radius:var(--lg-radius-full)");
 });
