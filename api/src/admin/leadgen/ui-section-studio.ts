@@ -91,7 +91,9 @@ import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
-import { STUDIO_SCREEN_ENTRIES, renderScreenNav, screenHostScript } from "./inspector/screen-host";
+import { renderScreenNav, screenHostScript } from "./inspector/screen-host";
+// INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
+import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
