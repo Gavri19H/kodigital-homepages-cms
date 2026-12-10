@@ -86,6 +86,31 @@ const planBindings: Record<string, Binding> = {
   [style + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [style + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
   [style + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },
+  // keys/9a.ts K9a-02, -07, -08, -10, -11; l9/client/plans.ts:90-114 and pack.ts:285 draw an absent field
+  // exactly as the absent option (plain price, regular size, one under another, still ribbon, tap picks).
+  [style + "price-look"]: {
+    kind: "scalar", owner: "part", path: "props.plan_cards_look.price_look", key: "K9a-02", absentOption: "Plain", valueMap: [
+      { option: "Plain", stored: "plain" }, { option: "Price tag", stored: "price_tag" },
+      { option: "Big digits, small cents", stored: "big_digits_small_cents" },
+    ],
+  },
+  [style + "size"]: {
+    kind: "scalar", owner: "part", path: "props.plan_cards_look.size", key: "K9a-07", absentOption: "Regular", valueMap: [
+      { option: "Compact", stored: "compact" }, { option: "Regular", stored: "regular" }, { option: "Large", stored: "large" },
+    ],
+  },
+  [style + "columns-on-desktop"]: {
+    kind: "scalar", owner: "part", path: "props.plan_cards_look.columns_desktop", key: "K9a-08", absentOption: "One under another",
+    valueMap: [{ option: "One under another", stored: "one_under_another" }, { option: "Side by side", stored: "side_side" }],
+  },
+  [animation + "most-popular-ribbon"]: {
+    kind: "scalar", owner: "part", path: "props.plan_cards_look.most_popular_ribbon", key: "K9a-10", absentOption: "Still",
+    valueMap: [{ option: "Still", stored: "still" }, { option: "Gentle pulse", stored: "gentle_pulse" }],
+  },
+  [action + "tapping-a-plan"]: {
+    kind: "scalar", owner: "part", path: "props.plan_cards_look.tap_action", key: "K9a-11", absentOption: "Picks it",
+    valueMap: [{ option: "Picks it", stored: "picks" }, { option: "Picks it and opens the checkout", stored: "picks_opens_checkout" }],
+  },
 };
 
 const checkoutContent = checkout + "/content/";
@@ -223,16 +248,11 @@ const exitPrerequisites: Readonly<Record<string, string>> = {
 const noPartKey = "Only the shared checkout theme has this setting. A change here must apply to this part only.";
 const pendingReasons: Record<string, string> = {
   [content + "line-under-the-button-follows-the-picked-plan"]: "L9a-33 supplies K9a-01 and the picked-plan tokens.",
-  [style + "price-look"]: "L9a-32 supplies K9a-02.",
   [style + "badge-look"]: "L9a-30 supplies K9a-03.",
   [style + "badge-and-tag-on-plans-not-picked"]: "L9a-30 supplies K9a-04.",
   [style + "ribbon-look"]: "L9a-32 supplies K9a-05.",
   [style + "ribbon-colour"]: "L9a-32 supplies K9a-06.",
-  [style + "size"]: "L9a-32 supplies K9a-07.",
-  [style + "columns-on-desktop"]: "L9a-31 supplies K9a-08.",
   [animation + "when-a-plan-is-picked"]: "L9a-31 supplies K9a-09.",
-  [animation + "most-popular-ribbon"]: "L9a-32 supplies K9a-10.",
-  [action + "tapping-a-plan"]: "L9a-34 supplies K9a-11.",
   [style + "picked-plan"]: "L9a-31 adds Circle on the left to theme key K9a-38. " + noPartKey,
   [style + "old-price"]: noPartKey,
   [style + "old-price-colour"]: noPartKey,
