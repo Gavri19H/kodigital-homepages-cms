@@ -29,6 +29,8 @@ export type L12Screen = {
   quiz_end?: true;
   header?: "hide";
   logo?: "hide";
+  // W2-J (C-8): Screen settings › Back button = Hide on this screen (absent = theme).
+  back_button?: "hide";
   background?: "role" | "image";
   background_role?: FunnelTokenRole;
   background_media?: string;
@@ -60,7 +62,7 @@ export type L12Prefill = { param: string; question: string };
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
 const screenKeys = new Set([
   "section", "back", "stay", "report_name", "address", "show_when", "quiz_end",
-  "header", "logo", "background", "background_role", "background_media", "keep_on_top",
+  "header", "logo", "back_button", "background", "background_role", "background_media", "keep_on_top",
 ]);
 const ruleKeys = new Set(["match", "conditions"]);
 const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
@@ -295,7 +297,7 @@ function isMediaKey(value: unknown): value is string {
 }
 
 function validateScreenLook(screen: Record<string, unknown>, path: string): DynIssue[] {
-  const { header, logo, background, background_role, background_media, keep_on_top } = screen;
+  const { header, logo, back_button, background, background_role, background_media, keep_on_top } = screen;
   const issues: DynIssue[] = [];
   function report(field: string, instruction: string) {
     const label = validScreenId(screen.section) ? `screen "${screen.section}"` : "this screen";
@@ -303,6 +305,9 @@ function validateScreenLook(screen: Record<string, unknown>, path: string): DynI
   }
   if (header !== undefined && header !== "hide") report("header", "choose Theme or Hide on this screen for Header");
   if (logo !== undefined && logo !== "hide") report("logo", "choose Theme or Hide on this screen for Logo");
+  if (back_button !== undefined && back_button !== "hide") {
+    report("back_button", "choose Theme or Hide on this screen for Back button");
+  }
   if (background !== undefined && background !== "role" && background !== "image") {
     report("background", "choose Theme, A theme colour or An image for Background");
   }
@@ -446,14 +451,14 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
       projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when, quiz_end,
-        header, logo, background, keep_on_top, background_role, background_media }) => {
+        header, logo, back_button, background, keep_on_top, background_role, background_media }) => {
         const backgroundUrl = background === "image" ? mediaUrl(background_media) : null;
         return {
           section, ...(back !== undefined && { back }), ...(stay && { stay }),
           ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
           ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
           ...(quiz_end && { quiz_end }),
-          ...(header && { header }), ...(logo && { logo }),
+          ...(header && { header }), ...(logo && { logo }), ...(back_button && { back_button }),
           ...(background && { background }), ...(background === "role" && { background_role }),
           ...(backgroundUrl && { background_url: backgroundUrl }), ...(keep_on_top && { keep_on_top }),
         };
@@ -463,7 +468,7 @@ export const flowArea: DynQuoteAreaDef = {
         projected.nav_pack = "/lg/runtime/dyn/" + pack.file;
       }
       const progressPack = LG_DYN_PACKS["l6-progress"];
-      if (progressPack && value.screens.some(screen => screen.header || screen.logo)) {
+      if (progressPack && value.screens.some(screen => screen.header || screen.logo || screen.back_button)) {
         projected.progress_pack = "/lg/runtime/dyn/" + progressPack.file;
       }
       const stickPack = LG_DYN_PACKS["l3-stick"];

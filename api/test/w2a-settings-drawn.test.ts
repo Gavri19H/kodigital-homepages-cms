@@ -129,19 +129,19 @@ describe("a hidden progress row beside Back", () => {
     },
   };
 
-  async function boot(width: number, backShown: boolean) {
+  async function boot(width: number, backShown: boolean, backHiddenHere = false) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.setContent(`<!doctype html><html><head></head><body>${LIVE_ROW}</body></html>`);
       const packs = progressArea.packs.map(name => LG_DYN_PACKS[name]!.js);
-      return await page.evaluate(({ engineJs, packs, progress, backShown }) => {
+      return await page.evaluate(({ engineJs, packs, progress, backShown, backHiddenHere }) => {
         (0, eval)(engineJs);
         for (const js of packs) (0, eval)(js);
         const back = document.querySelector(".lg-back");
         if (back) back.hidden = !backShown;
         const sections = ["s1", "s2", "s3"].map(id => ({ section_public_id: id, components: [] }));
         (globalThis as unknown as { __LG_DYN__: { c(hook: string, engine: unknown): void } }).__LG_DYN__.c("boot", {
-          config: { sections, dyn: { quote: { progress } } }, answers: () => ({}), current: () => 1, sectionEl: () => null,
+          config: { sections, dyn: { quote: { progress, ...(backHiddenHere && { flow: { screens: [{ section: "s2", back_button: "hide" }] } }) } } }, answers: () => ({}), current: () => 1, sectionEl: () => null,
         });
         const region = document.querySelector('[data-frame-region="progress"]')!;
         const main = region.querySelector(".lg-frame-progress-main");
@@ -152,7 +152,7 @@ describe("a hidden progress row beside Back", () => {
           barsHeight: main ? main.getBoundingClientRect().height : -1,
           backVisible: back ? back.getBoundingClientRect().height > 0 && getComputedStyle(back).visibility !== "hidden" : false,
         };
-      }, { engineJs: LG_DYN_ENGINE_JS, packs, progress, backShown });
+      }, { engineJs: LG_DYN_ENGINE_JS, packs, progress, backShown, backHiddenHere });
     } finally {
       await page.close();
     }
@@ -166,5 +166,11 @@ describe("a hidden progress row beside Back", () => {
   it.each([390, 1280])("Chromium %ipx: with Back hidden too, the whole row takes no space", async width => {
     const row = await boot(width, false);
     expect(row).toMatchObject({ withBack: true, hidden: true, regionHeight: 0 });
+  });
+
+  // R6-INT: W2-J's per-screen Back hide on the same screen counts as Back hidden: the row takes no space.
+  it.each([390, 1280])("Chromium %ipx: with Back hidden on this screen (Screen settings), the whole row takes no space", async width => {
+    const row = await boot(width, true, true);
+    expect(row).toMatchObject({ withBack: true, hidden: true, regionHeight: 0, backVisible: false });
   });
 });

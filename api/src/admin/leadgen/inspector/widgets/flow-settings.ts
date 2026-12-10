@@ -10,6 +10,7 @@ export const WIDGET_IDS = ["flow-screen", "progress-steps"] as const;
 const flowControls = {
   header: "look/header",
   logo: "look/logo",
+  back_button: "look/back-button",
   background: "look/background",
   keep_on_top: "look/keep-on-top-while-scrolling-this-screen-overrides-the-funnel",
   back: "flow/back",
@@ -516,6 +517,7 @@ const flowScript = `
         break;
       case 'header':
       case 'logo':
+      case 'back_button':
         chips(view, row[view.key], ['', 'hide']);
         break;
       case 'keep_on_top':

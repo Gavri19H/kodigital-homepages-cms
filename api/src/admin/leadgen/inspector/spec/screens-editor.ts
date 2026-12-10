@@ -178,6 +178,7 @@ function progressSteps(id: ControlId, field: string) {
 
 flowScreen(look("Header"), "header");
 flowScreen(look("Logo"), "logo");
+flowScreen(look("Back button"), "back_button");
 flowScreen(look("Background"), "background");
 flowScreen(look('Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")'), "keep_on_top");
 flowScreen(flow("Back"), "back", flow("Chosen screen"));
