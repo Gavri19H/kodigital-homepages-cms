@@ -4876,9 +4876,18 @@ function studioInspectorClient(live: boolean): string {
     inspectorApi.studio.on('change', function () { inspectorApi.refreshChanges(true); });
     inspectorApi.refreshChanges(true);
   }
+  // The strip inputs are the one headline store (§5.2). V2 reads and writes them as the section's text columns.
+  var stripTextIds = { headline_text: 'lg-section-headline', subheadline_text: 'lg-section-subheadline' };
+  function withStripText(record) {
+    Object.keys(stripTextIds).forEach(function (key) {
+      var el = document.getElementById(stripTextIds[key]);
+      if (el) { record[key] = el.value; }
+    });
+    return record;
+  }
   function readSectionRecord() {
     var open = openStudioSectionRecord();
-    if (open) { return open; }
+    if (open) { return withStripText(open); }
     if (hasSectionLoader ? !dynSectionReady : !sectionColumnsLoaded) {
       // With no classic section group, the first V2 section control owns the detail read.
       if (!hasSectionLoader && !sectionColumnRequest) {
@@ -4898,7 +4907,7 @@ function studioInspectorClient(live: boolean): string {
       }
       return null;
     }
-    return withSectionInputs(sectionRecordFields(state));
+    return withStripText(withSectionInputs(sectionRecordFields(state)));
   }
   function sectionField(record, key) {
     return record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
@@ -4916,6 +4925,14 @@ function studioInspectorClient(live: boolean): string {
     return edited == null && !Object.keys(next).length ? edited : next;
   }
   function copySectionFields(target, record, paths) {
+    // WC-4 (INT-M18): the strip inputs are the one headline store; copy the edited text columns into them.
+    if (target === state) {
+      Object.keys(stripTextIds).forEach(function (key) {
+        var el = paths.indexOf(key) !== -1 && document.getElementById(stripTextIds[key]);
+        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; }
+        if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
+      });
+    }
     var changed = false;
     var previousOverrides = target.design_overrides;
     paths.forEach(function (path) {

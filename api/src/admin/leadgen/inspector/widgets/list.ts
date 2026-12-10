@@ -3,10 +3,25 @@ import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "list";
 
-type ListField = { key: string; label: string; kind: "text" | "num" | "media" | "value-ref" | "rule" };
+type ListField = {
+  key: string; label: string; kind: "text" | "num" | "media" | "value-ref" | "rule" | "choice" | "num-ref";
+  /** choice: the drawn options and the exact JSON each stores. Another stored value shows "Custom (kept)" in its cell. */
+  options?: readonly { label: string; stored: unknown }[];
+  /** The field is left out of a new row (an optional stored key). */
+  optional?: true;
+  /** choice: the option label shown for an absent key; picking it deletes the key. */
+  absent?: string;
+};
 
 export type ListConfig =
-  | { mode: "values"; path: string; max?: number; row?: "text" | "pair" | { fields: readonly ListField[] } }
+  | { mode: "values"; path: string; max?: number; min?: number; row?: "text" | "pair" | { fields: readonly ListField[] };
+      /** false: rows keep their stored order (no ↑ ↓). */
+      move?: false;
+      /** Rows referenced by index from another list (each entry's `key`) cannot be removed, nor can rows before them. */
+      guard?: { path: string; key: string };
+      /** An optional settings object the validator requires whole. Saving rows into an absent one first stores `value`
+       *  there; the binding also owns `path`. */
+      parent?: { path: string; value: unknown } }
   | { mode: "children" }
   | { mode: "link"; to: string }
   // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
@@ -57,7 +72,11 @@ registerInspectorWidget({
       }
       var blank = {};
       row.fields.forEach(function (field) {
+        if (field.optional) return;
         if (field.kind === 'text') put(blank, field.key, '');
+        // WC-4: required row fields start valid (l6/visual-model.ts:367–369,466–468).
+        if (field.kind === 'num-ref') put(blank, field.key, { num: 0 });
+        if (field.kind === 'choice' && field.options && field.options.length) put(blank, field.key, cloneRecord(field.options[0].stored));
       });
       return { blank: blank, fields: row.fields };
     }
@@ -119,7 +138,17 @@ registerInspectorWidget({
   }
 
   var emptyDisplay = { text: '', num: '', media: 'No picture', 'value-ref': 'No value', rule: 'Always' };
-  function typedDisplay(kind, value) {
+  function typedDisplay(kind, value, field) {
+    if (kind === 'choice') {
+      if (value === undefined) return field.absent !== undefined ? field.absent : field.optional ? '' : undefined;
+      var json = JSON.stringify(value);
+      var match = (field.options || []).filter(function (option) { return JSON.stringify(option.stored) === json; })[0];
+      return match ? match.label : 'Custom (kept)';
+    }
+    if (kind === 'num-ref') {
+      if (value === undefined) return '';
+      kind = 'value-ref';
+    }
     if (value === undefined) return emptyDisplay[kind];
     if (kind === 'text') return typeof value === 'string' ? value : undefined;
     if (kind === 'num') return typeof value === 'number' ? String(value) : undefined;
@@ -152,7 +181,7 @@ registerInspectorWidget({
       })) return;
     } else if (Object.keys(item).length && !fields.some(function (field) { return own(item, field.key); })) return;
     var displays = fields.map(function (field) {
-      return shape.cells ? readPath(item, field.key) : typedDisplay(field.kind, own(item, field.key) ? item[field.key] : undefined);
+      return shape.cells ? readPath(item, field.key) : typedDisplay(field.kind, own(item, field.key) ? item[field.key] : undefined, field);
     });
     if (displays.indexOf(undefined) === -1) return displays;
   }
@@ -186,6 +215,70 @@ registerInspectorWidget({
     else entry.ready.then(show, function () {});
   }
 
+  // WC-4: inline cells that store a whole value (a choice's JSON or a {num} ValueRef) on the row.
+  function setInline(draft, index, key, value) {
+    var item = draft.rows[index];
+    if (JSON.stringify(value) === JSON.stringify(item[key])) return;
+    draft.edited = true;
+    if (value === undefined) delete item[key];
+    else put(item, key, cloneRecord(value));
+    if (draft.inlineEdits) {
+      if (!draft.inlineEdits.has(index)) draft.inlineEdits.set(index, new Set());
+      draft.inlineEdits.get(index).add(key);
+    }
+  }
+  function choiceField(parent, draft, index, field, display) {
+    var item = draft.rows[index];
+    var original = item[field.key];
+    var select = document.createElement('select');
+    select.className = 'form-select';
+    select.setAttribute('aria-label', field.label + ' ' + (index + 1));
+    var options = (field.absent !== undefined ? [{ label: field.absent, stored: undefined }] : []).concat(field.options || []);
+    if (display === 'Custom (kept)' || (display === '' && field.optional)) {
+      var kept = document.createElement('option');
+      kept.value = '-1';
+      kept.textContent = display || '—';
+      select.appendChild(kept);
+    }
+    options.forEach(function (option, at) {
+      var el = document.createElement('option');
+      el.value = String(at);
+      el.textContent = option.label;
+      select.appendChild(el);
+      if (option.label === display) select.value = String(at);
+    });
+    if (display === 'Custom (kept)' || (display === '' && field.optional)) select.value = '-1';
+    function edit() {
+      var at = parseInt(select.value, 10);
+      setInline(draft, index, field.key, at === -1 ? original : options[at].stored);
+    }
+    select.addEventListener('change', edit);
+    select.addEventListener('input', edit);
+    parent.appendChild(select);
+  }
+  function numRefField(parent, draft, index, field) {
+    var item = draft.rows[index];
+    var original = item[field.key];
+    var input = document.createElement('input');
+    input.setAttribute('type', 'number');
+    input.setAttribute('step', 'any');
+    input.setAttribute('aria-label', field.label + ' ' + (index + 1));
+    input.className = 'form-input';
+    input.value = original && typeof original.num === 'number' ? String(original.num) : '';
+    var displayed = input.value;
+    function edit() {
+      if (input.validity && input.validity.badInput) return;
+      if (input.value === displayed) { setInline(draft, index, field.key, original); return; }
+      if (input.value === '') return;
+      var value = Number(input.value);
+      if (!isFinite(value)) return;
+      setInline(draft, index, field.key, { num: value });
+    }
+    input.addEventListener('input', edit);
+    input.addEventListener('change', edit);
+    parent.appendChild(input);
+  }
+
   function drawTypedFields(parent, draft, item, index) {
     var fields = draft.shape.fields;
     var displays = rowDisplays(draft.shape, item);
@@ -194,6 +287,19 @@ registerInspectorWidget({
       return;
     }
     fields.forEach(function (field, column) {
+      var value = item[field.key];
+      var number = field.kind === 'num-ref' && (value === undefined || (value && typeof value.num === 'number'));
+      if (field.kind === 'choice' || number) {
+        var box = document.createElement('label');
+        var caption = document.createElement('span');
+        caption.className = 'form-label';
+        caption.textContent = field.label;
+        box.appendChild(caption);
+        parent.appendChild(box);
+        if (number) numRefField(box, draft, index, field);
+        else choiceField(box, draft, index, field, displays[column]);
+        return;
+      }
       var inline = field.kind === 'text' || field.kind === 'num';
       var cell = document.createElement(inline ? 'label' : 'div');
       var label = document.createElement('span');
@@ -206,12 +312,22 @@ registerInspectorWidget({
         var summary = document.createElement('span');
         summary.textContent = displays[column];
         cell.appendChild(summary);
-        var value = item[field.key];
-        if (field.kind === 'value-ref' && value && value.var) showValueName(summary, value.var, draft.quoteId);
+        if ((field.kind === 'value-ref' || field.kind === 'num-ref') && value && value.var) showValueName(summary, value.var, draft.quoteId);
+        // WC-4: a picked variable on a num-ref cell is kept as is; the row editor for it is not bound yet.
+        if (field.kind === 'num-ref') return;
         button(cell, 'Edit', 'Edit ' + field.label + ' ' + (index + 1), function () {
           api.populate(panel.getAttribute('data-insp-entry'), activeRecord, { row: index });
         });
       }
+    });
+  }
+
+  // WC-4: a removal shifts later indices, e.g. props.scale.zone_messages[].zone (l6/visual-model.ts:409–425).
+  function guarded(draft, index) {
+    var guard = draft.guard;
+    var refs = guard && readPath(draft.owner, guard.path);
+    return Array.isArray(refs) && refs.some(function (ref) {
+      return ref && typeof ref[guard.key] === 'number' && ref[guard.key] >= index;
     });
   }
 
@@ -246,15 +362,17 @@ registerInspectorWidget({
         current.rows.splice(index + offset, 0, moved);
         current.changed(index + offset);
       }
-      button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
-      button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
+      if (draft.move) {
+        button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
+        button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
+      }
       var remove = button(actions, 'Remove', 'Remove item ' + (index + 1), function () {
         var current = draft.forRowChange();
         if (!current || index >= current.rows.length) return;
         current.rows.splice(index, 1);
         current.changed(Math.min(index, current.rows.length - 1));
       });
-      remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2);
+      remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2) || rows.length <= draft.min || guarded(draft, index);
       list.appendChild(row);
       if (index === focusIndex) focusTarget = fields.querySelector('input, button') || remove;
     });
@@ -300,6 +418,7 @@ registerInspectorWidget({
 
     var draft = { owner: record, engineOwner: engineOwner, path: path, original: original, quoteId: ctx.quoteId,
       rows: JSON.parse(original), edited: false, max: config.max === undefined ? Infinity : config.max,
+      min: config.min === undefined ? 0 : config.min, move: config.move !== false, guard: config.guard,
       fixed: fixed, tableHeadings: tableHeadings,
       shape: shape, list: document.createElement('ol') };
     if (tableHeadings && stored === undefined) draft.rows = ['', ''];
@@ -307,7 +426,7 @@ registerInspectorWidget({
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
-    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word' };
+    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word', 'props.scale.zones': 'zone', 'props.store_badges': 'badge' };
     var noun = (shape.fields && typedNouns[path]) || nouns[config.path.split('.').pop()] || 'item';
     if (shape.cells) noun = 'row';
     if (tableHeadings) noun = 'column';
@@ -568,6 +687,8 @@ registerInspectorWidget({
       if (draft.tableHeadings && rows && rows.length < 2) throw new Error('Add a label column and at least one value column.');
       if (draft.rows.length > draft.max) throw new Error('Keep at most ' + draft.max + ' items.');
       if (draft.inlineEdits) return; // Its touched fields are already on the scratch.
+      var parent = ctx.config.parent;
+      if (parent && readPath(scratch, parent.path) === undefined) writePath(scratch, parent.path, cloneRecord(parent.value));
       writePath(scratch, path, rows);
       if ((path === 'props.dyn.compare.left_chips' || path === 'props.dyn.compare.right_chips') && Array.isArray(previous)) {
         var compare = scratch.props.dyn.compare;

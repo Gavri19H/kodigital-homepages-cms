@@ -1,7 +1,8 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { RATING_DEFAULTS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { std } from "../../engine";
-import type { ScalarBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-rating";
@@ -9,6 +10,21 @@ const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, bindin
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Rating")));
 const avatarValue = `${entry}/content/value`;
 const values = `${entry}/content/values-from-answers`;
+const badges = `${entry}/content/store-badges`;
+// K7a-44, l6/rating.ts:14–18,51–72: one or two rows { store: app_store | google_play, score: 1–8 characters }, each
+// store once. Rows keep their order; the drawn add caption is "+ Add badge".
+const badgesKey = KEYS_7A.find(key => key.id === "K7a-44");
+if (!badgesKey || badgesKey.record !== "part-type:Rating") throw new Error("Missing Rating store badges key K7a-44");
+const badgesConfig = {
+  mode: "values", path: "props.store_badges", min: 1, max: 2,
+  row: { fields: [
+    { key: "store", label: "Store", kind: "choice", options: [
+      { label: "App Store", stored: "app_store" }, { label: "Google Play", stored: "google_play" },
+    ] },
+    { key: "score", label: "Score", kind: "text" },
+  ] },
+} as const satisfies ListConfig;
+if (badgesKey.path !== badgesConfig.path) throw new Error("K7a-44 moved from " + badgesConfig.path);
 const countUp = KEYS_7A.find(key => key.id === "K7a-19");
 if (!countUp || countUp.record !== "part") throw new Error("Missing Rating count-up key K7a-19");
 
@@ -34,6 +50,9 @@ export const part: EntrySpecPart = {
       config: { groupKey: "l6_rating" },
     },
     [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    [badges]: {
+      kind: "widget", owner: "part", widget: "list", covers: [badges], owns: [badgesConfig.path], config: badgesConfig,
+    } satisfies WidgetBinding,
     // dynamic/l6/rating.ts:133–135,141–143,169–171.
     [entry + "/content/score"]: { ...ratingKey("K7a-42"), absentOption: "" },
     [entry + "/content/line-under-the-stars"]: { ...ratingKey("K7a-43"), absentOption: "" },
@@ -60,7 +79,6 @@ export const part: EntrySpecPart = {
   },
   pendingReasons: {
     [`${entry}/content/avatar-shows`]: "NEEDS: L1-G4-21. K7a-51 requires a picked picture, letter or variable when switching the avatar source.",
-    [`${entry}/content/store-badges`]: "NEEDS: L1-G4-22. K7a-44 rows require a distinct picked store (App Store or Google Play) and its score (l6/rating.ts:51–72).",
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Rating look.",
     [`${entry}/style/look`]: "NEEDS: L1-G4-21. Switching K7a-46 to an avatar look on the default Rating also requires a picked avatar (l6/rating.ts:153–157).",
     [`${entry}/style/star-colour`]: "NEEDS: a Rating theme-role option for “Pick a theme colour”. The stored colour accepts success and accent.",

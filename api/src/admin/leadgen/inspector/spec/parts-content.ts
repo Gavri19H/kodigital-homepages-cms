@@ -139,6 +139,13 @@ const dividerKind = divider + "/content/kind";
 const bindings: Record<ControlId, Binding> = {
   ...headlineBindings("part-headline", "Theme: Text"),
   ...headlineBindings("part-subheadline", "Theme: Muted text"),
+  // ui-section-studio.ts SAVE_FIELD_CONTROL_IDS: a bound headline node renders the section's own text column, edited
+  // through the strip input that the section save reads. The required headline has no absent value; an empty
+  // subheadline is saved as null (sections.ts validateSection).
+  "part-headline/content/headline": { kind: "scalar", owner: "section", path: "headline_text", key: "existing:headline_text" },
+  "part-subheadline/content/subheadline": {
+    kind: "scalar", owner: "section", path: "subheadline_text", key: "existing:subheadline_text", absentOption: "",
+  },
   // dynamic/l3/options.ts:873–876 accepts weight on QuestionHeadline.
   "part-headline/style/weight": {
     ...partKey("K6a-03", "QuestionHeadline"), absentOption: "Theme",
@@ -367,18 +374,34 @@ const bindings: Record<ControlId, Binding> = {
     kind: "scalar", owner: "part", path: "design_overrides.iconColor", key: "existing:design_overrides.iconColor",
     colour: "theme-role", absentOption: "Theme: Success",
   },
+  // registry.ts:161 and content-schema.ts TrustBar items: each badge is { icon?, text }. Only TrustBar stores the list.
+  [trust + "/content/badges"]: {
+    kind: "widget", owner: "part", widget: "list", covers: [trust + "/content/badges"], owns: ["props.items"],
+    config: { mode: "values", path: "props.items", row: "pair" }, forTypes: ["TrustBar"],
+  },
+  // Walk 39/41/42 store layout.align on their reassurance and secure-badge TextBlocks (content-schema.ts:2481–2490).
+  [trust + "/style/alignment"]: {
+    ...alignment, forTypes: ["TextBlock"], valueMap: alignment.valueMap!.filter(item => item.option !== "Right"),
+  },
   [trust + "/animation/logos"]: {
     ...partKey("K6b-29", "LogoStrip"), forTypes: ["LogoStrip"], absentOption: "Still",
     valueMap: [{ option: "Still", stored: "still" }, { option: "Scroll slowly in a loop", stored: "scroll_loop" }],
   },
   ...std(legal),
   // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
-  // NEEDS: per-type text paths for this control. A legal TextBlock reads props.text (presets.ts:5104).
+  // A legal TextBlock (the walk and walk-fit legal lines) reads props.text (presets.ts:5104).
   [legal + "/content/text"]: {
     kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
+    typePaths: { TextBlock: "props.text" },
   },
   [legalValues]: {
     kind: "widget", owner: "part", widget: "values", covers: [legalValues], owns: ["props.dyn.vars"],
+  },
+  // A legal TextBlock links its phrases through linked_words (l2/tick-box.ts:259 accepts TextBlock, not LegalNote,
+  // whose K6b-27 links stay pending), as part-text/content/linked-words/links does.
+  [legal + "/content/links-in-the-text"]: {
+    kind: "widget", owner: "part", widget: "dyn-group", covers: [legal + "/content/links-in-the-text"],
+    owns: ["props.dyn.linked_words"], config: { groupKey: "linked_words" }, forTypes: ["TextBlock"],
   },
   // legal/index.ts:19 and legal/model.ts:82–86. The inspector's Brand role is brand_primary (render.ts:131).
   [legal + "/style/links"]: {
@@ -447,15 +470,13 @@ export const spec: SpecFile = {
   pendingReasons: {
     ...placementAndLooksPending(trust),
     ...placementAndLooksPending(legal),
-    // registry.ts:161–162 and presets.ts:4800–4817,4848–4861. Each stored node carries one kind of content.
+    // registry.ts:161–162. TrustBar stores items and LogoStrip stores logos. Each node carries one list.
     [trust + "/content/show"]: "NEEDS: a stored choice for Both across badges and logos.",
-    [trust + "/content/badges"]: "NEEDS: L4-11 / L1-G4-22. The pair editor for TrustBar props.items needs a type guard on this shared entry.",
-    [trust + "/content/logos"]: "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
+    [trust + "/content/logos"]: "NEEDS: wave-C catalogue ruling. E28 retired by conductor ruling 2026-12-09 (no multi-logo strip). " +
+      "Classic Studio rewrites LogoStrip to one auto logo (ui-section-studio.ts:20708–20712).",
     [trust + "/style/badges-look"]: "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
     [trust + "/style/logo-height"]: "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
-    [trust + "/style/alignment"]: "NEEDS: a stored alignment for the badge or logo contents.",
     // legal/model.ts:36–73,87–96 checks each destination against its linked words in props.html.
-    [legal + "/content/links-in-the-text"]: "NEEDS: L4-03b / L1-G4-22. K6b-27 rows need one destination per label, including the K6b-31 web address.",
     [legal + "/content/pop-up-text-for-partners"]: "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
     [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
     [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
@@ -503,9 +524,6 @@ export const spec: SpecFile = {
     [beforeAfter + "/content/rows-under-the-pictures"]: "NEEDS: L1-G4-22 / K6a-09. Rows need a Shown as picker and cells for either text, a 0–5 level, or a picked variable (dynamic/l3/options.ts:283–322).",
     ...headlinePending("part-headline"),
     ...headlinePending("part-subheadline"),
-    // ui-section-studio.ts:4577–4578,20743–20752. Bound nodes must keep their single section text store.
-    "part-headline/content/headline": "NEEDS: L1-G4-8. The Studio section provider must read and write headline_text through the headline strip.",
-    "part-subheadline/content/subheadline": "NEEDS: L1-G4-8. The Studio section provider must read and write subheadline_text through the subheadline strip.",
     "part-headline/style/look": "NEEDS: a stored value for With a line under. K6a-04 declares plain and band.",
     "part-headline/animation/count-up-from": countUpDetails,
     "part-headline/animation/several-numbers": countUpDetails,

@@ -164,7 +164,8 @@ function samplePaths(record: Fields, binding: ScalarBinding): Map<string, string
 
 // Compute the selection independently of collect. An alternate path can be a child
 // of another option's path. Its loaded container and unowned siblings must survive.
-function expectedSelection<T extends Fields>(record: T, paths: readonly string[], path: string, value: unknown) {
+function expectedSelection<T extends Fields>(record: T, paths: readonly string[], path: string, value: unknown,
+  pick: { binding?: ScalarBinding; input?: unknown } = {}) {
   let edited = record;
   const writes: string[] = [];
   for (const other of paths) {
@@ -174,6 +175,24 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
     if (current !== null && typeof current === "object" && paths.some(child => child.startsWith(other + "."))) continue;
     edited = withValue(edited, other, undefined);
     writes.push(other);
+  }
+  // WC-4: model the binder's per-option clears and the parent object stored around a first write (binder.ts collect).
+  const { binding, input } = pick;
+  const row = binding?.row ?? 0;
+  const optionClears = binding?.clears && !Array.isArray(binding.clears) ? binding.clears as Readonly<Record<string, readonly string[]>> : undefined;
+  if (optionClears && typeof input === "string" && Object.hasOwn(optionClears, input)) {
+    for (const template of optionClears[input]!) {
+      const cleared = resolveRowPath(edited, template, row);
+      if (cleared === undefined || readPath(edited, cleared) === undefined) continue;
+      edited = withValue(edited, cleared, undefined);
+      writes.push(cleared);
+    }
+  }
+  for (const seed of binding?.parent === undefined ? [] : [binding.parent].flat()) {
+    const parent = resolveRowPath(edited, seed.path, row);
+    if (value === undefined || !parent || !path.startsWith(parent + ".") || readPath(edited, parent) !== undefined) continue;
+    edited = withValue(edited, parent, structuredClone(seed.value));
+    writes.push(parent);
   }
   if (value !== undefined && JSON.stringify(readPath(edited, path)) !== JSON.stringify(value)) {
     edited = withValue(edited, path, value);
@@ -336,7 +355,7 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
       }
       const value = fixed ? probe.stored : readPath(record, path) ?? probe.stored;
       reason = value === undefined ? "no stored value to validate"
-        : reject(expectedSelection(record, [...paths.values()], path, value).record, path, index);
+        : reject(expectedSelection(record, [...paths.values()], path, value, { binding, input: "input" in probe ? probe.input : undefined }).record, path, index);
       return reason === undefined;
     });
     if (!accepted) return `Validator refused ${probe.path} (${reason}).`;
@@ -424,6 +443,10 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
         continue_timing: objectColumn(row, "continue_timing_json") };
     });
     return checkStoredValues(binding, control, records.length ? records : [{}], (edited, path) => {
+      // The two strip text columns (ui-section-studio.ts SAVE_FIELD_CONTROL_IDS) go through the section save validator.
+      if (path === "headline_text" || path === "subheadline_text") {
+        return validateSection({ [path]: readPath(edited, path) ?? null }).errors[path];
+      }
       const [root, child] = path.split(".");
       if (["section_name", "activity", "vertical"].includes(path) || root === "design_overrides") {
         // PATCH merges the edited override bag over design_overrides_json before validateSection.
@@ -489,7 +512,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     const paths = samplePaths(seeded, binding);
     const targets = [...paths.values()];
     if (!paths.has(binding.path) || !targets.includes(path)) return problem;
-    return validate(expectedSelection(seeded, targets, path, readPath(node, path)).record);
+    return validate(expectedSelection(seeded, targets, path, readPath(node, path), { binding }).record);
   });
 }
 
@@ -537,10 +560,18 @@ function unexpectedControl(id: string): never {
   throw new Error(`Unexpected binder callback for ${id}.`);
 }
 
+function typedBinding(binding: ScalarBinding, type: string): ScalarBinding {
+  const path = binding.typePaths && Object.hasOwn(binding.typePaths, type) ? binding.typePaths[type] : undefined;
+  return path === undefined ? binding : { ...binding, path, forTypes: [type], typePaths: undefined };
+}
+
 function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<ControlId, CatalogueControl>,
-  entryBindings: Record<ControlId, Binding>, report: Report): void {
+  untyped: Record<ControlId, Binding>, report: Report): void {
+  // WC-4: a typePaths binding is checked at the path this part's type stores.
+  const entryBindings = Object.fromEntries(Object.entries(untyped).map(([id, b]) =>
+    [id, b.kind === "scalar" ? typedBinding(b, part.node.type) : b]));
   const applicable = Object.entries(entryBindings).filter(([, b]) => {
-    if (b.kind === "widget") return (b.owner ?? "part") === "part";
+    if (b.kind === "widget") return (b.owner ?? "part") === "part" && (!b.forTypes || b.forTypes.includes(part.node.type));
     return b.kind !== "scalar" || (b.owner === "part" && (!b.forTypes || b.forTypes.includes(part.node.type)));
   });
   if (!applicable.length) return;
@@ -573,7 +604,7 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
     const paths = [...new Set(targets.values())];
     const probeBindings = { ...bindings, [id]: { ...binding, row: binding.row ?? 0 } };
     const probe = (before: Part, pick: Selection): void => {
-      const expected = expectedSelection(before, paths, pick.path, pick.stored);
+      const expected = expectedSelection(before, paths, pick.path, pick.stored, { binding, input: pick.input });
       const expectedJson = JSON.stringify(expected.record);
       const state = load(before, { live: true });
       touch(state, id);
@@ -727,6 +758,10 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
             ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
           const problem = checkExisting(probe, control, entry, parts, input);
           if (problem) report(4, spec.lane, entry, id, problem);
+          for (const type of Object.keys(binding.typePaths ?? {})) {
+            const typed = checkExisting(typedBinding(binding, type), control, entry, parts, input);
+            if (typed) report(4, spec.lane, entry, id, typed);
+          }
         }
       } catch (error) {
         report(4, spec.lane, entry, id, `Could not validate ${binding.path}. ${error}`);

@@ -1,6 +1,8 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
-import type { ScalarBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-bars-chart";
@@ -8,6 +10,21 @@ const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 const values = entry + "/content/values-from-answers";
+const barsList = entry + "/content/bars-1-to-8";
+// l6/visual-model.ts:51,367–369: 1 to 8 bars, each { label, value: ValueRef, icon?, conditional? }. Icon is a Button
+// icon name or one emoji (visual-model.ts:320–332). A number value is typed in the row; a picked variable is kept.
+// Show when: Always deletes the bar's rule; an authored rule is kept (its editor is K7a-76, NEEDS L7a-34).
+const barsConfig = {
+  mode: "values", path: "props.bars.items", min: 1, max: 8,
+  // An older Visual can omit bars (visual-model.ts:532–536); its first rows are saved inside the neutral default.
+  parent: { path: "props.bars", value: defaultVisualProps("bars").bars },
+  row: { fields: [
+    { key: "icon", label: "Icon", kind: "text", optional: true },
+    { key: "label", label: "Label", kind: "text" },
+    { key: "value", label: "Value", kind: "num-ref" },
+    { key: "conditional", label: "Show when", kind: "choice", optional: true, absent: "Always", options: [] },
+  ] },
+} as const satisfies ListConfig;
 
 function existing(path: string): ScalarBinding {
   return { ...visual, path, key: "existing:" + path };
@@ -36,6 +53,9 @@ export const part: EntrySpecPart = {
     },
     [entry + "/content/number-in-the-headline-follows-the-bars-shown"]: barKey("K7a-16"),
     [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    [barsList]: {
+      kind: "widget", owner: "part", widget: "list", covers: [barsList], owns: [barsConfig.path, barsConfig.parent.path], config: barsConfig,
+    } satisfies WidgetBinding,
     // l6/inspector-script.ts:347–348 clears a blank screen-reader title.
     [entry + "/content/accessibility/described-for-screen-readers-as"]: { ...existing("props.title"), absentOption: "" },
     // K7a-22 adds a value to the required direction field (l6/visual-model.ts:301).
@@ -68,7 +88,6 @@ export const part: EntrySpecPart = {
     [entry + "/animation/numbers-count-up-with-the-bars"]: { ...barKey("K7a-19"), presence: { on: {} } },
   },
   pendingReasons: {
-    [entry + "/content/bars-1-to-8"]: "NEEDS: L4-03b for icon, label and ValueRef rows, and L7a-34 (K7a-76) for each bar's Show when rule.",
     [entry + "/content/order"]: "NEEDS: tap order on Visual. K7a-24 accepts Biggest first only. The tap-order choice needs a ranked container and a picked answer.",
     [entry + "/content/answer-whose-taps-set-the-order"]: limit,
     [entry + "/content/show-at-most"]: limit,

@@ -97,7 +97,7 @@ export const part: EntrySpecPart = {
     [events]: { kind: "widget", widget: "list", covers: [events], owns: [], config: { mode: "link", to: "#event-plan" } },
   },
   pendingReasons: {
-    [entry + "/content/above-the-number"]: "NEEDS: a centre picker for the actual emoji or media key that clears the other field.",
+    [entry + "/content/above-the-number"]: "NEEDS: a centre picker widget. Emoji and Picture need the emoji text or a picked media key (l6/visual-model.ts:503–518, one of the two), which the catalogue's chips alone cannot supply; the widget registry is frozen (widgets/index.ts).",
     [entry + "/content/line-under-the-ring"]: "NEEDS: a separate ring caption. The Visual stores a centre word, accessible title and rotating messages.",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a ring look.",
     [entry + "/style/track-colour"]: "NEEDS: a per-ring track colour. The drawer reads the theme's visuals.track.",

@@ -1,4 +1,5 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -7,10 +8,15 @@ const entry = "part-line-chart";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 
+// visual-model.ts:270–280,299–321,532: line is optional, but a stored line needs shape, points, labels, area and
+// gradient. A first write under props.line on a Visual without one stores the complete neutral default around it.
+const line = { path: "props.line", value: defaultVisualProps("line").line };
+
 function existing(
   path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "showIf"> = {},
 ): ScalarBinding {
-  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...options };
+  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...options,
+    ...(path.startsWith(line.path + ".") && { parent: line }) };
 }
 
 function valueRef(id: string, path: string): WidgetBinding {
@@ -43,7 +49,32 @@ function chartField(id: string, choices?: Record<string, string>): ScalarBinding
     kind: "scalar", owner: "part", forTypes: ["Visual"], key: key.id, path: key.path,
     ...(key.drawnStart !== undefined && { seed: "drawn" }),
     ...(choices ? { valueMap: Object.entries(choices).map(([option, stored]) => ({ option, stored })) } : { absentOption: "" }),
-    ...(key.path.startsWith("props.line.") && { showIf: hasShape }),
+    ...(key.path.startsWith("props.line.") && { showIf: hasShape, parent: line }),
+  };
+}
+// visual-model.ts:314–319: a zone is { after, label } and a callout { point, text }; both fields are required, and a
+// point is "end" or a zero-based index. The classic Studio offers Off / end / Point N and starts Point N at the
+// first point, index 0 (admin/leadgen/dynamic/l6/inspector-kinds-script.ts:170–190).
+function anchor(object: "callout" | "zone", key: "point" | "after", text: "text" | "label", last: string, numbered: string): ScalarBinding {
+  const path = "props.line." + object;
+  return {
+    ...existing(path + "." + key, {
+      absentOption: "Off", showIf: hasShape,
+      valueMap: [{ option: last, stored: "end" }, { option: numbered, stored: 0 }],
+    }),
+    clears: { Off: [path] },
+    parent: [line, { path, value: { [key]: "end", [text]: "" } }],
+  };
+}
+const calloutPoint = entry + "/content/callout-on-a-point";
+const zoneAfter = entry + "/content/zone-after-a-point";
+// The text belongs to its annotation (visual-model.ts:314–319). Off deletes the whole annotation; typing text while it
+// is off stores it at the last point, the classic Studio's first choice after Off (inspector-kinds.ts:84–86).
+function annotationText(object: "callout" | "zone", key: "point" | "after", text: "text" | "label"): ScalarBinding {
+  const path = "props.line." + object;
+  return {
+    ...existing(path + "." + text, { showIf: hasShape }),
+    parent: [line, { path, value: { [key]: "end", [text]: "" } }],
   };
 }
 const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
@@ -87,6 +118,27 @@ export const part: EntrySpecPart = {
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
+    // client/line.ts:53–81 draws dated labels from from_date to to_date; 262 draws Week 1..N under the points instead.
+    // "From today" is the classic Studio's ready:today value (walk screens 18 and 38). A number of weeks drops the dates.
+    [entry + "/content/runs-across"]: {
+      ...existing("props.line.from_date", {
+        showIf: hasShape,
+        valueMap: [
+          { option: "From today to a date", stored: { var: "ready:today" } },
+          { option: "A number of weeks", stored: true, path: "props.axis_ticks.weeks" },
+        ],
+      }),
+      clears: { "A number of weeks": ["props.line.to_date"] },
+    },
+    // visual-model.ts:300–301 accepts a literal or a picked value; the walk screens pick their goal date (calc:c8).
+    [entry + "/content/to-date"]: {
+      kind: "widget", owner: "part", widget: "value-ref", covers: [entry + "/content/to-date"],
+      owns: ["props.line.to_date", line.path], config: { path: "props.line.to_date", parent: line },
+    },
+    [calloutPoint]: anchor("callout", "point", "text", "Last point", "Point number…"),
+    [zoneAfter]: anchor("zone", "after", "label", "After the last point", "After point…"),
+    [entry + "/content/callout-text"]: annotationText("callout", "point", "text"),
+    [entry + "/content/zone-label"]: annotationText("zone", "after", "label"),
     [entry + "/animation/takes"]: existing("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 } }),
     // dynamic/l6/visual-model.ts:267 and client/core.ts:78–85. Absent and explicit steady both use elapsed time.
     [entry + "/animation/speed"]: existing("props.fill.curve", {
@@ -95,16 +147,9 @@ export const part: EntrySpecPart = {
     }),
   },
   pendingReasons: {
-    [entry + "/content/runs-across"]: "NEEDS: a range editor for the start date and the weeks setting. Either can already be authored independently.",
-    [entry + "/content/to-date"]: "NEEDS: a value-ref picker conditional on an existing line. Writing to_date alone creates an invalid line.",
     [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
     // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
     [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",
-    [entry + "/content/callout-on-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its text.",
-    [entry + "/content/zone-after-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its zone label.",
-    // Check 4 samples a line without annotations. A text-only annotation is invalid without point/after (visual-model.ts:281–286).
-    [entry + "/content/callout-text"]: "BLOCKED BY ENGINE GAP L1-G4-11",
-    [entry + "/content/zone-label"]: "BLOCKED BY ENGINE GAP L1-G4-11",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
     [entry + "/style/start-colour"]: endpointColours,
     [entry + "/style/end-colour"]: endpointColours,

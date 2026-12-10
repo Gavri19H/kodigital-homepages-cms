@@ -69,6 +69,9 @@ export interface BindingTarget {
   row?: number;
 }
 
+/** WC-4: a settings object stored whole around a first write beneath it. A list nests them, outermost first. */
+export interface ParentSeed { path: string; value: unknown }
+
 export interface ScalarBinding extends BindingTarget {
   kind: "scalar";
   owner: Owner;
@@ -80,6 +83,9 @@ export interface ScalarBinding extends BindingTarget {
   number?: { min?: number; max?: number; step?: number; scale?: number };
   colour?: "theme-role" | "theme-role-or-off-theme";
   forTypes?: readonly string[];
+  /** WC-4: these part types store the same value at another path (a legal TextBlock's props.text beside LegalNote's
+   *  props.html). The control reads and writes that path on them; they count as accepted types. */
+  typePaths?: Readonly<Record<string, string>>;
   showIf?: { control: ControlId; equals: readonly string[] };
   lock?: LockRule;
   seed?: "drawn" | { value: unknown };
@@ -90,10 +96,16 @@ export interface ScalarBinding extends BindingTarget {
   /** C6: toggle only. On = the path holds any value. Switching on writes `on` (only when absent); off deletes it. */
   presence?: { on: unknown };
   /** WC-3: sibling paths superseded by this control (e.g. the same colour axis's off-theme hex). A touched edit
-   *  removes them; while the binding path is absent and one holds a value, the control shows Custom (kept). */
-  clears?: readonly string[];
+   *  removes them; while the binding path is absent and one holds a value, the control shows Custom (kept).
+   *  WC-4: or a per-option record — picking one of these options (catalogue label, or absentOption) also deletes the
+   *  listed paths that hold a value, e.g. a gap the validator accepts only with One by one (l6/visual-model.ts:487–494).
+   *  INT-M18 union: the array form is WC-3's, the record form is WC-4's; readers branch on Array.isArray. */
+  clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
   /** WC-3: catalogue options with no storage yet. Drawn disabled ("Not available yet"); need no stored mapping. */
   unavailable?: readonly string[];
+  /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
+   *  `value` there (l6/visual-model.ts:437–447: an older Visual can omit props.scale). */
+  parent?: ParentSeed | readonly ParentSeed[];
 }
 
 export type WidgetId = string;
@@ -110,6 +122,8 @@ export interface WidgetBinding extends BindingTarget {
   };
   /** C1: the record the widget reads and writes; absent = "part". */
   owner?: Owner;
+  /** WC-4: part types this widget edits (part owner only). Another type hides the row and never runs the widget. */
+  forTypes?: readonly string[];
 }
 
 export interface ReadOnlyBinding {

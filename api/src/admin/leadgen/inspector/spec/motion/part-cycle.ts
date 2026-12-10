@@ -1,10 +1,27 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
-import type { ScalarBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-cycle";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
+const wordsAppear = entry + "/animation/words-appear";
+const wordsList = entry + "/content/words-in-the-loop-3-to-8";
+// l6/visual-model.ts:78,466–468: 3 to 8 words, each { label, lit }. Always/Never store { always: true } / { never: true }
+// (visual-model.ts:267); an answer rule ({ var, op, value }) is kept as Custom (kept) in its cell.
+const wordsConfig = {
+  mode: "values", path: "props.cycle.nodes", min: 3, max: 8,
+  // An older Visual can omit cycle (visual-model.ts:532–536); its first rows are saved inside the neutral default.
+  parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
+  row: { fields: [
+    { key: "label", label: "Word", kind: "text" },
+    { key: "lit", label: "Lights up when", kind: "choice", options: [
+      { label: "Always", stored: { always: true } }, { label: "Never", stored: { never: true } },
+    ] },
+  ] },
+} as const satisfies ListConfig;
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 
@@ -18,6 +35,9 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [wordsList]: {
+      kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path, wordsConfig.parent.path], config: wordsConfig,
+    } satisfies WidgetBinding,
     [entry + "/content/word-in-the-middle"]: { ...cycleKey("K7a-25"), absentOption: "" },
     // l6/inspector-script.ts:347–348 stores the accessible title and removes it when cleared.
     [entry + "/content/accessibility/described-for-screen-readers-as"]: {
@@ -44,8 +64,17 @@ export const part: EntrySpecPart = {
       ...cycleKey("K7a-27"), absentOption: "Medium",
       valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" }],
     },
-    // l6/visual-model.ts:365–370 validates this interval in seconds for one-by-one reveal.
-    [entry + "/animation/gap-between-words"]: { ...cycleKey("K7a-28"), number: { min: 0.1, max: 5 } },
+    // l6/visual-model.ts:487–494 validates this interval in seconds for one-by-one reveal only.
+    [entry + "/animation/gap-between-words"]: {
+      ...cycleKey("K7a-28"), number: { min: 0.1, max: 5 }, showIf: { control: wordsAppear, equals: ["One by one"] },
+    },
+    // l6/visual-model.ts:469 requires reveal. All at once also deletes an authored gap (visual-model.ts:487–494).
+    [wordsAppear]: {
+      ...visual, path: "props.cycle.reveal", key: "existing:props.cycle.reveal",
+      valueMap: [{ option: "One by one", stored: "one_by_one" }, { option: "All at once", stored: "all" }],
+      clears: { "All at once": ["props.cycle.gap_between_words"] },
+      parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
+    },
     [entry + "/animation/lines"]: {
       ...cycleKey("K7a-29"), absentOption: "Appear with the words",
       valueMap: [
@@ -66,14 +95,12 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: {
-    [entry + "/content/words-in-the-loop-3-to-8"]: "NEEDS: L4-03b to edit whole word rows with their lighting conditions.",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions for applying and saving a Visual look.",
     [entry + "/style/lit-words"]: "NEEDS: a part-level highlight role. Lit words read the theme's visuals.highlight, while featureColor changes the lines.",
     [entry + "/style/more-placement/height"]: "NEEDS: the Studio height picker with its custom pixel measurement.",
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio row editor to assign the same layout.row to both parts.",
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
     [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Visual funnel-default target and its apply/reset actions.",
-    [entry + "/animation/words-appear"]: "NEEDS: a reveal editor that clears an authored gap when switching to All at once (l6/visual-model.ts:365–370).",
     [entry + "/action/when-it-finishes"]: "NEEDS: an editor for the completion action and its destination. Continue timing belongs to the screen.",
     [entry + "/action/events-it-sends"]: "NEEDS: the link to this funnel's Event plan. The section Studio has no Event plan anchor.",
   },

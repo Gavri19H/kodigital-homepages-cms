@@ -9,6 +9,7 @@ import { isPendingMediaRef } from "../../../../public/view-models/media-url";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
 
+const slideChange = "part-slides/animation/slide-change";
 const displayEntries = ["part-slides", "part-foldout", "part-sticky"] as const;
 
 const entries = [
@@ -55,6 +56,57 @@ function layoutKey(id: string): ScalarBinding {
   };
 }
 
+const corners = {
+  "Top right": { at: "top_right" }, "Top left": { at: "top_left" },
+  "Bottom right": { at: "bottom_right" }, "Bottom left": { at: "bottom_left" },
+};
+// The display groups "Show the parts as" switches between (dynamic/l3/container.ts:777–783 turns the others off).
+const rankedFields = ["ranked", "colour_by_position", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
+const modeGroups: Record<string, readonly string[]> = {
+  List: ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
+  Steps: ["props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
+  "Ranked list": ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch"],
+  "Over picture": ["props.dyn.steps", "props.dyn.scratch", ...rankedFields],
+  "Scratch to reveal": ["props.dyn.steps", "props.dyn.over_picture", ...rankedFields],
+};
+
+function displayModes(entry: "part-card" | "part-group", type: ContainerType): Record<ControlId, Binding> {
+  const mode = entry + "/content/show-the-parts-as";
+  const settings = entry + "/content/settings-for-the-chosen-way/";
+  return {
+    // dynamic/l3/options.ts:557–609 (ranked), 744–760 (over_picture), 1058–1068 (steps), 1072–1095 (scratch).
+    // Each pick writes only its own marker and turns the other display groups off; re-picking writes nothing.
+    // Scratch starts on the Studio's Brand colour cover (dynamic/l3/container.ts:61).
+    [mode]: {
+      kind: "scalar", owner: "part", forTypes: [type], key: "existing:props.dyn.over_picture.picture",
+      path: "props.dyn.over_picture.picture", absentOption: "List",
+      valueMap: [
+        { option: "Steps", stored: {}, path: "props.dyn.steps" },
+        { option: "Ranked list", stored: true, path: "props.dyn.limit.ranked" },
+        { option: "Over picture", stored: "first" },
+        { option: "Scratch to reveal", stored: "brand_primary", path: "props.dyn.scratch.cover" },
+      ],
+      clears: modeGroups,
+    },
+    // dynamic/l3/options.ts:749–758. A first place or backing also stores the required picture=first.
+    [settings + "over-picture-place"]: {
+      ...existing(type, "props.dyn.over_picture.place", {
+        absentOption: "Top", valueMap: choices({ Middle: "middle", Bottom: "bottom" }),
+      }),
+      showIf: { control: mode, equals: ["Over picture"] }, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    [settings + "over-picture-backing"]: {
+      ...existing(type, "props.dyn.over_picture.backing", { absentOption: "None", valueMap: choices({ "Theme card": "card" }) }),
+      showIf: { control: mode, equals: ["Over picture"] }, parent: { path: "props.dyn.over_picture", value: { picture: "first" } },
+    },
+    // dynamic/l3/options.ts:579–582 accepts colour by position only on a ranked list.
+    [settings + "ranked-list-colour-by-position"]: {
+      ...existing(type, "props.dyn.limit.colour_by_position", {}),
+      showIf: { control: mode, equals: ["Ranked list"] }, parent: { path: "props.dyn.limit", value: { ranked: true } },
+    },
+  };
+}
+
 function containerBindings(entry: ContainerEntry, type: ContainerType): Record<ControlId, Binding> {
   // renderColumns and renderGridContainer both render containerChildren(node) (presets.ts:5425,5447).
   const children: [ControlId, ...ControlId[]] = entry === "part-columns"
@@ -77,6 +129,20 @@ function containerBindings(entry: ContainerEntry, type: ContainerType): Record<C
     // dynamic/l3/options.ts:514–517 also checks that the minimum does not exceed the maximum.
     [entry + "/action/limits-and-reveal/show-at-most"]: existing(type, "props.dyn.limit.max", { number: limit }),
     [entry + "/action/limits-and-reveal/show-at-least"]: existing(type, "props.dyn.limit.min", { number: limit }),
+    // dynamic/l3/options.ts:557–609. One by one adds reveal to the limit group and keeps its other settings. All at once
+    // removes only reveal; a saved gap or a limit left empty is refused at save, never silently cleared.
+    ...(entry === "part-card" || entry === "part-group" ? {
+      [entry + "/animation/parts-inside-appear"]: existing(type, "props.dyn.limit.reveal", {
+        absentOption: "All at once", valueMap: choices({ "One by one": "one_by_one" }),
+      }),
+    } : {}),
+    // dynamic/l3/options.ts:1046–1055 refuses a corner next to pull_up. Picking a corner also clears pull_up, as the
+    // Studio's show_as group does (dynamic/l3/container.ts:771–774); No leaves pull_up alone.
+    [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]: {
+      ...existing(type, "props.dyn.corner", { absentOption: "No", valueMap: choices(corners) }),
+      clears: Object.fromEntries(Object.keys(corners).map(option => [option, ["props.dyn.pull_up"]])),
+    },
+    ...(entry === "part-card" || entry === "part-group" ? displayModes(entry, type) : {}),
   };
 }
 
@@ -117,6 +183,13 @@ const bindings: Record<ControlId, Binding> = {
   "part-card/style/more-placement/alignment": existing("CardPanel", "layout.align", {
     valueMap: choices({ Left: "start", Centre: "center", Right: "end" }),
   }),
+  // dynamic/l3/container.ts:982–1010 (the Studio's Card colour group) and options.ts:91. Theme card removes
+  // the whole group; Light tint drops strength and any solid text colour.
+  "part-card/style/card-colour": {
+    kind: "widget", owner: "part", widget: "dyn-group", config: { groupKey: "card_colour" },
+    covers: ["part-card/style/card-colour", "part-card/style/strength", "part-card/style/text-colour-on-the-card"],
+    owns: ["props.dyn.card_colour"],
+  },
   // screens-theme.ts:16–20 supplies the Card's funnel-default paths.
   "part-card/style/look-for-the-whole-funnel": { kind: "action", action: "look-funnel-default" },
   "part-group/style/direction": {
@@ -221,6 +294,17 @@ const bindings: Record<ControlId, Binding> = {
   "part-slides/style/next-slide-peeks-in": displayField("props.dyn.show_as.peek"),
   "part-slides/animation/auto-play-every": displayField("props.dyn.show_as.autoplay_s", { absentOption: "0", number: { min: 0, max: 30 } }),
   "part-slides/action/continue-goes-through-the-slides-first": displayField("props.dyn.show_as.continue_through"),
+  // dynamic/l3/options.ts:498–507. Funnel default also clears the change time, which needs a picked change;
+  // switching or re-picking a change keeps the saved time.
+  [slideChange]: {
+    ...displayField("props.dyn.show_as.transition", {
+      absentOption: "Funnel default", valueMap: choices({ Fade: "fade", "Slide across": "across", "Leave upward": "up" }),
+    }),
+    clears: { "Funnel default": ["props.dyn.show_as.transition_s"] },
+  },
+  // dynamic/l3/options.ts:456–460 keeps only SLIDE_START_TIMES (0.2–5 s).
+  // dynamic/l3/options.ts:524–527 refuses a start wait while the next slide peeks in.
+  "part-slides/animation/wait-before-the-first-slide": displayField("props.dyn.show_as.start_s", { number: { min: 0.2, max: 5 } }),
   // dynamic/l3/container.ts:137,251,316. The existing Items editor operates on the child tree.
   "part-foldout/content/items": {
     kind: "widget", widget: "dyn-group", covers: ["part-foldout/content/items"], owns: ["children"], config: { groupKey: "show_as" },
@@ -279,13 +363,17 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
   const ranked = "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.";
   const scratch = "NEEDS: L1-G4-21. Scratch settings require a saved cover.";
   const together = entry === "part-columns" ? "Together" : "All at once";
+  const modes = entry === "part-card" || entry === "part-group";
   return {
-    [entry + "/content/show-the-parts-as"]:
-      "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-    [settings + "over-picture-place"]: overPicture,
-    [settings + "over-picture-backing"]: overPicture,
+    ...(!modes && {
+      [entry + "/content/show-the-parts-as"]:
+        "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
+      [settings + "over-picture-place"]: overPicture,
+      [settings + "over-picture-backing"]: overPicture,
+      [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
+    }),
+    // A tap order stores "answer:<id>" plus its tap_rows: the order chips and an earlier-answer picker write them together.
     [settings + "ranked-list-order"]: ranked,
-    [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
     [settings + "ranked-list-multi-choice-answer"]: ranked,
     [settings + "scratch-text-on-the-cover"]: scratch,
     [settings + "scratch-cover"]:
@@ -294,14 +382,14 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
     [settings + "scratch-confetti-on-reveal"]: scratch,
     [settings + "scratch-when-revealed-open"]: scratch,
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a part look.",
-    [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]:
-      "NEEDS: L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
     [entry + "/style/more-placement/height"]: "NEEDS: the height from dragging the edge for the Custom choice.",
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]:
       "NEEDS: a Studio row operation that assigns the same layout.row to the adjacent parts.",
     // dynamic/l3/container.ts:813–829 clears gap_s with reveal and drops an otherwise empty limit group.
-    [entry + "/animation/" + appear]:
-      `NEEDS: L1-G4-21. ${together} must clear any gap_s and remove the limit group if reveal was its only setting.`,
+    ...(entry !== "part-card" && entry !== "part-group" && {
+      [entry + "/animation/" + appear]:
+        `NEEDS: L1-G4-21. ${together} must clear any gap_s and remove the limit group if reveal was its only setting.`,
+    }),
     ...(entry !== "part-columns" && {
       [entry + "/animation/gap-between-them"]: "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
     }),
@@ -331,11 +419,9 @@ export const spec: SpecFile = {
     "part-slides/animation/slides-move": "NEEDS: L1-G4-21. Changing to continuous scroll must clear incompatible stepped settings.",
     "part-slides/animation/time-for-one-full-round-continuous-scroll":
       "NEEDS: a SCROLL_TIMES picker for continuous slides. A free number can invalidate the mode.",
-    "part-slides/animation/wait-before-the-first-slide":
-      "NEEDS: a SLIDE_START_TIMES picker with No wait, available on stepped slides without peek.",
     "part-slides/animation/time-on-each-slide-optional": "NEEDS: L1-G4-22. The list widget edits text. Slide times require picked numbers.",
-    "part-slides/animation/slide-change": "NEEDS: L1-G4-21. Returning K6a-25 to Funnel default must clear an existing transition_s.",
-    "part-slides/animation/slide-change-takes": "NEEDS: a SLIDE_CHANGE_TIMES picker for slides with an explicit transition.",
+    "part-slides/animation/slide-change-takes": "NEEDS: a conformance sample with a picked slide change. " +
+      "dynamic/l3/options.ts:502–506 refuses transition_s without transition, and no checked record stores one.",
     "part-slides/animation/pause-while-touched": "NEEDS: L1-G4-21. Continuous scroll rejects K6a-24.",
     "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
     "part-foldout/style/title-size": "NEEDS: a stored fold-out title size.",
@@ -348,10 +434,6 @@ export const spec: SpecFile = {
     ...containerPending("part-grid", "tiles-appear"),
     "part-columns/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Columns has no funnel-default target.",
     "part-grid/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Grid has no funnel-default target.",
-    "part-card/style/card-colour":
-      "NEEDS: L1-G4-21. Theme card clears card_colour, including any solid strength and text override (dynamic/l3/container.ts:895–897).",
-    "part-card/style/strength": "NEEDS: L1-G4-21. Strength requires a card colour. Light tint must also clear any solid text override.",
-    "part-card/style/text-colour-on-the-card": "NEEDS: L1-G4-21. Text colour requires a card colour with solid strength.",
     "part-card/style/border": "NEEDS: a CardPanel border setting that supports all five choices.",
     "part-group/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Group has no funnel-default target.",
   },

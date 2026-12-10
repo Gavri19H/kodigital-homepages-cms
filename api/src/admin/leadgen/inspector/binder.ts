@@ -164,11 +164,13 @@ function collectEdits(
     }
     var value = readControl(id);
     if (value === undefined || value === null) return;
-    if (binding.clears) {
-      var kept = binding.clears.map(function (clear) { return stored.read(working, clear); });
+    // INT-M18 union: an array is WC-3's superseded siblings; a per-option record is WC-4's (handled below).
+    if (binding.clears && Array.isArray(binding.clears)) {
+      var supersedes = binding.clears as readonly string[];
+      var kept = supersedes.map(function (clear) { return stored.read(working, clear); });
       // The Custom (kept) entry shows a superseded value; it is never written to this path.
       if (kept.some(function (item) { return item !== undefined && item === value; })) return;
-      binding.clears.forEach(function (clear, index) { if (kept[index] !== undefined) stored.edit(id, clear, undefined); });
+      supersedes.forEach(function (clear, index) { if (kept[index] !== undefined) stored.edit(id, clear, undefined); });
     }
     if (binding.presence) {
       if (value === false) stored.edit(id, path, undefined);
@@ -185,6 +187,7 @@ function collectEdits(
       }
     }
     var destination = path;
+    var picked = value;
     if (value === binding.absentOption) {
       value = undefined;
     } else if (binding.valueMap) {
@@ -211,6 +214,20 @@ function collectEdits(
       })) return;
       stored.edit(id, candidate, undefined);
     });
+    if (binding.clears && !Array.isArray(binding.clears) && typeof picked === "string" && Object.prototype.hasOwnProperty.call(binding.clears, picked)) {
+      (binding.clears as Readonly<Record<string, readonly string[]>>)[picked]!.forEach(function (template) {
+        var cleared = stored.path(template, scalarRow);
+        if (cleared !== undefined && stored.read(working, cleared) !== undefined) stored.edit(id, cleared, undefined);
+      });
+    }
+    if (value !== undefined && binding.parent) {
+      ([] as { path: string; value: unknown }[]).concat(binding.parent).forEach(function (seed) {
+        var parentPath = stored.path(seed.path, scalarRow);
+        if (parentPath !== undefined && destination.indexOf(parentPath + ".") === 0 && stored.read(working, parentPath) === undefined) {
+          stored.edit(id, parentPath, seed.value);
+        }
+      });
+    }
     if (value !== undefined) stored.edit(id, destination, value);
   });
 

@@ -370,6 +370,8 @@ export function inspectorClientScript(): string {
     if (binding.valueMap && !binding.presence) {
       var base = stored;
       var match = binding.valueMap.find(function (item) {
+        // A clear-only entry (C6 path, nothing stored) names a path its pick removes; it never reads as a value.
+        if (item.stored === undefined) return false;
         var candidate = item.path === undefined ? base : readPath(record, item.path);
         if (candidate === undefined) return false;
         if (stored === undefined) stored = candidate;
@@ -386,7 +388,8 @@ export function inspectorClientScript(): string {
       value = stored / binding.number.scale;
     }
     // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
-    if (stored === undefined && binding.clears) binding.clears.forEach(function (clear) {
+    // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
+    if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
       var kept = readPath(record, clear);
       if (kept !== undefined && !custom) { stored = kept; value = undefined; custom = true; }
     });
@@ -593,6 +596,7 @@ export function inspectorClientScript(): string {
   function bindField(id, session) {
     var binding = data.bindings[id];
     if (binding.kind === 'widget') {
+      if (binding.forTypes && session.owner.name === 'part' && !acceptsType(binding, session.owner.record.type)) return;
       var owns = binding.owns.filter(function (path) { return ownedPath(session, path) !== undefined; });
       // The callback key identifies the slot even when two slots use one widget.
       if (owns.length || !binding.owns.length) {
@@ -601,7 +605,9 @@ export function inspectorClientScript(): string {
       }
     } else if (binding.kind === 'scalar') {
       var type = session.owner.name === 'part' ? session.owner.record.type : activeRecord.type;
-      if (!acceptsType(binding, type)) return;
+      var typed = binding.typePaths && own(binding.typePaths, type);
+      if (!typed && !acceptsType(binding, type)) return;
+      if (typed) binding = Object.assign({}, binding, { path: binding.typePaths[type], forTypes: [type] });
       var path = ownedPath(session, binding.path);
       if (path !== undefined) {
         var usesRow = path !== binding.path;
@@ -751,6 +757,11 @@ export function inspectorClientScript(): string {
     }
     var path = bindField(id, session);
     if (binding.kind === 'widget') {
+      if (binding.forTypes) {
+        // A row for other part types stays hidden and unbound, so it is never collected.
+        field.hidden = !own(session.bindings, id);
+        if (field.hidden) return clearSource(id);
+      }
       populateWidget(id, field, binding, displayScreenTiming(id, shown));
       placeScreenTimingRows(id, field, shown);
     } else if (binding.kind === 'scalar') {

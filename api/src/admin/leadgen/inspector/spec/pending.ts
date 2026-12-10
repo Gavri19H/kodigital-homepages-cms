@@ -1134,7 +1134,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-contact/action/name-in-reports": questions,
 
   // part-headline
-  "part-headline/content/headline": "NEEDS: L1-G4-8 / headline_text in the section provider.",
   "part-headline/content/values-from-answers/btns-1": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-headline/content/values-from-answers/values-used": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-headline/content/highlight-words/btns-1": "NEEDS: L6a-20 / L1-G4-21.",
@@ -1152,7 +1151,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-headline/animation/several-numbers": "NEEDS: L1-G4-21 / count-up field editor.",
 
   // part-subheadline
-  "part-subheadline/content/subheadline": "NEEDS: L1-G4-8 / subheadline_text in the section provider.",
   "part-subheadline/content/values-from-answers/btns-1": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-subheadline/content/values-from-answers/values-used": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-subheadline/content/highlight-words/btns-1": "NEEDS: L6a-20 / L1-G4-21.",
@@ -1253,18 +1251,15 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
 
   // part-trust
   "part-trust/content/show": "NEEDS: a stored choice for Both across badges and logos.",
-  "part-trust/content/badges": "NEEDS: L4-11 / L1-G4-22. The pair editor for TrustBar props.items needs a type guard on this shared entry.",
   "part-trust/content/logos": "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
   "part-trust/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
   "part-trust/style/badges-look": "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
   "part-trust/style/logo-height": "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
-  "part-trust/style/alignment": "NEEDS: a stored alignment for the badge or logo contents.",
   "part-trust/style/more-placement/height": "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
   "part-trust/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a placement action that updates both neighbours' row membership.",
   "part-trust/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
 
   // part-legal
-  "part-legal/content/links-in-the-text": "NEEDS: L4-03b / L1-G4-22. K6b-27 rows need one destination per label, including the K6b-31 web address.",
   "part-legal/content/pop-up-text-for-partners": "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
   "part-legal/content/values-from-answers/btns-1": "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
   "part-legal/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
@@ -1291,11 +1286,7 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-divider/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
 
   // part-card
-  "part-card/content/show-the-parts-as": "Needs L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-card/content/settings-for-the-chosen-way/over-picture-place": "Needs L1-G4-21. Over-picture settings require picture=first.",
-  "part-card/content/settings-for-the-chosen-way/over-picture-backing": "Needs L1-G4-21. Over-picture settings require picture=first.",
   "part-card/content/settings-for-the-chosen-way/ranked-list-order": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-card/content/settings-for-the-chosen-way/ranked-list-colour-by-position": "Needs L1-G4-21. Colour by position requires ranked=true.",
   "part-card/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
   "part-card/content/settings-for-the-chosen-way/scratch-text-on-the-cover": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-card/content/settings-for-the-chosen-way/scratch-cover": "Needs L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
@@ -1303,22 +1294,13 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-card/content/settings-for-the-chosen-way/scratch-confetti-on-reveal": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-card/content/settings-for-the-chosen-way/scratch-when-revealed-open": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-card/content/advanced/saved-looks": layout,
-  "part-card/style/card-colour": "Needs L1-G4-21. Theme card clears card_colour, including any solid strength and text override (dynamic/l3/container.ts:895–897).",
-  "part-card/style/strength": "Needs L1-G4-21. Strength requires a card colour. Light tint must also clear any solid text override.",
-  "part-card/style/text-colour-on-the-card": "Needs L1-G4-21. Text colour requires a card colour with solid strength.",
   "part-card/style/border": layout,
-  "part-card/style/more-placement/sit-on-a-corner-of-the-part-above": "Needs L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
   "part-card/style/more-placement/height": layout,
   "part-card/style/more-placement/side-by-side-with-the-next-part": layout,
-  "part-card/animation/parts-inside-appear": "Needs L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
   "part-card/animation/gap-between-them": "Needs L1-G4-21. The gap requires reveal=one_by_one.",
 
   // part-group
-  "part-group/content/show-the-parts-as": "Needs L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
-  "part-group/content/settings-for-the-chosen-way/over-picture-place": "Needs L1-G4-21. Over-picture settings require picture=first.",
-  "part-group/content/settings-for-the-chosen-way/over-picture-backing": "Needs L1-G4-21. Over-picture settings require picture=first.",
   "part-group/content/settings-for-the-chosen-way/ranked-list-order": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
-  "part-group/content/settings-for-the-chosen-way/ranked-list-colour-by-position": "Needs L1-G4-21. Colour by position requires ranked=true.",
   "part-group/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer": "Needs L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.",
   "part-group/content/settings-for-the-chosen-way/scratch-text-on-the-cover": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-group/content/settings-for-the-chosen-way/scratch-cover": "Needs L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
@@ -1326,11 +1308,9 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-group/content/settings-for-the-chosen-way/scratch-confetti-on-reveal": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-group/content/settings-for-the-chosen-way/scratch-when-revealed-open": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-group/content/advanced/saved-looks": layout,
-  "part-group/style/more-placement/sit-on-a-corner-of-the-part-above": "Needs L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
   "part-group/style/more-placement/height": layout,
   "part-group/style/more-placement/side-by-side-with-the-next-part": layout,
   "part-group/style/look-for-the-whole-funnel": "Needs L1-G4-2 / L8b-07. Group has no funnel-default target.",
-  "part-group/animation/parts-inside-appear": "Needs L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
   "part-group/animation/gap-between-them": "Needs L1-G4-21. The gap requires reveal=one_by_one.",
 
   // part-columns
@@ -1346,7 +1326,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-columns/content/settings-for-the-chosen-way/scratch-confetti-on-reveal": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-columns/content/settings-for-the-chosen-way/scratch-when-revealed-open": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-columns/content/advanced/saved-looks": layout,
-  "part-columns/style/more-placement/sit-on-a-corner-of-the-part-above": "Needs L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
   "part-columns/style/more-placement/height": layout,
   "part-columns/style/more-placement/side-by-side-with-the-next-part": layout,
   "part-columns/style/look-for-the-whole-funnel": "Needs L1-G4-2 / L8b-07. Columns has no funnel-default target.",
@@ -1365,7 +1344,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-grid/content/settings-for-the-chosen-way/scratch-confetti-on-reveal": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-grid/content/settings-for-the-chosen-way/scratch-when-revealed-open": "Needs L1-G4-21. Scratch settings require a saved cover.",
   "part-grid/content/advanced/saved-looks": layout,
-  "part-grid/style/more-placement/sit-on-a-corner-of-the-part-above": "Needs L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
   "part-grid/style/more-placement/height": layout,
   "part-grid/style/more-placement/side-by-side-with-the-next-part": layout,
   "part-grid/style/look-for-the-whole-funnel": "Needs L1-G4-2 / L8b-07. Grid has no funnel-default target.",
@@ -1381,12 +1359,10 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-slides/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. This entry has no funnel-default target.",
   "part-slides/animation/slides-move": "NEEDS: L1-G4-21. Changing to continuous scroll must clear incompatible stepped settings.",
   "part-slides/animation/time-for-one-full-round-continuous-scroll": "NEEDS: a SCROLL_TIMES picker for continuous slides. A free number can invalidate the mode.",
-  "part-slides/animation/wait-before-the-first-slide": "NEEDS: a SLIDE_START_TIMES picker with No wait, available on stepped slides without peek.",
   "part-slides/animation/time-on-each-slide-optional": "NEEDS: L1-G4-22. The list widget edits text. Slide times require picked numbers.",
-  "part-slides/animation/slide-change": "NEEDS: L6a-27 (K6a-25). The validator accepts Fade and Leave upward. Slide across is pending.",
-  "part-slides/animation/slide-change-takes": "NEEDS: a SLIDE_CHANGE_TIMES picker for slides with an explicit transition.",
   "part-slides/animation/pause-while-touched": "NEEDS: L6a-27 (K6a-24).",
   "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
+  "part-slides/animation/slide-change-takes": "NEEDS: a conformance sample with a picked slide change (transition_s requires transition).",
 
   // part-foldout
   "part-foldout/content/advanced/saved-looks": "NEEDS: L1-G4-2. Studio actions to apply and save a part look.",
@@ -1482,14 +1458,8 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-ring-loader/action/name-in-reports": motion,
 
   // part-line-chart
-  "part-line-chart/content/runs-across": motion,
-  "part-line-chart/content/to-date": motion,
   "part-line-chart/content/along-the-bottom": motion,
   "part-line-chart/content/labels-along-the-bottom/label-every-month": motion,
-  "part-line-chart/content/callout-on-a-point": motion,
-  "part-line-chart/content/callout-text": motion,
-  "part-line-chart/content/zone-after-a-point": motion,
-  "part-line-chart/content/zone-label": motion,
   "part-line-chart/content/advanced/saved-looks": motion,
   "part-line-chart/style/start-colour": motion,
   "part-line-chart/style/end-colour": motion,
@@ -1503,7 +1473,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-line-chart/action/events-it-sends": motion,
 
   // part-bars-chart
-  "part-bars-chart/content/bars-1-to-8": motion,
   "part-bars-chart/content/show-as-shares-of-100": motion,
   "part-bars-chart/content/value-shown": motion,
   "part-bars-chart/content/order": motion,
@@ -1546,7 +1515,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-bars-chart/action/name-in-reports": motion,
 
   // part-cycle
-  "part-cycle/content/words-in-the-loop-3-to-8": motion,
   "part-cycle/content/word-in-the-middle": motion,
   "part-cycle/content/accessibility/described-for-screen-readers-as": motion,
   "part-cycle/content/advanced/part-id": motion,
@@ -1568,7 +1536,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-cycle/animation/how-it-appears": motion,
   "part-cycle/animation/starts": motion,
   "part-cycle/animation/extra-wait-before-it-starts": motion,
-  "part-cycle/animation/words-appear": motion,
   "part-cycle/animation/gap-between-words": motion,
   "part-cycle/animation/lines": motion,
   "part-cycle/animation/lit-words": motion,
@@ -1585,8 +1552,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-scale/content/value": motion,
   "part-scale/content/lowest": motion,
   "part-scale/content/highest": motion,
-  "part-scale/content/zones-2-to-6": motion,
-  "part-scale/content/you-label": motion,
   "part-scale/content/reference-mark": motion,
   "part-scale/content/numbers-under-the-zone-edges": motion,
   "part-scale/content/message-for-the-visitor-s-zone": motion,
@@ -1627,7 +1592,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-rating/content/stars": motion,
   "part-rating/content/avatar-shows": motion,
   "part-rating/content/value": motion,
-  "part-rating/content/store-badges": motion,
   "part-rating/content/values-from-answers": motion,
   "part-rating/content/advanced/part-id": motion,
   "part-rating/content/advanced/raw-part-data": motion,
