@@ -5,7 +5,7 @@
 // registers when that type is absent; since L7b-16 (81586bd6) merged, the real Timer validator
 // runs and refuses a Timer with no picked timer_id (dynamic/timer/model.ts:20-23), so the
 // sample stores one. The stick group, the save gate, the projection and the stick client are the real ones.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { projectSectionComponents, toPublicComponent } from "../src/public/leadgen/config-dto";
@@ -55,7 +55,8 @@ describe("Timer stuck to the top or bottom: save gate and projection", () => {
       .toEqual(["components[0].props.dyn.stick.to"]);
   });
 
-  it("validates and projects every live-copy section exactly as before the widening", () => {
+  // local-only proof: production-copy data is not committed
+  it.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("validates and projects every live-copy section exactly as before the widening", () => {
     const rows: { id: number; content_json: string | null }[] = JSON.parse(readFileSync(copy, "utf8"));
     expect(rows).toHaveLength(64);
     const stick = dynOptionGroups().find(group => group.key === "stick")!;

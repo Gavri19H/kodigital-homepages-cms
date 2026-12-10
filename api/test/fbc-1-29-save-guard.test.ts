@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -14,6 +14,8 @@ import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
+// local-only proof: production-copy data is not committed
+const liveCopyIt = it.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1");
 const api = "/api/admin/leadgen";
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: (Entity & { variants: Entity[] })[] };
@@ -128,7 +130,7 @@ async function open(id: string, transport = read) {
   return { ready: ready.then(() => new Promise<void>(resolve => setImmediate(resolve))), client, document, save, fetch, location, el, field, writes };
 }
 
-it("sends zero requests for Save on every section in the W0 copy", async () => {
+liveCopyIt("sends zero requests for Save on every section in the W0 copy", async () => {
   db.exec(snapshotToSql(fileURLToPath(copy)));
   const rows: (Entity & { content_json: string })[] = JSON.parse(readFileSync(new URL("sections.json", copy), "utf8"));
   const writesBefore = db.prepare("SELECT total_changes() AS n").get();
@@ -232,7 +234,7 @@ it("keeps a newer part edit pending when the previous PATCH completes", async ()
   expect(ui.client.changes()).toEqual([]);
 });
 
-it("sends the mapping widget's removed edge and released offer without rewriting section content", async () => {
+liveCopyIt("sends the mapping widget's removed edge and released offer without rewriting section content", async () => {
   db.exec(snapshotToSql(fileURLToPath(copy)));
   const id = "lgs_01M86V8689SK78Z35AD9K2573W"; // W0 section 54 has three saved ZIP destinations.
   const ui = await open(id);

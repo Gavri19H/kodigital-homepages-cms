@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isLiveQuote, levelFor, liveChangeRows, usesNewFeature } from "../src/admin/leadgen/dynamic/check/live";
@@ -303,6 +303,8 @@ function valueAt(record: ChoiceRecord, path: string): unknown {
     parent && typeof parent === "object" ? (parent as ChoiceRecord)[key] : undefined, record);
 }
 
+const w0Sections = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+
 describe("Custom (kept) in the inspector", () => {
   it.each([
     [corners, { design_overrides: { corners: { px: 7 } } }, "Square", "sharp"],
@@ -401,8 +403,10 @@ describe("Custom (kept) in the inspector", () => {
     }
   });
 
-  it.each(["current", "retired"] as const)("round-trips every W0 section with the %s corner choices", choices => {
-    const file = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+  // local-only proof: production-copy data is not committed
+  it.skipIf(!existsSync(w0Sections) && process.env.REQUIRE_LIVE_COPY !== "1")
+    .each(["current", "retired"] as const)("round-trips every W0 section with the %s corner choices", choices => {
+    const file = w0Sections;
     const sections = JSON.parse(readFileSync(file, "utf8")) as { id: number; content_json: string }[];
     // The second pass also exercises a retired stored code on the same unmodified W0 parts.
     const bindings = choices === "current" ? choiceBindings : { ...choiceBindings, [corners]: scalar("design_overrides.corners", {

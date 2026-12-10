@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUTES } from "../src/admin/leadgen/dynamic/l11/routes";
 import admin from "../src/admin/router";
 import * as areaCache from "../src/public/leadgen/dynamic/l11/server/area-cache";
@@ -17,13 +17,18 @@ import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
-const settingsRows: { quote_id: number; area: string }[] = JSON.parse(readFileSync(new URL("leadgen_dyn_quote_settings.json", snapshot), "utf8"));
+// local-only proof: production-copy data is not committed
+const hasSnapshot = existsSync(snapshot) || process.env.REQUIRE_LIVE_COPY === "1";
+const settingsRows: { quote_id: number; area: string }[] = hasSnapshot
+  ? JSON.parse(readFileSync(new URL("leadgen_dyn_quote_settings.json", snapshot), "utf8")) : [];
 const quoteIds = settingsRows.filter(row => row.area === "connectors").map(row => row.quote_id);
-const offerRows: { public_id: string }[] = JSON.parse(readFileSync(new URL("leadgen_dyn_product_offers.json", snapshot), "utf8"));
+const offerRows: { public_id: string }[] = hasSnapshot
+  ? JSON.parse(readFileSync(new URL("leadgen_dyn_product_offers.json", snapshot), "utf8")) : [];
 const offerIds = offerRows.map(row => row.public_id);
 type Seeder = { writeSnapshotSeedFiles(dir: string, snapshot: string): string[] };
 let seedChunks: string[];
 
+describe.skipIf(!hasSnapshot)("connectors and offers on the production snapshot", () => {
 beforeAll(() => {
   expect(quoteIds.length).toBeGreaterThan(0);
   expect(offerIds.length).toBeGreaterThan(0);
@@ -246,4 +251,5 @@ it("writes a new key order when it changes the offer's serialized settings", asy
   expect(effects.batch).toHaveBeenCalledTimes(1);
   expect(query.get(id)).toEqual({ settings_json: JSON.stringify(before) });
   await withoutWrites(async () => { await request(path, await (await request(path)).json()); });
+});
 });

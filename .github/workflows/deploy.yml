@@ -57,6 +57,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history: baseline tests read older commits with
+          # `git show <sha>:<path>` / `git archive <sha>`; a shallow clone
+          # fails them with "invalid object name".
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { groups } from "../src/admin/leadgen/dynamic/l2/choice-look";
 import * as slots from "../src/admin/leadgen/dynamic/slots";
@@ -21,6 +22,8 @@ const answers = choice + "/content/answers";
 const raw = choice + "/content/advanced/raw-part-data";
 let db: SqliteDb;
 
+// local-only proof: production-copy data is not committed
+describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 live-copy Choice report-key lock", () => {
 beforeAll(() => {
   const seeded = createDb() as SqliteDb & Pick<DatabaseSync, "exec">;
   db = seeded;
@@ -275,4 +278,5 @@ it("also identifies the failing control when a script widget blocks Save", async
   const error = document.getElementById("lg-section-error")!;
   expect(error.hidden).toBe(false);
   expect(error.textContent).toBe("Could not save “Raw part data”. The raw edit is incomplete.");
+});
 });

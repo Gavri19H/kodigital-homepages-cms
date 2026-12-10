@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,8 @@ import { miniDocument } from "./helpers/mini-dom";
 const sections = fileURLToPath(new URL(
   "../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url,
 ));
+// local-only proof: production-copy data is not committed
+const liveCopyIt = it.skipIf(!existsSync(sections) && process.env.REQUIRE_LIVE_COPY !== "1");
 type Row = Omit<StudioSectionView, "content" | "address_validation_enabled"> & {
   id: number; content_json: string; address_validation_enabled: number;
 };
@@ -113,7 +115,7 @@ function openSection(id: number) {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("catalogue inspector on W0 live-copy records", () => {
-  it("shows the Funding part's stored width, its real defaults, and empty pending controls", () => {
+  liveCopyIt("shows the Funding part's stored width, its real defaults, and empty pending controls", () => {
     const ui = openSection(12);
     const part = ui.view.content.components.find(node => node.type === "ButtonAnswerGroup")!;
     ui.select(part);
@@ -150,7 +152,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     expect(JSON.stringify(ui.view.content)).toBe(ui.original);
   });
 
-  it("renders catalogue drawings, open groups and styles for the selected picture, chip and tab", () => {
+  liveCopyIt("renders catalogue drawings, open groups and styles for the selected picture, chip and tab", () => {
     const ui = openSection(12);
     const part = ui.view.content.components.find(node => node.type === "ButtonAnswerGroup")!;
     ui.select(part);
@@ -209,7 +211,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     } });
   });
 
-  it("inherits the section's mapped button colour again after clearing an explicit part colour", () => {
+  liveCopyIt("inherits the section's mapped button colour again after clearing an explicit part colour", () => {
     const ui = openSection(12);
     const part = ui.view.content.components.find(node => node.type === "ButtonAnswerGroup")!;
     const roles = JSON.parse(ui.document.getElementById("lg-studio-meta")!.textContent).roles;
@@ -243,7 +245,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     }
   });
 
-  it("shows the saved dropdown value and names the saved visibility rule using the section's own question and answer", () => {
+  liveCopyIt("shows the saved dropdown value and names the saved visibility rule using the section's own question and answer", () => {
     const ui = openSection(58);
     const make = ui.view.content.components.find(node => node.question_id === "q_make2")!;
     ui.select(make);
@@ -264,7 +266,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     expect(JSON.stringify(ui.view.content)).toBe(ui.original);
   });
 
-  it("updates Show when on raw Apply and retains the new sentence when the same question is selected again", () => {
+  liveCopyIt("updates Show when on raw Apply and retains the new sentence when the same question is selected again", () => {
     const ui = openSection(58);
     const make = ui.view.content.components.find(node => node.question_id === "q_make2")!;
     ui.select(make, true);
@@ -288,7 +290,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     expect(summary.textContent).toContain("Insuring another car? is No, just one car");
   });
 
-  it("shows the price list button's real default-on switch and preserves an explicit off value", () => {
+  liveCopyIt("shows the price list button's real default-on switch and preserves an explicit off value", () => {
     const ui = openSection(58);
     const button = ui.view.content.components.find(node => node.type === "ContinueButton")!;
     const priceList = { do: "price_list", list: "standard_prices" };

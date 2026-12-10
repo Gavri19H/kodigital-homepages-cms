@@ -25,5 +25,9 @@ export default defineConfig({
     // assertions against another file's transient fixture. Disable
     // file-level parallelism so the scanner sees a stable filesystem.
     fileParallelism: false,
+    // The GitHub runner is slower than local machines: heavy Studio/editor
+    // integration tests exceed the 5 s default there. CI only; the local
+    // default is unchanged. Per-test explicit timeouts still take precedence.
+    ...(process.env.CI ? { testTimeout: 30_000 } : {}),
   },
 });
