@@ -895,7 +895,8 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
     linkChange(view, description, null, function () { view.descriptions.set(path, description.value || undefined); });
     var media = row.item.querySelector('[data-l9-media]');
     ['Upload', 'Library', 'Create with AI', 'Remove'].forEach(function (label, index) {
-      var trigger = ['[data-ai-upload]', '#lg-media-library-btn', '[data-ai-create]'][index];
+      // L6b-31 (widgets/ai-pictures.ts) names the dialog's Library button [data-picture-library].
+      var trigger = ['[data-ai-upload]', '[data-picture-library]', '[data-ai-create]'][index];
       var el = button(picture, label, function () {
         if (label === 'Remove') { media.value = ''; view.descriptions.delete(path); touch(view, media); drawDetails(view, row); return; }
         if (typeof openMediaPicker !== 'function') return;
