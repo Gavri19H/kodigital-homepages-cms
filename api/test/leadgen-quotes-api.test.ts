@@ -667,7 +667,10 @@ describeDb("§15.3 variant PUT — section-order replace-set (contiguous, auctio
     expect(ok.status, `put lander: ${await ok.clone().text()}`).toBe(200);
     const body = (await ok.json()) as { lander_enabled: boolean; funnel_design_id: string; auction_id: number };
     expect(body.lander_enabled).toBe(true);
-    expect(body.funnel_design_id).toBe("default-funnel");
+    // INT-F12 ruling ("The editor never writes a value you did not change"):
+    // 'default-funnel' is the picker's name for the stored 'default' design, so
+    // the stored id is kept; both resolve to the same design.
+    expect(body.funnel_design_id).toBe("default");
     expect(body.auction_id).toBe(auction.id);
 
     const bad = await admin.request(`${API}/variants/${variantId}`, jsonInit("PUT", { auction_id: 999999 }), env);
