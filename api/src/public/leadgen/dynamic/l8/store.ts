@@ -286,6 +286,13 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, storedSettings?: st
   return offer!.meta.changes > 0;
 }
 
+// Key order differs between a submitted body and a stored read; compare the values only.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => isRecord(item)
+    ? Object.fromEntries(Object.keys(item).sort().filter(key => item[key] !== undefined).map(key => [key, item[key]]))
+    : item);
+}
+
 export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
   await writeOffer(db, doc);
@@ -297,6 +304,8 @@ export async function saveProductOffer(db: D1Database, publicId: string, value: 
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
+    if (canonical(doc) === canonical(saved.doc)) return saved.doc;
     try {
       return await writeOffer(db, doc, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
     } catch (error) {
