@@ -345,7 +345,7 @@ async function drive(io: OpenSaveIO, snapshot: Dump, only?: Only): Promise<Route
             // submit those pages to another arm. Its settings form has its own PUT.
             if (board.active_variant_public_id !== vid) return versionSettings(v);
             assert(Array.isArray(board.active_variant_pages), "Missing board pages");
-            return { pages: board.active_variant_pages.map(p => ({ name: null, slots: p.slots.map(slotBody) })) };
+            return { pages: board.active_variant_pages.map(p => ({ name: p.name, slots: p.slots.map(slotBody) })) };
           });
         }
       }
