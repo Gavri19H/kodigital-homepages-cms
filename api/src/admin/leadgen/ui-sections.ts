@@ -1038,11 +1038,30 @@ async function studioPreviewThemeId(db: D1Database, quoteId: number): Promise<st
   return ids.size === 1 && only ? only : undefined;
 }
 
+// R5-H: the new editor opened straight from the Sections list has no quote link. A section that only one funnel
+// uses names that funnel's quote, so the show-when picker offers its checkout facts (Exit discount claimed, Coupon
+// applied). Sections shared by several quotes, or used by none, keep zero. The classic editor never reads this.
+async function sectionOnlyQuoteId(db: D1Database, sectionId: number): Promise<number> {
+  const rows = await db.prepare(
+    `SELECT DISTINCT COALESCE(fvs.quote_id, f.quote_id) AS quote_id
+     FROM leadgen_funnel_variant_sections fvs
+     LEFT JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+     WHERE fvs.section_id = ? AND COALESCE(fvs.quote_id, f.quote_id) IS NOT NULL
+     LIMIT 2`,
+  ).bind(sectionId).all<{ quote_id: number }>();
+  const ids = rows.results ?? [];
+  return ids.length === 1 && Number.isSafeInteger(ids[0]!.quote_id) ? ids[0]!.quote_id : 0;
+}
+
 async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
   const inspectorEnabled = c.req.query("inspector") === "2";
-  const quoteId = providers.length || inspectorEnabled ? await studioRuleQuoteId(c) : 0;
+  let quoteId = providers.length || inspectorEnabled ? await studioRuleQuoteId(c) : 0;
+  if (inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined) {
+    quoteId = await sectionOnlyQuoteId(c.env.DB, data.section.id);
+  }
   const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId })))).flat();
   const ruleQuoteAttr = quoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${quoteId}"` : "";
   const s = data.section;
