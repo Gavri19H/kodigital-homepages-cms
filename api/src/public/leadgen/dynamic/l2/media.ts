@@ -8,7 +8,7 @@ import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
 import {
-  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
+  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, mediaHtml, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
 } from "./shared/media-markup";
 import { L2_CHOICE_TYPES, L2_KEYS, type AnswerMedia } from "./shared/types";
 
@@ -414,6 +414,21 @@ export const groups: DynOptionGroupDef[] = [
         ...(media.bleed === true && { "data-l2-bleed": "" }),
         ...(media.tile_size && { "data-l2-tile": media.tile_size }),
       };
+    },
+    // The Studio canvas and preview pane run no client script, so draw each
+    // answer's emoji, icon or picture where client/media.ts puts it.
+    previewMarkup(value, node, html) {
+      const media = readMedia(value, node, []);
+      const items = media?.items;
+      if (!items) return html;
+      return html.replace(/(<button\b[^<>]*\sdata-lg-choice="([^"]*)"[^<>]*>)([\s\S]*?)(<\/button>)/g,
+        (button, open: string, choice: string, inner: string, close: string) => {
+          const key = Object.keys(items).find(k => escAttr(k) === choice);
+          const markup = key === undefined || inner.includes("lg-l2-media") ? ""
+            : mediaHtml(items[key]!, media.size ?? "m", media.tile_size);
+          if (!markup) return button;
+          return media.place === "right" ? open + inner + markup + close : open + markup + inner + close;
+        });
     },
   },
   pictureOption,

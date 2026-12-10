@@ -93,10 +93,11 @@ export function choiceLookCss(): string {
   // The ring separates the brand dot from a selected answer with the same fill.
   const card = "var(--lg-dyn-role-card_background,var(--lg-role-card_background,var(--lg-card,transparent)))";
   // Any answer part: the label sits right before the marked part, before the
-  // field box that holds it, or before a choice's unit switch.
+  // field box that holds it, before a choice's unit switch, or before the
+  // picture-tile <style> (presets.ts renderCardGrid).
   const hidden = "[data-l2-label=hidden]";
   return `
-.lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.lg-label:has(+style+${hidden}),.lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 ${row}:not([hidden]){${rowLayout};box-sizing:border-box;width:100%;min-width:0;min-height:0;overflow-wrap:anywhere;text-align:left}
 ${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){${rowLayout};min-height:2.75rem;padding:.5rem .75rem;text-align:start}
 ${mediaRow}{flex-direction:row}

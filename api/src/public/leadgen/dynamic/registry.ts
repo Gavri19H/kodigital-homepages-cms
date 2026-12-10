@@ -29,6 +29,9 @@ export interface DynOptionGroupDef {
   validate(value: unknown, node: Record<string, unknown>): DynIssue[];
   project(value: unknown, node: Record<string, unknown>): unknown;
   serverAttrs?(value: unknown, node: Record<string, unknown>): Record<string, string>;
+  // Script-free admin previews only (Studio canvas, preview pane): draw what the
+  // visitor pack adds after boot. The visitor page markup never runs this.
+  previewMarkup?(value: unknown, node: Record<string, unknown>, html: string): string;
   // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15)
   valuePacks?(value: unknown): readonly string[];
   packs: string[];

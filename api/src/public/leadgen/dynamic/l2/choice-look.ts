@@ -1,3 +1,4 @@
+import { escapeHtml } from "../../../../editor/sanitize";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES, L2_VALID_TICK_TYPES, type AnswerMotionSettings } from "./shared/answer-label";
@@ -115,6 +116,25 @@ export const groups: DynOptionGroupDef[] = [
         ...(look.order === "no_first" && { "data-l2-order": look.order }),
         ...(look.dropdown_look && { "data-l2-wheel": "" }),
       };
+    },
+    // The Studio canvas and preview pane run no client script, so draw each
+    // answer's subtitle line where client/choice-look.ts appends it.
+    previewMarkup(value, node, html) {
+      const look = readChoiceLook(value, node, []);
+      if (!look?.subtitles || !Array.isArray(node.choices)) return html;
+      const subtitles = new Map<string, string>();
+      for (const choice of node.choices) {
+        if (isRecord(choice) && typeof choice.subtitle === "string" && choice.subtitle.trim()) {
+          subtitles.set(escapeHtml(String(choice.value)), choice.subtitle);
+        }
+      }
+      return html.replace(/(<button\b[^<>]*\sdata-lg-choice="([^"]*)"[^<>]*>)([\s\S]*?)(<\/button>)/g,
+        (button, open: string, choice: string, inner: string, close: string) => {
+          const text = subtitles.get(choice);
+          // A card layout already draws its own subtitle box.
+          if (text === undefined || /class="[^"]*\b(?:lg-tscard-subtitle|lg-card-subtitle|lg-card-desc|lg-l2-sub)\b/.test(inner)) return button;
+          return open + inner + `<span class="lg-l2-sub">${escapeHtml(text)}</span>` + close;
+        });
     },
   },
 ];
