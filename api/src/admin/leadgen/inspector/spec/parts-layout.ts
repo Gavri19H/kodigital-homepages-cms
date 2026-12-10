@@ -78,6 +78,13 @@ function containerBindings(entry: ContainerEntry, type: ContainerType): Record<C
     // dynamic/l3/options.ts:514–517 also checks that the minimum does not exceed the maximum.
     [entry + "/action/limits-and-reveal/show-at-most"]: existing(type, "props.dyn.limit.max", { number: limit }),
     [entry + "/action/limits-and-reveal/show-at-least"]: existing(type, "props.dyn.limit.min", { number: limit }),
+    // dynamic/l3/options.ts:557–609. One by one adds reveal to the limit group and keeps its other settings. All at once
+    // removes only reveal; a saved gap or a limit left empty is refused at save, never silently cleared.
+    ...(entry === "part-card" || entry === "part-group" ? {
+      [entry + "/animation/parts-inside-appear"]: existing(type, "props.dyn.limit.reveal", {
+        absentOption: "All at once", valueMap: choices({ "One by one": "one_by_one" }),
+      }),
+    } : {}),
     // dynamic/l3/options.ts:1046–1055 refuses a corner next to pull_up. Picking a corner (or No) also clears
     // pull_up, as the Studio's show_as group does (dynamic/l3/container.ts:771–774).
     [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]: existing(type, "props.dyn.corner", {
@@ -326,8 +333,10 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]:
       "NEEDS: a Studio row operation that assigns the same layout.row to the adjacent parts.",
     // dynamic/l3/container.ts:813–829 clears gap_s with reveal and drops an otherwise empty limit group.
-    [entry + "/animation/" + appear]:
-      `NEEDS: L1-G4-21. ${together} must clear any gap_s and remove the limit group if reveal was its only setting.`,
+    ...(entry !== "part-card" && entry !== "part-group" && {
+      [entry + "/animation/" + appear]:
+        `NEEDS: L1-G4-21. ${together} must clear any gap_s and remove the limit group if reveal was its only setting.`,
+    }),
     ...(entry !== "part-columns" && {
       [entry + "/animation/gap-between-them"]: "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
     }),

@@ -1301,7 +1301,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-card/style/border": layout,
   "part-card/style/more-placement/height": layout,
   "part-card/style/more-placement/side-by-side-with-the-next-part": layout,
-  "part-card/animation/parts-inside-appear": "Needs L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
   "part-card/animation/gap-between-them": "Needs L1-G4-21. The gap requires reveal=one_by_one.",
 
   // part-group
@@ -1320,7 +1319,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-group/style/more-placement/height": layout,
   "part-group/style/more-placement/side-by-side-with-the-next-part": layout,
   "part-group/style/look-for-the-whole-funnel": "Needs L1-G4-2 / L8b-07. Group has no funnel-default target.",
-  "part-group/animation/parts-inside-appear": "Needs L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
   "part-group/animation/gap-between-them": "Needs L1-G4-21. The gap requires reveal=one_by_one.",
 
   // part-columns

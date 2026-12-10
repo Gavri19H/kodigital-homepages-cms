@@ -31,6 +31,8 @@ const fallback: Record<string, LeadgenComponentNode> = {
     children: [{ type: "TextBlock", question_id: "q_mxdxe23c_ajsc", props: { role: "body", text: "Review" } }] },
   q_mxdycz7a_1vkq: { type: "CardPanel", question_id: "q_mxdycz7a_1vkq", props: { dyn: { show_as: { mode: "slides", autoplay_s: 1.6 } } },
     children: [{ type: "TextBlock", question_id: "q_mxdyd1j5_42lc", props: { role: "heading", text: "By then," } }] },
+  q_mxdyq10t_h8xn: { type: "CardPanel", question_id: "q_mxdyq10t_h8xn", props: { dyn: { limit: { max: 5, reveal: "one_by_one" } } },
+    children: [{ type: "TextBlock", question_id: "q_mxdyqenh_dsbc", props: { role: "body", text: "Belly fat" } }] },
 };
 function saved(id: string, screen: string): LeadgenComponentNode {
   const row = rows.find(item => item.section_name === screen);
@@ -108,6 +110,7 @@ const bound = [
   "part-group/style/more-placement/sit-on-a-corner-of-the-part-above",
   "part-card/style/more-placement/sit-on-a-corner-of-the-part-above",
   "part-slides/animation/slide-change", "part-slides/animation/wait-before-the-first-slide",
+  "part-card/animation/parts-inside-appear", "part-group/animation/parts-inside-appear",
 ];
 
 it("binds the walk-critical layout controls and keeps no pending reason for them", () => {
@@ -209,4 +212,25 @@ it("sets Walk 36's wait before the first slide to 0.4 s, writing only start_s", 
   only(before, api.collect(node).record, copy => {
     Object.assign(dyn(copy).show_as as Record<string, unknown>, { start_s: 0.4, transition: "up" });
   });
+});
+
+it("reads Walk 24's ranked card as One by one and turns the reveal off, keeping its limit and ranking", () => {
+  const node = saved("q_mxdyq10t_h8xn", "Walk 24 personalized_blockers");
+  const { api, field, before } = open(node, "part-card");
+  const appear = field("animation/parts-inside-appear");
+  expect(pressed(appear)).toEqual(["One by one"]);
+  pick(appear, "All at once");
+  only(before, api.collect(node).record, copy => { delete dyn(copy).limit.reveal; });
+  expect(api.changes().map(edit => edit.path)).toEqual(["props.dyn.limit.reveal"]);
+  pick(appear, "One by one");
+  expect(api.collect(node).changed).toBe(false);
+});
+
+it("turns on One by one for a group built by hand, adding only limit.reveal", () => {
+  const node = saved("q_mxeh8owe_jk9q", "Walk 03 goals_intro");
+  const { api, field, before } = open(node, "part-group");
+  const appear = field("animation/parts-inside-appear");
+  expect(pressed(appear)).toEqual(["All at once"]);
+  pick(appear, "One by one");
+  only(before, api.collect(node).record, copy => { dyn(copy).limit = { reveal: "one_by_one" }; });
 });
