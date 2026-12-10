@@ -13255,7 +13255,13 @@ const SECTION_STUDIO_SCRIPT = (
     if (cond.op === 'range') { cond.from = Number(parts.from); cond.to = Number(parts.to); }
     else if (cond.op === 'in' || cond.op === 'not_in') { cond.values = splitTypedList(parts.values, refType); }
     else { cond.value = typedScalar(parts.value, refType); }
-    return ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
+    cond = ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
+    // Greater and less rules compare numbers. The page and payload checks
+    // never match a text bound, such as a typed year on a dropdown answer.
+    if (/^(gt|lt|gte|lte)$/.test(cond.op) && typeof cond.value === 'string' && trimStr(cond.value) !== '' && isFinite(Number(cond.value))) {
+      cond.value = Number(cond.value);
+    }
+    return cond;
   }
 
   // --- Round-4 P2c (A-4 authoring) — the ANY/ALL group-row engine ---------------
