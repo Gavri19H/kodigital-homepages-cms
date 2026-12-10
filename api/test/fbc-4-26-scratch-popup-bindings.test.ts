@@ -69,7 +69,8 @@ it.each([scratch, popup])("accounts for every drawn %s control, its widget cover
   if (entry === scratch) {
     for (const id of [...shared, text, colour, hint, scratch + "/content/values-from-answers"]) expect(bound).toContain(id);
   } else {
-    expect(bound).toEqual([]);
+    // R1: the theme's pop-up time and page behind (K7b-23, K7b-24 back these rows).
+    expect(bound.sort()).toEqual([popup + "/animation/page-behind", popup + "/animation/takes"]);
     for (const id of shared) expect(pending).toContain(id);
     expect(spec.pendingReasons![popup + "/animation/how-it-appears"]).toContain("Rise from the bottom");
   }
@@ -108,7 +109,9 @@ it("checks scalar owners and paths against the real key index and names dependen
     ["K7b-27", "theme", popup + "/style/close-button"],
   ] as const) {
     expect(ALL_KEYS.find(k => k.id === id)?.record).toBe(owner);
-    expect(spec.pendingReasons![control]).toContain(id);
+    if (id === "K7b-23" || id === "K7b-24") {
+      expect(spec.bindings[control]).toMatchObject({ kind: "scalar", key: id, owner, path: ALL_KEYS.find(k => k.id === id)!.path });
+    } else expect(spec.pendingReasons![control]).toContain(id);
   }
 });
 

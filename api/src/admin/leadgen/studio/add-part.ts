@@ -3,6 +3,7 @@ import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
 import { dynComponents, type DynLane } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
+import { groups as afterAnswerEditors } from "../dynamic/l2/after-answer";
 import { dynLibraryTiles } from "../dynamic/slots";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import type { InspectorContext, StudioModule } from "../inspector/types";
@@ -117,11 +118,51 @@ export const ADD_PART_TYPES: Readonly<Record<string, PartType>> = Object.fromEnt
 // These catalogue entries edit a question, a pop-up rule or an account
 // connection. They have search results, but no standalone component to store.
 const settingPlaces: Readonly<Record<string, string>> = {
-  "part-answer-toast": "Choose a question, then open Action › After an answer.",
-  "part-popup": "Open Funnel tools › Pop-ups to add a pop-up section and choose when it opens.",
+  "part-answer-toast": "Select a Choice, Picture answers, Yes / No or Multi-select question first.",
+  "part-popup": "A pop-up is a section of its own. Set this section's Show as to Pop-up, save, then choose when it opens in Funnel tools › Pop-ups.",
   "part-exit-offer": "Open Funnel tools › Pop-ups to add an exit offer.",
   "part-create-account": "Set up the registration fields in the section and the app account in Funnel connections.",
 };
+
+// The question types whose own after_answer editor draws the Answer toast view (the same list toastViewOf uses).
+const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
+export const ANSWER_TOAST_TYPES: readonly string[] =
+  toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
+export const ANSWER_TOAST_BLOCKED = "This question already opens a pop-up or goes to a screen after an answer. Change it in Action › After an answer.";
+
+// Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
+// "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
+// delay" and Move on after "1.2 s"; a multi-select waits for Continue, so it stays. Each answer starts with its
+// own label as its message; an existing move-on delay and icon are kept.
+export function answerToastFor(node: any, types: readonly string[]): { after_answer: Record<string, unknown> } | "open" | null {
+  function bag(value: unknown): boolean { return !!value && typeof value === "object" && !Array.isArray(value); }
+  if (!node || types.indexOf(node.type) === -1) return null;
+  if (node.props !== undefined && !bag(node.props)) return null;
+  var props = node.props || {};
+  if (props.dyn !== undefined && !bag(props.dyn)) return null;
+  var current = props.dyn ? props.dyn.after_answer : undefined;
+  if (current !== undefined && !bag(current)) return null;
+  if (current && (current.then === "message_move" || current.then === "message_stay")) return "open";
+  if (current && current.then !== undefined && current.then !== "move_after") return null;
+  var answers = node.type === "TwoButtonYesNo"
+    ? [{ value: "true", label: props.yesLabel || "Yes" }, { value: "false", label: props.noLabel || "No" }]
+    : Array.isArray(node.choices) ? node.choices : [];
+  var messages: Record<string, { text: string }> = {};
+  var count = 0;
+  answers.forEach(function (answer: { value?: unknown; label?: unknown }) {
+    var text = answer && typeof answer.label === "string" ? answer.label.trim() : "";
+    if (!text || text.indexOf("{{") !== -1) return;
+    messages[String(answer.value)] = { text: text };
+    count++;
+  });
+  if (!count) return null;
+  var after: Record<string, unknown> = {};
+  Object.keys(current || {}).forEach(function (key) { after[key] = current[key]; });
+  after.then = node.type === "MultiChoiceCardGroup" ? "message_stay" : "message_move";
+  if (after.then === "message_move" && after.delay_ms === undefined) after.delay_ms = 1200;
+  after.messages = messages;
+  return { after_answer: after };
+}
 
 // Other names used by fn-add-part and the Studio tiles. Ordinary synonyms
 // come straight from each catalogue entry's find field.
@@ -219,10 +260,14 @@ function renderParts(ctx: InspectorContext): string {
       : `aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id] ?? `${entry.name} is unavailable in this editor.`)}"`;
     const id = escapeHtml(entry.id);
     const name = escapeHtml(entry.name);
-    const popup = entry.id === "part-popup" || entry.id === "part-exit-offer";
+    const popup = entry.id === "part-exit-offer";
     const button = popup && ctx.quoteId
       ? `<a data-part-id="${id}" draggable="false" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
-      : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
+      : entry.id === "part-popup"
+        ? `<button type="button" data-part-id="${id}" data-part-popup data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
+        : entry.id === "part-answer-toast"
+        ? `<button type="button" data-part-id="${id}" data-part-toast aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
+        : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
     if (!groups.has(entry.group)) groups.set(entry.group, []);
     groups.get(entry.group)!.push(button);
   }
@@ -349,6 +394,37 @@ export const module: StudioModule = {
       new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['aria-pressed'] });
     }
     refreshPlacement();
+    var answerToastFor = ${answerToastFor.toString()};
+    var toastTypes = ${JSON.stringify(ANSWER_TOAST_TYPES)};
+    function refreshToast() {
+      var ok = !!answerToastFor(studio.selected(), toastTypes);
+      Array.prototype.forEach.call(root.querySelectorAll('[data-part-toast]'), function (tile) {
+        tile.setAttribute('aria-disabled', String(!ok));
+      });
+    }
+    if (studio.on) {
+      studio.on('select', refreshToast);
+      studio.on('change', refreshToast);
+    }
+    refreshToast();
+    function addToast() {
+      var node = studio.selected();
+      var seed = answerToastFor(node, toastTypes);
+      if (!seed) {
+        count.textContent = node && toastTypes.indexOf(node.type) !== -1 ? ${JSON.stringify(ANSWER_TOAST_BLOCKED)}
+          : ${JSON.stringify(settingPlaces["part-answer-toast"])};
+        return;
+      }
+      if (seed !== 'open') {
+        if (!node.props) node.props = {};
+        if (!node.props.dyn) node.props.dyn = {};
+        node.props.dyn.after_answer = seed.after_answer;
+        studio.afterModelChange();
+      }
+      studio.select(node.question_id);
+      var inspector = window.__LG_INSPECTOR__;
+      if (inspector.openView) inspector.openView('part-answer-toast', node, {});
+    }
     var buttons = Object.create(null);
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
@@ -536,6 +612,14 @@ export const module: StudioModule = {
     root.addEventListener('click', function (event) {
       var button = event.target.closest('[data-part-id]');
       if (!button || button.hasAttribute('href')) return;
+      if (button.hasAttribute('data-part-toast')) { addToast(); return; }
+      if (button.hasAttribute('data-part-popup')) {
+        // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
+        var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();
+        if (section && section.display_mode === 'popup') window.__LG_INSPECTOR__.openView('part-popup', section, { owner: 'section' });
+        else count.textContent = button.getAttribute('data-part-hint');
+        return;
+      }
       if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
       var spec = specFor(button);
       var id = button.getAttribute('data-part-id');
