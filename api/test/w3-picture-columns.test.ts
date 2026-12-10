@@ -64,7 +64,8 @@ it("Picture answers Look and Width are bound (not pending) with the catalogue op
   ]);
   expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
   expect(row(document, width).options()).toEqual([
-    ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom (drag the edge)", true],
+    // FULL-INT: the M05 width widget makes Custom (drag the edge) available (no "Not available yet" option).
+    ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom (drag the edge)", false],
   ]);
 });
 

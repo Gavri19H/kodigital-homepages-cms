@@ -56,7 +56,7 @@ registerInspectorWidget({
     });
   }
   function m02SectionRef() {
-    var found = (window.location.pathname || '').match(/\\/sections\\/([^/]+)\\/edit/);
+    var found = ((window.location && window.location.pathname) || '').match(/\\/sections\\/([^/]+)\\/edit/);
     return found ? decodeURIComponent(found[1]) : null;
   }
   function m02Funnels(quoteId) {

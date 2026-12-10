@@ -11,6 +11,31 @@ import { KEYS_8A } from "../src/public/leadgen/dynamic/keys/8a";
 import { KEYS_9A } from "../src/public/leadgen/dynamic/keys/9a";
 import { KEYS_9B } from "../src/public/leadgen/dynamic/keys/9b";
 import { KEYS_10 } from "../src/public/leadgen/dynamic/keys/10";
+import { KEYS_R6_M01 } from "../src/public/leadgen/dynamic/keys/r6-m01";
+import { KEYS_R6_M02 } from "../src/public/leadgen/dynamic/keys/r6-m02";
+import { KEYS_R6_M03 } from "../src/public/leadgen/dynamic/keys/r6-m03";
+import { KEYS_R6_M04 } from "../src/public/leadgen/dynamic/keys/r6-m04";
+import { KEYS_R6_M05 } from "../src/public/leadgen/dynamic/keys/r6-m05";
+import { KEYS_R6_M06 } from "../src/public/leadgen/dynamic/keys/r6-m06";
+import { KEYS_R6_M07 } from "../src/public/leadgen/dynamic/keys/r6-m07";
+import { KEYS_R6_M08 } from "../src/public/leadgen/dynamic/keys/r6-m08";
+import { KEYS_R6_P01 } from "../src/public/leadgen/dynamic/keys/r6-p01";
+import { KEYS_R6_P02 } from "../src/public/leadgen/dynamic/keys/r6-p02";
+import { KEYS_R6_P03 } from "../src/public/leadgen/dynamic/keys/r6-p03";
+import { KEYS_R6_P04 } from "../src/public/leadgen/dynamic/keys/r6-p04";
+import { KEYS_R6_P05 } from "../src/public/leadgen/dynamic/keys/r6-p05";
+import { KEYS_R6_P06 } from "../src/public/leadgen/dynamic/keys/r6-p06";
+import { KEYS_R6_P07 } from "../src/public/leadgen/dynamic/keys/r6-p07";
+import { KEYS_R6_P08 } from "../src/public/leadgen/dynamic/keys/r6-p08";
+import { KEYS_R6_P09 } from "../src/public/leadgen/dynamic/keys/r6-p09";
+import { KEYS_R6_P10 } from "../src/public/leadgen/dynamic/keys/r6-p10";
+import { KEYS_R6_P11 } from "../src/public/leadgen/dynamic/keys/r6-p11";
+import { KEYS_R6_P12 } from "../src/public/leadgen/dynamic/keys/r6-p12";
+import { KEYS_R6_P13 } from "../src/public/leadgen/dynamic/keys/r6-p13";
+import { KEYS_R6_P14 } from "../src/public/leadgen/dynamic/keys/r6-p14";
+import { KEYS_R6_P15 } from "../src/public/leadgen/dynamic/keys/r6-p15";
+import { KEYS_R6_P16 } from "../src/public/leadgen/dynamic/keys/r6-p16";
+import { KEYS_R6_P17 } from "../src/public/leadgen/dynamic/keys/r6-p17";
 
 // contract fn-outline "Hidden on this screen", L2-41: lane 2's keys file joins the registry first.
 const lanes = [
@@ -27,9 +52,14 @@ const buttonSubLine: KeyDef = {
   type: "string", status: "new", backs: [],
 };
 
-it("concatenates all eleven lane arrays in lane order", () => {
+// R6 (S0 scaffold): each full-editor slice exports its own storage keys (keys/r6-<slice>.ts, ids KR6-<SLICE>-NN); the
+// index appends them after the eleven lane arrays in slice order (M01–M08, P01–P17). FULL-INT: the pin follows the
+// regenerated registry (merged slices add keys; unmerged slices export empty arrays).
+const r6 = [KEYS_R6_M01, KEYS_R6_M02, KEYS_R6_M03, KEYS_R6_M04, KEYS_R6_M05, KEYS_R6_M06, KEYS_R6_M07, KEYS_R6_M08, KEYS_R6_P01, KEYS_R6_P02, KEYS_R6_P03, KEYS_R6_P04, KEYS_R6_P05, KEYS_R6_P06, KEYS_R6_P07, KEYS_R6_P08, KEYS_R6_P09, KEYS_R6_P10, KEYS_R6_P11, KEYS_R6_P12, KEYS_R6_P13, KEYS_R6_P14, KEYS_R6_P15, KEYS_R6_P16, KEYS_R6_P17] as const;
+it("concatenates all eleven lane arrays in lane order, then the R6 slice arrays in slice order", () => {
   for (const [owner, keys] of lanes) expect(Array.isArray(keys), owner).toBe(true);
-  expect(ALL_KEYS).toEqual(lanes.flatMap(([, keys]) => keys));
+  for (const keys of r6) expect(Array.isArray(keys)).toBe(true);
+  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat()]);
 });
 
 it("assigns each key to the lane that exports it", () => {

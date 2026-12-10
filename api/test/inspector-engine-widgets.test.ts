@@ -5,10 +5,12 @@ import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/wid
 describe("inspector widget registry", () => {
   // contract ENGINE-EXT C8 (L1-X06) + L10-28 funnel widgets (L10-WREG) — integrator merge
   // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-  it("loads all 36 widgets in contract order with their owner lanes", () => { // contract INT-M18 union (pin = real registry, 36; + int/tm)
+  // FULL-INT: pin = the real registry after the R6 slice merges (36 + 37 reserved r6-<slice> ids registered by the 18
+  // merged slices M01–M08, P02, P06, P09–P14, P16, P17). Each slice registers its widgets/r6/<slice>-ids.ts in order.
+  it("loads all 73 widgets in contract order with their owner lanes", () => { // contract INT-M18 union + R6 slices
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(36); // contract INT-M18 union: pin = real registry (36)
+    expect(widgets).toHaveLength(73); // FULL-INT: pin = real registry (36 + 37 R6)
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -47,6 +49,44 @@ describe("inspector widget registry", () => {
       ["section-reveal", "2"], // R1-order: section-settings › Order and timing › Parts appear + Gap between parts
       ["timer-pick", "7b"], // R1-tm: part-timer "Timer (from Funnel › Values)"
       ["scratch-content", "6a"], // R1-tm: part-scratch "Hidden text" and "Cover"
+      // R6 full-editor slices (FULL-INT), slice order:
+      ["r6-m01", "1"],
+      ["r6-m02", "8b"],
+      ["r6-m03", "1"],
+      ["r6-m04", "6a"],
+      ["r6-m05", "1"],
+      ["r6-m06", "5a"],
+      ["r6-m07", "5a"],
+      ["r6-m07-2", "5a"],
+      ["r6-m08", "4"],
+      ["r6-m08-2", "4"],
+      ["r6-p02", "3"],
+      ["r6-p02-2", "3"],
+      ["r6-p02-3", "3"],
+      ["r6-p06", "4"],
+      ["r6-p06-2", "4"],
+      ["r6-p06-3", "4"],
+      ["r6-p09", "4"],
+      ["r6-p09-2", "4"],
+      ["r6-p09-3", "4"],
+      ["r6-p10", "4"],
+      ["r6-p10-2", "4"],
+      ["r6-p10-3", "4"],
+      ["r6-p11", "4"],
+      ["r6-p11-2", "4"],
+      ["r6-p11-3", "4"],
+      ["r6-p12", "4"],
+      ["r6-p12-2", "4"],
+      ["r6-p12-3", "4"],
+      ["r6-p13", "9a"],
+      ["r6-p13-2", "9a"],
+      ["r6-p14", "9a"],
+      ["r6-p14-2", "9a"],
+      ["r6-p14-3", "9a"],
+      ["r6-p16", "9b"],
+      ["r6-p17", "9b"],
+      ["r6-p17-2", "9b"],
+      ["r6-p17-3", "9b"],
     ]);
   });
 
@@ -59,6 +99,6 @@ describe("inspector widget registry", () => {
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
     // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-    expect(inspectorWidgets()).toHaveLength(36); // contract INT-M18 union: pin = real registry (36)
+    expect(inspectorWidgets()).toHaveLength(73); // FULL-INT: pin = real registry (36 + 37 R6)
   });
 });

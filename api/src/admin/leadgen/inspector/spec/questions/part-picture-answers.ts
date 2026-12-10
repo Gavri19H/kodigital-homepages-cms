@@ -76,11 +76,9 @@ const bindings: Record<ControlId, Binding> = {
     absentOption: "Photo with label bar", valueMap: choices({ "Picture on the right": "picture_right" }),
     unavailable: ["Round photo rising above", "Label on the photo", "Label under the photo", "Small icon"],
   }),
-  // W3. The card grid takes design_overrides.size.width as its max-width (presets.ts renderCardGrid). Custom needs the
-  // canvas drag measurement.
-  [control("style/width")]: field("design_overrides.size.width", "components/content-schema.ts:598", {
-    valueMap: choices({ Small: "s", Medium: "m", Large: "l", Full: "full" }), unavailable: ["Custom (drag the edge)"],
-  }),
+  // W3 + M05 (FULL-INT): Style › Width is the M05 width widget from std() (Small / Medium / Large / Full and Custom (drag
+  // the edge) = the measured custom_px); the card grid takes design_overrides.size.width as its max-width (presets.ts
+  // renderCardGrid). W3's own preset-only binding (Custom 'Not available yet') is dropped.
   [control("answer-height")]: field("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
   }),
