@@ -11,7 +11,24 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, packsFor } from "../src/public/leadgen/dynamic/registry";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+
+// X7 (ruling C-30: "+ Value" beside every visitor text box, "It shows as a chip, never as code"): the editor places
+// "+ Value", "Format of a value…" and the chip cover right after the box with insertAdjacentElement("afterend"),
+// which mini-dom lacks; give the boxes and created elements the browser's method (only "afterend" is used).
+function placeAfter(document: MiniDocument): void {
+  function insertAdjacentElement(this: MiniNode, position: string, sibling: MiniNode) {
+    expect(position).toBe("afterend");
+    const parent = this.parentNode!;
+    sibling.parentNode?.removeChild(sibling);
+    parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, sibling);
+    sibling.parentNode = parent;
+    return sibling;
+  }
+  for (const box of document.querySelectorAll("input, textarea")) Object.assign(box, { insertAdjacentElement });
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
+}
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 beforeAll(() => { ensureDynamicRegistered(); });
@@ -34,6 +51,7 @@ function saved(type: string, dyn?: Bag): LeadgenComponentNode {
 }
 function open(entry: string, node: LeadgenComponentNode, paint?: (part: LeadgenComponentNode) => void) {
   const doc = miniDocument(renderInspectorV2({ sectionPublicId: row.public_id, quoteId: null, live: true }, { entries: [entry] }));
+  placeAfter(doc);
   const list = [node];
   const selectedNode = () => list[0]!;
   const context = { document: doc, window: {}, selectedNode, ...(paint && {
