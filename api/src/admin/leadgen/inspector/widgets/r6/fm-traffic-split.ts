@@ -96,8 +96,12 @@ export const trafficSplitActionsScript = String.raw`
     return match.length ? match[match.length - 1] : null;
   }
 
-  inspector.action('lg-a-offer-search-btn', function (ctx) { return tsForm(ctx, '#lg-a-offer-search-btn', 'participating'); });
-  inspector.action('auction-offer-buttons', function (ctx) {
+  // Brief step 31 (C-27): on the split's own CMS page the native host (inspector/native-host.ts) registers these ten
+  // actions with the page's one Save; only one set may answer, so these register only where no native host is drawn
+  // (the Studio and any page that links to the split).
+  var tsNative = !!document.querySelector('[data-insp-native]');
+  if (!tsNative) inspector.action('lg-a-offer-search-btn', function (ctx) { return tsForm(ctx, '#lg-a-offer-search-btn', 'participating'); });
+  if (!tsNative) inspector.action('auction-offer-buttons', function (ctx) {
     var caption = tsCaption(ctx);
     if (caption.indexOf('Traffic splits') !== -1) { p17Go('/admin/leadgen/auction'); return; }
     if (caption.indexOf('Product offers') === 0) {
@@ -109,29 +113,29 @@ export const trafficSplitActionsScript = String.raw`
     }
     return tsForm(ctx, '#lg-a-participating-save', 'participating');
   });
-  inspector.action('auction-bucket-buttons', function (ctx) {
+  if (!tsNative) inspector.action('auction-bucket-buttons', function (ctx) {
     if (tsCaption(ctx) === 'Cancel') return tsCancel(ctx, '#lg-bk-cancel');
     var form = document.getElementById('lg-bk-form');
     return tsForm(ctx, form && !form.hidden ? '#lg-bk-save' : null, 'rules');
   });
-  inspector.action('auction-rule-buttons', function (ctx) {
+  if (!tsNative) inspector.action('auction-rule-buttons', function (ctx) {
     if (tsCaption(ctx) === 'Cancel') return tsCancel(ctx, '#lg-a-rule-cancel');
     return tsForm(ctx, '#lg-a-rule-add', 'rules');
   });
-  inspector.action('auction-condition-buttons', function (ctx) {
+  if (!tsNative) inspector.action('auction-condition-buttons', function (ctx) {
     var button = tsBuilderButton(tsCaption(ctx));
     if (button && !button.disabled) { button.click(); return; }
     return tsForm(ctx, null, 'rules');
   });
-  inspector.action('lg-a-simulate', function (ctx) { return tsForm(ctx, '#lg-a-simulate', 'simulator'); });
-  inspector.action('lg-a-save', function (ctx) { return tsForm(ctx, '#lg-a-save', 'settings'); });
-  inspector.action('lg-a-banner-save', function (ctx) { return tsForm(ctx, '#lg-a-banner-save', 'banner'); });
-  inspector.action('auction-status-buttons', function (ctx) {
+  if (!tsNative) inspector.action('lg-a-simulate', function (ctx) { return tsForm(ctx, '#lg-a-simulate', 'simulator'); });
+  if (!tsNative) inspector.action('lg-a-save', function (ctx) { return tsForm(ctx, '#lg-a-save', 'settings'); });
+  if (!tsNative) inspector.action('lg-a-banner-save', function (ctx) { return tsForm(ctx, '#lg-a-banner-save', 'banner'); });
+  if (!tsNative) inspector.action('auction-status-buttons', function (ctx) {
     var caption = tsCaption(ctx);
     if (caption.indexOf('Delete') === 0) return tsDelete(ctx);
     return tsStatus(ctx, caption === 'Reactivate' ? 'active' : 'archived');
   });
-  inspector.action('auction-delete-buttons', function (ctx) {
+  if (!tsNative) inspector.action('auction-delete-buttons', function (ctx) {
     var caption = tsCaption(ctx);
     if (caption === 'Cancel') return tsCancel(ctx, '#lg-auction-delete-modal:not([hidden]) [data-adel-cancel]');
     if (caption === 'Archive instead') {
