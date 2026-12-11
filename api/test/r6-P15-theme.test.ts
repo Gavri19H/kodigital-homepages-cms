@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
 import { validateThemeBody } from "../src/admin/leadgen/themes-handlers";
+import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { effectiveFrame, validateFrameConfig, type StoredFrameConfig } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { contrastRatioAA, resolveTokens, validateTheme, type ThemeRecord } from "../src/public/leadgen/designs/theme";
@@ -220,4 +221,59 @@ it("ignores only this funnel and colour pair across reload with zero theme write
   expect(reload.field(suggestion).hidden).toBe(true);
   reload.open({ ...dark, roles: { ...dark.roles, brand_primary: "#222222" } });
   expect(reload.field(suggestion).hidden).toBe(false);
+});
+
+it("stores No logo and its independent accessibility copy without losing the media choice or the rest of the header", () => {
+  const base: StoredFrameConfig = JSON.parse(walkFit.frame_config_json);
+  const record = { ...base, header: { ...base.header, enabled: true, logo_source: "manual" as const, logo_media_id: "logos/walk-fit.png", brand_name: "Walk-fit" } };
+  const ui = editor("theme-header", "frame");
+  const source = "theme-header/header/logo", alt = "theme-header/header/logo-description-for-screen-readers";
+  ui.open(record); ui.untouched(record);
+  expect(ui.field(source).querySelector('[aria-pressed="true"]')?.textContent).toBe("Another image from the Media library");
+  ui.press(source, "No logo");
+  const noLogo = ui.client.collect(record).record;
+  expect(noLogo).toEqual({ ...record, header: { ...record.header, logo_source: "none" } });
+  const render = (value: StoredFrameConfig) => renderQuoteFrame({
+    effectiveTokens: resolveTokens(getFunnelDesign()), frame: effectiveFrame(value).frame,
+    sectionCount: 1, sectionsHtml: "", bannersMountHtml: "", adminPreview: true,
+    root: { funnelId: "lgf_walk", funnelVariantId: "lgn_walk", quoteId: "lgq_walk", contentVersion: 1 },
+  });
+  const absent = miniDocument(render(noLogo)).querySelector(".lg-frame-header")!;
+  expect(absent.querySelector("img")).toBeNull(); expect(absent.textContent).toContain("Walk-fit");
+  const next = editor("theme-header", "frame"); next.open(record);
+  const input = next.field(alt).querySelector("input")!; input.value = "Walk-fit home"; input.fire("input");
+  const labelled = next.client.collect(record).record;
+  expect(labelled).toEqual({ ...record, header: { ...record.header, logo_alt: "Walk-fit home" } });
+  expect(miniDocument(render(labelled)).querySelector(".lg-frame-header img")?.getAttribute("alt")).toBe("Walk-fit home");
+  expect(validateFrameConfig(labelled).problems.filter(issue=>issue.severity==="error")).toEqual([]);
+  expect(validateFrameConfig({ ...base, header: { logo_alt: 1 } }).problems.some(issue=>issue.severity==="error")).toBe(true);
+});
+
+it("edits only the selected footer logo destination and renders a safe link without changing its picture", () => {
+  const base: StoredFrameConfig = JSON.parse(walkFit.frame_config_json);
+  const block = { type: "logo" as const, logo_source: "manual" as const, logo_url: "/media/logos/walk-fit.png", logo_alt: "Brand" };
+  const record = { ...base, footer: { ...base.footer, enabled: true, blocks: [{ type: "divider" as const }, block] } };
+  const ui = editor("theme-frame", "frame");
+  ui.open(record); ui.untouched(record);
+  ui.document.querySelectorAll('[data-footer-block-row] [data-frame-select-row]')[1]!.click();
+  const input = ui.field("theme-frame/footer/selected-block-logo/link").querySelector("input")!;
+  input.value = "/home"; input.fire("input");
+  const edited = ui.client.collect(record).record;
+  expect(edited).toEqual({ ...record, footer: { ...record.footer, blocks: [record.footer.blocks[0], { ...block, logo_href: "/home" }] } });
+  expect(validateFrameConfig(edited).problems.filter(issue=>issue.severity==="error")).toEqual([]);
+  const html = renderQuoteFrame({ effectiveTokens: resolveTokens(getFunnelDesign()), frame: effectiveFrame(edited).frame,
+    sectionCount: 1, sectionsHtml: "", bannersMountHtml: "", root: { funnelId: "lgf_walk", funnelVariantId: "lgn_walk", quoteId: "lgq_walk", contentVersion: 1 } });
+  expect(miniDocument(html).querySelector('.lg-frame-footer2-logo a[href="/home"] img')?.getAttribute("alt")).toBe("Brand");
+  expect(validateFrameConfig({ footer: { blocks: [{ ...block, logo_href: "bad url" }] } }).problems.some(issue=>issue.severity==="error")).toBe(true);
+});
+
+it("shows Edit row on every footer row as soon as the frame opens, before any click into the list (A3)", () => {
+  const base: StoredFrameConfig = JSON.parse(walkFit.frame_config_json);
+  const record = { ...base, footer: { ...base.footer, enabled: true, blocks: [{ type: "divider" as const }, { type: "logo" as const, logo_source: "site" as const }] } };
+  const ui = editor("theme-frame", "frame");
+  ui.open(record);
+  const rows = ui.document.querySelectorAll("[data-footer-block-row]");
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row.querySelector("[data-frame-select-row]")?.textContent).toBe("Edit row");
+  ui.untouched(record);
 });

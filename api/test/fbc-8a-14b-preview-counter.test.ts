@@ -9,6 +9,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { progressArea } from "../src/public/leadgen/dynamic/l6/progress-area";
+import { DYN_DIMMED_BUTTON_CSS } from "../src/public/leadgen/serve";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { parseHtml } from "./helpers/mini-dom";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -139,9 +140,21 @@ describe.each(["variant", "section"] as const)("%s preview", surface => {
     const was = JSON.parse(original) as { preview: { css: string } };
     const now = JSON.parse(bytes) as { preview: { css: string } };
     const touchSafe = /@media \(hover:hover\)\{(\[data-funnel-design="[^"]+"\] \.(?:lg-btn\.lg-btn-answer|lg-card):hover\{[^{}]*\})\}/g;
-    expect(now.preview.css.match(touchSafe)).toHaveLength(2);
+    // P15 A1 (FULL-FB): the section canvas also draws the live dyn page's #lg-dyn-theme sheet (serve.ts
+    // dynamicPageCss) after the chrome css, so the editor shows the saved theme's dyn styles a visitor gets. It is the
+    // second allowed difference, on the section surface only (the repin note's "A1" section has the measured diff).
+    const dynStart = now.preview.css.indexOf(":root{--lg-dyn-");
+    expect(was.preview.css).not.toContain(":root{--lg-dyn-");
+    if (surface === "section") {
+      expect(dynStart).toBeGreaterThan(0);
+      expect(now.preview.css.endsWith(DYN_DIMMED_BUTTON_CSS)).toBe(true);
+    } else {
+      expect(dynStart).toBe(-1);
+    }
+    const chrome = dynStart < 0 ? now.preview.css : now.preview.css.slice(0, dynStart);
+    expect(chrome.match(touchSafe)).toHaveLength(2);
     expect(was.preview.css).not.toMatch(touchSafe);
-    expect(now.preview.css.replace(touchSafe, "$1")).toBe(was.preview.css);
+    expect(chrome.replace(touchSafe, "$1")).toBe(was.preview.css);
     expect(JSON.stringify({ ...now, preview: { ...now.preview, css: was.preview.css } })).toBe(original);
   });
 });

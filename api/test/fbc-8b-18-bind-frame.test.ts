@@ -106,7 +106,8 @@ function unchanged(client: Client, record: object, text = JSON.stringify(record)
 it("accounts for each catalogue control, with only missing storage pending, and passes checks 1–6", () => {
   const ids = allControlsOf([screen]);
   expect(ids).toHaveLength(89);
-  const pending = [frameId(logoLink)];
+  // P15 (integrator H2/H3/H4): the footer logo's Link has storage (logo_href) now.
+  const pending: string[] = [];
   expect(spec.pending.filter(id => ids.includes(id))).toEqual(pending);
   expect(Object.keys(PENDING_CONTROLS).filter(id => ids.includes(id))).toEqual(pending);
   const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => ids.includes(id)));

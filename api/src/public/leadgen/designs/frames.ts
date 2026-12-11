@@ -263,7 +263,10 @@ export interface FrameHeaderCtaConfig {
 export interface FrameHeaderConfig {
   enabled: boolean;
   background_role?: FunnelTokenRole;
-  logo_source: (typeof FRAME_LOGO_SOURCES)[number];
+  // P15: "none" = No logo (header shows no logo image or mark); absent by default.
+  logo_source: (typeof FRAME_LOGO_SOURCES)[number] | "none";
+  // P15: the header logo's screen-reader description (img alt); absent = the site name.
+  logo_alt?: string;
   logo_media_id: string | null; // manual only
   logo_size: (typeof FRAME_SIZES)[number];
   logo_align: (typeof FRAME_LOGO_ALIGNS)[number];
@@ -408,6 +411,8 @@ export interface FrameFooterBlock {
   logo_source?: (typeof FRAME_FOOTER_LINKS_SOURCES)[number];
   logo_media_id?: string | null;
   logo_url?: string;
+  // P15: where a click on this footer logo goes (web address or page path); absent = no link.
+  logo_href?: string;
   logo_alt?: string;
 }
 
@@ -1227,7 +1232,8 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
     fields: {
       enabled: bool,
       background_role: role,
-      logo_source: oneOf(FRAME_LOGO_SOURCES),
+      logo_source: oneOf([...FRAME_LOGO_SOURCES, "none"]),
+      logo_alt: { kind: "text", maxLength: 500 },
       logo_media_id: { kind: "media_id_or_null" },
       logo_size: oneOf(FRAME_SIZES),
       logo_align: oneOf(FRAME_LOGO_ALIGNS),
@@ -1739,6 +1745,9 @@ function validateFooterBlocks(value: unknown, path: string, _label: string, push
     }
     if (block["logo_url"] !== undefined && (!isNonEmptyString(block["logo_url"]) || !SAFE_HREF_RE.test(String(block["logo_url"]).trim()))) {
       push("error", `${p}.logo_url`, "A footer logo URL needs a web address (https://…) or a page path (/…).");
+    }
+    if (block["logo_href"] !== undefined && (block["type"] !== "logo" || !isNonEmptyString(block["logo_href"]) || !SAFE_HREF_RE.test(String(block["logo_href"]).trim()))) {
+      push("error", `${p}.logo_href`, "Choose a web address or page path for this logo.");
     }
     if (block["logo_alt"] !== undefined && typeof block["logo_alt"] !== "string") {
       push("error", `${p}.logo_alt`, "A footer logo alt text must be plain text.");

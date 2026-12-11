@@ -490,12 +490,15 @@ function renderHeaderRegion(
   const { frame, effectiveTokens } = input;
   const h = frame.header;
   if (!h.enabled) return "";
+  // P15: "No logo" draws neither the image nor the fallback mark; logo_alt replaces the image's alt text.
+  const showLogo = h.logo_source !== "none";
   const logoProps = logoNodeProps(h, branding);
+  const accessibleLogo = logoProps.logoUrl !== undefined && h.logo_alt !== undefined ? { ...logoProps, siteName: h.logo_alt } : logoProps;
   const heights = { s: 24, m: funnelImagePixels(design.headerBar.logoMaxHeight, 32), l: 44 };
-  let logo =
+  let logo = !showLogo ? "" :
     logoProps.logoUrl !== undefined
       ? renderHeaderLogo(
-          { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
+          { ...frameNode("HeaderLogo", "frame_logo", accessibleLogo), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
       : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
@@ -503,7 +506,7 @@ function renderHeaderRegion(
   if (brandName !== "") {
     // Insert into HeaderLogo's flex row after its complete image or picture.
     // The fallback has no header shell. Keep its chip and settings link together.
-    logo = logoProps.logoUrl !== undefined
+    logo = showLogo && logoProps.logoUrl !== undefined
       ? logo.replace("</div></header>", () => brandName + "</div></header>")
       : `<div class="lg-header"><div class="lg-header-inner">${logo ? `<div>${logo}</div>` : ""}${brandName}</div></div>`;
   }
@@ -1377,8 +1380,13 @@ function renderFooterBlock(block: FrameFooterBlock, branding: SiteBranding | nul
       return isNonEmptyStr(block.text)
         ? `<address class="lg-frame-footer2-address"${alignA}>${escapeHtml(String(block.text))}</address>`
         : "";
-    case "logo":
-      return `<div class="lg-frame-footer2-logo"${alignA}>${renderFooterBlockLogo(block, branding, funnelImagePixels(design.logoStrip.logoMaxHeight, 32))}</div>`;
+    case "logo": {
+      const image = renderFooterBlockLogo(block, branding, funnelImagePixels(design.logoStrip.logoMaxHeight, 32));
+      // P15: an optional link destination around the logo (validated by SAFE_HREF_RE; absent = no link).
+      const href = typeof block.logo_href === "string" ? block.logo_href.trim() : "";
+      const content = href && SAFE_HREF_RE.test(href) ? `<a href="${escapeHtml(href)}">${image}</a>` : image;
+      return `<div class="lg-frame-footer2-logo"${alignA}>${content}</div>`;
+    }
     // OWNER 2026-08-23 — a divider between blocks. An <hr> is the element that
     // MEANS this, so a screen reader announces the separation the sighted
     // operator drew. No fields, no align (a rule spans the band either way):

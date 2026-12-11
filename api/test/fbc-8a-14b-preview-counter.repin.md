@@ -30,3 +30,14 @@ each `}`) shows the same 6 changed lines in all 12:
 
 Byte sizes (a1019481 / now): section 89086 / 89130 (progress label enabled 90331 / 90375);
 variant 92705 / 92749 (progress label enabled 93120 / 93164).
+
+## A1 (FULL-FB, P15 adjacent defect A1)
+
+The Studio canvas (section surface, `frame_context`) now draws the same `#lg-dyn-theme` sheet a visitor's dynamic
+page loads (`serve.ts dynamicPageCss`: dyn theme vars and group rules, the dyn answer-page rules, frame dyn css,
+the dimmed-Continue rule and the timer bar), appended after the chrome css, so the editor shows the saved theme's
+toast, motion, button corners, Stays for and link colour. It is the second allowed difference, on the section
+surface only: the test cuts `preview.css` at the first `:root{--lg-dyn-`, asserts the cut part ends with
+`DYN_DIMMED_BUTTON_CSS` and that the a1019481 css has no such block, then applies the W2-D check to the part before
+it. The variant surface is unchanged (asserted: no `:root{--lg-dyn-` block). Classic and flag-off pins are not
+touched (a classic page is not a dyn page, so it gets no sheet).

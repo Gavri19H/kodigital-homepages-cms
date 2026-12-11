@@ -357,6 +357,7 @@ const frameLists: Record<string, FrameList> = {
     [logoBlock + "logo-image"]: { selector: '[data-list-field="logo_media_id"]' },
     [logoBlock + "image-address"]: { selector: "[data-footer-block-logourl]" },
     [logoBlock + "alt-text"]: { selector: "[data-footer-block-logoalt]" },
+    [logoBlock + "link"]: { selector: "[data-footer-logo-href]" },
     [footer + "social-links-block-uses"]: { selector: "[data-footer-social-source]", choices: {
       "Site social links (from Site settings)": "site", "Different links for this funnel": "manual",
     } },
@@ -466,8 +467,11 @@ const headerProgressBindings: Record<string, Binding> = {
   [header + "show-the-header"]: frameField("header.enabled", { absentOption: "Frame default" }),
   [logoFile]: {
     kind: "widget", widget: "media", owner: "frame", config: { path: "header.logo_media_id" },
-    covers: [logoFile], owns: ["header.logo_media_id", "header.logo_source"],
+    // P15: Logo (Site logo / Another image / No logo) edits the same header.logo_source this widget owns. "Another
+    // image" opens the Media library when no picture is set: the frame validator refuses manual without one.
+    covers: [logoFile, header + "logo"], owns: ["header.logo_media_id", "header.logo_source"],
   },
+  [header + "logo-description-for-screen-readers"]: frameField("header.logo_alt"),
   [header + "logo-size"]: frameField("header.logo_size", { valueMap: sizes }),
   [header + "logo-size-on-phones"]: frameField("mobile.logo_size", { absentOption: "Same", valueMap: sizes }),
   [header + "alignment"]: frameField("header.logo_align", { valueMap: alignment }),
@@ -2040,6 +2044,27 @@ function frameListClientScript(personas: Record<string, string>): string {
       }
       var selectedRow, selectedBlock, refresh = [];
       function selected() { return selectedRow; }
+      function prepareLogoLink(row) {
+        // P15: a logo block's link destination (logo_href), written only when this row's value changes.
+        var type = row.querySelector('[data-footer-block-type]');
+        var input = row.querySelector('[data-footer-logo-href]');
+        if (!input) {
+          var readBlock = row.frameRead, saved = readBlock(), initial = (saved && saved.logo_href) || '';
+          input = el('input'); input.type = 'text'; input.value = initial;
+          input.setAttribute('data-footer-logo-href', '');
+          var holder = el('label'); holder.setAttribute('data-frame-detail-source', '');
+          holder.appendChild(input); row.appendChild(holder);
+          input.frameEdit = function () { type.frameEdit(); };
+          row.frameRead = function () {
+            var value = readBlock();
+            if (value && value.type === 'logo' && input.value !== initial) {
+              if (input.value.trim()) value.logo_href = input.value.trim(); else delete value.logo_href;
+            }
+            return value;
+          };
+        }
+        input.parentNode.hidden = !type || type.value !== 'logo';
+      }
       function prepareSocialSource(row) {
         var blockType = row.querySelector('[data-footer-block-type]');
         var source = row.querySelector('[data-footer-social-source]');
@@ -2105,7 +2130,7 @@ function frameListClientScript(personas: Record<string, string>): string {
           });
         }
         Array.prototype.forEach.call(box.children, function (item) {
-          if (list.path === 'footer.blocks') prepareSocialSource(item);
+          if (list.path === 'footer.blocks') { prepareLogoLink(item); prepareSocialSource(item); }
           if (!strip && !item.frameDetailsPlaced) { detailSources(item); item.frameDetailsPlaced = true; }
           if (strip || list.path === 'footer.blocks') item.setAttribute('draggable', 'true');
           var pick = item.querySelector('[data-frame-select-row]');
@@ -2141,6 +2166,12 @@ function frameListClientScript(personas: Record<string, string>): string {
       });
       field(id).addEventListener('change', function (event) { selectRow(event.target); });
       field(id).addEventListener('input', function (event) { selectRow(event.target); });
+      // P15 A3: decorate the rows ("Edit row", footer logo Link / social source) as soon as they are drawn, not only
+      // after the first click into the list. The frame record loads after populate, so watch the list itself.
+      // Keeps the selected row when it is still in the list.
+      function decorateRows() { selectRow(selectedRow && selectedRow.parentNode === box ? selectedRow : null); }
+      inspector.on('populate', decorateRows);
+      if (window.MutationObserver) new window.MutationObserver(decorateRows).observe(box, { childList: true });
 
       Object.keys(list.details).forEach(function (detailId) {
         var detail = list.details[detailId], view = field(detailId);
@@ -2406,13 +2437,40 @@ function headerProgressClientScript(): string {
       own.setAttribute('data-frame-key', 'header.tagline');
       var sources = ['site', 'own'], taglineEdits, savedHeader, shownSource;
       var headerSlot = field(${jsonForScriptTag(logoFile)}).querySelector('[data-insp-widget-slot]');
+      var logoSources = ['site', 'manual', 'none'];
+      var logoGroup = field(${jsonForScriptTag(header + "logo")}).querySelector('[role="group"]');
+      function logoSourceInput() { return headerSlot.querySelector('[data-frame-key="header.logo_source"]'); }
       function paintLogoSource() {
         if (headerPanel.hidden || !headerSlot.frameState || field(${jsonForScriptTag(logoFile)}).hasAttribute('data-insp-unavailable')) return;
-        var source = headerSlot.querySelector('[data-frame-key="header.logo_source"]');
-        chips(field(${jsonForScriptTag(header + "logo")}).querySelector('[role="group"]'), ['site', 'manual'], source.value, true);
+        var source = logoSourceInput();
+        if (!logoGroup || !source) return;
+        // P15: Site logo / Another image / No logo. The older cms_fallback value opens as "Site logo, with fallback"
+        // (catalogue note), kept as stored until the operator picks another choice.
+        chips(logoGroup, logoSources, source.value || 'site', false);
+        var kept = logoGroup.querySelector('[data-insp-custom-kept]');
+        if (kept && source.value === 'cms_fallback') kept.textContent = 'Site logo, with fallback';
       }
       inspector.on('populate', paintLogoSource);
       inspector.on('changes', paintLogoSource);
+      if (logoGroup) choose(logoGroup, logoSources, ${jsonForScriptTag(logoFile)}, function (value) {
+        var source = logoSourceInput();
+        if (!source || !headerSlot.frameState) return;
+        var picture = headerSlot.querySelector('[data-frame-key="header.logo_media_id"]');
+        if (value === 'manual' && !(picture && picture.value)) {
+          // A library pick stores the picture and "manual" together (FUNNEL_LOGO_PICK_SCRIPT).
+          var pick = picture && picture.closest('[data-media-field]');
+          var open = pick && pick.querySelector('[data-media-choose]');
+          if (open) open.click();
+          return;
+        }
+        if (!Array.prototype.some.call(source.querySelectorAll('option'), function (o) { return o.value === value; })) {
+          var choice = document.createElement('option'); choice.value = value; choice.textContent = value;
+          source.appendChild(choice);
+        }
+        source.value = value;
+        source.dispatchEvent(new Event('change', { bubbles: true }));
+        paintLogoSource();
+      });
       function paintSource() { chips(sourceGroup, sources, source.value || (own.value.trim() ? 'own' : 'site')); }
       function writeTagline(input, explicit) {
         if (input === source) {
@@ -2658,9 +2716,5 @@ export const spec: SpecFile = {
   entries,
   bindings,
   pending: allControlsOf(entries).filter(id => !boundControls.has(id)),
-  pendingReasons: {
-    [logoBlock + "link"]: "NEEDS: a footer logo link destination. FrameFooterBlock.logo_url stores the image address.",
-    [header + "logo"]: "NEEDS: a frame logo source for No logo. header.logo_source accepts site, manual and cms_fallback.",
-    [header + "logo-description-for-screen-readers"]: "NEEDS: a header logo description field in FrameHeaderConfig. logo_alt belongs to footer logo blocks.",
-  },
+  pendingReasons: {},
 };

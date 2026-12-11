@@ -190,7 +190,12 @@ function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: Sp
   const message = typeof formatted === "string" && (GLOBAL_TEXT in window || formatted !== text)
     ? formatted : fillSpans(text, spans, ref => runtime.vars(ref));
   drawToastMessage(toast, message, comp.dyn?.[L2_KEYS.afterAnswer]?.icon);
-  if (autoHide && toastLeave !== "stays") toastTimer = setTimeout(toastLeave ? () => clearToast(true) : clearToast, 3000);
+  if (autoHide && toastLeave !== "stays") {
+    // Stays for (theme dyn.answer_messages.seconds, P15 KR6-P15-07): whole seconds 2–10, else the 3 s default.
+    const seconds = Number(style.getPropertyValue("--lg-dyn-answer-message-seconds").trim());
+    const delay = seconds >= 2 && seconds <= 10 ? seconds * 1000 : 3000;
+    toastTimer = setTimeout(toastLeave ? () => clearToast(true) : clearToast, delay);
+  }
 }
 
 function answerPart(comp: Component, el: HTMLElement): AnswerPart {

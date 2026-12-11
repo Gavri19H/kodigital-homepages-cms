@@ -183,9 +183,10 @@ function mount(config: AfterAnswer, node: LeadgenComponentNode = question, answe
   const format = vi.fn<(...args: unknown[]) => unknown>();
   const vars = vi.fn<(ref: string) => unknown>();
   const actions: Record<string, (arg: unknown) => void> = {};
-  const theme = { place: "" };
+  const theme = { place: "", seconds: "" };
   const getComputedStyle = vi.fn(() => ({
-    getPropertyValue: (key: string) => key === "--lg-dyn-toast-place" ? theme.place : "",
+    getPropertyValue: (key: string) => key === "--lg-dyn-toast-place" ? theme.place :
+      key === "--lg-dyn-answer-message-seconds" ? theme.seconds : "",
   }));
   runInNewContext(LG_DYN_PACKS.l2!.js, {
     window: { __LG_DYN__: { register, c: format, vars, actions } },
@@ -335,6 +336,31 @@ describe("after-answer behavior in the built L2 pack", () => {
     vi.advanceTimersByTime(1);
     expect(toast()).toBeNull();
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it("hides an auto-hiding answer message after the theme's Stays for seconds (P15 KR6-P15-07), never a moving one early", () => {
+    const quiet = mount({ then: "message_stay", messages: { A: message } });
+    quiet.theme.seconds = " 7";
+    quiet.hooks.answer("walk", "A");
+    vi.advanceTimersByTime(6999);
+    expect(quiet.toast()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(quiet.toast()).toBeNull();
+    const fallback = mount({ then: "message_stay", messages: { A: message } });
+    fallback.theme.seconds = "11";
+    fallback.hooks.answer("walk", "A");
+    vi.advanceTimersByTime(2999);
+    expect(fallback.toast()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(fallback.toast()).toBeNull();
+    const moving = mount({ then: "message_move", delay_ms: 4000, messages: { A: message } });
+    moving.theme.seconds = "2";
+    moving.hooks.answer("walk", "A");
+    vi.advanceTimersByTime(3999);
+    expect(moving.toast()).not.toBeNull();
+    expect(moving.next).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(moving.toast()).toBeNull();
   });
 
   it("paints an opaque backing under translucent theme surfaces on fixed outline toasts", () => {

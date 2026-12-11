@@ -115,7 +115,8 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(17);
   expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(16);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
-  expect(pending).toEqual([header + "logo", header + "logo-description-for-screen-readers"]);
+  // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
+  expect(pending).toEqual([]);
   expect(Object.keys(pendingReasons).sort()).toEqual([...pending].sort());
   for (const reason of Object.values(pendingReasons)) expect(reason).toMatch(/^NEEDS: /);
   expect(checkConformance({
@@ -124,7 +125,7 @@ it("accounts for every catalogue control and gives each remaining dependency a l
     widgets: inspectorWidgets(), liveSections: [],
   })).toEqual([]);
   for (const record of [{ header: { logo_source: "none" } }, { header: { logo_alt: "Own description" } }]) {
-    expect(validateFrameConfig(record).problems.some(issue => issue.severity === "error")).toBe(true);
+    expect(validateFrameConfig(record).problems.filter(issue => issue.severity === "error")).toEqual([]);
   }
 });
 
@@ -216,7 +217,8 @@ it("keeps legacy own copy, switches its source, and turns off a site tagline", (
   const ui = inspector();
   const frame = { header: { tagline: "Original copy", logo_source: "cms_fallback" } } satisfies StoredFrameConfig;
   ui.open("theme-header", frame);
-  expect(ui.selected(header + "logo")).toBe("Custom (kept)");
+  // Catalogue theme-header note: today's "CMS fallback" logo choice opens as "Site logo, with fallback".
+  expect(ui.selected(header + "logo")).toBe("Site logo, with fallback");
   expect(ui.input(toggle).checked).toBe(true);
   expect(ui.selected(source)).toBe("Own tagline for this funnel");
   expect(ui.input(own).value).toBe("Original copy");

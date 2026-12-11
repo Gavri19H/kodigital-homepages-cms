@@ -163,7 +163,11 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
     // serve.ts emits the runtime pack's #lg-dyn-theme before the page frame's chromeCss.
     const frameSheets = livePage.head!.querySelectorAll("style").filter(sheet => sheet.id !== "lg-dyn-theme");
     expect(frameSheets).toHaveLength(1);
-    expect(preview.css).toBe(frameSheets[0]!.textContent);
+    // P15 A1 (FULL-FB): on a dynamic page the canvas draws the live page's #lg-dyn-theme sheet too, after the frame
+    // sheet (its values hold no "<", so the visitor's "\3c " escape leaves the text equal). A classic page has none.
+    const dynSheet = livePage.getElementById("lg-dyn-theme")?.textContent ?? "";
+    expect(dynSheet === "").toBe(theme.name !== "Midnight");
+    expect(preview.css).toBe(frameSheets[0]!.textContent + dynSheet);
     expect(preview.css).toContain("--lg-role-page_background:" + target.background);
     expect(preview.css).toContain("--lg-role-brand_primary:" + target.brand);
 

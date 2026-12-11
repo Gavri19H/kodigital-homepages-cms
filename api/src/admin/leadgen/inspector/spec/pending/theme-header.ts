@@ -5,9 +5,7 @@ import { theme } from "./reasons";
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
   "theme-header/header/show-the-header": theme,
-  "theme-header/header/logo": theme,
   "theme-header/header/logo-file-cms-media-library": theme,
-  "theme-header/header/logo-description-for-screen-readers": theme,
   "theme-header/header/logo-size": theme,
   "theme-header/header/logo-size-on-phones": theme,
   "theme-header/header/alignment": theme,
