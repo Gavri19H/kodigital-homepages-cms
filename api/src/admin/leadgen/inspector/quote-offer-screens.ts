@@ -148,7 +148,14 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     inspector.records('quote-area:connectors', connectors);
     whenArea(600000).then(function (access) {
       // A connection added, removed or edited in the Connectors tab: show it (the engine keeps unsaved inspector edits).
-      access.changed(function () {
+      var seen = access.get();
+      access.changed(function (next) {
+        // FIX-X8: an Event plan edit (grid, cell, copy) is an inspector edit of "plan" (offers-legacy reports it), so
+        // the loaded record stays the saved one and Save writes it. Re-reading here would make the edit the baseline.
+        var others = function (value) { var copy = Object.assign({}, value); delete copy.plan; return JSON.stringify(copy); };
+        var planOnly = loadedArea && others(next) === others(seen);
+        seen = next;
+        if (planOnly) return;
         loadedArea = null;
         inspector.records('quote-area:connectors', connectors);
         drawPicker();
@@ -207,6 +214,41 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       return [call[1], moments.join(', ') || 'not in the event plan', names.join(', ') || '—'];
     }) };
   });
+
+  // FIX-X8 (Event plan › Grid): "Screen names in reports" = each screen's Name in reports (the Flow settings record,
+  // owner quote-area:flow, the same field as Screen settings › Name in reports), in the Connectors tab's screen order;
+  // "Question names used as fields" = each question's Analytics label (the funnel's answer variables, /dyn/variables).
+  var planSections = [];
+  try {
+    var sectionScript = document.querySelector('script[data-l11-sections]');
+    planSections = sectionScript ? (JSON.parse(sectionScript.textContent).sections || []) : [];
+  } catch (e) { planSections = []; }
+  inspector.readonly('report_name', function (record) {
+    var screens = (record && record.screens) || [];
+    var rows = planSections.filter(function (section) { return !section.popup; }).map(function (section) {
+      var row = screens.filter(function (item) { return item && item.section === section.public_id; })[0];
+      return [section.name, (row && row.report_name) || '—'];
+    });
+    return { rows: rows.length ? rows : [['This funnel has no screens yet.']] };
+  });
+  var questionNames = null;
+  function questionRows() {
+    if (questionNames === null) return { rows: [['Loading…']] };
+    if (!questionNames.length) return { rows: [['This funnel has no questions yet.']] };
+    return { rows: questionNames };
+  }
+  inspector.readonly('question_key', questionRows);
+  fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then(function (r) { return r.ok ? r.json() : { groups: [] }; })
+    .then(function (body) {
+      questionNames = [];
+      (body.groups || []).forEach(function (group) {
+        (group.items || []).forEach(function (item) {
+          if (typeof item.id === 'string' && item.id.indexOf('answer:') === 0) questionNames.push([item.label || item.id.slice(7), item.id.slice(7)]);
+        });
+      });
+    }, function () { questionNames = []; })
+    .then(function () { inspector.readonly('question_key', questionRows); });
 
   // ---- Which connection the panel shows ($row) ----
   function tabOf(connector) {

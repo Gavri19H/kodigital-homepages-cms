@@ -1398,6 +1398,110 @@ registerInspectorWidget({
     }
   }
 
+  // FIX-X8 (C-30, catalogue "Pictures: Create with AI": "Upload, pick from the library or create with AI … The same three
+  // buttons sit beside every picture box"): a picture row whose widget draws one "Choose…" button gets the three
+  // buttons. Each first presses the row's own button (its own target, onpick and guards open this one picker), then
+  // the picker's own Upload, Library or Create with AI. The row's button stays in the page, hidden, as their source.
+  var SINGLE_PICKERS = '[data-insp-media-choose], [data-flow-pick], [data-binary-pick], [data-l6-picture-pick], ' +
+    '[data-l9-choose], [data-p06-logo-pick], [data-l2="media-pick"], [data-p10-rating-pick-picture], ' +
+    '[data-p08-column="picture"] ~ button[aria-label^="Choose picture"]';
+  var PICTURE_ACTIONS = [['Upload', '[data-ai-upload]'], ['Library', '[data-picture-library]'], ['Create with AI', '[data-ai-create]']];
+  function pickerOpen(overlay) { return !overlay.classList.contains('lg-hidden'); }
+  function runPictureAction(overlay, which) {
+    if (!pickerOpen(overlay)) return;
+    var action = overlay.querySelector(PICTURE_ACTIONS[which][1]);
+    if (!action) return;
+    if (which === 2) { if (!action.disabled) action.click(); return; }
+    document.getElementById(action.closest('[role="tabpanel"]').getAttribute('aria-labelledby')).click();
+    if (which === 0 && typeof overlay.chooseLibraryFiles === 'function') overlay.chooseLibraryFiles(true);
+    else action.click();
+  }
+  function pictureCaption(choose) {
+    var row = choose.closest('[data-insp-control]');
+    var caption = row && row.querySelector('.form-label');
+    return choose.getAttribute('aria-label') || (caption && caption.textContent.trim()) || 'Picture';
+  }
+  function addPictureActions(overlay, choose) {
+    var parent = choose.parentNode;
+    if (choose.pictureActions || !parent || typeof parent.insertBefore !== 'function' || typeof parent.querySelector !== 'function') return;
+    if (typeof overlay.contains === 'function' && overlay.contains(choose)) return;
+    // media.ts already puts the picker's own three buttons beside Picture and Before / after.
+    if (parent.querySelector('[data-ai-upload]')) return;
+    var available = overlay.getAttribute('data-ai-image-available') === 'true';
+    var group = document.createElement('span');
+    group.className = 'studio-pair';
+    group.setAttribute('role', 'group');
+    group.setAttribute('data-picture-row-actions', '');
+    group.setAttribute('aria-label', pictureCaption(choose));
+    var buttons = PICTURE_ACTIONS.map(function (pair, which) {
+      var el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'btn btn-sm btn-secondary';
+      el.textContent = pair[0];
+      el.setAttribute('data-picture-row-action', pair[0]);
+      el.addEventListener('click', function (event) {
+        event.stopPropagation();
+        if (choose.disabled) return;
+        choose.click();
+        runPictureAction(overlay, which);
+      });
+      group.appendChild(el);
+      return el;
+    });
+    function sync() {
+      group.hidden = choose.hidden;
+      buttons.forEach(function (el, which) { el.disabled = choose.disabled || (which === 2 && !available); });
+    }
+    choose.pictureActions = group;
+    if (choose.style) choose.style.display = 'none';
+    parent.insertBefore(group, choose.nextSibling);
+    sync();
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(sync).observe(choose, { attributes: true, attributeFilter: ['disabled', 'hidden'] });
+    }
+  }
+  // The review photo rows draw Upload and Library; Create with AI opens the same picker for that photo.
+  function addReviewPhotoCreate(overlay, library) {
+    if (library.pictureCreate || !library.parentNode || typeof library.parentNode.insertBefore !== 'function') return;
+    var available = overlay.getAttribute('data-ai-image-available') === 'true';
+    var el = document.createElement('button');
+    el.type = 'button';
+    el.className = library.className;
+    el.textContent = 'Create with AI';
+    el.setAttribute('data-picture-row-action', 'Create with AI');
+    el.disabled = library.disabled || !available;
+    el.addEventListener('click', function () {
+      if (library.disabled) return;
+      library.click();
+      runPictureAction(overlay, 2);
+    });
+    library.pictureCreate = el;
+    library.parentNode.insertBefore(el, library.nextSibling);
+  }
+  function mountPictureRowActions(overlay) {
+    if (typeof document.createElement !== 'function' || typeof document.querySelectorAll !== 'function') return;
+    function eachMatch(root, selector, fn) {
+      if (root.matches && root.matches(selector)) fn(root);
+      if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll(selector), fn);
+    }
+    function scan(root) {
+      eachMatch(root, SINGLE_PICKERS, function (choose) {
+        if (typeof choose.closest === 'function' && choose.closest('[data-insp-root]')) addPictureActions(overlay, choose);
+      });
+      eachMatch(root, '[data-r6-review-photo-pick]', function (library) {
+        if (typeof library.closest === 'function' && library.closest('[data-insp-root]')) addReviewPhotoCreate(overlay, library);
+      });
+    }
+    scan(document);
+    if (typeof MutationObserver !== 'function') return;
+    if (!document.body) return;
+    new MutationObserver(function (records) {
+      records.forEach(function (record) {
+        Array.prototype.forEach.call(record.addedNodes, function (node) { if (node.nodeType === 1) scan(node); });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   function mountRow(slot, actions) {
     var library = actions.querySelector('[data-picture-library]');
     var create = actions.querySelector('[data-ai-create]');
@@ -1433,6 +1537,36 @@ registerInspectorWidget({
     });
   }
 
+  // FIX-X8 (C-30, "one picture per answer"): the Pictures row is per answer ($row). Picking an answer in the
+  // Answers table binds that answer, as the answers-table entry does (widgets/r6/p02.ts wireRows), keeping focus.
+  function selectAnswerRows(entry, entryId) {
+    if (entry.pictureRowsWired) return;
+    entry.pictureRowsWired = true;
+    function selectRow(event) {
+      var row = event.target.closest && event.target.closest('[data-choice-row]');
+      if (!row || !row.closest('[data-inspector-choices]')) return;
+      var rows = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]');
+      var index = Array.prototype.indexOf.call(rows, row);
+      var node = inspector.studio && inspector.studio.selected();
+      var slot = entry.querySelector('[data-insp-widget-slot="ai-pictures"][data-insp-covers="part-picture-answers/content/pictures"]');
+      if (!node || index < 0 || !node.choices || !node.choices[index]) return;
+      if (slot && slot.pictureRow && slot.pictureRow.row === index) return;
+      var target = event.target.getAttribute('data-choice-field'), start = event.target.selectionStart, end = event.target.selectionEnd;
+      inspector.populate(entryId, node, { owner: 'part', row: index });
+      if (!target) return;
+      var fresh = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]')[index];
+      var field = fresh && Array.prototype.filter.call(fresh.querySelectorAll('[data-choice-field]'), function (el) {
+        return el.getAttribute('data-choice-field') === target;
+      })[0];
+      if (field && field !== event.target) {
+        field.focus();
+        if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
+      }
+    }
+    entry.addEventListener('click', selectRow);
+    entry.addEventListener('focusin', selectRow);
+  }
+
   function copyPicked(choice, destination, picked) {
     Object.keys(picked).forEach(function (field) {
       if (Object.prototype.hasOwnProperty.call(choice, field)) destination[field] = choice[field];
@@ -1463,6 +1597,7 @@ registerInspectorWidget({
             });
           } else if (id !== prefix + 'match-pictures-to-answers') {
             if (id !== prefix + 'upload-several') mountRow(slot, content.querySelector('[data-ai-upload]').closest('[role="group"]'));
+            if (id === prefix + 'pictures' && entry) selectAnswerRows(entry, 'part-picture-answers');
             var uploadSlot = partSlot('upload-several');
             if (uploadSlot === slot || (!uploadSlot && (!id || id === prefix + 'pictures' || id === prefix + 'upload-several'))) {
               var matchesSlot = partSlot('match-pictures-to-answers') || slot;
@@ -1581,6 +1716,7 @@ registerInspectorWidget({
     }
   };
   inspector.widget('${WIDGET_ID}', pictures);
-  if (dialog) pictures.mount(dialog);`,
+  if (dialog) pictures.mount(dialog);
+  if (dialog) mountPictureRowActions(dialog);`,
   },
 });
