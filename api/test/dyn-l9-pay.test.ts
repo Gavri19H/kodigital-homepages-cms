@@ -413,6 +413,26 @@ describe("Checkout screen hooks", () => {
     expect(prepare).toHaveBeenCalledTimes(2);
   });
 
+  // FULL-INT2 (P13 KR6-P13-11): the boot check reads the published config's data only. The engine's sections also hold
+  // live elements (cyclic), which made the earlier JSON.stringify throw and stop the payment pack from booting.
+  it.each([[false, 1], [undefined, 0]] as const)("pay_look.load_on_open %s preloads the payment script %i time(s) at boot", async (load, count) => {
+    const source = { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" };
+    const props = projectCheckout({ type: "Checkout", props: {
+      source, show: paymentOnly, picked_first: four.key, ...(load === false && { pay_look: { load_on_open: false } }),
+    } }).props;
+    const v = await visit([props], { ...walk, offer: { ...walk.offer, id: source.offer, provider: "paypro" } });
+    Object.assign(v.page, { location: new URL("https://example.invalid/walking") });
+    const errors = vi.spyOn(console, "error");
+    await vi.importActual("../src/public/leadgen/dynamic/l10/client/pack");
+    // preloadStripe sets the link's rel / as / href properties (the visitor DOM here keeps them as plain fields).
+    const head = (globalThis as unknown as { document: MiniNode }).document.querySelector("head")!;
+    const preloads = head.children
+      .map((link: MiniNode) => link as unknown as { rel?: string; href?: string })
+      .filter(link => link.rel === "preload" && link.href === "https://js.stripe.com/v3/");
+    expect(preloads).toHaveLength(count);
+    expect(errors.mock.calls.filter(call => String(call[0]).includes("l10 boot"))).toEqual([]);
+  });
+
   it("uses the paywall pick on the payment screen and emits its section moments once", async () => {
     const v = await visit([
       { show: plansOnly, picked_first_by_variant: [{ label: config.variant_label, product: four.key }] },

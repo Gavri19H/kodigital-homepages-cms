@@ -24,7 +24,8 @@ function field(path: string, options: Pick<ScalarBinding, "valueMap" | "number" 
 function picker(label: string, selector: string): Record<string, WidgetBinding> {
   const id = rules(label);
   return { [id]: { kind: "widget", widget: "offers-legacy", owner: "offer",
-    config: { selector, container: ".form-group" }, covers: [id], owns: [] } };
+    // FIX-X2: the moved form group keeps its own <label for> (the select's name), so the row's label is hidden (ownLabel).
+    config: { selector, container: ".form-group", ownLabel: true }, covers: [id], owns: [] } };
 }
 
 // The variant API parses the conditions and converts the two flags to booleans
@@ -58,7 +59,8 @@ export const funnelRuleFields: Readonly<Record<string, ScalarBinding>> = {
   [advanced.find(child => child.label === "This link is on the approved list")!.id]: field("redirect_url_allowlisted", { showIf: straightAway }),
 };
 
-const conditionBuilder = "NEEDS: rules widget use for the selected variant's #lg-frr-cond-mount and conditions_json";
+const split = rules("This version uses split (set in Funnel settings, read-only here)");
+const name = rule("Rule name");
 
 export const part: EntrySpecPart = {
   entry,
@@ -74,21 +76,18 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "offers-legacy", owner: "offer", config: { selector: "#lg-frr-root" },
       covers: [table], owns: [],
     },
+    // FULL-FN (ruling C-27): the two P16 views read no record (their own page reads the rules), so they bind to the
+    // screen host's own record on the split editor that hosts this screen (native-host.ts).
+    [split]: {
+      kind: "widget", widget: "r6-p16", owner: "screen", owns: [], config: { screen: entry, tab: "Rules" },
+      covers: [split, rules("Also opens from the funnel (same rules)")],
+    },
+    // Save rule writes a sparse variant PATCH through the existing rule API. The section draft owns none of its columns.
+    [name]: {
+      kind: "widget", widget: "r6-p16", owner: "screen", owns: [], config: { screen: entry, tab: "Rule" },
+      covers: [...Object.keys(funnelRuleFields), rule("When to redirect"), rule("Conditions"), ...conditions.map(c => c.id),
+        rule("In plain words"), rule("Rule window buttons")],
+    },
   },
-  pendingReasons: {
-    ...Object.fromEntries(Object.entries(funnelRuleFields).map(([id, binding]) => [
-      id, "NEEDS: lane 1 check 4 for " + binding.key.slice("existing:".length) + " through prepareOneRule",
-    ])),
-    [rules("This version uses split (set in Funnel settings, read-only here)")]:
-      "NEEDS: selected version's auction name readout (the rule row only identifies its variant)",
-    [rules("Also opens from the funnel (same rules)")]:
-      "NEEDS: LinkBinding for the selected funnel/version and its rules return URL (fn-routing, Redirect and eligibility)",
-    // Null means immediate. Every saved duration from 2 to 30 means after. A fixed
-    // option mapped to 5 would misrepresent existing durations (ui-rules-builder.ts:4578).
-    [rule("When to redirect")]: "NEEDS: redirect timing control preserving the selected rule's duration and dependent fields",
-    [rule("Conditions")]: conditionBuilder,
-    ...Object.fromEntries(conditions.map(child => [child.id, conditionBuilder])),
-    [rule("In plain words")]: "NEEDS: selected funnel rule sentence including its action, target and redirect timing",
-    [rule("Rule window buttons")]: "NEEDS: variant rule dialog actions with an unchanged-save guard before PATCH",
-  },
+  pendingReasons: {},
 };

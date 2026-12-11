@@ -78,8 +78,10 @@ import {
   // assembles QuoteRulesRailData (the "tab payload" this file already builds
   // answerFields/quoteDataBlob from) and adds QUOTE_RULES_SCRIPT to the page's
   // scripts bundle; renderQuoteRulesRail itself is called by the board
-  // (quotes-tabs/funnel.ts renderBuilderPanel), not here.
+  // (quotes-tabs/funnel.ts renderBuilderPanel) — and, FULL-FM, by the Studio's
+  // rail fragment (leadgenQuoteRoutingRailFragment).
   QUOTE_RULES_SCRIPT,
+  renderQuoteRulesRail,
   type QuoteRulesRailAnswerField,
   type QuoteRulesRailData,
   type QuoteRulesRailFunnel,
@@ -115,7 +117,7 @@ import {
   renderMediaPickerModal,
 } from "./quotes-tabs/shared";
 import { withRequestReadCache } from "./request-read-cache";
-import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT } from "./quotes-tabs/funnel";
+import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2, PUBLISH_EDITOR_SCRIPT_V2 } from "./quotes-tabs/funnel";
 import { renderTemplatesTabPanel } from "./quotes-tabs/templates";
 import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
@@ -123,6 +125,7 @@ import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 export {
@@ -915,7 +918,9 @@ function quoteEditorHtml(
   ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}${inspectorV2 ? `
   <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
-    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, THEME_SCREEN_ENTRIES,
+    // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
+    // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
+    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
   )}</div>` : ""}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
@@ -940,10 +945,11 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+    scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
+      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + studioRecordsScript() + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   });
 }
 
@@ -1100,14 +1106,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   // including "+ Add page" — resent it and failed the same way, until a reload.
   // Offer only what the save will accept. Fail OPEN: a quote with no verticals
   // recorded keeps the whole activity list rather than showing an empty library.
-  const quoteVerticals = new Set(
-    (structure.quote.verticals_json ?? []).filter((v): v is string => typeof v === "string" && v !== ""),
-  );
-  const availableAll = sectionsRes.ok ? sectionsRes.body.items : [];
-  const available =
-    quoteVerticals.size === 0
-      ? availableAll
-      : availableAll.filter((s) => typeof s.vertical !== "string" || s.vertical === "" || quoteVerticals.has(s.vertical));
+  const available = quoteAvailableSections(structure, sectionsRes.ok ? sectionsRes.body.items : []);
   const fields = quoteRailAnswerFields(available);
   // §10/S5.1: `fields` (QuoteRulesRailAnswerField[]) is threaded directly —
   // it used to ride inside a `RoutingBuilderData` wrapper object whose OTHER
@@ -1121,59 +1120,13 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   // P3b follow-up (§8.2 RIGHT rail) — QuoteRulesRailData, the SAME "tab
   // payload assembly" point answerFields/quoteDataBlob already build from
   // (structure/available/offersRes all already loaded above; the ONLY new
-  // fetch is the quote's routing rules).
-  const quoteRoutingRules: QuoteRulesRailRuleWire[] = routingRulesRes.ok ? routingRulesRes.body.items : [];
-  const sectionFieldsMap = sectionFieldsByPublicId(available);
-  const sharedFieldSet = new Set<string>();
-  for (const s of structure.shared_page?.sections ?? []) {
-    for (const f of sectionFieldsMap.get(s.section_public_id) ?? []) sharedFieldSet.add(f);
-  }
-  const liveOffers = await readLiveOffersByFunnel(c.env.DB, structure.quote.id);
-  const railFunnels: QuoteRulesRailFunnel[] = structure.funnels
-    .slice()
-    .sort((a, b) => (a.display_order ?? a.id) - (b.display_order ?? b.id))
-    .map((f) => ({
-      id: f.id,
-      public_id: f.public_id,
-      name: f.funnel_name,
-      is_default: structure.quote.default_funnel_id !== null && structure.quote.default_funnel_id !== undefined && f.id === structure.quote.default_funnel_id,
-      pages: funnelPageFieldSets(f.active_variant_pages, sectionFieldsMap),
-      ...(liveOffers !== null
-        ? { live_offer_ids: liveOffers.get(f.id)?.live ?? [], partly_live_offer_ids: liveOffers.get(f.id)?.partly ?? [] }
-        : {}),
-    }));
-  const railData: QuoteRulesRailData = {
-    quote_public_id: structure.quote.public_id,
-    rules: quoteRoutingRules.map((r) => ({
-      public_id: r.public_id,
-      rule_name: r.rule_name,
-      priority: r.priority,
-      status: r.status === "disabled" ? "disabled" : "active",
-      match_mode: r.match_mode,
-      conditions_json: r.conditions_json,
-      target_funnel_id: r.target_funnel_id,
-      feed_name: r.feed_name,
-      value_multiplier: r.value_multiplier,
-      redirect_pct: r.redirect_pct,
-      target_offer_id: r.target_offer_id,
-      redirect_url: r.redirect_url,
-      redirect_url_allowlisted: r.redirect_url_allowlisted,
-      force_offer_id: r.force_offer_id ?? null,
-    })),
-    funnels: railFunnels,
-    default_funnel_id: structure.quote.default_funnel_id ?? null,
-    shared_page_fields: Array.from(sharedFieldSet),
-    answer_fields: fields,
-    offers: (offersRes.ok ? offersRes.body.items : []).map((o) => ({
-      id: o.id,
-      name: o.offer_name,
-      ...(typeof o.status === "string" ? { status: o.status } : {}),
-      ...(typeof o.has_own_click_url === "boolean" ? { has_own_click_url: o.has_own_click_url } : {}),
-      // 0068: a send-only Offer is never a Redirect target (offerRowToApi send_only).
-      ...((o as { send_only?: unknown }).send_only === true ? { send_only: true } : {}),
-    })),
-    feed_values: Array.from(new Set(quoteRoutingRules.map((r) => r.feed_name).filter((v): v is string => typeof v === "string" && v !== ""))).sort(),
-  };
+  // fetch is the quote's routing rules). FULL-FM: assembled by
+  // quoteRulesRailData (below), which the Studio's rail fragment shares.
+  const railData = await quoteRulesRailData(
+    c.env.DB, structure, available,
+    routingRulesRes.ok ? routingRulesRes.body.items : [],
+    offersRes.ok ? offersRes.body.items : [],
+  );
 
   const renderStart = Date.now();
   const html = quoteEditorHtml(
@@ -1203,6 +1156,125 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
 // ---------------------------------------------------------------------------
 // P3b follow-up (§8.2 RIGHT rail) — assembling S3b.2's QuoteRulesRailData.
 // ---------------------------------------------------------------------------
+
+// Owner-reported trap (2026-08-09): the library offered sections this quote
+// can NEVER use, and clicking one wedged the builder. The list is fetched by
+// ACTIVITY, but a save is validated against activity AND vertical, so in an
+// "Insurance" quote whose vertical is Car, every Home-vertical section was
+// offered and then refused by PUT /variants/:id with "'X' is in the home
+// Vertical, but this quote's Verticals only include car". Worse, the board
+// keeps the rejected section in its unsaved model, so EVERY later save —
+// including "+ Add page" — resent it and failed the same way, until a reload.
+// Offer only what the save will accept. Fail OPEN: a quote with no verticals
+// recorded keeps the whole activity list rather than showing an empty library.
+function quoteAvailableSections(structure: StructureBody, availableAll: AvailableSection[]): AvailableSection[] {
+  const quoteVerticals = new Set(
+    (structure.quote.verticals_json ?? []).filter((v): v is string => typeof v === "string" && v !== ""),
+  );
+  return quoteVerticals.size === 0
+    ? availableAll
+    : availableAll.filter((s) => typeof s.vertical !== "string" || s.vertical === "" || quoteVerticals.has(s.vertical));
+}
+
+// The rules rail's data (S3b.2's renderQuoteRulesRail input) from the quote's
+// structure, its usable sections, its routing rules and the offers. Shared by
+// the quote editor and (FULL-FM) the Studio's rail fragment below.
+async function quoteRulesRailData(
+  db: D1Database,
+  structure: StructureBody,
+  available: AvailableSection[],
+  quoteRoutingRules: QuoteRulesRailRuleWire[],
+  offers: OfferListItem[],
+): Promise<QuoteRulesRailData> {
+  const fields = quoteRailAnswerFields(available);
+  const sectionFieldsMap = sectionFieldsByPublicId(available);
+  const sharedFieldSet = new Set<string>();
+  for (const s of structure.shared_page?.sections ?? []) {
+    for (const f of sectionFieldsMap.get(s.section_public_id) ?? []) sharedFieldSet.add(f);
+  }
+  const liveOffers = await readLiveOffersByFunnel(db, structure.quote.id);
+  const railFunnels: QuoteRulesRailFunnel[] = structure.funnels
+    .slice()
+    .sort((a, b) => (a.display_order ?? a.id) - (b.display_order ?? b.id))
+    .map((f) => ({
+      id: f.id,
+      public_id: f.public_id,
+      name: f.funnel_name,
+      is_default: structure.quote.default_funnel_id !== null && structure.quote.default_funnel_id !== undefined && f.id === structure.quote.default_funnel_id,
+      pages: funnelPageFieldSets(f.active_variant_pages, sectionFieldsMap),
+      ...(liveOffers !== null
+        ? { live_offer_ids: liveOffers.get(f.id)?.live ?? [], partly_live_offer_ids: liveOffers.get(f.id)?.partly ?? [] }
+        : {}),
+    }));
+  return {
+    quote_public_id: structure.quote.public_id,
+    rules: quoteRoutingRules.map((r) => ({
+      public_id: r.public_id,
+      rule_name: r.rule_name,
+      priority: r.priority,
+      status: r.status === "disabled" ? "disabled" : "active",
+      match_mode: r.match_mode,
+      conditions_json: r.conditions_json,
+      target_funnel_id: r.target_funnel_id,
+      feed_name: r.feed_name,
+      value_multiplier: r.value_multiplier,
+      redirect_pct: r.redirect_pct,
+      target_offer_id: r.target_offer_id,
+      redirect_url: r.redirect_url,
+      redirect_url_allowlisted: r.redirect_url_allowlisted,
+      force_offer_id: r.force_offer_id ?? null,
+    })),
+    funnels: railFunnels,
+    default_funnel_id: structure.quote.default_funnel_id ?? null,
+    shared_page_fields: Array.from(sharedFieldSet),
+    answer_fields: fields,
+    offers: offers.map((o) => ({
+      id: o.id,
+      name: o.offer_name,
+      ...(typeof o.status === "string" ? { status: o.status } : {}),
+      ...(typeof o.has_own_click_url === "boolean" ? { has_own_click_url: o.has_own_click_url } : {}),
+      // 0068: a send-only Offer is never a Redirect target (offerRowToApi send_only).
+      ...((o as { send_only?: unknown }).send_only === true ? { send_only: true } : {}),
+    })),
+    feed_values: Array.from(new Set(quoteRoutingRules.map((r) => r.feed_name).filter((v): v is string => typeof v === "string" && v !== ""))).sort(),
+  };
+}
+
+// FULL-FM (fn-routing in the Studio): the quote's routing-rules rail as an HTML
+// fragment — the SAME renderQuoteRulesRail(quoteRulesRailData(...)) the quote
+// editor draws in its right rail, so the Studio's "Who sees which funnel"
+// screen shows and edits every rule through the rail's own island
+// (QUOTE_RULES_SCRIPT: GET/POST /quotes/:id/routing-rules, PATCH/DELETE +
+// duplicate /routing-rules/:rule_id). Reads only.
+export async function leadgenQuoteRoutingRailFragment(c: UiContext): Promise<Response> {
+  const encodedIdParam = encodeURIComponent(c.req.param("id") ?? "");
+  const [structureRes, offersRes, routingRulesRes] = await Promise.all([
+    apiJson<StructureBody>(c.env, `/api/admin/leadgen/quotes/${encodedIdParam}/structure`),
+    apiJsonAll<OfferListItem>(c.env, "/api/admin/leadgen/offers"),
+    apiJson<{ items: QuoteRulesRailRuleWire[] }>(c.env, `/api/admin/leadgen/quotes/${encodedIdParam}/routing-rules`),
+  ]);
+  if (!structureRes.ok) return c.text("This funnel could not be found.", 404);
+  const structure = structureRes.body;
+  const sectionsRes = await apiJsonAll<AvailableSection>(
+    c.env, `/api/admin/leadgen/sections?activity=${encodeURIComponent(structure.quote.activity)}&status=active`,
+  );
+  const railData = await quoteRulesRailData(
+    c.env.DB, structure, quoteAvailableSections(structure, sectionsRes.ok ? sectionsRes.body.items : []),
+    routingRulesRes.ok ? routingRulesRes.body.items : [],
+    offersRes.ok ? offersRes.body.items : [],
+  );
+  c.header("Cache-Control", "no-store");
+  return c.html(renderQuoteRulesRail(railData));
+}
+
+// FULL-FM: the §21.4 condition builder (window.lgRulesBuilder) the rail's rule
+// window mounts for its Conditions. The quote editor inlines it; the Studio
+// loads it only when its routing screen opens (it is not on the Studio page).
+export function leadgenRulesBuilderScript(c: UiContext): Response {
+  c.header("Content-Type", "application/javascript; charset=utf-8");
+  c.header("Cache-Control", "no-store");
+  return c.body(RULES_BUILDER_SCRIPT);
+}
 
 // The wire shape /quotes/:id/routing-rules returns (quoteRoutingRuleRowToApi,
 // quotes-handlers.ts): every LeadgenQuoteRoutingRuleRow column rides the

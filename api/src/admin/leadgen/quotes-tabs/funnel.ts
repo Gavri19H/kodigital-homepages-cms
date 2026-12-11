@@ -861,7 +861,7 @@ export function renderBuilderPanel(
 
 // The empty-registry editor ships the original island. The builder adds its
 // Publish controls at the same per-site write and acknowledgement points.
-function quoteEditorScript(publish: boolean): string {
+function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
@@ -5151,7 +5151,9 @@ function quoteEditorScript(publish: boolean): string {
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
-    if (closestAttr(el, 'data-funnel-settings')) { return; }
+    if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
+    // Brief step 33: the settings host (?inspector=2) saves its own edits (its Save button); they never arm this guard.
+    if (closestAttr(el, 'data-insp-host')) { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
@@ -7749,4 +7751,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
 
 export const QUOTE_EDITOR_SCRIPT = quoteEditorScript(false);
 export const PUBLISH_EDITOR_SCRIPT = quoteEditorScript(true);
+// The same islands for the ?inspector=2 page (flag-off pages keep the two above byte for byte).
+export const QUOTE_EDITOR_SCRIPT_V2 = quoteEditorScript(false, true);
+export const PUBLISH_EDITOR_SCRIPT_V2 = quoteEditorScript(true, true);
 

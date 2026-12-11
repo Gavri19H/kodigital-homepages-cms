@@ -43,11 +43,16 @@ describe("Steps on top in a stored Checkout", () => {
       expect(validateCheckout(node)).toMatchObject([{ path: "props.addon_look", message: expect.stringMatching(/steps/i) }]);
       expect(projectCheckout(node).props).not.toHaveProperty("addon_look");
     }
-    for (const look of [{}, { steps_shown: null }, { steps_shown: true }, { steps_shown: "Shown" }]) {
+    for (const look of [{ steps_shown: null }, { steps_shown: true }, { steps_shown: "Shown" }]) {
       const node = checkout(["journal"], look);
       expect(validateCheckout(node)).toMatchObject([{ path: "props.addon_look.steps_shown", message: expect.stringMatching(/Hidden or Shown/) }]);
       expect(projectCheckout(node).props).not.toHaveProperty("addon_look");
     }
+    // Slice P13: every add-on setting is optional; an empty group (the last setting cleared) is accepted and projects
+    // no add-on look (today's drawing).
+    const empty = checkout(["journal"], {});
+    expect(validateCheckout(empty)).toEqual([]);
+    expect(projectCheckout(empty).props.addon_look ?? {}).toEqual({});
   });
 
   it("reports unknown fields and publishes only the valid stored choice", () => {

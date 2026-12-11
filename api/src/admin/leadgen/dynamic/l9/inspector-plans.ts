@@ -578,10 +578,79 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     var ref = typeof findRef === 'function' && typeof nodeRowId === 'function' && findRef(node.question_id);
     var next = ref && ref.list[ref.index + 1];
     var currentRow = ref && nodeRowId(node);
-    press(rowField, next && currentRow && currentRow === nodeRowId(next) ? yes : 'No');
+    var together = !!(next && currentRow && currentRow === nodeRowId(next));
+    press(rowField, together ? yes : 'No');
+    // Z1 (review A2): "Yes" is offered only when the Studio's row rules (joinRowBeside) accept it; otherwise it is
+    // disabled with the reason under the chips (the wording of widgets/r6/m03.ts), never a silent refusal elsewhere.
+    var reason = together ? '' : joinRefusal(ref, node, next);
     var join = option(rowField, yes);
-    join.disabled = !next;
-    join.title = next ? '' : 'Add a part below this one to place them side by side.';
+    join.disabled = !!reason;
+    join.title = reason;
+    var help = rowField.querySelector('[data-plan-row-note]');
+    if (!help) {
+      help = rowField.appendChild(document.createElement('p'));
+      help.className = 'form-help';
+      help.setAttribute('data-plan-row-note', '');
+      help.setAttribute('role', 'status');
+    }
+    help.textContent = reason;
+    help.hidden = !reason;
+    // Z5 (owner rule for prerequisite rows): a reason comes with the action that makes "Yes" possible, as a button
+    // that performs it through the same Studio row rules.
+    var fix = reason ? joinFix(ref, node, next) : null;
+    if (fix) {
+      help.appendChild(document.createTextNode(' '));
+      var button = help.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-secondary';
+      button.setAttribute('data-plan-row-fix', '');
+      button.textContent = fix.label;
+      button.addEventListener('click', function () {
+        if (selected() !== node) return;
+        flush(node);
+        fix.run();
+        if (selected() !== node && api.studio && api.studio.select) api.studio.select(node.question_id);
+        if (api.studio && api.studio.afterModelChange) api.studio.afterModelChange();
+        refresh();
+      });
+    }
+  }
+  function partName(item) {
+    return typeof typeLabel === 'function' ? typeLabel(item.type) : item.type;
+  }
+  function joinFix(ref, node, next) {
+    if (!next || !eligible(node)) return null;
+    if (!eligible(next)) {
+      // The next Studio part further down moves up beside this one (joinRowBeside relocates it right after this part).
+      var candidate = ref.list.slice(ref.index + 2).find(eligible);
+      if (!candidate || (nodeRowId(candidate) && nodeRowId(candidate) !== nodeRowId(node))) return null;
+      return { label: 'Move \u201c' + partName(candidate) + '\u201d up beside this part',
+        run: function () { joinRowBeside(candidate.question_id, node.question_id, 'right'); } };
+    }
+    var row = nodeRowId(node), nextRow = nodeRowId(next);
+    if (row && nextRow && row !== nextRow) {
+      return { label: 'Take the next part out of its row', run: function () { leaveRow(next.question_id); } };
+    }
+    if (row || nextRow) {
+      return row ? { label: 'Take this part out of its row', run: function () { leaveRow(node.question_id); } }
+        : { label: 'Take the next part out of its row', run: function () { leaveRow(next.question_id); } };
+    }
+    return null;
+  }
+  function eligible(item) {
+    return typeof placementEligible !== 'function' || placementEligible(item);
+  }
+  function joinRefusal(ref, node, next) {
+    if (!next) return 'Add a part below this one to place them side by side.';
+    if (!eligible(node)) return 'This part\u2019s position is set in the Quote Builder, so it cannot sit in a row.';
+    if (!eligible(next)) return 'The next part\u2019s position is set in the Quote Builder, so it cannot sit in a row.';
+    var row = nodeRowId(node), nextRow = nodeRowId(next);
+    if (row && nextRow && row !== nextRow) return 'These parts belong to different rows. Take one out of its row first.';
+    var shared = row || nextRow;
+    var members = 0;
+    if (shared) ref.list.forEach(function (item) { if (nodeRowId(item) === shared) members++; });
+    if (shared && members >= 3) return 'A row holds at most 3 parts side by side. This row is full.';
+    return '';
   }
   function flush(node) {
     // Preserve pending fields before a Studio gesture takes its history snapshot (the Studio's swapType does this too).

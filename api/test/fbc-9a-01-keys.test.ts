@@ -3,7 +3,9 @@ import { expect, it } from "vitest";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { KEYS_9A } from "../src/public/leadgen/dynamic/keys/9a";
 
-const keys = ALL_KEYS.filter(key => key.owner === "9a");
+// The lane 9a registry ids (K9a-NN). Full-editor slices P13 / P14 add KR6-* keys whose owner lane is also 9a; they
+// have their own registries and pins (keys/r6-p13.ts, keys/r6-p14.ts).
+const keys = ALL_KEYS.filter(key => key.owner === "9a" && key.id.startsWith("K9a-"));
 const locations = keys.map(({ id, record, path }) => [id, record, path]);
 const registryFile = new URL("../../../funnel-cms-plan/lanes/EXEC/data/keys.tsv", import.meta.url);
 

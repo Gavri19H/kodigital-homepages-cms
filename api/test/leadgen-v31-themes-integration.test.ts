@@ -534,3 +534,56 @@ describeDb("PUT /variants/:id — frame_overrides_json.theme_id assignment (v3.1
     expect(body.frame_overrides_json).toEqual({ theme: { palette: { accent: "#116611" } } });
   });
 });
+
+// ===========================================================================
+// R5-B2: the Section preview with NO page frame picked honours the "Preview theme" pick
+// (walk screen 21's cycle lit words read var(--lg-accent); the unit-only preview used the default #E85D26).
+// ===========================================================================
+
+describeDb("POST /sections/preview — theme_id with no frame_context (R5-B2)", () => {
+  const WALK_THEME = {
+    ...THEME_BODY,
+    name: "Walk",
+    roles: { ...THEME_BODY.roles, brand_primary: "#0F1F3D", accent: "#369FFF", page_bg: "#FFFFFF" },
+    typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 },
+  };
+  async function themeOf(env: Env, body: Record<string, unknown>): Promise<ThemeRecord> {
+    const res = await admin.request(`${API}/themes`, jsonInit("POST", body), env);
+    expect(res.status, `create theme: ${await res.clone().text()}`).toBe(201);
+    return ((await res.json()) as { item: ThemeRecord }).item;
+  }
+  async function unitPreview(fx: SeededFixture, extra: Record<string, unknown> = {}) {
+    const res = await admin.request(`${API}/sections/preview`, jsonInit("POST", {
+      content_json: fx.sectionContentJson, headline: fx.sectionHeadline, viewport: "mobile", runtime: true, ...extra,
+    }), fx.h.env);
+    expect(res.status, `preview: ${await res.clone().text()}`).toBe(200);
+    return ((await res.json()) as { preview: { css: string; html: string; events_html: string; design_id: string } }).preview;
+  }
+
+  it("renders the picked theme's accent and font; another pick changes them; no pick stays the default", async () => {
+    const fx = await seedFixture();
+    const walk = await themeOf(fx.h.env, WALK_THEME);
+    const other = await themeOf(fx.h.env, THEME_BODY);
+
+    const plain = await unitPreview(fx);
+    expect(plain.css).toContain("--lg-accent:#E85D26");
+    expect(plain.css).not.toContain("Poppins");
+
+    const walked = await unitPreview(fx, { theme_id: walk.id });
+    expect(walked.css).toContain("--lg-accent:#369FFF");
+    expect(walked.css).not.toContain("--lg-accent:#E85D26");
+    expect(walked.css).toContain("'Poppins'");
+    // The runtime document (the Play preview) carries the same themed sheet.
+    expect(walked.events_html).toContain("--lg-accent:#369FFF");
+    expect(walked.design_id).toBe(plain.design_id);
+
+    const switched = await unitPreview(fx, { theme_id: other.id });
+    expect(switched.css).toContain("--lg-accent:#123456");
+    expect(switched.css).not.toContain("--lg-accent:#369FFF");
+
+    // No pick: byte-identical to the request without theme_id (blank string included).
+    const blank = await unitPreview(fx, { theme_id: "" });
+    expect(blank.css).toBe(plain.css);
+    expect(blank.html).toBe(plain.html);
+  });
+});

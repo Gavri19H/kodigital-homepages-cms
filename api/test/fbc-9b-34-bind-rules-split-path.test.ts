@@ -294,7 +294,18 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
       await vi.waitFor(() => expect(result.textContent).toBe(answer.offer.name + " (Stripe) · " + (excluded ? "Only eligible offer" : "Selected by share")));
       expect(client.collect(members)).toEqual({ record: members, changed: false });
     }
-    expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([[path, "POST"], [path, "POST"]]);
+    // Slice P17's "Why this offer" row explains each try with the split's members and its own try for the SAME visitor
+    // key (widgets/r6/p17.ts p17ExplainSplit), so every submit reads members once and posts the same try body twice.
+    const calls = fetch.mock.calls.map(([url, init]) => [url, init.method, init.body ?? null] as const);
+    expect(calls.filter(([url, method]) => url === path && method === "POST")).toHaveLength(4);
+    expect(calls.filter(([url, method]) => url === path.replace(/\/try$/, "/members") && (method ?? "GET") === "GET")).toHaveLength(2);
+    expect(calls).toHaveLength(6);
+    const bodies = calls.filter(([url]) => url === path).map(([, , body]) => JSON.parse(String(body)) as { country: string; visitor: string });
+    for (const country of ["CA", "US"]) {
+      const same = bodies.filter(body => body.country === country);
+      expect(same).toHaveLength(2);
+      expect(same[0]).toEqual(same[1]);
+    }
     expect(stored()).toEqual(before);
   });
 });

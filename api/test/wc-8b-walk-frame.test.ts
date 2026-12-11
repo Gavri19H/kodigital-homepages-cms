@@ -15,7 +15,7 @@ const WALK_FRAMES: Record<number, string> = {
   41: '{"progress":{"style":"dyn_sections","position":"top","align":"center","sticky":true},"template":"centered","version":1,"footer":{"enabled":false,"blocks":[]},"background":{"role":"page_background","style":"flat"},"header":{"enabled":false},"back":{"style":"round_icon","position":"beside_progress"}}',
   42: '{"header":{"logo_source":"site","logo_size":"m","logo_align":"center"},"template":"centered","version":1,"back":{"style":"round_icon","position":"beside_progress"},"progress":{"style":"dyn_counter","position":"top"},"footer":{"enabled":false,"blocks":[]}}',
 };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_funnels.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_funnels.json", import.meta.url);
 const frames = Object.entries(WALK_FRAMES).map(([id, text]) => ({ id: Number(id), text }));
 
 const screen = "theme-frame";

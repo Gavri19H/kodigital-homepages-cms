@@ -73,7 +73,9 @@ function refuse(node: LeadgenComponentNode, value: object, path: string) {
 it("refuses both new settings on the slider, plain Yes/No and unrelated parts", () => {
   for (const type of ["NumberRangeQuestion", "TwoButtonYesNo", "TextBlock", "Stack"] as const) {
     const node = { ...question(type), props: {} };
-    for (const wrong of ["none", "shake"]) refuse(node, { wrong }, "wrong");
+    // M07 H1 (integration brief step 10): a Stack is Contact's stored form, so it takes the wrong-answer shake.
+    if (type === "Stack") for (const wrong of ["none", "shake"] as const) expect(group().validate({ wrong }, node)).toEqual([]);
+    else for (const wrong of ["none", "shake"]) refuse(node, { wrong }, "wrong");
     for (const list_opens of ["none", "slide_down", "fade"]) refuse(node, { list_opens }, "list_opens");
   }
   expect(group().forTypes).not.toContain("NumberRangeQuestion");

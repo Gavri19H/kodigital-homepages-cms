@@ -14,6 +14,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import type { ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -151,12 +152,14 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   runInNewContext(source.script, context);
   const record = { untouched: { text: "keep" } };
   let inspector: {
-    populate(entry: string, loaded: typeof record): void;
+    populate(entry: string, loaded: typeof record, target?: { owner: string }): void;
     collect(loaded: typeof record): { record: unknown; changed: boolean };
   } | undefined;
   if (host === "inspector") {
     inspector = runInNewContext("window.__LG_INSPECTOR__", context) as NonNullable<typeof inspector>;
-    inspector.populate("scr-build-path", record);
+    // FULL-FN (ruling C-27): the checklist binds to the screen host's own record, as every host opens a screen
+    // (screen-host.ts open: owner "screen"); bound to "part" it showed "Not available on this page" on the hosts.
+    inspector.populate("scr-build-path", record, { owner: "screen" });
     document.querySelector('[data-insp-tab-btn="Checklist"]')!.click();
   }
   const get = (selector: string) => document.querySelector(selector)!;
@@ -438,8 +441,12 @@ describe("Build checklist", () => {
     // the shipped Studio selection, bridge, tab handler, inspector and widget.
     const painters = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping",
       "renderScopeHeader", "updateCanvasToolbar", "emitStudioEvent", "deleteSelectedWithUndo", "afterModelChange", "computeIssues"];
+    // FULL-X11: the page's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+    const chunk = await servedWidgetChunk(document, env(db));
     const studio = runInNewContext([
-      inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
+      chunk + "\n;", inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
+      // The Studio's event registry (studioInspectorClient) that inspectorApi.studio.on writes to; emits stay idle.
+      "var studioListeners = Object.create(null);",
       // Include the shipped input bindings, withSectionInputs and STUDIO_SECTION_RECORD used by studio.state().
       between("  var sectionInputs = {", "  var hasSectionLoader ="),
       between("  function findRefIn(", "  function breadcrumbText("),

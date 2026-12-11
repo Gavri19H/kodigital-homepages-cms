@@ -1,4 +1,5 @@
 import type { ScalarBinding, WidgetBinding } from "../../types";
+import { P17_PROVIDERS } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-product-offer-split";
@@ -39,11 +40,11 @@ export const part: EntrySpecPart = {
     // Use the result status region that the real /try callback updates.
     ...block("#l8-try-form", visitor("Country"), visitor("State or region"), visitor("Visitor key"),
       visitor("Try"), visitor("Result")),
+    // P17. The last Try (POST /dyn/l8/auctions/:id/try) explained with the saved members' shares: rules, offers left, pick.
+    [visitor("Why this offer, step by step")]: { kind: "readonly", source: "computed",
+      describe: P17_PROVIDERS.productSplitWhy },
     // A text-only readout would drop the actual section links supplied by checkoutsUsingSplit.
     ...block('[aria-labelledby="l8-checkouts-title"]', usedBy),
   },
-  pendingReasons: {
-    [visitor("Why this offer, step by step")]:
-      "NEEDS: split try readout combining saved rules and shares with the returned exclusions and winner",
-  },
+  pendingReasons: {},
 };

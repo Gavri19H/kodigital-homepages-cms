@@ -264,7 +264,9 @@ registerInspectorWidget({
     function readDetail(body) {
       return get(path).then(function (detail) {
         var node = findPart(rows(detail.content_json.components), qid);
-        if (!node) throw new Error('Question is no longer in the saved section');
+        // A part added since the last save is not in the saved section yet. No saved
+        // offer map, rule or bucket reads its values, so the confirmation lists none.
+        if (!node) return { count: body.live_funnels, feeds: [] };
         if ((field === 'question_key' || field === 'internal_field') && value !== undefined && value !== node[field]) {
           return { count: body.live_funnels, feeds: [] };
         }
@@ -473,6 +475,23 @@ registerInspectorWidget({
     var state = studioState();
     var sectionId = record.section_public_id || ctx.sectionPublicId || (state && state.public_id);
     var qid = record.question_id;
+    // FIX-X2 + X3: on the section record (the Studio's screen switcher) the part is the Studio's selected question, else
+    // the section's first mapped question (the order the mapping view lists them).
+    if (!qid) {
+      var picked = currentSelection();
+      if (typeof picked === 'string' && picked) qid = picked;
+      else {
+        var maps = (record && record.answer_maps) || (state && state.answer_maps) || [];
+        for (var m = 0; m < maps.length && !qid; m++) if (maps[m] && maps[m].question_id) qid = maps[m].question_id;
+        // No mapping yet: the section's first question, whose Action tab is where its answer is mapped.
+        (function first(nodes) {
+          for (var n = 0; nodes && n < nodes.length && !qid; n++) {
+            if (nodes[n] && nodes[n].question_id && nodes[n].internal_field) qid = nodes[n].question_id;
+            else first(nodes[n] && nodes[n].children);
+          }
+        })(state && state.content && state.content.components);
+      }
+    }
     var quoteId = ctx.quoteId || record.quote_id;
     if (!quoteId && window.location && window.location.search) quoteId = new URLSearchParams(window.location.search).get('quote_id');
     var panel = slot.closest('[data-insp-entry]');
@@ -490,7 +509,9 @@ registerInspectorWidget({
       icon.parentNode.removeChild(icon);
     });
     if (!sectionId || !qid) {
-      status.textContent = 'Choose a saved question to open its Action tab.';
+      status.textContent = sectionId && !record.question_id
+        ? 'This section has no question that records an answer, so no answer goes to an offer.'
+        : 'Choose a saved question to open its Action tab.';
       return;
     }
 

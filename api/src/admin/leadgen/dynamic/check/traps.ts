@@ -139,7 +139,8 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
   if (screen.timing != null) {
     // l4/shared/timing-plan.ts:13-25 and l4/client/timing.ts:60-64,157-162.
     const timing = parseTiming(screen.timing);
-    if (!timing || timing.mode !== "visual" || timing.after !== "unlock") return false;
+    // C-20: slides can also hold Continue until they finish ({ mode: "slides", after: "unlock" }).
+    if (!timing || (timing.mode !== "visual" && timing.mode !== "slides") || timing.after !== "unlock") return false;
   }
   let forward = false;
   const complete = walkContent(screen.nodes, node => {

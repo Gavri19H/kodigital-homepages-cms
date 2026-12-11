@@ -212,6 +212,16 @@ const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const SHORT_HEX = /^#(.)(.)(.)$/;
 const EXPANDED_HEX = "#$1$1$2$2$3$3";
 
+// X3 (ruling 3c): the theme screens' header, progress and page-frame rows belong to a funnel (catalogue 40-theme.js:
+// "the strip at the top of every screen", "everything around the questions"). On the Themes page they edit the
+// funnels that show the selected theme: the page's funnel first, a "Which funnel?" pick when several do
+// (studio-records.ts resolveFunnel reads this list).
+function themePageFunnelsScript(themeId: string, usage: VariantThemeUsage[], first: string | undefined): string {
+  const ids = [...new Set(usageForTheme(usage, themeId).map(u => u.funnelPublicId))];
+  const ordered = first && ids.includes(first) ? [first, ...ids.filter(id => id !== first)] : ids;
+  return `window.__LG_THEME_FUNNELS__ = ${JSON.stringify(ordered).replace(/</g, "\\u003c")};`;
+}
+
 function safeHex(value: string | undefined | null): string {
   return typeof value === "string" && HEX_RE.test(value) ? value : TM_COLOR.neutralGray;
 }
@@ -3053,7 +3063,8 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // after it exactly as before, and neither shell touches templates/layout.ts.
   const slotScripts = selected && tab === "library" ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
   const v2Scripts = selected && tab === "library" && inspectorV2
-    ? themeScreenClientScript("theme") + "\n;\n" + studioRecordsScript() + "\n;\n" + savedThemeProviderScript(selected.id)
+    ? themeScreenClientScript("theme") + "\n;\n" + themePageFunnelsScript(selected.id, usage, target?.funnelPublicId)
+      + "\n;\n" + studioRecordsScript() + "\n;\n" + savedThemeProviderScript(selected.id)
       + "\n;\n" + screenHostScript(false) + "\n;\n"
     : "";
   const scripts = v2Scripts + THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;

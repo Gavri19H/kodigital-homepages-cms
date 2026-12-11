@@ -1,7 +1,7 @@
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
-import { flowArea, L12_AREA, readL12Settings, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
+import { flowArea, L12_AREA, readL12Settings, readL12SettingsRow, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/rules";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
@@ -137,11 +137,13 @@ function sameRuleValue(a: unknown, b: unknown): boolean {
   return shape(a) === shape(b);
 }
 
-async function screenRuleIssues(db: D1Database, quoteId: number, screens: NonNullable<L12Settings["screens"]>) {
+async function screenRuleIssues(db: D1Database, quoteId: number, screens: NonNullable<L12Settings["screens"]>,
+  skip: (screen: L12Screen) => boolean = () => false) {
   const issues: Array<{ path: string; code: string; message: string }> = [];
-  if (!screens.some(screen => screen.show_when)) return issues;
+  if (!screens.some(screen => screen.show_when && !skip(screen))) return issues;
   const fields = new Map((await screenRuleFields(db, quoteId)).map(field => [field.internal_field, field]));
   for (const [index, screen] of screens.entries()) {
+    if (skip(screen)) continue;
     for (const [at, condition] of (screen.show_when?.conditions ?? []).entries()) {
       const path = `screens[${index}].show_when.conditions[${at}]`;
       const field = fields.get(condition.when);
@@ -258,6 +260,12 @@ async function readSettingsText(request: Request): Promise<string | null> {
   }
 }
 
+// A row's identity for "sent back exactly as stored", whatever order its keys arrive in.
+function sameRowKey(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item);
+}
+
 async function putFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
   if (!quote) return c.json({ error: "Funnel not found" }, 404);
@@ -292,13 +300,29 @@ async function putFlow(c: AdminContext): Promise<Response> {
   if (links?.length || screenSettings?.length) {
     const screens = await quoteScreens(c.env.DB, quote.id);
     const screenIds = new Set(screens.map(screen => screen.public_id));
+    // W2-H: a screen taken off the board keeps its stored Flow row, which the tab no longer
+    // lists. When this save changes something else, such a row, sent back exactly as stored,
+    // neither blocks the save nor is dropped. A no-change save still checks every row.
+    const storedRow = await readL12SettingsRow(c.env.DB, quote.id);
+    const kept = new Set<string>();
+    if (storedRow && storedRow.json !== JSON.stringify(settings)) {
+      const offBoard = (id: string | undefined) => id !== undefined && !screenIds.has(id);
+      for (const row of storedRow.settings.links ?? []) if (offBoard(row.section)) kept.add("l" + sameRowKey(row));
+      for (const row of storedRow.settings.screens ?? []) {
+        if (offBoard(row.section) || offBoard(row.back)) kept.add("s" + sameRowKey(row));
+      }
+    }
+    const keptLink = (link: unknown) => kept.has("l" + sameRowKey(link));
+    const keptScreen = (screen: unknown) => kept.has("s" + sameRowKey(screen));
     for (const [index, link] of (links ?? []).entries()) {
+      if (keptLink(link)) continue;
       if (!screenIds.has(link.section)) {
         issues.push({ path: `links[${index}].section`, code: "unknown_link_section",
           message: `Choose a screen from this funnel for link ${index + 1}.` });
       }
     }
     for (const [index, screen] of (screenSettings ?? []).entries()) {
+      if (keptScreen(screen)) continue;
       if (!screenIds.has(screen.section)) {
         issues.push({ path: `screens[${index}].section`, code: "unknown_screen_section",
           message: `Choose a screen from this funnel for screen row ${index + 1}.` });
@@ -308,7 +332,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
           message: `Choose a screen from this funnel for Back on screen row ${index + 1}.` });
       }
     }
-    if (screenSettings?.length) issues.push(...await screenRuleIssues(c.env.DB, quote.id, screenSettings));
+    if (screenSettings?.length) issues.push(...await screenRuleIssues(c.env.DB, quote.id, screenSettings, keptScreen));
   }
   if (issues.length) return c.json({ issues }, 400);
   const json = JSON.stringify(settings);

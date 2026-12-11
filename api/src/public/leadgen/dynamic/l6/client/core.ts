@@ -8,6 +8,9 @@ import { countUpText, parseNumberTokens } from "../../l3/client/count-up-core";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
+import type { BarChartOptions } from "../../r6-p10/bars";
+import type { VisualChartOptions } from "../../r6-p10/visuals";
+import type { ChartEffects } from "../../r6-p10/client/pack";
 import type { TextComponent, VisualFormatters } from "./pack-text";
 
 // The worker writes these palette names to :root. Keep the same fallbacks
@@ -17,6 +20,7 @@ const paletteDefaults = {
   bad: "error", labels: "text", track: "border", highlight: "accent",
 };
 export type VisualToken = keyof typeof paletteDefaults;
+type ChartOptions = BarChartOptions & VisualChartOptions;
 
 export function themeColor(token: VisualToken, theme = getComputedStyle(document.documentElement)): string {
   const name = theme.getPropertyValue(`--lg-dyn-visuals-${token}`).trim() || paletteDefaults[token];
@@ -26,7 +30,7 @@ export function themeColor(token: VisualToken, theme = getComputedStyle(document
 
 interface VisualComponent extends TextComponent {
   dyn_id?: string;
-  dyn?: TextComponent["dyn"] & { count_up?: { from?: number } };
+  dyn?: TextComponent["dyn"] & { count_up?: { from?: number }; chart?: ChartOptions };
 }
 
 export interface VisualCtx {
@@ -34,6 +38,10 @@ export interface VisualCtx {
   host: HTMLElement;
   comp: VisualComponent;
   props: VisualProps;
+  chart?: ChartOptions;
+  effects?: ChartEffects;
+  question?(ref: string): ReturnType<VisualFormatters["question"]>;
+  ease?(t: number): number;
   section: string;
   answers(): Readonly<Record<string, unknown>>;
   value(ref?: ValueRef): number | undefined;
@@ -49,11 +57,12 @@ export interface VisualCtx {
 }
 
 // A drawer with a value scale can report exactly how much it painted on this frame.
-export type Drawer = (ctx: VisualCtx) => { frame(t: number, refreshing?: boolean): number | void };
+export type Drawer = (ctx: VisualCtx) => { seconds?: number; frame(t: number, refreshing?: boolean, elapsed?: number): number | void };
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime & {
     l6Drawers?: Map<VisualKind, Drawer>;
     l6Text: VisualFormatters;
+    chartEffects?: ChartEffects;
     answerRefNames: typeof answerRefNames;
   };
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
@@ -71,10 +80,11 @@ export function visualRoot(host: HTMLElement): HTMLElement {
   return host.querySelector<HTMLElement>(".lg-dyn-visual") ?? host;
 }
 
-export function targetFraction(ctx: VisualCtx): number {
+export function targetFraction(ctx: VisualCtx, value?: number): number {
   const end = ctx.value(ctx.props.end) ?? 0;
   const max = ctx.props.max ? ctx.value(ctx.props.max) : end;
-  return max === undefined || max === 0 ? 0 : Math.min(1, Math.max(0, end / max));
+  const min = ctx.props.kind === "ring" && ctx.props.start ? ctx.value(ctx.props.min) ?? 0 : 0;
+  return max === undefined || max === min ? 0 : Math.min(1, Math.max(0, ((value ?? end) - min) / (max - min)));
 }
 
 function numericValue(raw: unknown): number {
@@ -122,11 +132,14 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   // chooses the format for that occurrence only, even when it uses the same ref.
   let authored: string | undefined;
   for (const [key, { var: ref, format }] of Object.entries(spans)) {
-    if (!format || (authored ??= JSON.stringify(props)).includes(`{{v:${key}}}`)) continue;
+    if (!format || (authored ??= JSON.stringify([props, comp.dyn?.chart?.ring_caption])).includes(`{{v:${key}}}`)) continue;
     formats.set(ref, formats.has(ref) && formats.get(ref) !== format ? undefined : format);
   }
   return {
-    host, comp, props, answers,
+    host, comp, props, answers, chart: comp.dyn?.chart,
+    get effects() { return comp.dyn?.chart && window.__LG_DYN__.chartEffects; },
+    question: ref => text.question(ref, config),
+    ease: t => fillProgress(t, props.fill.curve),
     countUp: (props.kind === "bars" || props.kind === "scale") && countUpIsOn(option)
       ? (el, value, prefix = "", suffix = "") => {
         const tokens = parseNumberTokens(value);
@@ -221,6 +234,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   const message = fill.messages?.length ? caption("data-lg-dyn-message") : undefined;
   message?.setAttribute("aria-live", "polite");
   let lastMessage = message?.textContent;
+  let seconds = fill.seconds;
 
   // Snapshot the picked values and text for a draw, outside the frame loop.
   function prepare() {
@@ -229,6 +243,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     // Drawers can position the shared count. Its normal flow follows the drawing.
     if (count) root.appendChild(count);
     const drawing = drawer(ctx);
+    seconds = drawing.seconds ?? fill.seconds;
     if (count) root.appendChild(count);
     if (message && message.parentNode !== host) host.appendChild(message);
     const caption = count?.hidden ? undefined : count;
@@ -236,6 +251,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     const endRef = ctx.props.end ?? (kind === "scale" ? ctx.props.start : undefined);
     const endValue = caption && !percent ? ctx.value(endRef) : undefined;
     const end = endValue ?? 0;
+    const from = kind === "ring" && !percent && ctx.props.start ? ctx.value(ctx.props.start) ?? 0 : 0;
     const nonnumeric = caption && !percent ? ctx.nonnumericLabel(endRef) : undefined;
     const numbers = caption && !percent ? new Intl.NumberFormat(document.documentElement.lang || undefined) : undefined;
     const countUp = caption && numbers && endValue !== undefined
@@ -243,15 +259,17 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     const messages = fill.messages?.map(raw => ctx.text(raw));
     let fallbackFraction: number | undefined;
     let lastCount: number | undefined;
-    return (t: number, refreshing?: boolean) => {
-      const drawn = drawing.frame(t, refreshing);
-      if (countUp) countUp(t);
+    return (t: number, refreshing?: boolean, elapsed = t) => {
+      const drawn = drawing.frame(t, refreshing, elapsed);
+      const fixedCount = kind === "ring" && ctx.chart?.number_counts === "off";
+      const countProgress = fixedCount ? 1 : t;
+      if (countUp) countUp(countProgress);
       else if (caption) {
-        let n = end * t;
+        let n = from + (end - from) * countProgress;
         if (percent) {
-          if (fill.mode === "time" || (drawn === undefined && ctx.props.max === undefined)) n = Math.floor(100 * t);
+          if (fill.mode === "time" || (drawn === undefined && ctx.props.max === undefined)) n = Math.floor(100 * countProgress);
           else {
-            const fraction = drawn ?? t * (fallbackFraction ??= targetFraction(ctx));
+            const fraction = fixedCount ? (fallbackFraction ??= targetFraction(ctx)) : drawn ?? t * (fallbackFraction ??= targetFraction(ctx));
             n = Math.round(100 * fraction);
           }
         }
@@ -276,11 +294,14 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
 
   let frame = prepare();
   let progress = 0;
-  function draw(t: number, refreshing?: boolean) {
+  let linearProgress = 0;
+  function draw(t: number, refreshing?: boolean, elapsed = t) {
     progress = t;
-    return frame(t, refreshing);
+    linearProgress = elapsed;
+    return frame(t, refreshing, elapsed);
   }
-  draw(0);
+  const instant = kind === "line" && ctx.chart?.line_draws === "instant";
+  draw(instant ? 1 : 0);
   let raf: number | undefined;
   let timer: number | undefined;
   let deadline = 0;
@@ -290,7 +311,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   let held: number | undefined;
   let heldFill = false;
   let heldFinish = false;
-  let visit: { percent: number; peak: number; announcing: boolean } | undefined;
+  let visit: { percent: number; peak: number; announcing: boolean; finished: boolean } | undefined;
 
   function announce(painted = 0) {
     const current = visit;
@@ -313,13 +334,25 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   }
   function finish() {
     raf = timer = undefined;
-    host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section: ctx.section } }));
+    const current = visit;
+    if (!current) return;
+    if (!current.finished) {
+      current.finished = true;
+      host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section: ctx.section } }));
+    }
+    if (visit === current && kind === "ring" && ctx.chart?.ring_repeat === "loop" && duration > 0 && !ctx.reduced) {
+      start = performance.now();
+      deadline = start + duration;
+      draw(0);
+      if (held === undefined) requestTick();
+      else { held = start; heldFill = true; heldFinish = false; }
+    }
   }
   function requestTick() {
     const id = requestAnimationFrame(now => {
       if (raf !== id) return;
       const elapsed = Math.min(1, Math.max(0, (now - start) / duration));
-      announce(draw(fillProgress(elapsed, fill.curve)));
+      announce(draw(fillProgress(elapsed, fill.curve), false, elapsed));
       // A percent listener can replace or cancel this frame by answering, pausing or navigating.
       if (raf !== id) return;
       if (elapsed === 1) finish();
@@ -360,11 +393,11 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
       ctx.section = section;
       frame = prepare();
       held = undefined;
-      duration = ctx.reduced ? 0 : fill.seconds * 1000;
+      duration = ctx.reduced || instant ? 0 : seconds * 1000;
       start = performance.now();
       deadline = start + duration;
       // Reduced motion announces only 100, including when a value scale ends below 100%.
-      const current = visit = { percent: duration ? 0 : 99, peak: duration ? 0 : 1, announcing: false };
+      const current = visit = { percent: duration ? 0 : 99, peak: duration ? 0 : 1, announcing: false, finished: false };
       const painted = draw(duration > 0 ? 0 : 1);
       if (duration > 0) requestTick();
       else waitForFinish();
@@ -373,10 +406,12 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
       if (visit === current) announce(painted);
     },
     refresh() {
+      if (ctx.chart?.redraw === false) return;
       frame = prepare();
-      announce(draw(progress, true));
+      announce(draw(progress, true, linearProgress));
     },
     answer(keepProgress = false) {
+      if (ctx.chart?.redraw === false) return;
       if (held !== undefined || keepProgress) {
         // The answer can change row visibility while the fill stays on its current frame.
         if (kind === "bars" && ctx.props.bars?.items.some(item => item.conditional)) this.refresh();
@@ -394,7 +429,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   };
 }
 
-export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
+export function visualHooks(runtime: LgDynRuntime, chartOptions?: boolean): Partial<LgDynHooks> {
   type Visual = ReturnType<typeof visual>;
   // Generated part IDs such as p0 can occur on more than one screen.
   const parts = new Map<string, WeakMap<HTMLElement, Visual>>();
@@ -457,7 +492,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       parts.clear();
     },
     renderComponent(comp: VisualComponent, host) {
-      if (comp.type !== "Visual") return false;
+      if (comp.type !== "Visual" || (chartOptions !== undefined && Boolean(comp.dyn?.chart) !== chartOptions)) return false;
       markRuleHost(comp, host);
       const props = comp.props as VisualProps;
       const drawer = drawers.get(props.kind);

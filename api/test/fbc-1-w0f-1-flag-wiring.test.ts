@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
-import { inspectorClientScript } from "../src/admin/leadgen/inspector/engine";
+import { inspectorWidgets, isLazyWidget, lazyWidgetChunk, lazyWidgetChunkFile, lazyWidgetChunkUrl } from "../src/admin/leadgen/inspector/adapter";
+import { inspectorClientScript, inspectorClientScriptLazy } from "../src/admin/leadgen/inspector/engine";
 import admin from "../src/admin/router";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sections = "/admin/leadgen/sections";
@@ -47,7 +49,22 @@ it("serves the three Studio panes and the real engine only for inspector=2 on a 
   expect(doc.querySelector(".studio-cell-inspector [data-insp-root] [data-insp-entry]")).not.toBeNull();
   expect(doc.querySelector(".studio-cell-inspector [data-insp-legacy]")!.hidden).toBe(true);
   const script = doc.querySelectorAll("script").at(-1)!.textContent;
-  expect(script.includes(inspectorClientScript())).toBe(true);
+  // FULL-FK (ruling C-25): the real engine is served as the inline core plus the full-editor widget chunk file the
+  // page loads first; together they carry every widget of the all-inline engine (inspectorClientScript()).
+  expect(script.includes(inspectorClientScriptLazy(lazyWidgetChunkUrl()))).toBe(true);
+  const chunk = await servedWidgetChunk(doc, env(db));
+  expect(chunk).toBe(lazyWidgetChunkFile());
+  const chunkCode = runInNewContext(chunk + "\nwindow.__LG_INSPECTOR_WIDGETS__;", { window: {} }) as string;
+  expect(chunkCode).toBe(lazyWidgetChunk());
+  const inline = inspectorClientScript();
+  const lazy = inspectorWidgets().filter(isLazyWidget);
+  expect(lazy.length).toBeGreaterThan(40);
+  for (const def of lazy) {
+    const registration = `(function () {\n${(def.source as { script: string }).script.replace(/<\/script/gi, "<\\/script")}\n}());`;
+    expect(inline.includes(registration), def.id).toBe(true);
+    expect(chunkCode.includes(registration), def.id).toBe(true);
+    expect(script.includes(registration), def.id).toBe(false);
+  }
 
   for (const suffix of ["", "?inspector=1", "?inspector=02"]) {
     expect((await page(db, edit + suffix)) === classic, edit + suffix).toBe(true);
@@ -92,6 +109,7 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const path = creating ? sections + "/new?inspector=2" : edit + "?quote_id=17&inspector=2";
   const document = miniDocument(await page(db, path));
   const script = document.querySelectorAll("script").at(-1)!.textContent;
+  const chunk = await servedWidgetChunk(document, env(db));
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
   const location = { href: "", search: "" };
   const body = creating ? {
@@ -99,6 +117,8 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     content_json: JSON.stringify({ components: [question, { type: "HeaderBar", question_id: "header" }] }),
   } : { section_name: "Updated coverage" };
   runInNewContext([
+    // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+    chunk,
     // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
     between(script, "  var studioListeners =", "  var studioBooted ="),
     between(script, "  function findRefIn(", "  function breadcrumbText("),

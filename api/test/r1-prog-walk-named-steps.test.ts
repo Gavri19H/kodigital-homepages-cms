@@ -23,8 +23,9 @@ import type { PublicSiteVariables } from "../src/public/middleware";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode, parseHtml } from "./helpers/mini-dom";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
-const SNAP = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/";
+const SNAP = PROD_CONFIG_DIR + "/";
 const hasSnapshot = existsSync(SNAP + "leadgen_funnels.json");
 type Row = Record<string, unknown>;
 const table = (name: string): Row[] => {

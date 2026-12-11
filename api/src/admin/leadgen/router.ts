@@ -76,11 +76,12 @@ import {
   patchMediaPlatformHandler,
 } from "./media-platforms-handlers";
 import {
-  createComponentPresetHandler,
+  createComponentPresetHandler, inspectorWidgetsChunkHandler, INSPECTOR_WIDGETS_CACHE_CONTROL,
   createSectionHandler,
   deleteComponentPresetHandler,
   deleteSectionHandler,
   duplicateSectionHandler,
+  funnelEngineHandler,
   getSectionHandler,
   listComponentPresetsHandler,
   listSectionsHandler,
@@ -96,6 +97,7 @@ import {
   createThemeHandler,
   deleteThemeHandler,
   getThemeHandler,
+  themeFunnelsHandler,
   listThemesHandler,
   updateThemeHandler,
 } from "./themes-handlers";
@@ -181,10 +183,17 @@ import {
 export type { Paging } from "./offers-handlers";
 
 const routes = new Hono<{ Bindings: Env }>();
+const INSPECTOR_WIDGETS_PATH = /\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js$/;
 
 // 03 §8.1: the leadgen admin API surface is `private, no-store` (+ nosniff).
 routes.use("*", async (c, next) => {
   await next();
+  // FULL-FK (ruling C-25): the one exception is the content-hashed inspector widget chunk's 200 (immutable).
+  if (c.res.status === 200 && c.res.headers.get("Cache-Control") === INSPECTOR_WIDGETS_CACHE_CONTROL
+    && INSPECTOR_WIDGETS_PATH.test(new URL(c.req.url).pathname)) {
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    return;
+  }
   c.res.headers.set("Cache-Control", "private, no-store");
   c.res.headers.set("X-Content-Type-Options", "nosniff");
 });
@@ -278,6 +287,8 @@ routes.put("/offers/:id/payload/sample-answers", putSampleAnswersDraftHandler);
 routes.get("/component-presets", listComponentPresetsHandler);
 routes.post("/component-presets", createComponentPresetHandler);
 routes.delete("/component-presets/:name", deleteComponentPresetHandler);
+// FULL-FD / FULL-FK: the full-editor inspector widgets (content-hashed file), loaded by the served Studio page.
+routes.get("/:file{inspector-widgets\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHandler);
 
 // --- Themes (v3.1 §10 — KV `lg-funnel-themes`, mirrors component-presets) ----
 // Own top-level prefix; static list/create BEFORE the /:id get/update/delete
@@ -287,6 +298,7 @@ routes.delete("/component-presets/:name", deleteComponentPresetHandler);
 // referencing-funnel listing) by themes-handlers.ts's deleteThemeHandler.
 routes.get("/themes", listThemesHandler);
 routes.post("/themes", createThemeHandler);
+routes.get("/themes/:id/funnels", themeFunnelsHandler);
 routes.get("/themes/:id", getThemeHandler);
 routes.patch("/themes/:id", updateThemeHandler);
 routes.delete("/themes/:id", deleteThemeHandler);
@@ -425,6 +437,7 @@ routes.get("/funnels/:id/frame", getFunnelFrameHandler);
 routes.put("/funnels/:id/frame", putFunnelFrameHandler);
 routes.get("/funnels/:id/theme", getFunnelThemeHandler);
 routes.put("/funnels/:id/theme", putFunnelThemeHandler);
+routes.get("/funnels/:id/engine", funnelEngineHandler); // C-37: dyn or classic page engine
 // Rework M5 (§8.2/§11D "Apply to funnel…") + funnel duplicate (§8.2 kebab).
 routes.post("/funnels/:id/duplicate", duplicateFunnelHandler);
 routes.post("/funnels/:id/place-section", placeFunnelSectionHandler);

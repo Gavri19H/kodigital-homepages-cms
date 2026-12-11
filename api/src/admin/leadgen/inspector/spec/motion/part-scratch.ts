@@ -1,8 +1,10 @@
+import { scratchActions } from "../../../../../public/leadgen/dynamic/r6-p08/scratch-editor";
 import { KEYS_6A } from "../../../../../public/leadgen/dynamic/keys/6a";
 import { L3_CONTAINER_TYPES } from "../../../../../public/leadgen/dynamic/l3/options";
 import { std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-scratch";
 const values = `${entry}/content/values-from-answers`;
@@ -21,6 +23,16 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [entry + "/action/when-revealed"]: { ...scratchActions, forTypes: L3_CONTAINER_TYPES },
+    [entry + "/animation/celebrate-on-reveal"]: {
+      kind: "scalar", owner: "part", forTypes: L3_CONTAINER_TYPES,
+      key: "KR6-P08-02", path: "props.dyn.scratch_stars", absentOption: "None",
+      valueMap: [
+        { option: "Stars", stored: true },
+        { option: "Confetti", stored: true, path: "props.dyn.scratch.confetti" },
+        { option: "None", stored: false, path: "props.dyn.scratch.confetti" },
+      ],
+    },
     // dynamic/l3/container.ts:640–641 collects the writing on the cover. The revealed text belongs to its children.
     [`${entry}/content/text-on-the-cover`]: {
       kind: "scalar", owner: "part", path: "props.dyn.scratch.text", key: "existing:props.dyn.scratch.text",
@@ -75,17 +87,7 @@ export const part: EntrySpecPart = {
       forTypes: L3_CONTAINER_TYPES,
     },
   },
-  pendingReasons: {
-    [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Scratch card look.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor that reads the custom height from dragging the edge.",
-    [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that puts both neighbouring parts in the same row.",
-    [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: a Scratch card destination in FUNNEL_DEFAULT_TARGETS.",
-    [`${entry}/animation/celebrate-on-reveal`]: "NEEDS: a stored Stars choice. The confetti field accepts only a boolean.",
-    [`${entry}/action/when-revealed`]: "NEEDS: a multi-pick action editor. K6a-42 stores Continue, price list and go-to-screen in props.dyn.scratch.on_reveal (l3/options.ts:110,1166) while Open a pop-up stays props.dyn.scratch.popup, and the screen and price-list destinations need their pickers.",
-    [`${entry}/action/price-list`]: "NEEDS: L6a-24 (K6a-42) and the selected funnel's price-list picker.",
-    [`${entry}/action/pop-up`]: "NEEDS: the quote's pop-up picker from dynamic/l3/container.ts:515–553. It supplies section IDs for scratch.popup.",
-    [`${entry}/action/events-it-sends`]: "NEEDS: a link to the selected quote's Event plan in its Connectors tab.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: {
     // Add part creates this Stack (studio/add-part.ts:102). The concrete predicate also gives conformance
     // a valid starting cover when the live copy contains no Scratch cards.

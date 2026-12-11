@@ -356,7 +356,17 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>(),
     checkoutsUsingSplit(db, auction.id),
   ]);
+  const page = editor(auction, offers.results, checkouts);
+  // FULL-FN (C-27): with ?inspector=2 the Product-offer split screen is drawn on this page, over its own forms.
+  if (c.req.query("inspector") === "2") {
+    const native = await import("../../inspector/native-host");
+    const opening = page.indexOf(">") + 1;
+    return c.html(leadgenPageShell({
+      ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split") + page.slice(opening), styles,
+      scripts: auctionScript + native.nativeHostScripts("product-split"),
+    }));
+  }
   return c.html(leadgenPageShell({
-    ...shell, content: tabs + editor(auction, offers.results, checkouts), styles, scripts: auctionScript,
+    ...shell, content: tabs + page, styles, scripts: auctionScript,
   }));
 }

@@ -105,8 +105,9 @@ describe("first inline edit of a saved theme", () => {
       dyn: { shape: { radius_px: 8 } }, typography: { headline_weight: 600 },
     });
     expect(theme).toBeNull();
+    // X10 / ruling C-34: dyn is now the funnel's own optional group (its groups are checked by the funnel theme PUT).
     expect(problems.map(p => p.path).sort()).toEqual([
-      "theme.dyn", "theme.field_defaults.field_look", "theme.field_defaults.focus_role",
+      "theme.field_defaults.field_look", "theme.field_defaults.focus_role",
       "theme.field_defaults.label", "theme.field_defaults.look", "theme.typography.headline_weight",
     ]);
   });

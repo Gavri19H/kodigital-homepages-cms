@@ -62,6 +62,7 @@ import {
 } from "./config-dto";
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynConfigProjectors, dynQuoteAreas } from "./dynamic/registry";
+import { applyQuotePartLooks } from "./dynamic/r6-m02/looks";
 import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "./components/content-schema";
 import { sectionLogoUrls, type LogoDimensions, type ShellLogoNode } from "./components/presets";
 import { COMPONENT_CATALOG } from "./components/registry";
@@ -528,7 +529,7 @@ function hasRegisteredQuoteAreas(): boolean {
   return dynQuoteAreas().length > 0;
 }
 
-function getBundleQuote(db: D1Database, quoteId: number): Promise<(LeadgenQuoteRow & BundleQuoteSettings) | null> {
+export function getBundleQuote(db: D1Database, quoteId: number): Promise<(LeadgenQuoteRow & BundleQuoteSettings) | null> {
   if (!hasRegisteredQuoteAreas()) return getQuoteById(db, quoteId);
   return db.prepare(`SELECT q.*, (
       SELECT json_group_object(area, json) FROM leadgen_dyn_quote_settings WHERE quote_id = q.id
@@ -2015,33 +2016,14 @@ async function resolvedBundle(
     saved_template_defaults: savedTemplateDefaults,
     routing_rules: routingRules,
   };
-  ensureDynamicRegistered();
-  const areas = dynQuoteAreas();
-  const projectors = dynConfigProjectors();
-  if (areas.length === 0 && projectors.length === 0) return resolved;
-
-  // SQLite encoded the map. Each authored value still goes through its own safe parser.
-  const stored: Record<string, string> | undefined = quoteSettingsJson == null ? undefined : JSON.parse(quoteSettingsJson);
-  const quoteFields: [string, unknown][] = [];
-  const popupIds = new Set<string>();
-  for (const def of areas) {
-    const value = parseDynamicJson(stored?.[def.area]);
-    if (value === undefined) continue;
-    const projected = def.project(value);
-    if (!hasPublicDynamicValue(projected)) continue;
-    quoteFields.push([def.area, projected]);
-    for (const id of def.sections?.(projected) ?? []) popupIds.add(id);
+  const { dyn, popupIds } = await resolveQuoteDyn(db, quoteSettingsJson,
+    { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id });
+  if (dyn !== undefined) {
+    resolved.dyn = dyn;
+    // M02: every part of a kind draws its funnel look where the part sets none (quote area part_looks).
+    applyQuotePartLooks(resolved.sections, dyn);
+    for (const page of resolved.pages ?? []) for (const slot of page.slots) applyQuotePartLooks(slot.candidates, dyn);
   }
-  const fields: [string, unknown][] = [];
-  if (quoteFields.length > 0) fields.push(["quote", Object.fromEntries(quoteFields)]);
-  const ctx = { db, quoteId: quote.id, funnelId: funnel.id, variantId: variant.id };
-  for (const projector of projectors) {
-    const extra = await projector.project(ctx);
-    for (const [key, value] of Object.entries(extra ?? {})) {
-      if (hasPublicDynamicValue(value)) fields.push([key, value]);
-    }
-  }
-  if (fields.length > 0) resolved.dyn = Object.fromEntries(fields);
 
   if (popupIds.size === 0 || resolved.sections.length === 0) return resolved;
   for (const { section } of resolved.sections) popupIds.delete(section.public_id);
@@ -2056,11 +2038,48 @@ async function resolvedBundle(
         position: resolved.sections.length + i,
         section: omitUnsetDynamicSectionColumns(section),
       }));
+      applyQuotePartLooks(resolved.popups, resolved.dyn);
     }
   } catch {
     // Keep the placed screens available if the optional lookup fails.
   }
   return resolved;
+}
+
+// The page's dyn config from the quote's saved dyn settings (json_group_object(area, json)) and the
+// registered config projectors. The live bundle and the Studio preview's dyn-page check share it.
+export async function resolveQuoteDyn(
+  db: D1Database,
+  quoteSettingsJson: string | null | undefined,
+  ids: { quoteId: number; funnelId: number; variantId: number },
+): Promise<{ dyn: Record<string, unknown> | undefined; popupIds: Set<string> }> {
+  const ctx = { db, ...ids };
+  ensureDynamicRegistered();
+  const areas = dynQuoteAreas();
+  const projectors = dynConfigProjectors();
+  const popupIds = new Set<string>();
+  if (areas.length === 0 && projectors.length === 0) return { dyn: undefined, popupIds };
+
+  // SQLite encoded the map. Each authored value still goes through its own safe parser.
+  const stored: Record<string, string> | undefined = quoteSettingsJson == null ? undefined : JSON.parse(quoteSettingsJson);
+  const quoteFields: [string, unknown][] = [];
+  for (const def of areas) {
+    const value = parseDynamicJson(stored?.[def.area]);
+    if (value === undefined) continue;
+    const projected = def.project(value);
+    if (!hasPublicDynamicValue(projected)) continue;
+    quoteFields.push([def.area, projected]);
+    for (const id of def.sections?.(projected) ?? []) popupIds.add(id);
+  }
+  const fields: [string, unknown][] = [];
+  if (quoteFields.length > 0) fields.push(["quote", Object.fromEntries(quoteFields)]);
+  for (const projector of projectors) {
+    const extra = await projector.project(ctx);
+    for (const [key, value] of Object.entries(extra ?? {})) {
+      if (hasPublicDynamicValue(value)) fields.push([key, value]);
+    }
+  }
+  return { dyn: fields.length > 0 ? Object.fromEntries(fields) : undefined, popupIds };
 }
 
 // Only the winning rule can name the served funnel. A feed-only winner or a

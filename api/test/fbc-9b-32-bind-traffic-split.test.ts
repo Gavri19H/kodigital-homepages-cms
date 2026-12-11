@@ -20,7 +20,9 @@ function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
 }
 const controls = leaves(CATALOGUE.find(e => e.id === entry)!.controls);
 const bindings = Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry + "/") && !id.startsWith(entry + "/list/"));
-const widgets = bindings.filter((pair): pair is [string, WidgetBinding] => pair[1].kind === "widget");
+// The native editor's blocks. P17's own widgets (r6-p17*, Card look copy fields, Visitor facts) draw their own inputs.
+const widgets = bindings.filter((pair): pair is [string, WidgetBinding] =>
+  pair[1].kind === "widget" && pair[1].widget === "offers-legacy");
 const fieldMapId = entry + "/card-look/reply-card-field-card-slot";
 const answerValuesId = entry + "/who-goes-where/answer-values-the-buckets-read";
 

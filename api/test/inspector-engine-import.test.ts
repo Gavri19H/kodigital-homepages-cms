@@ -9,6 +9,8 @@ function runTsx(source: string): string {
     cwd: new URL("../", import.meta.url),
     encoding: "utf8",
     stdio: "pipe",
+    // The full-editor inspector script is ~1.7 MB; the 1 MB default buffer cut it off (ENOBUFS).
+    maxBuffer: 16 * 1024 * 1024,
   });
 }
 

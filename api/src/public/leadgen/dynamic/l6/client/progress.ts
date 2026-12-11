@@ -10,7 +10,7 @@ declare const window: Window & {
 };
 
 type Screen = { section_public_id: string; display_mode?: "popup" };
-type ScreenHeader = { section: string; header?: "hide"; logo?: "hide" };
+type ScreenHeader = { section: string; header?: "hide"; logo?: "hide"; back_button?: "hide" };
 type ProgressConfig = {
   sections: Screen[];
   dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: ScreenHeader[] } } };
@@ -21,17 +21,42 @@ function append(parent: HTMLElement, tag: "div" | "span" = "div"): HTMLElement {
   return parent.appendChild(document.createElement(tag));
 }
 
-function bar(parent: HTMLElement, height: string) {
+// Theme › Progress › Colour is stored as the frame's progress.color_role (frame.ts renders it as
+// lg-frame-progress--role-<role>). Its classic rule paints .lg-progress-fill, which these bars do not
+// use, so the pick never reached them. The frame default (brand_primary) keeps today's Visuals line colour.
+const FRAME_DEFAULT_ROLE = "brand_primary";
+export function progressFillColour(region: Element): string {
+  const role = /(?:^|\s)lg-frame-progress--role-([a-z_]+)(?:\s|$)/.exec(region.className)?.[1];
+  const line = themeColor("line");
+  return role && role !== FRAME_DEFAULT_ROLE ? `var(--lg-dyn-role-${role}, ${line})` : line;
+}
+
+function bar(parent: HTMLElement, height: string, fillColour = themeColor("line")) {
   const track = append(parent);
   Object.assign(track.style, {
     width: "100%", height, borderRadius: "999px", overflow: "hidden", backgroundColor: themeColor("track"),
   });
   const fill = append(track);
-  Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: themeColor("line") });
+  Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: fillColour });
   return (done: number, total: number, reduced: boolean) => {
     fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
     fill.style.width = `${total ? done / total * 100 : 0}%`;
   };
+}
+
+// "Hide on these screens": the frame's own display rules (e.g. the back-beside-progress
+// flex row) outrank [hidden], so a hidden row also gets an inline display:none (R5-I) --
+// unless a showing Back button sits in that row: then only Back stays (W2-A,
+// HIDDEN_PROGRESS_ROW_CSS). The engine sets Back's visibility after the screen enters,
+// so the inline rule is re-read once that settles.
+function hide(region: HTMLElement, hidden: boolean) {
+  region.hidden = hidden;
+  const apply = () => {
+    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden);
+    region.style.display = region.hidden && !backShown ? "none" : "";
+  };
+  apply();
+  void Promise.resolve().then(apply);
 }
 
 function screenPositions(screens: Screen[], ids: string[]): number[] {
@@ -60,7 +85,7 @@ function sectionsProgress(
       letterSpacing: ".5px", color: themeColor("labels"),
     });
     const positions = screenPositions(screens, segment.screens);
-    return { positions, segment, label, fill: bar(cell, "5px") };
+    return { positions, segment, label, fill: bar(cell, "5px", progressFillColour(region)) };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
@@ -69,7 +94,7 @@ function sectionsProgress(
   host.setAttribute("aria-valuemax", String(bySteps ? segments.length : total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
-    region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped);
+    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
     if (position < 0) return;
 
     const end = position + (settings.count_current ? 1 : 0);
@@ -105,10 +130,10 @@ function counterProgress(
   const suffix = append(counter, "span");
   suffix.style.color = themeColor("labels");
   suffix.textContent = ` / ${total}`;
-  const fill = bar(host, "6px");
+  const fill = bar(host, "6px", progressFillColour(region));
   host.setAttribute("aria-valuemax", String(total));
   return (position, screenId, reduced) => {
-    region.hidden = position < 0 || hideOn.includes(screenId);
+    hide(region, position < 0 || hideOn.includes(screenId));
     if (position < 0) return;
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
@@ -119,27 +144,40 @@ function counterProgress(
   };
 }
 
-function screenHeaderVisibility(header: HTMLElement, rows: ScreenHeader[]): Draw {
+function screenHeaderVisibility(header: HTMLElement | null, rows: ScreenHeader[]): Draw {
   // Both frame band names use this wrapper. Its logo and header extras are siblings.
-  const logo = header.querySelector<HTMLElement>("header.lg-header, .lg-frame-logo-fallback");
-  const targets = new Map<string, HTMLElement>();
+  const logo = header?.querySelector<HTMLElement>("header.lg-header, .lg-frame-logo-fallback");
+  // W2-J: the theme's Back button, wherever Page frame › Back button › Where puts it
+  // (in the header, beside the progress, inside or below the card, in the footer).
+  const backs = Array.from(document.querySelectorAll<HTMLElement>('[data-frame-region="back"]'));
+  const targets = new Map<string, HTMLElement[]>();
   for (const row of rows) {
-    if (row.header === "hide") targets.set(row.section, header);
-    else if (row.logo === "hide" && logo) targets.set(row.section, logo);
+    const hide: HTMLElement[] = [];
+    if (row.header === "hide" && header) hide.push(header);
+    else if (row.logo === "hide" && logo) hide.push(logo);
+    if (row.back_button === "hide") hide.push(...backs);
+    if (hide.length) targets.set(row.section, hide);
   }
   const attribute = "data-lg-screen-hidden";
   const style = document.createElement("style");
   style.textContent = `[${attribute}]{display:none!important}`;
   document.head.appendChild(style);
-  let hidden: HTMLElement | undefined;
+  let hidden: HTMLElement[] | undefined;
   return (_position, screenId) => {
     const target = targets.get(screenId);
     if (hidden === target) return;
-    hidden?.removeAttribute(attribute);
-    target?.setAttribute(attribute, "");
+    for (const el of hidden ?? []) el.removeAttribute(attribute);
+    for (const el of target ?? []) el.setAttribute(attribute, "");
     hidden = target;
   };
 }
+
+// W2-A: Back beside the progress makes the progress row a flex box
+// (designs/default-funnel/styles.ts frameBackExtrasRules), which outranks the
+// [hidden] attribute set below. A hidden row keeps a showing Back button only.
+export const HIDDEN_PROGRESS_ROW_CSS =
+  '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
+  '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
 
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
   let draw: (() => void) | undefined;
@@ -153,13 +191,23 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       const bySteps = settings?.fill?.fills === "steps_passed";
       const screens = config.sections.filter(section => section.display_mode !== "popup");
       const updates: Draw[] = [];
-      const headerRows = config.dyn?.quote?.flow?.screens?.filter(row => row.header === "hide" || row.logo === "hide");
+      const headerRows = config.dyn?.quote?.flow?.screens?.filter(row =>
+        row.header === "hide" || row.logo === "hide" || row.back_button === "hide");
       if (headerRows?.length) {
         const header = document.querySelector<HTMLElement>(".lg-frame-header");
-        if (header) updates.push(screenHeaderVisibility(header, headerRows));
+        // A Back hide still applies on a frame with no header band.
+        if (header || headerRows.some(row => row.back_button === "hide")) updates.push(screenHeaderVisibility(header, headerRows));
       }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
-      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+      const hosts = document.querySelectorAll<HTMLElement>(selector);
+      // Only a row with Back beside it is a flex box (the frame's --with-back class); other
+      // frames' [hidden] already hides the row, so their head keeps its sheets (R6-INT).
+      if (Array.from(hosts).some(host => host.closest(".lg-frame-progress--with-back"))) {
+        const rowStyle = document.createElement("style");
+        rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
+        (document.head ?? document.documentElement).appendChild(rowStyle);
+      }
+      hosts.forEach(host => {
         const named = host.getAttribute("data-lg-dyn-progress") === "dyn_sections";
         // Never an empty progress box: unsaved styles draw their defaults, whoever loaded this pack.
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;

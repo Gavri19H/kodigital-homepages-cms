@@ -10,6 +10,7 @@ export const WIDGET_IDS = ["flow-screen", "progress-steps"] as const;
 const flowControls = {
   header: "look/header",
   logo: "look/logo",
+  back_button: "look/back-button",
   background: "look/background",
   keep_on_top: "look/keep-on-top-while-scrolling-this-screen-overrides-the-funnel",
   back: "flow/back",
@@ -410,7 +411,7 @@ const flowScript = `
   function flowChoices(quoteId) {
     var key = String(quoteId);
     if (!lookups.has(key)) {
-      if (quoteId == null) return Promise.reject(new Error('Open this section from its funnel to change this.'));
+      if (quoteId == null) return Promise.reject(new Error('No funnel uses this section yet. Add it to a funnel to change this.'));
       var request = fetch('/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(quoteId), {
         credentials: 'same-origin', headers: { Accept: 'application/json' }
       }).then(function (response) {
@@ -516,6 +517,7 @@ const flowScript = `
         break;
       case 'header':
       case 'logo':
+      case 'back_button':
         chips(view, row[view.key], ['', 'hide']);
         break;
       case 'keep_on_top':
@@ -549,7 +551,11 @@ const flowScript = `
         break;
       case 'background':
         if (view.value === 'role' && !view.role.value) invalid(view, 'Pick a theme colour for the background.');
-        if (view.value === 'image' && !view.media.value) invalid(view, 'Pick a background image from the media library.');
+        // FIX-X8: "An image" waits for its picture. Nothing changes (and nothing is refused) until one is picked.
+        if (view.value === 'image' && !view.media.value) {
+          view.note.textContent = 'Pick a background image from the media library. Nothing changes until you pick one.';
+          return;
+        }
         optional(row, 'background', view.value);
         optional(row, 'background_role', view.value === 'role' && view.role.value);
         optional(row, 'background_media', view.value === 'image' && view.media.value);

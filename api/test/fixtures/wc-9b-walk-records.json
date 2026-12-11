@@ -329,7 +329,7 @@
      "kind": "web",
      "web": {
       "method": "POST",
-      "url": "https://api2.amplitude.com/2/httpapi",
+      "url": "https://partner.example.invalid/2/httpapi",
       "headers": [],
       "body": "json"
      },
@@ -341,14 +341,14 @@
      "kind": "facebook",
      "web": {
       "method": "POST",
-      "url": "https://graph.facebook.com",
+      "url": "https://partner.example.invalid",
       "headers": [],
       "body": "json"
      },
      "facebook": {
       "pixel_ids": [
-       "858047089973360",
-       "997476949412730"
+       "000000000000002",
+       "000000000000003"
       ],
       "browser": true,
       "server": true,
@@ -362,7 +362,7 @@
      "kind": "web",
      "web": {
       "method": "POST",
-      "url": "https://gtm-tagging-server-830801146263.us-central1.run.app/g/collect",
+      "url": "https://partner.example.invalid/g/collect",
       "body": "query",
       "headers": [
        {
@@ -379,7 +379,7 @@
      "kind": "web",
      "web": {
       "method": "POST",
-      "url": "https://app.loops.so/api/v1/events/send",
+      "url": "https://partner.example.invalid/api/v1/events/send",
       "headers": [
        {
         "name": "Authorization",
@@ -396,7 +396,7 @@
      "name": "App account",
      "kind": "app_account",
      "app_account": {
-      "base_url": "https://z8iezngw0e.execute-api.us-east-2.amazonaws.com"
+      "base_url": "https://api-gateway.example.invalid"
      },
      "preset": "app_account"
     },
@@ -405,7 +405,7 @@
      "name": "Google Ads",
      "kind": "google_ads",
      "google_ads": {
-      "tag_id": "AW-18395166308"
+      "tag_id": "AW-00000000000"
      }
     },
     {
@@ -431,7 +431,7 @@
      "name": "App account",
      "kind": "app_account",
      "app_account": {
-      "base_url": "https://z8iezngw0e.execute-api.us-east-2.amazonaws.com"
+      "base_url": "https://api-gateway.example.invalid"
      },
      "preset": "app_account"
     }
@@ -448,7 +448,7 @@
    "provider": "stripe",
    "mode": "test",
    "status": "active",
-   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"price_1UAPMEAErIgM2IHRsscTOfmJ\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
+   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://s3-bucket.example.invalid/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://api-gateway.example.invalid\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"price_1XXXXXXXxXxX2XXXxxxXXxxX\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
    "codes_from_link": 1,
    "created_at": "2026-12-07 23:36:44",
    "updated_at": "2026-12-08 10:01:40"
@@ -460,7 +460,7 @@
    "provider": "paypro",
    "mode": "test",
    "status": "active",
-   "settings_json": "{\"wallets\":{\"apple_pay\":false,\"google_pay\":false},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\",\"test_user_ids\":[\"6a67273ce01e70ffe8e7fa6d\",\"6aba7c609ffdc237c85c72e3\"],\"paypro\":{\"delivery\":\"iframe\"},\"fallback_offer_id\":\"lgpo_01M99DVSW67CJ1G9PV05X9EWEV\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"coaching_upsell\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"bundle\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"sleep\"},\"belly_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"belly\"}}}",
+   "settings_json": "{\"wallets\":{\"apple_pay\":false,\"google_pay\":false},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://s3-bucket.example.invalid/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://api-gateway.example.invalid\",\"test_user_ids\":[\"000000000000000000000001\",\"000000000000000000000002\"],\"paypro\":{\"delivery\":\"iframe\"},\"fallback_offer_id\":\"lgpo_01M99DVSW67CJ1G9PV05X9EWEV\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"coaching_upsell\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"bundle\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"sleep\"},\"belly_reset_protocol\":{\"app_plan_id\":\"exclusive_offer\",\"addon_route\":\"feature_unlock\",\"paypro_variant\":\"belly\"}}}",
    "codes_from_link": 1,
    "created_at": "2026-12-07 23:41:10",
    "updated_at": "2026-12-08 10:01:50"
@@ -472,7 +472,7 @@
    "provider": "stripe",
    "mode": "test",
    "status": "active",
-   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true,\"paypal\":true,\"layout\":\"choice\"},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://move-club-ltv-model.s3.us-east-2.amazonaws.com/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://z8iezngw0e.execute-api.us-east-2.amazonaws.com\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
+   "settings_json": "{\"wallets\":{\"apple_pay\":true,\"google_pay\":true,\"paypal\":true,\"layout\":\"choice\"},\"currency\":{\"code\":\"USD\",\"show\":\"visitor\",\"rates\":[{\"country\":\"JP\",\"currency\":\"JPY\",\"rate\":155,\"decimals\":0}]},\"labels\":[],\"ltv\":{\"enabled\":true,\"url\":\"https://s3-bucket.example.invalid/segments/current.json\",\"cache_seconds\":60,\"timeout_ms\":1500},\"promo_from_link\":true,\"payment_settings\":{\"plan_source\":\"offer\",\"identity\":\"app_account\",\"app_api_base\":\"https://api-gateway.example.invalid\"},\"label_settings\":{\"static\":{\"origin\":\"movetogether-payment\",\"appPlatform\":\"web_funnel\"},\"ab_variant_var\":\"ready:ab_report_name\"},\"product_payments\":{\"4_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc0f\",\"plan_type_label\":\"4_week\",\"intro_provider_ref\":\"\"},\"1_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc10\",\"plan_type_label\":\"1_week_trial\"},\"12_week\":{\"app_plan_id\":\"6a200fee2d3905fc6890bc11\",\"plan_type_label\":\"12_week\"},\"personalized_coaching\":{\"app_plan_id\":\"6a02f4a7a2fc9ddf12523cac\",\"addon_route\":\"special\"},\"reset_bundle\":{\"app_plan_id\":\"6a1eb2a42d3905fc6890b9e5\",\"addon_route\":\"feature_unlock\"},\"sleep_reset_protocol\":{\"app_plan_id\":\"6a1eb2a62d3905fc6890b9e6\",\"addon_route\":\"feature_unlock\"},\"belly_reset_protocol\":{\"app_plan_id\":\"6a1eb2a72d3905fc6890b9e7\",\"addon_route\":\"feature_unlock\"}}}",
    "codes_from_link": 1,
    "created_at": "2026-12-08 13:26:36",
    "updated_at": "2026-12-08 13:27:03"
@@ -493,7 +493,7 @@
    "interval_count": 4,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1UAOifAErIgM2IHR4ga0FM4H",
+   "provider_ref": "price_0XXXxxXXxXxX0XXX0xx1XX3X",
    "labels_json": "[]",
    "position": 0
   },
@@ -511,7 +511,7 @@
    "interval_count": 1,
    "renews_into_key": "4_week",
    "trial_days": null,
-   "provider_ref": "price_1UAOieAErIgM2IHRSYTB88EX",
+   "provider_ref": "price_0XXXxxXXxXxX0XXXXXXX14XX",
    "labels_json": "[]",
    "position": 1
   },
@@ -529,7 +529,7 @@
    "interval_count": 12,
    "renews_into_key": "4_week",
    "trial_days": null,
-   "provider_ref": "price_1UAOifAErIgM2IHRYe9C3O5D",
+   "provider_ref": "price_0XXXxxXXxXxX0XXXXx0X1X5X",
    "labels_json": "[]",
    "position": 2
   },
@@ -547,7 +547,7 @@
    "interval_count": 4,
    "renews_into_key": null,
    "trial_days": 7,
-   "provider_ref": "price_1TWCjyAErIgM2IHRkuzWlATn",
+   "provider_ref": "price_1XXXxxXXxXxX6XXXxxxXxXXx",
    "labels_json": "[]",
    "position": 3
   },
@@ -565,7 +565,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiKAErIgM2IHRSSrng8sF",
+   "provider_ref": "price_0XxxxXXXxXxX1XXXXXxxx7xX",
    "labels_json": "[]",
    "position": 4
   },
@@ -583,7 +583,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiLAErIgM2IHREegnVxmr",
+   "provider_ref": "price_1XxxxXXXxXxX8XXXXxxxXxxx",
    "labels_json": "[]",
    "position": 5
   },
@@ -601,7 +601,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiNAErIgM2IHRLorP1Y45",
+   "provider_ref": "price_0XxxxXXXxXxX0XXXXxxX0X19",
    "labels_json": "[]",
    "position": 6
   },
@@ -745,7 +745,7 @@
    "interval_count": 4,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1UAOifAErIgM2IHR4ga0FM4H",
+   "provider_ref": "price_0XXXxxXXxXxX0XXX0xx1XX3X",
    "labels_json": "[]",
    "position": 0
   },
@@ -763,7 +763,7 @@
    "interval_count": 1,
    "renews_into_key": "4_week",
    "trial_days": null,
-   "provider_ref": "price_1UAOieAErIgM2IHRSYTB88EX",
+   "provider_ref": "price_0XXXxxXXxXxX0XXXXXXX14XX",
    "labels_json": "[]",
    "position": 1
   },
@@ -781,7 +781,7 @@
    "interval_count": 12,
    "renews_into_key": "4_week",
    "trial_days": null,
-   "provider_ref": "price_1UAOifAErIgM2IHRYe9C3O5D",
+   "provider_ref": "price_0XXXxxXXxXxX0XXXXx0X1X5X",
    "labels_json": "[]",
    "position": 2
   },
@@ -799,7 +799,7 @@
    "interval_count": 4,
    "renews_into_key": null,
    "trial_days": 7,
-   "provider_ref": "price_1TWCjyAErIgM2IHRkuzWlATn",
+   "provider_ref": "price_1XXXxxXXxXxX6XXXxxxXxXXx",
    "labels_json": "[]",
    "position": 3
   },
@@ -817,7 +817,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiKAErIgM2IHRSSrng8sF",
+   "provider_ref": "price_0XxxxXXXxXxX1XXXXXxxx7xX",
    "labels_json": "[]",
    "position": 4
   },
@@ -835,7 +835,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiLAErIgM2IHREegnVxmr",
+   "provider_ref": "price_1XxxxXXXxXxX8XXXXxxxXxxx",
    "labels_json": "[]",
    "position": 5
   },
@@ -853,7 +853,7 @@
    "interval_count": 1,
    "renews_into_key": null,
    "trial_days": null,
-   "provider_ref": "price_1TdpiNAErIgM2IHRLorP1Y45",
+   "provider_ref": "price_0XxxxXXXxXxX0XXXXxxX0X19",
    "labels_json": "[]",
    "position": 6
   }

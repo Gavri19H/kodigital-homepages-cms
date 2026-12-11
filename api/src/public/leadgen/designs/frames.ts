@@ -109,7 +109,9 @@ export const FRAME_PROGRESS_WIDTHS = ["content", "full"] as const;
 // ADDITIVE enum values. No stored config carries them, so every existing
 // frame renders byte-identically; frame.ts emits their rules only when used.
 export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button", "round_icon"] as const;
-export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress"] as const;
+// W3: "in_header" (the arrow in the header row, left of the logo; walk-fit I2) is
+// additive in the same way: frame.ts draws it only when a frame stores it.
+export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"] as const;
 // The operator words for both, shared by the Templates "H - Back button" card
 // and the validator's own error sentence (one vocabulary).
 export const FRAME_BACK_STYLE_LABELS: Readonly<Record<(typeof FRAME_BACK_STYLES)[number], string>> = {
@@ -125,6 +127,7 @@ export const FRAME_BACK_POSITION_LABELS: Readonly<Record<(typeof FRAME_BACK_POSI
   below_card: "Below the card",
   footer: "In the footer",
   beside_progress: "Beside the progress bar",
+  in_header: "In the header, left of the logo",
 };
 export const FRAME_DISCLOSURE_LOCATIONS = ["top_bar", "header", "footer", "modal"] as const;
 export const FRAME_FOOTER_SHOW_ON = ["all", "first", "final", "never"] as const;
@@ -260,7 +263,10 @@ export interface FrameHeaderCtaConfig {
 export interface FrameHeaderConfig {
   enabled: boolean;
   background_role?: FunnelTokenRole;
-  logo_source: (typeof FRAME_LOGO_SOURCES)[number];
+  // P15: "none" = No logo (header shows no logo image or mark); absent by default.
+  logo_source: (typeof FRAME_LOGO_SOURCES)[number] | "none";
+  // P15: the header logo's screen-reader description (img alt); absent = the site name.
+  logo_alt?: string;
   logo_media_id: string | null; // manual only
   logo_size: (typeof FRAME_SIZES)[number];
   logo_align: (typeof FRAME_LOGO_ALIGNS)[number];
@@ -405,6 +411,8 @@ export interface FrameFooterBlock {
   logo_source?: (typeof FRAME_FOOTER_LINKS_SOURCES)[number];
   logo_media_id?: string | null;
   logo_url?: string;
+  // P15: where a click on this footer logo goes (web address or page path); absent = no link.
+  logo_href?: string;
   logo_alt?: string;
 }
 
@@ -1224,7 +1232,8 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
     fields: {
       enabled: bool,
       background_role: role,
-      logo_source: oneOf(FRAME_LOGO_SOURCES),
+      logo_source: oneOf([...FRAME_LOGO_SOURCES, "none"]),
+      logo_alt: { kind: "text", maxLength: 500 },
       logo_media_id: { kind: "media_id_or_null" },
       logo_size: oneOf(FRAME_SIZES),
       logo_align: oneOf(FRAME_LOGO_ALIGNS),
@@ -1736,6 +1745,9 @@ function validateFooterBlocks(value: unknown, path: string, _label: string, push
     }
     if (block["logo_url"] !== undefined && (!isNonEmptyString(block["logo_url"]) || !SAFE_HREF_RE.test(String(block["logo_url"]).trim()))) {
       push("error", `${p}.logo_url`, "A footer logo URL needs a web address (https://…) or a page path (/…).");
+    }
+    if (block["logo_href"] !== undefined && (block["type"] !== "logo" || !isNonEmptyString(block["logo_href"]) || !SAFE_HREF_RE.test(String(block["logo_href"]).trim()))) {
+      push("error", `${p}.logo_href`, "Choose a web address or page path for this logo.");
     }
     if (block["logo_alt"] !== undefined && typeof block["logo_alt"] !== "string") {
       push("error", `${p}.logo_alt`, "A footer logo alt text must be plain text.");
@@ -2926,6 +2938,7 @@ const BACK_POSITION_WORDS: Record<string, string> = {
   below_card: "below the card",
   footer: "into the footer",
   beside_progress: "beside the progress bar",
+  in_header: "into the header row, left of the logo",
 };
 
 // enabled-flag lines, in the order the owner reads the page.

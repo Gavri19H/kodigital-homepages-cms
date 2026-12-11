@@ -1742,7 +1742,7 @@ const LG_OFFER_LIST_STYLES = `
 .leadgen-offers-list summary,.lg-offer-filters summary{cursor:pointer}
 `;
 
-function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string {
+function offersListHtml(props: OffersPageProps, brand: LeadgenBranding, native?: { host: string; scripts: string }): string {
   const pager = renderListPager(
     {
       page: props.paging.page,
@@ -1760,7 +1760,7 @@ function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string 
   const content = `<div id="lg-offers-root"${props.autoOpenCreate ? ' data-autopen-create="1"' : ""}>
 ${renderLeadgenTabs("offers", dateWindowSuffix(props.timeframe))}
 ${loadErrorHtml}
-${renderOffersToolbar(props)}
+${native ? native.host + "\n" : ""}${renderOffersToolbar(props)}
 ${renderOffersTable(props)}
 ${pager}
 ${renderCreateOfferModal()}
@@ -1774,7 +1774,8 @@ ${renderLgDialogShell()}
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
     styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
-    scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+    scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
+      + (native ? native.scripts : ""),
   });
 }
 
@@ -1843,6 +1844,19 @@ async function readSplitRow(c: UiContext, row: OffersListEntry, products: Readon
 }
 
 async function renderOffersList(c: UiContext, autoOpenCreate: boolean): Promise<Response> {
+  // FIX-X4 (B3, ruling C-27): with ?inspector=2 the Offers list screen (scr-offers-list) is drawn on this page, over the
+  // page's own search, Show chips, Create links and table (moved into the panel by offers-legacy). Without it the page
+  // is byte-identical to today.
+  let native: { host: string; scripts: string } | undefined;
+  if (c.req.query("inspector") === "2") {
+    const host = await import("./inspector/native-host");
+    native = { host: host.renderNativeHost("offers-list"), scripts: host.nativeHostScripts("offers-list") };
+  }
+  return c.html(offersListHtml(await offersListProps(c, autoOpenCreate), branding(c), native));
+}
+
+// The list page's data (filters from the address, every kind of offer, one page of rows).
+async function offersListProps(c: UiContext, autoOpenCreate: boolean): Promise<OffersPageProps> {
   ensureDynamicRegistered();
   const hasProducts = dynOfferKinds().some(kind => kind.key === "product");
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
@@ -1901,21 +1915,16 @@ async function renderOffersList(c: UiContext, autoOpenCreate: boolean): Promise<
   const page = Math.min(Number(pageParam(c)) || 1, Math.max(1, Math.ceil(matching.length / size)));
   const offers = await Promise.all(matching.slice((page - 1) * size, page * size).map(row =>
     row.kind === "split" && !searchSplits ? readSplitRow(c, row, products) : row));
-  return c.html(
-    offersListHtml(
-      {
-        offers,
-        paging: buildPaging(page, size, matching.length),
-        filters,
-        filterOptions,
-        timeframe,
-        currentQuery: new URL(c.req.url).searchParams,
-        loadError: errors.join(" ") || null,
-        autoOpenCreate,
-      },
-      branding(c),
-    ),
-  );
+  return {
+    offers,
+    paging: buildPaging(page, size, matching.length),
+    filters,
+    filterOptions,
+    timeframe,
+    currentQuery: new URL(c.req.url).searchParams,
+    loadError: errors.join(" ") || null,
+    autoOpenCreate,
+  };
 }
 
 // GET /admin/leadgen/offers — the live §9.2 list page.
@@ -3845,7 +3854,7 @@ interface EditorPageData {
   clickoutMeta: ClickoutMetaStatusView;
 }
 
-function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding): string {
+function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
 <div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}">
@@ -3868,7 +3877,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding): string {
     ${renderStaticPanel(o)}
     ${renderRequestPanel(o, o.headers, data.activeSchema?.sample_paths ?? [])}
     ${renderRegionPanel(o)}
-    ${renderCapPanel(o, data.cap, data.capError)}
+    ${renderCapPanel(o, data.cap, data.capError)}${native ? native.host : ""}
   </form>
   ${renderPayloadPanel({
     offer: o,
@@ -3878,20 +3887,20 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding): string {
   })}
   ${renderTestPanel(o, data.activeSchema)}
   ${renderAnalyticsPanel(data.analytics, data.analyticsError, data.timeframe)}
-</div>`;
+</div>${native ? native.list : ""}`;
   return leadgenPageShell({
     activePath: "/admin/leadgen/offers",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n",
+    styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n" + (native ? native.styles : ""),
     scripts:
       LG_SHARED_SCRIPT +
       LG_EDITOR_SCRIPT +
       LG_REGION_EDITOR_SCRIPT +
       LG_STATIC_CREATIVE_SCRIPT +
       PAYLOAD_BUILDER_SCRIPT +
-      listFilterScript,
+      listFilterScript + (native ? native.scripts : ""),
   });
 }
 
@@ -3988,6 +3997,30 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
         clickoutMeta: await clickoutMetaStatusView(c),
       },
       branding(c),
+      c.req.query("inspector") === "2" ? await nativeOfferHost(c, offer) : undefined,
     ),
   );
+}
+
+// FULL-FN (ruling C-27): with ?inspector=2 the Lead offer editor screen is drawn on this page. Its List tab and its
+// Duplicate / Delete windows are the offers list page's own: that list (toolbar, rows, windows and their scripts) is on
+// the page too, so every catalogue control of the screen works here.
+interface NativeOfferHost { host: string; list: string; styles: string; scripts: string }
+async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<NativeOfferHost> {
+  const native = await import("./inspector/native-host");
+  const props = await offersListProps(c, false);
+  const name = escapeHtml(offer.offer_name);
+  const id = escapeHtml(offer.public_id);
+  const triggers = `<button type="button" hidden data-native-offer-duplicate data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>`
+    + `<button type="button" hidden data-native-offer-delete data-offer-delete="${id}" data-offer-name="${name}">Delete</button>`;
+  return {
+    host: native.renderNativeHost("lead-offer"),
+    // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
+    // (renderLgDialogShell) stays where the list's scripts open it.
+    list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
+      + `${renderCreateOfferModal()}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
+    styles: LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
+    scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + LG_DATE_WINDOW_SCRIPT
+      + native.nativeHostScripts("lead-offer"),
+  };
 }

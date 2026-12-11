@@ -67,6 +67,8 @@ import {
   leadgenQuotesListPage,
   leadgenQuotesNewPage,
   leadgenQuoteEditorPage,
+  leadgenQuoteRoutingRailFragment,
+  leadgenRulesBuilderScript,
 } from "./ui-quotes";
 import {
   leadgenAuctionsListPage,
@@ -350,6 +352,10 @@ leadgenUi.get("/admin/leadgen/themes", leadgenThemeManagerPage);
 leadgenUi.get("/admin/leadgen/quotes", leadgenQuotesListPage);
 leadgenUi.get("/admin/leadgen/quotes/new", leadgenQuotesNewPage);
 leadgenUi.get("/admin/leadgen/quotes/:id/edit", leadgenQuoteEditorPage);
+// FULL-FM: the quote's routing-rules rail (fragment) and the condition builder script, for the Studio's
+// "Who sees which funnel" screen (inspector widgets/funnel-board.ts).
+leadgenUi.get("/admin/leadgen/quotes/:id/routing-rail", leadgenQuoteRoutingRailFragment);
+leadgenUi.get("/admin/leadgen/rules-builder.js", leadgenRulesBuilderScript);
 
 // Auction tab — LIVE (Phase-9 Stage B, contract 03 §9.5 / 07 §18–§21). The tab
 // path is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural

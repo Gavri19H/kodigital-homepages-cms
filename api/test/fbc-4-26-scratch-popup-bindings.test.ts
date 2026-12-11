@@ -69,10 +69,10 @@ it.each([scratch, popup])("accounts for every drawn %s control, its widget cover
   if (entry === scratch) {
     for (const id of [...shared, text, colour, hint, scratch + "/content/values-from-answers"]) expect(bound).toContain(id);
   } else {
-    // R1: the theme's pop-up time and page behind (K7b-23, K7b-24 back these rows).
-    expect(bound.sort()).toEqual([popup + "/animation/page-behind", popup + "/animation/takes"]);
-    for (const id of shared) expect(pending).toContain(id);
-    expect(spec.pendingReasons![popup + "/animation/how-it-appears"]).toContain("Rise from the bottom");
+    // R1: the theme's pop-up time and page behind (K7b-23, K7b-24 back these rows); slice P09 binds every other
+    // pop-up row (32/32) on the pop-up section's own store, so nothing stays pending.
+    for (const id of [popup + "/animation/page-behind", popup + "/animation/takes", ...shared]) expect(bound).toContain(id);
+    expect(pending).toEqual([]);
   }
 });
 
@@ -99,7 +99,12 @@ it("checks scalar owners and paths against the real key index and names dependen
     const control = id === "K6a-42" ? scratch + "/action/when-revealed" : key.backs[0]!;
     if (scratchOption.validate(setting, candidate).length) expect(spec.pending, id).toContain(control);
     if (spec.pending.includes(control)) expect(spec.pendingReasons![control]).toContain(id);
-    else expect(spec.bindings[control]).toMatchObject({ key: id, owner: key.record, path: key.path });
+    else {
+      const bound = spec.bindings[control]!;
+      // Slice P08 edits the reveal actions (K6a-42 and its price list / pop-up) through one widget that owns the path.
+      if (bound.kind === "widget") expect(bound.owns, control).toContain(key.path);
+      else expect(bound).toMatchObject({ key: id, owner: key.record, path: key.path });
+    }
   }
   for (const [id, owner, control] of [
     ["K7b-11", "part", popup + "/style/button-look"],
@@ -111,13 +116,19 @@ it("checks scalar owners and paths against the real key index and names dependen
     expect(ALL_KEYS.find(k => k.id === id)?.record).toBe(owner);
     if (id === "K7b-23" || id === "K7b-24") {
       expect(spec.bindings[control]).toMatchObject({ kind: "scalar", key: id, owner, path: ALL_KEYS.find(k => k.id === id)!.path });
-    } else expect(spec.pendingReasons![control]).toContain(id);
+    } else if (spec.pending.includes(control)) expect(spec.pendingReasons![control]).toContain(id);
+    // Slice P09 binds the remaining rows on the pop-up section's own store (dyn.popup_part) or the pop-up rule row.
+    else expect(claims(spec.bindings).has(control), control).toBe(true);
   }
 });
 
 it.each(L3_CONTAINER_TYPES)("opens a validated %s Scratch card, keeps its custom width and edits only the cover text", type => {
   const node = scratchCard(type);
   expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+  // P07 H1 (integration brief step 22): a saved Columns / Grid "Scratch to reveal" reopens as Columns / Grid, where the
+  // catalogue puts its Scratch · settings; r6-P07-layout drives that view. Stack and Card keep the Scratch card part.
+  const own = ({ Columns: "part-columns", GridContainer: "part-grid" } as Record<string, string>)[type];
+  if (own) { expect(entryForNode(node)).toBe(own); return; }
   expect(entryForNode(node)).toBe(scratch);
   expect(entryForNode({ type })).not.toBe(scratch);
   expect(entryForNode({ type, props: { dyn: { show_as: { mode: "slides" } } } })).not.toBe(scratch);

@@ -233,7 +233,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         const text = escapeHtml(option.label);
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
-        const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}" title="Not available yet"` : "";
+        // X3: no hover excuse in the served html; the engine's action() wires the click (engine.ts action).
+        const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}"` : "";
         const missing = (binding?.kind === "scalar" || binding?.kind === "swap") && binding.unavailable?.includes(option.label)
           ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
         return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
@@ -245,8 +246,7 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         let action = binding?.kind === "action" ? binding.action : caption;
         if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
         if (action === "look-funnel-default" && caption === "Back to the funnel default") action = "look-funnel-reset";
-        const title = binding?.kind === "action" ? ' title="Not available yet"' : "";
-        return `<button type="button" data-insp-action="${escapeHtml(action)}"${title}${disabled}>${escapeHtml(caption)}</button>`;
+        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
       return `<div class="lg-insp-buttons">${buttons}</div>`;
     }
@@ -259,16 +259,22 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
 export function createControlRenderer(bindings: Readonly<Record<ControlId, Binding>> =
   Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings))) {
   const coveredBy = new Map<ControlId, ControlId>();
+  // X1 (review M2, ruling C-15): a covered row that is the same stored field as its widget's own row (config.sameField)
+  // is not drawn a second time; the widget's row is the one control.
+  const sameField = new Set<ControlId>();
   for (const [id, binding] of Object.entries(bindings)) {
     if (binding.kind !== "widget") continue;
     for (const controlId of binding.covers) {
       if (controlId !== id) coveredBy.set(controlId, id);
     }
+    const same = binding.config?.sameField;
+    if (Array.isArray(same)) for (const controlId of same) if (controlId !== id && binding.covers.includes(controlId)) sameField.add(controlId);
   }
   return function render(control: CatalogueControl): string {
     if (control.t !== "group") {
       const binding = bindings[control.id];
-      return renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+      const row = renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+      return sameField.has(control.id) ? row.replace(/^<div /, "<div hidden data-insp-same-field ") : row;
     }
     const children = (control.items ?? []).map(render).join("");
     return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
@@ -279,6 +285,22 @@ export function renderControl(
   control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined = undefined,
 ): string {
   return renderControlRow(control, binding, coveredBy);
+}
+
+// M08: a LinkBinding `to` of "follow:<kind>" is a link that follows the funnel being edited. The server draws it with
+// a working fallback (the list page of that kind); the inspector client (widgets/r6/m08.ts) points it at the funnel's
+// own target once it knows the funnel: its quote_id, or on the Sections list path the funnels that use the section,
+// one link per funnel. "auction-rules" = the eligibility and redirect rules of the funnel's selected auction
+// (today's Funnel settings link, quotes-tabs/funnel.ts:596); "event-plan" = the funnel's Event plan (Connectors tab).
+export const FOLLOW_PREFIX = "follow:";
+const FOLLOW_FALLBACKS: Readonly<Record<string, string>> = {
+  "auction-rules": "/admin/leadgen/auction",
+  "event-plan": "/admin/leadgen/quotes",
+};
+function followFallback(kind: string): { kind: string; href: string } {
+  const href = FOLLOW_FALLBACKS[kind];
+  if (href === undefined) throw new Error(`Unknown follow link "${kind}"`);
+  return { kind, href };
 }
 
 function renderControlRow(
@@ -298,7 +320,10 @@ function renderControlRow(
   let footer = "";
   const link = binding?.kind === "link" ? binding : tableLink;
   if (link) {
-    const target = link.to.startsWith("view:")
+    const follow = !tableLink && link.to.startsWith(FOLLOW_PREFIX) ? followFallback(link.to.slice(FOLLOW_PREFIX.length)) : undefined;
+    const target = follow
+      ? `href="${escapeHtml(follow.href)}" data-insp-follow="${escapeHtml(follow.kind)}"`
+      : link.to.startsWith("view:")
       ? `href="#" data-insp-view="${escapeHtml(link.to.slice(5))}"` : `href="${escapeHtml(link.to)}"`;
     if (tableLink) {
       footer = `<a ${target}>${escapeHtml(tableLink.label)}</a>`;
@@ -344,6 +369,8 @@ const displayScript = `
       }, record);
     }
     function paintSwatch(select) {
+      // A widget can redraw (and detach) the select before its change event reaches the root.
+      if (!select.parentNode) return;
       var swatch = select.parentNode.querySelector('[data-insp-swatch]');
       if (!swatch) return;
       var colour = select.value;
@@ -543,6 +570,7 @@ const inspectorStyles = `
 [data-insp-root] .lg-insp-toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
 [data-insp-root] .lg-insp-toggle input:checked { background: var(--insp-navy); }
 [data-insp-root] .lg-insp-toggle input:checked::after { left: 13px; }
+[data-insp-root] [data-insp-row-elsewhere] { display: none !important; }
 [data-insp-root] .lg-insp-colour { display: flex; align-items: center; gap: 8px; border: 1px solid #E1E6EE; border-radius: 7px; padding: 4px 8px; font-size: 11.5px; }
 [data-insp-root] .lg-insp-colour .form-select { flex: 1; min-width: 0; padding: 0; border: 0; background-color: transparent; font: inherit; color: inherit; }
 [data-insp-root] [data-insp-swatch] { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #d7dde6; flex: none; }

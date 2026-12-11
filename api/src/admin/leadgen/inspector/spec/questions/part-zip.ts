@@ -1,7 +1,9 @@
+import { fieldLook, iconColour, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-zip";
 const ids = allControlsOf([entry]);
@@ -38,6 +40,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
+    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.icon"),
+    [control("style/look")]: fieldLook,
+    [control("more-style/icon-colour")]: iconColour(control("more-style/icon-colour"), "Theme: Muted text"),
     [control("question-label")]: field("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: field("props.placeholder", "ui-section-studio.ts:515", { absentOption: "" }),
     [control("help-line-under-the-box")]: field("props.helper", "ui-section-studio.ts:515", { absentOption: "" }),
@@ -89,20 +95,8 @@ export const part: EntrySpecPart = {
       covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: {
-    [control("kind-of-answer")]: "NEEDS: Studio Accept options for the catalogue’s optionless select in conformance check 5, and swap selection by type on old ZIP parts without props.format.",
-    [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. This catalogue select declares no options for a conforming value map.",
-    [control("advanced/saved-looks")]: "NEEDS: registered Studio actions for Apply a saved look and Save this look.",
-    [control("style/look")]: "NEEDS: stored ZIP looks for Label inside, Box only and Underline. The ZIP renderer places an authored label above its input.",
-    [control("style/width")]: "NEEDS: the canvas width picker. Custom (drag the edge) saves a measured design_overrides.size.width.custom_px.",
-    [control("more-style/icon-colour")]: "NEEDS: a theme-role override for the ZIP leading icon. Studio limits design_overrides.iconColor to card grids.",
-    [control("more-style/height")]: "NEEDS: the canvas height picker. Custom (drag the edge) saves a measured design_overrides.size.height.custom_px.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement to set layout.row on adjacent parts and enforce the three-part limit.",
-    [control("when-the-answer-is-valid")]: "NEEDS: L5a-09 (K5a-21) ZIP answer-motion validator and projection.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) ZIP answer-motion validator and projection.",
-    [control("then-go-to")]: "NEEDS: K5a-11 screen picker for the current funnel. A typed answer saves the selected screen ID under after_answer.go_to['*'].",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) validator, projection and SpanText editor for after_answer.message_valid.",
-  },
+  pendingReasons: mechanismRows("part-zip", {
+  }, "INLINE"),
   // The ZIP tile supplies ZIPInputQuestion to the assembled type map.
   typeMap: {},
 };

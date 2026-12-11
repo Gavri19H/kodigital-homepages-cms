@@ -1,0 +1,615 @@
+// FULL-FN (conductor ruling C-27, approved catalogue 60-offers.js + 70-auction.js group "Offers and auction (their own
+// CMS tabs)"): the lead offer, traffic split (with the funnel's eligibility and redirect rules), product offer and
+// product-offer split screens live on their OWN CMS pages, not in the funnel Studio. With ?inspector=2 (the same switch
+// as the Sections tab) each of those pages draws the new inspector over its own records, with the page's existing
+// editor (the "legacy DOM") still on the page: the offers-legacy blocks move that editor's own forms into the panel, the
+// offer screens' record owners read and write the page's own record (widgets/r6/p17.ts providers, ruling C-22), and
+// this module adds what only a native page has:
+//   - the "offer" owner (the old editors' own forms; on the traffic split page also the New split draft),
+//   - the traffic split's six readouts, each from an existing admin route or from the page's own simulator result,
+//   - the page's action buttons, pressing that editor's own buttons,
+//   - one Save: the inspector's changes first (each sends only its changed keys), then, only when a moved block of
+//     the page's own form was edited, that form's own save (its own checks and messages),
+//   - after an inspector write, the page's own (now hidden) inputs for that key are set to the saved value, so a later
+//     save of the page's own form never sends an older value back.
+// Without ?inspector=2 none of this is rendered: every page is byte-identical to today.
+import { escapeHtml } from "../../templates/layout";
+import { inspectorClientScript } from "./engine";
+import { renderScreenHost, screenHostScript } from "./screen-host";
+
+// FIX-X4 (B3, C-27): the Offers list screen (scr-offers-list) is drawn on the offers list page itself.
+export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "product-split" | "offers-list";
+
+export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[]>> = {
+  "lead-offer": ["scr-lead-offer"],
+  // The funnel eligibility and redirect rules panel is on the split editor's Rules tab (ui-auctions.ts).
+  "traffic-split": ["scr-traffic-split", "scr-funnel-offer-rules"],
+  "product-offer": ["scr-product-offer"],
+  "product-split": ["scr-product-offer-split"],
+  "offers-list": ["scr-offers-list"],
+};
+
+// The element whose children (other than the host's own ancestors) are hidden once the blocks have moved.
+const NATIVE_ROOTS: Readonly<Record<NativePage, string>> = {
+  "lead-offer": "#lg-offer-editor",
+  "traffic-split": "#lg-auction-editor",
+  "product-offer": "#l8-offer",
+  "product-split": "#l8-auction",
+  // The host itself: nothing else of the list page is hidden (its tabs, pager and windows stay where they are).
+  "offers-list": '[data-insp-native="offers-list"]',
+};
+
+// The page's own form whose single save covers the moved blocks inside it (null: every block saves itself).
+const NATIVE_FORMS: Readonly<Record<NativePage, string | null>> = {
+  "lead-offer": "#lg-editor-form",
+  "traffic-split": "#lg-a-fieldmap",
+  "product-offer": "#l8-offer",
+  "product-split": null,
+  "offers-list": null,
+};
+
+export function nativeInspectorRequested(query: string | undefined): boolean {
+  return query === "2";
+}
+
+const NATIVE_STYLE = `<style>
+.lg-insp-native{margin:0 0 16px;min-width:0;max-width:100%}
+.lg-insp-native .lg-insp-host{min-width:0}
+.lg-insp-native [data-insp-widget-slot]{min-width:0;max-width:100%;overflow-x:auto}
+[data-insp-native-hidden]{display:none!important}
+@media (max-width:640px){
+[data-insp-native="offers-list"] [data-insp-widget-slot] table,[data-insp-native="offers-list"] [data-insp-widget-slot] tbody,
+[data-insp-native="offers-list"] [data-insp-widget-slot] tr,[data-insp-native="offers-list"] [data-insp-widget-slot] td{display:block;width:auto;min-width:0}
+[data-insp-native="offers-list"] [data-insp-widget-slot] thead{display:none}
+[data-insp-native="offers-list"] [data-insp-widget-slot] tr{padding:8px 0;border-bottom:1px solid var(--c-border,#e2e8f0)}
+[data-insp-native="offers-list"] [data-insp-widget-slot] td{padding:2px 0;border:0;overflow-wrap:anywhere;white-space:normal}
+[data-insp-native="offers-list"] [data-insp-widget-slot] td[data-x4-label]::before{content:attr(data-x4-label) ": ";font-weight:600}
+}
+</style>`;
+
+/** The inspector host drawn on the page (only with ?inspector=2). */
+export function renderNativeHost(page: NativePage): string {
+  return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}`
+    + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page]) + `</section>`;
+}
+
+/** The scripts that follow the page's own scripts: the engine, this page's owners and actions, the host, then the rest. */
+export function nativeHostScripts(page: NativePage): string {
+  return "\n;\n" + inspectorClientScript() + "\n;\n" + nativeOwnersScript(page) + "\n;\n" + screenHostScript(false)
+    + "\n;\n" + nativeAfterHostScript(page);
+}
+
+function nativeOwnersScript(page: NativePage): string {
+  return String.raw`
+(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  var host = document.querySelector('[data-insp-native]');
+  if (!inspector || !inspector.records || !host) return;
+  var page = ${JSON.stringify(page)};
+  var api = '/api/admin/leadgen';
+  function request(url, method, body) {
+    var init = { method: method || 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(url, init).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok) throw new Error(json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').');
+        return json;
+      });
+    });
+  }
+  function pathId(re) {
+    var match = String(window.location && window.location.pathname || '').match(re);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+  var ids = {
+    offer: pathId(/\/admin\/leadgen\/offers\/([^/]+)\/edit/),
+    auction: pathId(/\/admin\/leadgen\/auction\/([^/]+)\/edit/) || pathId(/\/admin\/leadgen\/dyn\/l8\/auctions\/([^/]+)/),
+    productOffer: pathId(/\/admin\/leadgen\/dyn\/l8\/offers\/([^/]+)/),
+    productSplit: pathId(/\/admin\/leadgen\/dyn\/l8\/auctions\/([^/]+)/) || pathId(/\/admin\/leadgen\/auction\/([^/]+)\/edit/)
+  };
+  // Read by the offer screens' providers (widgets/r6/p17.ts p17ViewIds): on its own page a screen edits this record.
+  inspector.nativePage = { page: page, ids: ids };
+  function field(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
+  function status(id, text) {
+    var el = field(id);
+    if (!el) return;
+    var line = el.querySelector('[data-native-status]');
+    if (!line) {
+      line = document.createElement('p');
+      line.className = 'form-help';
+      line.setAttribute('data-native-status', '');
+      line.setAttribute('role', 'status');
+      el.appendChild(line);
+    }
+    line.textContent = text;
+  }
+  function press(selector) {
+    var el = document.querySelector(selector);
+    if (!el || el.disabled) return false;
+    el.click();
+    return true;
+  }
+  // A window of the page's own editor lives in the panel (moved by offers-legacy): show its tab and open its groups.
+  function reveal(selector) {
+    var el = document.querySelector(selector);
+    if (!el) return;
+    var section = el.closest('[data-insp-tab]');
+    var view = el.closest('[data-insp-entry]');
+    var button = section && view && view.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
+    if (button && section.hidden) button.click();
+    for (var node = el.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+  }
+  function caption(ctx) { return String(ctx && ctx.caption || '').replace(/\s+/g, ' ').trim(); }
+  function go(url) { window.location.assign(url); }
+
+  // "offer": the page's own forms, moved into the panel by offers-legacy; they save through their own buttons and
+  // never through this record. On the traffic split page it is also the New split draft (List › New split), which
+  // is created (POST /auctions, as the split list's New page does) when saved.
+  var newSplitKeys = ['auction_name', 'quote_id', 'auction_type'];
+  function createSplit(record) {
+    var name = String(record.auction_name || '').trim();
+    var quote = parseInt(record.quote_id, 10);
+    if (!name) return Promise.reject(new Error('New split: the name is required.'));
+    if (!(quote > 0)) return Promise.reject(new Error('New split: pick the quote it belongs to.'));
+    return request(api + '/auctions', 'POST', { auction_name: name, quote_id: quote, auction_type: record.auction_type || 'static' })
+      .then(function (created) {
+        if (created && created.public_id) go('/admin/leadgen/auction/' + encodeURIComponent(created.public_id) + '/edit?inspector=2');
+      });
+  }
+  inspector.records('offer', {
+    label: page === 'traffic-split' ? 'New split' : 'This page',
+    read: function () { return page === 'traffic-split' ? { auction_type: 'static' } : {}; },
+    write: function (record, paths) {
+      if (page !== 'traffic-split') return;
+      if (paths.some(function (path) { return newSplitKeys.indexOf(String(path).split('.')[0]) !== -1; })) return createSplit(record);
+    }
+  });
+  inspector.nativeCreateSplit = function () {
+    var others = ['lead-offer', 'traffic-split', 'offer-banner', 'product-offer', 'section', 'part', 'theme', 'funnel-theme', 'frame', 'site'];
+    return inspector.saveOwners({ except: others }).then(function (report) {
+      var line = document.querySelector('[data-native-new-split-status]');
+      if (line) {
+        line.textContent = report.failed.length ? report.failed.map(function (f) { return f.message; }).join(' ')
+          : report.saved.length ? 'Creating…' : 'Fill in the New split fields above first.';
+        line.hidden = false;
+      }
+      return report;
+    });
+  };
+
+  // After an inspector write the page's own (hidden) input for that key shows the saved value.
+  function setInput(el, value) {
+    if (!el) return;
+    if (el.type === 'checkbox') el.checked = value === true || value === 1 || value === '1';
+    else if (el.type === 'radio') el.checked = String(el.value) === String(value);
+    else el.value = value === null || value === undefined ? '' : String(value);
+  }
+  function setNamed(scope, name, value) {
+    if (!scope) return;
+    Array.prototype.forEach.call(scope.querySelectorAll('[name="' + name + '"]'), function (el) {
+      if (el.closest('[data-insp-native]') && !el.closest('[data-insp-widget-slot="offers-legacy"]')) return;
+      setInput(el, value);
+    });
+  }
+  var splitInputs = { auction_name: 'lg-a-name', quote_id: 'lg-a-quote', auction_type: 'lg-a-type', winner_logic: 'lg-a-winner',
+    floor_type: 'lg-a-floor-type', floor_value: 'lg-a-floor-value', multi_offer: 'lg-a-multi', render_mode: 'lg-a-render',
+    surface_static_bid_offers: 'lg-a-surface-static', banner_slots_count: 'lg-a-slots', max_carriers_per_offer: 'lg-a-max-per-offer',
+    max_total_carriers: 'lg-a-max-total', timeout_ms: 'lg-a-timeout', backfill: 'lg-a-backfill', backfill_trigger: 'lg-a-backfill-trigger',
+    remove_clicked_offers: 'lg-a-remove-clicked', removal_scope: 'lg-a-removal-scope', carrier_normalization_version: 'lg-a-norm-version',
+    banner_design_id: 'lg-a-banner-design', mixed_payout_warn: 'lg-a-mixed-warn', backfill_source_offer_id: 'lg-a-backfill-source' };
+  inspector.afterRecordWrite = function (owner, record, paths) {
+    paths.forEach(function (path) {
+      var parts = String(path).split('.');
+      var key = parts[0];
+      if (owner === 'lead-offer') setNamed(document.getElementById('lg-editor-form'), key, record[key]);
+      else if (owner === 'traffic-split' && splitInputs[key]) setInput(document.getElementById(splitInputs[key]), record[key]);
+      else if (owner === 'offer-banner') {
+        if (key === 'mode') Array.prototype.forEach.call(document.querySelectorAll('[data-banner-mode]'), function (el) { setInput(el, record.mode); });
+        else if (key === 'banner_config_json') {
+          var config = record.banner_config_json || {};
+          Array.prototype.forEach.call(document.querySelectorAll('[data-banner-config]'), function (el) {
+            setInput(el, config[el.getAttribute('data-banner-config')]);
+          });
+        }
+      } else if (owner === 'product-offer') {
+        var form = document.getElementById('l8-offer');
+        if (key === 'name') setNamed(form, 'offer_name', record.name);
+        else if (key === 'provider' || key === 'mode') setNamed(form, key, record[key]);
+        else if (key === 'payment_settings') {
+          var payment = record.payment_settings || {};
+          ['plan_source', 'identity', 'app_api_base'].forEach(function (name) { setNamed(form, name, payment[name]); });
+        }
+      }
+    });
+  };
+
+  // A select the catalogue draws without choices (the split's quote, its backfill offer, its card design, New split's
+  // quote) offers the same choices as the page's own select for that column.
+  if (page === 'traffic-split') {
+    var boot = document.getElementById('lg-inspector-bootstrap');
+    var bindings = boot ? JSON.parse(boot.textContent).bindings : {};
+    Array.prototype.forEach.call(host.querySelectorAll('select[data-insp-input]'), function (select) {
+      var control = select.closest('[data-insp-control]');
+      var binding = control && bindings[control.getAttribute('data-insp-control')];
+      if (!binding || binding.kind !== 'scalar' || binding.valueMap || !splitInputs[binding.path]) return;
+      var own = document.getElementById(splitInputs[binding.path]);
+      if (!own || own.tagName !== 'SELECT') return;
+      Array.prototype.forEach.call(own.options, function (option) {
+        if (!option.value || Array.prototype.some.call(select.options, function (o) { return o.value === option.value; })) return;
+        var copy = document.createElement('option');
+        copy.value = option.value;
+        copy.textContent = option.textContent;
+        select.appendChild(copy);
+      });
+    });
+  }
+
+  // One cached readout per describe: the provider returns what it has and re-registers itself when a load finishes.
+  function cachedReadout(describe, load) {
+    var state = { rows: null, loading: false };
+    function provider() {
+      if (!state.rows && !state.loading) {
+        state.loading = true;
+        Promise.resolve().then(load).then(function (rows) { state.rows = rows; }, function (error) {
+          state.rows = [['Could not load', error && error.message || 'The request failed.']];
+        }).then(function () { state.loading = false; inspector.readonly(describe, provider); });
+      }
+      return state.rows ? { rows: state.rows } : { rows: [['Loading…']] };
+    }
+    inspector.readonly(describe, provider);
+  }
+
+  if (page === 'traffic-split') {
+    var splitLoad = null;
+    function split() {
+      if (!splitLoad) splitLoad = request(api + '/auctions/' + encodeURIComponent(ids.auction));
+      return splitLoad;
+    }
+    var ops = { eq: 'is', neq: 'is not', in: 'is one of', not_in: 'is none of', gt: 'is more than', gte: 'is at least',
+      lt: 'is less than', lte: 'is at most', contains: 'contains', between: 'is between' };
+    // Who goes where › Answer values the buckets read: GET /dyn/l8/quotes/:quote_id/answer-buckets (L9b-08), the
+    // comparisons of this split's buckets. A value is edited on its source question (lock.ts reads the same route).
+    cachedReadout('answer-buckets', function () {
+      return split().then(function (a) {
+        if (!a.quote_id) return [['This split belongs to no quote, so no answer is read.']];
+        return request(api + '/dyn/l8/quotes/' + encodeURIComponent(a.quote_id) + '/answer-buckets').then(function (body) {
+          var rows = [];
+          (body.fields || []).forEach(function (f) {
+            (f.buckets || []).forEach(function (b) {
+              if (b.auction_public_id !== a.public_id) return;
+              rows.push([f.field, b.bucket_name + ' · ' + (ops[b.op] || b.op), '🔒 ' + (f.values || []).join(', ')]);
+            });
+          });
+          return rows.length ? rows : [['No bucket of this split reads an answer.']];
+        });
+      });
+    });
+    // Used by › Funnel versions using this split: GET /auctions/:id/usage (variants_referencing).
+    cachedReadout('variants_referencing', function () {
+      return request(api + '/auctions/' + encodeURIComponent(ids.auction) + '/usage').then(function (body) {
+        var kind = (body.usage && body.usage.kinds || []).filter(function (k) { return k.kind === 'variants_referencing'; })[0];
+        var items = kind && kind.items || [];
+        return items.length ? items.map(function (item) { return [item.name, item.link]; }) : [['No funnel version uses this split.']];
+      });
+    });
+    // Reports: GET /auctions/:id/analytics (from, to and the 16 numbers, in the order the split's Analytics tab shows them).
+    var analyticsLoad = null;
+    function analytics() {
+      if (!analyticsLoad) analyticsLoad = request(api + '/auctions/' + encodeURIComponent(ids.auction) + '/analytics')
+        .then(function (body) { return body.analytics || {}; });
+      return analyticsLoad;
+    }
+    function num(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+    function money(v) { return v === null || v === undefined ? '—' : '$' + Number(v).toFixed(2); }
+    function pct(v) { return v === null || v === undefined ? '—' : (Number(v) * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
+    cachedReadout('auction-analytics', function () {
+      return analytics().then(function (a) {
+        return [[num(a.auctions), num(a.impressions), num(a.avg_imp_per_auction), money(a.avg_bid), money(a.avg_rpc),
+          num(a.avg_clicks_per_auction), pct(a.fill_rate), pct(a.unfilled_rate), pct(a.timeout_rate), pct(a.below_floor_rate),
+          pct(a.malformed_response_rate), pct(a.no_bid_rate), pct(a.carrier_ctr),
+          a.average_latency === null || a.average_latency === undefined ? '—' : Math.round(a.average_latency) + ' ms',
+          pct(a.provider_error_rate), money(a.revenue)]];
+      });
+    });
+    var rangeText = null;
+    function rangeProvider() {
+      if (rangeText === null) {
+        rangeText = '';
+        analytics().then(function (a) {
+          var days = Math.round((Date.parse(a.to) - Date.parse(a.from)) / 86400000) + 1;
+          var today = new Date().toISOString().slice(0, 10);
+          var named = { 1: 'Today', 3: 'Last 3 days', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days' };
+          rangeText = a.to === today && named[days] ? named[days] : (a.from + ' – ' + a.to);
+        }, function () { rangeText = 'Could not load the time range.'; }).then(function () { inspector.readonly('auction-analytics-range', rangeProvider); });
+      }
+      return rangeText;
+    }
+    inspector.readonly('auction-analytics-range', rangeProvider);
+    // Try a visitor › Step by step and Each offer: the last run of the split's own simulator (POST /simulate), as its
+    // result panel words it (renderSimulate, ui-auctions.ts): the summary, bucket and share, waterfall and per-offer rows.
+    function simHost() { return document.getElementById('lg-sim-results'); }
+    function traceRows() {
+      var results = simHost();
+      if (!results || results.hidden || !results.firstChild) return [['Press Try to run this visitor through the split.']];
+      var rows = [];
+      Array.prototype.forEach.call(results.children, function (child) {
+        if (child.hasAttribute('data-sim-offer')) return;
+        var spans = child.querySelectorAll(':scope > span');
+        if (spans.length) Array.prototype.forEach.call(spans, function (span) { rows.push([span.textContent]); });
+        else if (child.tagName === 'UL') Array.prototype.forEach.call(child.children, function (li) { rows.push([li.textContent]); });
+        else if (String(child.textContent || '').trim()) rows.push([child.textContent.trim()]);
+      });
+      return rows;
+    }
+    // One row per offer card of the run (renderSimOffer): offer, placement, verdict, reason.
+    function offerRows() {
+      var results = simHost();
+      if (!results || results.hidden || !results.firstChild) return [['Press Try to see each offer’s result.']];
+      var cards = results.querySelectorAll('[data-sim-offer]');
+      if (!cards.length) return [['No offers considered.']];
+      function text(el) { return el ? String(el.textContent || '').trim() : ''; }
+      return Array.prototype.map.call(cards, function (card) {
+        var head = card.querySelector('.lg-sim-offer-head');
+        var placement = text(head && head.querySelector('.form-help')).replace(/^placement /, '');
+        var reason = text(card.querySelector('.lg-sim-reason:not([data-sim-send-only])')).replace(/^Reason: /, '');
+        return [text(head && head.querySelector('strong')), placement || '—', text(card.querySelector('[data-sim-verdict]')), reason || '—'];
+      });
+    }
+    inspector.readonly('auction-simulate-trace', function () { return { rows: traceRows() }; });
+    inspector.readonly('offers_payload_explain', function () { return { rows: offerRows() }; });
+    var results = simHost();
+    if (results && typeof MutationObserver === 'function') {
+      new MutationObserver(function () {
+        inspector.readonly('auction-simulate-trace', function () { return { rows: traceRows() }; });
+        inspector.readonly('offers_payload_explain', function () { return { rows: offerRows() }; });
+      }).observe(results, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    // The split's action rows press the split editor's own buttons (same checks, requests and messages).
+    function builderButton(text) {
+      var builder = document.getElementById('lg-a-rule-builder');
+      if (!builder) return null;
+      var found = Array.prototype.filter.call(builder.querySelectorAll('button'), function (b) {
+        var label = String(b.textContent || '').replace(/\s+/g, ' ').trim();
+        return text === 'Remove condition' ? b.getAttribute('aria-label') === 'Remove condition' : label === text;
+      });
+      return found.length ? found[found.length - 1] : null;
+    }
+    function splitStatus(ctx, next) {
+      if (!window.confirm(next === 'archived' ? 'Archive this Auction?' : 'Reactivate this Auction?')) return;
+      return request(api + '/auctions/' + encodeURIComponent(ids.auction), 'PATCH', { status: next }).then(function () {
+        status(ctx.controlId, next === 'archived' ? 'Archived.' : 'Reactivated.');
+        window.location.reload();
+      }, function (error) { status(ctx.controlId, error.message); });
+    }
+    inspector.action('lg-a-offer-search-btn', function () { press('#lg-a-offer-search-btn'); });
+    inspector.action('auction-offer-buttons', function (ctx) {
+      var text = caption(ctx);
+      if (text.indexOf('Traffic splits') !== -1) return go('/admin/leadgen/auction');
+      if (text.indexOf('Product offers') === 0) return go('/admin/leadgen/dyn/l8/auctions/' + encodeURIComponent(ids.auction) + '?inspector=2');
+      if (!press('#lg-a-participating-save')) status(ctx.controlId, 'Nothing to save here.');
+    });
+    inspector.action('auction-bucket-buttons', function (ctx) {
+      var form = document.getElementById('lg-bk-form');
+      if (caption(ctx) === 'Cancel') { if (!press('#lg-bk-cancel')) status(ctx.controlId, 'Nothing is being edited, so there is nothing to cancel.'); return; }
+      if (!form || form.hidden || !press('#lg-bk-save')) status(ctx.controlId, 'Open a bucket first (Buckets › Edit, or + Add bucket).');
+    });
+    inspector.action('auction-rule-buttons', function (ctx) {
+      if (caption(ctx) === 'Cancel') { if (!press('#lg-a-rule-cancel:not([hidden])')) status(ctx.controlId, 'Nothing is being edited, so there is nothing to cancel.'); return; }
+      press('#lg-a-rule-add');
+    });
+    inspector.action('auction-condition-buttons', function (ctx) {
+      var button = builderButton(caption(ctx));
+      if (button && !button.disabled) button.click();
+      else status(ctx.controlId, 'Add a condition first.');
+    });
+    inspector.action('lg-a-simulate', function () { press('#lg-a-simulate'); });
+    inspector.action('lg-a-save', function () { return inspector.hostSave(); });
+    inspector.action('lg-a-banner-save', function () { return inspector.hostSave(); });
+    inspector.action('auction-status-buttons', function (ctx) {
+      var text = caption(ctx);
+      if (text.indexOf('Delete') === 0) {
+        if (!press('[data-native-auction-delete]')) status(ctx.controlId, 'Could not open the Delete window.');
+        else reveal('#lg-auction-delete-modal');
+        return;
+      }
+      return splitStatus(ctx, text === 'Reactivate' ? 'active' : 'archived');
+    });
+    inspector.action('auction-delete-buttons', function (ctx) {
+      var text = caption(ctx);
+      var modal = '#lg-auction-delete-modal:not([hidden]) ';
+      var pressed = text === 'Cancel' ? press(modal + '[data-adel-cancel]')
+        : text === 'Archive instead' ? press(modal + '[data-adel-archive]:not([hidden])')
+        : press(modal + '[data-adel-submit]');
+      if (!pressed) status(ctx.controlId, text === 'Delete' ? 'Open the Delete window with Delete… and type the name first.'
+        : 'Open the Delete window with Delete… first.');
+    });
+  }
+
+  if (page === 'lead-offer') {
+    // Partner › Page buttons on the offer's own page: Save = this page's one Save (the inspector's changes, then the
+    // offer form when one of its moved blocks was edited); the rest press the page's own buttons.
+    inspector.action('p17-offer-page', function (ctx) {
+      var text = caption(ctx);
+      if (text === '← Offers') return go('/admin/leadgen/offers');
+      if (text === 'Save') return inspector.hostSave();
+      if (text === 'Archive') { if (!press('#lg-editor-archive')) status(ctx.controlId, 'This offer is already archived.'); return; }
+      var kind = text.indexOf('Duplicate') === 0 ? 'duplicate' : 'delete';
+      if (!press('[data-native-offer-' + kind + ']')) status(ctx.controlId, 'Could not open the ' + kind + ' window.');
+      else reveal(kind === 'duplicate' ? '#lg-offer-duplicate-modal' : '#lg-offer-delete-modal');
+    });
+  }
+}());`;
+}
+
+function nativeAfterHostScript(page: NativePage): string {
+  return String.raw`
+(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  var host = document.querySelector('[data-insp-native]');
+  if (!inspector || !host || !inspector.hostSave) return;
+  var formSelector = ${JSON.stringify(NATIVE_FORMS[page])};
+  var rootSelector = ${JSON.stringify(NATIVE_ROOTS[page])};
+  var legacyDirty = false;
+  // The moved blocks of the page's own form, as their fields now stand (every input, select and text box in them, and
+  // how many there are, so an added or removed row counts). It differs from the opening state only after a real edit:
+  // opening a picker or a window, or undoing an edit, leaves Save off.
+  // On a page with one form save, only the blocks that came out of that form count (offers-legacy marks their slot);
+  // the split's card look counts its field map block.
+  function legacyFields() {
+    var form = formSelector && document.querySelector(formSelector);
+    if (!form) return [];
+    var fields = [];
+    var scope = form.tagName === 'FORM' ? '[data-offers-legacy-form="' + form.id + '"] ' : '';
+    Array.prototype.forEach.call(form.querySelectorAll(scope ? scope + 'input, ' + scope + 'select, ' + scope + 'textarea' : 'input, select, textarea'), function (el) {
+      var slot = el.closest('[data-insp-widget-slot="offers-legacy"]');
+      if (!slot || el.type === 'file' || el.closest('dialog, [role="dialog"]')) return;
+      fields.push({ el: el, text: (el.name || el.id || '') + '=' + (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value) });
+    });
+    return fields;
+  }
+  function legacyState() {
+    var values = legacyFields().map(function (field) { return field.text; });
+    return values.length + '|' + values.join('\u0001');
+  }
+  var legacyOpened = null, legacyOpenedFields = [];
+  function legacyCheck() {
+    if (legacyOpened === null) return;
+    var dirty = legacyState() !== legacyOpened;
+    if (dirty === legacyDirty && !dirty) return;
+    legacyDirty = dirty;
+    if (inspector.refreshChanges) inspector.refreshChanges(true);
+  }
+  // Z2: the pane's "Changes waiting to save" counts the page form's own edits too, so its count and its
+  // "Save is off" line match the Save button (which these edits turn on).
+  function legacyChanges() {
+    if (!legacyDirty) return [];
+    var now = legacyFields(), names = [];
+    function name(el) {
+      var label = el.labels && el.labels[0];
+      var row = el.closest('[data-insp-control]');
+      var text = label ? label.textContent : row && row.querySelector('label, .lg-insp-label') ? row.querySelector('label, .lg-insp-label').textContent : el.name || el.id;
+      return String(text || '').replace(/\s+/g, ' ').trim();
+    }
+    if (now.length !== legacyOpenedFields.length) return ['A page setting'];
+    now.forEach(function (field, index) {
+      if (field.text === legacyOpenedFields[index]) return;
+      var label = name(field.el) || 'A page setting';
+      if (names.indexOf(label) === -1) names.push(label);
+    });
+    return names.length ? names : ['A page setting'];
+  }
+  var summary = document.querySelector('[data-insp-changes]');
+  function paintSummary(list) {
+    if (!summary) return;
+    Array.prototype.forEach.call(summary.querySelectorAll('[data-insp-legacy-change]'), function (row) { row.remove(); });
+    var extra = legacyChanges();
+    var last = summary.lastElementChild;
+    extra.forEach(function (label) {
+      var row = document.createElement('li');
+      row.setAttribute('data-insp-legacy-change', '');
+      row.appendChild(document.createTextNode(label + ' '));
+      var value = document.createElement('span');
+      value.textContent = 'changed';
+      row.appendChild(value);
+      summary.insertBefore(row, last);
+    });
+    var count = (list ? list.length : 0) + extra.length;
+    var label = document.querySelector('[data-insp-save-label]');
+    var none = document.querySelector('[data-insp-no-changes]');
+    if (label) label.textContent = 'Save ' + count + (count === 1 ? ' change' : ' changes');
+    if (none) none.hidden = count > 0;
+  }
+  if (inspector.on) inspector.on('changes', paintSummary);
+  // The blocks move on open; take the opening state once the page's own scripts have drawn them.
+  window.setTimeout(function () {
+    legacyOpened = legacyState();
+    legacyOpenedFields = legacyFields().map(function (field) { return field.text; });
+  }, 0);
+  ['input', 'change', 'click'].forEach(function (type) {
+    document.addEventListener(type, function () { window.setTimeout(legacyCheck, 0); }, true);
+  });
+  var canSave = inspector.canSave;
+  inspector.canSave = function () { return legacyDirty || (canSave ? canSave() : false); };
+  function legacySave() {
+    if (formSelector === '#lg-editor-form') return document.getElementById('lg-editor-save');
+    if (formSelector === '#lg-a-fieldmap') return document.getElementById('lg-a-banner-save');
+    var form = document.getElementById('l8-offer');
+    return form && form.querySelector('button[type="submit"]');
+  }
+  var hostSave = inspector.hostSave;
+  inspector.hostSave = function () {
+    return hostSave().then(function (report) {
+      var button = legacyDirty && !report.failed.length ? legacySave() : null;
+      if (button && !button.disabled) {
+        legacyDirty = false;
+        legacyOpened = legacyState();
+        legacyOpenedFields = legacyFields().map(function (field) { return field.text; });
+        button.click();
+        if (inspector.refreshChanges) inspector.refreshChanges(true);
+      }
+      return report;
+    });
+  };
+  // A link of the page's own editor that reopens this page (a tab, a share's rules) keeps the new inspector on.
+  document.addEventListener('click', function (event) {
+    var link = event.target && event.target.closest && event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    var url;
+    try { url = new URL(link.getAttribute('href'), window.location.href); } catch (e) { return; }
+    if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || url.searchParams.get('inspector') === '2') return;
+    url.searchParams.set('inspector', '2');
+    link.setAttribute('href', url.pathname + url.search + url.hash);
+  }, true);
+  // A window of the page's own editor (moved into the panel) opened from any tab, e.g. a list row's Delete: show the
+  // tab and the groups that hold it, so it is never opened out of sight.
+  if (typeof MutationObserver === 'function') {
+    Array.prototype.forEach.call(host.querySelectorAll('[role="dialog"]'), function (dialog) {
+      new MutationObserver(function () {
+        if (dialog.hidden || dialog.style.display === 'none' || dialog.getAttribute('aria-hidden') === 'true') return;
+        var section = dialog.closest('[data-insp-tab]');
+        var view = dialog.closest('[data-insp-entry]');
+        var button = section && view && view.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
+        if (button && section.hidden) button.click();
+        for (var node = dialog.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+      }).observe(dialog, { attributes: true, attributeFilter: ['hidden', 'style', 'class', 'aria-hidden'] });
+    });
+  }
+  // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
+  var ownStatus = document.getElementById('l8-offer-status');
+  var hostStatus = document.querySelector('[data-insp-host-status]');
+  if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
+    new MutationObserver(function () {
+      var text = String(ownStatus.textContent || '').trim();
+      if (!text) return;
+      hostStatus.textContent = text;
+      hostStatus.hidden = false;
+    }).observe(ownStatus, { childList: true, characterData: true, subtree: true });
+  }
+  // FIX-X4: on a phone the offers table stacks each row; every cell carries its column name.
+  if (${JSON.stringify(page)} === 'offers-list') {
+    Array.prototype.forEach.call(host.querySelectorAll('table'), function (table) {
+      var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return String(th.textContent || '').trim(); });
+      Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
+        Array.prototype.forEach.call(tr.children, function (td, i) { if (heads[i]) td.setAttribute('data-x4-label', heads[i]); });
+      });
+    });
+  }
+  // Enter in a field never submits the page's own form as a page load.
+  var form = formSelector && document.querySelector(formSelector);
+  if (form && form.tagName === 'FORM' && form.id === 'lg-editor-form') form.addEventListener('submit', function (event) { event.preventDefault(); });
+  // Only the inspector shows: every other part of the page's editor is hidden (its blocks are in the panel now);
+  // messages and windows stay where the page's own scripts show them.
+  var root = document.querySelector(rootSelector);
+  function keep(el) {
+    return typeof el.matches !== 'function' || el.matches('script, style, template, dialog, [role="dialog"], [role="alert"], [role="status"], .alert, .modal, [data-native-keep]');
+  }
+  if (root && typeof root.contains === 'function' && root.contains(host)) {
+    for (var node = host; node && node !== root; node = node.parentElement) {
+      Array.prototype.forEach.call(node.parentElement.children, function (sibling) {
+        if (sibling !== node && !keep(sibling)) sibling.setAttribute('data-insp-native-hidden', '');
+      });
+    }
+  }
+}());`;
+}

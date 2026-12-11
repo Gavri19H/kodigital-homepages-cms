@@ -1036,12 +1036,15 @@ export function backHistoryToggle(): string {
 // it; validateFrameConfig is the gate). "Round icon" and "Beside the progress
 // bar" are the two additive values; the words come from frames.ts so the
 // validator's sentence and this card say the same thing.
+// W3: "In the header" is set in the new editor (Page frame › Back button › Where); this card keeps its pinned
+// options. A stored in_header is written only when this select changes (funnel.ts writes on change).
+const CLASSIC_BACK_POSITIONS = FRAME_BACK_POSITIONS.filter(position => position !== "in_header");
 function renderTplBoxBack(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
   <h3>H &middot; Back button</h3>
   <p class="form-help">Back returns to the previous funnel screen.</p>
   ${frameSelect("Style", "back.style", FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS)}
-  ${frameSelect("Position", "back.position", FRAME_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS, "Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.")}
+  ${frameSelect("Position", "back.position", CLASSIC_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS, "Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.")}
   ${frameInput("Label", "back.label", "Back", "The words on the button. With Round icon they are read out by screen readers instead.")}
   ${backHistoryToggle()}
 </div>`;

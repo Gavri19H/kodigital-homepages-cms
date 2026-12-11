@@ -222,14 +222,17 @@ describe("Card colour Strength: Solid", () => {
     expect(toPublicComponent(node).dyn).toEqual({ card_colour: { colour: "brand_primary", strength: "solid" } });
     const html = renderComponent(node, defaultFunnelDesign);
     const plain = renderComponent(card(), defaultFunnelDesign);
-    const solid = ";background:var(--lg-dyn-role-brand_primary);border-color:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text)";
+    // C-11 (P06 H4): a Solid card also hands its Text soft boxes their tint (card background over the solid colour).
+    const solid = ";background:var(--lg-dyn-role-brand_primary);border-color:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text)"
+      + ";--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-brand_primary)";
     expect(html).toContain(solid + '"');
     expect(html.replace(solid, "")).toBe(plain);
   });
 
   it("a light role filled solid keeps the theme's main text colour", () => {
     const html = renderComponent(card({ card_colour: { colour: "surface_wash", strength: "solid" } }), defaultFunnelDesign);
-    expect(html).toContain(";background:var(--lg-dyn-role-surface_wash);border-color:var(--lg-dyn-role-surface_wash);color:var(--lg-dyn-role-text_primary)\"");
+    expect(html).toContain(";background:var(--lg-dyn-role-surface_wash);border-color:var(--lg-dyn-role-surface_wash);color:var(--lg-dyn-role-text_primary)"
+      + ";--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-surface_wash)\"");
   });
 
   it("Light tint stays today's card and saves nothing new; other strengths are refused", () => {

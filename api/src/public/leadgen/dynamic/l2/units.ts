@@ -111,6 +111,9 @@ export const groups: DynOptionGroupDef[] = [
     forTypes: ["NumberInputQuestion"],
     packs: ["l1", "l2-units"],
     validate(value, node) {
+      // The unit-switch preference can precede a unit pair; the projector waits for the pair.
+      if (isRecord(value) && Object.keys(value).length === 1 &&
+          ["hidden", "segmented", "text_links"].includes(String(value.switch_look))) return [];
       const result = readUnits(value, node);
       return "code" in result ? [result] : [];
     },

@@ -175,7 +175,8 @@ function textInput({ id, label, placeholder, help, mode }: TextField): string {
     ${help ? `<p class="form-help" id="${id}-help">${escapeHtml(help)}</p>` : ""}</div>`;
 }
 
-const script = `(function () {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => `(function () {
   var defaults = ${JSON.stringify(CHECKOUT_DEFAULTS)};
   var parts = ${JSON.stringify(parts.map(([key]) => key))};
   var textFields = ${JSON.stringify([...textFields, ...paymentFields].map(({ key, id }) => ({ key, id })))};
@@ -282,8 +283,12 @@ const script = `(function () {
     var source = props.source || {};
     var products = sourceProducts(source.auction ? 'auction:' + source.auction : 'offer:' + source.offer, props.mode || 'buy');
     if (!products) return;
-    var shown = products.filter(function (product) { return !props.products || props.products.indexOf(product.key) !== -1; });
-    if (!shown.length) return;
+${v2 ? `    // The stored list is also the order the visitor sees ("Order: as listed above").
+    var shown = !props.products ? products : props.products.map(function (key) {
+      return products.find(function (product) { return product.key === key; });
+    }).filter(function (product, index, list) { return product && list.indexOf(product) === index; });
+` : `    var shown = products.filter(function (product) { return !props.products || props.products.indexOf(product.key) !== -1; });
+`}    if (!shown.length) return;
     var keys = shown.map(function (product) { return product.key; });
     var picked = keys.indexOf(props.picked_first) !== -1 ? props.picked_first : keys[0];
     var rows = part.querySelectorAll('[data-l9-preview-plan]');
@@ -299,7 +304,44 @@ const script = `(function () {
     var item = props.items && Object.prototype.hasOwnProperty.call(props.items, picked) ? props.items[picked] : {};
     if (summary) summary.textContent = item.summary_name || item.name || shown[keys.indexOf(picked)].name;
   }
+${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of the section as visitors get it) has no
+  // .studio-canvas-render ancestor, so the server's preview stays hidden there: show it as the classic canvas does.
+  var v2PreviewCss = '[data-lg-dyn="Checkout"] [data-l9-spacer]{display:none}' +
+    '[data-lg-dyn="Checkout"] [data-l9-preview][hidden]{display:grid;gap:var(--lg-space-md);overflow-wrap:anywhere}';
+  function previewDocs() {
+    var docs = [];
+    var doc = canvasFrame && canvasFrame.contentDocument;
+    var root = doc && doc.getElementById('lg-studio-canvas-render');
+    if (root) docs.push({ doc: doc, root: root });
+    Array.prototype.forEach.call(document.querySelectorAll('iframe.studio-preview-canvas'), function (frame) {
+      var v2;
+      try { v2 = frame.contentDocument; } catch (_) { return; }
+      if (!v2 || !v2.body || !v2.querySelector('[data-l9-preview]')) return;
+      if (!v2.getElementById('lg-l9-v2-preview')) {
+        var style = v2.createElement('style');
+        style.setAttribute('id', 'lg-l9-v2-preview');
+        style.textContent = v2PreviewCss;
+        (v2.head || v2.documentElement).appendChild(style);
+      }
+      docs.push({ doc: v2, root: v2.body });
+    });
+    return docs;
+  }
   function paintPreviews() {
+    var docs = previewDocs();
+    var any = docs.some(function (item) { return item.root.querySelector('[data-l9-preview]'); });
+    if (!any) return;
+    if (sourceOptions === undefined) { loadSources(); return; }
+    docs.forEach(function (item) {
+      Array.prototype.forEach.call(item.root.querySelectorAll('[data-l9-preview]'), function (preview) { paintPreview(item.doc, preview); });
+    });
+  }
+  // The V2 canvas redraws as a new srcdoc after each edit: paint the reloaded document too.
+  document.addEventListener('load', function (event) {
+    var frame = event.target;
+    if (frame && frame.tagName === 'IFRAME' && frame.classList && frame.classList.contains('studio-preview-canvas')) paintPreviews();
+  }, true);
+` : `  function paintPreviews() {
     var doc = canvasFrame && canvasFrame.contentDocument;
     var root = doc && doc.getElementById('lg-studio-canvas-render');
     var previews = root ? Array.prototype.slice.call(root.querySelectorAll('[data-l9-preview]')) : [];
@@ -307,7 +349,7 @@ const script = `(function () {
     if (sourceOptions === undefined) { loadSources(); return; }
     previews.forEach(function (preview) { paintPreview(doc, preview); });
   }
-  var previewRoot;
+`}  var previewRoot;
   function bindPreviews() {
     var doc = canvasFrame.contentDocument;
     var root = doc && doc.getElementById('lg-studio-canvas-render');
@@ -541,7 +583,8 @@ export const checkoutInspector: DynInspectorGroup = {
         <p class="form-help">Every text the visitor can read, grouped by situation. Each field shows today’s text; clear it to go back to the default. Values in { } are picked with the + button.</p>
         ${messageGroups()}</fieldset>`;
   },
-  script,
+  script: scriptFor(false),
+  v2Script: scriptFor(true),
 };
 
 export const CHECKOUT_THEME_INSPECTOR_SCRIPT = `(function () {

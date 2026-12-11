@@ -6,9 +6,10 @@ import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated"
 import { L3_IMAGE_TYPES } from "../l3/options";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
+import { trustPreviewCss } from "../trust/preview-css";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
 import {
-  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
+  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, mediaHtml, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
 } from "./shared/media-markup";
 import { L2_CHOICE_TYPES, L2_KEYS, type AnswerMedia } from "./shared/types";
 
@@ -415,6 +416,21 @@ export const groups: DynOptionGroupDef[] = [
         ...(media.tile_size && { "data-l2-tile": media.tile_size }),
       };
     },
+    // The Studio canvas and preview pane run no client script, so draw each
+    // answer's emoji, icon or picture where client/media.ts puts it.
+    previewMarkup(value, node, html) {
+      const media = readMedia(value, node, []);
+      const items = media?.items;
+      if (!items) return html;
+      return html.replace(/(<button\b[^<>]*\sdata-lg-choice="([^"]*)"[^<>]*>)([\s\S]*?)(<\/button>)/g,
+        (button, open: string, choice: string, inner: string, close: string) => {
+          const key = Object.keys(items).find(k => escAttr(k) === choice);
+          const markup = key === undefined || inner.includes("lg-l2-media") ? ""
+            : mediaHtml(items[key]!, media.size ?? "m", media.tile_size);
+          if (!markup) return button;
+          return media.place === "right" ? open + inner + markup + close : open + markup + inner + close;
+        });
+    },
   },
   pictureOption,
 ];
@@ -454,9 +470,19 @@ const picturePreviewCss =
   `${cropBox} :is(img,video):not([hidden]){grid-area:1/1;display:block;width:100%!important;height:var(--lg-picture-height,100%);max-width:100%;max-height:none!important;object-fit:cover!important}` +
   ".lg-image-block[data-lg-picture-focus] :is(img,video){object-position:var(--lg-picture-focus)}" + handFocusCss;
 
-// Only append a part's rules when the script-free canvas renders its settings.
-export function answerMediaPreviewCss(nodes: unknown): string {
+// X5 (M5 red line): the flag-off Studio canvas keeps the choice rules it drew before the full editor (without the
+// later Circle side rule and picture-tile <style> label rule). Cut here, server-side, so the visitor pack's own
+// choiceLookCss stays as it is.
+function classicChoiceLookCss(): string {
+  return choiceLookCss()
+    .replace(".lg-label:has(+style+[data-l2-label=hidden]),", "")
+    .replace(/\n\[data-component-type\]\[data-l2-circle="right"\][^\n]*/, "");
+}
+
+// Only append a part's rules when the script-free canvas renders its settings. classic = the flag-off Studio canvas.
+export function answerMediaPreviewCss(nodes: unknown, classic = false): string {
   const tiles = usesAnswerMedia(nodes, true);
-  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") + (usesLook(nodes) ? choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "");
+  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") +
+    (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes);
 }

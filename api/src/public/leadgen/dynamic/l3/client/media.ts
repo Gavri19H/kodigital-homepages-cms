@@ -58,6 +58,8 @@ export const mediaHooks: Partial<LgDynHooks> = {
     // An ImageBlock with no poster yet has a text placeholder instead of an img.
     const placeholder = img ? null : el.firstChild;
     if (placeholder) video.appendChild(placeholder);
+    // Brief step 29: with no picture size to copy the video fills the picture slot, as the picture does.
+    if (!img || img.getAttribute("width") === null) video.style.width = "100%";
     if (img) {
       for (const dimension of ["width", "height"]) {
         const value = img.getAttribute(dimension);
@@ -66,6 +68,8 @@ export const mediaHooks: Partial<LgDynHooks> = {
       video.style.aspectRatio = img.style.aspectRatio;
       video.style.objectFit = img.style.objectFit;
       video.style.objectPosition = img.style.objectPosition;
+      // The picture's own Corners ride its inline style (presets.ts renderImageBlockMedia), not its class.
+      video.style.borderRadius = img.style.borderRadius;
       img.hidden = true;
     }
     video.addEventListener("error", () => {

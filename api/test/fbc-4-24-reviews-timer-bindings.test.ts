@@ -12,6 +12,14 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
+const TIMER_FACE_BINDINGS: Record<string, unknown> = {
+  // X6 (ruling C-19): the exact R6 P12 bindings, not only "defined".
+  "part-timer/content/show": { kind: "widget", owner: "part", widget: "r6-p12-2", covers: ["part-timer/content/show"],
+    owns: ["props.dyn.timer_face.format"], config: { mode: "format" } },
+  "part-timer/content/words-under-the-digits": { kind: "scalar", owner: "part", forTypes: ["Timer"],
+    path: "props.dyn.timer_face.under", key: "KR6-P12-05", absentOption: "" },
+};
+
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
@@ -87,10 +95,12 @@ describe.each(entries)("$entry catalogue bindings", ({ entry, type, node: makeNo
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     for (const [id, binding] of Object.entries(std(entry))) {
-      // contract §5, L4-27. Reviews now has a valid tile. Timer's tile still needs a picked timer_id.
-      if (binding.kind === "scalar" && ((type === "Timer" && binding.key.startsWith("existing:")) ||
-          (binding.forTypes && !binding.forTypes.includes(type)))) {
-        expect(pending, id).toContain(id);
+      // contract §5, L4-27. Reviews has a valid tile; FULL-INT (P12 hunk 2a): the Timer conformance sample carries a
+      // picked timer_id, so the Timer keeps std()'s existing: keys too.
+      if (binding.kind === "scalar" && binding.forTypes && !binding.forTypes.includes(type)) {
+        // R6-P11 (P11 hunk 2): Reviews binds pull_up itself (forTypes ["Reviews"]); otherwise the control stays pending.
+        if (spec.bindings[id]) expect((spec.bindings[id] as { forTypes?: string[] }).forTypes, id).toEqual([type]);
+        else expect(pending, id).toContain(id);
       } else expect(spec.bindings[id], id).toEqual(binding);
     }
     for (const [id, b] of Object.entries(spec.bindings)) {
@@ -163,7 +173,7 @@ describe("part-timer keys (K7b-33, K7b-12, K7b-13, K7b-14)", () => {
     expect(kept.client.collect(odd)).toEqual({ changed: false, record: odd });
   });
 
-  it("binds Position and the Values timer picker, and keeps the unavailable format fields pending", () => {
+  it("binds Position, the Values timer picker and the format fields (R6 P12)", () => {
     // contract part-timer Position, L4-27
     expect(spec.bindings["part-timer/style/position"]).toMatchObject({ owns: ["props.dyn.stick"] });
     // R1-tm: review MAJOR 1 — the picker is the required K7b-15 props.timer_id (widgets/timer-pick.ts).
@@ -171,9 +181,10 @@ describe("part-timer keys (K7b-33, K7b-12, K7b-13, K7b-14)", () => {
       kind: "widget", widget: "timer-pick", owns: ["props.timer_id"],
       covers: ["part-timer/content/timer-from-funnel-values", "part-timer/content/btns-2"],
     });
+    // FULL-INT: R6 P12 binds Show (r6-p12-2 format) and Words under the digits (props.dyn.timer_face.under).
     for (const id of ["part-timer/content/show", "part-timer/content/words-under-the-digits"]) {
-      expect(spec.bindings[id], id).toBeUndefined();
-      expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
+      expect(spec.bindings[id], id).toEqual(TIMER_FACE_BINDINGS[id]);
+      expect(spec.pendingReasons?.[id], id).toBeUndefined();
     }
   });
 });

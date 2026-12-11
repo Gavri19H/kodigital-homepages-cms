@@ -11,6 +11,8 @@ const node = { type: "HeaderBar", question_id: "q_header" };
 const missing = "This pop-up rule was not found. Open Funnel tools › Pop-ups.";
 const funnelUrl = "/api/admin/leadgen/quotes/17/funnels";
 const settingsUrl = "/api/admin/leadgen/dyn/l7/settings?quote=17";
+// FULL-FD (C-18): an Exit offer opened in a funnel reads that funnel's pop-up look once, to draw it under the rule's own.
+const funnelLookUrl = "/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17";
 const original = JSON.stringify({ rules: [
   { id: "first", popup: section, trigger: { kind: "leave" } },
   { id: "second", popup: section, trigger: { kind: "back_press" }, once: false },
@@ -41,6 +43,7 @@ function page(search = "") {
       return new Response(stored);
     }
     if (url === funnelUrl) return Response.json({ items: [{ public_id: "lgf_example", quote_id: 17 }] });
+    if (url === funnelLookUrl && !init?.method) return Response.json({ funnels: [] });
     throw new Error("Unexpected request " + url);
   });
   const document = miniDocument('<button id="lg-section-save"></button>' + markup);
@@ -85,7 +88,7 @@ it("opens the second rule after registration and first paint, then saves without
   expect(ui.panels()).toEqual([exitOffer]);
   expect(ui.populated).toHaveBeenCalledExactlyOnceWith(exitOffer, JSON.parse(original), { owner, row: 1 });
   expect(ui.fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
-    [funnelUrl, "GET"], [settingsUrl, "GET"],
+    [funnelUrl, "GET"], [settingsUrl, "GET"], [funnelLookUrl, "GET"],
   ]);
 
   const record = ui.populated.mock.calls[0]![1];
@@ -96,7 +99,7 @@ it("opens the second rule after registration and first paint, then saves without
   ui.clickSave();
   expect(ui.submitSection).not.toHaveBeenCalled();
   expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [] });
-  expect(ui.fetch).toHaveBeenCalledTimes(2);
+  expect(ui.fetch).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(record)).toBe(original);
   expect(ui.stored()).toBe(original);
 
@@ -108,7 +111,7 @@ it("opens the second rule after registration and first paint, then saves without
   ui.register();
   await afterStartup();
   expect(ui.panels()).toEqual(["part-older"]);
-  expect(ui.fetch).toHaveBeenCalledTimes(2);
+  expect(ui.fetch).toHaveBeenCalledTimes(3);
 });
 
 it.each(["unknown", "other", "A_1-".repeat(16)])("shows one message for an unaddressable rule %s", async id => {
@@ -130,7 +133,7 @@ it.each(["unknown", "other", "A_1-".repeat(16)])("shows one message for an unadd
   expect(ui.populated).toHaveBeenLastCalledWith(exitOffer, JSON.parse(original), { owner, row: 0 });
   expect(ui.panels()).toEqual([exitOffer]);
   expect(ui.notices()).toHaveLength(0);
-  expect(ui.fetch).toHaveBeenCalledTimes(2);
+  expect(ui.fetch).toHaveBeenCalledTimes(3);
 });
 
 it("refuses a missing provider and failed reads without writing, and can retry", async () => {

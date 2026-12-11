@@ -1,0 +1,18 @@
+[
+{"id":1,"slug":"healthy-meals","name":"Healthy Meals","parent_id":null,"featured_image_id":null,"display_order":1,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":2,"slug":"family-travel","name":"Family Travel","parent_id":null,"featured_image_id":null,"display_order":2,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":3,"slug":"personal-finance","name":"Personal Finance","parent_id":null,"featured_image_id":null,"display_order":3,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":4,"slug":"smart-home","name":"Smart Home","parent_id":null,"featured_image_id":null,"display_order":4,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":5,"slug":"quick-recipes","name":"Quick Recipes","parent_id":null,"featured_image_id":null,"display_order":5,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":6,"slug":"tech-gadgets","name":"Tech Gadgets","parent_id":null,"featured_image_id":null,"display_order":6,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":7,"slug":"wellness","name":"Wellness","parent_id":null,"featured_image_id":null,"display_order":7,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":9,"slug":"parenting-tips","name":"Parenting Tips","parent_id":null,"featured_image_id":null,"display_order":0,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":10,"slug":"child-development","name":"Child Development","parent_id":null,"featured_image_id":null,"display_order":1,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":11,"slug":"family-activities","name":"Family Activities","parent_id":null,"featured_image_id":null,"display_order":2,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":12,"slug":"newborn-baby-care","name":"Newborn & Baby Care","parent_id":null,"featured_image_id":null,"display_order":3,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":33,"slug":"job-search","name":"Job Search","parent_id":null,"featured_image_id":null,"display_order":1,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":34,"slug":"career-growth","name":"Career Growth","parent_id":null,"featured_image_id":null,"display_order":2,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":35,"slug":"resumes-interviews","name":"Resumes & Interviews","parent_id":null,"featured_image_id":null,"display_order":3,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":36,"slug":"workplace-culture","name":"Workplace & Culture","parent_id":null,"featured_image_id":null,"display_order":4,"article_count":0,"description":null,"show_on_homepage":0},
+{"id":37,"slug":"salary-benefits","name":"Salary & Benefits","parent_id":null,"featured_image_id":null,"display_order":5,"article_count":0,"description":null,"show_on_homepage":0}
+]

@@ -33,7 +33,8 @@ function html(): string {
   </div>`;
 }
 
-const script = `(function () {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => `(function () {
   // The question's Behavior buttons can be used before the section detail
   // arrives. Remember the click until the section group receives that detail.
   var behaviorChosen = false;
@@ -53,7 +54,9 @@ const script = `(function () {
     var keys = Reflect.ownKeys(value);
     if (keys.indexOf('mode') < 0) return null;
     var mode = value.mode;
-    if (mode === 'visual' && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };
+${v2 ? `    // C-20: the slides part's "Turn on Continue" is the same setting ({ mode: 'slides', after: 'unlock' }).
+    if ((mode === 'visual' || mode === 'slides') && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };`
+    : "    if (mode === 'visual' && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };"}
     if (mode === 'visual' || mode === 'slides') return keys.length === 1 ? { mode: mode } : null;
     if (mode !== 'timer' || keys.some(function (key) { return key !== 'mode' && key !== 'seconds' && key !== 'fill'; })) return null;
     var seconds = value.seconds;
@@ -105,8 +108,13 @@ const script = `(function () {
       afters.forEach(function (radio) { radio.checked = radio.value === lastAfter; });
       select(timing ? timing.mode : section.continue_mode === 'auto_advance' ? 'last_answer' : 'tap');
       showError(false);
-      showNote('');
+${v2 ? `      showNote(slidesUnlock(timing));
     }
+    function slidesUnlock(timing) {
+      return timing && timing.mode === 'slides' && timing.after === 'unlock'
+        ? 'Continue turns on when the slides finish (set on the slides part or the Continue button).' : '';
+    }` : `      showNote('');
+    }`}
     function collect(section) {
       if (behaviorChosen) { populate(section); return; }
       var checked = radios.filter(function (radio) { return radio.checked; })[0];
@@ -174,5 +182,5 @@ const script = `(function () {
 
 export const groups: DynInspectorGroup[] = [{
   lane: "l4", key: L4_KEYS.timing, target: { kind: "section" },
-  tab: "content", title: "When to move on", html, script,
+  tab: "content", title: "When to move on", html, script: scriptFor(false), v2Script: scriptFor(true),
 }];

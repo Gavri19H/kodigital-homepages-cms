@@ -136,7 +136,8 @@ registerDrawer("cycle", ctx => {
       whiteSpace: "normal", overflowWrap: "anywhere", overflow: "auto",
     });
   }
-  const highlight = color("highlight");
+  const picked = ctx.chart?.lit_colour;
+  const highlight = picked && ctx.effects ? ctx.effects.roleColour(picked) : color("highlight");
   const track = color("track");
   // Probe with a literal colour. A var() in the probe can defer validation.
   const canMix = typeof CSS !== "undefined" && CSS.supports?.("background-color", "color-mix(in srgb, currentColor 15%, transparent)");

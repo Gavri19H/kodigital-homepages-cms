@@ -13,12 +13,13 @@ import { dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { popupsThemeGroup } from "../src/public/leadgen/dynamic/l7/theme-popups";
 import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/leadgen/dynamic/registry";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
 
 // Read-only production snapshot (quotes 16/17). Walk 01 motivation is approved render 01 (it shows a toast).
-const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json";
+const snapshot = PROD_CONFIG_DIR + "/leadgen_sections.json";
 type Row = { section_name: string; public_id: string; content_json: string | null; display_mode: string | null };
 const rows: Row[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
 const toast = "part-answer-toast";

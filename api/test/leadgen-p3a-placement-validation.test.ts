@@ -135,7 +135,9 @@ describe("P3a placement validation — reject (invalid_placement)", () => {
     expect(codesOf(validateSectionContent(content([text("a"), cont])))).toContain("invalid_placement");
   });
 
-  it("keeps both buttons excluded from Studio placement and accepts only a width on ContinueButton", () => {
+  // C-13 (a row on the Button) and C-26 (Button fine-tune): ContinueButton also takes a row id and a nudge; it still
+  // refuses an alignment, an out-of-range or fractional nudge and a malformed row id. AutoAdvanceButton takes nothing.
+  it("keeps both buttons excluded from Studio placement; ContinueButton takes a width, a row (C-13) and a nudge (C-26)", () => {
     expect([...LEADGEN_PLACEMENT_EXCLUDED_TYPES].sort()).toEqual(["AutoAdvanceButton", "ContinueButton"]);
     const validateButton = (layout: Record<string, unknown>, type = "ContinueButton") =>
       validateSectionContent(content([text("a"), { type, question_id: "b", layout }]));
@@ -152,9 +154,16 @@ describe("P3a placement validation — reject (invalid_placement)", () => {
         expect.objectContaining({ code: "invalid_placement", path }),
       ]);
     }
-    for (const placement of [{ row: "r1" }, { align: "center" }, { nudge_x: 4 }, { nudge_y: 4 }]) {
+    for (const placement of [{ row: "r1" }, { nudge_x: 4 }, { nudge_y: -48 }, { nudge_x: 48, nudge_y: 4 }]) {
+      expect(validateButton(placement).errors).toEqual([]);
+      expect(validateButton({ width: "m", ...placement }).errors).toEqual([]);
+    }
+    for (const placement of [{ align: "center" }, { nudge_x: 52 }, { nudge_y: 4.5 }, { nudge_x: "4" }, { row: "bad id!" }]) {
       expect(codesOf(validateButton(placement))).toContain("invalid_placement");
       expect(codesOf(validateButton({ width: "m", ...placement }))).toContain("invalid_placement");
+    }
+    for (const placement of [{ row: "r1" }, { nudge_x: 4 }]) {
+      expect(codesOf(validateButton(placement, "AutoAdvanceButton"))).toContain("invalid_placement");
     }
     expect(codesOf(validateButton({ width: "m" }, "AutoAdvanceButton"))).toContain("invalid_placement");
   });

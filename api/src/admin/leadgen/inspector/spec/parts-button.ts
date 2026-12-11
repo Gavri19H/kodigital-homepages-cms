@@ -1,7 +1,9 @@
+import { questionField } from "../widgets/r6/p04-ids";
 import { embedFn } from "../../embed-fn";
 import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
+import { mechanismRows } from "./pending/mechanisms";
 
 const entries = ["part-button"] as const;
 const controls = allControlsOf(entries);
@@ -27,6 +29,9 @@ const actionRows = [
 ];
 
 const bindings: Record<ControlId, Binding> = {
+  [control("shadow")]: questionField(control("shadow"), "button-shadow", "props.dyn.button_style.shadow"),
+  [control("alignment")]: { kind: "scalar", owner: "part", path: "props.dyn.button_style.align", key: "KR6-P04-10", absentOption: "Centre",
+    valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" }] },
   ...std("part-button"),
   [control("label")]: existing("props.label", "ui-section-studio.ts:2889", { absentOption: "" }),
   [control("small-line-under-the-label")]: {
@@ -99,6 +104,22 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Glow", stored: "glow" },
     ],
   },
+  // W2-E: the whole timing object is one setting (catalogue FINISH_NOTE), so a pick replaces it and
+  // "Always" removes it; no stale fields survive a switch. Timer and Button-authored part/until
+  // timings match no option and read as Custom (kept) until the operator picks.
+  // l4/shared/timing-plan.ts:31 accepts { mode: "valid_answers" }; l4/client/timing.ts:68–110 greys
+  // (aria-disabled) and disables Continue until the screen's answers are valid.
+  // C-20: "When a part finishes" also reads the slides part's Turn on Continue ({ mode: "slides", after: "unlock" });
+  // prepareButtonTimingField points the option at the screen's form (stored slides, or a deck and no visual outside
+  // every deck — C-23: a Visual inside a deck finishes with the deck).
+  [control("can-be-tapped")]: {
+    kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
+    absentOption: "Always",
+    valueMap: [
+      { option: "When the answers on this screen are valid", stored: { mode: "valid_answers" } },
+      { option: "When a part finishes", stored: { mode: "visual", after: "unlock" } },
+    ],
+  },
   [control("which-part")]: {
     kind: "scalar", owner: "section", path: "continue_timing.part", key: "K5b-43", absentOption: "",
   },
@@ -112,12 +133,6 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const pendingReasons: Record<ControlId, string> = {
-  [control("saved-looks")]: "The Studio has no registered handlers for applying and saving a Button look.",
-  [control("shadow")]: "The Button has no independent shadow override. Its look supplies the shadow.",
-  [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
-  [control("height")]: "Custom height needs the pixel measurement from dragging the edge. It has no fixed chip value.",
-  [control("side-by-side-with-the-next-part")]: "Section validation rejects layout.row on a ContinueButton. Pairing also edits its neighbour.",
-  [control("can-be-tapped")]: "A section scalar on continue_timing.mode leaves stale timing fields on a switch and an invalid object on reset. The timing must be replaced or cleared together.",
 };
 
 const bound = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
@@ -128,14 +143,42 @@ export const spec: SpecFile = {
   entries,
   bindings,
   pending: controls.filter(id => !bound.has(id)),
-  pendingReasons,
+  pendingReasons: mechanismRows("part-button", pendingReasons, "INLINE"),
 };
 
 export const typeMap: Readonly<Record<string, string>> = { ContinueButton: "part-button" };
 
 // Runs when the inspector receives the section record, including a late detail load.
 export const buttonTimingFieldsScript = `
+  function partFinishesForm(binding, section) {
+    var entry = (binding.valueMap || []).filter(function (item) { return item.option === 'When a part finishes'; })[0];
+    if (!entry) return;
+    var timing = section && section.continue_timing;
+    var mode = timing && typeof timing === 'object' ? timing.mode : undefined;
+    var slides = mode === 'slides';
+    if (mode !== 'slides' && mode !== 'visual') {
+      var studio = window.__LG_INSPECTOR__.studio;
+      var content = (studio && studio.state && studio.state().content) || (section && section.content);
+      // RULING C-23: a Visual inside a deck finishes with the deck (the deck wins: slides form); only a Visual outside
+      // every deck makes the screen's part the visual one.
+      var deck = false, visualOutside = false;
+      (function scan(list, inDeck) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (part) {
+          if (!part || typeof part !== 'object') return;
+          var show = part.props && part.props.dyn && part.props.dyn.show_as;
+          var isDeck = !!(show && show.mode === 'slides' && !show.scroll_s && part.children && part.children.length);
+          if (isDeck) deck = true;
+          if ((part.type === 'Visual' || part.type === 'LoadingSteps') && !inDeck) visualOutside = true;
+          scan(part.children, inDeck || isDeck);
+        });
+      }(content && content.components, false));
+      slides = deck && !visualOutside;
+    }
+    entry.stored = slides ? { mode: 'slides', after: 'unlock' } : { mode: 'visual', after: 'unlock' };
+  }
   function prepareButtonTimingField(binding, field, section) {
+    if (binding.kind === 'scalar' && binding.path === 'continue_timing') partFinishesForm(binding, section);
     if (binding.key !== 'K5b-43' && binding.key !== 'K5b-44') return true;
     if (!section.continue_timing || section.continue_timing.mode !== 'visual') return false;
     if (binding.key === 'K5b-44') return true;

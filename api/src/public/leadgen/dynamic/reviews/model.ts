@@ -8,11 +8,18 @@ const MAX_TEXT = 1000;
 const MAX_NAME = 80;
 const OPTIONAL_TEXT_LIMITS = { date: 40, country: 80 } as const;
 const REVIEW_FIELDS = ["stars", "text", "name", "photo_letter", "date", "country", "verified_tag"] as const;
-const PART_KEYS = new Set(["reviews", "fields", "order", "stars_shown", "layout", "name_place", "card", "columns_desktop", "dyn"]);
-const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified"]);
+// R6-P11 (keys/r6-p11.ts KR6-P11-01..04): show_at_most, long_text, corners and phone_swipe are absent by default.
+const PART_KEYS = new Set(["reviews", "fields", "order", "stars_shown", "layout", "name_place", "card", "columns_desktop", "dyn",
+  "show_at_most", "long_text", "corners", "phone_swipe"]);
+// K7a-23: a review's own Show when rule (shared/part-rule.ts shape, checked like a Visual bar's rule).
+const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified", "conditional"]);
+export const REVIEW_CORNERS = ["square", "rounded", "pill"] as const;
+export const MAX_SHOWN = MAX_REVIEWS;
 
 type ReviewField = (typeof REVIEW_FIELDS)[number];
 type ReportIssue = (path: string, message: string) => void;
+
+export type ReviewRule = Record<string, unknown>;
 
 interface Review {
   // Required on save. A stored row can be incomplete when it is read for display.
@@ -23,6 +30,7 @@ interface Review {
   date?: string;
   country?: string;
   verified?: boolean;
+  conditional?: ReviewRule;
 }
 
 export interface ReviewsProps {
@@ -34,6 +42,10 @@ export interface ReviewsProps {
   name_place?: "under_text" | "above_photo";
   card?: "plain" | "outline" | "filled";
   columns_desktop?: 1 | 2 | 3;
+  show_at_most?: number;
+  long_text?: "more";
+  corners?: (typeof REVIEW_CORNERS)[number];
+  phone_swipe?: false;
   // The server renderer can use an authored deck. config-dto publishes this
   // group on the component and removes the nested dyn bag from public props.
   dyn?: { show_as: ShowAsOptions };
@@ -66,6 +78,27 @@ function readFields(value: unknown, issue: ReportIssue): ReviewField[] | undefin
     fields.push(field);
   }
   return fields;
+}
+
+// The same rule shapes a Visual bar accepts (l6/visual-model.ts isItemConditional); the section validator then checks
+// each field against the section's questions (content-schema.ts ITEM_RULE_KEYS).
+export function isReviewRule(value: unknown): value is ReviewRule {
+  if (!isRecord(value)) return false;
+  if (Array.isArray(value.conditions)) {
+    if (value.match !== undefined && value.match !== "all" && value.match !== "any") return false;
+    return value.conditions.length > 0 && value.conditions.every(isReviewRule);
+  }
+  if (typeof value.when !== "string" || !value.when.trim()) return false;
+  switch (value.op) {
+    case "eq": case "neq": case "gt": case "lt": case "gte": case "lte":
+      return Object.hasOwn(value, "value");
+    case "range":
+      return typeof value.from === "number" && typeof value.to === "number";
+    case "in": case "not_in":
+      return Array.isArray(value.values);
+    default:
+      return false;
+  }
 }
 
 // The Ring centre's media picker rule (l6/visual-model.ts).
@@ -112,6 +145,10 @@ function readReview(value: unknown, index: number, hasFields: boolean, issue: Re
     if (typeof value.verified === "boolean") review.verified = value.verified;
     else issue(path + ".verified", `Turn the verified tag on or off for ${label}.`);
   }
+  if (Object.hasOwn(value, "conditional")) {
+    if (isReviewRule(value.conditional)) review.conditional = value.conditional;
+    else issue(path + ".conditional", `Choose a question, a comparison and its value for ${label}'s Show when rule.`);
+  }
 
   // The original cards require a complete row. Field-selected cards can use the available values.
   if (!hasFields && (stars === undefined || !review.text || !review.name)) return;
@@ -150,12 +187,29 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     if (columns === 1 || columns === 2 || columns === 3) result.columns_desktop = columns;
     else issue("props.columns_desktop", "Choose 1, 2 or 3 columns on desktop.");
   }
+  // R6-P11: show_as reaches Reviews through extendDynOptionGroupTypes (dynamic/r6-p11/index.ts), which also refuses
+  // it on a Stack or Grid. Only a carousel uses the authored deck.
   if (result.layout === "carousel" && isRecord(props.dyn) && Object.hasOwn(props.dyn, "show_as")) {
-    const types = showAsOption.forTypes;
-    if (types === "*" || types.includes("Reviews")) {
-      const options = showAsOption.project(props.dyn.show_as, { type: "Reviews", props });
-      if (options?.mode === "slides") result.dyn = { show_as: options };
-    }
+    const options = showAsOption.project(props.dyn.show_as, { type: "Reviews", props });
+    if (options?.mode === "slides") result.dyn = { show_as: options };
+  }
+  if (Object.hasOwn(props, "show_at_most")) {
+    const most = props.show_at_most;
+    if (typeof most === "number" && Number.isInteger(most) && most >= 1 && most <= MAX_SHOWN) result.show_at_most = most;
+    else issue("props.show_at_most", `Show at most must be a whole number of reviews from 1 to ${MAX_SHOWN}.`);
+  }
+  if (Object.hasOwn(props, "long_text")) {
+    if (props.long_text === "more") result.long_text = "more";
+    else issue("props.long_text", "Choose Shown in full or Shortened with More for long text.");
+  }
+  if (Object.hasOwn(props, "corners")) {
+    const corners = REVIEW_CORNERS.find(choice => choice === props.corners);
+    if (corners) result.corners = corners;
+    else issue("props.corners", "Choose Funnel default, Square, Rounded or Pill for the corners.");
+  }
+  if (Object.hasOwn(props, "phone_swipe")) {
+    if (props.phone_swipe === false) result.phone_swipe = false;
+    else issue("props.phone_swipe", "Turn swiping on phones on or off.");
   }
   if (Object.hasOwn(props, "fields")) {
     const fields = readFields(props.fields, issue);

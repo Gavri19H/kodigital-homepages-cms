@@ -24,7 +24,7 @@ const WALK_THEMES: Record<string, string> = {
   "thm_new-theme-2": "{\"id\":\"thm_new-theme-2\",\"name\":\"Walk\",\"roles\":{\"brand_primary\":\"#0F1F3D\",\"accent\":\"#369FFF\",\"page_bg\":\"#FFFFFF\",\"card\":\"#FFFFFF\",\"text\":\"#0F1F3D\",\"success\":\"#2BAE8E\",\"error\":\"#E8604A\"},\"typography\":{\"headline_font\":\"Poppins\",\"body_font\":\"Poppins\",\"base_px\":16,\"display_size\":\"m\",\"headline_px\":26,\"headline_weight\":800},\"controls\":{\"field_height\":\"large\",\"button_size\":\"l\",\"corners\":\"rounded\"},\"extra_roles\":{\"brand_secondary\":\"#1A2F52\",\"surface_wash\":\"#EDF4FB\",\"border\":\"#ECEDEF\",\"text_muted\":\"#7A90AB\",\"button_primary_bg\":\"#0F1F3D\",\"button_primary_text\":\"#FFFFFF\"},\"button_style\":{\"fill\":\"fill\",\"layout\":\"list\"},\"dyn\":{\"card_look\":{\"picture\":\"rounded\",\"label\":\"plain\"},\"number_look\":{\"look\":\"big\"},\"motion\":{\"speed\":\"quick\",\"enter\":\"fade_up\",\"screen\":\"fade\",\"selected\":\"filled\",\"reduce\":true},\"toast\":{\"style\":\"solid\",\"corner\":\"rounded\",\"place\":\"bottom\"},\"popups\":{\"shape\":\"sheet\",\"corner\":\"large\",\"shadow\":\"soft\",\"backdrop\":60,\"toast_seconds\":4},\"visuals\":{\"line\":\"accent\",\"fill\":\"primary-wash\",\"good\":\"#4ade80\",\"mid\":\"#fbbf24\",\"bad\":\"#f87171\",\"labels\":\"#7a90ab\",\"track\":\"#dde9f5\",\"highlight\":\"accent\"},\"checkout\":{\"plans\":\"list\",\"selected\":\"outline\",\"badge\":\"success\",\"crossed\":\"strike_muted\",\"crossed_colour\":\"error\"}}}",
   "thm_new-theme-3": "{\"id\":\"thm_new-theme-3\",\"name\":\"Walk-fit dark\",\"roles\":{\"brand_primary\":\"#A00101\",\"accent\":\"#389150\",\"page_bg\":\"#1C1F2F\",\"card\":\"#383A4B\",\"text\":\"#FFFFFF\",\"success\":\"#389150\",\"error\":\"#BB2931\"},\"typography\":{\"headline_font\":\"Inter\",\"body_font\":\"Inter\",\"base_px\":16,\"headline_px\":32,\"headline_weight\":700},\"controls\":{\"field_height\":\"large\",\"button_size\":\"l\",\"corners\":\"rounded\"},\"extra_roles\":{\"brand_secondary\":\"#383A4B\",\"surface_wash\":\"#2E3644\",\"border\":\"#2E3644\",\"text_muted\":\"#8696A6\",\"button_primary_bg\":\"#A00101\",\"button_primary_text\":\"#FFFFFF\"},\"button_style\":{\"fill\":\"fill\",\"layout\":\"list\"},\"dyn\":{\"motion\":{\"speed\":\"quick\",\"enter\":\"fade_up\",\"screen\":\"fade\",\"selected\":\"filled\",\"reduce\":true},\"popups\":{\"shape\":\"sheet_card\",\"corner\":\"large\",\"shadow\":\"soft\",\"backdrop\":60,\"toast_seconds\":4},\"visuals\":{\"line\":\"success\",\"fill\":\"primary-wash\",\"good\":\"success\",\"mid\":\"accent\",\"bad\":\"error\",\"labels\":\"text\",\"track\":\"border\",\"highlight\":\"accent\"},\"checkout\":{\"plans\":\"list\",\"selected\":\"outline\",\"badge\":\"success\",\"crossed\":\"strike_muted\",\"crossed_colour\":\"error\"}}}",
 };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/kv/lg-funnel-themes.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/kv/lg-funnel-themes.json", import.meta.url);
 const themes = Object.entries(WALK_THEMES).map(([id, text]) => ({ id, text }));
 
 // Walk-critical rows of lane 8b on the saved theme (gate-logs/INT-M17/walk-critical.json).
@@ -39,10 +39,7 @@ const ROWS: Record<string, string[]> = {
   ],
   "theme-library": ["library/theme-name"],
 };
-// Conductor ruling, L8b-42 round 44: the walk-critical Buttons › Corners row stays pending. Its old inline
-// button_defaults.radius binding saved {"theme_id", button_defaults} on walk funnels, which validateTheme rejects.
 const BUTTON_CORNERS = "part-defaults/buttons/corners";
-const BUTTON_CORNERS_REASON = "NEEDS: a saved-theme button-radius field persisted by the theme save and read by the visitor renderer (independent of Shapes)";
 const screens = Object.keys(ROWS);
 const rowIds = Object.entries(ROWS).flatMap(([screen, rows]) => rows.map(row => ({ screen, id: screen + "/" + row })));
 // Rows stored on the saved theme record. The others are widgets, or inline funnel theme_json defaults.
@@ -90,10 +87,10 @@ it("binds every walk-critical saved-theme row and none is pending", () => {
   }
 });
 
-it("keeps Buttons › Corners pending with the ruled reason, never on an inline funnel-theme path", () => {
-  expect(spec.bindings[BUTTON_CORNERS]).toBeUndefined();
-  expect(spec.pending).toContain(BUTTON_CORNERS);
-  expect(spec.pendingReasons?.[BUTTON_CORNERS]).toBe(BUTTON_CORNERS_REASON);
+it("keeps Buttons › Corners on the saved theme, independent of the Shapes corner setting", () => {
+  expect(spec.bindings[BUTTON_CORNERS]).toMatchObject({ owner: "theme", key: "KR6-P15-05", path: "dyn.button_defaults.radius" });
+  expect(spec.pending).not.toContain(BUTTON_CORNERS);
+  expect(PENDING_CONTROLS).not.toHaveProperty([BUTTON_CORNERS]);
   expect(spec.bindings["part-defaults/shapes/corners"]).toMatchObject({ owner: "theme", key: "K8a-20" });
 });
 

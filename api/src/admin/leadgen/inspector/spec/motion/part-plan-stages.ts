@@ -1,7 +1,8 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
-import type { ScalarBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-plan-stages";
 const values = entry + "/content/values-from-answers";
@@ -9,7 +10,15 @@ const values = entry + "/content/values-from-answers";
 // dynamic/l3/options.ts:643–648 restricts the standard pull-up control to containers.
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("PlanStages")));
-const slides = "NEEDS: PlanStages slide settings. dynamic/l3/options.ts:461 excludes PlanStages from show_as.";
+const types = ["PlanStages"];
+const native = "props.dyn.plan_stage.";
+const shared = "props.dyn.show_as.";
+
+function stageSetting(suffix: string, field: string, sharedField: string, label: string, type: string,
+  fallback: string | number | boolean): WidgetBinding {
+  return { kind: "widget", widget: "r6-p08", forTypes: types, owner: "part", covers: [entry + "/" + suffix],
+    owns: sharedField ? [native + field, shared + sharedField] : [native + field], config: { mode: "stage-" + field, field, sharedField, label, type, fallback } };
+}
 
 function planKey(id: string): ScalarBinding {
   const key = KEYS_7A.find(def => def.id === id);
@@ -22,6 +31,21 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/content/stages"]: {
+      kind: "widget", widget: "r6-p08", owner: "part", forTypes: types, covers: [entry + "/content/stages"],
+      owns: ["props.stages"], config: { mode: "stage-rows" },
+    },
+    [entry + "/style/picture-shape"]: stageSetting("style/picture-shape", "picture_shape", "", "Picture shape", "chips", "wide"),
+    [entry + "/style/card"]: stageSetting("style/card", "card", "", "Card", "chips", "filled"),
+    [entry + "/action/tapping-a-tab-jumps-to-that-stage"]: stageSetting("action/tapping-a-tab-jumps-to-that-stage",
+      "tap_tabs", "", "Tapping a tab jumps to that stage", "toggle", true),
+    [entry + "/animation/stage-change"]: stageSetting("animation/stage-change", "transition", "transition", "Stage change", "chips", "across"),
+    [entry + "/animation/stage-change-takes"]: stageSetting("animation/stage-change-takes", "duration_s", "transition_s", "Stage change takes", "number", 0.4),
+    [entry + "/animation/auto-play"]: stageSetting("animation/auto-play", "autoplay_s", "autoplay_s", "Auto-play", "number", 0),
+    [entry + "/animation/next-stage-peeks-in"]: stageSetting("animation/next-stage-peeks-in", "peek", "peek", "Next stage peeks in", "toggle", false),
+    [entry + "/action/continue-goes-through-the-stages-first"]: stageSetting("action/continue-goes-through-the-stages-first",
+      "continue_through", "continue_through", "Continue goes through the stages first", "toggle", true),
+    [entry + "/action/button-on-the-last-stage"]: stageSetting("action/button-on-the-last-stage", "last_label", "last_label", "Button on the last stage", "text", "Continue"),
     // dynamic/plan-stages/model.ts:50–53 accepts either boolean.
     [entry + "/content/a-small-bar-fills-by-stage-25-50"]: planKey("K7a-61"),
     // dynamic/l1/vars-option.ts:73–85 accepts the part's picked spans on every type.
@@ -36,24 +60,6 @@ export const part: EntrySpecPart = {
     // dynamic/plan-stages/model.ts:55–58 accepts an optional button label of up to 80 characters.
     [entry + "/action/button-on-the-stages-before-the-last"]: { ...planKey("K7a-62"), absentOption: "" },
   },
-  pendingReasons: {
-    [entry + "/content/stages"]: "NEEDS: L1-G4-22. K7a-63 has 2–8 tab, picture, title and text rows (plan-stages/model.ts:59–89). The table's Picture cell needs a media picker for the selected row.",
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: apply and save handlers for Plan stages looks (L1-G4-2).",
-    [entry + "/style/picture-shape"]: "NEEDS: a PlanStages picture shape. plan-stages/model.ts:39–42 rejects unlisted fields.",
-    [entry + "/style/card"]: "NEEDS: a PlanStages card style. plan-stages/render.ts:10 fixes the panel style.",
-    [entry + "/style/more-placement/height"]: "NEEDS: the pixel height measured by the Studio edge-drag editor.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: a Studio action that places both neighbouring parts in one row.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for PlanStages.",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: L8b-07 funnel-default target for Plan stages.",
-    [entry + "/animation/stage-change"]: slides,
-    [entry + "/animation/stage-change-takes"]: slides,
-    [entry + "/animation/auto-play"]: slides,
-    [entry + "/animation/next-stage-peeks-in"]: slides,
-    [entry + "/action/continue-goes-through-the-stages-first"]: slides,
-    [entry + "/action/button-on-the-last-stage"]: "NEEDS: a final-stage label on PlanStages. plan-stages/client/pack.ts:116–120 restores the section's Continue label after the last stage.",
-    [entry + "/action/tapping-a-tab-jumps-to-that-stage"]: "NEEDS: a stored tab-tapping setting. plan-stages/client/pack.ts:57 always selects the tapped stage.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: a stored PlanStages completion action. plan-stages/model.ts:39–42 accepts no finish setting.",
-    [entry + "/action/events-it-sends"]: "NEEDS: the selected funnel's Event plan destination. widgets/list.ts:506–511 uses a literal URL.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { PlanStages: entry },
 };

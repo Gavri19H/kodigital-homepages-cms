@@ -147,9 +147,10 @@ it("opens a copied ContinueButton, saves byte-identical content untouched, and r
   content.components[index] = untouched.record;
   expect(JSON.stringify(content)).toBe(section.content_json);
   expect(client.changes()).toEqual([]);
-  // contract part-button Style › Letters and Width, L3-20b
+  // contract part-button Style › Letters and Width, L3-20b. C-31 item 1 (X1): a new Button also starts with its
+  // catalogue Animation default (How it appears: Fade up) beside its own seeded motion key.
   expect(client.seedNewPart(node.type)).toEqual({
-    dyn: { button_look: { look: "fill", letters: "caps_spaced", width: "full" }, motion: { turns: "pulse_once" } },
+    dyn: { button_look: { look: "fill", letters: "caps_spaced", width: "full" }, motion: { enter: "fade_up", turns: "pulse_once" } },
   });
 
   label.value = "Review my answers";

@@ -32,6 +32,11 @@ const WAIT = "data-l2-wait";
 const VISUAL = '[data-lg-dyn="Visual"]';
 // A covered Scratch card can release the same Continue hold as a Visual.
 const HOLD_HOST = VISUAL + ",[data-lg-scratch-continue]";
+// C-20: a stepped slide deck (l3/client/slides.ts createDeck) holds Continue for "When the slides finish › Turn on
+// Continue". A looping Story's inner deck never finishes for the screen (r6-p08/client/pack-story.ts).
+const DECK = '[data-lg-show-as="slides"]';
+// Decks can finish while their screen enters, before this pack's entry exists. Cleared when the screen leaves.
+let finishedDecks = new WeakSet<Element>();
 
 function pickedHost(section: TimedSection, el: HTMLElement, questionId: string): Element | null {
   // The picker stores question_id; L6 and Loading Steps publish dyn_id in the finish event.
@@ -220,12 +225,19 @@ function shown(el: Element, screen: Element): boolean {
   return true;
 }
 
+function decks(screen: Element): Element[] {
+  return Array.from(screen.querySelectorAll(DECK)).filter(deck =>
+    deck.querySelector("[data-lg-slide]") && !deck.closest('[data-lg-show-as="story-loop"]'));
+}
+
 // Unlock Continue waits only for unfinished hosts that a rule allows the visitor to see.
 function syncLock(entry: Entry): void {
   if (entries.get(entry.index) !== entry || entry.released) return;
-  const hosts = entry.target === undefined ? Array.from(entry.el.querySelectorAll(HOLD_HOST)) : [entry.target];
-  const waiting = hosts.some(host => host &&
-    shown(host, entry.el) && !entry.done.has(host.getAttribute("data-lg-dyn-id") ?? ""));
+  // A deck inside a slide that is not showing (inert) cannot finish yet, as in l3 slides visibleNow.
+  const waiting = entry.mode === "slides"
+    ? decks(entry.el).some(deck => shown(deck, entry.el) && !deck.closest("[inert]") && !finishedDecks.has(deck))
+    : (entry.target === undefined ? Array.from(entry.el.querySelectorAll(HOLD_HOST)) : [entry.target]).some(host => host &&
+      shown(host, entry.el) && !entry.done.has(host.getAttribute("data-lg-dyn-id") ?? ""));
   if (waiting && !entry.locked) {
     const selector = hasButtonTiming(entry)
       ? '[data-lg-continue],[data-component-type="ContinueButton"]' : "[data-lg-continue]";
@@ -236,6 +248,11 @@ function syncLock(entry: Entry): void {
 
 function finished(mode: "visual" | "slides", event: Event): void {
   const detail = (event as CustomEvent<{ section?: unknown; part?: unknown }>).detail;
+  // Any node can carry the bubbling event; only an element that is a deck marks a deck finished.
+  const target = event.target as Element | null;
+  const deck = mode === "slides" && target?.nodeType === 1 && typeof target.matches === "function" && target.matches(DECK)
+    ? target : null;
+  if (deck) finishedDecks.add(deck);
   const section = detail?.section;
   let entry = entries.get(engine.current());
   // The engine can anchor a page at a sibling of the screen that owns the selected part.
@@ -252,6 +269,11 @@ function finished(mode: "visual" | "slides", event: Event): void {
     const element = target?.nodeType === 1 ? target as Element : target?.parentElement;
     const screen = element?.closest("[data-lg-section]");
     if (screen && screen !== entry.el) return;
+  }
+  // Turn on Continue after the slides: release once every shown deck on the screen has finished.
+  if (mode === "slides" && entry.unlock) {
+    syncLock(entry);
+    return;
   }
   const part = typeof detail?.part === "string" ? detail.part : undefined;
   if (entry.target !== undefined && (!entry.target || entry.target.getAttribute("data-lg-dyn-id") !== part)) return;
@@ -276,6 +298,7 @@ export const hooks: Partial<LgDynHooks> = {
       window.addEventListener?.(EVENT_SLIDES_FINISHED, event => finished("slides", event));
     }
     for (const index of entries.keys()) stop(index);
+    finishedDecks = new WeakSet();
     if (answerGate) {
       answerGate.sections.clear();
       answerGate.sync();
@@ -297,7 +320,7 @@ export const hooks: Partial<LgDynHooks> = {
       answerGate.sync();
     }
     if (!timing || timing.mode === "valid_answers") return;
-    const unlock = timing.mode === "visual" && timing.after === "unlock";
+    const unlock = (timing.mode === "visual" || timing.mode === "slides") && timing.after === "unlock";
     const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map(), done: new Set() };
     if (timing.mode === "visual") {
       if (timing.part !== undefined) entry.target = pickedHost(section, el, timing.part);
@@ -308,9 +331,12 @@ export const hooks: Partial<LgDynHooks> = {
     // The engine applies the screen's rules after this hook and again on each answer.
     if (unlock || entry.until !== undefined) {
       syncLock(entry);
-      if (typeof MutationObserver !== "undefined" && (entry.target === undefined ? el.querySelector(HOLD_HOST) : entry.target)) {
+      const slides = timing.mode === "slides";
+      if (typeof MutationObserver !== "undefined" &&
+        (slides ? decks(el).length : entry.target === undefined ? el.querySelector(HOLD_HOST) : entry.target)) {
         entry.visibility = new MutationObserver(() => syncLock(entry));
-        entry.visibility.observe(el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+        // A nested deck starts when its slide turns active (inert removed).
+        entry.visibility.observe(el, { attributes: true, attributeFilter: slides ? ["hidden", "inert"] : ["hidden"], subtree: true });
       }
     }
     if (timing.mode === "timer") void startTimer(entry, timing);
@@ -325,6 +351,8 @@ export const hooks: Partial<LgDynHooks> = {
     stop(index);
   },
   screenLeave(index) {
+    const leaving = entries.get(index)?.el ?? engine?.sectionEl(index);
+    if (leaving) for (const deck of decks(leaving)) finishedDecks.delete(deck);
     stop(index);
     if (answerGate) {
       answerGate.sections.delete(index);

@@ -253,6 +253,29 @@ describe("live locks", () => {
     expect(ui.client.collect(node)).toEqual({ record: node, changed: false });
   });
 
+  // R5-C (B2-4 walk 32): a part added since the last save could not be unlocked until the section was saved.
+  it("offers the unlock confirmation for a part that is not in the saved section yet", async () => {
+    const saved = { public_id: "lgs_example", content_json: { components: [part({ question_id: "q_older" })] } };
+    const ui = page({ [reportName]: lockedName }, {
+      live: true,
+      fetchUsage: async url => url.endsWith("/usage")
+        ? Response.json({ usage: { variants: [], rules: [] }, live_funnels: 1 })
+        : Response.json(saved),
+    });
+    const node = part({ question_id: "q_new_unsaved" });
+    ui.select(node);
+    const name = ui.field(reportName).querySelector("input")!;
+    expect(name.disabled).toBe(true);
+    ui.button(reportName, "Unlock…").click();
+    const dialog = () => ui.field(reportName).querySelector("dialog[open]");
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(ui.field(reportName).textContent).not.toContain("Usage could not be loaded");
+    expect(dialog()!.textContent).toContain("Used in 1 live funnel");
+    ui.button(reportName, "Unlock").click();
+    expect(ui.onInput.mock.calls).toEqual([["unlock:question_key"]]);
+    expect(name.disabled).toBe(false);
+  });
+
   it("discards an outstanding usage reply when another part is selected", async () => {
     let deliver!: (reply: Response) => void;
     const pending = new Promise<Response>(resolve => { deliver = resolve; });

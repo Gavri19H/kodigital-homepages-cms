@@ -1,0 +1,41 @@
+import type { ControlId } from "../../types";
+import { questions, spacing } from "./reasons";
+
+// Shared reason rows of part-name (moved from spec/pending.ts). The slice that binds a control deletes its row here
+// in the same commit.
+export const ROWS: Readonly<Record<ControlId, string>> = {
+  "part-name/content/first-name/label": questions,
+  "part-name/content/first-name/placeholder": questions,
+  "part-name/content/first-name/help-line": questions,
+  "part-name/content/last-name/label": questions,
+  "part-name/content/last-name/placeholder": questions,
+  "part-name/content/last-name/help-line": questions,
+  "part-name/content/if-a-name-is-missing-say": questions,
+  "part-name/content/personal-data-store-it-scrambled-hashed": questions,
+  "part-name/content/advanced/part-id": questions,
+  "part-name/content/advanced/saved-looks": questions,
+  "part-name/style/layout": questions,
+  "part-name/style/box-height": questions,
+  "part-name/style/corners": questions,
+  "part-name/style/border": questions,
+  "part-name/style/text-in-the-box": questions,
+  "part-name/style/more-style/icon-colour": questions,
+  "part-name/style/more-style/alignment": questions,
+  "part-name/style/more-style/fine-tune-position-up-to-48-px-each-way": questions,
+  "part-name/style/more-style/when-it-sits-in-a-row-with-other-parts": questions,
+  "part-name/style/more-style/width-in-its-row": questions,
+  "part-name/style/more-style/pull-up-over-the-part-above": questions,
+  "part-name/style/more-style/space-above-and-below-overrides-the-section-gap": spacing,
+  "part-name/style/look-for-the-whole-funnel": questions,
+  "part-name/animation/how-it-appears": questions,
+  "part-name/animation/starts": questions,
+  "part-name/animation/extra-wait-before-it-starts": questions,
+  "part-name/animation/keeps-drawing-attention": questions,
+  "part-name/action/name-in-reports": questions,
+  "part-name/action/must-be-answered": questions,
+  "part-name/action/must-be-answered-only-when": questions,
+  "part-name/action/if-it-is-not-answered-say": questions,
+  "part-name/action/show-when": questions,
+  "part-name/action/where-the-answer-goes": questions,
+  "part-name/action/after-the-answer": questions,
+};

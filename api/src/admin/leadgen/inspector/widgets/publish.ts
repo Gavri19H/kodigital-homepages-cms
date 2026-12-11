@@ -153,7 +153,18 @@ export const publishFieldsScript = `
           row.appendChild(field);
           return function () { home.insertBefore(field, marker); home.removeChild(marker); };
         });
-        Promise.resolve().then(function () { homes.forEach(function (restore) { restore(); }); });
+        // FIX-X8: a real click runs microtasks between listeners, so a microtask restore ran before the list's own
+        // handler (reading the site switch under the row: "Cannot read properties of null (reading 'checked')").
+        // Restore when the click reaches the window, after that handler; the timer covers a click stopped earlier.
+        var restored = false;
+        function restoreFields() {
+          if (restored) return;
+          restored = true;
+          window.removeEventListener('click', restoreFields);
+          homes.forEach(function (restore) { restore(); });
+        }
+        window.addEventListener('click', restoreFields);
+        setTimeout(restoreFields, 0);
       });
     });
 

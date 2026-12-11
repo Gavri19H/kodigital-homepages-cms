@@ -178,6 +178,7 @@ function progressSteps(id: ControlId, field: string) {
 
 flowScreen(look("Header"), "header");
 flowScreen(look("Logo"), "logo");
+flowScreen(look("Back button"), "back_button");
 flowScreen(look("Background"), "background");
 flowScreen(look('Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")'), "keep_on_top");
 flowScreen(flow("Back"), "back", flow("Chosen screen"));
@@ -381,7 +382,7 @@ export const screensEditorFieldsScript = `
       if (timing.mode === 'visual' && !timing.after && hasVisible(nodes, true, function (part) {
         return (part.type === 'Visual' || part.type === 'LoadingSteps') && (!timing.part || part.question_id === timing.part);
       })) return true;
-      if (timing.mode === 'slides' && hasVisible(nodes, true, function (part) {
+      if (timing.mode === 'slides' && !timing.after && hasVisible(nodes, true, function (part) {
         var deck = part.props && part.props.dyn && part.props.dyn.show_as;
         return deck && deck.mode === 'slides' && !deck.scroll_s && part.children && part.children.length;
       })) return true;

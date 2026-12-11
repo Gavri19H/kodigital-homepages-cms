@@ -8,6 +8,7 @@ import { groups as afterAnswerEditors } from "../dynamic/l2/after-answer";
 import { dynLibraryTiles } from "../dynamic/slots";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import type { InspectorContext, StudioModule } from "../inspector/types";
+import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 
 interface PartType {
   type: string;
@@ -51,6 +52,11 @@ function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["def
     },
   };
 }
+
+// RULING C-16: where the approved design's default differs from today's drawing, a NEWLY ADDED part gets the design's
+// value written at creation (Loading steps "Slows at the end", In-page progress "One by one"). The values live on the
+// registered library tiles (dynamic/loading-steps, dynamic/inpage-progress), so the Parts tab and the Studio palette
+// insert the same part. Parts already saved without the setting keep today's look (absent = today).
 
 const storedParts: Readonly<Record<string, PartType>> = {
   "part-button": { type: "ContinueButton" },
@@ -124,6 +130,10 @@ const settingPlaces: Readonly<Record<string, string>> = {
   "part-exit-offer": "Open Funnel tools › Pop-ups to add an exit offer.",
   "part-create-account": "Set up the registration fields in the section and the app account in Funnel connections.",
 };
+// FIX-Z3 (review M6): "Create account" adds the registration form (the fields P14 registrationParts reads: name, email,
+// password, its confirmation, the terms tick box and the Continue button) as one group, keeping a name, email or
+// Continue the section already has, then opens the part. A section that already holds the form opens it.
+export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is set in Funnel connections (Action › Saves to).";
 
 // The question types whose own after_answer editor draws the Answer toast view (the same list toastViewOf uses).
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
@@ -266,6 +276,8 @@ function renderParts(ctx: InspectorContext): string {
       ? `<a data-part-id="${id}" draggable="false" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
       : entry.id === "part-popup"
         ? `<button type="button" data-part-id="${id}" data-part-popup data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
+        : entry.id === "part-create-account"
+        ? `<button type="button" data-part-id="${id}" data-part-account data-part-hint="${escapeHtml(CREATE_ACCOUNT_ADDED)}">${name}</button>`
         : entry.id === "part-answer-toast"
         ? `<button type="button" data-part-id="${id}" data-part-toast aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
         : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
@@ -425,6 +437,53 @@ export const module: StudioModule = {
       studio.select(node.question_id);
       var inspector = window.__LG_INSPECTOR__;
       if (inspector.openView) inspector.openView('part-answer-toast', node, {});
+    }
+    var accountForm = ${P14_ES5.registrationParts};
+    function addAccount(button) {
+      var components = studio.state().content.components;
+      var form = accountForm(components);
+      if (!form) {
+        var has = { NameFieldsGroup: false, EmailInputQuestion: false, ContinueButton: false };
+        (function walk(nodes) {
+          (nodes || []).forEach(function (node) {
+            if (!node) return;
+            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(node.internal_field || ''))) has.NameFieldsGroup = true;
+            if (node.type === 'EmailInputQuestion') has.EmailInputQuestion = true;
+            var act = node.props && node.props.dyn && node.props.dyn.button_action;
+            if (node.type === 'ContinueButton' && (!act || act.do === 'continue')) has.ContinueButton = true;
+            walk(node.children);
+          });
+        }(components));
+        var fields = [];
+        if (!has.NameFieldsGroup) fields.push(['FreeTextQuestion', 'fullName', { label: 'Full name', placeholder: 'Full name' }]);
+        if (!has.EmailInputQuestion) fields.push(['EmailInputQuestion', 'email', { label: 'Email', placeholder: 'Email' }]);
+        fields.push(['FreeTextQuestion', 'password', { label: 'Password', placeholder: 'Password',
+          dyn: { secret: true, hidden_typing: { min_length: 8, short_text: 'At least 8 characters required.' } } }]);
+        fields.push(['FreeTextQuestion', 'confirmPassword', { label: 'Confirm password', placeholder: 'Confirm password',
+          dyn: { secret: true, hidden_typing: { min_length: 8, short_text: 'At least 8 characters required.', mismatch_text: 'The passwords don\u2019t match.' } } }]);
+        fields.push(['TwoButtonYesNo', 'termsAccepted', { label: 'Terms agreement',
+          yesLabel: 'I understand and agree to the Terms & conditions and Privacy Policy', dyn: { tick_box: { must_tick: true } } }]);
+        if (!has.ContinueButton) fields.push(['ContinueButton', null, { label: 'Create my account' }]);
+        var selected = studio.selected();
+        var where = placementFor(groupType(selected));
+        var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
+        var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
+        if (!group || !group.children) { count.textContent = button.getAttribute('data-part-hint'); return; }
+        var password = null;
+        group.children.forEach(function (child, i) {
+          var field = fields[i];
+          if (field[1]) child.internal_field = field[1];
+          child.props = Object.assign({}, child.props || {}, field[2]);
+          if (field[1] === 'password') password = child;
+          if (field[1] === 'confirmPassword' && password) child.props.dyn.hidden_typing.must_match = 'q_' + password.question_id;
+        });
+        studio.afterModelChange();
+        form = accountForm(studio.state().content.components);
+      }
+      if (!form) { count.textContent = ${JSON.stringify(settingPlaces["part-create-account"])}; return; }
+      studio.select(null);
+      if (window.__LG_INSPECTOR__.openView) window.__LG_INSPECTOR__.openView('part-create-account', form.submit || form.password, {});
+      count.textContent = button.getAttribute('data-part-hint');
     }
     var buttons = Object.create(null);
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
@@ -614,6 +673,7 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-part-id]');
       if (!button || button.hasAttribute('href')) return;
       if (button.hasAttribute('data-part-toast')) { addToast(); return; }
+      if (button.hasAttribute('data-part-account')) { addAccount(button); return; }
       if (button.hasAttribute('data-part-popup')) {
         // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
         var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();

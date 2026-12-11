@@ -43,7 +43,8 @@ it("registers a neutral library tile and selects the pack only on a funnel conta
   const tiles = dynLibraryTiles().filter(tile => tile.defaultType === type);
   expect(tiles).toHaveLength(1);
   expect(tiles[0]).toMatchObject({ lane: pack, label: "In-page progress", defaultProps: {}, svg: expect.stringContaining("<svg") });
-  expect(tiles[0]!.defaultProps).toStrictEqual({});
+  // RULING C-16: a newly added In-page progress part gets the design's Steps appear "One by one" written at creation.
+  expect(tiles[0]!.defaultProps).toStrictEqual({ dyn: { limit: { reveal: "one_by_one" } } });
 
   const classic = { sections: [{ components: [{ type: "StepIndicator", question_id: "old", props: {} }] }] };
   const asConfig = (config: object) => config as LeadgenPublicConfig;

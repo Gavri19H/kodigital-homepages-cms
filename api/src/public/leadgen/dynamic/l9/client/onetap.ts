@@ -4,11 +4,14 @@ import { keyedValues, type OfferState } from "./offer";
 import { buildPaymentRequest, buildPurchaseProps, PAYMENT_READY, type mountPayment, type PaymentSuccess } from "./pay";
 import { pickedProduct, type renderPlans, type CheckoutProps } from "./plans";
 import type { OfferAnswer, OfferProduct, productPrice } from "./price";
-import { appendElement, checkoutPart } from "./style";
+import { appendElement, checkoutPart, installAddonLookStyle } from "./style";
 
 const PAYMENT_READY_ALIAS = "lg-dyn-payment-ready";
 export type AddonSettings = {
-  addon_look?: { steps_shown: "hidden" | "shown" };
+  addon_look?: {
+    steps_shown?: "hidden" | "shown"; under_button?: string; lines_look?: "boxed" | "plain"; skip_as?: "text_link" | "button";
+    after_buy?: string; after_skip?: string;
+  };
   texts?: { button?: string; skip?: string; load_error?: string };
 };
 type Price = ReturnType<typeof productPrice>;
@@ -130,11 +133,21 @@ export function renderOneTap(
   }
   const add = button("add", props.texts?.button ?? "Add to my plan");
   add.className = "lg-btn";
+  // P13 (R6): the line under the button, Price lines look and Skip as (absent = today's look).
+  const own = props.addon_look;
+  if (own?.under_button || own?.lines_look === "plain" || own?.skip_as === "button") installAddonLookStyle();
+  if (own?.under_button) {
+    const line = appendElement(host, "p");
+    line.setAttribute("data-l9-under-button", "");
+    line.textContent = format(own.under_button);
+  }
+  if (own?.lines_look === "plain") host.setAttribute("data-l9-addon-lines", "plain");
   const skip = button("skip", props.texts?.skip ?? "No thanks");
+  if (own?.skip_as === "button") skip.setAttribute("data-l9-skip-button", "");
   const controls = host.querySelectorAll<HTMLButtonElement>("button");
   const lock = (disabled: boolean) => controls.forEach(control => { control.disabled = disabled; });
   const current = () => active() && add.isConnected;
-  const advance = () => { shared.allowNext(); engine.next(); };
+  const advance = (to?: string) => { shared.allowNext(); engine.next(to); };
   let cancelWait: (() => void) | undefined;
   const identity = addonIdentity(product);
   if (active()) once("addon_viewed", identity);
@@ -143,7 +156,7 @@ export function renderOneTap(
     cancelWait?.();
     lock(true);
     once("addon_declined", identity);
-    advance();
+    advance(own?.after_skip);
     // A required answer elsewhere on this page can still need attention.
     if (current()) skip.disabled = false;
   };
@@ -181,7 +194,7 @@ export function renderOneTap(
         runtime.emit("purchase", moments.purchase);
       },
     };
-    shared.mountPayment(slot, addonRuntime, { ...engine, next: advance }, state, props.source!, req, receivedAt, index, current, charge, facts);
+    shared.mountPayment(slot, addonRuntime, { ...engine, next: () => advance(own?.after_buy) }, state, props.source!, req, receivedAt, index, current, charge, facts);
   }
   add.onclick = () => {
     if (!current() || add.disabled) return;

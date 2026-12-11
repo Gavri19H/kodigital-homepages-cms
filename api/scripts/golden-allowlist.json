@@ -85,6 +85,12 @@
       "note": "Canvas srcdoc string builder — shared plumbing, same note as studioCanvasDocument."
     },
     {
+      "id": "src/admin/leadgen/ui-section-studio.ts::studioCanvasDraftFetch",
+      "golden": true,
+      "register": "R5-REV-D / FULL-FI (P05)",
+      "note": "Inspector-only (V2) inline script, not a rendered region: it wraps the canvas preview request so the canvas draws the inspector's unsaved draft in the Preview theme (R5-REV-D) and the full editor's picture drawing (FULL-FI). Shared plumbing for the already-classified canvas surface, like studioCanvasDocument / studioCanvasFrameSrcdoc; it renders no markup. The classic Studio keeps STUDIO_HIDDEN_BUTTON_CANVAS and its bytes."
+    },
+    {
       "id": "src/admin/leadgen/ui-section-studio.ts::renderFrameHintSkeleton",
       "golden": false,
       "register": "U15 (operator retest erratum)",
@@ -175,7 +181,7 @@
       "note": "Shared plumbing (the whole inline ES5 behavior island), not a single visual region."
     },
     {
-      "id": "src/admin/leadgen/ui-sections.ts::renderSectionPlacementDialog",
+      "id": "src/admin/leadgen/sections-list-shared.ts::renderSectionPlacementDialog",
       "golden": false,
       "register": "L10-14 (fn-library)",
       "note": "The 'Copy into a funnel' dialog is an accepted post-golden extension for choosing a funnel, a page and whether to place a copy or the same section (L10-INT2-1)."

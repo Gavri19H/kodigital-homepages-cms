@@ -19,7 +19,7 @@ import { field } from "../src/public/leadgen/dynamic/l4/continue-timing";
 import { parseTiming } from "../src/public/leadgen/dynamic/l4/shared/timing-plan";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
-import { EVENT_VISUAL_FINISHED } from "../src/public/leadgen/dynamic/shared/actions";
+import { EVENT_SLIDES_FINISHED, EVENT_VISUAL_FINISHED } from "../src/public/leadgen/dynamic/shared/actions";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 beforeEach(() => {
@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(__resetDynamicRegistryForTests);
 
 const unlock = { mode: "visual", after: "unlock" };
+const slidesUnlock = { mode: "slides", after: "unlock" };
 
 describe("G8 setting", () => {
   it("parses, validates and publishes Unlock Continue and keeps Move on as today's shape", () => {
@@ -38,11 +39,23 @@ describe("G8 setting", () => {
     expect(parseTiming({ mode: "visual" })).toEqual({ mode: "visual" });
   });
 
+  // C-20: "When the slides finish › Turn on Continue" is this same section setting on slides.
+  it("parses, validates and publishes Turn on Continue after the slides and keeps slides Move on as today's shape", () => {
+    expect(parseTiming(slidesUnlock)).toEqual(slidesUnlock);
+    expect(field.validate(slidesUnlock)).toEqual([]);
+    expect(field.project(slidesUnlock)).toEqual(slidesUnlock);
+    expect(parseTiming({ mode: "slides" })).toEqual({ mode: "slides" });
+    expect(field.validate({ mode: "slides" })).toEqual([]);
+  });
+
   it.each([
     ["a typed value", { mode: "visual", after: "later" }],
     ["an explicit move on", { mode: "visual", after: "move" }],
-    ["unlock on slides", { mode: "slides", after: "unlock" }],
+    ["an explicit move on after the slides", { mode: "slides", after: "move" }],
+    ["a typed value after the slides", { mode: "slides", after: "later" }],
+    ["extra fields on slides", { mode: "slides", after: "unlock", part: "deck" }],
     ["unlock on a timer", { mode: "timer", seconds: 2, after: "unlock" }],
+    ["unlock on valid answers", { mode: "valid_answers", after: "unlock" }],
   ])("rejects %s", (_name, value) => {
     expect(parseTiming(value)).toBeNull();
     expect(field.validate(value)).toContainEqual(expect.objectContaining({ path: "mode" }));
@@ -54,7 +67,7 @@ describe("G8 setting", () => {
 // The loading screen holds a real loading-bars Visual unless a case leaves it out.
 const bars = { type: "Visual", question_id: "bars", props: defaultVisualProps("bars") } as unknown as LeadgenComponentNode;
 
-async function openQuote(timing: unknown, withVisual = true) {
+async function openQuote(timing: unknown, withVisual = true, decks = "") {
   const ids = ["loading", "result"];
   const nodes = ids.map((_, i) => i === 0 && withVisual ? [bars] : []);
   const sections = ids.map((id, i) => ({
@@ -64,7 +77,7 @@ async function openQuote(timing: unknown, withVisual = true) {
   const tuple = { funnel_variant_id: "variant", content_version: 1, section_order_hash: "order" };
   const markup = sections.map((section, i) =>
     `<section data-lg-section data-lg-section-id="${section.section_public_id}" data-lg-index="${i}" ${i ? "hidden" : ""}>
-      ${renderSectionComponents(nodes[i]!, defaultFunnelDesign)}<button class="lg-btn lg-continue" data-lg-continue>Continue</button></section>`).join("");
+      ${renderSectionComponents(nodes[i]!, defaultFunnelDesign)}${i === 0 ? decks : ""}<button class="lg-btn lg-continue" data-lg-continue>Continue</button></section>`).join("");
   const document = miniDocument(`<head></head><main id="lg-funnel-root">${markup}</main>
     <script id="lg-config" type="application/json">${JSON.stringify({ sections, ...tuple })}</script>`);
   document.readyState = "interactive";
@@ -76,11 +89,20 @@ async function openQuote(timing: unknown, withVisual = true) {
   });
   for (const el of document.root.all()) Object.assign(el, {
     ownerDocument: document, dataset: {}, type: el.getAttribute("type"), dispatchEvent: (event: Event) => el.fire(event.type),
+    matches: (selector: string) => el.closest(selector) === el,
   });
   const plan = ids.map((id, i) => ({ section_public_id: id, page_id: id, slot_id: i + 1, assignment_reason: "fixed" }));
   const storage = new Map<string, string>();
   const events = new EventTarget();
+  // l3/client/slides.ts dispatches the slides finish on the deck and it bubbles to window: keep window's
+  // listeners so a test can deliver that event with the deck as its target.
+  const listeners = new Map<string, ((event: unknown) => void)[]>();
+  const listen = events.addEventListener.bind(events);
   const window = Object.assign(events, {
+    addEventListener(type: string, fn: (event: unknown) => void, options?: boolean | { once?: boolean }) {
+      listeners.set(type, [...listeners.get(type) ?? [], fn]);
+      listen(type, fn as never, options);
+    },
     __LG_ENGINE__: undefined as { getState(): { section_index: number } } | undefined,
     __LG_ATTEMPT_P__: { vid: tuple.funnel_variant_id, p: Promise.resolve({ funnel_attempt_id: "visit", page_plan: plan, ctx: {} }) },
     sessionStorage: {
@@ -108,7 +130,11 @@ async function openQuote(timing: unknown, withVisual = true) {
   expect(document.querySelectorAll('[data-lg-index="0"] [data-lg-dyn="Visual"]')).toHaveLength(withVisual ? 1 : 0);
   const continueButton = document.querySelector('[data-lg-index="0"] [data-lg-continue]')!;
   const finish = () => events.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { detail: { section: "loading", part: "bars" } }));
-  return { continueButton, finish, state: () => window.__LG_ENGINE__!.getState() };
+  const finishDeck = (id: string) => {
+    const deck = document.getElementById(id)!;
+    for (const fn of listeners.get(EVENT_SLIDES_FINISHED) ?? []) fn({ type: EVENT_SLIDES_FINISHED, target: deck, detail: { part: id } });
+  };
+  return { continueButton, finish, finishDeck, document, state: () => window.__LG_ENGINE__!.getState() };
 }
 
 describe("G8 Unlock Continue (built pack, real engine)", () => {
@@ -154,18 +180,71 @@ describe("G8 Unlock Continue (built pack, real engine)", () => {
   });
 });
 
+// C-20: "When the slides finish › Turn on Continue" ({ mode: "slides", after: "unlock" }) greys Continue until every
+// shown stepped deck on the screen finishes (decks as l3/client/slides.ts marks them: data-lg-show-as="slides").
+const deck = (id: string, inner = "<div data-lg-slide>1</div><div data-lg-slide>2</div>") =>
+  `<div id="${id}" data-lg-show-as="slides">${inner}</div>`;
+
+describe("C-20 Turn on Continue when the slides finish (built pack, real engine)", () => {
+  it("keeps Continue disabled until the deck finishes, then waits for the visitor's tap", async () => {
+    const quote = await openQuote(slidesUnlock, false, deck("deck"));
+    expect(quote.continueButton.getAttribute("aria-disabled")).toBe("true");
+    quote.continueButton.click();
+    await tick();
+    expect(quote.state().section_index).toBe(0);
+    quote.finishDeck("deck");
+    await tick();
+    expect(quote.continueButton.hasAttribute("aria-disabled")).toBe(false);
+    expect(quote.state().section_index).toBe(0);
+    quote.continueButton.click();
+    await tick();
+    expect(quote.state().section_index).toBe(1);
+  });
+
+  it("waits for every shown deck, skips a deck inside a slide that is not showing and keeps other holds", async () => {
+    const nested = '<div data-lg-slide>1</div><div data-lg-slide inert>' + deck("inner") + "</div>";
+    const quote = await openQuote(slidesUnlock, false, deck("one") + deck("two", nested) + '<div hidden>' + deck("ruled") + "</div>");
+    expect(quote.continueButton.getAttribute("data-l2-wait")).toBe("visual");
+    quote.continueButton.setAttribute("data-l2-wait", "visual tick");
+    quote.finishDeck("one");
+    expect(quote.continueButton.getAttribute("data-l2-wait")).toBe("visual tick");
+    quote.finishDeck("two");
+    expect(quote.continueButton.getAttribute("data-l2-wait")).toBe("tick");
+    expect(quote.continueButton.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("does not wait for a looping Story's inner deck, and leaves Continue as today without a deck", async () => {
+    for (const markup of ['<div data-lg-show-as="story-loop">' + deck("loop") + "</div>", ""]) {
+      const quote = await openQuote(slidesUnlock, false, markup);
+      expect(quote.continueButton.hasAttribute("aria-disabled")).toBe(false);
+      quote.continueButton.click();
+      await tick();
+      expect(quote.state().section_index).toBe(1);
+    }
+  });
+
+  it("still moves on by itself for today's When the slides finish (Move on)", async () => {
+    const quote = await openQuote({ mode: "slides" }, false, deck("deck"));
+    expect(quote.continueButton.hasAttribute("aria-disabled")).toBe(false);
+    quote.finishDeck("deck");
+    await tick();
+    expect(quote.state().section_index).toBe(1);
+  });
+});
+
 // Studio: the sub-choice appears under "When a visual finishes" and is picked.
 type Section = { continue_mode?: "button" | "auto_advance"; continue_timing?: unknown };
 const legacyWriter = new Script(SECTION_STUDIO_SCRIPT.match(/  function setContinueMode\(mode\) \{[\s\S]*?\n  \}/)![0]
   + "\nsetContinueMode");
 
 function studio(state: Section) {
-  const document = miniDocument(`<body><aside id="lg-studio-inspector">${studioDynInspectorPanels().content}</aside></body>`);
+  // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+  const document = miniDocument(`<body><aside id="lg-studio-inspector">${studioDynInspectorPanels(true).content}</aside></body>`);
   const markDirty = vi.fn();
   const writer = legacyWriter.runInNewContext({
     document, state, markDirty, sectionAutoAdvanceEligibility: () => ({ eligible: true }), updateCanvasToolbar: vi.fn(),
   }) as (mode: string) => void;
-  const controls = new Script([studioDynClient()!.script, "({ populateDynGroups, collectDynGroups })"].join("\n"))
+  const controls = new Script([studioDynClient(true)!.script, "({ populateDynGroups, collectDynGroups })"].join("\n"))
     .runInNewContext({
       document, window: {}, state, setContinueMode: writer, markDirty, cloneJson: structuredClone,
       selectedNode: () => null, currentInspectorTab: "content", populateInspector: () => undefined,
@@ -212,5 +291,22 @@ describe("studio choice for G8", () => {
     expect(ui.after().hidden).toBe(false);
     expect(ui.checkedAfter()).toEqual(["unlock"]);
     expect(ui.collect().continue_timing).toEqual(unlock);
+  });
+});
+
+describe("studio choice for C-20", () => {
+  it("shows a stored Turn on Continue after the slides as When the slides finish, with a note, and an untouched collect keeps it", () => {
+    const state: Section = { continue_mode: "button", continue_timing: { ...slidesUnlock } };
+    const ui = studio(state);
+    expect(ui.root.querySelectorAll('[data-l4="move-on"]').filter(radio => radio.checked).map(radio => radio.value)).toEqual(["slides"]);
+    const note = ui.root.querySelector("[data-l4-move-note]")!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain("Continue turns on when the slides finish");
+    expect(ui.collect().continue_timing).toEqual(slidesUnlock);
+    ui.choose("tap");
+    expect(state.continue_timing).toBeUndefined();
+    ui.choose("slides");
+    expect(state.continue_timing).toEqual({ mode: "slides" });
+    expect(note.hidden).toBe(true);
   });
 });

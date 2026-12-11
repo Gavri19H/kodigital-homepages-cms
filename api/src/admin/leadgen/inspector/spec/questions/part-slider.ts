@@ -1,8 +1,10 @@
+import { fieldInk, questionField } from "../../widgets/r6/p03-ids";
 import { FORMAT_DEFS, SLIDER_FORMAT_IDS } from "../../../../../public/leadgen/dynamic/l1/formats";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets/ids";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-slider";
 const ids = allControlsOf([entry]);
@@ -30,6 +32,8 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [control("starts-at")]: questionField(control("starts-at"), "start", ["props.defaultValue", "props.default"]),
+    [control("handle-and-icon-colour")]: fieldInk("Theme: Brand"),
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3013", { absentOption: "" }),
     [control("lowest")]: existing("props.min", "ui-section-studio.ts:10707", { number: {}, absentOption: "" }),
     [control("highest")]: existing("props.max", "ui-section-studio.ts:10707", { number: {}, absentOption: "" }),
@@ -102,17 +106,9 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, owns: ["props.dyn.after_answer"], covers: [afterAnswer],
     },
   },
-  pendingReasons: {
-    [control("starts-at")]: "NEEDS: a Starts at editor that writes props.defaultValue and props.default together as Studio's collectDefaultControl does (ui-section-studio.ts:13693).",
-    [control("saved-looks")]: "NEEDS: L1-G3-6 handlers for Apply a saved look and Save this look.",
-    [control("handle-and-icon-colour")]: "NEEDS: a part theme-role override that the Slider handle consumes. rangeHandle reads the design's thumbBackground (components/presets.ts:1291).",
-    [control("width")]: "NEEDS: the width measured by the canvas for Custom (drag the edge) in design_overrides.size.width.",
-    [control("height")]: "NEEDS: the height measured by the canvas for Custom (drag the edge) in design_overrides.size.height.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row action that updates adjacent parts together and enforces the three-part limit.",
+  pendingReasons: mechanismRows("part-slider", {
     ...(!hasOfferMap && { [offerMap]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    [control("then-go-to")]: "NEEDS: a K5a-11 screen picker that stores the screen public ID at the wildcard in after_answer.go_to.",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) validation and a message editor that preserves variable spans.",
-  },
+  }, "INLINE"),
   // The shared Slider tile maps NumberRangeQuestion to this entry.
   typeMap: {},
 };

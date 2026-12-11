@@ -358,7 +358,7 @@ function compareSpans(value: unknown, used: Set<string>, report: Report, hasRows
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-export const compareOption = optionGroup<CompareOptions>(
+export const compareOption = { ...optionGroup<CompareOptions>(
   "compare", "l3-compare", L3_IMAGE_TYPES,
   ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint", "look"],
   (fields, report, node) => {
@@ -415,7 +415,10 @@ export const compareOption = optionGroup<CompareOptions>(
     }
     return projected;
   },
-);
+), valuePacks(value: unknown) {
+  return isRecord(value) && isRecord(value.spans) && Object.values(value.spans).some(span => isRecord(span) && !!span.format)
+    ? ["l1"] : [];
+} } satisfies DynOptionGroupDef;
 
 const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
@@ -800,9 +803,13 @@ const cardColourOption: DynOptionGroupDef = {
     const { colour } = options;
     if (options.strength === "solid") {
       const text = options.text ?? (LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
-      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})` };
+      // C-11: a Text soft box inside this card is a light tint of the card background over the solid colour.
+      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})`
+        + `;--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-${colour})` };
     }
-    return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}` };
+    // C-11: a Text soft box inside this card tints with the card's colour over the card's own fill.
+    return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}`
+      + `;--lg-text-box-tint:var(--lg-dyn-role-${colour},transparent);--lg-text-box-base:${cardTint(colour, CARD_TINT_FILL)}` };
   },
 };
 
@@ -838,26 +845,35 @@ export const highlightOption = optionGroup<HighlightOptions>(
 );
 
 const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
+// W2-F (conductor ruling C-7): the Text part's and the Legal line's own Size and
+// Alignment, and the Text part's Weight. Absent = the role's own look.
+const textSizes = { extra_small: "0.75rem", small: "0.875rem", medium: "1rem", large: "1.25rem" };
+type TextSize = keyof typeof textSizes;
+type TextAlign = "left" | "center" | "right";
 type TextLook = {
   look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
   // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
   background?: "soft_box_theme_colour"; box_shape?: "pill";
+  size?: TextSize; align?: TextAlign;
 };
 
 // Project the active look so the public shell supplies the band's theme roles.
 const textLook = optionGroup<TextLook>(
-  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock"], ["look", "weight", "background", "box_shape"], (fields, report, node) => {
-    const { look, weight, background, box_shape } = fields;
+  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock", "LegalNote"],
+  ["look", "weight", "background", "box_shape", "size", "align"], (fields, report, node) => {
+    const { look, weight, background, box_shape, size, align } = fields;
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";
     const textPart = node.type === "TextBlock";
+    // A legal TextBlock opens as the Legal line (inspector typeMap), so it takes the Legal line's choices.
+    const legal = node.type === "LegalNote" || (textPart && isRecord(node.props) && node.props.role === "legal");
     if ((headline && look === "band") || (node.type === "Subheadline" && (look === "small_caps" || look === "strong"))) {
       projected.look = look;
     } else if (look !== undefined && look !== "plain") {
       report("look", headline
         ? "For Headline look, choose Plain or In a band."
-        : textPart ? "Look is available on the Headline and Subheadline."
-          : "For Subheadline look, choose Muted line, Small capitals or Strong.");
+        : node.type === "Subheadline" ? "For Subheadline look, choose Muted line, Small capitals or Strong."
+          : "Look is available on the Headline and Subheadline.");
     }
     // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
     if (background !== undefined && background !== "none") {
@@ -871,9 +887,28 @@ const textLook = optionGroup<TextLook>(
       else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
     }
     if (weight !== undefined) {
-      if (!headline) report("weight", "Weight is available on the Headline.");
-      else if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
-      else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+      if (headline) {
+        if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
+        else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+      } else if (textPart) {
+        if (weight === "regular" || weight === "bold") projected.weight = weight;
+        else if (weight !== "role") report("weight", "For Weight, choose Role, Regular or Bold.");
+      } else report("weight", "Weight is available on the Headline and the Text part.");
+    }
+    if (size !== undefined) {
+      if (legal) {
+        if (size === "extra_small" || size === "small") projected.size = size;
+        else report("size", "For Size, choose Extra small or Small.");
+      } else if (textPart) {
+        if (size === "small" || size === "medium" || size === "large") projected.size = size;
+        else if (size !== "role") report("size", "For Size, choose Role, Small, Medium or Large.");
+      } else report("size", "Size is available on the Text part and the Legal line.");
+    }
+    if (align !== undefined) {
+      if (align === "left" || align === "center" || (align === "right" && !legal)) {
+        if (textPart || legal) projected.align = align;
+        else report("align", "Text alignment is available on the Text part and the Legal line.");
+      } else report("align", legal ? "For Alignment, choose Left or Centre." : "For Alignment, choose Left, Centre or Right.");
     }
     return Object.keys(projected).length ? projected : undefined;
   }, "Look",
@@ -888,15 +923,19 @@ const textLookOption: DynOptionGroupDef = {
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
         "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
     }
-    // L6a-30 K6a-05 / K6a-06: the Card colour tint (Brand role) box, Box or Pill.
+    // L6a-30 K6a-05 / K6a-06, C-11: the enclosing Card part's colour as a light tint (Brand when not inside a coloured
+    // Card; same computed colour as before there), Box or Pill.
     if (options?.background === "soft_box_theme_colour") {
-      styles.push(`background:${cardTint("brand_primary", CARD_TINT_FILL)};`
+      styles.push("background:color-mix(in srgb,var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent)) "
+        + `${CARD_TINT_FILL}%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)));`
         + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
     }
     if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");
     // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
     if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
     if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
+    if (options?.size) styles.push(`font-size:${textSizes[options.size]}`);
+    if (options?.align) styles.push(`text-align:${options.align}`);
     return styles.length ? { style: styles.join(";") } : {};
   },
 };

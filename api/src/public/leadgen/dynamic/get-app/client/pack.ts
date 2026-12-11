@@ -38,7 +38,8 @@ runtime.register("get-app", {
     const action = part.dyn?.[L4_KEYS.action];
     if (action?.do === "link" && action.links) {
       const url = pickLink(action.links, platform);
-      host.querySelectorAll<HTMLAnchorElement>("a[data-lg-get-app-store]").forEach(anchor => {
+      // KR6-P09-01: the open-the-app link opens the same device destination as the store buttons.
+      host.querySelectorAll<HTMLAnchorElement>("a[data-lg-get-app-store],a[data-lg-get-app-open]").forEach(anchor => {
         // Native link gestures, including long-press, should use the visitor's destination too.
         anchor.setAttribute("href", url);
         if (!actions.has(anchor)) anchor.addEventListener("click", openStore);

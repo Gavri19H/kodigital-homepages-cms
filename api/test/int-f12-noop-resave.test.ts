@@ -9,9 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeSnapshotSeedFiles } from "../scripts/dyn-guard/seed-sql";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 const SNAPSHOT = process.env.DYN_GUARD_SNAPSHOT
-  ?? "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3";
+  ?? PROD_CONFIG_DIR;
 const api = "/api/admin/leadgen";
 type Row = Record<string, unknown>;
 

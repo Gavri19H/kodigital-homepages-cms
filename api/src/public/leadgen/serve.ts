@@ -80,9 +80,13 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
-import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
+import {
+  DYN_ANSWER_PAGE_CSS, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
+} from "./designs/theme-dyn";
+import { dynFrameCss } from "./designs/dyn-frame";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
+import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor, usesDynamic } from "./dynamic/registry";
 import { flattenComponents } from "./components/content-schema";
@@ -91,7 +95,7 @@ import { flattenComponents } from "./components/content-schema";
 // warning (frame_scope_component) already reads.
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
-import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR } from "./designs/default-funnel/styles";
+import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
 import { LEADGEN_FONT_FACE_CSS } from "./designs/fonts.generated";
 // 03 §3.2a / 09 §9.1: the ONE shared renderer — the same presets that power
 // admin preview, quote preview, and persisted content_html render the live
@@ -1031,6 +1035,7 @@ export function renderVariantSectionsHtml(
   frame: EffectiveFrameConfig | null,
   themeControls?: ThemeRecordControls,
   vehicle?: VehicleRenderData | null,
+  pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1059,6 +1064,7 @@ export function renderVariantSectionsHtml(
       const renderNodes =
         frame === null ? nodes : nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       const ctx: LeadgenSectionRenderCtx = {
+        ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
         continue_mode: rs.section.continue_mode,
@@ -1132,13 +1138,38 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
     ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
 ]));
 
+export const DYN_DIMMED_BUTTON_CSS = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
+
+// The #lg-dyn-theme sheet of a dynamic page. Exported so the admin previews (Studio canvas, Play) draw the
+// same saved-theme dyn styles a visitor gets (P15 A1); the visitor bytes are unchanged.
+export function dynamicPageCss(
+  config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
+  framePacks: readonly string[] = [],
+  frameCss = "",
+  // C-34: the funnel's own theme_json.dyn (a funnel with no saved theme); the saved theme's values win.
+  funnelDyn?: ThemeDyn,
+): string {
+  const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
+  const first = [...new Set([...packsFor(config, dyn).first, ...framePacks])];
+  // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
+  // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
+  // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
+  // (empty for every page that stores none, so those bytes stay as they are).
+  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
+  return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
+    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
+    frameCss + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+}
+
 function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
   framePacks: readonly string[] = [],
+  frameCss = "",
+  funnelDyn?: ThemeDyn,
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const packs = packsFor(config, themeRecord?.dyn);
+  const packs = packsFor(config, effectiveThemeDyn(themeRecord, funnelDyn));
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
@@ -1146,8 +1177,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynThemeCss(themeRecord, roles) +
-    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "");
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
@@ -1219,19 +1249,25 @@ function renderFunnelShell(
   // (renderVariantSectionsHtml — wrapper contract exactly per 03 §3.2), with
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
+  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
+  // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
+  const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
+  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     vehicle,
+    pictureEnabled ? resolved.site_branding ?? null : undefined,
   );
 
   // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
   const connectors = config.dyn?.quote?.connectors;
   const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
@@ -1274,8 +1310,9 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
-      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks) :
+    (dynamicPage
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
+        dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints), funnelDyn) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1297,10 +1334,10 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
-    `<style>${chromeCss}</style>` +
+    `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
-    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
+    ((composition !== null && followTheme(composition.effectiveTokens)) || dynamicPage
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
     rootHtml +

@@ -904,6 +904,7 @@ export class LgEngine {
           this.enterPage(null);
           this.persist();
         },
+        back: () => this.handleBack(),
       };
       dynamic.c("boot", api);
       addEventListener("popstate", () => dynamic.c("back"));

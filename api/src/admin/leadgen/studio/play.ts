@@ -6,6 +6,7 @@ import { parseSectionContinueVisibleWhen } from "../../../public/leadgen/config-
 import { LG_DYN_ENGINE_JS } from "../../../public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { ACTION_OPEN_POPUP } from "../../../public/leadgen/dynamic/shared/actions";
+import { POPUP_LOOK_FIELDS } from "../../../public/leadgen/dynamic/r6-p09/model";
 import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { LEADGEN_PREVIEW_SIM_STATES, type LeadgenPreviewSimState } from "../preview-sim";
@@ -237,6 +238,59 @@ const sampleTable = `
       });
     });`;
 
+// Play › Use sample answers: the server draws each screen with the samples (rules), but the visitor runtime
+// starts with no answers, so parts that read answers (line chart, scale, bars…) stayed empty until real taps.
+// Runs inside the played document: once the first screen enters, record each sample answer whose question is
+// NOT on a played screen (those the person answers while playing; recording them would fire their After an
+// answer moves) through the engine's own recordAnswer, so every pack gets the normal answer hook.
+// The runtime names an answer ref ("answer:<key>", calculations) only from the played screens' questions
+// (l1/client/resolve.ts indexQuestions), so a question on an unplayed screen of the funnel (`others`, from the
+// funnel preview) is also recorded under each of its ref names (l1/answer-key.ts answerRefNames).
+export type PlayRefQuestion = { question_key?: string; question_id?: string; internal_field: string };
+export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = []): void {
+  type Node = { internal_field?: string; question_id?: string; children?: Node[] };
+  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
+    recordAnswer?(field: string, value: unknown, questionId: string, host: Element): void };
+  // The played document runs this source: its global object is the window.
+  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void;
+    answerRefNames?(question: PlayRefQuestion): string[] } }).__LG_DYN__;
+  if (!runtime) return;
+  let api: Api | undefined;
+  let seeded = false;
+  runtime.register("play-samples", {
+    boot(engine: Api) { api = engine; seeded = false; },
+    screenEnter(_index: number, _section: unknown, el: Element) {
+      if (seeded || !api || typeof api.recordAnswer !== "function") return;
+      seeded = true;
+      const played: Record<string, true> = Object.create(null);
+      const walk = (nodes: Node[] | undefined) => (nodes || []).forEach(node => {
+        if (!node) return;
+        if (node.internal_field) played[node.internal_field] = true;
+        walk(node.children);
+      });
+      api.config.sections.forEach(section => walk(section.components));
+      const have = api.answers();
+      const record = (name: string, value: unknown) => {
+        if (!name || played[name] || Object.prototype.hasOwnProperty.call(have, name)) return;
+        played[name] = true;
+        api!.recordAnswer!(name, value, "", el);
+      };
+      Object.keys(answers).forEach(field => {
+        if (played[field] || Object.prototype.hasOwnProperty.call(have, field)) return;
+        record(field, answers[field]);
+        others.forEach(question => {
+          if (question.internal_field !== field) return;
+          // Without the account pack's answerRefNames, a plain question id still has its "q_<id>" name
+          // (answer-key.ts answerRefNames: only an id with other characters needs the hashed suffix).
+          const names = runtime.answerRefNames ? runtime.answerRefNames(question)
+            : [question.question_key || "", question.question_id && /^[A-Za-z0-9_-]+$/.test(question.question_id) ? "q_" + question.question_id : ""];
+          names.forEach(name => record(name, answers[field]));
+        });
+      });
+    },
+  });
+}
+
 // There is no engine-wide pause. Capture the painted state in the opaque
 // runtime document. Its parent replaces the frame, destroying its timers.
 const freezeScreen = `window.addEventListener('message', function (event) {
@@ -428,6 +482,11 @@ export const module: StudioModule = {
       host.appendChild(surface);
       surface.appendChild(frame);
       fit();
+      // On a narrow Studio the canvas cell sits far below these buttons. Chrome pauses animation frames in an
+      // off-screen cross-origin frame, so the played screen's frame-timed parts (ranked list numbers, reveals)
+      // never drew. Bring the played screen into view when it is out of sight.
+      var box = surface.getBoundingClientRect();
+      if (surface.scrollIntoView && (box.bottom <= 0 || box.top >= (window.innerHeight || 0))) surface.scrollIntoView({ block: 'start' });
     }
 
     function read(path, signal, body) {
@@ -478,10 +537,12 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers) {
+    function screenDocument(id, model, device, signal, answers, themeFrom) {
       // frame_context returns composed markup before the handler's runtime branch.
       var body = sectionBody(id, model, device, false);
       body.runtime = true;
+      // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
+      if (themeFrom) body.theme_from = themeFrom;
       if (answers) body.sim = { answers: answers };
       return read('/sections/preview', signal, body).then(function (reply) {
         if (!reply.preview || !reply.preview.events_html) throw new Error('The runtime preview is unavailable.');
@@ -578,7 +639,7 @@ export const module: StudioModule = {
       if (legacySamples) legacySamples.value = JSON.stringify(applied);
       simulate(false);
     });
-    function assemble(units, quote, openPopup) {
+    function assemble(units, quote, openPopup, answers, others) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       var banners = mount.querySelector('[data-lg-banners]');
       var dynamicEngine, packs = new Map(), styles = new Set();
@@ -632,6 +693,10 @@ export const module: StudioModule = {
         bridge.textContent += '\\ndocument.addEventListener("DOMContentLoaded", function () { window.__LG_DYN__.actions.' +
           ${JSON.stringify(ACTION_OPEN_POPUP)} + '({section:' + JSON.stringify(openPopup).replace(/</g, '\\\\u003c') + ',via:"preview"}); });';
       }
+      if (answers && dynamicEngine) {
+        bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
+          JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
+      }
       doc.body.appendChild(bridge);
       return '<!doctype html>' + doc.documentElement.outerHTML;
     }
@@ -653,6 +718,75 @@ export const module: StudioModule = {
       });
       return vars;
     }
+    // FULL-FD (step 16): the pop-up's own rule — in the opened funnel (quote_id), else the first funnel using the
+    // section that has one (ruling C-9, as the pop-up view finds it) — as a button-only copy: Play opens the pop-up
+    // with its Shape and Panel colour and no trigger opens it again. Null when no funnel has a rule for it.
+    function ownPopupRule(popupId, signal) {
+      var root = document.querySelector('[data-insp-root]');
+      var opened = root && root.getAttribute('data-insp-quote-id');
+      var quotes = opened ? Promise.resolve([opened]) : read('/sections/' + encodeURIComponent(popupId) + '/usage', signal)
+        .then(function (reply) {
+          var seen = [];
+          ((reply && reply.usage && reply.usage.variants) || []).forEach(function (row) {
+            var id = row && row.quote_id != null ? String(row.quote_id) : null;
+            if (id && seen.indexOf(id) === -1) seen.push(id);
+          });
+          return seen;
+        });
+      return quotes.then(function (ids) {
+        function next(at) {
+          if (at >= ids.length) return null;
+          return read('/dyn/l7/settings?quote=' + encodeURIComponent(ids[at]), signal).then(function (settings) {
+            var own = ((settings && settings.rules) || []).filter(function (rule) { return rule.popup === popupId; })[0];
+            return own ? Object.assign({}, own, { trigger: { kind: 'manual' }, where: [], once: false }) : next(at + 1);
+          });
+        }
+        return next(0);
+      }).catch(function () { return null; });
+    }
+    // FULL-FK: "Look for the whole funnel" of the pop-up (M02 quote area part_looks, entry part-popup,
+    // { "dyn.popup_part.<key>": value }), drawn into a played pop-up the way visitors get it (r6-m02/section-looks.ts
+    // applySectionLooks): each look key the pop-up does not set itself takes the funnel's value. {} when none.
+    var popupLookKeys = ${jsonForScriptTag(POPUP_LOOK_FIELDS)};
+    function popupFunnelLook(funnels) {
+      for (var at = 0; at < funnels.length; at++) {
+        var stored = funnels[at] && funnels[at].looks && funnels[at].looks['part-popup'];
+        if (!stored || typeof stored !== 'object') continue;
+        var look = {}, paths = Object.keys(stored);
+        var valid = paths.length > 0 && paths.every(function (path) {
+          var key = path.indexOf('dyn.popup_part.') === 0 ? path.slice('dyn.popup_part.'.length) : '';
+          if (popupLookKeys.indexOf(key) === -1) return false;
+          look[key] = stored[path];
+          return true;
+        });
+        if (valid) return look;
+      }
+      return {};
+    }
+    // The funnel whose look a played pop-up shows: the picked funnel's quote, else the quote the editor was opened from,
+    // else the first funnel using the pop-up that has a pop-up look (ruling C-9, as the pop-up view finds it).
+    function funnelPopupLook(quote, popupId, signal) {
+      var root = document.querySelector('[data-insp-root]');
+      var opened = root && root.getAttribute('data-insp-quote-id');
+      var ref = quote != null && quote !== '' ? quote : opened;
+      var query = ref ? 'quote=' + encodeURIComponent(ref) : 'section=' + encodeURIComponent(popupId);
+      return read('/dyn/r6-m02/part-looks?' + query, signal).then(function (reply) {
+        return popupFunnelLook((reply && reply.funnels) || []);
+      }).catch(function () { return {}; });
+    }
+    function withPopupLook(model, look) {
+      if (!model || model.display_mode !== 'popup' || !Object.keys(look).length) return model;
+      var dyn = model.dyn && typeof model.dyn === 'object' ? model.dyn : {};
+      var own = dyn.popup_part && typeof dyn.popup_part === 'object' ? dyn.popup_part : {};
+      var part = Object.assign({}, own), added = false;
+      Object.keys(look).forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(own, key)) return;
+        part[key] = JSON.parse(JSON.stringify(look[key]));
+        added = true;
+      });
+      if (!added) return model;
+      return Object.assign({}, model, { dyn: Object.assign({}, dyn, { popup_part: part }) });
+    }
     function start(fromStart) {
       stop();
       if (!host) return;
@@ -664,22 +798,32 @@ export const module: StudioModule = {
       var draft = studio.draftSection();
       var answers = answersForPlay();
       var device = viewport();
+      var themeFrom = null;
       status.textContent = 'Loading Play…';
+      var popupLook = {};
       function unit(id) {
-        if (id === editedId) return screenDocument(id, draft, device, signal, answers);
+        if (id === editedId) return screenDocument(id, withPopupLook(draft, popupLook), device, signal, answers, themeFrom);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, row, device, signal, answers);
+          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom);
         });
       }
       var result;
       if (!funnel) {
-        result = unit(editedId).then(function (current) {
-          return assemble([current], {}, draft.display_mode === 'popup' && current.section.section_public_id);
-        });
+        // FULL-FK: a pop-up played on its own shows its funnel's pop-up look (funnelPopupLook); other screens start at once.
+        var current = draft.display_mode !== 'popup' ? unit(editedId)
+          : funnelPopupLook(null, editedId, signal).then(function (look) { popupLook = look; return unit(editedId); });
+        result = Promise.all([current, draft.display_mode === 'popup' ? ownPopupRule(editedId, signal) : null])
+          .then(function (loaded) {
+            var current = loaded[0], quote = {};
+            // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
+            if (loaded[1]) quote.popups = { rules: [loaded[1]] };
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers);
+          });
       } else {
         result = selectedVariant(funnel, editedId, signal).then(function (variant) {
+          themeFrom = { funnel_public_id: funnel, variant_public_id: variant };
           // The composed variant preview resolves the shared first page before
           // the chosen variant's screens (quotes-handlers.ts, sectionsFromPages).
           return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, { mode: 'frame' });
@@ -695,32 +839,54 @@ export const module: StudioModule = {
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
-            read('/dyn/l1/variables?quote_id=' + quoteId, signal)]).then(function (settings) {
+            read('/dyn/l1/variables?quote_id=' + quoteId, signal),
+            funnelPopupLook(reply.config.quote_id, editedId, signal)]).then(function (settings) {
+            popupLook = settings[2];
             // Rules and target content come from the same quote as the preview.
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
             if (Object.keys(vars).length) quote.variables = vars;
+            var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
+              if (previewed && rule.popup === previewed) return false;
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
-            if (rules.length) quote.popups = { rules: rules };
-            var popups = new Set();
-            sections.forEach(function (s) { if (s.display_mode === 'popup') popups.add(s.section_public_id); });
-            // Like resolver.ts:2050-2064, append only existing active pop-ups.
-            // The settings route puts every rule target first in its picker.
-            var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
-            rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
-            ids.forEach(function (id) { popups.delete(id); });
-            ids = ids.concat(Array.from(popups));
-            var units = [], cursor = 0;
-            function loadNext() {
-              if (signal.aborted || cursor === ids.length) return;
-              var index = cursor++;
-              return unit(ids[index]).then(function (loaded) { units[index] = loaded; return loadNext(); });
-            }
-            return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
-              if (signal.aborted) return;
-              return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id);
+            // FULL-FD (step 16): the previewed pop-up opens with its own rule (Shape, Panel colour, …), as visitors see
+            // it. Its first rule rides along as a button-only copy, so the opening reads it and no trigger fires it again.
+            var own = previewed && settings[0].rules.filter(function (rule) { return rule.popup === previewed; })[0];
+            if (own) rules.push(Object.assign({}, own, { trigger: { kind: 'manual' }, where: [], once: false }));
+            // The picked funnel has no rule for it: the pop-up's own rule where the pop-up view finds it.
+            var fallback = previewed && !own ? ownPopupRule(previewed, signal) : null;
+            return Promise.resolve(fallback).then(function (found) {
+              if (found) rules.push(found);
+              if (rules.length) quote.popups = { rules: rules };
+              var popups = new Set();
+              sections.forEach(function (s) { if (s.display_mode === 'popup') popups.add(s.section_public_id); });
+              // Like resolver.ts:2050-2064, append only existing active pop-ups.
+              // The settings route puts every rule target first in its picker.
+              var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
+              rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
+              ids.forEach(function (id) { popups.delete(id); });
+              ids = ids.concat(Array.from(popups));
+              // Questions on the funnel's screens that are not played: sample answers stand in for them.
+              var others = [];
+              (function walk(nodes) {
+                (nodes || []).forEach(function (node) {
+                  if (node && node.internal_field) others.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
+                  if (node && node.children) walk(node.children);
+                });
+              })([].concat.apply([], sections.filter(function (s) { return ids.indexOf(s.section_public_id) === -1; })
+                .map(function (s) { return s.components || []; })));
+              var units = [], cursor = 0;
+              function loadNext() {
+                if (signal.aborted || cursor === ids.length) return;
+                var index = cursor++;
+                return unit(ids[index]).then(function (loaded) { units[index] = loaded; return loadNext(); });
+              }
+              return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
+                if (signal.aborted) return;
+                return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others);
+              });
             });
           });
         });

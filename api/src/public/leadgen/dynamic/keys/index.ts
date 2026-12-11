@@ -9,6 +9,31 @@ import { KEYS_8A } from "./8a";
 import { KEYS_9A } from "./9a";
 import { KEYS_9B } from "./9b";
 import { KEYS_10 } from "./10";
+import { KEYS_R6_M01 } from "./r6-m01";
+import { KEYS_R6_M02 } from "./r6-m02";
+import { KEYS_R6_M03 } from "./r6-m03";
+import { KEYS_R6_M04 } from "./r6-m04";
+import { KEYS_R6_M05 } from "./r6-m05";
+import { KEYS_R6_M06 } from "./r6-m06";
+import { KEYS_R6_M07 } from "./r6-m07";
+import { KEYS_R6_M08 } from "./r6-m08";
+import { KEYS_R6_P01 } from "./r6-p01";
+import { KEYS_R6_P02 } from "./r6-p02";
+import { KEYS_R6_P03 } from "./r6-p03";
+import { KEYS_R6_P04 } from "./r6-p04";
+import { KEYS_R6_P05 } from "./r6-p05";
+import { KEYS_R6_P06 } from "./r6-p06";
+import { KEYS_R6_P07 } from "./r6-p07";
+import { KEYS_R6_P08 } from "./r6-p08";
+import { KEYS_R6_P09 } from "./r6-p09";
+import { KEYS_R6_P10 } from "./r6-p10";
+import { KEYS_R6_P11 } from "./r6-p11";
+import { KEYS_R6_P12 } from "./r6-p12";
+import { KEYS_R6_P13 } from "./r6-p13";
+import { KEYS_R6_P14 } from "./r6-p14";
+import { KEYS_R6_P15 } from "./r6-p15";
+import { KEYS_R6_P16 } from "./r6-p16";
+import { KEYS_R6_P17 } from "./r6-p17";
 
 export type ExecLane = "1"|"2"|"3"|"4"|"5a"|"5b"|"6a"|"6b"|"7a"|"7b"|"8a"|"8b"|"9a"|"9b"|"10";
 
@@ -36,4 +61,9 @@ export function concatKeys(lists: readonly (readonly KeyDef[])[]): readonly KeyD
   return keys;
 }
 
-export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_2, KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A, KEYS_7B, KEYS_8A, KEYS_9A, KEYS_9B, KEYS_10]);
+export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_2, KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A, KEYS_7B, KEYS_8A, KEYS_9A, KEYS_9B, KEYS_10,
+  // S0: full-editor slices.
+  KEYS_R6_M01, KEYS_R6_M02, KEYS_R6_M03, KEYS_R6_M04, KEYS_R6_M05, KEYS_R6_M06, KEYS_R6_M07, KEYS_R6_M08,
+  KEYS_R6_P01, KEYS_R6_P02, KEYS_R6_P03, KEYS_R6_P04, KEYS_R6_P05, KEYS_R6_P06, KEYS_R6_P07, KEYS_R6_P08, KEYS_R6_P09,
+  KEYS_R6_P10, KEYS_R6_P11, KEYS_R6_P12, KEYS_R6_P13, KEYS_R6_P14, KEYS_R6_P15, KEYS_R6_P16, KEYS_R6_P17,
+]);

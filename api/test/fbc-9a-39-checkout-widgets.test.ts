@@ -387,7 +387,8 @@ it("disables the rows with the Studio reason and sends zero requests when opened
   ui.client.populate(accountEntry, { type: "EmailInputQuestion" });
   await Promise.resolve();
   const field = ui.document.querySelector('[data-insp-control="' + messagesId + '"]')!;
-  expect(field.getAttribute("data-insp-unavailable")).toBe("Open this section from its funnel to change this.");
+  // X3: said only when no funnel uses the section (studio-records.ts resolves it otherwise, ruling C-9).
+  expect(field.getAttribute("data-insp-unavailable")).toBe("No funnel uses this section yet. Add it to a funnel to change this.");
   const inputs = ui.slot.querySelectorAll("textarea, input");
   expect(inputs).toHaveLength(4);
   expect(inputs.every(input => input.disabled)).toBe(true);

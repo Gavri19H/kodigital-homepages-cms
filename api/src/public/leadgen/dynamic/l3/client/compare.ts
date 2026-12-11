@@ -2,9 +2,14 @@ import { mediaUrl } from "../../../../view-models/media-url";
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { ScopedVars } from "../../l1/client/fill";
+import { EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { fillSpans, type VarSpan } from "../../shared/variables";
 
-declare const window: Window & { __LG_DYN__: LgDynRuntime };
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime;
+  [GLOBAL_TEXT]?: { fill(text: string, spans: Record<string, VarSpan>): string };
+};
 
 type CompareOptions = {
   right: string;
@@ -76,7 +81,15 @@ const labelSources = new WeakMap<HTMLElement, { text: string; spans: Record<stri
 function fillLine(line: HTMLElement): void {
   const source = labelSources.get(line);
   if (!source) return;
-  const text = fillSpans(source.text, source.spans, window.__LG_DYN__.vars);
+  const vars = window.__LG_DYN__.vars as ScopedVars;
+  const formatter = Object.values(source.spans).some(span => !!span.format) && window[GLOBAL_TEXT];
+  let text: string;
+  if (formatter) {
+    const previous = vars.at;
+    vars.at = line;
+    try { text = formatter.fill(source.text, source.spans); }
+    finally { vars.at = previous; }
+  } else text = fillSpans(source.text, source.spans, vars);
   if (source.levels) {
     const level = text.trim();
     line.hidden = !/^[0-5]$/.test(level);
@@ -281,7 +294,12 @@ function addHandle(box: HTMLElement, right: HTMLImageElement, options: CompareOp
   box.addEventListener("lostpointercapture", end);
 }
 
+function refreshComparisonText(): void {
+  document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *,[data-lg-compare-chips] *,[data-lg-compare-value]").forEach(fillLine);
+}
+
 export const compareHooks: Partial<LgDynHooks> = {
+  boot() { window.addEventListener?.(EVENT_DYN_VARS, refreshComparisonText); },
   decorateComponent(comp: CompareComponent, el) {
     const options = comp.dyn?.compare;
     if (!options) return;
@@ -331,7 +349,5 @@ export const compareHooks: Partial<LgDynHooks> = {
     el.appendChild(box);
     if (options.rows_under_pictures?.length) addRows(el, options.rows_under_pictures, options.spans ?? {});
   },
-  answer() {
-    document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *,[data-lg-compare-chips] *,[data-lg-compare-value]").forEach(fillLine);
-  },
+  answer: refreshComparisonText,
 };

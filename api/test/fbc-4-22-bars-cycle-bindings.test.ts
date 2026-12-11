@@ -82,8 +82,9 @@ describe.each(["bars", "cycle"] as const)("%s Visual inspector", kind => {
     for (const id of pending) expect(spec.pendingReasons![id], id).toMatch(/^NEEDS: /);
     const standard = claims(std(entry));
     for (const id of standard) {
-      if (id.endsWith("/pull-up-over-the-part-above")) expect(pending).toContain(id);
-      else expect(bound.has(id), id).toBe(true);
+      expect(bound.has(id), id).toBe(true);
+      if (id.endsWith("/pull-up-over-the-part-above"))
+        expect(local[id]).toMatchObject({ forTypes: ["Visual"], path: "props.dyn.pull_up" });
     }
     expect(typeMap["Visual:" + kind]).toBe(entry);
     expect(entryForNode(savedChart(kind))).toBe(entry);

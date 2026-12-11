@@ -64,7 +64,7 @@ it("Walk 01: Icon cards -> Buttons -> Pills -> Icon cards keeps answers, ids and
   expect(swap({ option: "Icon cards", type: "IconCardAnswerGrid" })).toBe(true);
   expect(JSON.stringify(island.selected())).toBe(original);
   expect(island.collectSection().content_json).toBe(row!.content_json);
-});
+}, 60_000); // About 5.5 s locally; the GitHub runner is about 3x slower.
 
 it("refuses card targets for a non-choice part and keeps the Accept-format path", () => {
   const { island, swap } = openStudio();

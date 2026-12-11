@@ -16,6 +16,13 @@ const RIBBON_LOOKS = ["band_above_card", "corner_tag"] as const;
 const RIBBON_MOTIONS = ["still", "gentle_pulse"] as const;
 const PLAN_SIZES = ["compact", "regular", "large"] as const;
 const PLAN_TAP_ACTIONS = ["picks", "picks_opens_checkout"] as const;
+// P13 (R6): per-part overrides of the theme's checkout look (l9/theme.ts CHECKOUT_THEME_FIELDS) and the plans' reveal.
+export const PLAN_SELECTED_LOOKS = ["outline", "filled", "tick", "circle_left"] as const;
+export const PLAN_CROSSED_LOOKS = ["strike", "strike_muted", "strike_colour"] as const;
+const PLANS_IN = ["together", "one_by_one"] as const;
+// P13 (R6): the one-tap add-on's price lines look, skip look and destinations.
+const ADDON_LINES_LOOKS = ["boxed", "plain"] as const;
+const ADDON_SKIP_LOOKS = ["text_link", "button"] as const;
 export const RENEWAL_LINE_TOKENS = [
   { value: "{renews_at}", label: "Renews at" },
   { value: "{period}", label: "Period" },
@@ -100,9 +107,21 @@ export interface CheckoutProps {
     size?: (typeof PLAN_SIZES)[number];
     line_under_button?: string;
     tap_action?: (typeof PLAN_TAP_ACTIONS)[number];
+    selected?: (typeof PLAN_SELECTED_LOOKS)[number];
+    crossed?: (typeof PLAN_CROSSED_LOOKS)[number];
+    crossed_colour?: FunnelTokenRole;
+    badge_colour?: FunnelTokenRole;
+    plans_in?: (typeof PLANS_IN)[number];
   };
   products?: string[];
-  addon_look?: { steps_shown: "hidden" | "shown" };
+  addon_look?: {
+    steps_shown?: "hidden" | "shown";
+    under_button?: string;
+    lines_look?: (typeof ADDON_LINES_LOOKS)[number];
+    skip_as?: (typeof ADDON_SKIP_LOOKS)[number];
+    after_buy?: string;
+    after_skip?: string;
+  };
   pay_look?: {
     card_brand_logos?: boolean;
     card_fields?: (typeof CARD_FIELD_LOOKS)[number];
@@ -115,6 +134,8 @@ export interface CheckoutProps {
     // Shown under the payment form, beside the guarantee line (walk controller.ts:2298-2300).
     secure_line?: string;
     wallet_buttons?: (typeof WALLET_PLACES)[number];
+    // P13 (R6): false loads the payment form when the page starts instead of when this screen opens.
+    load_on_open?: boolean;
   };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -223,7 +244,7 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   checkFields(value, [
     "badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked",
     "price_look", "ribbon_look", "ribbon_colour", "most_popular_ribbon", "size", "line_under_button",
-    "tap_action",
+    "tap_action", "selected", "crossed", "crossed_colour", "badge_colour", "plans_in",
   ], path, issues);
   const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
   const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
@@ -257,6 +278,48 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const tap = PLAN_TAP_ACTIONS.find(choice => choice === value.tap_action);
   if (tap) look.tap_action = tap;
   else if (value.tap_action !== undefined) issue(issues, `${path}.tap_action`, "Choose Picks it or Picks it and opens the checkout.");
+  const selected = PLAN_SELECTED_LOOKS.find(choice => choice === value.selected);
+  if (selected) look.selected = selected;
+  else if (value.selected !== undefined) issue(issues, `${path}.selected`, "Choose Outline, Filled, Tick or Circle on the left for the picked plan.");
+  const crossed = PLAN_CROSSED_LOOKS.find(choice => choice === value.crossed);
+  if (crossed) look.crossed = crossed;
+  else if (value.crossed !== undefined) issue(issues, `${path}.crossed`, "Choose Struck through, Struck and muted or Struck in a colour.");
+  if (isFunnelTokenRole(value.crossed_colour)) look.crossed_colour = value.crossed_colour;
+  else if (value.crossed_colour !== undefined) issue(issues, `${path}.crossed_colour`, "Choose a theme colour for the old price.");
+  if (isFunnelTokenRole(value.badge_colour)) look.badge_colour = value.badge_colour;
+  else if (value.badge_colour !== undefined) issue(issues, `${path}.badge_colour`, "Choose a theme colour for the badge.");
+  const plansIn = PLANS_IN.find(choice => choice === value.plans_in);
+  if (plansIn) look.plans_in = plansIn;
+  else if (value.plans_in !== undefined) issue(issues, `${path}.plans_in`, "Choose All together or One after another.");
+  return Object.keys(look).length ? look : undefined;
+}
+
+function readAddonLook(value: unknown, issues?: DynIssue[]): CheckoutProps["addon_look"] {
+  if (value === undefined) return;
+  const path = "props.addon_look";
+  if (!isRecord(value)) {
+    issue(issues, path, "Choose how to show the steps above the add-on.");
+    return;
+  }
+  checkFields(value, ["steps_shown", "under_button", "lines_look", "skip_as", "after_buy", "after_skip"], path, issues);
+  const look: NonNullable<CheckoutProps["addon_look"]> = {};
+  const steps = value.steps_shown;
+  if (steps === "hidden" || steps === "shown") look.steps_shown = steps;
+  // Every add-on setting is optional; clearing the last one leaves an empty group, which stores nothing.
+  else if (steps !== undefined) issue(issues, `${path}.steps_shown`, "Choose Hidden or Shown for Steps on top.");
+  const under = readText(value.under_button, `${path}.under_button`, issues);
+  if (under !== undefined) look.under_button = under;
+  const lines = ADDON_LINES_LOOKS.find(choice => choice === value.lines_look);
+  if (lines) look.lines_look = lines;
+  else if (value.lines_look !== undefined) issue(issues, `${path}.lines_look`, "Choose Boxed or Plain lines for the price lines.");
+  const skip = ADDON_SKIP_LOOKS.find(choice => choice === value.skip_as);
+  if (skip) look.skip_as = skip;
+  else if (value.skip_as !== undefined) issue(issues, `${path}.skip_as`, "Choose Text link or Button for the skip.");
+  for (const key of ["after_buy", "after_skip"] as const) {
+    const destination = value[key];
+    if (typeof destination === "string" && isPublicId("section", destination)) look[key] = destination;
+    else if (destination !== undefined) issue(issues, `${path}.${key}`, "Choose a screen to go to.");
+  }
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -269,7 +332,7 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   }
   checkFields(value, [
     "card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button", "while_paying", "payment_method_picked",
-    "secure_line", "wallet_buttons",
+    "secure_line", "wallet_buttons", "load_on_open",
   ], path, issues);
   const look: NonNullable<CheckoutProps["pay_look"]> = {};
   if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
@@ -298,6 +361,8 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   const wallets = WALLET_PLACES.find(choice => choice === value.wallet_buttons);
   if (wallets) look.wallet_buttons = wallets;
   else if (value.wallet_buttons !== undefined) issue(issues, `${path}.wallet_buttons`, "Choose Above the card or Below the card for the wallet buttons.");
+  if (typeof value.load_on_open === "boolean") look.load_on_open = value.load_on_open;
+  else if (value.load_on_open !== undefined) issue(issues, `${path}.load_on_open`, "Turn Load the payment form only when this screen opens on or off.");
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -459,15 +524,8 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
   }
   const planCardsLook = readPlanCardsLook(raw.plan_cards_look, issues);
   if (planCardsLook) props.plan_cards_look = planCardsLook;
-  const look = raw.addon_look;
-  if (look !== undefined) {
-    if (isRecord(look)) {
-      checkFields(look, ["steps_shown"], "props.addon_look", issues);
-      const steps = look.steps_shown;
-      if (steps === "hidden" || steps === "shown") props.addon_look = { steps_shown: steps };
-      else issue(issues, "props.addon_look.steps_shown", "Choose Hidden or Shown for Steps on top.");
-    } else issue(issues, "props.addon_look", "Choose how to show the steps above the add-on.");
-  }
+  const addonLook = readAddonLook(raw.addon_look, issues);
+  if (addonLook) props.addon_look = addonLook;
   const payLook = readPayLook(raw.pay_look, issues);
   if (payLook) props.pay_look = payLook;
   const summaryLook = readSummaryLook(raw.summary_look, issues);

@@ -121,7 +121,8 @@ it("scopes the pack's greyscale rule to every image of the opted-in Logo row, pr
   const grey = withLook(logoRow, { logo_colour: "greyed_out" });
   const original = { ...logoRow, question_id: "original" };
   expect(dynOptionGroups().find(group => group.key === "trust_look"))
-    .toMatchObject({ lane: "trust", forTypes: ["TrustBar", "LogoStrip"], packs: ["trust"] });
+    // Slice P06 (r6-p06/trust.ts) extends the group to a reassurance / secure badge TextBlock.
+    .toMatchObject({ lane: "trust", forTypes: ["TrustBar", "LogoStrip", "TextBlock"], packs: ["trust"] });
   for (const part of [grey, withLook(trustPoints, { logo_colour: "greyed_out" })]) {
     expect(validateSectionContent({ components: [part] }).errors).toEqual([]);
     expect(toPublicComponent(part).dyn).toEqual({ trust_look: { logo_colour: "greyed_out" } });

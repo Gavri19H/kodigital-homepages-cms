@@ -2,6 +2,7 @@ import { Script } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dynInspectorGroups, dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { ABSENT_IS_DEFAULT } from "../src/admin/leadgen/inspector/catalogue-defaults";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { entryForNode, inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
 import { spec, typeMap } from "../src/admin/leadgen/inspector/spec/parts-motion";
@@ -45,6 +46,22 @@ function claims(bindings: Readonly<Record<string, Binding>>, entry: string): str
     binding.kind === "widget" ? [id, ...binding.covers.filter(other => other !== id)] : [id]);
 }
 function unexpected(id: string): never { throw new Error("Unexpected collect for " + id); }
+function catalogueControl(id: string): CatalogueControl | undefined {
+  const find = (controls: readonly CatalogueControl[]): CatalogueControl | undefined => {
+    for (const control of controls) {
+      const hit = control.id === id ? control : control.items ? find(control.items) : undefined;
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  return find(CATALOGUE.find(entry => entry.id === id.slice(0, id.indexOf("/")))!.controls);
+}
+// C-31 items 3/4 (X1): a row in catalogue-defaults.ts shows its catalogue default pressed when the key is absent;
+// picking that default writes nothing and going back to it removes the key (the original bytes).
+function absentDefault(id: string): string {
+  expect(ABSENT_IS_DEFAULT.has(id), id).toBe(true);
+  return catalogueControl(id)!.drawn as string;
+}
 
 let html: string;
 let script: Script;
@@ -84,7 +101,18 @@ describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) 
     expect(ids).toHaveLength(32);
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
-    expect(claims(std(entry), entry)).toHaveLength(12);
+    // The shared std() rows: the 12 earlier rows plus the full-editor mechanisms M01 saved looks, M02 look for the
+    // whole funnel, M04 height, M03 side by side, M08 when it finishes and the shared space above and below (with the
+    // dynamic lanes on); count pin replaced by the list, from the regenerated spec.
+    expect([...new Set(claims(std(entry), entry))].map(id => id.slice(entry.length)).sort()).toEqual([
+      "/action/events-it-sends", "/action/name-in-reports", "/action/show-when", "/action/when-it-finishes",
+      "/animation/extra-wait-before-it-starts", "/animation/how-it-appears", "/animation/keeps-drawing-attention",
+      "/animation/starts", "/content/advanced/part-id", "/content/advanced/raw-part-data", "/content/advanced/saved-looks",
+      "/style/look-for-the-whole-funnel", "/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+      "/style/more-placement/height", "/style/more-placement/pull-up-over-the-part-above",
+      "/style/more-placement/side-by-side-with-the-next-part",
+      "/style/more-placement/space-above-and-below-overrides-the-section-gap", "/style/more-placement/width-in-its-row",
+    ]);
     const width = entry + "/style/more-placement/width-in-its-row";
     expect(spec.bindings[width]).toEqual(std(entry)[width]);
     expect(spec.bindings[entry + "/action/name-in-reports"]).toMatchObject({ lock: { fields: ["question_key"], when: "live" } });
@@ -152,9 +180,25 @@ describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) 
     const id = entry + look;
     const path = ALL_KEYS.find(def => def.id === key)!.path;
     const before = JSON.stringify(node);
+    const fallback = absentDefault(id);
+    expect(Object.keys(looks)).toContain(fallback);
+    expect(node.props).not.toHaveProperty(fieldName);
     for (const [option, stored] of Object.entries(looks)) {
       const { client, pick } = open(node);
       pick(id, option);
+      if (option === fallback) {
+        // The catalogue default on an absent look writes nothing; from a stored look it restores the original bytes.
+        expect(client.changes(), option).toEqual([]);
+        expect(client.collect(node), option).toEqual({ changed: false, record: node });
+        expect(JSON.stringify(client.collect(node).record), option).toBe(before);
+        const other = Object.entries(looks).find(([label]) => label !== fallback)!;
+        const styled = { ...node, props: { ...node.props, [fieldName]: other[1] } };
+        const back = open(styled);
+        back.pick(id, option);
+        expect(back.client.changes().map(change => change.path), option).toEqual([path]);
+        expect(JSON.stringify(back.client.collect(styled).record), option).toBe(before);
+        continue;
+      }
       expect(client.changes().map(change => change.path), option).toEqual([path]);
       const saved = client.collect(node);
       expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });
@@ -169,17 +213,34 @@ describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) 
     const { client, field, pick } = open(node);
     expect(field(entry + look).querySelector('[data-insp-custom-kept][aria-pressed="true"]')?.textContent).toBe("Custom (kept)");
     expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
-    const [option, stored] = Object.entries(looks)[0]!;
-    pick(entry + look, option);
-    expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });
+    // C-31 items 3/4 (X1): picking the catalogue default replaces the unrecognised look by the absent key, which the
+    // visitor page draws as that default (catalogue-defaults.ts); any other catalogue look is stored.
+    const fallback = absentDefault(entry + look);
+    pick(entry + look, fallback);
+    const { [fieldName]: _older, ...rest } = node.props;
+    expect(_older).toBe("older-look");
+    const replaced = client.collect(node);
+    expect(replaced).toEqual({ changed: true, record: { ...node, props: rest } });
+    expect(validateSectionContent({ components: [replaced.record] }).errors).toEqual([]);
+    const reopened = open(replaced.record);
+    expect(reopened.field(entry + look).querySelectorAll('[data-insp-option][aria-pressed="true"]')
+      .map(item => item.getAttribute("data-insp-option"))).toEqual([fallback]);
+    const [option, stored] = Object.entries(looks).find(([label]) => label !== fallback)!;
+    const other = open(node);
+    other.pick(entry + look, option);
+    expect(other.client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });
   });
 
   it("applies the drawn start only when adding a part", () => {
     const node = nodeFor(type);
     const { client } = open(node);
     const seed = client.seedNewPart(type);
+    // Slice P08 binds the Story's slide rows with their drawn starts (slides with a 0.5 s fade, story bars, tap to skip
+    // and swipe), written only on a new part like the earlier look rows.
     expect(seed).toEqual(type === "PlanStages" ? { tabs_look: "pills", small_bar_fills: true } : {
       look: "big_text", logo_photo_slides: "shown", text_comes: "fades_up_after", photo_motion: "still",
+      dyn: { show_as: { mode: "slides", transition: "fade", transition_s: 0.5 } }, story_bars: true,
+      visitor_can: ["tap_skip", "swipe"],
     });
     expect(validateSectionContent({ components: [{ ...node, props: { ...node.props, ...seed } }] }).errors).toEqual([]);
     expect(client.collect(node)).toEqual({ changed: false, record: node });
@@ -233,8 +294,11 @@ it.each([
   const reset = open(edited);
   reset.pick(id, fallback);
   const saved = reset.client.collect(edited);
-  const expected = name === "photo_motion" ? { ...node, props: { ...node.props, photo_motion: "still" } } : node;
-  expect(saved).toEqual({ changed: true, record: expected });
+  // C-31 items 3/4 (X1): Still is the photo row's catalogue default (catalogue-defaults.ts), so going back to it removes
+  // the key like the other two rows' fallbacks: the original record.
+  if (name === "photo_motion") expect(absentDefault(id)).toBe(fallback);
+  expect(saved).toEqual({ changed: true, record: node });
+  expect(JSON.stringify(saved.record)).toBe(JSON.stringify(node));
   expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
 });
 
@@ -275,7 +339,8 @@ it("edits Timer Position through the registered Studio group and preserves its o
   expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: { stick: bottom } } } });
   expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
   choose("no");
-  expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: {} } } });
+  // C-31 item 4 (X1): removing the stick group also removes the props.dyn it empties (was dyn {}).
+  expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { timer_id: "t1" } } });
   expect(stick.to).toBe("top");
 
   const legacy = { ...node, props: { ...node.props, dyn: { stick: { ...stick, to: "bottom_after_first" } } } };

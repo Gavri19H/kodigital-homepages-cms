@@ -35,8 +35,14 @@ export interface VisualTiming {
   part?: string; // stored question_id; the finish event carries the projected host ID
   until?: "dimmed" | "hidden";
 }
+// C-20: "When the slides finish" is this one section setting. Move on = { mode: "slides" };
+// Turn on Continue = { mode: "slides", after: "unlock" } (Continue greyed until the shown slides finish).
+export interface SlidesTiming {
+  mode: "slides";
+  after?: "unlock";
+}
 export type ContinueTiming =
   | { mode: "timer"; seconds: number; fill: boolean }
   | VisualTiming
-  | { mode: "slides" }
+  | SlidesTiming
   | { mode: "valid_answers" };

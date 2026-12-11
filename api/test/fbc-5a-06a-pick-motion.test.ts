@@ -81,6 +81,7 @@ it("registers a single answer_motion group on l2-choice", () => {
     ...parts.map(p => p.type), "DropdownQuestion", "SearchableDropdownQuestion", "FreeTextQuestion",
     "NumberInputQuestion", "CurrencyInputQuestion", "EmailInputQuestion", "PhoneInputQuestion",
     "DateQuestion", "ZIPInputQuestion", "NameFieldsGroup", "QuestionGrid",
+    "Stack", // M07 H1 (integration brief step 10): Contact's "When the answer is wrong"
   ]));
 });
 

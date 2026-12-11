@@ -12,6 +12,7 @@ export const SCREEN_HOST_OWNER = "screen";
 
 // INT-M19 gate fix: defined in the import-free leaf ./screen-entries (see there).
 export { STUDIO_SCREEN_ENTRIES } from "./screen-entries";
+import { STUDIO_OFFER_PAGE_LINKS } from "./screen-entries";
 export const THEME_SCREEN_ENTRIES = [
   "theme-colours", "theme-fonts", "theme-header", "theme-progress", "theme-frame",
   "theme-templates", "theme-popups", "theme-charts", "theme-library", "part-defaults",
@@ -24,17 +25,78 @@ function entryName(id: string): string {
 }
 
 /** The screen switcher: one button per entry, labelled with the catalogue entry's own name. */
-export function renderScreenNav(entryIds: readonly string[]): string {
+export function renderScreenNav(entryIds: readonly string[], links = ""): string {
   const buttons = entryIds.map(id =>
     `<button type="button" class="btn btn-secondary btn-sm" data-insp-screen="${escapeHtml(id)}" aria-pressed="false">${escapeHtml(entryName(id))}</button>`,
   ).join("");
-  return `<nav class="lg-insp-screens" data-insp-screens aria-label="Settings">${buttons}</nav>`;
+  return `<nav class="lg-insp-screens" data-insp-screens aria-label="Settings">${buttons}${links}</nav>`;
+}
+
+/**
+ * FULL-FN (ruling C-27): the Studio's plain link per offer screen to its own CMS page. Each starts as that kind's list
+ * page; a click opens the record of the funnels in view instead (offerPageLinksScript), with the new inspector on.
+ */
+export function renderOfferPageLinks(): string {
+  const links = STUDIO_OFFER_PAGE_LINKS.map(link =>
+    `<a class="btn btn-ghost btn-sm" href="${escapeHtml(link.list)}" data-offer-page-link="${escapeHtml(link.kind)}">${escapeHtml(entryName(link.entry))} ›</a>`,
+  ).join("");
+  return `<span class="lg-insp-page-links" data-offer-page-links>${links}</span>`;
+}
+
+// ES5. A click resolves the record of the funnels in view (the open funnel, or per C-9 the funnels that use the open
+// section: widgets/r6/p17.ts offerViewIds) and opens its own page with ?inspector=2; with none it keeps the list link.
+export function offerPageLinksScript(): string {
+  return `
+(function () {
+  var links = document.querySelector('[data-offer-page-links]');
+  var inspector = window.__LG_INSPECTOR__;
+  if (!links || !inspector) return;
+  function quoteOf() {
+    var params = window.location && typeof URLSearchParams !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    var quote = params && params.get('quote_id');
+    if (quote) return Promise.resolve(quote);
+    var editor = document.getElementById('lg-section-editor');
+    var section = editor && editor.getAttribute('data-section-public-id');
+    if (!section) return Promise.resolve(null);
+    return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', { credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : null; }).then(function (body) {
+        var usage = body && body.usage || {};
+        var row = (usage.variants || []).concat(usage.rules || []).filter(function (item) { return item && (item.quote_public_id || item.quote_id); })[0];
+        return row ? String(row.quote_public_id || row.quote_id) : null;
+      }, function () { return null; });
+  }
+  function target(kind, ids, quote) {
+    var e = encodeURIComponent;
+    if (kind === 'offer' && ids.offer) return '/admin/leadgen/offers/' + e(ids.offer) + '/edit?inspector=2';
+    if (kind === 'auction' && ids.auction) return '/admin/leadgen/auction/' + e(ids.auction) + '/edit?inspector=2';
+    if (kind === 'rules' && ids.auction) return '/admin/leadgen/auction/' + e(ids.auction) + '/edit?inspector=2&tab=rules&screen=scr-funnel-offer-rules';
+    if (kind === 'productOffer' && ids.productOffer) return '/admin/leadgen/dyn/l8/offers/' + e(ids.productOffer) + '?inspector=2';
+    if (kind === 'productSplit' && ids.productSplit) return '/admin/leadgen/dyn/l8/auctions/' + e(ids.productSplit) + '?inspector=2';
+    if (kind === 'quote' && quote) return '/admin/leadgen/quotes/' + e(quote) + '/edit?inspector=2&screen=scr-build-path#tab=templates';
+    return null;
+  }
+  links.addEventListener('click', function (event) {
+    var link = event.target.closest('[data-offer-page-link]');
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    var kind = link.getAttribute('data-offer-page-link');
+    var fallback = link.getAttribute('href');
+    var ids = kind === 'quote' || !inspector.offerViewIds ? Promise.resolve({}) : inspector.offerViewIds().catch(function () { return {}; });
+    Promise.all([ids, kind === 'quote' ? quoteOf() : null]).then(function (found) {
+      var url = target(kind, found[0] || {}, found[1]) || fallback;
+      link.setAttribute('href', url);
+      window.location.assign(url);
+    });
+  });
+}());`;
 }
 
 /** A standalone host page: switcher + the entries' panels + a Save that writes only changed owners. */
 export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[]): string {
   return `<div class="lg-insp-host" data-insp-host>${renderScreenNav(entryIds)}`
     + renderInspectorV2(ctx, { entries: entryIds })
+    // Z2: an off Save looks off, so it matches the pane's "Nothing has been changed, so Save is off".
+    + `<style>[data-insp-host-save]:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}</style>`
     + `<div class="lg-insp-host-save"><button type="button" class="btn btn-primary" data-insp-host-save disabled>Save</button>`
     + `<p data-insp-host-status role="status" hidden></p></div></div>`;
 }

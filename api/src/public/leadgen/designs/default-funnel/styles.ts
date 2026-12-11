@@ -781,6 +781,18 @@ export function pictureTileCss(tileSize: import("../../dynamic/l2/shared/media-m
   });
 }
 
+// W2-C: a part stuck to the screen is a placed box too (walk 38 timer: its minutes
+// column left the card). The themed frame's desktop page-width rule below
+// (funnelChromeCss, lg-page container) would stretch Columns inside it to the page,
+// so dynamic pages (stuck parts exist only there) serve this reset after the chrome.
+// It stays out of funnelChromeCss so every classic stylesheet keeps its bytes.
+// The id outranks the scoped page-width rule.
+export function stuckLayoutResetCss(breakpoints: { desktopMin: string }): string {
+  return `@container lg-page (min-width: ${breakpoints.desktopMin}){` +
+    "#lg-funnel-root .lg-frame-slot .lg-question-card [data-lg-stick] :is(.lg-columns,.lg-grid-container)" +
+    "{width:auto;margin-inline:0}}";
+}
+
 // tokens → the full scoped chrome stylesheet for one funnel design. `scope`
 // defaults to the default-funnel scope; a different design passes its own.
 // Accepts the registry's literal design OR a resolveTokens() EffectiveTokens

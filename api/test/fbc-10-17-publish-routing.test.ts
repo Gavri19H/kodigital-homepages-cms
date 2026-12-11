@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
-import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
 import admin from "../src/admin/router";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
@@ -138,6 +138,39 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
     });
   });
   afterEach(() => { db.close(); vi.unstubAllGlobals(); });
+
+  // Integration brief step 33: an edit inside the ?inspector=2 settings host is saved by that host's own Save, so it
+  // never arms the page's "leave the page?" guard; the board's own controls still do. Flag-off pages keep their script.
+  it("does not ask 'leave the page?' for an edit in the inspector settings host (?inspector=2)", async () => {
+    const html = await page(db, editorPath + "?inspector=2");
+    expect(html.includes(PUBLISH_EDITOR_SCRIPT_V2)).toBe(true);
+    expect((await page(db, editorPath)).includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
+    const document = miniDocument(html);
+    for (const menu of document.querySelectorAll("[data-board-menu]")) {
+      Object.assign(menu, { contains: (node: MiniNode) => menu === node || menu.all().includes(node) });
+    }
+    const window = Object.assign(new MiniNode("window"), {
+      location: { href: editorPath + "?inspector=2", hash: "", reload: vi.fn() }, innerHeight: 800, innerWidth: 1280,
+    });
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => admin.request(url, init, env(db)));
+    runInNewContext(PUBLISH_EDITOR_SCRIPT_V2, { document, window, fetch, crypto, setTimeout, clearTimeout });
+    await settleRequests();
+    const unsaved = () => window.fire("beforeunload").defaultPrevented;
+    expect(unsaved()).toBe(false);
+    const hostInput = document.querySelector("[data-insp-host] input, [data-insp-host] select")!;
+    expect(hostInput).toBeTruthy();
+    hostInput.fire("input");
+    hostInput.fire("change");
+    expect(unsaved()).toBe(false);
+    // A board control outside the host still marks the page unsaved.
+    const outside = document.querySelectorAll("input, select").find(el => !el.closest("[data-insp-host]") &&
+      !el.closest("[data-funnel-settings]") && !el.id && el.getAttribute("data-site-select") === null &&
+      el.getAttribute("data-site-analytics") === null && el.getAttribute("data-alloc-input") === null &&
+      !el.hasAttribute("data-site-enabled") && !el.hasAttribute("data-site-slug"))!;
+    expect(outside).toBeTruthy();
+    outside.fire("change");
+    expect(unsaved()).toBe(true);
+  });
 
   it("saves each site's existing overrides and serves its untouched, replaced and cleared Analytics ID", async () => {
     const original = { ga4_measurement_id: "G-OLD", other: 1 };

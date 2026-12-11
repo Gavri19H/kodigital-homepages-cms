@@ -209,7 +209,10 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
   const path = binding.path;
   if (binding.presence) return [{ input: true, stored: binding.presence.on, path }];
   if (binding.valueMap) {
-    return binding.valueMap.filter(item => item.option !== binding.absentOption)
+    // A repeated option is a read alias (P08: every saved Scratch cover reads as "Scratch to reveal"); picking the
+    // option writes its first entry, as the binder does (binder.ts valueMap.find).
+    return binding.valueMap.filter((item, index, all) => item.option !== binding.absentOption &&
+        all.findIndex(other => other.option === item.option) === index)
       .map(item => ({ input: item.option, stored: item.stored, path: item.path ?? path }));
   }
   if (binding.colour) return LEADGEN_THEME_ROLES.map(role => ({ input: role, stored: role, path }));
@@ -257,6 +260,24 @@ function sampleForType(type: string, mapKey: string, entry: string, tileProps?: 
     for (const key of required.numericProps ?? []) props[key] = key === "max" ? 100 : 0;
     if (Object.keys(props).length) node.props = props;
   }
+  // A "children.N.type=T&…" key (a stored group told apart by its boxes, e.g. Contact) needs every term:
+  // each named box is built from its own type's sample, with its own ids; a "!path" term leaves the path absent.
+  const terms = mapKey.startsWith(type + "?") ? mapKey.slice(type.length + 1).split("&") : [];
+  if (terms.length > 1 && terms.some(term => /^children\.\d+\.type=/.test(term))) {
+    const children: Part[] = [];
+    for (const term of terms) {
+      if (term.startsWith("!")) continue; // "!path" = the path stays absent on the sample
+      const at = term.indexOf("=");
+      const box = /^children\.(\d+)\.type$/.exec(term.slice(0, at));
+      if (!box) { node = withValue(node, term.slice(0, at), term.slice(at + 1)); continue; }
+      const child = sampleForType(term.slice(at + 1), term.slice(at + 1), entry).node;
+      child.question_id = "conformance_" + box[1];
+      if (child.internal_field !== undefined) child.internal_field = "field_conformance_" + box[1];
+      children[Number(box[1])] = child;
+    }
+    node = { ...node, children };
+    return { node, content: { components: [node] }, nodePath: "components.0", mapKey };
+  }
   // Type:kind is the stored props.kind discriminator. Keep the entire equality value, including any '='.
   const suffix = mapKey.slice(type.length + 1);
   const predicate = mapKey.startsWith(type + ":") ? "props.kind=" + suffix : suffix;
@@ -269,6 +290,9 @@ function sampleForType(type: string, mapKey: string, entry: string, tileProps?: 
   } else if (type === "Checkout") {
     // A saved Checkout needs a source. Its Show defaults also type the boolean routing predicate.
     node.props = { ...CHECKOUT_DEFAULTS, source: { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" } };
+  } else if (type === "Timer") {
+    // A saved Timer needs a picked Funnel › Values timer (dynamic/timer/model.ts). Values assigns ids t1, t2, … (l1/area.ts).
+    node.props = { timer_id: "t1" };
   } else if (type === "BigNumber") {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
@@ -438,7 +462,8 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
-  if (owner === "offer") {
+  // FULL-FJ (C-22): the offer screens' own record owners are checked exactly as the shared "offer" owner was.
+  if (owner === "offer" || owner === "lead-offer" || owner === "traffic-split" || owner === "product-offer") {
     const split = binding.key.startsWith("existing:leadgen_auctions.") ||
       (entry === "scr-traffic-split" && canonicalPath(binding.key) === canonicalPath("existing:" + binding.path));
     if (entry === "scr-product-offer") {

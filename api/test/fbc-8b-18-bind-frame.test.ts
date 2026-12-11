@@ -21,7 +21,6 @@ afterAll(() => vi.unstubAllGlobals());
 const screen = "theme-frame";
 const bg = "background/";
 const width = bg + "content-area/width-on-desktop";
-const social = "footer/social-links-block-uses";
 const logoLink = "footer/selected-block-logo/link";
 const frameId = (suffix: string) => screen + "/" + suffix;
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/leadgen_funnels.json", import.meta.url);
@@ -107,7 +106,8 @@ function unchanged(client: Client, record: object, text = JSON.stringify(record)
 it("accounts for each catalogue control, with only missing storage pending, and passes checks 1–6", () => {
   const ids = allControlsOf([screen]);
   expect(ids).toHaveLength(89);
-  const pending = [frameId(logoLink), frameId(social)];
+  // P15 (integrator H2/H3/H4): the footer logo's Link has storage (logo_href) now.
+  const pending: string[] = [];
   expect(spec.pending.filter(id => ids.includes(id))).toEqual(pending);
   expect(Object.keys(PENDING_CONTROLS).filter(id => ids.includes(id))).toEqual(pending);
   const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => ids.includes(id)));
@@ -173,10 +173,10 @@ it("shows stored custom choices, the fixed alignment and every supported Back po
   expect(positions.map(button => button.textContent)).toEqual([
     "In the header, left of the logo", "Under the header, left", "Inside the card", "Below the card", "In the footer", "Beside the progress",
   ]);
-  const unsupported = positions[0]!;
-  expect(unsupported.disabled).toBe(true);
-  unsupported.click();
-  unchanged(ui.client, record);
+  // W3: In the header (back.position in_header) is stored and drawn; every position is available.
+  for (const position of positions) expect(position.disabled).toBe(false);
+  ui.press(where, "In the header, left of the logo");
+  expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "in_header" } });
   ui.press(where, "Below the card");
   expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "below_card" } });
 });

@@ -26,7 +26,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 type Section = { id: number; public_id: string; section_name: string; content_json: string };
 const fixture: { sections: Section[]; screens: { id: string; name: string; popup: boolean }[] } =
   JSON.parse(readFileSync(new URL("./fixtures/wc-3-button-sections.json", import.meta.url), "utf8"));
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 
 const entry = CATALOGUE.find(item => item.id === "part-button")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {

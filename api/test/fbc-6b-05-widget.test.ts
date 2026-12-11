@@ -69,6 +69,8 @@ function editor(alt?: string, label = "Second answer") {
     selectedNode: () => part, findRef: (qid: string) => qid === part.question_id && { node: part },
     selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
     renderDirtyIndicator: vi.fn(), renderChoiceEditor: vi.fn(),
+    // FIX-X8's picture checks wait 400 ms on a browser timer before reading (ai-pictures.ts); a stub here, like the I/O.
+    setTimeout: vi.fn(), clearTimeout: vi.fn(),
   });
   const client = widget.mock.calls[0]![1];
   const ctx = { owner: "part", quoteId: null, live: true, controlId, row: 1 };

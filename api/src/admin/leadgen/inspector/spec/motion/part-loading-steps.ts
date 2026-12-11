@@ -2,12 +2,20 @@ import { ALL_KEYS } from "../../../../../public/leadgen/dynamic/keys";
 import { std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { partScalar, partWidget, choices } from "../../../../../public/leadgen/dynamic/r6-p12/inspector-bindings";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-loading-steps";
 const steps = entry + "/content/steps-one-per-line-an-emoji-at-the-start-becomes-the-icon";
 const more = entry + "/style/more-style/";
 const pause = entry + "/action/pause-and-ask";
 const events = entry + "/action/events-it-sends";
+
+const loading = (path: string, settings?: Parameters<typeof partScalar>[2]) => partScalar("LoadingSteps", path, settings);
+const messages = entry + "/content/words-under-the-steps/changing-messages-while-it-fills-up-to-8";
+const values = entry + "/content/words-under-the-steps/values-from-answers";
+const times = entry + "/animation/different-time-per-step";
+const status = entry + "/style/while-filling-when-done";
 
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
   !binding.forTypes || binding.forTypes.includes("LoadingSteps")));
@@ -25,6 +33,25 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
+      config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
+    [values]: partWidget(values, "r6-p12-3", "messages", ["props.dyn.vars"]),
+    [entry + "/content/accessibility/described-for-screen-readers-as"]: loading("props.title", { absentOption: "" }),
+    [entry + "/style/bar-thickness"]: loading("props.bars.thickness", choices("Medium", { Thin: "thin", Medium: "medium", Thick: "thick" })),
+    [status]: partWidget(status, "r6-p12-2", "status", ["props.fill.show", "props.bars.tick"]),
+    [entry + "/style/bar-colour"]: loading("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Success" }),
+    [more + "label-size"]: loading("props.label_size", choices("Medium", { Small: "small", Medium: "medium" })),
+    [more + "pull-up-over-the-part-above"]: loading("props.dyn.pull_up.step", {
+      ...choices("None", { Small: "sm", Medium: "md", Large: "lg" }), clears: { None: ["props.dyn.pull_up"] },
+    }),
+    [more + "alignment"]: loading("props.align", choices("Left", { Left: "left", Centre: "center" })),
+    [entry + "/animation/bars-fill"]: loading("props.bars.order", choices("One after another", { "All together": "together", "One after another": "sequence" })),
+    [entry + "/animation/each-bar-takes"]: loading("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 }, absentOption: "4" }),
+    [entry + "/animation/speed"]: loading("props.fill.curve", choices("Steady", {
+      Steady: "steady", "Slows at the end": "slows_end", "Stops and starts like real loading": "stops_starts_like_real",
+    })),
+    [times]: partWidget(times, "r6-p12-2", "times", ["props.step_seconds"]),
+    [entry + "/animation/the-counts"]: loading("props.fill.counts", choices("With the bar", { "With the bar": "with_bar", Off: "off" })),
     // loading-steps/model.ts:25–33 stores the original text (including the leading emoji) of each step.
     [steps]: { kind: "widget", owner: "part", widget: "list", covers: [steps], owns: ["props.steps"],
       config: { mode: "values", path: "props.steps", max: 8, row: "text" } },
@@ -52,30 +79,7 @@ export const part: EntrySpecPart = {
     [pause]: { kind: "widget", widget: "list", covers: [pause], owns: [], config: { mode: "link", to: "#popups" } },
     [events]: { kind: "widget", widget: "list", covers: [events], owns: [], config: { mode: "link", to: "#event-plan" } },
   },
-  pendingReasons: {
-    [entry + "/content/words-under-the-steps/changing-messages-while-it-fills-up-to-8"]:
-      "NEEDS: LoadingSteps message storage and rendering. Only Visual accepts fill.messages.",
-    [entry + "/content/words-under-the-steps/values-from-answers"]:
-      "NEEDS: a LoadingSteps message field that accepts picked values.",
-    [entry + "/content/accessibility/described-for-screen-readers-as"]:
-      "NEEDS: an accessible title on LoadingSteps. The renderer supplies a fixed list label.",
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a LoadingSteps look.",
-    [entry + "/style/bar-thickness"]: "NEEDS: a LoadingSteps bar thickness setting. The track has a fixed height.",
-    [entry + "/style/while-filling-when-done"]: "NEEDS: LoadingSteps display settings for the percentage and the completion tick.",
-    [entry + "/style/bar-colour"]: "NEEDS: a part colour override consumed by LoadingSteps. Its fill reads the theme success colour.",
-    [more + "label-size"]: "NEEDS: a LoadingSteps label size setting.",
-    [more + "alignment"]: "NEEDS: a LoadingSteps label alignment setting.",
-    [more + "height"]: "NEEDS: the custom pixel height from the Studio edge-drag editor.",
-    [more + "side-by-side-with-the-next-part"]: "NEEDS: a Studio layout action that groups both neighbouring parts.",
-    [more + "pull-up-over-the-part-above"]: "NEEDS: pull_up support for LoadingSteps. The option group accepts containers.",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a LoadingSteps entry in FUNNEL_DEFAULT_TARGETS.",
-    [entry + "/animation/bars-fill"]: "NEEDS: a LoadingSteps fill-order setting. The visitor fills the steps in sequence.",
-    [entry + "/animation/each-bar-takes"]: "NEEDS: a shared step duration setting. K7b-07 stores one number per step.",
-    [entry + "/animation/speed"]: "NEEDS: a LoadingSteps speed setting. K7a-03 belongs to Visual.",
-    [entry + "/animation/different-time-per-step"]: "NEEDS: a K7b-07 numeric list editor with one time for each step.",
-    [entry + "/animation/the-counts"]: "NEEDS: a LoadingSteps setting to switch off the percentage.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Continue timing belongs to the section.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   // dynamic/loading-steps/index.ts:10 registers the component under its own type.
   typeMap: { LoadingSteps: entry },
 };
