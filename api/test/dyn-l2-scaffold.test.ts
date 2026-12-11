@@ -22,6 +22,7 @@ it("registers the L2 options on their supported component types", () => {
       ...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo", "DropdownQuestion", "SearchableDropdownQuestion",
       "FreeTextQuestion", "NumberInputQuestion", "CurrencyInputQuestion", "EmailInputQuestion", "PhoneInputQuestion",
       "DateQuestion", "ZIPInputQuestion", "AddressAutocompleteQuestion", "NameFieldsGroup", "QuestionGrid",
+      "Stack", // M07 H1 (integration brief step 10): Contact (a Stack of its three boxes) shakes when wrong
     ],
     after_answer: [
       ...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup", "DropdownQuestion", "SearchableDropdownQuestion",

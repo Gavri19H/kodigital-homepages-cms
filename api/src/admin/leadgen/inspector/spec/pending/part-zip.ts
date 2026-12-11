@@ -1,0 +1,43 @@
+import type { ControlId } from "../../types";
+import { questions, spacing } from "./reasons";
+
+// Shared reason rows of part-zip (moved from spec/pending.ts). The slice that binds a control deletes its row here
+// in the same commit.
+export const ROWS: Readonly<Record<ControlId, string>> = {
+  "part-zip/content/question-label": questions,
+  "part-zip/content/placeholder": questions,
+  "part-zip/content/help-line-under-the-box": questions,
+  "part-zip/content/if-the-answer-is-wrong-say": questions,
+  "part-zip/content/show-the-town-under-the-box": questions,
+  "part-zip/content/advanced/part-id": questions,
+  "part-zip/content/advanced/raw-part-data": questions,
+  "part-zip/style/box-height": questions,
+  "part-zip/style/corners": questions,
+  "part-zip/style/border": questions,
+  "part-zip/style/text-in-the-box": questions,
+  "part-zip/style/question-label-on-the-page": questions,
+  "part-zip/style/more-style/alignment": questions,
+  "part-zip/style/more-style/fine-tune-position-up-to-48-px-each-way": questions,
+  "part-zip/style/more-style/when-it-sits-in-a-row-with-other-parts": questions,
+  "part-zip/style/more-style/width-in-its-row": questions,
+  "part-zip/style/more-style/pull-up-over-the-part-above": questions,
+  "part-zip/style/more-style/space-above-and-below-overrides-the-section-gap": spacing,
+  "part-zip/style/look-for-the-whole-funnel": questions,
+  "part-zip/animation/how-it-appears": questions,
+  "part-zip/animation/starts": questions,
+  "part-zip/animation/extra-wait-before-it-starts": questions,
+  "part-zip/animation/keeps-drawing-attention": questions,
+  "part-zip/action/save-the-answer-as": questions,
+  "part-zip/action/name-in-reports": questions,
+  "part-zip/action/must-be-answered": questions,
+  "part-zip/action/must-be-answered-only-when": questions,
+  "part-zip/action/if-it-is-not-answered-say": questions,
+  "part-zip/action/show-when": questions,
+  "part-zip/action/where-the-answer-goes": questions,
+  "part-zip/action/google-maps/check-with-google-maps": questions,
+  "part-zip/action/google-maps/check-the-zip-is-real": questions,
+  "part-zip/action/google-maps/use-in-the-auction": questions,
+  "part-zip/action/google-maps/suggest-while-typing": questions,
+  "part-zip/action/google-maps/also-fill-these-questions": questions,
+  "part-zip/action/after-the-answer": questions,
+};

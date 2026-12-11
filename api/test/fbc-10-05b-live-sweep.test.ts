@@ -12,6 +12,7 @@ import type { LeadgenSectionAnswerMapApi } from "../src/admin/leadgen/db-types";
 import { patchSectionHandler } from "../src/admin/leadgen/sections-handlers";
 import admin from "../src/admin/router";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 vi.mock("../src/admin/leadgen/sections-handlers", { spy: true });
@@ -120,7 +121,9 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
   const firstPaint = script.indexOf("  // --- first paint", start);
   if (start < 0 || firstPaint < 0) throw new Error("Missing Studio save bootstrap");
   const errors: unknown[][] = [];
-  const studio = runInNewContext(script.slice(start, firstPaint) + `
+  // FULL-X11: the new editor's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+  const chunk = inspector ? await servedWidgetChunk(document, fixture.bindings) + "\n;" : "";
+  const studio = runInNewContext(chunk + script.slice(start, firstPaint) + `
     applyContinueModeEligibility();
     selectedQuestionId = findDefaultSelectionId();
     scopeState = selectedQuestionId ? 'component' : 'section';

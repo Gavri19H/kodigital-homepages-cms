@@ -9,10 +9,11 @@ import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/i
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 
-const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/";
+const snapshot = PROD_CONFIG_DIR + "/";
 const present = existsSync(snapshot + "leadgen_sections.json");
 type Node = { type: string; question_id: string; props?: Record<string, any>; children?: Node[]; [key: string]: unknown };
 type Row = { id: number; public_id: string; section_name: string; content_json: string };

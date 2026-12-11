@@ -1,8 +1,10 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
+import { cardBinding, chartField as authoredField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-line-chart";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
@@ -77,8 +79,6 @@ function annotationText(object: "callout" | "zone", key: "point" | "after", text
     parent: [line, { path, value: { [key]: "end", [text]: "" } }],
   };
 }
-const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
-
 export const part: EntrySpecPart = {
   entry,
   bindings: {
@@ -115,6 +115,14 @@ export const part: EntrySpecPart = {
       "Pop in as the line reaches them": "with_line", "All at the end": "at_end",
     }),
     [entry + "/animation/callout"]: chartField("K7a-14", { "Pops in after the line": "after_line", "With the line": "with_line" }),
+    // W2-G (owner 2026-12-10 ruling on obvious additions): visual-model.ts Line.travelling_dot / running_value and
+    // client/line.ts. Absent = off (today's drawing); on stores true, off removes the key.
+    [entry + "/animation/a-dot-travels-along-the-line"]: {
+      ...existing("props.line.travelling_dot", { showIf: hasShape }), presence: { on: true },
+    },
+    [entry + "/animation/running-value-label"]: {
+      ...existing("props.line.running_value", { showIf: hasShape }), presence: { on: true },
+    },
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
@@ -145,22 +153,27 @@ export const part: EntrySpecPart = {
       absentOption: "Steady",
       valueMap: [{ option: "Steady", stored: "steady" }, { option: "Slows at the end", stored: "slows_end" }],
     }),
+    [entry + "/content/along-the-bottom"]: chartWidget(entry + "/content/along-the-bottom", "axis",
+      ["props.dyn.chart.axis_labels"], { path: "props.dyn.chart.axis_labels" }),
+    [axis + "label-every-month"]: chartWidget(axis + "label-every-month", "toggle",
+      ["props.axis_ticks.every_month"], { path: "props.axis_ticks.every_month", fallback: true }),
+    [entry + "/style/start-colour"]: authoredField("KR6-P10-17", "line_start_colour", {
+      colour: "theme-role", absentOption: "Theme: Brand",
+    }),
+    [entry + "/style/end-colour"]: authoredField("KR6-P10-18", "line_end_colour", {
+      colour: "theme-role", absentOption: "Theme: Success",
+    }),
+    [entry + "/style/card-around-it"]: cardBinding(entry),
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
+    [entry + "/animation/line-draws"]: authoredField("KR6-P10-19", "line_draws", {
+      absentOption: "Left to right", valueMap: [
+        { option: "Left to right", stored: "left_to_right" }, { option: "Appears at once", stored: "instant" },
+      ],
+    }),
+    [entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes"]: chartWidget(
+      entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes", "toggle",
+      ["props.dyn.chart.redraw"], { path: "props.dyn.chart.redraw", fallback: true }),
   },
-  pendingReasons: {
-    [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
-    // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
-    [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
-    [entry + "/style/start-colour"]: endpointColours,
-    [entry + "/style/end-colour"]: endpointColours,
-    [entry + "/style/card-around-it"]: "NEEDS: a Studio action to wrap or unwrap the selected chart in a CardPanel.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio layout action that puts both neighbouring parts in the same row.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The registered option group accepts containers.",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Line chart target for the funnel look actions.",
-    [entry + "/animation/line-draws"]: "NEEDS: an instant-draw setting on a line Visual. Its fill duration is at least 0.2 seconds.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Section visual timing supports advance and unlock.",
-    [entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes"]: "NEEDS: a stored redraw choice. The chart refreshes automatically on an answer change.",
-    [entry + "/action/events-it-sends"]: "NEEDS: a link to the selected funnel's Event plan in its Connectors tab.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { "Visual:line": entry },
 };

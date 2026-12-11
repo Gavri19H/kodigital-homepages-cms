@@ -50,10 +50,26 @@ describe("answer media validation and projection", () => {
     ["missing size", { size: undefined }, "size"],
     ["false bleed", { bleed: false }, "bleed"],
     ["an array of items", { items: [] }, "items"],
-    ["missing items on buttons", { items: undefined }, "items"],
-    ["empty items on buttons", { items: {} }, "items"],
   ] as const)("rejects %s", (_reason, invalid, path) => {
     expect(group.validate({ ...layout, items, ...invalid }, question)).toMatchObject([{ path }]);
+  });
+
+  // FULL-W1 (M1): answer-media settings with no answer media on a Choice are "None", as on Yes / No — a Look change
+  // on a Walk question that stores place + size with no items saves, and the stored bytes are kept.
+  it.each([
+    ["missing items on buttons", { ...layout }],
+    ["undefined items on buttons", { ...layout, items: undefined }],
+    ["empty items on buttons", { ...layout, items: {} }],
+  ] as const)("treats %s as no answer pictures and keeps the stored value", (_reason, stored0) => {
+    const value: Record<string, unknown> = { ...stored0 };
+    const stored = structuredClone(value);
+    expect(group.validate(value, question)).toEqual([]);
+    expect(group.project(value, question)).toBeUndefined();
+    expect(group.serverAttrs!(value, question)).toEqual({});
+    const html = '<button type="button" data-lg-choice="trail">Hiking</button>';
+    expect(group.previewMarkup!(value, question, html)).toBe(html);
+    expect(value).toStrictEqual(stored);
+    expect(Object.keys(value)).toEqual(Object.keys(stored));
   });
 
   it.each([

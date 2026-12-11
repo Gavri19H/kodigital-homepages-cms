@@ -11,6 +11,7 @@ import { ACTION_OPEN_POPUP } from "../src/public/leadgen/dynamic/shared/actions"
 import publicRoutes from "../src/public/leadgen/runtime-routes";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { call } from "./helpers/x06-a2-sqlite";
+import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import { addSite, createDb, hasSqlite, makeEnv, type SqliteDb } from "./helpers/x06-ai-kit";
 
 const html = "Read Terms & Conditions, meet our partners, see details or visit Help. Terms & Conditions again. <em>Kept</em>";
@@ -39,7 +40,9 @@ afterEach(() => {
 
 it("opts in only a LegalNote that stores the group, including when it first appears on a later screen", () => {
   expect(dynOptionGroups().find(group => group.key === "legal")).toMatchObject({
-    lane: "legal", forTypes: ["LegalNote"], packs: ["legal"],
+    // R6-P06 (r6-p06/index.ts) extends the group to a Text part with the Legal role (its pop-up text); readLegal still
+    // refuses any other TextBlock (asserted below).
+    lane: "legal", forTypes: ["LegalNote", "TextBlock"], packs: ["legal"],
   });
   const plain = toPublicComponent(note());
   const styled = toPublicComponent(note(legal));
@@ -192,8 +195,10 @@ it("links the first matching words in reading order and keeps the disclosure and
   expect(details.children.map(el => el.tagName)).toEqual(["SUMMARY", "DIV"]);
   expect(details.querySelector("summary.lg-disclosure")?.textContent).toBe(disclosure.label);
   expect(details.querySelector("div.lg-disclosure-panel")?.textContent).toBe(disclosure.text);
-  expect(root.querySelector("em,b")).toBeNull();
-  expect(root.textContent).toBe(html.replace(disclosure.label, disclosure.label + disclosure.text));
+  // FULL-FF P06: the note's rich copy is drawn as the safe html the editor allows (here <em>), never as literal tags.
+  expect(root.querySelector("em")?.textContent).toBe("Kept");
+  expect(root.querySelector("b")).toBeNull();
+  expect(root.textContent).toBe(html.replace(disclosure.label, disclosure.label + disclosure.text).replace(/<\/?em>/g, ""));
   expect(doc.querySelector('[data-question-id="plain_copy"]')?.innerHTML).toBe(miniDocument(render(note())).querySelector(".lg-legal")?.innerHTML);
   expect(doc.head?.textContent).toContain('[data-legal-link-colour="brand_secondary"]{--lg-legal-link-colour:var(--lg-dyn-role-brand_secondary,');
   expect(doc.head?.textContent).toMatch(/text-decoration:\s*underline/);
@@ -203,8 +208,68 @@ it("links the first matching words in reading order and keeps the disclosure and
   boot();
   expect(root.querySelector("details[open]")).toBe(details);
   expect(root.querySelectorAll("a")).toHaveLength(2);
+  expect(root.querySelectorAll(".lg-legal-link")).toHaveLength(4);
   button.click();
   expect(openPopup.mock.calls).toEqual([[{ section: popup.popup, via: "link" }]]);
+});
+
+// FULL-FF P06: LegalNote html saved as rich text (the older editor's bold / italic / links / paragraphs).
+const rich = '<p>Read about our <strong>partners</strong> and our sponsors.</p><script src="x.js"></script>' +
+  '<p>See <a href="javascript:alert(1)" onclick="x()">Help</a> or <a href="/terms">our terms</a>.</p><img src=x onerror=alert(1)>';
+const richLinks = { links: [
+  { label: "partners", to: "text_popup", text: "Partner notice." },
+  { label: "sponsors", to: "text_popup", text: "Sponsor notice." },
+  { label: "terms", to: "site_page", page: "terms" },
+] };
+function noteHtml(markup: string) {
+  return miniDocument(`<html><body>${markup}</body></html>`).querySelector(".lg-legal")!;
+}
+
+it("draws a linked note's rich copy as safe html for visitors and keeps legacy and lanes-off notes escaped", () => {
+  const markup = render(note(richLinks, rich));
+  expect(markup).toContain("<p>Read about our <strong>partners</strong> and our sponsors.</p>");
+  expect(markup).toContain('<a href="/terms">our terms</a>');
+  expect(markup).not.toMatch(/<script|onerror|onclick|javascript:|<img/i);
+  expect(markup).not.toContain("&lt;p&gt;");
+  expect(noteHtml(markup).querySelectorAll("p")).toHaveLength(2);
+  // No legal group (classic) or the lanes off: today's escaped text, byte for byte.
+  expect(render(note(undefined, rich))).toContain("&lt;p&gt;Read about our &lt;strong&gt;");
+  const on = render(note(richLinks, rich));
+  __resetDynamicRegistryForTests();
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", true);
+  expect(render(note(richLinks, rich))).toBe(render(note(undefined, rich)));
+  expect(on).not.toBe(render(note(undefined, rich)));
+});
+
+it("draws the script-free preview of a rich note with its disclosures inside the text, outside its own links", () => {
+  const part = note({ links: [...richLinks.links, { label: "our terms", to: "text_popup", text: "Never inside a link." }] }, rich);
+  const markup = withPlainMediaUrls(() => render(part));
+  // A browser closes an open <p> at <details>: the paragraph holding a disclosure is a block with p margins instead.
+  expect(markup).toContain('<div data-lg-legal-p style="margin:1em 0">Read about our <strong><details');
+  expect(markup).toContain("<p>See <a>Help</a> or");
+  const root = noteHtml(markup);
+  const previews = root.querySelectorAll("[data-lg-legal-preview]");
+  expect(previews.map(details => details.querySelector("summary")?.textContent)).toEqual(["partners", "sponsors"]);
+  expect(root.querySelector("strong details summary")?.textContent).toBe("partners");
+  expect(previews[1]!.querySelector(".lg-disclosure-panel")?.textContent).toBe("Sponsor notice.");
+  // An unsafe address is dropped from the copy's own link (its words stay); the safe one keeps its href.
+  expect(root.querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")])).toEqual([["Help", null], ["our terms", "/terms"]]);
+  expect(markup).not.toMatch(/<script|onerror|javascript:/i);
+});
+
+it("links the words of a rich note in place for visitors and replaces the preview disclosures on repeat", async () => {
+  const { root, boot } = await visitor(note(richLinks, rich));
+  expect(root.querySelectorAll("p")).toHaveLength(2);
+  expect(root.querySelector("strong details.lg-disclosure-wrap summary")?.textContent).toBe("partners");
+  expect(root.querySelectorAll("details").map(d => d.querySelector(".lg-disclosure-panel")?.textContent))
+    .toEqual(["Partner notice.", "Sponsor notice."]);
+  // "terms" sits inside the copy's own link, so it is not linked again (links never nest).
+  expect(root.querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")])).toEqual([["Help", null], ["our terms", "/terms"]]);
+  expect(root.textContent).toBe("Read about our partnersPartner notice. and our sponsorsSponsor notice..See Help or our terms.");
+  expect(root.textContent).not.toContain("<");
+  boot();
+  expect(root.querySelectorAll("details")).toHaveLength(2);
+  expect(root.querySelectorAll("[data-lg-legal-row]")).toHaveLength(2);
 });
 
 it("keeps live answer spans inside and beside linked words when the variable pack refills the note", async () => {

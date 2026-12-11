@@ -1,5 +1,19 @@
 import { escapeHtml } from "../../../../editor/sanitize";
+import type { FunnelTokenRole } from "../../designs/theme";
+import { tileRevealRow } from "../r6-p05/highlight";
 import { HIGHLIGHT_LOOKS, HIGHLIGHT_TILES_PER_ROW, projectHighlightProps, type BigNumberProps, type HighlightTile } from "./model";
+
+// W2-F (conductor ruling C-7): a picked Panel colour fills the Solid panel. Its
+// text takes the theme's pairing, as a Solid card does (l3/options.ts
+// LIGHT_CARD_ROLES): a light surface keeps the main text, a strong colour takes
+// the button text colour.
+const LIGHT_PANEL_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>([
+  "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
+]);
+function panelColour(role: FunnelTokenRole): string {
+  const text = LIGHT_PANEL_ROLES.has(role) ? "text_primary" : "button_primary_text";
+  return `;background-color:var(--lg-dyn-role-${role});color:var(--lg-dyn-role-${text})`;
+}
 
 function text(value: unknown): string {
   return typeof value === "string" ? escapeHtml(value) : "";
@@ -32,14 +46,15 @@ export function renderHighlight(node: Record<string, unknown>): string {
 
   // The section renderer supplies the data-lg-dyn host. The figure carries
   // the saved look and the same visibility hook used by other conditional parts.
-  const appearance = node.props as Pick<BigNumberProps, "look" | "tiles_per_row"> | undefined;
+  const appearance = node.props as (Pick<BigNumberProps, "look" | "tiles_per_row"> & { dyn?: { highlight_style?: unknown } }) | undefined;
   const look = HIGHLIGHT_LOOKS.find(option => option === appearance?.look);
   const tiles = HIGHLIGHT_TILES_PER_ROW.find(count => count === appearance?.tiles_per_row);
   const lookAttr = look ? ` data-hl-look="${look}"` : "";
   const tilesAttr = tiles ? ` data-hl-tiles="${tiles}"` : "";
   const ruleAttr = node.conditional !== undefined && typeof node.question_id === "string" && node.question_id
     ? ` data-lg-node="${escapeHtml(node.question_id)}"` : "";
-  const panel = look === "solid_panel" ? ";background-color:var(--lg-dyn-role-brand_primary,var(--lg-primary))" : "";
+  const panel = look !== "solid_panel" ? "" : props.panel_colour ? panelColour(props.panel_colour)
+    : ";background-color:var(--lg-dyn-role-brand_primary,var(--lg-primary))";
 
   const value = numberSlot(number) + (number_to ? "–" + numberSlot(number_to) : "");
   const label = text(props.label);
@@ -48,7 +63,7 @@ export function renderHighlight(node: Record<string, unknown>): string {
     `${smallLine ? `<small>${smallLine}</small>` : ""}</figcaption>` : "";
   let row = "";
   if (tiles_under_number) {
-    row = `<div data-hl-tile-row>${tiles_under_number.map(tile => renderTile(tile, props.inside_tile)).join("")}</div>`;
+    row = tileRevealRow(tiles_under_number.map(tile => renderTile(tile, props.inside_tile)).join(""), appearance?.dyn?.highlight_style);
     // Other figure looks can also have tiles. Scope the existing tile grid to just their row.
     if (look !== "tiles_row" && look !== "number_and_tiles") {
       row = `<div class="lg-dyn-highlight" data-hl-look="number_and_tiles"${tilesAttr}>${row}</div>`;

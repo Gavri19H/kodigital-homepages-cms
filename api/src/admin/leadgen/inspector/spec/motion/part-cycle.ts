@@ -1,23 +1,25 @@
+import { chartField, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-cycle";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
 const wordsAppear = entry + "/animation/words-appear";
 const wordsList = entry + "/content/words-in-the-loop-3-to-8";
 // l6/visual-model.ts:78,466–468: 3 to 8 words, each { label, lit }. Always/Never store { always: true } / { never: true }
-// (visual-model.ts:267); an answer rule ({ var, op, value }) is kept as Custom (kept) in its cell.
+// (visual-model.ts:267); R5-E: an answer rule ({ var, op, value }, visual-model.ts:255–287) is shown and edited by name.
 const wordsConfig = {
   mode: "values", path: "props.cycle.nodes", min: 3, max: 8,
   // An older Visual can omit cycle (visual-model.ts:532–536); its first rows are saved inside the neutral default.
   parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
   row: { fields: [
     { key: "label", label: "Word", kind: "text" },
-    { key: "lit", label: "Lights up when", kind: "choice", options: [
+    { key: "lit", label: "Lights up when", kind: "answer-rule", options: [
       { label: "Always", stored: { always: true } }, { label: "Never", stored: { never: true } },
     ] },
   ] },
@@ -35,6 +37,8 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/style/lit-words"]: chartField("KR6-P10-10", "lit_colour", { colour: "theme-role", absentOption: "Theme: Accent" }),
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
     [wordsList]: {
       kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path, wordsConfig.parent.path], config: wordsConfig,
     } satisfies WidgetBinding,
@@ -94,15 +98,6 @@ export const part: EntrySpecPart = {
       valueMap: [{ option: "Once", stored: "once" }, { option: "A glow keeps travelling round the loop", stored: "glow_keeps_travelling_round" }],
     },
   },
-  pendingReasons: {
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions for applying and saving a Visual look.",
-    [entry + "/style/lit-words"]: "NEEDS: a part-level highlight role. Lit words read the theme's visuals.highlight, while featureColor changes the lines.",
-    [entry + "/style/more-placement/height"]: "NEEDS: the Studio height picker with its custom pixel measurement.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio row editor to assign the same layout.row to both parts.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Visual funnel-default target and its apply/reset actions.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: an editor for the completion action and its destination. Continue timing belongs to the screen.",
-    [entry + "/action/events-it-sends"]: "NEEDS: the link to this funnel's Event plan. The section Studio has no Event plan anchor.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { "Visual:cycle": entry },
 };

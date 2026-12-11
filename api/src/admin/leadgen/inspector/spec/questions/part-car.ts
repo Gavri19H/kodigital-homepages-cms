@@ -1,3 +1,4 @@
+import { iconColour, questionField } from "../../widgets/r6/p04-ids";
 import { VEHICLE_SOURCE_TYPES } from "../../../../../leadgen/vehicles/props";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
@@ -5,6 +6,7 @@ import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
 import { vehicleSource, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-car";
 const ids = allControlsOf([entry]);
@@ -49,8 +51,19 @@ const answerTextTypes = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
 const spacing = getFunnelDesign(null).spacing; // Studio's curatedTokenOptions, ui-section-studio.ts:1849.
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("picked-answer-looks")]: questionField(control("picked-answer-looks"), "car-marker", "props.dyn.field_appearance", ["props.selected_marker"]),
+  [control("question-label-on-the-page")]: questionField(control("question-label-on-the-page"), "car-label", "props.dyn.choice_look"),
+  [control("show-each-answer-s-small-line-under-its-label")]: questionField(control("show-each-answer-s-small-line-under-its-label"), "car-subtitles",
+    "props.dyn.field_appearance", ["props.dyn.choice_look"]),
+  [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Brand"),
+  [control("answer-text-colour")]: existing("props.choice_text.text_color_role", "components/content-schema.ts:2831", {
+    colour: "theme-role", absentOption: "Theme: Text", clears: ["props.choice_text.text_color_hex"],
+    // Card answers store the existing choice_text role (same types as the answer-text rows below); the two dropdowns
+    // store theirs in field_appearance.
+    forTypes: answerTextTypes,
+    typePaths: { DropdownQuestion: "props.dyn.field_appearance.text_colour", SearchableDropdownQuestion: "props.dyn.field_appearance.text_colour" },
+  }),
   [source]: { ...vehicle, covers: [source, ...Object.keys(vehicleRows)], config: { ...vehicle.config, rows: vehicleRows } },
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("style/look")]: {
     kind: "scalar", owner: "part", path: "props.dyn.choice_look.car_look", key: "K5a-22", seed: "drawn",
@@ -107,7 +120,9 @@ const bindings: Record<ControlId, Binding> = {
   [mapping]: {
     kind: "widget", widget: offerMap, owner: "section", owns: ["answer_maps"], covers: [mapping, sendAs],
     // Each button already identifies its offer, field and answer key (ui-section-studio.ts:12193–12196).
-    config: { use: offerMap, rows: { [sendAs]: "[data-quickmap-sendas]" } },
+    // X3: with several mapped offers each Name/ID pair is captioned with its offer (ui-section-studio.ts:20740).
+    config: { use: offerMap, rows: { [sendAs]: "[data-quickmap-sendas]" },
+      captions: { [sendAs]: { from: "[data-inspector-map-offer]", name: ":scope > span" } } },
   },
   [after]: { kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [after], owns: ["props.dyn.after_answer"] },
   [control("message-look")]: existing("dyn.toast.style", "dynamic/l5/looks.ts:32", {
@@ -123,30 +138,12 @@ const bindings: Record<ControlId, Binding> = {
   [control("stays-for")]: existing("dyn.popups.toast_seconds", "dynamic/l7/theme-popups.ts:37", {
     owner: "theme", number: { min: 2, max: 10, step: 0.1 },
   }),
+  // W3 + P04 (FULL-INT merge): "Question label on the page" is P04's car-label row above (one binding per row).
 };
 
-const layoutRow = "NEEDS: L1-G3-11 to connect this row to the Answer layout editor. Clearing the last setting must remove choice_look.";
-const reveal = "NEEDS: K5a-05/K5a-06 answer reveal editor. All together must clear both the reveal and gap. Dropdowns currently reject limit.";
-const pendingReasons: Record<ControlId, string> = {
-  [control("style/width")]: "NEEDS: the measured canvas width for Custom (drag the edge).",
-  [control("picked-answer-looks")]: "NEEDS: a part-level Outline choice. The selected_marker setting supports wash and mark.",
-  [control("question-label-on-the-page")]: layoutRow,
-  [control("show-each-answer-s-small-line-under-its-label")]: layoutRow,
-  [control("icon-colour")]: "NEEDS: a vehicle icon that consumes design_overrides.iconColor. Make cards draw database logos and year cards omit the icon.",
-  [control("answer-text-colour")]: "NEEDS: a theme-role picker that also clears the mutually exclusive saved choice_text.text_color_hex.",
-  [control("more-style/height")]: "NEEDS: the measured canvas height for Custom (drag the edge).",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement to assign a shared row ID to adjacent parts and enforce the three-part limit.",
-  [control("answers-come-in")]: reveal,
-  [control("animation/gap-between-answers")]: reveal,
-  [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 wrong-answer motion validator.",
-  [control("wait-before-moving-on")]: "NEEDS: L1-G3-11 to connect this row to the delay picker in After an answer.",
-  [control("pop-up-to-open")]: "NEEDS: L1-G3-11 to connect this row to the saved pop-up picker in After an answer.",
-  [control("only-after-these-answers")]: "NEEDS: vehicle answer IDs for the popup_for picker and validator. They currently read typed choices.",
-  [control("next-screen-per-answer")]: "NEEDS: K5a-11 screen picker for vehicle answer IDs. Only the Any answer fallback validates without typed choices.",
-  [control("message-per-answer")]: "NEEDS: vehicle answer IDs for the per-answer message editor and validator. They currently read typed choices.",
-};
+const pendingReasons: Record<ControlId, string> = {};
 
 export const part: EntrySpecPart = {
-  entry, bindings, pendingReasons,
+  entry, bindings, pendingReasons: mechanismRows("part-car", pendingReasons, "INLINE"),
   typeMap: Object.fromEntries(Array.from(VEHICLE_SOURCE_TYPES, type => [`${type}?props.choice_source=vehicle`, entry])),
 };

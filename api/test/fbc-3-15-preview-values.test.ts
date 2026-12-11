@@ -70,13 +70,25 @@ function studio(content = contentOf(), localStorage = storage()) {
   const surface = miniDocument(frame.getAttribute("srcdoc")!);
   Object.assign(frame, { contentDocument: surface });
   const region = surface.getElementById("lg-studio-canvas-render")!;
+  // Several Studio scripts observe the canvas region (the saved-value chips, slice P02's multi-select unit switch):
+  // observers.get(node) runs every callback observing that node, as a mutation would.
   const observers = new Map<MiniNode, () => void>();
+  const watching = new Map<MiniNode, Set<() => void>>();
   class MutationObserver {
     constructor(private callback: () => void) {}
     observe(node: MiniNode, options: { childList?: boolean }) {
-      if (options.childList) observers.set(node, this.callback);
+      if (!options.childList) return;
+      const set = watching.get(node) ?? new Set<() => void>();
+      set.add(this.callback);
+      watching.set(node, set);
+      observers.set(node, () => { for (const cb of [...set]) cb(); });
     }
-    disconnect() { for (const [node, cb] of observers) if (cb === this.callback) observers.delete(node); }
+    disconnect() {
+      for (const [node, set] of watching) {
+        set.delete(this.callback);
+        if (!set.size) { watching.delete(node); observers.delete(node); }
+      }
+    }
   }
   // Boot the served Studio island up to its first preview request, including the actual save serializer.
   const firstPaint = SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint");

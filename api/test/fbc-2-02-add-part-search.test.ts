@@ -118,7 +118,11 @@ describe("stored part types resolve back to their catalogue entries", () => {
     const reason = !registered.has(seed.type) ? "type not registered at HEAD"
       : !mapped.has(id) ? "entry not in any spec typeMap at HEAD" : "";
     it.skipIf(!!reason)(`${id} (${seed.type})${reason ? " — " + reason : ""}`, () => {
-      expect(entryForNode({ type: seed.type, props: seed.defaultProps })).toBe(id);
+      // A seed with child types is stored with those children (the Contact tile's three boxes); P04 H4 routes a saved
+      // Contact by its children, so the stored node carries them (a bare Stack is a Group).
+      const children = seed.childTypes?.map(type => ({ type }));
+      const node = { type: seed.type, props: seed.defaultProps, ...(children && { children }) };
+      expect(entryForNode(node)).toBe(id);
     });
   }
 });

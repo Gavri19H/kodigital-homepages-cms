@@ -1,7 +1,9 @@
+import { liveText, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding, WidgetBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-date";
 const controls = allControlsOf([entry]);
@@ -36,6 +38,9 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
+    [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
+    [control("line")]: liveText(control("line"), "line"),
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:514", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:514", { absentOption: "" }),
@@ -118,18 +123,7 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
   },
-  pendingReasons: {
-    [control("kind-of-answer")]: "NEEDS: L1-G3-10 follow-up for the Studio's eight answer formats. The catalogue select lists no options, and check 5 rejects every swap option on it.",
-    [control("line")]: "NEEDS: L5b-22 (K5b-06) and a live-line editor that stores picked calculation references with the text.",
-    [control("icon-in-the-box")]: "NEEDS: the Studio leading-icon picker for props.icon. The catalogue select has no options for a value map.",
-    [control("saved-looks")]: "NEEDS: L1-G3-6 handlers for Apply a saved look and Save this look.",
-    [control("width")]: "NEEDS: the canvas width picker for design_overrides.size.width. Custom (drag the edge) stores the measured pixel width.",
-    [control("height")]: "NEEDS: the canvas height picker for design_overrides.size.height. Custom (drag the edge) stores the measured pixel height.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row-pairing action. It assigns a shared row to neighbouring parts and enforces the three-part limit.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) to validate and project wrong-answer motion on Date.",
-    [control("then-go-to")]: "NEEDS: L1-G3-11 destination picker for K5a-11. The typed answer stores a screen public ID under the wildcard in after_answer.go_to.",
-    [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) and a message editor that preserves the picked variable spans.",
-  },
+  pendingReasons: mechanismRows("part-date", {}, "INLINE"),
   // The Date tile in parts-questions.ts already maps DateQuestion to this entry.
   typeMap: {},
 };

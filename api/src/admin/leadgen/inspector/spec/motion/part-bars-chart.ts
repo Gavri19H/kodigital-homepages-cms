@@ -1,9 +1,11 @@
+import { cardBinding, chartField, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-bars-chart";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
@@ -36,12 +38,49 @@ function barKey(id: string): ScalarBinding {
   return { ...visual, key: key.id, path: key.path, ...(key.drawnStart !== undefined && { seed: "drawn" }) };
 }
 
-const limit = "NEEDS: a Visual bar limit. The limit group's ranked rows belong to container children (l3/options.ts:500–540).";
+function barPicker(suffix: string, mode: string, ...owns: string[]): WidgetBinding {
+  return { kind: "widget", owner: "part", forTypes: ["Visual"], widget: "r6-p10-2", covers: [entry + suffix], owns, config: { mode } };
+}
+
+const order = entry + "/content/order";
+const answer = "/content/answer-whose-taps-set-the-order";
+const colour = "/style/colour";
+const ends = "/style/first-last";
+const limitNumber = { min: 1, max: 8, step: 1 };
 
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [order]: {
+      ...barKey("K7a-24"), absentOption: "As built", parent: barsConfig.parent,
+      valueMap: [
+        { option: "Biggest first", stored: "biggest_first" },
+        { option: "By tap order of an answer", stored: "tap_order" },
+      ],
+    },
+    [entry + answer]: barPicker(answer, "bar-answer", "props.dyn.chart.bar_answer", "props.bars.items"),
+    [entry + "/content/show-at-most"]: chartField("KR6-P10-05", "bar_max", { number: limitNumber, absentOption: "5" }),
+    [entry + "/content/show-at-least-fills-with-the-first-hidden-bars"]:
+      chartField("KR6-P10-06", "bar_min", { number: limitNumber, absentOption: "3" }),
+    [entry + colour]: barPicker(colour, "bar-colour", "props.dyn.chart.bar_colour", "props.bars.items"),
+    [entry + ends]: barPicker(ends, "bar-ends", "props.dyn.chart.bar_ends"),
+    [entry + "/style/bar-thickness"]: chartField("KR6-P10-09", "bar_thickness", {
+      absentOption: "Medium", valueMap: [
+        { option: "Thin", stored: "thin" }, { option: "Medium", stored: "medium" }, { option: "Thick", stored: "thick" },
+      ],
+    }),
+    [entry + "/style/card-around-it"]: cardBinding(entry),
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
+    [entry + "/animation/bars-grow"]: chartField("KR6-P10-01", "bar_grow", {
+      absentOption: "One after another", valueMap: [
+        { option: "All together", stored: "together" }, { option: "One after another", stored: "one_by_one" },
+      ],
+    }),
+    [entry + "/animation/each-bar-takes"]:
+      chartField("KR6-P10-02", "bar_seconds", { number: { min: 0.1, max: 60, step: 0.05 }, absentOption: "0.8" }),
+    [entry + "/animation/gap-between-bars"]:
+      chartField("KR6-P10-03", "bar_gap", { number: { min: 0, max: 5, step: 0.05 }, absentOption: "0.15" }),
     // l6/visual-model.ts:306 requires a boolean even when shares are off.
     [entry + "/content/show-as-shares-of-100"]: existing("props.bars.shares"),
     // l6/visual-model.ts:264 requires an explicit display choice in fill.
@@ -87,25 +126,6 @@ export const part: EntrySpecPart = {
     // l3/options.ts:162–174 accepts an authored {} and preserves options such as from and seconds.
     [entry + "/animation/numbers-count-up-with-the-bars"]: { ...barKey("K7a-19"), presence: { on: {} } },
   },
-  pendingReasons: {
-    [entry + "/content/order"]: "NEEDS: tap order on Visual. K7a-24 accepts Biggest first only. The tap-order choice needs a ranked container and a picked answer.",
-    [entry + "/content/answer-whose-taps-set-the-order"]: limit,
-    [entry + "/content/show-at-most"]: limit,
-    [entry + "/content/show-at-least-fills-with-the-first-hidden-bars"]: limit,
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions for applying and saving a Visual look.",
-    [entry + "/style/colour"]: "NEEDS: Visual colour modes for a single colour, position and per-bar colours.",
-    [entry + "/style/first-last"]: "NEEDS: two theme-role endpoints for the bars. The existing featureColor overrides one line colour.",
-    [entry + "/style/bar-thickness"]: "NEEDS: a bar thickness field. The drawer uses theme spacing.",
-    [entry + "/style/card-around-it"]: "NEEDS: a card wrapper editor. The card is a parent component.",
-    [entry + "/style/more-placement/height"]: "NEEDS: the Studio height picker with its custom pixel measurement.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio row editor to assign the same layout.row to both parts.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Visual funnel-default target and its apply/reset actions.",
-    [entry + "/animation/bars-grow"]: "NEEDS: a Visual bar reveal mode. The drawer staggers the rows by rank.",
-    [entry + "/animation/each-bar-takes"]: "NEEDS: per-bar duration. props.fill.seconds times the whole chart.",
-    [entry + "/animation/gap-between-bars"]: "NEEDS: a per-bar animation gap. The container reveal gap applies to child parts.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: an editor for the completion action and its destination. Continue timing belongs to the screen.",
-    [entry + "/action/events-it-sends"]: "NEEDS: the link to this funnel's Event plan. The section Studio has no Event plan anchor.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { "Visual:bars": entry },
 };

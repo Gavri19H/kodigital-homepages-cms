@@ -222,7 +222,7 @@ describe("saved offer and section bindings", () => {
       vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue(files);
     }
     const { client, document } = openInspector<OfferDoc>(product);
-    client.populate(product, legacy, { owner: "offer" });
+    client.populate(product, legacy, { owner: "product-offer" });
     const field = document.querySelector(`[data-insp-control="${planSource}"]`)!;
     const kept = field.querySelector("[data-insp-custom-kept]")!;
     expect(kept.textContent).toBe("Custom (kept)");

@@ -1,0 +1,275 @@
+// Inspector widgets of full-editor slice M04 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
+// Register only the ids listed in ./m04-ids.ts, in that order.
+//
+// "r6-m04" — the part Height control: Auto / Small / Medium / Large / Custom (drag the edge), stored at today's
+// design_overrides.size.height (components/content-schema.ts:597-599). Custom is set on the Studio canvas: a handle on
+// the selected part's bottom edge. Dragging it previews the height; dropping writes { custom_px } (the dragged box
+// height, 4 px grid, 4-600 px: the save validator's range). A press without movement writes nothing.
+// Visitor, canvas and Play drawing: dynamic/r6-m04/height.ts (server markup).
+import { registerInspectorWidget } from "../../adapter";
+import { HEIGHT_PX_GRID, HEIGHT_PX_MAX, HEIGHT_PX_MIN } from "../../../../../public/leadgen/dynamic/r6-m04/height";
+import { IDS } from "./m04-ids";
+
+export const WIDGET_ID = IDS[0]!;
+export const HEIGHT_OPTIONS = ["Auto", "Small", "Medium", "Large", "Custom (drag the edge)"] as const;
+
+function heightHtml(): string {
+  const buttons = HEIGHT_OPTIONS.map(option =>
+    `<button type="button" data-insp-option="${option}" aria-label="${option}" aria-pressed="false">${option}</button>`).join("");
+  return `<div class="studio-segmented lg-insp-chips" role="group" aria-label="Height">${buttons}</div>`
+    + `<p class="form-help" data-m04-height-note hidden></p>`;
+}
+
+registerInspectorWidget({
+  id: WIDGET_ID,
+  lane: "6a",
+  owns: ["design_overrides.size"],
+  source: {
+    kind: "script",
+    html: heightHtml,
+    script: `
+  var M04_ID = '${WIDGET_ID}';
+  var M04_CUSTOM = 'Custom (drag the edge)';
+  var M04_PRESETS = { Small: 'small', Medium: 'medium', Large: 'large' };
+  var M04_MIN = ${HEIGHT_PX_MIN}, M04_MAX = ${HEIGHT_PX_MAX}, M04_GRID = ${HEIGHT_PX_GRID};
+  // presets.ts sizes these on an inner box: each answer, the text box or the select (dynamic/r6-m04/height.ts).
+  var M04_ANSWERS = { ButtonAnswerGroup: 1, TwoButtonYesNo: 1, IconCardAnswerGrid: 1, ImageCardAnswerGrid: 1, MultiChoiceCardGroup: 1 };
+  var M04_INPUTS = { FreeTextQuestion: 1, NumberInputQuestion: 1, EmailInputQuestion: 1, PhoneInputQuestion: 1, DateQuestion: 1, ZIPInputQuestion: 1 };
+  var M04_SELECTS = { DropdownQuestion: 1, SearchableDropdownQuestion: 1 };
+  var m04Active = null; // { slot, qid, type } of the shown Height control, else null
+  var m04Handle = null, m04Doc = null, m04Observer = null, m04Dragging = false, m04Queued = false;
+  // A part can show two Height controls on the same stored field (the picture's Style › Height and its
+  // More placement › Height): the handle follows the one last used, and an edit repaints the other.
+  var m04Last = null;
+
+  function m04Snap(px) {
+    return Math.max(M04_MIN, Math.min(M04_MAX, Math.round(px / M04_GRID) * M04_GRID));
+  }
+  function m04Size(record) {
+    var size = readPath(record, 'design_overrides.size');
+    return size && typeof size === 'object' && !Array.isArray(size) ? size : undefined;
+  }
+  function m04Caption(height) {
+    if (height === undefined) return 'Auto';
+    if (height && typeof height === 'object' && typeof height.custom_px === 'number') return M04_CUSTOM;
+    var found = null;
+    Object.keys(M04_PRESETS).forEach(function (caption) { if (M04_PRESETS[caption] === height) found = caption; });
+    return found;
+  }
+  function m04Paint(slot) {
+    var caption = m04Caption(slot.m04Value);
+    Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === caption));
+    });
+    var note = slot.querySelector('[data-m04-height-note]');
+    if (!note) return;
+    var value = slot.m04Value;
+    var text = '';
+    if (caption === M04_CUSTOM) text = value.custom_px + ' px. Drag the bottom edge of the part on the canvas to change it.';
+    else if (slot.m04Hint) text = 'Drag the bottom edge of the part on the canvas.';
+    else if (caption === null) text = 'Kept: ' + JSON.stringify(value) + '. Pick a height to replace it.';
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  function m04Edit(slot, value) {
+    if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
+    slot.m04Value = value === undefined ? undefined : cloneRecord(value);
+    slot.m04Hint = false;
+    m04Paint(slot);
+    onInput(slot.m04ControlId);
+    m04Siblings(slot).forEach(function (other) {
+      other.m04Value = slot.m04Value === undefined ? undefined : cloneRecord(slot.m04Value);
+      other.m04Hint = false;
+      m04Paint(other);
+    });
+    return true;
+  }
+  function m04Siblings(slot) {
+    var entry = slot.closest('[data-insp-entry]');
+    if (!entry) return [];
+    return Array.prototype.filter.call(entry.querySelectorAll('[data-insp-widget-slot="' + M04_ID + '"]'), function (other) {
+      return other !== slot && other.m04ControlId;
+    });
+  }
+
+  // --- canvas: the bottom-edge handle of the selected part -------------------------------------------------
+  function m04FrameDoc() {
+    return typeof canvasFrameDoc === 'function' ? canvasFrameDoc() : null;
+  }
+  function m04PartEl(doc, active) {
+    if (!doc || !active || !active.qid || !doc.querySelectorAll) return null;
+    var found = null;
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-question-id]'), function (el) {
+      if (!found && el.getAttribute('data-question-id') === active.qid) found = el;
+    });
+    return found;
+  }
+  // The box the renderer gives the height to (and so the box a drag measures).
+  function m04SizedEl(doc, active) {
+    var el = m04PartEl(doc, active);
+    if (!el) return null;
+    if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
+    if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
+    return el;
+  }
+  function m04Remove() {
+    if (m04Handle && m04Handle.parentNode) m04Handle.parentNode.removeChild(m04Handle);
+    m04Handle = null;
+  }
+  function m04Watch(doc) {
+    if (doc === m04Doc) return;
+    if (m04Observer) m04Observer.disconnect();
+    m04Doc = doc;
+    m04Observer = null;
+    var view = doc.defaultView;
+    if (view && typeof view.MutationObserver === 'function' && doc.body) {
+      m04Observer = new view.MutationObserver(function (records) {
+        var own = records.every(function (record) { return record.target === m04Handle || record.target === doc.body &&
+          Array.prototype.every.call(record.addedNodes.length ? record.addedNodes : record.removedNodes, function (node) { return node === m04Handle; }); });
+        if (!own) m04Queue();
+      });
+      m04Observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    }
+    if (view && view.addEventListener) {
+      view.addEventListener('resize', m04Queue);
+      view.addEventListener('scroll', m04Queue);
+    }
+  }
+  function m04Queue() {
+    // No canvas (a panel opened outside the Studio): nothing to place.
+    if (m04Queued || m04Dragging || typeof canvasFrameDoc !== 'function') return;
+    m04Queued = true;
+    Promise.resolve().then(function () { m04Queued = false; m04Place(); });
+  }
+  function m04Place() {
+    if (m04Dragging) return;
+    var doc = m04FrameDoc();
+    var active = m04Active;
+    var entry = active && active.slot.closest('[data-insp-entry]');
+    if (active && (!entry || entry.hidden || entry !== panel)) active = null;
+    var el = active && m04SizedEl(doc, active);
+    if (!el || !doc.body) { m04Remove(); return; }
+    m04Watch(doc);
+    var rect = el.getBoundingClientRect();
+    if (!m04Handle || m04Handle.ownerDocument !== doc) {
+      m04Remove();
+      m04Handle = doc.createElement('div');
+      m04Handle.setAttribute('data-m04-height-handle', active.qid);
+      m04Handle.setAttribute('role', 'slider');
+      m04Handle.setAttribute('aria-label', 'Height: drag the bottom edge');
+      m04Handle.setAttribute('title', 'Drag to set the height');
+      m04Handle.addEventListener('mousedown', m04Down);
+      m04Handle.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); });
+    }
+    m04Handle.setAttribute('data-m04-height-handle', active.qid);
+    m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
+    m04Handle.style.cssText = 'position:fixed;left:' + Math.round(rect.left + rect.width / 2 - 22) + 'px;top:' + Math.round(rect.bottom - 4) + 'px;'
+      + 'width:44px;height:8px;border-radius:4px;background:#1B3A5C;border:2px solid #fff;box-sizing:content-box;'
+      + 'cursor:ns-resize;z-index:2147483000;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.35)';
+    if (m04Handle.parentNode !== doc.body) doc.body.appendChild(m04Handle);
+  }
+  function m04Down(event) {
+    if (event.button !== undefined && event.button !== 0) return;
+    var doc = m04FrameDoc();
+    var active = m04Active;
+    var el = active && m04SizedEl(doc, active);
+    if (!el) return;
+    event.preventDefault();
+    event.stopPropagation();
+    var frame = typeof canvasFrameEl === 'function' ? canvasFrameEl() : null;
+    var startY = event.clientY;
+    var startHeight = el.getBoundingClientRect().height;
+    var before = { minHeight: el.style.minHeight, boxSizing: el.style.boxSizing };
+    var moved = false;
+    m04Dragging = true;
+    function frameTop(viaParent) {
+      return viaParent && frame && frame.getBoundingClientRect ? frame.getBoundingClientRect().top : 0;
+    }
+    function heightAt(clientY, viaParent) {
+      return m04Snap(startHeight + (clientY - frameTop(viaParent)) - startY);
+    }
+    function move(ev, viaParent) {
+      if (ev.clientY - frameTop(viaParent) === startY && !moved) return;
+      moved = true;
+      // Preview only: the canvas re-renders the saved value from the server after the drop.
+      el.style.boxSizing = 'border-box';
+      el.style.minHeight = heightAt(ev.clientY, viaParent) + 'px';
+      if (m04Handle) {
+        var rect = el.getBoundingClientRect();
+        m04Handle.style.top = Math.round(rect.bottom - 4) + 'px';
+        m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
+      }
+    }
+    function moveInner(ev) { move(ev, false); }
+    function moveOuter(ev) { move(ev, true); }
+    function upInner(ev) { finish(ev, false); }
+    function upOuter(ev) { finish(ev, true); }
+    function cleanup() {
+      doc.removeEventListener('mousemove', moveInner);
+      doc.removeEventListener('mouseup', upInner);
+      document.removeEventListener('mousemove', moveOuter);
+      document.removeEventListener('mouseup', upOuter);
+      m04Dragging = false;
+    }
+    function finish(ev, viaParent) {
+      cleanup();
+      if (!moved) return; // a press without movement writes nothing
+      var px = heightAt(ev.clientY, viaParent);
+      el.style.minHeight = px + 'px';
+      if (!m04Edit(active.slot, { custom_px: px })) {
+        el.style.minHeight = before.minHeight;
+        el.style.boxSizing = before.boxSizing;
+      }
+      m04Queue();
+    }
+    doc.addEventListener('mousemove', moveInner);
+    doc.addEventListener('mouseup', upInner);
+    document.addEventListener('mousemove', moveOuter);
+    document.addEventListener('mouseup', upOuter);
+  }
+  function m04Follow() {
+    // Every panel populate: show the handle only while this part's Height control is on screen.
+    var slots = panel && activeRecord ? Array.prototype.slice.call(panel.querySelectorAll('[data-insp-widget-slot="' + M04_ID + '"]')) : [];
+    var slot = slots.indexOf(m04Last) >= 0 ? m04Last : slots[0];
+    m04Active = slot && slot.m04ControlId ? { slot: slot, qid: activeRecord.question_id, type: activeRecord.type } : null;
+    m04Queue();
+  }
+  on('populate', m04Follow);
+
+  window.__LG_INSPECTOR__.widget(M04_ID, {
+    mount: function (slot, ctx) {
+      slot.m04ControlId = ctx.controlId;
+      slot.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-insp-option]');
+        if (!button || button.disabled || populating) return;
+        var caption = button.getAttribute('data-insp-option');
+        m04Last = slot;
+        if (m04Active && m04Active.slot !== slot) m04Active = { slot: slot, qid: m04Active.qid, type: m04Active.type };
+        if (caption === M04_CUSTOM) {
+          // Custom has no fixed value: the canvas drag supplies the pixels.
+          if (m04Caption(slot.m04Value) !== M04_CUSTOM) { slot.m04Hint = true; m04Paint(slot); }
+          m04Queue();
+          return;
+        }
+        m04Edit(slot, caption === 'Auto' ? undefined : M04_PRESETS[caption]);
+      });
+    },
+    populate: function (record, slot, ctx) {
+      slot.m04ControlId = ctx.controlId;
+      var size = m04Size(record);
+      slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
+      slot.m04Hint = false;
+      m04Paint(slot);
+    },
+    collect: function (scratch, slot) {
+      var size = m04Size(scratch);
+      var next = size ? cloneRecord(size) : {};
+      if (slot.m04Value === undefined) delete next.height;
+      else next.height = cloneRecord(slot.m04Value);
+      // Auto removes the height; an emptied size is removed too (an empty size draws the theme height).
+      writePath(scratch, 'design_overrides.size', Object.keys(next).length ? next : undefined);
+    }
+  });`,
+  },
+});

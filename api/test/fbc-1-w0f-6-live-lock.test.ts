@@ -13,6 +13,7 @@ import * as ui from "../src/admin/leadgen/ui";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniEvent, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
@@ -75,8 +76,11 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     }, capture);
   };
   const script = document.querySelectorAll("script").at(-1)!.textContent;
+  const chunk = await servedWidgetChunk(document, env(db));
   // Run the served Studio island's bootstrap, part lookup, collector and Save listener.
   const { client, part, editors } = runInNewContext([
+    // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+    chunk,
     "(function () {",
     between(script, "  var dataEl =", "  var ROLE_VALUES ="),
     between(script, "  function cloneJson(", "  function clearChildren("),
@@ -206,8 +210,16 @@ it("keeps a new section editable and refuses to open saved keys when usage is un
 });
 
 it("gives disabled action buttons the muted fill and text, including the primary in each pending row", async () => {
-  const document = miniDocument(await page(db, section(12).edit + "?inspector=2"));
   // contract W0F-6, L1-33/L3-17 (L1-INT3-1)
+  // FULL-INT2: the full editor binds every catalogue action row (coverage: pending 0; FH gives each action button a
+  // handler), so the shipped page draws no pending action row. X6 (ruling C-19, never narrow a test): the page is
+  // drawn with the action bindings withheld, so the renderer's own pending path draws those rows, and the original
+  // pin (at least two pending rows, each with disabled buttons) is kept.
+  const files = specs.SPEC_FILES;
+  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue(files.map(file => ({
+    ...file, bindings: Object.fromEntries(Object.entries(file.bindings).filter(([, binding]) => binding.kind !== "action")),
+  })));
+  const document = miniDocument(await page(db, section(12).edit + "?inspector=2"));
   const rows = document.querySelectorAll("[data-insp-pending] .lg-insp-buttons");
   expect(rows.length).toBeGreaterThanOrEqual(2);
   for (const row of rows) {

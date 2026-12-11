@@ -118,6 +118,21 @@ function collectEdits(
     },
   };
 
+  // X1 (M7, C-31 item 4): a removal also removes the parent objects it leaves empty, so default -> change -> back to
+  // default gives the original record. Widgets prune only under props.dyn (up to and including props.dyn); a
+  // catalogue-default row prunes any parent of its path except the part's props object itself.
+  // FULL-U1: a widget's keeps (the funnel-look reset's kind and content paths) are never pruned, nor anything above them.
+  function pruneEmptyDyn(control: ControlId, path: string, anyParent?: boolean, keeps?: readonly string[]): void {
+    if (!anyParent && path.indexOf("props.dyn.") !== 0) return;
+    for (var parent = path.slice(0, path.lastIndexOf(".")); parent.length > 0 && parent !== "props" &&
+        (anyParent || parent.length >= 9); parent = parent.lastIndexOf(".") === -1 ? "" : parent.slice(0, parent.lastIndexOf("."))) {
+      if (keeps && keeps.indexOf(parent) !== -1) return;
+      var left = stored.read(working, parent);
+      if (left === null || typeof left !== "object" || Array.isArray(left) || Object.keys(left as object).length) return;
+      stored.edit(control, parent, undefined);
+    }
+  }
+
   var coveredBy = new Map<ControlId, ControlId>();
   Object.keys(bindings).forEach(function (id) {
     var binding = bindings[id]!;
@@ -140,7 +155,14 @@ function collectEdits(
       if (binding.owns.length && !owns.length) return;
       var scratch: unknown = JSON.parse(JSON.stringify(working));
       runWidget(binding.widget, scratch);
-      owns.forEach(function (path) { stored.edit(control, path, stored.read(scratch, path)); });
+      var keeps = binding.keeps;
+      owns.forEach(function (path) {
+        var next = stored.read(scratch, path);
+        var had = stored.read(working, path) !== undefined;
+        stored.edit(control, path, next);
+        // Only a widget that removed its whole owned group (e.g. the timeline's props.dyn.motion) prunes.
+        if (next === undefined && had) pruneEmptyDyn(control, path, false, keeps);
+      });
       return;
     }
     if (binding.kind !== "scalar") return;
@@ -203,6 +225,7 @@ function collectEdits(
       if (!Number.isFinite(value)) return;
     }
     var candidates = Array.from(scalarPaths.values());
+    var pruneEmpty = binding.pruneEmpty === true;
     candidates.forEach(function (candidate) {
       if (value !== undefined && (candidate === destination || destination.indexOf(candidate + ".") === 0)) return;
       var current = stored.read(working, candidate);
@@ -213,6 +236,8 @@ function collectEdits(
         return other.indexOf(candidate + ".") === 0;
       })) return;
       stored.edit(id, candidate, undefined);
+      // X1 (M7): the default removed its value; a props.dyn object it left empty goes too.
+      if (pruneEmpty) pruneEmptyDyn(id, candidate, true);
     });
     if (binding.clears && !Array.isArray(binding.clears) && typeof picked === "string" && Object.prototype.hasOwnProperty.call(binding.clears, picked)) {
       (binding.clears as Readonly<Record<string, readonly string[]>>)[picked]!.forEach(function (template) {

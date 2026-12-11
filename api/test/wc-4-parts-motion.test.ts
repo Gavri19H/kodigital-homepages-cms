@@ -257,10 +257,10 @@ describe("Cycle: Words in the loop (3 to 8) (walk screens 21 and 37)", () => {
     valid(result.record);
   });
 
-  it("Walk 37: keeps an answer rule as Custom (kept) while its word is renamed", () => {
+  it("Walk 37: keeps an answer rule (shown as the rule, R5-E) while its word is renamed", () => {
     const node = walk37Cycle();
     const ui = listUi(entry, suffix, node);
-    expect(ui.shown(ui.input("Lights up when 4"))).toBe("Custom (kept)");
+    expect(ui.shown(ui.input("Lights up when 4"))).toBe("{answer:q_q_mxdxjicx_k7om} includes any of night_cravings");
     const word = ui.input("Word 4");
     word.value = "Night cravings";
     word.fire("input");

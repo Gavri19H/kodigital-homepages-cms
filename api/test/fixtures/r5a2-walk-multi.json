@@ -1,0 +1,14 @@
+[
+ {
+  "id": 91,
+  "public_id": "lgs_01M99F1BAJV6G0JVQTJ3KRFER3",
+  "section_name": "Walk 07 stress_symptoms",
+  "activity": "Walk challenge",
+  "vertical": "Walking",
+  "headline_text": "Which of these do you experience?",
+  "subheadline_text": null,
+  "continue_mode": "button",
+  "status": "active",
+  "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxjfac_cc7i\",\"props\":{\"role\":\"heading\",\"text\":\"Which of these do you experience?\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mxdxjgtn_20ic\",\"props\":{\"role\":\"helper\",\"text\":\"Select all that apply\"}},{\"internal_field\":\"stressSymptoms\",\"choices\":[{\"label\":\"Stubborn belly fat\",\"value\":\"belly_fat\",\"analytics_id\":\"belly_fat\"},{\"label\":\"Night cravings\",\"value\":\"night_cravings\",\"analytics_id\":\"night_cravings\"},{\"label\":\"Chronic stress\",\"value\":\"chronic_stress\",\"analytics_id\":\"chronic_stress\"},{\"label\":\"Constant fatigue\",\"value\":\"fatigue\",\"analytics_id\":\"fatigue\"},{\"label\":\"Mood swings\",\"value\":\"mood_swings\",\"analytics_id\":\"mood_swings\"}],\"answer_type\":\"array\",\"type\":\"MultiChoiceCardGroup\",\"question_id\":\"q_mxdxjicx_k7om\",\"props\":{\"label\":\"Stress symptoms\",\"dyn\":{\"answer_media\":{\"place\":\"left\",\"size\":\"m\",\"items\":{\"belly_fat\":{\"kind\":\"emoji\",\"emoji\":\"🫃\"},\"night_cravings\":{\"kind\":\"emoji\",\"emoji\":\"🌙\"},\"chronic_stress\":{\"kind\":\"emoji\",\"emoji\":\"😤\"},\"fatigue\":{\"kind\":\"emoji\",\"emoji\":\"😴\"},\"mood_swings\":{\"kind\":\"emoji\",\"emoji\":\"🎢\"}}},\"choice_look\":{\"label\":\"hidden\"}},\"min\":1},\"required\":true,\"design_overrides\":{\"columns\":1}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mxdxjomx_l0qx\",\"props\":{\"label\":\"Continue\"}}]}"
+ }
+]

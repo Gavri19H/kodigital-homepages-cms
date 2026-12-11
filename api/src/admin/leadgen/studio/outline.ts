@@ -1,11 +1,11 @@
-import { groups as afterAnswerGroups } from "../../../public/leadgen/dynamic/l2/after-answer";
-import { L2_KEYS } from "../../../public/leadgen/dynamic/l2/shared/types";
 import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../inspector/catalogue.generated";
+import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
+import { ANSWER_TOAST_TYPES } from "./add-part";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
 // Project the inspector's type map into the labels needed by the rail. Like
@@ -32,8 +32,13 @@ function outlineNames() {
   for (const rules of Object.values(predicates)) {
     rules.sort((a, b) => Number(b.equals !== undefined) - Number(a.equals !== undefined) || b.path.length - a.path.length);
   }
-  const afterAnswerTypes = afterAnswerGroups.find(group => group.key === L2_KEYS.afterAnswer)!.forTypes;
-  return jsonForScriptTag({ names, predicates, older: entries.get("part-older")!.name, afterAnswerTypes });
+  // Z2: the Answer toast row shows only under a question that has a message after an answer (the same rule as the
+  // view itself, spec/motion/part-answer-toast.ts toastViewOf); "+ Answer toast" adds the message first.
+  // FIX-Z3 (review M6): the parts whose panel links "Full answers table ›" (spec/parts-questions.ts questionAnswersLinks)
+  // show the Answers table (catalogue: inside those parts, never a part of its own) as a row under them.
+  const answersTableParts = ["part-choice", "part-picture-answers", "part-multi-select", "part-dropdown"]
+    .map(id => entries.get(id)!.name);
+  return jsonForScriptTag({ names, predicates, older: entries.get("part-older")!.name, toastTypes: ANSWER_TOAST_TYPES, answersTableParts });
 }
 
 export const module: StudioModule = {
@@ -92,6 +97,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
     .studio-outline [data-outline-qid],.studio-outline [data-outline-view]{padding-inline:6px;border-radius:6px}
+    .studio-outline [data-outline-value]{display:inline;padding:0 .4em;border:1px solid var(--c-border);border-radius:1em;background:var(--c-surface);color:var(--c-primary);font-size:.92em}
     .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline [data-outline-kept] .studio-outline-name::after{content:" · Kept";font-size:11px}
     .studio-outline [data-outline-selected]{background:${STUDIO_COLOR.navy};color:${STUDIO_COLOR.white}}
@@ -105,6 +111,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-issue],.studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
   script: String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
+    var accountForm = ${P14_ES5.registrationParts};
     var chip = root.querySelector('[data-outline-issue-chip]');
     var topChip = document.querySelector('[data-studio-validation-chip]');
     if (topChip) topChip.classList.add('studio-chip-fit');
@@ -170,6 +177,87 @@ export const module: StudioModule = {
       if (typeof props.text === 'string' && props.text.trim()) return props.text;
       return entry || (types[node.type] || {}).label || catalogue.older;
     }
+    // FULL-W2 (ruling C-30): a part's words show each value from answers as a chip with the value's name, never as
+    // code ({{v:s1}}). The names are the funnel's (the "+ Value" picker's list), then the section's own funnels
+    // (ruling C-9); "Value" stands in until they load or when a name cannot be found.
+    var valueToken = /\{\{v:([a-z0-9_]{1,32})\}\}/g;
+    // The names are read once per funnel + section, and only when a drawn row holds a value; a later read happens
+    // only for a value whose name the last read did not have (a value added since).
+    var valueNames = null, valueNamesFor = null, valueNamesAsked = null, valueNamesLoading = false, valueRows = [];
+    function valueName(span) {
+      var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
+      return ref && valueNames && own(valueNames, ref) ? valueNames[ref] : 'Value';
+    }
+    function paintValueWords(label, text, node) {
+      var dyn = node.props && node.props.dyn;
+      var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
+      var end = 0;
+      label.textContent = '';
+      text.replace(valueToken, function (token, id, start) {
+        if (start > end) label.appendChild(document.createTextNode(text.slice(end, start)));
+        var chip = document.createElement('span');
+        chip.setAttribute('data-outline-value', id);
+        chip.textContent = valueName(own(spans, id) ? spans[id] : null);
+        label.appendChild(chip);
+        end = start + token.length;
+        return token;
+      });
+      if (end < text.length) label.appendChild(document.createTextNode(text.slice(end)));
+      label.setAttribute('title', label.textContent);
+    }
+    function valueRefs() {
+      var refs = [];
+      valueRows.forEach(function (row) {
+        var dyn = row.node.props && row.node.props.dyn;
+        var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
+        row.text.replace(valueToken, function (token, id) {
+          var span = own(spans, id) ? spans[id] : null;
+          var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
+          if (ref && refs.indexOf(ref) === -1) refs.push(ref);
+          return token;
+        });
+      });
+      return refs;
+    }
+    function loadValueNames(sectionId) {
+      var refs = valueRefs();
+      if (!refs.length) return;
+      var key = (quoteId || '') + '|' + (sectionId || '');
+      if (valueNamesFor !== key) {
+        valueNamesFor = key;
+        valueNames = null;
+        valueNamesAsked = Object.create(null);
+        valueNamesLoading = false;
+      }
+      if (valueNamesLoading) return;
+      var missing = refs.filter(function (ref) { return !(valueNames && own(valueNames, ref)) && !valueNamesAsked[ref]; });
+      if (!missing.length) return;
+      refs.forEach(function (ref) { valueNamesAsked[ref] = true; });
+      valueNamesLoading = true;
+      var urls = [];
+      if (quoteId) urls.push('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId));
+      if (sectionId) urls.push('/api/admin/leadgen/dyn/variables?section_id=' + encodeURIComponent(sectionId));
+      Promise.all(urls.map(function (url) {
+        return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+          return response.ok ? response.json() : null;
+        }).catch(function () { return null; });
+      })).then(function (lists) {
+        if (valueNamesFor !== key) return;
+        valueNamesLoading = false;
+        var names = Object.create(null);
+        lists.forEach(function (data) {
+          (data && Array.isArray(data.groups) ? data.groups : []).forEach(function (group) {
+            (Array.isArray(group.items) ? group.items : []).forEach(function (item) {
+              if (item && typeof item.id === 'string' && typeof item.label === 'string' && !own(names, item.id)) names[item.id] = item.label;
+            });
+          });
+        });
+        valueNames = names;
+        valueRows.forEach(function (row) { paintValueWords(row.label, row.text, row.node); });
+        // A value added while this read was in flight is read next.
+        loadValueNames(sectionId);
+      });
+    }
     function rowLabel(text, interactive) {
       var el = document.createElement(interactive ? 'button' : 'span');
       if (interactive) el.type = 'button';
@@ -188,6 +276,25 @@ export const module: StudioModule = {
       if (movable) grip.setAttribute('title', 'Drag to move ' + label.textContent);
       grip.textContent = '⋮⋮';
       parent.appendChild(grip);
+    }
+    function offerPopup(content) {
+      var found = false;
+      (function walk(nodes) {
+        (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
+          if (found || !node || typeof node !== 'object') return;
+          var act = node.props && node.props.dyn && node.props.dyn.button_action;
+          if (node.type === 'ContinueButton' && act && act.do === 'price_list') found = true;
+          else walk(node.children);
+        });
+      }(content && content.components));
+      return found;
+    }
+    // The Answer toast styles a message after an answer: Then shows a message and at least one message is set.
+    function hasAnswerMessage(node) {
+      var after = node.props && node.props.dyn && node.props.dyn.after_answer;
+      if (!after || typeof after !== 'object' || (after.then !== 'message_move' && after.then !== 'message_stay')) return false;
+      var messages = after.messages;
+      return !!messages && typeof messages === 'object' && !Array.isArray(messages) && Object.keys(messages).length > 0;
     }
     function viewRow(text, entryId, questionId) {
       var item = document.createElement('li');
@@ -208,8 +315,15 @@ export const module: StudioModule = {
         item.setAttribute('data-outline-path', path);
         var row = document.createElement('div');
         var entry = entryName(node);
-        var label = rowLabel(partName(node, entry), true);
+        var words = partName(node, entry);
+        var label = rowLabel(words, true);
         label.classList.add('studio-outline-name');
+        valueToken.lastIndex = 0;
+        if (valueToken.test(words)) {
+          valueToken.lastIndex = 0;
+          paintValueWords(label, words, node);
+          valueRows.push({ label: label, text: words, node: node });
+        }
         label.setAttribute('aria-keyshortcuts', 'Enter');
         if (!entry) {
           row.setAttribute('data-outline-kept', '');
@@ -224,9 +338,11 @@ export const module: StudioModule = {
           namesById[node.question_id] = outlineName(node);
         }
         item.appendChild(row);
-        var hasToast = catalogue.afterAnswerTypes.indexOf(node.type) !== -1;
-        if (hasToast || (Array.isArray(node.children) && node.children.length)) {
+        var hasToast = catalogue.toastTypes.indexOf(node.type) !== -1 && hasAnswerMessage(node);
+        var hasAnswers = !!entry && !!node.question_id && catalogue.answersTableParts.indexOf(entry) !== -1;
+        if (hasToast || hasAnswers || (Array.isArray(node.children) && node.children.length)) {
           var children = document.createElement('ul');
+          if (hasAnswers) children.appendChild(viewRow('Answers table', 'part-answers-table', node.question_id));
           if (hasToast) children.appendChild(viewRow('Answer toast', 'part-answer-toast', node.question_id));
           drawParts(node.children, children, path + '.children');
           item.appendChild(children);
@@ -240,6 +356,7 @@ export const module: StudioModule = {
       rowsById = Object.create(null);
       rowsByPath = Object.create(null);
       namesById = Object.create(null);
+      valueRows = [];
       parts.textContent = '';
       var foundCurrent = false;
       var currentName = (sectionName && sectionName.value) || state.section_name;
@@ -257,6 +374,12 @@ export const module: StudioModule = {
           var children = document.createElement('ul');
           item.appendChild(children);
           if (state.display_mode === 'popup') children.appendChild(viewRow('Pop-up', 'part-popup'));
+          // C-17b: a pop-up whose claim button applies a price list is also an Exit offer (its rule row, opened from
+          // the funnel in view or, on the Sections list, from a funnel that uses this pop-up).
+          if (state.display_mode === 'popup' && offerPopup(state.content)) children.appendChild(viewRow('Exit offer', 'part-exit-offer'));
+          // FIX-Z3 (review M6): a section whose parts make the registration form (P14 registrationParts: password, its
+          // confirmation, email, name, terms, Continue) shows its Create account part as a row of its own.
+          if (accountForm(state.content.components)) children.appendChild(viewRow('Create account', 'part-create-account'));
           drawParts(state.content.components, children, 'components');
         } else {
           var link = document.createElement('a');
@@ -302,6 +425,7 @@ export const module: StudioModule = {
       }
       // A library section can be open in a quote before it has a placement.
       if (!foundCurrent) section(parts, state.public_id, state.public_id ? 'Current section' : 'New section', true);
+      loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
     }
@@ -312,7 +436,7 @@ export const module: StudioModule = {
       var view = event.target.closest('[data-outline-view]');
       if (view) {
         var entryId = view.getAttribute('data-outline-view');
-        if (entryId === 'part-answer-toast') {
+        if (entryId === 'part-answer-toast' || entryId === 'part-answers-table') {
           // Back restores the panel that was open when openView was called.
           studio.select(view.getAttribute('data-outline-for'));
           var question = studio.selected();
@@ -321,6 +445,12 @@ export const module: StudioModule = {
           // The Studio island registers sectionProvider for the section owner.
           var record = sectionProvider.read();
           if (record && record.display_mode === 'popup') inspector.openView(entryId, record, { owner: 'section' });
+        } else if (entryId === 'part-exit-offer' && typeof inspector.openPopupRule === 'function') {
+          inspector.openPopupRule(null);
+        } else if (entryId === 'part-create-account') {
+          // The same record the part's own panel opens with (r6-p14 client/studio.ts): the form's Continue button.
+          var form = accountForm(studio.state().content.components);
+          if (form) { studio.select(null); inspector.openView(entryId, form.submit || form.password, {}); }
         }
         return;
       }

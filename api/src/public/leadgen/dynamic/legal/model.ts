@@ -28,6 +28,38 @@ export function isLegalWebUrl(value: unknown, safeHref: RegExp): value is string
     && isSafeLinkUrl(value.replace(/^http:/i, "https:"));
 }
 
+// A legal note whose copy holds tags (rich text saved by the older editor) is drawn as the safe inline html
+// lib/inline-sanitizer.ts allows; plain copy keeps today's text drawing.
+export function hasLegalMarkup(raw: unknown): raw is string {
+  return typeof raw === "string" && /<\/?[a-z][^<>]*>/i.test(raw);
+}
+
+export interface LegalTextMatch { segment: number; start: number; link: number }
+
+// The first place each linked phrase appears inside one text run, in reading order (l2/shared/linked-words.ts
+// splitLinked rules: first occurrences sorted, a tie keeps the authored order, overlaps lose). Runs inside an
+// existing link are skipped, so linked words never nest.
+export function matchLegalWords(segments: readonly { text: string; linked: boolean }[], labels: readonly string[]): LegalTextMatch[] {
+  const offsets: number[] = [];
+  let total = 0;
+  for (const segment of segments) { offsets.push(total); total += segment.text.length; }
+  const found = labels.map((label, link) => {
+    for (const [segment, run] of segments.entries()) {
+      const start = !label || run.linked ? -1 : run.text.indexOf(label);
+      if (start >= 0) return { segment, start, link, at: offsets[segment]! + start, end: offsets[segment]! + start + label.length };
+    }
+    return null;
+  }).filter(match => match !== null).sort((a, b) => a.at - b.at);
+  const kept: LegalTextMatch[] = [];
+  let cursor = 0;
+  for (const match of found) {
+    if (match.at < cursor) continue;
+    kept.push({ segment: match.segment, start: match.start, link: match.link });
+    cursor = match.end;
+  }
+  return kept;
+}
+
 function invalid(path: string, message: string) {
   return { path, code: "invalid_legal", message };
 }
@@ -79,6 +111,9 @@ export function readLegal(
   const unknownKey = Object.keys(value).find(key => key !== "links" && key !== "link_colour");
   if (unknownKey !== undefined) return invalid(unknownKey, "Unknown legal link setting.");
 
+  if (node.type === "TextBlock" && (!isRecord(node.props) || node.props.role !== "legal")) {
+    return invalid("", "Legal links belong to text with the Legal role.");
+  }
   const settings: LegalSettings = {};
   if ("link_colour" in value) {
     if (!isFunnelTokenRole(value.link_colour)) return invalid("link_colour", "Choose a theme colour for the links.");
@@ -88,7 +123,7 @@ export function readLegal(
     if (!Array.isArray(value.links) || value.links.length < 1 || value.links.length > 10) {
       return invalid("links", "Choose 1 to 10 links.");
     }
-    const html = isRecord(node.props) ? node.props.html : undefined;
+    const html = isRecord(node.props) ? (node.type === "TextBlock" ? node.props.text : node.props.html) : undefined;
     settings.links = [];
     for (const [index, row] of value.links.entries()) {
       const link = readLink(row, `links[${index}]`, html, pageTypes, safeHref);

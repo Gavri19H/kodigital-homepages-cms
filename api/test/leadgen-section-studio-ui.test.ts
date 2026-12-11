@@ -6158,7 +6158,8 @@ describeDb("wave 2 — §5.4 Move to funnel layout (LIVE semantics)", () => {
     const LOSSY_MOVE_CONTENT = {
       components: [
         { type: "QuestionHeadline", question_id: "h1", props: { text: "Are you insured?" } },
-        { type: "LogoStrip", question_id: "logos1", props: { logos: ["a.png", "b.png"] } },
+        // P06 H2: the section save checks each logo row is { mediaId } (any retired LogoStrip still triggers the confirm).
+        { type: "LogoStrip", question_id: "logos1", props: { logos: [{ mediaId: "a.png" }, { mediaId: "b.png" }] } },
         {
           type: "BackgroundPanel",
           question_id: "bg1",

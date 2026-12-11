@@ -1,0 +1,113 @@
+{
+ "source": "GET https://thecontentandcareer.com/lg/walk 2026-12-10, #lg-config section lgs_01M99FK1ZPBHVYB5G1D8M3V4PQ (first 9 parts) and its served <section> markup",
+ "section": {
+  "section_public_id": "lgs_01M99FK1ZPBHVYB5G1D8M3V4PQ",
+  "section_index": 43,
+  "headline": "You were this close to reaching your goal.",
+  "continue_mode": "button",
+  "address_validation_enabled": false,
+  "section_mapping_version": 4,
+  "answer_mapping_version": "",
+  "display_mode": "popup",
+  "components": [
+   {
+    "type": "Subheadline",
+    "question_id": "q_bound_subheadline",
+    "props": {}
+   },
+   {
+    "type": "Stack",
+    "question_id": "q_mxege6lm_j72",
+    "props": {},
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "confidence"
+    }
+   },
+   {
+    "type": "TextBlock",
+    "question_id": "q_mxege4eu_4ahv",
+    "props": {
+     "role": "heading",
+     "text": "You were this close to feeling confident again."
+    },
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "confidence"
+    }
+   },
+   {
+    "type": "Stack",
+    "question_id": "q_mxegedeh_7lzu",
+    "props": {},
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "health_energy"
+    }
+   },
+   {
+    "type": "TextBlock",
+    "question_id": "q_mxegeb2x_6ui9",
+    "props": {
+     "role": "heading",
+     "text": "You were this close to having real energy every day."
+    },
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "health_energy"
+    }
+   },
+   {
+    "type": "Stack",
+    "question_id": "q_mxegejz7_evwf",
+    "props": {},
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "clothes_fit"
+    }
+   },
+   {
+    "type": "TextBlock",
+    "question_id": "q_mxegehpy_fzun",
+    "props": {
+     "role": "heading",
+     "text": "You were this close to fitting into those clothes again."
+    },
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "clothes_fit"
+    }
+   },
+   {
+    "type": "Stack",
+    "question_id": "q_mxegeqo4_4fhm",
+    "props": {},
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "sleep_stress"
+    }
+   },
+   {
+    "type": "TextBlock",
+    "question_id": "q_mxegeobd_id06",
+    "props": {
+     "role": "heading",
+     "text": "You were this close to sleeping better and stressing less."
+    },
+    "conditional": {
+     "when": "dyn:l1:calc_c23",
+     "op": "eq",
+     "value": "sleep_stress"
+    }
+   }
+  ]
+ },
+ "html": "<section data-lg-section data-lg-section-id=\"lgs_01M99FK1ZPBHVYB5G1D8M3V4PQ\" data-lg-index=\"43\" data-screen-label=\"44 · You were this close to reaching your goal.\" hidden><div class=\"lg-question-card\"><p class=\"lg-subheadline\" data-component-type=\"Subheadline\" data-question-id=\"q_bound_subheadline\" style=\"color:#0F1F3D\"></p><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxege6lm_j72\" data-lg-node=\"q_mxege6lm_j72\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxege4eu_4ahv\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">You were this close to feeling confident again.</h2></div><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxegedeh_7lzu\" data-lg-node=\"q_mxegedeh_7lzu\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxegeb2x_6ui9\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">You were this close to having real energy every day.</h2></div><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxegejz7_evwf\" data-lg-node=\"q_mxegejz7_evwf\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxegehpy_fzun\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">You were this close to fitting into those clothes again.</h2></div><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxegeqo4_4fhm\" data-lg-node=\"q_mxegeqo4_4fhm\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxegeobd_id06\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">You were this close to sleeping better and stressing less.</h2></div><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxegexdn_h9ec\" data-lg-node=\"q_mxegexdn_h9ec\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxegev2x_akjs\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">You were this close to reaching your goal.</h2></div><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxdxvlvn_8005\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvjn4_f06b\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">72%</h2><p class=\"lg-text-body\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvmv3_hlgk\">of Move Together members reached their goal with rewards and community support.</p></div><div class=\"lg-category\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvolq_6bwf\" style=\"color:#369FFF;letter-spacing:2px\">Your weight journey</div><div data-lg-dyn=\"Visual\" data-lg-dyn-id=\"q_mxdxvqq5_55v2\"><div class=\"lg-dyn-visual lg-dyn-visual--line\" role=\"img\" aria-label=\"Weight journey line\" style=\"min-height:200px\"></div></div><p class=\"lg-text-body\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvs6t_1sfv\">{{v:s1}} now</p><p class=\"lg-text-body\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvtxm_ipg2\" style=\"color:#2BAE8E\">{{v:s1}} goal ✓</p><div class=\"lg-stack\" data-component-type=\"Stack\" data-question-id=\"q_mxdxvxsj_45s2\" data-direction=\"vertical\" data-align=\"stretch\" style=\"gap:1rem\"><h2 class=\"lg-text-heading\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvvup_aj66\" style=\"font-family:&#39;Poppins&#39;,system-ui,Arial,sans-serif;color:#0F1F3D\">69% off — locked in for you</h2><p class=\"lg-helper\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxvyri_21r3\" style=\"color:#0F1F3D\">Today only</p><p class=\"lg-text-body\" data-component-type=\"TextBlock\" data-question-id=\"q_mxdxw0ua_iczq\">4-Week Plan: $9.29  $29.99</p></div><button type=\"submit\" class=\"lg-btn lg-continue\" data-component-type=\"ContinueButton\" data-question-id=\"q_mxdxw2k3_gbvc\" data-lg-continue style=\"color:#FFFFFF\" data-loading-label=\"Claim My 69% Discount →\" data-loading=\"false\"><span class=\"lg-btn-spinner\" aria-hidden=\"true\"></span><span class=\"lg-btn-label\">Claim My 69% Discount →</span></button><button data-lg-dyn-button type=\"submit\" class=\"lg-btn lg-continue\" data-component-type=\"ContinueButton\" data-question-id=\"q_mxdxw45u_7lhi\" data-lg-continue style=\"color:#FFFFFF\" data-loading-label=\"No thanks, I&#39;ll pay more\" data-loading=\"false\"><span class=\"lg-btn-spinner\" aria-hidden=\"true\"></span><span class=\"lg-btn-label\">No thanks, I&#39;ll pay more</span></button></div></section>"
+}

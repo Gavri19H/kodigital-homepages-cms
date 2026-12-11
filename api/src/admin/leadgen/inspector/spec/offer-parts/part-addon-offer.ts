@@ -1,0 +1,51 @@
+import type { Binding, ControlId } from "../../types";
+import { std } from "../../engine";
+import { addon, addonMessageTable, messagePaths, addonContent } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
+import { p13Field } from "../../../../../public/leadgen/dynamic/r6-p13/fields";
+
+export const entry = addon;
+
+const addonStyle = addon + "/style/";
+const addonAction = addon + "/action/";
+export const bindings: Record<string, Binding> = {
+  ...std(addon),
+  [addonContent + "offer-from"]: {
+    kind: "widget", widget: "checkout",
+    covers: [addonContent + "offer-from", addonContent + "add-on", addonContent + "visitor-picks", addonMessageTable],
+    owns: ["props.source", "props.products", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
+      ...messagePaths(true), "props.dyn.vars.spans"],
+  },
+  // dynamic/l9/inspector.ts:25–26 and l9/client/onetap.ts:131–133 use these two overrides.
+  [addonContent + "button-text"]: {
+    kind: "scalar", owner: "part", path: "props.texts.button", key: "existing:props.texts.button", absentOption: "",
+  },
+  [addonContent + "skip-text"]: {
+    kind: "scalar", owner: "part", path: "props.texts.skip", key: "existing:props.texts.skip", absentOption: "",
+  },
+  [addonStyle + "steps-on-top"]: {
+    kind: "scalar", owner: "part", path: "props.addon_look.steps_shown", key: "K9a-29", seed: "drawn",
+    valueMap: [{ option: "Hidden", stored: "hidden" }, { option: "Shown", stored: "shown" }],
+  },
+  // P13 (R6): read from the selected offer (GET /dyn/l8/offers/:id) by the r6-p13 widget's readonly providers.
+  [addonContent + "price-lines"]: { kind: "readonly", source: "computed", describe: "p13-addon-price-lines" },
+  [addonAction + "how-it-charges-from-the-offer"]: { kind: "readonly", source: "computed", describe: "p13-addon-charges" },
+  // P13 (R6): one-tap settings stored on the Checkout (l9/model.ts addon_look; drawn by l9/client/onetap.ts).
+  [addonContent + "line-under-the-button"]: p13Field("KR6-P13-06", { absentOption: "" }),
+  [addonStyle + "price-lines-look"]: p13Field("KR6-P13-07", { absentOption: "Boxed", valueMap: [
+    { option: "Boxed", stored: "boxed" }, { option: "Plain lines", stored: "plain" }] }),
+  [addonStyle + "skip-as"]: p13Field("KR6-P13-08", { absentOption: "Text link", valueMap: [
+    { option: "Text link", stored: "text_link" }, { option: "Button", stored: "button" }] }),
+  // The screen pickers list this funnel's screens (or, on the Sections list, the screens of the funnels using the section).
+  [addonAction + "after-buying"]: {
+    kind: "widget", widget: "r6-p13", covers: [addonAction + "after-buying"], owns: ["props.addon_look.after_buy"],
+    forTypes: ["Checkout"], config: { use: "screen", path: "props.addon_look.after_buy" },
+  },
+  [addonAction + "after-skipping"]: {
+    kind: "widget", widget: "r6-p13", covers: [addonAction + "after-skipping"], owns: ["props.addon_look.after_skip"],
+    forTypes: ["Checkout"], config: { use: "screen", path: "props.addon_look.after_skip" },
+  },
+};
+
+// Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
+export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");

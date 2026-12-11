@@ -37,7 +37,8 @@ function studio(props: Record<string, unknown>) {
   document.getElementById = id => id === "lg-studio-canvas-frame" ? frame as never : byId(id);
   const observers: (() => void)[] = [];
   const fetch = vi.fn(async () => Response.json(catalogue));
-  runInNewContext("(function () {\n" + group.script + "\n}());", {
+  // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+  runInNewContext("(function () {\n" + (group.v2Script ?? group.script) + "\n}());", {
     window: { __LG_STUDIO_DYN__: { group: vi.fn() }, location: new URL("https://studio.example/") }, document, URLSearchParams,
     state: { content: { components: [{ type: "Stack", question_id: "box", children: [node] }] } },
     walkTree(list: { children?: unknown[] }[], depth: number, visit: (node: unknown) => void) {
@@ -68,9 +69,10 @@ it("lists every shown plan of the offer, in offer order with the offer's names",
 
 it("leaves out an unticked plan and uses a renamed plan's own name", async () => {
   const ui = studio({ products: ["12_week", "1_week"], items: { "1_week": { name: "Starter" } } });
+  // W2-C: the stored list is also the order the visitor sees ("Order: as listed above"); the first one is picked.
   await vi.waitFor(() => expect(ui.rows()).toEqual([
-    ["Starter", true, "— per day"],
-    ["12-Week Plan", false, "— per day"],
+    ["12-Week Plan", true, "— per day"],
+    ["Starter", false, "— per day"],
   ]));
 });
 

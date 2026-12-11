@@ -1,0 +1,2716 @@
+{
+"source": "kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json (first 3 parts of each type, section order)",
+"types": {
+"AddressAutocompleteQuestion": [
+{
+"section": "lgs_01KXXDG1W0WA949HM5V14E4D00",
+"node": {
+"required": true,
+"internal_field": "address",
+"answer_type": "object",
+"type": "AddressAutocompleteQuestion",
+"question_id": "q_muv6ls98_gc7e",
+"props": {
+"fields": [
+{
+"field": "zip",
+"mode": "manual",
+"validation": "zip5"
+}
+],
+"icon": "location"
+}
+}
+},
+{
+"section": "lgs_01KY2ARKCNR850R01X6P8W6N55",
+"node": {
+"required": true,
+"internal_field": "address",
+"answer_type": "object",
+"type": "AddressAutocompleteQuestion",
+"question_id": "q_mutqyzr5_514",
+"props": {
+"fields": [
+{
+"field": "zip",
+"mode": "manual",
+"label": "Business Postal Code",
+"validation": "zip5",
+"required": true
+}
+],
+"icon": "map-pin"
+}
+}
+},
+{
+"section": "lgs_01KZJXSJTX2C4YX85N01NKE1B0",
+"node": {
+"required": false,
+"internal_field": "address",
+"answer_type": "object",
+"type": "AddressAutocompleteQuestion",
+"question_id": "q_mslll307_b3an",
+"props": {
+"fields": [
+{
+"field": "zip",
+"mode": "manual",
+"validation": "zip5",
+"required": true
+}
+],
+"icon": "map-pin",
+"maps": {
+"enabled": true,
+"jobs": {
+"validate": false,
+"auction": true,
+"autocomplete": false
+}
+}
+}
+}
+}
+],
+"ButtonAnswerGroup": [
+{
+"section": "lgs_01KXXCAB3X2YCYWNCA7TY3P325",
+"node": {
+"internal_field": "field_mrrvvr8x_c580",
+"required": true,
+"choices": [
+{
+"label": "18-24",
+"value": "18-24",
+"value_calc": {
+"kind": "date_ago",
+"amount": 18,
+"unit": "years"
+},
+"analytics_id": "18-24"
+},
+{
+"label": "25-34",
+"value": "25-34",
+"value_calc": {
+"kind": "date_ago",
+"amount": 25,
+"unit": "years"
+},
+"analytics_id": "25-34"
+},
+{
+"label": "35-44",
+"value": "35-44",
+"value_calc": {
+"kind": "date_ago",
+"amount": 35,
+"unit": "years"
+},
+"analytics_id": "35-44"
+},
+{
+"label": "45-54",
+"value": "45-54",
+"value_calc": {
+"kind": "date_ago",
+"amount": 45,
+"unit": "years"
+},
+"analytics_id": "45-54"
+},
+{
+"label": "55-64",
+"value": "55-64",
+"value_calc": {
+"kind": "date_ago",
+"amount": 55,
+"unit": "years"
+},
+"analytics_id": "55-64"
+},
+{
+"label": "65+",
+"value": "65+",
+"value_calc": {
+"kind": "date_ago",
+"amount": 65,
+"unit": "years"
+},
+"analytics_id": "65+"
+}
+],
+"answer_type": "enum",
+"type": "ButtonAnswerGroup",
+"question_id": "q_mrrvvr8x_c580"
+}
+},
+{
+"section": "lgs_01KXXD1D9NHZ0VJWK2FZ2BTXC0",
+"node": {
+"internal_field": "field_mrrwg0xm_amfn",
+"required": true,
+"choices": [
+{
+"label": "1",
+"value": "1",
+"analytics_id": "1"
+},
+{
+"label": "2",
+"value": "2",
+"analytics_id": "2"
+},
+{
+"label": "3",
+"value": "3",
+"analytics_id": "3"
+},
+{
+"label": "4+",
+"value": "4+",
+"analytics_id": "4+"
+}
+],
+"answer_type": "enum",
+"type": "ButtonAnswerGroup",
+"question_id": "q_mrrwg0xm_amfn"
+}
+},
+{
+"section": "lgs_01KXXDDV6YVZC99RYWB1HRT3TN",
+"node": {
+"internal_field": "field_mrrwp6pf_44wd",
+"required": true,
+"choices": [
+{
+"label": "Excellent (750+)",
+"value": "Excellent (750+)",
+"analytics_id": "Excellent"
+},
+{
+"label": "Good (670-749)",
+"value": "Good (670-749)",
+"analytics_id": "good"
+},
+{
+"label": "Fair (580-669)",
+"value": "Fair (580-669)",
+"analytics_id": "Fair"
+},
+{
+"label": "Poor (below 580)",
+"value": "Poor (below 580)",
+"analytics_id": "Poor"
+}
+],
+"answer_type": "enum",
+"type": "ButtonAnswerGroup",
+"question_id": "q_mrrwp6pf_44wd"
+}
+}
+],
+"CardPanel": [
+{
+"section": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+"node": {
+"type": "CardPanel",
+"question_id": "q_mxdxdve4_fych",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdxdu9m_3hct",
+"props": {
+"role": "heading",
+"text": "⚠️ Looks like you want to gain weight"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdxdvyh_hbdu",
+"props": {
+"role": "heading",
+"text": "Our walking plans are designed for weight loss. If you want to gain weight, this might not be the best fit."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c3",
+"op": "lt",
+"value": "0.01"
+}
+}
+},
+{
+"section": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+"node": {
+"type": "CardPanel",
+"question_id": "q_mxdxe4ic_fg9o",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdxdzih_87df",
+"props": {
+"role": "heading",
+"text": "🎯 That's {{v:s3}} to lose ({{v:s2}}%)",
+"dyn": {
+"vars": {
+"spans": {
+"s2": {
+"var": "calc:c4",
+"format": "whole"
+},
+"s3": {
+"var": "calc:c3",
+"format": "unit_visitor"
+}
+}
+}
+}
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdxe52p_8zeb",
+"props": {
+"role": "heading",
+"text": "Research shows this is a very achievable goal with consistent daily walking. You got this!"
+}
+}
+],
+"conditional": {
+"match": "all",
+"conditions": [
+{
+"when": "dyn:l1:calc_c3",
+"op": "gt",
+"value": "0.01"
+},
+{
+"when": "dyn:l1:calc_c4",
+"op": "lt",
+"value": "15.5"
+}
+]
+}
+}
+},
+{
+"section": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+"node": {
+"type": "CardPanel",
+"question_id": "q_mxdxedhy_6r4o",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdxe9cn_8mtn",
+"props": {
+"role": "heading",
+"text": "💪 That's {{v:s3}} to lose ({{v:s2}}%)",
+"dyn": {
+"vars": {
+"spans": {
+"s2": {
+"var": "calc:c4",
+"format": "whole"
+},
+"s3": {
+"var": "calc:c3",
+"format": "unit_visitor"
+}
+}
+}
+}
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdxee2e_xbp",
+"props": {
+"role": "heading",
+"text": "An ambitious goal — but totally doable with the right plan. We'll break it into milestones so it feels manageable."
+}
+}
+],
+"conditional": {
+"match": "all",
+"conditions": [
+{
+"when": "dyn:l1:calc_c3",
+"op": "gt",
+"value": "0.01"
+},
+{
+"when": "dyn:l1:calc_c4",
+"op": "gt",
+"value": "15.5"
+}
+]
+}
+}
+}
+],
+"Checkout": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Checkout",
+"question_id": "q_mxdxc7fw_ckdf",
+"props": {
+"mode": "buy",
+"show": {
+"plans": true,
+"summary": false,
+"payment": false,
+"guarantee": false
+},
+"plans_look": "theme",
+"price_shown": "per_day",
+"source": {
+"auction": "lga_01M99E4Z152QH9MCMA25KBGB7C"
+},
+"show_save_line": false,
+"picked_first": "4_week",
+"most_popular": "12_week",
+"items": {
+"4_week": {
+"note_when": {
+"versions": [
+"B"
+],
+"other_than": "12_week"
+},
+"note_hide": [
+"exit",
+"code"
+],
+"note": "Balanced commitment"
+}
+},
+"picked_first_by_variant": [
+{
+"label": "B",
+"product": "12_week"
+}
+]
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Checkout",
+"question_id": "q_mxdxci6l_el6k",
+"props": {
+"mode": "buy",
+"show": {
+"plans": true,
+"summary": false,
+"payment": false,
+"guarantee": false
+},
+"plans_look": "theme",
+"price_shown": "per_day",
+"source": {
+"auction": "lga_01M99E4Z152QH9MCMA25KBGB7C"
+},
+"show_save_line": false,
+"picked_first": "4_week",
+"most_popular": "12_week",
+"items": {
+"4_week": {
+"note_when": {
+"versions": [
+"B"
+],
+"other_than": "12_week"
+},
+"note_hide": [
+"exit",
+"code"
+],
+"note": "Balanced commitment"
+}
+},
+"picked_first_by_variant": [
+{
+"label": "B",
+"product": "12_week"
+}
+]
+}
+}
+},
+{
+"section": "lgs_01M99EYGB99H0QRGZ97Z2BN3EJ",
+"node": {
+"type": "Checkout",
+"question_id": "q_mxdxhivm_fx4h",
+"props": {
+"mode": "buy",
+"show": {
+"plans": false,
+"summary": true,
+"payment": true,
+"guarantee": false
+},
+"plans_look": "theme",
+"price_shown": "per_day",
+"source": {
+"auction": "lga_01M99E4Z152QH9MCMA25KBGB7C"
+},
+"show_save_line": false,
+"picked_first": "4_week"
+}
+}
+}
+],
+"Columns": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Columns",
+"question_id": "q_mxegndso_kcqi",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxegneim_3s7r",
+"props": {
+"role": "heading",
+"text": "{{v:s1}}",
+"dyn": {
+"vars": {
+"spans": {
+"s1": {
+"var": "calc:c36",
+"format": "two_digits"
+}
+}
+}
+}
+},
+"design_overrides": {
+"featureColor": "accent"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxegnh8j_knhi",
+"props": {
+"role": "heading",
+"text": "{{v:s1}}",
+"dyn": {
+"vars": {
+"spans": {
+"s1": {
+"var": "calc:c37",
+"format": "two_digits"
+}
+}
+}
+}
+},
+"design_overrides": {
+"featureColor": "accent"
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c36",
+"op": "gte",
+"value": "2"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Columns",
+"question_id": "q_mxegnm13_drgm",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxegnm13_2l8w",
+"props": {
+"role": "heading",
+"text": "{{v:s1}}",
+"dyn": {
+"vars": {
+"spans": {
+"s1": {
+"var": "calc:c36",
+"format": "two_digits"
+}
+}
+}
+}
+},
+"design_overrides": {
+"featureColor": "error"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxegnm13_fu5o",
+"props": {
+"role": "heading",
+"text": "{{v:s1}}",
+"dyn": {
+"vars": {
+"spans": {
+"s1": {
+"var": "calc:c37",
+"format": "two_digits"
+}
+}
+}
+}
+},
+"design_overrides": {
+"featureColor": "error"
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c36",
+"op": "lt",
+"value": "2"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Columns",
+"question_id": "q_mxegnr1n_jcr7",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxegnrrk_e9yq",
+"props": {
+"role": "helper",
+"text": "minutes"
+},
+"design_overrides": {
+"featureColor": "text_muted"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxegntog_9lyv",
+"props": {
+"role": "helper",
+"text": "seconds"
+},
+"design_overrides": {
+"featureColor": "text_muted"
+}
+}
+]
+}
+}
+],
+"ContinueButton": [
+{
+"section": "lgs_01KXXDG1W0WA949HM5V14E4D00",
+"node": {
+"type": "ContinueButton",
+"question_id": "q_mu2ks2u1_ckn0",
+"props": {
+"label": "Get Started "
+}
+}
+},
+{
+"section": "lgs_01KY214MVF634HYGG32H9YG7EZ",
+"node": {
+"type": "ContinueButton",
+"question_id": "q_mrugodxg_6g98",
+"props": {
+"label": "Compare Offers"
+}
+}
+},
+{
+"section": "lgs_01KY26PMWQE8QAGMG717VMNKKQ",
+"node": {
+"type": "ContinueButton",
+"question_id": "q_msrdck0x_jnk5",
+"props": {
+"label": "Next"
+}
+}
+}
+],
+"DateQuestion": [
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"internal_field": "field_mtplis7y_ik90",
+"required": true,
+"answer_type": "string",
+"type": "DateQuestion",
+"question_id": "q_mtplis7y_ik90",
+"props": {
+"label": "Date Of Birth",
+"format": "date"
+}
+}
+},
+{
+"section": "lgs_01M43CJB1RQJM4N4DMK70X8J5E",
+"node": {
+"internal_field": "field_mwc2i4xi_6ey1",
+"required": true,
+"answer_type": "string",
+"type": "DateQuestion",
+"question_id": "q_mwc2i4xi_6ey1",
+"props": {
+"max": "-216m",
+"min": "-1200m",
+"label": "Date of birth"
+}
+}
+},
+{
+"section": "lgs_01M99DSX480MJ2BWV9CBWSZZS2",
+"node": {
+"internal_field": "targetDate",
+"required": false,
+"answer_type": "string",
+"type": "DateQuestion",
+"question_id": "q_mxdwryq0_1x0v",
+"props": {
+"label": "Target date"
+},
+"conditional": {
+"when": "targetDateChoice",
+"op": "eq",
+"value": "yes"
+}
+}
+}
+],
+"DropdownQuestion": [
+{
+"section": "lgs_01KY26PMWQE8QAGMG717VMNKKQ",
+"node": {
+"internal_field": "field_msrdb5kx_eb3i",
+"required": true,
+"choices": [
+{
+"label": "Starting a business",
+"value": "starting_a_business",
+"analytics_id": "starting_a_business"
+},
+{
+"label": "Expanding a business",
+"value": "expanding_a_business",
+"analytics_id": "expanding_a_business"
+},
+{
+"label": "Buying Equipment or inventory",
+"value": "buying_equipment_or_inventory",
+"analytics_id": "buying_equipment_or_inventory"
+},
+{
+"label": "Refinancing debt",
+"value": "refinancing_debt",
+"analytics_id": "refinancing_debt"
+},
+{
+"label": "Hiring employees",
+"value": "hiring_employees",
+"analytics_id": "hiring_employees"
+},
+{
+"label": "Marketing",
+"value": "marketing",
+"analytics_id": "marketing"
+},
+{
+"label": "Working capital",
+"value": "working_capital",
+"analytics_id": "working_capital"
+},
+{
+"label": "Other",
+"value": "other",
+"analytics_id": "other"
+}
+],
+"answer_type": "enum",
+"type": "DropdownQuestion",
+"question_id": "q_msrdb5kx_eb3i",
+"props": {
+"placeholder": "Select One"
+}
+}
+},
+{
+"section": "lgs_01KY27QHYYFWP091063X4VY75Y",
+"node": {
+"internal_field": "field_msrdoy3j_1dip",
+"required": true,
+"choices": [
+{
+"label": "Sole Proprietorship",
+"value": "sole_proprietorship",
+"analytics_id": "sole_proprietorship"
+},
+{
+"label": "Company Partnership",
+"value": "company_partnership",
+"analytics_id": "company_partnership"
+},
+{
+"label": "Limited Liability Partnership",
+"value": "limited_liability_partnership",
+"analytics_id": "limited_liability_partnership"
+},
+{
+"label": "LLC",
+"value": "llc",
+"analytics_id": "llc"
+},
+{
+"label": "C Corporation",
+"value": "c_corporation",
+"analytics_id": "c_corporation"
+},
+{
+"label": "S Corporation",
+"value": "s_corporation",
+"analytics_id": "s_corporation"
+},
+{
+"label": "Nonprofit",
+"value": "nonprofit",
+"analytics_id": "nonprofit"
+},
+{
+"label": "Other",
+"value": "other",
+"analytics_id": "other"
+}
+],
+"answer_type": "enum",
+"type": "DropdownQuestion",
+"question_id": "q_msrdoy3j_1dip",
+"props": {
+"placeholder": "Select One"
+}
+}
+},
+{
+"section": "lgs_01KY2977W4KZ5C88DZ6G7ZGHVM",
+"node": {
+"internal_field": "field_mruowmxs_2wim",
+"required": false,
+"choices": [
+{
+"label": "Accommodation (Hotels, BnBs, Short-Term Rentals)",
+"value": "accommodation_hotels_bnbs_short_term_rentals",
+"analytics_id": "accommodation_hotels_bnbs_short_term_rentals"
+},
+{
+"label": "Administration (HR, Payroll)",
+"value": "administration_hr_payroll",
+"analytics_id": "administration_hr_payroll"
+},
+{
+"label": "Agriculture & Environmental (Farming, Landscaping)",
+"value": "agriculture_environmental_farming_landscaping",
+"analytics_id": "agriculture_environmental_farming_landscaping"
+},
+{
+"label": "Arts, Entertainment & Recreation",
+"value": "arts_entertainment_recreation",
+"analytics_id": "arts_entertainment_recreation"
+},
+{
+"label": "Consumer Goods & Services",
+"value": "consumer_goods_services",
+"analytics_id": "consumer_goods_services"
+},
+{
+"label": "Education",
+"value": "education",
+"analytics_id": "education"
+},
+{
+"label": "Finance",
+"value": "finance",
+"analytics_id": "finance"
+},
+{
+"label": "Gaming (Online Gambling, Streaming, eSports)",
+"value": "gaming_online_gambling_streaming_esports",
+"analytics_id": "gaming_online_gambling_streaming_esports"
+},
+{
+"label": "General Automotive Repair",
+"value": "general_automotive_repair",
+"analytics_id": "general_automotive_repair"
+},
+{
+"label": "Industrial & Manufacturing",
+"value": "industrial_manufacturing",
+"analytics_id": "industrial_manufacturing"
+},
+{
+"label": "Information & Technology",
+"value": "information_technology",
+"analytics_id": "information_technology"
+},
+{
+"label": "Real Estate",
+"value": "real_estate",
+"analytics_id": "real_estate"
+},
+{
+"label": "Utilities",
+"value": "utilities",
+"analytics_id": "utilities"
+},
+{
+"label": "Other",
+"value": "other",
+"analytics_id": "other"
+}
+],
+"answer_type": "enum",
+"type": "DropdownQuestion",
+"question_id": "q_mruowmxs_2wim",
+"props": {
+"placeholder": "Other"
+}
+}
+}
+],
+"EmailInputQuestion": [
+{
+"section": "lgs_01KY2B312JNFBHPHR3KDFPQ6NS",
+"node": {
+"internal_field": "field_mrun7kvo_e2ao",
+"required": false,
+"answer_type": "string",
+"type": "EmailInputQuestion",
+"question_id": "q_mrun7kvo_e2ao",
+"props": {
+"placeholder": "Email",
+"icon": "mail"
+}
+}
+},
+{
+"section": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+"node": {
+"internal_field": "field_msygrr88_5u7q",
+"required": true,
+"answer_type": "string",
+"type": "EmailInputQuestion",
+"question_id": "q_msygrr88_5u7q",
+"props": {
+"label": "E-mail"
+}
+}
+},
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"internal_field": "field_mtpkbiip_hhs8",
+"required": true,
+"answer_type": "string",
+"type": "EmailInputQuestion",
+"question_id": "q_mtpkbiip_hhs8",
+"props": {
+"label": "Email",
+"icon": "email"
+}
+}
+}
+],
+"FreeTextQuestion": [
+{
+"section": "lgs_01KY2B312JNFBHPHR3KDFPQ6NS",
+"node": {
+"internal_field": "field_mvnslr7m_3dzy",
+"required": true,
+"answer_type": "string",
+"type": "FreeTextQuestion",
+"question_id": "q_mvnslr7m_3dzy",
+"props": {
+"placeholder": "Business Name"
+}
+}
+},
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"internal_field": "field_mtpkodmz_81ck",
+"required": true,
+"answer_type": "string",
+"type": "FreeTextQuestion",
+"question_id": "q_mtpkodmz_81ck",
+"props": {
+"label": "First Name",
+"icon": "user"
+}
+}
+},
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"internal_field": "field_mtpkpdwz_1ec8",
+"required": true,
+"answer_type": "string",
+"type": "FreeTextQuestion",
+"question_id": "q_mtpkpdwz_1ec8",
+"props": {
+"label": "Last Name",
+"icon": "user"
+}
+}
+}
+],
+"GridContainer": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "GridContainer",
+"question_id": "q_mxdx6oq6_cy7z",
+"children": [
+{
+"type": "Stack",
+"question_id": "q_mxdx6s4i_3egl",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx6q70_aw12",
+"props": {
+"role": "heading",
+"text": "🚶‍♀️ Zone 2 Walking Plans"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx6t3o_hguc",
+"props": {
+"role": "body",
+"text": "Optimized daily walks at your fat-burning pace"
+}
+}
+]
+},
+{
+"type": "Stack",
+"question_id": "q_mxdx6x18_ejny",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx6v4i_7nax",
+"props": {
+"role": "heading",
+"text": "👥 Private Community"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx6y00_b1jt",
+"props": {
+"role": "body",
+"text": "Walk with women who understand your journey"
+}
+}
+]
+},
+{
+"type": "Stack",
+"question_id": "q_mxdx71x5_aa85",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx700g_2cms",
+"props": {
+"role": "heading",
+"text": "🧠 Cortisol Reset Program"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx72vy_6wgy",
+"props": {
+"role": "body",
+"text": "Break the stress-weight cycle for good"
+}
+}
+]
+},
+{
+"type": "Stack",
+"question_id": "q_mxdx76st_j26k",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx74w5_bbz",
+"props": {
+"role": "heading",
+"text": "🌙 Sleep Optimization"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx77rv_fi7h",
+"props": {
+"role": "body",
+"text": "Walk patterns proven to improve rest"
+}
+}
+]
+},
+{
+"type": "Stack",
+"question_id": "q_mxdx7bxg_ffhi",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx79x2_j2p0",
+"props": {
+"role": "heading",
+"text": "🍽️ Nutrition Guides"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx7cxu_ahw1",
+"props": {
+"role": "body",
+"text": "Simple meals that support hormonal balance"
+}
+}
+]
+},
+{
+"type": "Stack",
+"question_id": "q_mxdx7gyj_gpw7",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdx7f0b_4vv0",
+"props": {
+"role": "heading",
+"text": "🏆 Rewards & Streaks"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdx7hxo_ang2",
+"props": {
+"role": "body",
+"text": "Earn while you walk — stay motivated daily"
+}
+}
+]
+}
+],
+"props": {
+"columnsDesktop": 2,
+"columnsMobile": 2
+}
+}
+},
+{
+"section": "lgs_01M99FNNQVS9XX0C19HGV1NCDZ",
+"node": {
+"type": "GridContainer",
+"question_id": "q_mxeg1t7h_bils",
+"children": [
+{
+"type": "Rating",
+"question_id": "q_mxefvkqu_drrx",
+"props": {
+"stars": 5,
+"colour": "success",
+"show": "avatar",
+"avatar": {
+"letter": "S"
+}
+},
+"conditional": {
+"when": "dyn:l11:already_customer",
+"op": "neq",
+"value": "true"
+}
+},
+{
+"type": "Rating",
+"question_id": "q_mxeg1v4q_1tq0",
+"props": {
+"stars": 5,
+"colour": "success",
+"show": "avatar",
+"avatar": {
+"letter": "M"
+}
+},
+"conditional": {
+"when": "dyn:l11:already_customer",
+"op": "neq",
+"value": "true"
+}
+},
+{
+"type": "Rating",
+"question_id": "q_mxeg1xpa_4wsp",
+"props": {
+"stars": 5,
+"colour": "success",
+"show": "avatar",
+"avatar": {
+"letter": "K"
+}
+},
+"conditional": {
+"when": "dyn:l11:already_customer",
+"op": "neq",
+"value": "true"
+}
+},
+{
+"type": "Rating",
+"question_id": "q_mxeg2097_2hn7",
+"props": {
+"stars": 5,
+"colour": "success",
+"show": "avatar",
+"avatar": {
+"letter": "J"
+}
+},
+"conditional": {
+"when": "dyn:l11:already_customer",
+"op": "neq",
+"value": "true"
+}
+}
+],
+"props": {
+"columnsDesktop": 4,
+"columnsTablet": 4,
+"columnsMobile": 2,
+"gap": "s"
+}
+}
+},
+{
+"section": "lgs_01M99GJM85RSJC6EFV4NJC6RTW",
+"node": {
+"type": "GridContainer",
+"question_id": "q_mxdynriq_dpaz",
+"props": {
+"dyn": {
+"limit": {
+"max": 6,
+"min": 4
+}
+},
+"columnsMobile": 2
+},
+"children": [
+{
+"type": "CardPanel",
+"question_id": "q_mxdyofw0_388s",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyogog_kn97",
+"props": {
+"role": "body",
+"text": "🧠 Craving Control"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyoin2_6cnt",
+"props": {
+"role": "helper",
+"text": "Walking lowers the cortisol driving your cravings — naturally."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c25",
+"op": "eq",
+"value": "1"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyokmc_7rcv",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyolev_8jsa",
+"props": {
+"role": "body",
+"text": "🌙 Better Sleep"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyondp_2pib",
+"props": {
+"role": "helper",
+"text": "Improved sleep quality within 2 weeks."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c20",
+"op": "neq",
+"value": "good"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyopcj_cntl",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyoq52_kszk",
+"props": {
+"role": "body",
+"text": "🦵 Joint-Friendly"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyos4j_5tcs",
+"props": {
+"role": "helper",
+"text": "Zero impact. Gentle on knees, back, and joints."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c17",
+"op": "eq",
+"value": "1"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyou33_fzyk",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyouvu_h46c",
+"props": {
+"role": "body",
+"text": "⚡ Steady Energy"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyowug_c5mv",
+"props": {
+"role": "helper",
+"text": "No more 3pm crashes. Stable energy all day."
+}
+}
+],
+"conditional": {
+"match": "all",
+"conditions": [
+{
+"when": "dyn:l1:calc_c20",
+"op": "eq",
+"value": "good"
+},
+{
+"when": "dyn:l1:calc_c20",
+"op": "neq",
+"value": "good"
+}
+]
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyoyti_d0nq",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyozlz_84d0",
+"props": {
+"role": "body",
+"text": "✨ Weekly Proof"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyp1kt_chh8",
+"props": {
+"role": "helper",
+"text": "Progress tracking shows your body changing."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c23",
+"op": "eq",
+"value": "confidence"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyp3jf_1s29",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyp4bv_aps6",
+"props": {
+"role": "body",
+"text": "👗 Visible Results"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdyp6aq_ce5s",
+"props": {
+"role": "helper",
+"text": "Clothes fit differently by week 6-8."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c23",
+"op": "eq",
+"value": "clothes_fit"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdyp89k_ag1a",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdyp920_7e0b",
+"props": {
+"role": "body",
+"text": "👥 Community"
+}
+},
+{
+"type": "TextBlock",
+"question_id": "q_mxdypb1m_1n18",
+"props": {
+"role": "helper",
+"text": "Women walking together. You're never alone."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c22",
+"op": "eq",
+"value": "lose_motivation"
+}
+},
+{
+"type": "CardPanel",
+"question_id": "q_mxdypd0d_bi6x",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdypdsw_djpw",
+"props": {
+"role": "body",
+"text": "🎁 Real Rewards"
+}
+},
+{
+"type": "Stack",
+"question_id": "q_mxeghfky_caqq",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxdypfse_719q",
+"props": {
+"role": "helper",
+"text": "Earn Starbucks rewards weekly."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c47",
+"op": "eq",
+"value": "starbucks"
+}
+},
+{
+"type": "Stack",
+"question_id": "q_mxeghiv6_b3a8",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxeghhtk_jbah",
+"props": {
+"role": "body",
+"text": "Earn Amazon rewards weekly."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c47",
+"op": "eq",
+"value": "amazon"
+}
+},
+{
+"type": "Stack",
+"question_id": "q_mxeghm99_hl0g",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxeghl6e_328j",
+"props": {
+"role": "body",
+"text": "Earn Nike rewards weekly."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c47",
+"op": "eq",
+"value": "nike"
+}
+},
+{
+"type": "Stack",
+"question_id": "q_mxeghpno_b8wv",
+"children": [
+{
+"type": "TextBlock",
+"question_id": "q_mxegholg_7wxz",
+"props": {
+"role": "body",
+"text": "Earn surprise rewards weekly."
+}
+}
+],
+"conditional": {
+"when": "dyn:l1:calc_c47",
+"op": "not_in",
+"values": [
+"starbucks",
+"amazon",
+"nike"
+]
+}
+}
+]
+}
+]
+}
+}
+],
+"IconCardAnswerGrid": [
+{
+"section": "lgs_01KXXD4117HTABERHGFNJYW1W8",
+"node": {
+"internal_field": "field_mrrx441d_188p",
+"required": true,
+"choices": [
+{
+"label": "Yes",
+"value": "Yes",
+"analytics_id": "Yes",
+"icon": "home"
+},
+{
+"label": "No",
+"value": "No",
+"analytics_id": "No",
+"icon": "receipt"
+}
+],
+"answer_type": "enum",
+"type": "IconCardAnswerGrid",
+"question_id": "q_mrrx441d_188p"
+}
+},
+{
+"section": "lgs_01KZJXY5EKSB8GZZZ3VEA2QVSG",
+"node": {
+"internal_field": "field_mrrx441d_188p",
+"required": true,
+"choices": [
+{
+"label": "Own",
+"value": "1",
+"analytics_id": "1",
+"icon": "home"
+},
+{
+"label": "Rent",
+"value": "0",
+"analytics_id": "0",
+"icon": "door"
+}
+],
+"answer_type": "enum",
+"type": "IconCardAnswerGrid",
+"question_id": "q_mrrx441d_188p",
+"props": {
+"selected_marker": "wash"
+},
+"design_overrides": {
+"columns": 1
+}
+}
+},
+{
+"section": "lgs_01KZJYBS5W5MS75402KV2KPFYY",
+"node": {
+"internal_field": "field_mrujqnc5_2e5a",
+"required": false,
+"choices": [
+{
+"label": "Single-Family Home",
+"value": "Single-Family Home",
+"analytics_id": "Single-Family Home",
+"icon": "home"
+},
+{
+"label": "Condo",
+"value": "Condo",
+"analytics_id": "Condo",
+"icon": "building"
+},
+{
+"label": "Townhome",
+"value": "Townhome",
+"analytics_id": "Townhome",
+"icon": "home-2"
+},
+{
+"label": "Mobile Home",
+"value": "Mobile Home",
+"analytics_id": "Mobile Home",
+"icon": "truck-delivery"
+}
+],
+"answer_type": "enum",
+"type": "IconCardAnswerGrid",
+"question_id": "q_mrujqnc5_2e5a",
+"props": {
+"selected_marker": "wash"
+}
+}
+}
+],
+"ImageBlock": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "ImageBlock",
+"question_id": "q_mxehnlv2_hnsd",
+"props": {
+"logoMediaId": "2026/12/07/6cfd8786-2445-4d26-bd98-12d1fc7d8fe1.png",
+"alt": "Your body now"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "ImageBlock",
+"question_id": "q_mxehnszy_edef",
+"props": {
+"logoMediaId": "2026/12/08/f9f701ea-ec56-4e89-8df1-50d550d46cf9.png",
+"alt": "Your body now"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "ImageBlock",
+"question_id": "q_mxehnyyi_bujz",
+"props": {
+"logoMediaId": "2026/12/08/0c2cb29e-83e6-4ff4-ae69-07c8490b7e7a.png",
+"alt": "Your body now"
+}
+}
+}
+],
+"ImageCardAnswerGrid": [
+{
+"section": "lgs_01KZ18T46WAPWY3HXPT665X76A",
+"node": {
+"internal_field": "field_msbrrr2s_dnpv",
+"required": false,
+"choices": [
+{
+"label": "Buick",
+"value": "buick",
+"analytics_id": "buick",
+"imageMediaId": "2026/08/02/6bc8e670-f5d6-4ebf-a7e7-eabc94f485c0.png",
+"image_alt": "buick"
+},
+{
+"label": "Cadillac",
+"value": "cadillac",
+"analytics_id": "cadillac",
+"icon": "★",
+"imageMediaId": "2026/08/02/9a20492b-b89a-4420-8604-d5deb0524ac7.png",
+"image_alt": "cadillac"
+},
+{
+"label": "Chevrolet",
+"value": "chevrolet",
+"analytics_id": "chevrolet",
+"imageMediaId": "2026/08/02/112978ca-33c1-4572-9e07-d773a8066687.png",
+"image_alt": "chevrolet"
+},
+{
+"label": "Chrysler",
+"value": "chrysler",
+"analytics_id": "chrysler",
+"imageMediaId": "2026/08/02/0274c179-df2c-4df3-96bd-a13cf087b8a7.png",
+"image_alt": "chrysler"
+},
+{
+"label": "Dodge",
+"value": "dodge",
+"analytics_id": "dodge",
+"imageMediaId": "2026/08/02/d38139fb-2742-4629-8116-f0a2514ed6d2.png",
+"image_alt": "dodge"
+},
+{
+"label": "Ford",
+"value": "ford",
+"analytics_id": "ford",
+"imageMediaId": "2026/08/02/34c9f2f5-80e7-4df5-b545-74e65ba82c9e.png",
+"image_alt": "ford"
+},
+{
+"label": "GMC",
+"value": "gmc",
+"analytics_id": "gmc",
+"imageMediaId": "2026/08/02/0fb16aa8-cc4d-4df3-a017-9b38c8dbd592.png",
+"image_alt": "gmc"
+},
+{
+"label": "Honda",
+"value": "honda",
+"analytics_id": "honda",
+"imageMediaId": "2026/08/02/06fdae82-b8f8-42da-9d3c-8e09ef6c149d.png",
+"image_alt": "honda"
+},
+{
+"label": "Hyundai",
+"value": "hyundai",
+"analytics_id": "hyundai",
+"imageMediaId": "2026/08/02/02dec5b4-6c81-4236-b87c-d72f1b27a065.png",
+"image_alt": "hyundai"
+},
+{
+"label": "Jeep",
+"value": "jeep",
+"analytics_id": "jeep",
+"imageMediaId": "2026/08/02/6a76d15a-82c5-4840-b65d-1a3d4005e8bd.png",
+"image_alt": "jeep"
+},
+{
+"label": "Kia",
+"value": "kia",
+"analytics_id": "kia",
+"imageMediaId": "2026/08/02/a5f98535-0c4c-42f9-bae2-8fe931335890.png",
+"image_alt": "kia"
+},
+{
+"label": "Mazda",
+"value": "mazda",
+"analytics_id": "mazda",
+"imageMediaId": "2026/08/02/f3f9c926-1a0a-43d6-acb1-2ad2c652906f.png",
+"image_alt": "mazda"
+},
+{
+"label": "Nissan",
+"value": "nissan",
+"analytics_id": "nissan",
+"imageMediaId": "2026/08/02/ac1f3cbb-fae1-49cd-8b95-d65cc4899dcc.png",
+"image_alt": "nissan"
+},
+{
+"label": "Pontiac",
+"value": "pontiac",
+"analytics_id": "pontiac",
+"imageMediaId": "2026/08/02/e9312804-8d0b-4570-b627-fad4c975785c.png",
+"image_alt": "pontiac"
+},
+{
+"label": "Toyota",
+"value": "toyota",
+"analytics_id": "toyota",
+"imageMediaId": "2026/08/02/60648e18-659d-49be-bc4c-5e9d8adc5dfd.png",
+"image_alt": "toyota"
+},
+{
+"label": "Volkswagen",
+"value": "volkswagen",
+"analytics_id": "volkswagen",
+"imageMediaId": "2026/08/02/56569208-e9f0-46f3-aefe-a5be65d9a4cc.png",
+"image_alt": "volkswagen"
+}
+],
+"answer_type": "enum",
+"type": "ImageCardAnswerGrid",
+"question_id": "q_msbrrr2s_dnpv"
+}
+},
+{
+"section": "lgs_01M86V8H4SPG7WE5E7M3RF18YJ",
+"node": {
+"type": "ImageCardAnswerGrid",
+"question_id": "q_make",
+"internal_field": "car_make",
+"required": true,
+"design_overrides": {
+"columns": 3,
+"size": {
+"height": "small"
+},
+"border_color": "neutral"
+},
+"props": {
+"choice_source": "vehicle",
+"vehicle_asks": "make",
+"vehicle_featured_makes": [
+452,
+467,
+476,
+460,
+472,
+474,
+498,
+483,
+499,
+473,
+478,
+496,
+523,
+441,
+448,
+482
+],
+"vehicle_other_label": "Other make",
+"choice_text": {
+"size": "s"
+}
+}
+}
+},
+{
+"section": "lgs_01M99DZBP7JAD8ESYSJ6TPH03B",
+"node": {
+"internal_field": "rewardPreference",
+"required": true,
+"choices": [
+{
+"label": "Starbucks",
+"value": "starbucks",
+"analytics_id": "starbucks",
+"icon": "★",
+"imageMediaId": "2026/12/07/339c063b-56f4-4770-bd07-d6581d857a1f.png",
+"image_alt": "Starbucks"
+},
+{
+"label": "Amazon",
+"value": "amazon",
+"analytics_id": "amazon",
+"icon": "★",
+"imageMediaId": "2026/12/07/c10e7c84-0368-40d0-b525-402628187fee.png",
+"image_alt": "Amazon"
+},
+{
+"label": "Nike",
+"value": "nike",
+"analytics_id": "nike",
+"imageMediaId": "2026/12/07/8f0668fe-8192-4223-a6ad-c042bc865e6b.png",
+"image_alt": "Nike"
+},
+{
+"label": "Surprise me!",
+"value": "surprise",
+"analytics_id": "surprise",
+"imageMediaId": "2026/12/07/1a19c15d-f3d6-44e8-a25e-dcced85f45e5.png",
+"image_alt": "Surprise"
+}
+],
+"answer_type": "enum",
+"type": "ImageCardAnswerGrid",
+"question_id": "q_mxdwv906_cht0",
+"props": {
+"label": "Reward preference",
+"dyn": {
+"answer_media": {
+"place": "right",
+"size": "m"
+},
+"choice_look": {
+"label": "hidden"
+}
+}
+},
+"design_overrides": {
+"columns": 1
+}
+}
+}
+],
+"MultiChoiceCardGroup": [
+{
+"section": "lgs_01M0A1S73J04J09KNN3PFW45QX",
+"node": {
+"internal_field": "field_msyflduv_153f",
+"choices": [
+{
+"label": "Cameras",
+"value": "security camera",
+"analytics_id": "security camera"
+},
+{
+"label": "Motion sensors",
+"value": "motion sensors",
+"analytics_id": "motion sensors"
+},
+{
+"label": "Glass break sensors",
+"value": "glass break sensors",
+"analytics_id": "glass break sensors"
+},
+{
+"label": "Doorbell cameras",
+"value": "doorbell_cameras",
+"analytics_id": "Video doorbell"
+}
+],
+"answer_type": "array",
+"type": "MultiChoiceCardGroup",
+"question_id": "q_msyflduv_153f",
+"required": true,
+"design_overrides": {
+"size": {
+"width": "s",
+"height": "medium"
+},
+"corners": "rounded",
+"border_color": "neutral",
+"gridGap": "2rem",
+"columns": 1
+},
+"props": {
+"selected_marker": "wash"
+}
+}
+},
+{
+"section": "lgs_01M99F1BAJV6G0JVQTJ3KRFER3",
+"node": {
+"internal_field": "stressSymptoms",
+"choices": [
+{
+"label": "Stubborn belly fat",
+"value": "belly_fat",
+"analytics_id": "belly_fat"
+},
+{
+"label": "Night cravings",
+"value": "night_cravings",
+"analytics_id": "night_cravings"
+},
+{
+"label": "Chronic stress",
+"value": "chronic_stress",
+"analytics_id": "chronic_stress"
+},
+{
+"label": "Constant fatigue",
+"value": "fatigue",
+"analytics_id": "fatigue"
+},
+{
+"label": "Mood swings",
+"value": "mood_swings",
+"analytics_id": "mood_swings"
+}
+],
+"answer_type": "array",
+"type": "MultiChoiceCardGroup",
+"question_id": "q_mxdxjicx_k7om",
+"props": {
+"label": "Stress symptoms",
+"dyn": {
+"answer_media": {
+"place": "left",
+"size": "m",
+"items": {
+"belly_fat": {
+"kind": "emoji",
+"emoji": "🫃"
+},
+"night_cravings": {
+"kind": "emoji",
+"emoji": "🌙"
+},
+"chronic_stress": {
+"kind": "emoji",
+"emoji": "😤"
+},
+"fatigue": {
+"kind": "emoji",
+"emoji": "😴"
+},
+"mood_swings": {
+"kind": "emoji",
+"emoji": "🎢"
+}
+}
+},
+"choice_look": {
+"label": "hidden"
+}
+},
+"min": 1
+},
+"required": true,
+"design_overrides": {
+"columns": 1
+}
+}
+},
+{
+"section": "lgs_01M99F7894YRXA63WRNY5Z1RXD",
+"node": {
+"internal_field": "physicalBarriers",
+"choices": [
+{
+"label": "Knee pain",
+"value": "knee_pain",
+"analytics_id": "knee_pain"
+},
+{
+"label": "Back pain",
+"value": "back_pain",
+"analytics_id": "back_pain"
+},
+{
+"label": "Foot or ankle issues",
+"value": "foot_pain",
+"analytics_id": "foot_pain"
+},
+{
+"label": "None of these",
+"value": "none",
+"analytics_id": "none"
+}
+],
+"answer_type": "array",
+"type": "MultiChoiceCardGroup",
+"question_id": "q_mxdxnsnp_gsr6",
+"props": {
+"label": "Physical barriers",
+"min": 1,
+"dyn": {
+"answer_media": {
+"place": "left",
+"size": "m",
+"items": {
+"knee_pain": {
+"kind": "emoji",
+"emoji": "🦵"
+},
+"back_pain": {
+"kind": "emoji",
+"emoji": "🔙"
+},
+"foot_pain": {
+"kind": "emoji",
+"emoji": "🦶"
+},
+"none": {
+"kind": "emoji",
+"emoji": "✅"
+}
+}
+},
+"only_this": {
+"values": [
+"none"
+]
+},
+"choice_look": {
+"label": "hidden"
+}
+}
+},
+"required": true
+}
+}
+],
+"NameFieldsGroup": [
+{
+"section": "lgs_01KY2B312JNFBHPHR3KDFPQ6NS",
+"node": {
+"required": false,
+"answer_type": "object",
+"type": "NameFieldsGroup",
+"question_id": "q_mrun7kvo_e12b",
+"props": {
+"firstPlaceholder": "First name",
+"lastPlaceholder": "Last name",
+"firstLabel": " ",
+"lastLabel": " "
+}
+}
+},
+{
+"section": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+"node": {
+"required": true,
+"answer_type": "object",
+"type": "NameFieldsGroup",
+"question_id": "q_msygrr88_b216"
+}
+},
+{
+"section": "lgs_01M86VA9RDT9F2SYGQ43573623",
+"node": {
+"type": "NameFieldsGroup",
+"question_id": "q_name",
+"required": true,
+"props": {
+"fields": [
+"car_first_name",
+"car_last_name"
+]
+}
+}
+}
+],
+"NumberInputQuestion": [
+{
+"section": "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2",
+"node": {
+"internal_field": "heightCm",
+"answer_type": "number",
+"type": "NumberInputQuestion",
+"question_id": "q_mxdwn3xs_iijc",
+"props": {
+"label": "Height",
+"min": 100,
+"max": 250,
+"dyn": {
+"units": {
+"pair": "cm_ftin",
+"start": "b"
+},
+"number_look": {
+"look": "big"
+},
+"choice_look": {
+"label": "hidden"
+}
+}
+},
+"required": true
+}
+},
+{
+"section": "lgs_01M99DPYPN1SEX2YRA22R1WBHZ",
+"node": {
+"internal_field": "goalWeightKg",
+"answer_type": "number",
+"type": "NumberInputQuestion",
+"question_id": "q_mxdwpvrh_6db9",
+"props": {
+"label": "Goal weight",
+"min": 30,
+"max": 300,
+"dyn": {
+"units": {
+"pair": "kg_lbs",
+"start": "a",
+"follow": "currentWeightKg"
+},
+"number_look": {
+"look": "big"
+},
+"choice_look": {
+"label": "hidden"
+}
+}
+},
+"required": true
+}
+},
+{
+"section": "lgs_01M99DPYQ50MP6X9VECAHENNJS",
+"node": {
+"internal_field": "currentWeightKg",
+"answer_type": "number",
+"type": "NumberInputQuestion",
+"question_id": "q_mxdwpvs3_d4dk",
+"props": {
+"label": "Current weight",
+"min": 30,
+"max": 300,
+"dyn": {
+"units": {
+"pair": "kg_lbs",
+"start": "a"
+},
+"number_look": {
+"look": "big"
+},
+"choice_look": {
+"label": "hidden"
+}
+}
+},
+"required": true
+}
+}
+],
+"NumberRangeQuestion": [
+{
+"section": "lgs_01KY214MVF634HYGG32H9YG7EZ",
+"node": {
+"answer_type": "number",
+"type": "NumberRangeQuestion",
+"question_id": "q_mrugobc6_4oyj",
+"internal_field": "field_mrugobc6_4oyj",
+"props": {
+"min": 5000,
+"max": 1000000,
+"currency": "$",
+"minLabel": "$5,000",
+"maxLabel": "$1,000,000",
+"defaultValue": 500000,
+"default": 500000
+}
+}
+},
+{
+"section": "lgs_01M0SZJ0W60A4R8BJGQEJW3WYG",
+"node": {
+"internal_field": "field_mt79tch4_9wt5",
+"required": false,
+"answer_type": "number",
+"type": "NumberRangeQuestion",
+"question_id": "q_mt79tch4_9wt5",
+"props": {
+"defaultValue": 10000,
+"default": 10000,
+"currency_affix": true,
+"min": 1000,
+"max": 1000000
+}
+}
+}
+],
+"PhoneInputQuestion": [
+{
+"section": "lgs_01KY2B312JNFBHPHR3KDFPQ6NS",
+"node": {
+"internal_field": "field_mrun7kvo_l2s0",
+"required": false,
+"answer_type": "string",
+"type": "PhoneInputQuestion",
+"question_id": "q_mrun7kvo_l2s0",
+"props": {
+"placeholder": "Phone Number",
+"icon": "phone"
+}
+}
+},
+{
+"section": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+"node": {
+"internal_field": "field_msygrr88_h6j5",
+"required": true,
+"answer_type": "string",
+"type": "PhoneInputQuestion",
+"question_id": "q_msygrr88_h6j5",
+"props": {
+"label": "Phone",
+"phone_format": {
+"mask": {
+"pattern": "3 3 4"
+}
+},
+"format": "phone"
+}
+}
+},
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"internal_field": "field_mtpkbiip_e74h",
+"required": true,
+"answer_type": "string",
+"type": "PhoneInputQuestion",
+"question_id": "q_mtpkbiip_e74h",
+"props": {
+"icon": "phone",
+"label": "Phone",
+"phone_format": {
+"mask": {
+"pattern": "(3) 3-4"
+}
+}
+}
+}
+}
+],
+"QuestionHeadline": [
+{
+"section": "lgs_01KXXCAB3X2YCYWNCA7TY3P325",
+"node": {
+"type": "QuestionHeadline",
+"question_id": "q_bound_headline",
+"bind": "section_headline"
+}
+},
+{
+"section": "lgs_01KXXCGACYP8HEA01SYXHYGHXS",
+"node": {
+"type": "QuestionHeadline",
+"question_id": "q_bound_headline",
+"bind": "section_headline"
+}
+},
+{
+"section": "lgs_01KXXD1D9NHZ0VJWK2FZ2BTXC0",
+"node": {
+"type": "QuestionHeadline",
+"question_id": "q_bound_headline",
+"bind": "section_headline"
+}
+}
+],
+"Rating": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Rating",
+"question_id": "q_mxehg1qn_6904",
+"props": {
+"stars": 5,
+"colour": "accent",
+"show": "stars"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Rating",
+"question_id": "q_mxehgf6w_2olh",
+"props": {
+"stars": 5,
+"colour": "accent",
+"show": "stars"
+}
+}
+},
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Rating",
+"question_id": "q_mxehgzs8_398d",
+"props": {
+"stars": 5,
+"colour": "accent",
+"show": "stars"
+}
+}
+}
+],
+"Spacer": [
+{
+"section": "lgs_01KZK1FQPJRA269JPMWE6HV4GG",
+"node": {
+"type": "Spacer",
+"question_id": "q_mslo5751_5any",
+"props": {
+"variant": "line"
+}
+}
+},
+{
+"section": "lgs_01KZK1VT4DE9PM0VRX9KBRXCMP",
+"node": {
+"type": "Spacer",
+"question_id": "q_mslodl8b_hhui",
+"props": {
+"variant": "line"
+}
+}
+}
+],
+"Stack": [
+{
+"section": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+"node": {
+"type": "Stack",
+"question_id": "q_msygrr88_l7r8",
+"children": [
+{
+"required": true,
+"answer_type": "object",
+"type": "NameFieldsGroup",
+"question_id": "q_msygrr88_b216"
+},
+{
+"internal_field": "field_msygrr88_5u7q",
+"required": true,
+"answer_type": "string",
+"type": "EmailInputQuestion",
+"question_id": "q_msygrr88_5u7q",
+"props": {
+"label": "E-mail"
+}
+},
+{
+"internal_field": "field_msygrr88_h6j5",
+"required": true,
+"answer_type": "string",
+"type": "PhoneInputQuestion",
+"question_id": "q_msygrr88_h6j5",
+"props": {
+"label": "Phone",
+"phone_format": {
+"mask": {
+"pattern": "3 3 4"
+}
+},
+"format": "phone"
+}
+}
+]
+}
+},
+{
+"section": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+"node": {
+"type": "Stack",
+"question_id": "q_mtpkbiip_aop",
+"children": [
+{
+"internal_field": "field_mtpkbiip_hhs8",
+"required": true,
+"answer_type": "string",
+"type": "EmailInputQuestion",
+"question_id": "q_mtpkbiip_hhs8",
+"props": {
+"label": "Email",
+"icon": "email"
+}
+},
+{
+"internal_field": "field_mtpkbiip_e74h",
+"required": true,
+"answer_type": "string",
+"type": "PhoneInputQuestion",
+"question_id": "q_mtpkbiip_e74h",
+"props": {
+"icon": "phone",
+"label": "Phone",
+"phone_format": {
+"mask": {
+"pattern": "(3) 3-4"
+}
+}
+}
+}
+]
+}
+},
+{
+"section": "lgs_01M43CJB1RQJM4N4DMK70X8J5E",
+"node": {
+"type": "Stack",
+"question_id": "q_mvf9gpia_fdc9",
+"children": []
+}
+}
+],
+"Subheadline": [
+{
+"section": "lgs_01KXXCAB3X2YCYWNCA7TY3P325",
+"node": {
+"type": "Subheadline",
+"question_id": "q_bound_subheadline",
+"bind": "section_subheadline"
+}
+},
+{
+"section": "lgs_01KXXCGACYP8HEA01SYXHYGHXS",
+"node": {
+"type": "Subheadline",
+"question_id": "q_bound_subheadline",
+"bind": "section_subheadline"
+}
+},
+{
+"section": "lgs_01KXXD1D9NHZ0VJWK2FZ2BTXC0",
+"node": {
+"type": "Subheadline",
+"question_id": "q_bound_subheadline",
+"bind": "section_subheadline"
+}
+}
+],
+"TextBlock": [
+{
+"section": "lgs_01KY214MVF634HYGG32H9YG7EZ",
+"node": {
+"type": "TextBlock",
+"question_id": "q_mt77h9n2_c673",
+"props": {
+"role": "heading",
+"text": "How much do you need?"
+},
+"layout": {
+"align": "center"
+}
+}
+},
+{
+"section": "lgs_01KY214MVF634HYGG32H9YG7EZ",
+"node": {
+"type": "TextBlock",
+"question_id": "q_mruh4230_8i4",
+"props": {
+"role": "secure_badge",
+"text": " It’s free & won’t affect your credit score"
+},
+"layout": {
+"width": "s"
+}
+}
+},
+{
+"section": "lgs_01KZ18T46WAPWY3HXPT665X76A",
+"node": {
+"type": "TextBlock",
+"question_id": "q_msbrog62_jisc",
+"props": {
+"role": "heading",
+"text": "Vehicle Make"
+},
+"design_overrides": {
+"featureColor": "brand_primary"
+},
+"layout": {
+"align": "center",
+"width": "s",
+"nudge_x": 48,
+"nudge_y": -48
+}
+}
+}
+],
+"TwoButtonYesNo": [
+{
+"section": "lgs_01KXXCGACYP8HEA01SYXHYGHXS",
+"node": {
+"internal_field": "field_muv6sanm_1nmn",
+"answer_type": "boolean",
+"type": "TwoButtonYesNo",
+"question_id": "q_muv6sanm_1nmn",
+"required": true,
+"props": {
+"selected_marker": "wash"
+}
+}
+},
+{
+"section": "lgs_01KXXD78MSJ7QJVZNAE89PDTT6",
+"node": {
+"internal_field": "field_mrrwlisv_jzgj",
+"answer_type": "boolean",
+"type": "TwoButtonYesNo",
+"question_id": "q_mrrwlisv_jzgj",
+"props": {
+"yesLabel": "Yes, I'm interested",
+"noLabel": "No, thanks"
+},
+"required": true
+}
+},
+{
+"section": "lgs_01KXXD9198YKCYP4V157C86130",
+"node": {
+"internal_field": "field_mrrwnhe5_csqm",
+"answer_type": "boolean",
+"type": "TwoButtonYesNo",
+"question_id": "q_mrrwnhe5_csqm",
+"required": true
+}
+}
+],
+"Visual": [
+{
+"section": "lgs_01M99E0ZY56BKHT7B44JAP2DJN",
+"node": {
+"type": "Visual",
+"question_id": "q_mxdwyujh_aoe9",
+"props": {
+"kind": "line",
+"fill": {
+"mode": "time",
+"seconds": 2,
+"show": "none"
+},
+"end": {
+"var": "answer:q_q_mxdwpvrh_6db9"
+},
+"line": {
+"shape": "ease_out",
+"points": 4,
+"labels": "ends",
+"area": false,
+"gradient": false,
+"from_date": {
+"var": "ready:today"
+},
+"to_date": {
+"var": "calc:c8"
+},
+"zone": {
+"after": "end",
+"label": "Maintain weight"
+},
+"callout": {
+"point": "end",
+"text": "Goal"
+}
+},
+"axis_ticks": {
+"start_label": "NOW"
+},
+"title": "Weight projection line chart",
+"start": {
+"var": "answer:q_q_mxdwpvs3_d4dk"
+}
+}
+}
+},
+{
+"section": "lgs_01M99EFGF4MBWNQB8QQ04Q7RYR",
+"node": {
+"type": "Visual",
+"question_id": "q_mxdx71i5_87sr",
+"props": {
+"kind": "cycle",
+"fill": {
+"mode": "value",
+"seconds": 1,
+"show": "none"
+},
+"cycle": {
+"nodes": [
+{
+"lit": {
+"never": true
+},
+"label": "Stress"
+},
+{
+"lit": {
+"always": true
+},
+"label": "↑ Cortisol"
+},
+{
+"lit": {
+"always": true
+},
+"label": "Poor Sleep"
+},
+{
+"lit": {
+"never": true
+},
+"label": "Cravings"
+},
+{
+"lit": {
+"never": true
+},
+"label": "Weight Gain"
+}
+],
+"reveal": "one_by_one"
+}
+}
+}
+},
+{
+"section": "lgs_01M99EPEG3219STT43EY89CPZA",
+"node": {
+"type": "Visual",
+"question_id": "q_mxdxbxtn_48sk",
+"props": {
+"kind": "bars",
+"fill": {
+"mode": "time",
+"seconds": 9,
+"show": "percent",
+"messages": [
+"Analyzing your profile...",
+"Building your walking zones...",
+"Personalizing your milestones...",
+"Finalizing your plan..."
+]
+},
+"bars": {
+"direction": "across",
+"items": [
+{
+"value": {
+"num": 100
+},
+"label": "Building your plan"
+}
+],
+"shares": false
+},
+"title": "Building your plan"
+}
+}
+}
+],
+"ZIPInputQuestion": [
+{
+"section": "lgs_01M86V8689SK78Z35AD9K2573W",
+"node": {
+"type": "ZIPInputQuestion",
+"question_id": "q_zip",
+"internal_field": "address_zip",
+"required": true,
+"props": {
+"placeholder": "ZIP code"
+}
+}
+}
+]
+}
+}

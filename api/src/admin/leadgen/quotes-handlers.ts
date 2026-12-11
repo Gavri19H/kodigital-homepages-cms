@@ -27,8 +27,9 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators, usesDynamic } from "../../public/leadgen/dynamic/registry";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
@@ -146,7 +147,7 @@ import {
   renderQuoteFrame,
   LG_BANNERS_MOUNT_HTML,
 } from "../../public/leadgen/designs/frame";
-import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks } from "../../public/leadgen/designs/frames";
+import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks, registeredFrameProgressStyle } from "../../public/leadgen/designs/frames";
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import {
   contrastRatioAA,
@@ -179,7 +180,8 @@ import type {
   ResolvedActivatedFunnel,
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
-import { singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -5919,6 +5921,8 @@ export interface ComposedVariantPreviewInput {
   sections: LeadgenSectionRow[]; // ordered (variant section order)
   siteBranding?: SiteBranding | null;
   progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
+  // R6-INT3: the quote's saved dyn as the live config carries it (readPreviewQuoteDyn); absent = none saved.
+  quoteDyn?: Record<string, unknown>;
   // --- v2.5 13 §13.4 additive (Phase B) --------------------------------------
   mode?: "frame" | "section" | "all";
   visibleIndex?: number; // mode:"section" — the ordered index shown (default 0)
@@ -6129,7 +6133,7 @@ export function renderComposedVariantPreview(
   }));
   const effectiveDesign = composition === null ? design : composition.effectiveTokens.design;
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`;
-  const css =
+  const chromeCss =
     composition === null
       ? funnelChromeCss(design, scope)
       : funnelChromeCss(composition.effectiveTokens.design, scope, { frameRegions: true });
@@ -6139,6 +6143,13 @@ export function renderComposedVariantPreview(
     buildPreviewResolved(input.quote, input.funnel, input.variant, input.sections),
     effectiveDesign as FunnelDesign,
   );
+  // R6-INT3: serve.ts renderFunnelShell's dyn-page check — the live config carries the quote's saved dyn as
+  // config.dyn — over the winning theme and the frame's progress packs; a dyn page serves the touch-safe answer
+  // hover (W2-D). The echoed config keeps its bytes.
+  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
+  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
+  const css = dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
 
   // ONE body renderer for every mode: renderQuoteFrame when a frame resolves,
   // the byte-pinned legacy shell otherwise (the same §13.1 serve fork).
@@ -6206,6 +6217,7 @@ export function renderComposedVariantPreview(
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     input.vehicle ?? null,
+    dynamicPage ? input.siteBranding ?? null : undefined,
   );
 
   if (input.mode === "all") {
@@ -6263,18 +6275,14 @@ const PREVIEW_MODES = ["frame", "section", "all"] as const;
 type PreviewMode = (typeof PREVIEW_MODES)[number];
 const PREVIEW_VIEWPORTS = ["desktop", "mobile"] as const;
 
-// Both preview routes use the same quote-area projection as the live resolver.
-export async function readPreviewProgressCounter(
-  db: D1Database, quoteId: number,
-): Promise<ComposedVariantPreviewInput["progressCounter"]> {
-  ensureDynamicRegistered();
-  const def = dynQuoteAreas().find(d => d.area === "progress");
-  if (!def) return undefined;
-
-  let row: { json: string } | null;
+// R6-INT3: ONE read of the quote's saved dyn settings, projected by the live resolver's own resolveQuoteDyn —
+// both preview routes take the header counter (dyn.quote.progress.counter) and the dyn-page check from it.
+export async function readPreviewQuoteDyn(
+  db: D1Database, ids: { quoteId: number; funnelId: number; variantId: number },
+): Promise<Record<string, unknown> | undefined> {
   try {
-    row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-      .bind(quoteId, def.area).first<{ json: string }>();
+    const bundle = await getBundleQuote(db, ids.quoteId);
+    return (await resolveQuoteDyn(db, bundle?.quote_settings_json, ids)).dyn;
   } catch (error) {
     // Pre-0084 schemas have no area table (dynamic/l6/clone.ts:46).
     const missingTable = /no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i;
@@ -6283,10 +6291,10 @@ export async function readPreviewProgressCounter(
     }
     throw error;
   }
-  const value = parseDynamicJson(row?.json);
-  if (value === undefined) return undefined;
-  const projected = def.project(value) as import("../../public/leadgen/dynamic/l6/progress-types").ProgressSettings | undefined;
-  return hasPublicDynamicValue(projected) ? projected?.counter : undefined;
+}
+
+export function previewProgressCounter(dyn: Record<string, unknown> | undefined): ComposedVariantPreviewInput["progressCounter"] {
+  return (dyn?.quote as { progress?: { counter?: ComposedVariantPreviewInput["progressCounter"] } } | undefined)?.progress?.counter;
 }
 
 async function composedVariantPreviewResponse(
@@ -6553,7 +6561,10 @@ async function composedVariantPreviewResponse(
     sections.flatMap((s) => componentsOfContentJson(s.content_json)),
     { sample: true },
   );
-  const progressCounter = await readPreviewProgressCounter(c.env.DB, owner.quote.id);
+  const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id });
+  // M02: the composed preview draws the funnel's part looks (in-memory rows only).
+  applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
+  const progressCounter = previewProgressCounter(quoteDyn);
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
     quote: owner.quote,
     funnel: owner.funnel,
@@ -6561,6 +6572,7 @@ async function composedVariantPreviewResponse(
     sections,
     siteBranding,
     progressCounter,
+    quoteDyn,
     vehicle,
     mode,
     visibleIndex,

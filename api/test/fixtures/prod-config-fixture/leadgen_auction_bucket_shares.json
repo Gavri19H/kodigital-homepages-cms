@@ -1,0 +1,8 @@
+[
+{"id":1,"public_id":"lgas_01M980V82AAA3RM4CCC4A8H8GG","bucket_id":1,"name":"Fundera first","share_pct":50,"position":1,"deleted_at":null,"created_at":1796644353},
+{"id":2,"public_id":"lgas_01M980V82B1FB775GRX7X2TSK3","bucket_id":1,"name":"Fora first","share_pct":50,"position":2,"deleted_at":null,"created_at":1796644353},
+{"id":3,"public_id":"lgas_01M980V82CQWWHHK923N754WCV","bucket_id":2,"name":"Not qualified","share_pct":100,"position":1,"deleted_at":null,"created_at":1796644353},
+{"id":4,"public_id":"lgas_01M980V82DBKJFTXAY4SGMPWYD","bucket_id":3,"name":"Fundera first","share_pct":50,"position":1,"deleted_at":null,"created_at":1796644353},
+{"id":5,"public_id":"lgas_01M980V82E3QTE1CSNWXA1229C","bucket_id":3,"name":"Fora first","share_pct":50,"position":2,"deleted_at":null,"created_at":1796644353},
+{"id":6,"public_id":"lgas_01M980V82F69ASRMES06XHXC5Z","bucket_id":4,"name":"Not qualified","share_pct":100,"position":1,"deleted_at":null,"created_at":1796644353}
+]

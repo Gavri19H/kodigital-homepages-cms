@@ -14,6 +14,7 @@ import { FUNNEL_TOKEN_ROLES } from "../src/public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { call, createDb, env, page } from "./helpers/x06-a2-sqlite";
 
 type Section = {
@@ -261,7 +262,9 @@ it("opens the shipped panels without writing, then saves each Studio edit to its
     expect(end).toBeGreaterThan(start);
     const bindings = env(db);
     const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
-    const ui = runInNewContext(script.slice(start, end) +
+    // FULL-X11: the page's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+    const chunk = await servedWidgetChunk(document, bindings);
+    const ui = runInNewContext(chunk + "\n;" + script.slice(start, end) +
       "mountStudioModule('outline'); return { client: inspectorApi, submit: submitInspectorSection }; }());", {
       document, fetch, URL, URLSearchParams, crypto, TextEncoder, setTimeout() {}, clearTimeout() {},
       window: { document, location: new URL("https://studio.test" + route), addEventListener() {} },

@@ -1,0 +1,42 @@
+import type { ControlId } from "../../types";
+import { questions, spacing } from "./reasons";
+
+// Shared reason rows of part-email (moved from spec/pending.ts). The slice that binds a control deletes its row here
+// in the same commit.
+export const ROWS: Readonly<Record<ControlId, string>> = {
+  "part-email/content/question-label": questions,
+  "part-email/content/placeholder": questions,
+  "part-email/content/help-line-under-the-box": questions,
+  "part-email/content/if-the-answer-is-wrong-say": questions,
+  "part-email/content/suggest-a-fix-for-common-typos-gmial-com-gmail-com": questions,
+  "part-email/content/if-this-email-already-has-an-app-account": questions,
+  "part-email/content/personal-data-store-it-scrambled-hashed": questions,
+  "part-email/content/values-from-answers": questions,
+  "part-email/content/advanced/part-id": questions,
+  "part-email/content/advanced/raw-part-data": questions,
+  "part-email/content/advanced/saved-looks": questions,
+  "part-email/style/box-height": questions,
+  "part-email/style/corners": questions,
+  "part-email/style/border": questions,
+  "part-email/style/text-in-the-box": questions,
+  "part-email/style/question-label-on-the-page": questions,
+  "part-email/style/more-style/alignment": questions,
+  "part-email/style/more-style/fine-tune-position-up-to-48-px-each-way": questions,
+  "part-email/style/more-style/when-it-sits-in-a-row-with-other-parts": questions,
+  "part-email/style/more-style/width-in-its-row": questions,
+  "part-email/style/more-style/pull-up-over-the-part-above": questions,
+  "part-email/style/more-style/space-above-and-below-overrides-the-section-gap": spacing,
+  "part-email/style/look-for-the-whole-funnel": questions,
+  "part-email/animation/how-it-appears": questions,
+  "part-email/animation/starts": questions,
+  "part-email/animation/extra-wait-before-it-starts": questions,
+  "part-email/animation/keeps-drawing-attention": questions,
+  "part-email/action/save-the-answer-as": questions,
+  "part-email/action/name-in-reports": questions,
+  "part-email/action/must-be-answered": questions,
+  "part-email/action/must-be-answered-only-when": questions,
+  "part-email/action/if-it-is-not-answered-say": questions,
+  "part-email/action/show-when": questions,
+  "part-email/action/where-the-answer-goes": questions,
+  "part-email/action/after-the-answer": questions,
+};

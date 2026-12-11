@@ -14,16 +14,19 @@ export function isSafeLinkUrl(url: unknown): url is string {
 
 type LinkedSegment = { text: string; link?: { url?: string; popup?: string } };
 
+// Written with ES5 tokens: the Studio inspector script embeds this function's source (widgets/r6/p02.ts embedFn), and
+// the inspector's inline script allows no const / let / arrows (inspector-engine-client gate).
 export function splitLinked(text: string, links: LinkedWords["links"]): LinkedSegment[] {
   // Sort only first occurrences. A tie keeps the order of the authored links.
-  const matches = links.map(link => ({ link, start: text.indexOf(link.words) }))
-    .sort((a, b) => a.start - b.start);
-  const parts: LinkedSegment[] = [];
-  let cursor = 0;
-  for (const { link: { words, url, popup }, start } of matches) {
+  var matches = links.map(function (link) { return { link: link, start: text.indexOf(link.words) }; })
+    .sort(function (a, b) { return a.start - b.start; });
+  var parts: LinkedSegment[] = [];
+  var cursor = 0;
+  for (var i = 0; i < matches.length; i++) {
+    var words = matches[i]!.link.words, url = matches[i]!.link.url, popup = matches[i]!.link.popup, start = matches[i]!.start;
     if (start < cursor || !words) continue;
     if (start > cursor) parts.push({ text: text.slice(cursor, start) });
-    parts.push({ text: words, link: url === undefined ? { popup } : { url } });
+    parts.push({ text: words, link: url === undefined ? { popup: popup } : { url: url } });
     cursor = start + words.length;
   }
   if (cursor < text.length || !parts.length) parts.push({ text: text.slice(cursor) });

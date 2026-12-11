@@ -2,6 +2,7 @@ import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry"
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-multi-select";
 const ids = allControlsOf([entry]);
@@ -28,10 +29,29 @@ const afterAnswer = control("after-an-answer");
 const mapping = control("where-the-answer-goes");
 const unitPair = control("units-for-these-answers/units");
 const answers = control("content/answers");
+const keepLast = control("keep-only-this-answer-answers-and-other-last-when-shuffled");
+const look = control("style/look");
+const marker = control("picked-answer-looks");
+const label = control("question-label-on-the-page");
+const subtitles = control("show-each-answer-s-small-line-under-its-label");
+const unitRows = {
+  [control("custom-pair-first-unit-saved-second-unit")]: "custom",
+  [control("follow-the-unit-picked-on")]: "follow-row",
+  [control("units-for-these-answers/start-in")]: "start-row",
+  [control("countries-that-start-in-the-second-unit")]: "countries",
+};
+const switchLook = control("unit-switch-on-the-page");
+const switchPlace = control("switch-sits");
 const mediaPlace = control("pictures-and-icons-on-the-answers/place");
 const mediaRows = [mediaPlace, control("pictures-and-icons-on-the-answers/size"), control("picture-reaches-the-card-edge")];
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  // W3 + P02 (FULL-INT merge): "Question label on the page" is one of the rows the r6-p02 look widget covers (below),
+  // so it is not bound a second time here (C-15: one control per catalogue row).
+  [control("pre-picked-answers")]: {
+    kind: "widget", widget: "r6-p02", config: { use: "default" }, covers: [control("pre-picked-answers")],
+    owns: ["props.defaultValue", "props.default"],
+  },
   // WC-3: Studio's answer rows plus the catalogue's "Clears the others" column (only_this.values).
   [answers]: {
     kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices", "props.dyn.only_this"], config: { use: "multi" },
@@ -49,17 +69,39 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: options({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }),
   },
   [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
-  [unitPair]: { kind: "widget", widget: "units", covers: [unitPair], owns: ["props.dyn.choice_units"] },
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
+  [unitPair]: {
+    kind: "widget", widget: "r6-p02", owns: ["props.dyn.choice_units"],
+    covers: [unitPair, ...Object.keys(unitRows), switchLook, switchPlace],
+    config: { use: "units", unitRows, switchLook, switchPlace },
+  },
+  [keepLast]: {
+    // C-12: catalogue On phones chips (Same as above = no choice_look.phone_cols). Clearing the last
+    // choice_look setting removes the group.
+    kind: "widget", widget: "r6-p02", covers: [keepLast, look, marker, label, subtitles, phoneColumns],
+    owns: ["props.dyn.answer_order", "props.dyn.choice_look", "props.dyn.multi_style", "props.selected_marker", "design_overrides.columns"],
+    config: { use: "multi", look, marker, label, subtitles, phones: phoneColumns },
+  },
+  [control("picked-answer-colour")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.multi_style.picked_colour", key: "KR6-P02-12",
+    colour: "theme-role", absentOption: "Theme: Brand",
+  },
+  [control("more-style/icon-colour")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.multi_style.icon_colour", key: "KR6-P02-13",
+    colour: "theme-role", absentOption: "Theme: Brand",
+  },
+  [control("answer-text-colour")]: existing("props.choice_text.text_color_role", "components/content-schema.ts:839", {
+    colour: "theme-role", absentOption: "Theme: Text", clears: ["props.choice_text.text_color_hex"],
+  }),
 
+  // R5-A4 (owner 2026-12-10): Circle side on List with circles. Left = no setting; the validator refuses
+  // circle_side on any other look, so the row shows only while Look reads "List with circles".
+  [control("style/circle-side")]: existing("props.dyn.choice_look.circle_side", "dynamic/l2/choice-look.ts:76", {
+    absentOption: "Left", valueMap: options({ Right: "right" }), parent: { path: "props.dyn.choice_look", value: { look: "list_circles" } },
+    showIf: { control: control("style/look"), equals: ["List with circles"] },
+  }),
   [control("answers-per-row")]: existing("design_overrides.columns", "components/presets.ts:2197", {
     valueMap: options({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),
   }),
-  // The layout editor removes the entire group when its last setting is cleared.
-  [phoneColumns]: {
-    kind: "widget", widget: "dyn-group", config: { groupKey: "choice_look" },
-    owns: ["props.dyn.choice_look"], covers: [phoneColumns],
-  },
   [control("answer-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: options({ Small: "small", Medium: "medium", Large: "large" }),
   }),
@@ -123,40 +165,10 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
-const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the saved gap and the empty limit group. The gap starts at 0.1 seconds on new parts.";
-const afterRow = "NEEDS: L1-G3-11 to connect this catalogue row to the corresponding record-based field in the After an answer editor.";
-
 export const part: EntrySpecPart = {
   entry,
   bindings,
-  pendingReasons: {
-    [control("pre-picked-answers")]: "NEEDS: validated multi-answer defaults and a picker for this part’s saved answers. Section validation rejects props.defaultValue on Multi-select.",
-    [control("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: K5a-02 default-on toggle. An absent setting keeps special answers last and the first Off edit must store false.",
-    [control("custom-pair-first-unit-saved-second-unit")]: units,
-    [control("follow-the-unit-picked-on")]: units,
-    [control("units-for-these-answers/start-in")]: units,
-    [control("countries-that-start-in-the-second-unit")]: units,
-    [control("switch-sits")]: "NEEDS: L5a-06 / K5a-03 validation and projection of units.switch_place for choice parts.",
-    [control("unit-switch-on-the-page")]: "NEEDS: L5a-06 / K5a-04 validation and projection of units.switch_look for choice parts, including Text links.",
-    [control("style/look")]: "NEEDS: L3-19 picture picker combining K5a-13 looks, Buttons, Icon cards and stored column counts while preserving multiple selection.",
-    [control("style/width")]: "NEEDS: canvas drag measurement for the Custom width option.",
-    [control("picked-answer-looks")]: "NEEDS: a stored Multi-select Outline option alongside the existing wash and mark overrides.",
-    [control("picked-answer-colour")]: "NEEDS: a theme-role override consumed by selected Multi-select cards. The buttonBackground override paints answer buttons.",
-    [control("question-label-on-the-page")]: "NEEDS: a separate catalogue row wired to the label field in the On phones layout editor, including removal of the last choice_look setting.",
-    [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: Multi-select subtitle visibility. Cards always draw a saved subtitle and choice_look.subtitles is restricted to ButtonAnswerGroup.",
-    [control("icon-colour")]: "NEEDS: a Multi-select icon colour role consumed by the renderer. The current iconColor override applies to native icon and picture grids.",
-    [control("answer-text-colour")]: "NEEDS: a theme-role picker that replaces a saved choice_text.text_color_hex when the operator selects a role.",
-    [control("more-style/height")]: "NEEDS: canvas drag measurement for the Custom height option.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: a placement action that assigns one layout.row to the adjacent parts and enforces the three-part limit.",
-    [control("answers-come-in")]: reveal,
-    [control("animation/gap-between-answers")]: reveal,
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 validation and projection of answer_motion.wrong.",
-    [control("pop-up-to-open")]: afterRow,
-    [control("only-after-these-answers")]: afterRow,
-    [control("then-go-to")]: "NEEDS: K5a-11 picker for a screen from this funnel. Multi-select stores one destination for Any answer under go_to.*.",
-    [control("message-per-answer")]: afterRow,
-  },
+  pendingReasons: mechanismRows("part-multi-select", {}, "INLINE"),
   // The Multi-select tile already maps MultiChoiceCardGroup in parts-questions.ts.
   typeMap: {},
 };

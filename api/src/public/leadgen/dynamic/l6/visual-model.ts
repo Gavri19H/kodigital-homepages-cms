@@ -1,6 +1,7 @@
 /// <reference lib="es2022.object" />
 // The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
@@ -46,9 +47,15 @@ type Line = {
   callout?: { point: Point; text: string };
   callout_timing?: "after_line" | "with_line";
   points_appear?: "with_line" | "at_end";
+  // W2-G (walk 18 source motion): a dot rides the drawing edge; a label under the chart counts the value at that edge.
+  travelling_dot?: boolean;
+  running_value?: boolean;
 };
 type ItemConditional = LgConditional | LgConditionGroup;
-type Bar = { label: string; value: ValueRef; icon?: string; conditional?: ItemConditional };
+type Bar = {
+  label: string; value: ValueRef; icon?: string; conditional?: ItemConditional;
+  colour?: FunnelTokenRole; tap_value?: string;
+};
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
@@ -58,7 +65,7 @@ type Bars = {
   tick?: boolean;
   number_headline_follows?: boolean;
   icon?: "none" | "plain" | "circle";
-  sort?: "biggest_first";
+  sort?: "biggest_first" | "tap_order";
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
@@ -99,6 +106,9 @@ export type RingCentre = {
   ring_ends?: "round" | "square";
   look?: "ring" | "dot" | "half";
   pulse_tick?: "nothing" | "tick_replaces_number" | "pulse_once";
+  // W2-G (walk 03 source motion): "starts_full" draws the whole ring from 0 ms while only the number counts.
+  // Absent (or "fills") = the arc fills with the count, as before.
+  animation?: "fills" | "starts_full";
 };
 
 export type VisualProps = {
@@ -319,6 +329,8 @@ const readLine = object("Line settings", defaultLine, {
   })),
   callout_timing: optional(choice("callout timing", ["after_line", "with_line"])),
   points_appear: optional(choice("point and label timing", ["with_line", "at_end"])),
+  travelling_dot: optional(flag("A dot travels along the line")),
+  running_value: optional(flag("Running value label")),
 });
 
 const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
@@ -367,6 +379,9 @@ export const readItemConditional: Reader<ItemConditional> = (value, path, issues
 const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
   label: text("The bar label", 60), value: valueRef("the bar value"),
   icon: optional(readBarIcon), conditional: readItemConditional,
+  colour: optional((value, path, issues) => isFunnelTokenRole(value) ? value : invalid(path, "Choose a theme colour for the bar.", issues)),
+  tap_value: optional((value, path, issues) => typeof value === "string" && value.trim() && value.length <= 120
+    ? value : invalid(path, "Choose an answer option for the bar.", issues)),
 }));
 
 const readBars = object("Bar settings", defaultBars, {
@@ -381,7 +396,7 @@ const readBars = object("Bar settings", defaultBars, {
   tick: optional(flag("Tick when full")),
   number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
   icon: optional(choice("bar icon style", ["none", "plain", "circle"])),
-  sort: optional(choice("bar order", ["biggest_first"])),
+  sort: optional(choice("bar order", ["biggest_first", "tap_order"])),
   value_position: optional(choice("bar value position", ["end_row", "inside_bar", "above_bar"])),
 });
 
@@ -510,6 +525,7 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
     ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
   pulse_tick: optional(choice("ring completion effect", ["nothing", "tick_replaces_number", "pulse_once"])),
+  animation: optional(choice("ring animation", ["fills", "starts_full"])),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {

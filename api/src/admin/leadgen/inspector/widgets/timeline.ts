@@ -1,3 +1,4 @@
+import { escapeHtml } from "../../../templates/layout";
 import { registerInspectorWidget } from "../adapter";
 import type { ValueMapEntry } from "../types";
 
@@ -29,9 +30,145 @@ export const MOTION_VALUE_MAP: Record<keyof typeof MOTION_ABSENT_OPTION, readonl
   ],
 };
 
+// X1 (review B2): the part Animation rows. The widget's own row is "How it appears" (std() binds the first motion row of
+// every part entry, and every bound entry opens its Animation tab with it); "Starts", "Extra wait before it starts" and
+// "Keeps drawing attention" are its covered rows (the engine presses their chips and reports the edit to this widget).
+// All four read and write today's stored part motion, props.dyn.motion { enter, start, delay_s, loop }
+// (public/leadgen/dynamic/l5/motion-option.ts); the existing l5 motion code draws it on the canvas, in Play and for
+// visitors. Absent = today: an absent field shows its absent option pressed (Funnel default, With the section timing,
+// 0 s, No) and picking that option removes the field again. A positive wait with section timing is start "delay"
+// (motion-option.ts accepts delay_s only with delay / after_prev / scroll).
+const APPEAR_LABEL = "How it appears";
+const APPEAR_OPTIONS = [MOTION_ABSENT_OPTION.appear, ...MOTION_VALUE_MAP.appear.map(entry => entry.option)];
+const ROWS = { starts: "starts", wait: "extra-wait-before-it-starts", attention: "keeps-drawing-attention" } as const;
+
+/** C-31: the motion a NEW part of an entry starts with — its catalogue defaults, where they differ from the absent
+ *  (today) meaning. Existing parts are never changed. Undefined = the defaults are today's behaviour. */
+export function timelineSeed(controls: readonly { id: string; drawn?: unknown }[]): Record<string, unknown> | undefined {
+  const drawn = (suffix: string) => controls.find(control => control.id.slice(control.id.lastIndexOf("/") + 1) === suffix)?.drawn;
+  const stored = (group: keyof typeof MOTION_ABSENT_OPTION, value: unknown) =>
+    MOTION_VALUE_MAP[group].find(entry => entry.option === value)?.stored as string | undefined;
+  const motion: Record<string, unknown> = {};
+  const enter = stored("appear", drawn("how-it-appears"));
+  if (enter) motion.enter = enter;
+  const start = stored("starts", drawn(ROWS.starts));
+  const wait = Number(drawn(ROWS.wait) ?? 0);
+  if (start) motion.start = start;
+  if (Number.isFinite(wait) && wait > 0 && wait <= 30) {
+    if (!start) motion.start = "delay";
+    motion.delay_s = wait;
+  }
+  const loop = stored("attention", drawn(ROWS.attention));
+  if (loop) motion.loop = loop;
+  return Object.keys(motion).length ? motion : undefined;
+}
+
+function html(): string {
+  const buttons = APPEAR_OPTIONS.map(option => {
+    const text = escapeHtml(option);
+    return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${option === MOTION_ABSENT_OPTION.appear}">${text}</button>`;
+  }).join("");
+  return `<div class="studio-segmented lg-insp-chips" role="group" aria-label="${APPEAR_LABEL}" data-timeline-appear>${buttons}</div>`;
+}
+
+function table(group: keyof typeof MOTION_ABSENT_OPTION): Record<string, string | null> {
+  return Object.fromEntries([[MOTION_ABSENT_OPTION[group], null], ...MOTION_VALUE_MAP[group].map(entry => [entry.option, entry.stored])]);
+}
+
+const script = `
+  var TL_ID = ${JSON.stringify(WIDGET_ID)};
+  var TL_APPEAR = ${JSON.stringify(table("appear"))};
+  var TL_STARTS = ${JSON.stringify(table("starts"))};
+  var TL_ATTENTION = ${JSON.stringify(table("attention"))};
+  var TL_ROWS = ${JSON.stringify(ROWS)};
+  var TL_SECTION = ${JSON.stringify(MOTION_ABSENT_OPTION.starts)};
+  function tlMotion(record) {
+    var dyn = record && record.props && record.props.dyn;
+    var motion = dyn && Object.prototype.hasOwnProperty.call(dyn, 'motion') ? dyn.motion : undefined;
+    return motion && typeof motion === 'object' && !Array.isArray(motion) ? motion : undefined;
+  }
+  // The caption of a stored value; an unknown stored value has none (no chip pressed, the value is kept).
+  function tlCaption(choices, value) {
+    var found;
+    Object.keys(choices).forEach(function (caption) {
+      if (choices[caption] === (value === undefined ? null : value)) found = caption;
+    });
+    return found;
+  }
+  function tlRow(ctx, name) {
+    var covered = ctx.covered || {};
+    var found = null;
+    Object.keys(covered).forEach(function (id) {
+      if (id.slice(id.lastIndexOf('/') + 1) === TL_ROWS[name]) found = covered[id];
+    });
+    return found;
+  }
+  function tlPressed(el) {
+    var on = el && el.querySelector('[data-insp-option][aria-pressed="true"]');
+    return on ? on.getAttribute('data-insp-option') : undefined;
+  }
+  function tlRead(slot, ctx) {
+    var starts = tlRow(ctx, 'starts'), wait = tlRow(ctx, 'wait'), attention = tlRow(ctx, 'attention');
+    var input = wait && wait.querySelector('[data-insp-input]');
+    return { appear: tlPressed(slot), starts: tlPressed(starts), wait: input ? input.value : undefined, attention: tlPressed(attention) };
+  }
+  widget(TL_ID, {
+    mount: function (slot, ctx) {
+      slot.addEventListener('click', function (event) {
+        var button = event.target.closest && event.target.closest('[data-insp-option]');
+        if (!button || button.disabled || populating || button.getAttribute('aria-pressed') === 'true') return;
+        press(slot, button.getAttribute('data-insp-option'));
+        onInput(ctx.controlId);
+      });
+    },
+    populate: function (record, slot, ctx) {
+      var motion = tlMotion(record) || {};
+      var start = motion.start;
+      // A stored "theme" is the funnel default (motion-option.ts default).
+      press(slot, tlCaption(TL_APPEAR, motion.enter === 'theme' ? undefined : motion.enter));
+      var starts = tlRow(ctx, 'starts'), wait = tlRow(ctx, 'wait'), attention = tlRow(ctx, 'attention');
+      // Section timing with a wait is stored as start "delay"; "show" is the section timing itself.
+      if (starts) press(starts, start === 'show' || start === 'delay' ? TL_SECTION : tlCaption(TL_STARTS, start));
+      var input = wait && wait.querySelector('[data-insp-input]');
+      if (input) input.value = typeof motion.delay_s === 'number' ? String(motion.delay_s) : '0';
+      if (attention) press(attention, tlCaption(TL_ATTENTION, motion.loop));
+      slot.tlShown = tlRead(slot, ctx);
+    },
+    collect: function (scratch, slot, ctx) {
+      var shown = slot.tlShown;
+      if (!shown) return;
+      var now = tlRead(slot, ctx);
+      var before = tlMotion(scratch);
+      var motion = before ? cloneRecord(before) : {};
+      function set(key, value) {
+        if (value === null || value === undefined) delete motion[key];
+        else motion[key] = value;
+      }
+      if (now.appear !== undefined && now.appear !== shown.appear) set('enter', TL_APPEAR[now.appear]);
+      if (now.attention !== undefined && now.attention !== shown.attention) set('loop', TL_ATTENTION[now.attention]);
+      var waitChanged = now.wait !== undefined && now.wait !== shown.wait && now.wait.trim() !== '' && isFinite(Number(now.wait));
+      var startsChanged = now.starts !== undefined && now.starts !== shown.starts;
+      if (waitChanged || startsChanged) {
+        var delay = waitChanged ? Number(now.wait) : typeof motion.delay_s === 'number' ? motion.delay_s : 0;
+        var caption = now.starts;
+        if (caption === undefined) {
+          // An unknown stored start stays; only the wait changes.
+          set('delay_s', delay === 0 ? undefined : delay);
+        } else {
+          var start = caption === TL_SECTION ? (delay !== 0 ? 'delay' : null) : TL_STARTS[caption];
+          set('start', start);
+          set('delay_s', start === null || delay === 0 ? undefined : delay);
+        }
+      }
+      if (JSON.stringify(motion) === JSON.stringify(before || {})) return;
+      writePath(scratch, 'props.dyn.motion', Object.keys(motion).length ? motion : undefined);
+    }
+  });
+`;
+
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "4",
   owns: ["props.dyn.motion"],
-  source: { kind: "script", html: () => "", script: "" },
+  source: { kind: "script", html, script },
 });

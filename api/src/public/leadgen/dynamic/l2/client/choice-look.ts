@@ -496,6 +496,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (look.phone_cols) el.setAttribute("data-l2-phone-cols", String(look.phone_cols));
     const layout = choiceLookAttribute(look);
     if (layout) el.setAttribute("data-l2-look", layout);
+    if (look.circle_side) el.setAttribute("data-l2-circle", look.circle_side);
     if (look.dropdown_look === "scroll_wheel") decorateWheel(comp, el);
     if (look.order === "no_first" && comp.type === "TwoButtonYesNo" && comp.dyn?.tick_box === undefined) {
       el.setAttribute("data-l2-order", look.order);

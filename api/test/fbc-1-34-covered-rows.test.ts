@@ -287,7 +287,9 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("leg
     // Put a matching input inside the slot but outside both Studio roots.
     slot.appendChild(decoy);
     ui.select(ui.node);
-    expect(ui.input(other).disabled).toBe(true);
+    // X3: a row whose Studio control is not drawn is hidden (as Studio hides it), never disabled with an excuse.
+    expect(ui.field(other).hidden).toBe(true);
+    expect(ui.field(other).hasAttribute("data-insp-unavailable")).toBe(false);
     expect(ui.input(cards).value).toBe("12");
     ui.input(cards).value = "3";
     ui.input(cards).fire("change");

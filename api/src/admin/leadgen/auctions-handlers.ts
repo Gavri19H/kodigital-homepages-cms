@@ -1943,8 +1943,19 @@ export async function putAuctionBannerHandler(c: AdminContext): Promise<Response
   if (body["banner_config_json"] !== undefined || body["banner_config"] !== undefined) {
     const rawConfig = body["banner_config_json"] ?? body["banner_config"];
     if (rawConfig === null) bannerConfigJson = null;
-    else if (isRecord(rawConfig)) bannerConfigJson = JSON.stringify(rawConfig);
-    else if (typeof rawConfig === "string") bannerConfigJson = jsonStringOrNull(rawConfig);
+    else if (isRecord(rawConfig)) {
+      // R6 P17 H2: the banner's copy fields are text (the editor only sends strings; reject any other JSON leaf).
+      const bad = bannerCopyNotText(rawConfig);
+      if (bad) errors["banner_config_json"] = `banner_config_json.${bad} must be text`;
+      else bannerConfigJson = JSON.stringify(rawConfig);
+    }
+    else if (typeof rawConfig === "string") {
+      bannerConfigJson = jsonStringOrNull(rawConfig);
+      let parsed: unknown = null;
+      try { parsed = bannerConfigJson === null ? null : JSON.parse(bannerConfigJson); } catch { parsed = null; }
+      const bad = isRecord(parsed) ? bannerCopyNotText(parsed) : null;
+      if (bad) errors["banner_config_json"] = `banner_config_json.${bad} must be text`;
+    }
     else errors["banner_config_json"] = "banner_config_json must be an object";
   }
 
@@ -2524,4 +2535,10 @@ export async function auctionSimulateHandler(c: AdminContext): Promise<Response>
     })),
     banners_html: result.banners_html,
   });
+}
+
+// R6 P17 H2: the first banner copy field holding anything but text (null when all are text or absent).
+function bannerCopyNotText(config: Record<string, unknown>): string | null {
+  return ["headline", "subheadline", "logo", "legal", "cta", "badge"]
+    .find(key => config[key] !== undefined && typeof config[key] !== "string") ?? null;
 }

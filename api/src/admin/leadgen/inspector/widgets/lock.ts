@@ -84,7 +84,10 @@ registerInspectorWidget({
     if (field === 'question_key' || field === 'internal_field') {
       return value === undefined || value === node[field] ? JSON.stringify(key) : null;
     }
-    if ((field !== 'value' && field !== 'analytics_id') || value === undefined) return null;
+    // FIX-W1 (M2): another single field of the part (Scratch card › Saved as, props.dyn.scratch.saved_as) is keyed
+    // like the answer key; only the answers table's row columns carry a row value.
+    if (field !== 'value' && field !== 'analytics_id') return value === undefined ? JSON.stringify(key) : null;
+    if (value === undefined) return null;
     var list = choices(node);
     var matches = list.filter(function (row) { return String(row[field]) === value; });
     if (!boundRow && matches.length > 1) {
@@ -264,12 +267,26 @@ registerInspectorWidget({
     function readDetail(body) {
       return get(path).then(function (detail) {
         var node = findPart(rows(detail.content_json.components), qid);
-        if (!node) throw new Error('Question is no longer in the saved section');
+        // A part added since the last save is not in the saved section yet. No saved
+        // offer map, rule or bucket reads its values, so the confirmation lists none.
+        if (!node) return { count: body.live_funnels, feeds: [] };
         if ((field === 'question_key' || field === 'internal_field') && value !== undefined && value !== node[field]) {
           return { count: body.live_funnels, feeds: [] };
         }
         var maps = offerFeeds(detail, node, field, value);
         var result = { count: body.live_funnels, feeds: maps };
+        // FULL-V2: a Scratch card records its Saved as name as a visitor answer (l3/client/scratch.ts reveal():
+        // recordAnswer(saved_as, true)), so routing rules and buckets read that name, never the answer key.
+        if (field === 'saved_as') {
+          var scratch = node.props && node.props.dyn && node.props.dyn.scratch;
+          var savedName = scratch && typeof scratch.saved_as === 'string' ? scratch.saved_as : '';
+          if (!savedName) return result;
+          var readsSavedName = function (name) { return name === savedName; };
+          return Promise.all([routingFeeds(body.usage, readsSavedName), bucketFeeds(quoteId, readsSavedName)]).then(function (lists) {
+            result.feeds = maps.concat(lists[0], lists[1]);
+            return result;
+          });
+        }
         // runtime/engine.ts:1524-1529 emits analytics_id as the event's answer_id.
         // Standard routing and auction predicates use internal_field.
         if (field === 'analytics_id' || field === 'question_key') return result;
@@ -430,8 +447,9 @@ registerInspectorWidget({
       report(sectionId, quoteId, qid, field, value, view).then(function (result) {
         if (pending !== review) return;
         if (!stillSelected()) { close(false, 'The selection changed. This field is still locked.'); return; }
-        var labels = { value: 'Saved value', analytics_id: 'Analytics name', question_key: 'Question name', internal_field: 'Answer key' };
-        var label = labels[field] + (value === undefined ? '' : ' “' + value + '”');
+        var labels = { value: 'Saved value', analytics_id: 'Analytics name', question_key: 'Question name', internal_field: 'Answer key',
+          saved_as: 'Saved as' };
+        var label = (labels[field] || 'This field') + (value === undefined ? '' : ' “' + value + '”');
         dialog = dialogFor(result, quoteId, label);
         var cancel = dialog.querySelector('[data-insp-lock-cancel]');
         cancel.addEventListener('click', function () { close(false); });
@@ -473,6 +491,23 @@ registerInspectorWidget({
     var state = studioState();
     var sectionId = record.section_public_id || ctx.sectionPublicId || (state && state.public_id);
     var qid = record.question_id;
+    // FIX-X2 + X3: on the section record (the Studio's screen switcher) the part is the Studio's selected question, else
+    // the section's first mapped question (the order the mapping view lists them).
+    if (!qid) {
+      var picked = currentSelection();
+      if (typeof picked === 'string' && picked) qid = picked;
+      else {
+        var maps = (record && record.answer_maps) || (state && state.answer_maps) || [];
+        for (var m = 0; m < maps.length && !qid; m++) if (maps[m] && maps[m].question_id) qid = maps[m].question_id;
+        // No mapping yet: the section's first question, whose Action tab is where its answer is mapped.
+        (function first(nodes) {
+          for (var n = 0; nodes && n < nodes.length && !qid; n++) {
+            if (nodes[n] && nodes[n].question_id && nodes[n].internal_field) qid = nodes[n].question_id;
+            else first(nodes[n] && nodes[n].children);
+          }
+        })(state && state.content && state.content.components);
+      }
+    }
     var quoteId = ctx.quoteId || record.quote_id;
     if (!quoteId && window.location && window.location.search) quoteId = new URLSearchParams(window.location.search).get('quote_id');
     var panel = slot.closest('[data-insp-entry]');
@@ -490,7 +525,9 @@ registerInspectorWidget({
       icon.parentNode.removeChild(icon);
     });
     if (!sectionId || !qid) {
-      status.textContent = 'Choose a saved question to open its Action tab.';
+      status.textContent = sectionId && !record.question_id
+        ? 'This section has no question that records an answer, so no answer goes to an offer.'
+        : 'Choose a saved question to open its Action tab.';
       return;
     }
 

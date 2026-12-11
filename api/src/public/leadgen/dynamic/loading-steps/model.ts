@@ -1,17 +1,10 @@
 import type { DynIssue } from "../registry";
+import { loadingBars, loadingFill } from "../r6-p12/settings";
+
+import type { LoadingStepsProps } from "./types";
+export type { StepsLook, LoadingStepsProps } from "./types";
 
 const looks = ["checklist", "bar_under_label", "ring"] as const;
-export type StepsLook = (typeof looks)[number];
-export type LoadingStepsProps = {
-  steps: string[];
-  step_seconds?: number[];
-  look?: StepsLook;
-  bar_ends?: "round" | "square";
-  steps_not_started?: "shown_dimmed" | "hidden_until_their_turn";
-  tick_appears?: "pops" | "fades" | "instantly";
-  pause_for_popup?: boolean;
-};
-
 export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = []): Partial<LoadingStepsProps> {
   const result: Partial<LoadingStepsProps> = {};
   function issue(path: string, message: string) {
@@ -33,7 +26,22 @@ export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = 
     if (labels.length === stored.steps.length) result.steps = labels;
   }
   for (const [key, value] of Object.entries(stored)) {
-    if (key === "step_seconds") {
+    if (key === "fill") {
+      const fill = loadingFill(value, issues);
+      if (fill) result.fill = fill;
+    } else if (key === "bars") {
+      const bars = loadingBars(value, issues);
+      if (bars) result.bars = bars;
+    } else if (key === "title") {
+      if (typeof value === "string" && [...value].length <= 240) result.title = value;
+      else issue("props.title", "Enter up to 240 characters for the screen reader description.");
+    } else if (key === "align") {
+      if (value === "left" || value === "center") result.align = value;
+      else issue("props.align", "Choose Left or Centre.");
+    } else if (key === "label_size") {
+      if (value === "small" || value === "medium") result.label_size = value;
+      else issue("props.label_size", "Choose Small or Medium.");
+    } else if (key === "step_seconds") {
       if (!Array.isArray(value) || !Array.isArray(stored.steps) || value.length !== stored.steps.length) {
         issue("props.step_seconds", "Enter one time for each step.");
       } else {

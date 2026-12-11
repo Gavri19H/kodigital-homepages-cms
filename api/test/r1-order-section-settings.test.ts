@@ -19,8 +19,9 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
-const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3";
+const snapshot = PROD_CONFIG_DIR;
 const api = "/api/admin/leadgen";
 const WALK_TIMER = "lgs_01M99F5W4R1CE1R13VZHHHH4H6"; // Walk 06 interstitial_metabolism: timer 9 s, fill
 const WALK_VISUAL = "lgs_01M99EPEG3219STT43EY89CPZA"; // Walk 33 review_loading: when a visual finishes

@@ -8,6 +8,7 @@ import { QUESTION_TILES, spec } from "../src/admin/leadgen/inspector/spec/parts-
 import { part as tableSpec } from "../src/admin/leadgen/inspector/spec/questions/part-answers-table";
 import { part as consentSpec } from "../src/admin/leadgen/inspector/spec/questions/part-tick-box";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
+import { VALUE_ANCHOR_SUFFIX } from "../src/admin/leadgen/inspector/value-fields";
 import * as widgets from "../src/admin/leadgen/inspector/widgets";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
@@ -38,6 +39,19 @@ function idOf(entry: string, label: string) {
   return matches[0]!.id;
 }
 
+// X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
+// "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
+function withValueStore(entry: string, ids: readonly string[]): string[] {
+  const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
+  return [...ids.slice(0, split), entry + VALUE_ANCHOR_SUFFIX, ...ids.slice(split)];
+}
+function expectHiddenValueStore(rows: readonly MiniNode[], entry: string): void {
+  const stores = rows.filter(row => row.hasAttribute("data-insp-values-anchor"));
+  expect(stores.map(row => row.getAttribute("data-insp-control"))).toEqual([entry + VALUE_ANCHOR_SUFFIX]);
+  expect(stores[0]!.hidden).toBe(true);
+  expect(stores[0]!.querySelector('[data-insp-widget-slot="values"]')).not.toBeNull();
+}
+
 function unexpected(id: string): never { throw new Error(`Read untouched control ${id}`); }
 
 it.each([[consent, 36], [table, 30]] as const)("draws and accounts for every %s control exactly once", (entry, count) => {
@@ -61,7 +75,8 @@ it.each([[consent, 36], [table, 30]] as const)("draws and accounts for every %s 
 
   const document = miniDocument(engine.renderInspectorV2(context, { entries: [entry] }));
   const rows = document.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(ids);
+  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry, ids));
+  expectHiddenValueStore(rows, entry);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
   for (const control of controls) {
     const binding = spec.bindings[control.id];

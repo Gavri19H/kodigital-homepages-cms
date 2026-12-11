@@ -88,3 +88,37 @@ export async function vaultDelete(db: D1Database, owner: VaultOwner, name: strin
     .bind(owner.kind, owner.id, name)
     .run();
 }
+
+// RULING C-32: an offer's key for one mode ("<mode>_<shared name>", l8/model.ts productOfferModeKeyName), else its
+// shared key. Every checkout and editor reader of a product offer's key goes through these, so an offer without a
+// mode key reads exactly what it read before (one extra local lookup, no other change).
+export type ProductOfferKeyMode = "test" | "live";
+
+export function productOfferModeKey(shared: string, mode: ProductOfferKeyMode): string {
+  return `${mode}_${shared}`;
+}
+
+export async function productOfferKeyGet(
+  db: D1Database, env: Env, offerId: string, shared: string, mode: ProductOfferKeyMode,
+): Promise<string | undefined> {
+  const owner: VaultOwner = { kind: "product_offer", id: offerId };
+  const own = await vaultGet(db, env, owner, productOfferModeKey(shared, mode));
+  return own ?? vaultGet(db, env, owner, shared);
+}
+
+/** Whether a vault listing holds the key a mode reads (its own key or the shared one). */
+export function productOfferKeyListed(names: ReadonlySet<string>, shared: string, mode: ProductOfferKeyMode): boolean {
+  return names.has(productOfferModeKey(shared, mode)) || names.has(shared);
+}
+
+/** The sealed value a mode reads, unopened (its own key's cipher, else the shared key's), for fingerprints. */
+export async function productOfferKeyCipher(
+  db: D1Database, offerId: string, shared: string, mode: ProductOfferKeyMode,
+): Promise<string | null> {
+  for (const name of [productOfferModeKey(shared, mode), shared]) {
+    const row = await db.prepare(`SELECT cipher FROM leadgen_dyn_vault WHERE owner_kind = 'product_offer' AND owner_id = ? AND key_name = ?`)
+      .bind(offerId, name).first<{ cipher: string }>();
+    if (row) return row.cipher;
+  }
+  return null;
+}

@@ -93,7 +93,15 @@ describe("loader catalogue bindings", () => {
     const standard = std(entry);
     for (const id of claims(standard)) {
       if (spec.pending.includes(id)) expect(spec.pendingReasons?.[id]).toMatch(/pull_up|L1-G4-11/);
-      else if (standard[id]) expect(spec.bindings[id]).toEqual(standard[id]);
+      else if (id.endsWith("/pull-up-over-the-part-above") && standard[id]) {
+        // FULL-FG: std's Pull up is the containers' form (forTypes = containers); this part keeps the same field and
+        // None clears, for its own stored type.
+        // None must remove the whole group: either the step with a None clear, or the whole pull_up object (P10).
+        const own = spec.bindings[id] as { path?: string; clears?: unknown; forTypes?: string[] };
+        if (own.path === "props.dyn.pull_up.step") expect(own).toMatchObject({ kind: "scalar", clears: { None: ["props.dyn.pull_up"] } });
+        else expect(own).toMatchObject({ kind: "scalar", path: "props.dyn.pull_up", absentOption: "None" });
+        expect(own.forTypes).toEqual([entry === loading ? "LoadingSteps" : "Visual"]);
+      } else if (standard[id]) expect(spec.bindings[id]).toEqual(standard[id]);
     }
     for (const id of bound) {
       const b = spec.bindings[id];

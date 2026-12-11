@@ -17,6 +17,7 @@ import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
 import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
+import { validateTypedQuestionProps } from "../dynamic/r6-p03/question-props";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
 import type { LeadgenConditionOp, LeadgenContinueMode } from "../../../admin/leadgen/db-types";
@@ -2500,9 +2501,11 @@ function validatePlacementLayout(
     );
   }
   const layoutKeys = Object.keys(value);
-  // The Button's "Width in its row" goes through the shared width checks below.
-  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length === 1
-    && layoutKeys[0] === "width" && value["width"] !== undefined;
+  // The Button's "Width in its row" and "Side by side with the next part" (R6 C-13) and its "Fine-tune position"
+  // (R6 C-26: nudge_x / nudge_y, drawn by the Continue slot too) go through the shared checks below.
+  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length >= 1
+    && layoutKeys.every(key => (key === "width" || key === "row" || key === "nudge_x" || key === "nudge_y")
+      && value[key] !== undefined);
   if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
       "invalid_placement",
@@ -2858,6 +2861,28 @@ function validateNewFieldProps(
   push: (code: SectionContentErrorCode, path: string, message: string) => void,
   warn: (code: SectionContentErrorCode, path: string, message: string) => void,
 ): void {
+  if (type === "LogoStrip" && props.logos !== undefined) {
+    if (!Array.isArray(props.logos)) {
+      push("invalid_field_prop", base + ".props.logos", "Enter a list of logos.");
+    } else {
+      props.logos.forEach((row, index) => {
+        const path = base + ".props.logos[" + index + "]";
+        // Existing native strips can contain rooted URLs and pending media references.
+        if (!isRecord(row) || typeof row.mediaId !== "string") {
+          push("invalid_field_prop", path + ".mediaId", "Choose a logo from Upload or Library.");
+        } else if (row.alt !== undefined && typeof row.alt !== "string") {
+          push("invalid_field_prop", path + ".alt", "Enter a logo description.");
+        }
+      });
+    }
+  }
+  const keptTextFields = type === "SuccessState" ? ["heading", "message"]
+    : type === "SecureFormBadge" || type === "ValidationError" ? ["text"] : [];
+  for (const key of keptTextFields) {
+    if (props[key] !== undefined && typeof props[key] !== "string") {
+      push("invalid_field_prop", base + ".props." + key, "Enter text or clear the field.");
+    }
+  }
   // label / helper / error_text (§8.3 Basics/Answer-format groups): plain
   // optional strings, valid on any node (the Content tab reuses them wherever
   // a field selection shows Basics/Answer-format controls).
@@ -3177,6 +3202,33 @@ function validateNewFieldProps(
         `${base}.props.step`,
         `'Step' is only available on Number and Amount fields — a ${answerFormatLabel(acceptFmt)} field has no step. Remove it; changing the answer format clears it for you.`,
       );
+    }
+  }
+
+  if (type === "CurrencyInputQuestion") {
+    for (const key of ["min", "max"] as const) {
+      const amount = props[key];
+      if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount))) {
+        push("invalid_field_prop", `${base}.props.${key}`, "Enter a finite amount or clear the limit.");
+      }
+    }
+    if (props.currency !== undefined && (typeof props.currency !== "string" || !props.currency.trim())) {
+      push("invalid_field_prop", `${base}.props.currency`, "Choose a currency sign or enter one.");
+    }
+  }
+  if (type === "AddressAutocompleteQuestion" && props.provider !== undefined &&
+      (typeof props.provider !== "string" || !props.provider.trim())) {
+    push("invalid_field_prop", `${base}.props.provider`, "Choose a lookup service.");
+  }
+  if (type === "NameFieldsGroup" && props.pattern_preset !== undefined &&
+      (typeof props.pattern_preset !== "string" || !["none", "letters", "letters_hyphen_apostrophe", "digits", "custom"].includes(props.pattern_preset))) {
+    push("invalid_field_prop", `${base}.props.pattern_preset`, "Choose a saved name pattern.");
+  }
+  if (type === "NameFieldsGroup" && props.fields !== undefined) {
+    const fields = props.fields;
+    if (!Array.isArray(fields) || fields.length < 1 || fields.length > 2 ||
+        !fields.every(k => typeof k === "string" && k.trim() && !k.startsWith("__")) || new Set(fields).size !== fields.length) {
+      push("invalid_field_prop", `${base}.props.fields`, "Choose distinct name answer keys.");
     }
   }
 
@@ -4154,6 +4206,7 @@ export function validateSectionContent(
 
     const type = raw["type"];
     const authoredProps = isRecord(raw.props) ? raw.props : {};
+    addDynamicIssues(base, validateTypedQuestionProps(type, authoredProps));
     if (Object.hasOwn(authoredProps, "dyn")) {
       const options = authoredProps.dyn;
       const path = `${base}.props.dyn`;
@@ -4176,6 +4229,10 @@ export function validateSectionContent(
     const dynamicPart = dynamicParts.find(def => def.type === type);
     if (dynamicPart) {
       addDynamicIssues(base, dynamicPart.validate(part));
+      // R6 M04 H4: Style › Height (design_overrides.size) is checked on dyn parts too; other stored keys untouched.
+      if (isRecord(raw["design_overrides"]) && raw["design_overrides"]["size"] !== undefined) {
+        validateSizeOverride(raw["design_overrides"]["size"], `${base}.design_overrides.size`, push);
+      }
       for (const { record, path } of ITEM_RULE_KEYS) {
         if (record !== `part-type:${dynamicPart.type}`) continue;
         const [listPath, ruleKey] = path.split("[].");
@@ -4482,6 +4539,10 @@ export function validateSectionContent(
 
       // Token-enum props (§8.5 table) — typed container_prop_invalid.
       validateContainerProps(type, props, base, push);
+      // R6 M04 H4: Style › Height (design_overrides.size) on layout containers.
+      if (isRecord(raw["design_overrides"]) && raw["design_overrides"]["size"] !== undefined) {
+        validateSizeOverride(raw["design_overrides"]["size"], `${base}.design_overrides.size`, push);
+      }
 
       // conditional on a container: validated for SHAPE + known field like
       // any node (harmless if authored; visibility logic runs on the
@@ -4726,36 +4787,37 @@ export function validateSectionContent(
       }
     }
 
-    // Rework §6.4 — defaults for choice groups. A single-select choice group
-    // (default_kind 'choice' — Buttons / Icon cards / Image cards) may carry a
-    // props.defaultValue that MUST be one of its choice values. A multi-select
-    // (MultiChoiceCardGroup) has NO default in v1 — a defaultValue there is a
-    // save error. Dropdown/YesNo/Slider keep their EXISTING default handling
-    // (untouched here). config-dto projects props.defaultValue → default_answer.
-    // F18: ignored while the Source is Vehicle database (see vehicleOn above).
-    if (props["defaultValue"] !== undefined && !vehicleOn) {
-      if (type === "MultiChoiceCardGroup") {
-        push(
-          "invalid_field_prop",
-          `${base}.props.defaultValue`,
-          "Multi-select cards have no single default answer. Remove the default.",
-        );
-      } else if (cap.default_kind === "choice") {
-        const choiceValues = new Set<string>(
-          (Array.isArray(raw["choices"]) ? raw["choices"] : [])
-            .filter(isRecord)
-            .map((c) => c["value"])
-            .filter(isChoicePrimitive)
-            .map((v) => String(v)),
-        );
-        const dv = props["defaultValue"];
-        if (isChoicePrimitive(dv) && !choiceValues.has(String(dv))) {
-          push(
-            "invalid_choice",
-            `${base}.props.defaultValue`,
-            `The default answer '${String(dv)}' is not one of this question's answers. Pick one of its answers, or clear the default.`,
-          );
+    // The visitor and server accept both carriers, with defaultValue first. The
+    // editor clears the older default only after the person changes this field.
+    if (!vehicleOn && (type === "MultiChoiceCardGroup" || type === "TwoButtonYesNo")) {
+      for (const key of ["defaultValue", "default"]) {
+        const value = props[key];
+        if (value === undefined) continue;
+        const path = `${base}.props.${key}`;
+        if (type === "TwoButtonYesNo") {
+          if (typeof value !== "boolean") push("invalid_field_prop", path, "Choose Yes or No, or clear the default answer.");
+        } else if (!Array.isArray(value)) {
+          push("invalid_field_prop", path, "Multi-select cards have no single default answer. Pick one or more answers from the list.");
+        } else {
+          const choices = new Set((Array.isArray(raw["choices"]) ? raw["choices"] : [])
+            .filter(isRecord).map(choice => choice["value"]).filter(isChoicePrimitive));
+          if (!value.length || new Set(value).size !== value.length || value.some(v => !choices.has(v))) {
+            push("invalid_choice", path, "Choose existing answers once each, or clear the pre-picked answers.");
+          }
         }
+      }
+    } else if (props["defaultValue"] !== undefined && !vehicleOn && cap.default_kind === "choice") {
+      const choiceValues = new Set<string>(
+        (Array.isArray(raw["choices"]) ? raw["choices"] : [])
+          .filter(isRecord).map(c => c["value"]).filter(isChoicePrimitive).map(v => String(v)),
+      );
+      const dv = props["defaultValue"];
+      if (isChoicePrimitive(dv) && !choiceValues.has(String(dv))) {
+        push(
+          "invalid_choice",
+          `${base}.props.defaultValue`,
+          `The default answer '${String(dv)}' is not one of this question's answers. Pick one of its answers, or clear the default.`,
+        );
       }
     }
 

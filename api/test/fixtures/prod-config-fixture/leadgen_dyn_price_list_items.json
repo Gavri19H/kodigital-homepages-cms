@@ -1,0 +1,16 @@
+[
+{"price_list_id":1,"product_id":1,"price_cents":1169,"provider_ref":"MTW_BF26_4W"},
+{"price_list_id":1,"product_id":2,"price_cents":620,"provider_ref":"MTW_BF26_1W"},
+{"price_list_id":1,"product_id":3,"price_cents":2999,"provider_ref":"MTW_BF26_12W"},
+{"price_list_id":2,"product_id":1,"price_cents":929,"provider_ref":"MTW_BF26_EXIT_4W"},
+{"price_list_id":2,"product_id":2,"price_cents":492,"provider_ref":"MTW_BF26_EXIT_1W"},
+{"price_list_id":2,"product_id":3,"price_cents":2399,"provider_ref":"MTW_BF26_EXIT_12W"},
+{"price_list_id":3,"product_id":15,"price_cents":1169,"provider_ref":""},
+{"price_list_id":3,"product_id":16,"price_cents":620,"provider_ref":""},
+{"price_list_id":3,"product_id":17,"price_cents":2999,"provider_ref":""},
+{"price_list_id":4,"product_id":15,"price_cents":929,"provider_ref":"MT-EXIT-4W"},
+{"price_list_id":4,"product_id":16,"price_cents":492,"provider_ref":"MT-EXIT-1W"},
+{"price_list_id":4,"product_id":17,"price_cents":2399,"provider_ref":"MT-EXIT-12W"},
+{"price_list_id":12,"product_id":50,"price_cents":929,"provider_ref":"MTW_BF26_EXIT_4W"},
+{"price_list_id":12,"product_id":52,"price_cents":2399,"provider_ref":"MTW_BF26_EXIT_12W"}
+]

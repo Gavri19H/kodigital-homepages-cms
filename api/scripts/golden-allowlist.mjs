@@ -81,6 +81,9 @@ const ALLOWLIST_JSON = path.join(__dirname, 'golden-allowlist.json');
 const TARGET_FILES = [
   'src/admin/leadgen/ui-section-studio.ts',
   'src/admin/leadgen/ui-sections.ts',
+  // FULL-FO (ruling C-28) moved the Sections list's placement dialog (renderSectionPlacementDialog, golden:false)
+  // here, shared with the Studio's Section library; the census follows the region so it stays tracked.
+  'src/admin/leadgen/sections-list-shared.ts',
 ].map((rel) => ({ rel, abs: path.join(API_ROOT, rel) }));
 
 const SPECIAL_CONST_NAMES = new Set(['SECTION_STUDIO_STYLES', 'SECTION_STUDIO_SCRIPT']);

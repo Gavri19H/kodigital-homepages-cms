@@ -1,0 +1,334 @@
+import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext, Script } from "node:vm";
+import { afterAll, expect, it, vi } from "vitest";
+import { dynInspectorGroups, dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
+import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => vi.unstubAllGlobals());
+ensureDynamicRegistered();
+
+const sectionId = "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2";
+const inspector = new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__");
+function inspectorHtml(quoteId: number | null) {
+  return '<html><head></head><body data-section-public-id="' + sectionId + '"><aside id="lg-studio-inspector"></aside>' +
+    renderInspectorV2({ live: true, sectionPublicId: sectionId, quoteId }, { entries: ["part-highlight"] }) + '</body></html>';
+}
+const withFunnel = inspectorHtml(16), fromSections = inspectorHtml(null);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
+// The snapshot predates BigNumber. Insert the actual library part after Walk 13's saved question.
+const savedContent = existsSync(snapshot)
+  ? JSON.parse(readFileSync(snapshot, "utf8")).find((row: { public_id: string }) => row.public_id === sectionId).content_json
+  : '{"components":[{"type":"QuestionHeadline","question_id":"q_bound_headline","bind":"section_headline"},{"type":"Subheadline","question_id":"q_bound_subheadline","bind":"section_subheadline"},{"internal_field":"heightCm","answer_type":"number","type":"NumberInputQuestion","question_id":"q_mxdwn3xs_iijc","props":{"label":"Height","min":100,"max":250,"dyn":{"units":{"pair":"cm_ftin","start":"b"},"number_look":{"look":"big"},"choice_look":{"label":"hidden"}}},"required":true},{"type":"ContinueButton","question_id":"q_mxdwn572_dfdd"}]}';
+
+type Part = { type: string; question_id: string; props: Record<string, any>; children?: Part[] };
+const tile = { label: "Current height", value: "{{v:h}} cm", icon: "★", spans: { h: { var: "answer:heightCm", format: "whole" } }, rule: { when: "heightCm", op: "gt", value: 140 } };
+const stat = (props: Record<string, unknown> = {}): Part => ({
+  type: "BigNumber", question_id: "height_summary",
+  props: { ...structuredClone(dynLibraryTiles().find(item => item.defaultType === "BigNumber")!.defaultProps), label: "Height summary", ...props },
+});
+function rejects(props: Record<string, unknown>) {
+  const section = JSON.parse(savedContent);
+  section.components.splice(3, 0, stat(props));
+  expect(validateSectionContent(section).errors).not.toEqual([]);
+}
+const base = "part-highlight/";
+const formats = { number: { var: "answer:heightCm", format: "dec1" }, number_mode: "range", number_to: { var: "answer:heightCm", format: "whole" } };
+const catalog = { groups: [{ group: "Answers", items: [{ id: "answer:heightCm", label: "Height" }, { id: "ready:age", label: "Age" }] }], answers: [{ id: "answer:heightCm", label: "Height", kind: "number", type: "number" }],
+  ready: [{ id: "ready:age", label: "Age", kind: "number", type: "number" }], settings: { timers: [], calcs: [] },
+  rule_fields: [{ internal_field: "heightCm", label: "Height", type: "number", choices: [] }] };
+
+function open(node: Part, options: { sectionsList?: boolean; fetch?: (url: string) => Promise<Response> } = {}) {
+  const content: { components: Part[] } = JSON.parse(savedContent);
+  content.components.splice(3, 0, node);
+  const document = miniDocument(options.sectionsList ? fromSections : withFunnel);
+  const groups: Record<string, object> = {};
+  const window = { __LG_STUDIO_DYN__: { _groups: groups, group(name: string, group: object) { groups[name] = group; } } };
+  let next = 0;
+  function findRef(qid: string, list = content.components, parent: Part | null = null, depth = 1): any {
+    for (const [index, item] of list.entries()) {
+      if (item.question_id === qid) return { node: item, list, index, parent, depth };
+      if (item.children) {
+        const hit = findRef(qid, item.children, item, depth + 1);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+  const scope = { document, window, selectedNode: () => node, findRef, MAX_DEPTH: 4, newQuestionId: () => "new_stat_" + (++next),
+    URL, URLSearchParams, Event, setTimeout, clearTimeout, fetch: options.fetch ?? (async () => Response.json(catalog)) };
+  const group = dynInspectorGroups().find(item => item.key === "count_up")!;
+  runInNewContext("(function(){" + group.script + "})();", scope);
+  const client = inspector.runInNewContext(scope);
+  client.studio = { selected: () => node, state: () => ({ public_id: sectionId, content }), on() {},
+    select: () => client.select(node), afterModelChange: vi.fn() };
+  client.select(node);
+  runInNewContext(document.querySelector("script[data-insp-display]")!.textContent, scope);
+  const field = (id: string) => document.querySelector('[data-insp-control="' + base + id + '"]')!;
+  function control(id: string, selector: string) {
+    const element = field(id).querySelector(selector);
+    expect(element, id + " " + selector).toBeTruthy();
+    return element!;
+  }
+  function get(id: string, label: string) { return control(id, '[aria-label="' + label + '"]'); }
+  function press(id: string, label: string) { control(id, '[data-insp-option="' + label + '"]').click(); }
+  function enter(input: MiniNode, value: string) {
+    input.value = value;
+    input.fire(input.tagName === "SELECT" ? "change" : "input");
+  }
+  function saved() { return client.collect(node).record.props; }
+  function valid() { expect(validateSectionContent(content).errors).toEqual([]); }
+  return { client, node, content, field, control, get, press, enter, saved, valid };
+}
+
+const styleCases = [
+  ["number-size", "number_size", "extra_large", "Extra large", "Large", "large"],
+  ["number-weight", "number_weight", "regular", "Regular", "Bold", "bold"],
+  ["label-position", "label_position", "above", "Above the number", "Beside it", "beside"],
+  ["tile-labels", "tile_labels", "caps_spaced", "CAPITALS, spaced", "Aa", "normal"],
+  ["number-colour", "number_colour", "accent", "accent", "success", "success"],
+] as const;
+it.each(styleCases)("reads, edits and validates %s alone on the Walk 13 stat", (suffix, key, value, displayed, choice, expected) => {
+  const id = "style/" + suffix;
+  const style = { [key]: value };
+  const node = stat({ dyn: { highlight_style: style, count_up: { seconds: 2 } } });
+  const ui = open(node);
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  expect(ui.client.seedNewPart("BigNumber").dyn?.highlight_style).toBeUndefined();
+  expect(ui.client.changes()).toEqual([]);
+  expect(JSON.stringify(ui.client.collect(node).record)).toBe(JSON.stringify(node));
+  if (key === "number_colour") {
+    const select = ui.control(id, "select");
+    expect(select.value).toBe(displayed);
+    ui.enter(select, choice);
+  } else {
+    expect(ui.control(id, '[data-insp-option="' + displayed + '"]').getAttribute("aria-pressed")).toBe("true");
+    ui.press(id, choice);
+  }
+  const props = ui.saved();
+  expect(props).toEqual({ ...node.props, dyn: { ...node.props.dyn, highlight_style: { [key]: expected } } });
+  node.props = props;
+  ui.valid();
+  node.props.dyn.highlight_style[key] = "invalid";
+  expect(validateSectionContent(ui.content).errors).not.toEqual([]);
+});
+
+it("reads a saved range, edits its far endpoint, and clears only that endpoint when choosing One number", () => {
+  rejects({ number_mode: "interval" });
+  rejects({ number_mode: "range", number_to: { num: "185" } });
+  const node = stat({ ...formats, number_to: { num: 185 } });
+  const ui = open(node), id = "content/number";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  const far = ui.get(id, "End of range");
+  expect(far.value).toBe("185");
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(far, "199");
+  expect(ui.saved()).toEqual({ ...node.props, number_to: { num: 199 } });
+  ui.press(id, "One number");
+  const { number_to, ...kept } = node.props;
+  expect(number_to).toBeDefined();
+  expect(ui.saved()).toEqual({ ...kept, number_mode: "one" });
+});
+
+it("picks a funnel value for the selected endpoint and retains its format", async () => {
+  rejects({ number: { var: "not-a-variable" } });
+  const node = stat(formats), ui = open(node), id = "content/or-a-value";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  ui.enter(ui.get(id, "Range endpoint"), "number_to");
+  const choose = ui.field(id).querySelectorAll("button").find(b => b.textContent === "+ Value")!;
+  choose.click();
+  const select = ui.get(id, "Use a value");
+  await vi.waitFor(() => expect(select.querySelector('option[value="ready:age"]')).toBeTruthy());
+  expect(select.value).toBe("answer:heightCm");
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(select, "ready:age");
+  expect(ui.saved()).toEqual({ ...node.props, number_to: { var: "ready:age", format: "whole" } });
+});
+
+it("keeps a placed funnel's cutoff and includes funnel-wide answers from a rule-only pop-up owner", async () => {
+  const node = stat();
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/usage")) return Response.json({ usage: {
+      variants: [{ quote_id: 16, quote_public_id: "lgq_placed", position: 4 }],
+      rules: [{ link: "/admin/leadgen/quotes/lgq_rule/edit" }],
+    } });
+    const params = new URL(url, "http://localhost").searchParams;
+    const scoped = params.get("section_id") === sectionId && params.get("before") === node.question_id;
+    const items = params.get("quote_id") === "lgq_placed" && scoped ? [{ id: "answer:heightCm", label: "Height" }]
+      : params.get("quote_id") === "lgq_rule" && !params.has("section_id") && !params.has("before")
+        ? [{ id: "answer:goal", label: "Goal weight" }] : [];
+    return Response.json({ ...catalog, groups: [{ group: "Answers", items }] });
+  });
+  const ui = open(node, { sectionsList: true, fetch }), id = "content/or-a-value";
+  ui.get(id, "+ Value").click();
+  const picker = ui.get(id, "Use a value");
+  await vi.waitFor(() => expect(picker.querySelectorAll("option").map(option => option.value))
+    .toEqual(expect.arrayContaining(["answer:heightCm", "answer:goal"])));
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(picker, "answer:goal");
+  expect(ui.saved()).toEqual({ ...node.props, number: { var: "answer:goal" } });
+});
+
+it("changes only the format of the selected variable and leaves a typed number untouched", () => {
+  rejects({ number: { var: "answer:heightCm", format: "malformed" } });
+  const node = stat(formats), ui = open(node), id = "content/written-as";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  const select = ui.control(id, "select");
+  expect(select.value).toBe("dec1");
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(select, "dec2");
+  expect(ui.saved()).toEqual({ ...node.props, number: { var: "answer:heightCm", format: "dec2" } });
+  expect(open(stat()).control(id, "select").disabled).toBe(true);
+});
+
+it("groups existing and new stat numbers horizontally and preserves the selected stat", () => {
+  const node = stat(formats), ui = open(node), id = "content/several-stats";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  expect(ui.control(id, '[data-insp-option="One"]').getAttribute("aria-pressed")).toBe("true");
+  expect(ui.client.changes()).toEqual([]);
+  ui.press(id, "Three side by side");
+  const group = ui.content.components[3]!;
+  expect(group).toMatchObject({ type: "Stack", props: { direction: "horizontal" } });
+  expect(group.children![0]).toBe(node);
+  expect(group.children!.map(c => c.props.number)).toEqual([formats.number, { num: 150 }, { num: 150 }]);
+  expect(new Set(group.children!.map(c => c.question_id)).size).toBe(3);
+  ui.valid();
+  group.props.direction = "diagonal";
+  expect(validateSectionContent(ui.content).errors).not.toEqual([]);
+  group.props.direction = "horizontal";
+  ui.client.select(node);
+  expect(ui.control(id, '[data-insp-option="Three side by side"]').getAttribute("aria-pressed")).toBe("true");
+  group.children![1]!.props.label = "Current";
+  group.children![2]!.props.label = "Goal";
+  ui.press(id, "One");
+  expect(ui.content.components.flatMap(c => c.children ?? [c]).filter(c => c.type === "BigNumber")).toHaveLength(3);
+});
+
+it("preserves absent storage and the original range after reversing edits", () => {
+  const ui = open(stat());
+  ui.press("style/number-size", "Large");
+  ui.press("style/number-size", "Huge");
+  ui.press("content/number", "A range (from – to)");
+  ui.press("content/number", "One number");
+  expect(ui.saved()).toEqual(ui.node.props);
+
+  const range = open(stat(formats));
+  range.press("content/number", "One number");
+  range.press("content/number", "A range (from – to)");
+  expect(range.saved()).toEqual(range.node.props);
+});
+
+it("reverses an unsaved stat insertion exactly and preserves the selected part's placement", () => {
+  const node = Object.assign(stat(formats), { layout: { width: "m", align: "end" } });
+  const ui = open(node), before = JSON.stringify(ui.content);
+  ui.press("content/several-stats", "Three side by side");
+  expect(node.layout).toEqual({ width: "m", align: "end" });
+  ui.press("content/several-stats", "One");
+  expect(JSON.stringify(ui.content)).toBe(before);
+});
+
+it("opens the shared rule builder with actual funnel and visitor choices, then commits its own tile", async () => {
+  const node = stat({ tiles_under_number: [structuredClone(tile), { label: "Goal", value: "180" }] });
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/usage")) return Response.json({ usage: { variants: [{ quote_public_id: "lgq_first" }, { quote_public_id: "lgq_second" }], rules: [] } });
+    if (!url.includes("/l12/flow")) return Response.json(catalog);
+    const choices = url.endsWith("lgq_first") ? ["Current"] : ["Current", "Goal"];
+    return Response.json({ rule_fields: [...catalog.rule_fields, { group: "question", internal_field: "stage", label: "Stage",
+      choices: choices.map(label => ({ label, value: label.toLowerCase() })),
+      stored_choices: choices.map(label => ({ label, stored: label.toLowerCase() })) }] });
+  });
+  const ui = open(node, { sectionsList: true, fetch }), id = "action/show-a-tile-only-when";
+  ui.get(id, "Set condition for tile 2").click();
+  await vi.waitFor(() => expect(ui.field(id).querySelector("[data-l7-cond-done]")).toBeTruthy());
+  const box = ui.field(id).querySelector("#lg-l7-cond")!;
+  expect(box.hidden).toBe(false);
+  if (!box.querySelector(".lg-rb-field")) box.querySelectorAll("button").find(b => /add condition/i.test(b.textContent))!.click();
+  const fields = box.querySelector(".lg-rb-field")!;
+  expect(fields.querySelectorAll("option").map(o => o.textContent)).toEqual(expect.arrayContaining(["Height", "Device", "Stage"]));
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(fields, "stage");
+  const answer = box.querySelector(".lg-rb-answer")!;
+  expect(answer.querySelectorAll("option").filter(o => o.textContent === "Current")).toHaveLength(1);
+  ui.enter(answer, answer.querySelectorAll("option").find(o => o.textContent === "Goal")!.value);
+  box.querySelector("[data-l7-cond-done]")!.click();
+  expect(ui.saved().tiles_under_number).toEqual([tile, { label: "Goal", value: "180", rule: { when: "stage", op: "eq", value: "goal" } }]);
+});
+
+it("edits a named tile field without dropping its picked spans, rule, or other tiles", () => {
+  rejects({ tiles_under_number: [{ label: "Goal", value: [] }] });
+  const node = stat({ tiles_under_number: [structuredClone(tile), { label: "Goal", value: "180" }] });
+  const ui = open(node), id = "content/tiles-under-the-number";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  const input = ui.get(id, "Tile 1 label");
+  expect(input.value).toBe(tile.label);
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(input, "Your height");
+  expect(ui.saved()).toEqual({ ...node.props, tiles_under_number: [{ ...tile, label: "Your height" }, node.props.tiles_under_number[1]] });
+});
+
+it("shows the saved rule for its own tile and removes only that rule", () => {
+  rejects({ tiles_under_number: [{ ...tile, rule: { when: "heightCm", op: "unknown" } }] });
+  const node = stat({ tiles_under_number: [structuredClone(tile), { label: "Goal", value: "180" }] });
+  const ui = open(node), id = "action/show-a-tile-only-when";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  expect(ui.field(id).textContent).toContain("Current height");
+  expect(ui.client.changes()).toEqual([]);
+  ui.get(id, "Clear condition for tile 1").click();
+  const { rule, ...unconditional } = tile;
+  expect(rule).toBeDefined();
+  expect(ui.saved()).toEqual({ ...node.props, tiles_under_number: [unconditional, node.props.tiles_under_number[1]] });
+});
+
+it("shows Speed only as an effective edit on an enabled shared count-up", () => {
+  rejects({ dyn: { count_up: { speed: "instant" } } });
+  const node = stat({ dyn: { count_up: { speed: "steady", from: 12, seconds: 2 } } });
+  const ui = open(node), id = "animation/speed";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  expect(ui.control(id, '[data-insp-option="Steady"]').getAttribute("aria-pressed")).toBe("true");
+  expect(ui.client.changes()).toEqual([]);
+  ui.press(id, "Slows at the end");
+  expect(ui.saved()).toEqual({ ...node.props, dyn: { count_up: { from: 12, seconds: 2, speed: "slows_end" } } });
+  const off = open(stat());
+  expect(off.control(id, '[data-insp-option="Steady"]').disabled).toBe(true);
+  expect(off.saved().dyn).toBeUndefined();
+});
+
+it("Tiles appear reads absent as All at once, writes only its own key, and All at once also clears the gap", () => {
+  rejects({ dyn: { highlight_style: { tiles_appear: "together" } } });
+  rejects({ dyn: { highlight_style: { tile_gap_s: 0.25 } } });
+  const id = "animation/tiles-appear", gapId = "animation/gap-between-tiles";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  const fresh = stat(), first = open(fresh);
+  expect(first.client.seedNewPart("BigNumber").dyn?.highlight_style).toBeUndefined();
+  expect(first.control(id, '[data-insp-option="All at once"]').getAttribute("aria-pressed")).toBe("true");
+  expect(first.client.changes()).toEqual([]);
+  expect(JSON.stringify(first.client.collect(fresh).record)).toBe(JSON.stringify(fresh));
+  first.press(id, "One by one");
+  expect(first.saved()).toEqual({ ...fresh.props, dyn: { highlight_style: { tiles_appear: "one_by_one" } } });
+  const node = stat({ dyn: { highlight_style: { tiles_appear: "one_by_one", tile_gap_s: 0.6, number_size: "huge" }, count_up: { from: 3 } } });
+  const ui = open(node);
+  expect(ui.control(id, '[data-insp-option="One by one"]').getAttribute("aria-pressed")).toBe("true");
+  expect(ui.control(gapId, "input").value).toBe("0.6");
+  ui.press(id, "All at once");
+  expect(ui.saved()).toEqual({ ...node.props, dyn: { highlight_style: { number_size: "huge" }, count_up: { from: 3 } } });
+});
+
+it("Gap between tiles shows the drawn 0.15, writes only its own key and validates its range", () => {
+  const id = "animation/gap-between-tiles";
+  expect(PENDING_CONTROLS[base + id]).toBeUndefined();
+  const node = stat({ dyn: { highlight_style: { tiles_appear: "one_by_one" } } });
+  const ui = open(node);
+  const gap = ui.control(id, "input");
+  expect(gap.value).toBe("0.15");
+  expect(ui.client.changes()).toEqual([]);
+  ui.enter(gap, "0.4");
+  expect(ui.saved()).toEqual({ ...node.props, dyn: { highlight_style: { tiles_appear: "one_by_one", tile_gap_s: 0.4 } } });
+  node.props = ui.saved();
+  ui.valid();
+  node.props.dyn.highlight_style.tile_gap_s = 9;
+  expect(validateSectionContent(ui.content).errors).not.toEqual([]);
+});

@@ -39,8 +39,73 @@ function legacyUseScript(use: LegacyUse): string {
   return `Object.assign(${jsonForScriptTag(options)}, { populate: ${islandFunction(use.populate)}, collect: ${islandFunction(use.collect)} })`;
 }
 
-export function widgetClientTable(): string {
-  const registrations = inspectorWidgets().map(({ id, owns, source }) => {
+// FULL-FD (ruling C-18 size watch): the full-editor widgets (ids "r6-…", +932 KB of script since 5a324205) load as one
+// separately cached chunk on the served Studio page. The page's inline inspector script keeps every other widget; the
+// chunk is evaluated inside the same inspector closure (engine.ts).
+// FULL-FK (ruling C-25): the chunk is a script file at a content-hashed URL (GET /inspector-widgets.<hash>.js, cached
+// immutable), referenced by a <script src> just before the page's inline script, so its widgets are registered before
+// any panel renders.
+export function isLazyWidget(def: InspectorWidgetDef): boolean {
+  return def.id.startsWith("r6-") && def.source.kind === "script" && !!def.source.script;
+}
+
+function scriptRegistration(source: { script?: string }): string {
+  return source.script ? `(function () {\n${source.script.replace(/<\/script/gi, "<\\/script")}\n}());` : "";
+}
+
+/** The global the chunk file stores its code in; the inline inspector script evaluates it and deletes it. */
+export const LAZY_WIDGETS_GLOBAL = "__LG_INSPECTOR_WIDGETS__";
+
+// X11 (R13 speed): engine.ts provides the record-independent bootstrap JSON (#lg-inspector-bootstrap) the served page
+// reads from this file instead of its own HTML, so a repeat visit does not download it again.
+let chunkBootstrap: (() => string) | undefined;
+const BOOTSTRAP_ID = "lg-inspector-bootstrap";
+export function provideChunkBootstrap(source: () => string): void {
+  chunkBootstrap = source;
+  chunkMemo = undefined;
+}
+
+// One build per set of registered widgets (the registry only grows; tests may reset it).
+let chunkMemo: { defs: readonly InspectorWidgetDef[]; code: string; file: string; version: string } | undefined;
+function chunkBuild() {
+  // The bootstrap describes every registered widget, so the file is rebuilt when any of them changes.
+  const defs = chunkBootstrap ? inspectorWidgets() : inspectorWidgets().filter(isLazyWidget);
+  if (chunkMemo && chunkMemo.defs.length === defs.length && chunkMemo.defs.every((def, i) => def === defs[i])) return chunkMemo;
+  const code = defs.filter(isLazyWidget).map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
+  const file = `window.${LAZY_WIDGETS_GLOBAL} = ${jsonForScriptTag(code)};\n`
+    // X11: run just before the page's inline script, the file fills the page's empty #lg-inspector-bootstrap.
+    + (chunkBootstrap ? `(function (boot) {\n  if (boot && !boot.textContent) boot.textContent = ${JSON.stringify(chunkBootstrap())};\n}(typeof document === "object" && document ? document.getElementById(${JSON.stringify(BOOTSTRAP_ID)}) : null));\n` : "");
+  // FNV-1a over the served file: a new chunk always gets a new URL.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < file.length; i++) hash = Math.imul(hash ^ file.charCodeAt(i), 0x01000193) >>> 0;
+  chunkMemo = { defs: defs.slice(), code, file, version: hash.toString(16).padStart(8, "0") };
+  return chunkMemo;
+}
+
+/** The lazily loaded widget chunk: the script registrations of the full-editor widgets, in registration order. */
+export function lazyWidgetChunk(): string {
+  return chunkBuild().code;
+}
+
+/** The served chunk file: it stores lazyWidgetChunk() in window.__LG_INSPECTOR_WIDGETS__ (a JSON string). */
+export function lazyWidgetChunkFile(): string {
+  return chunkBuild().file;
+}
+
+/** A short content hash of the served chunk file (FNV-1a, 8 hex digits). */
+export function lazyWidgetChunkVersion(): string {
+  return chunkBuild().version;
+}
+
+/** The chunk's URL: /api/admin/leadgen/inspector-widgets.<hash>.js. */
+export function lazyWidgetChunkUrl(): string {
+  return "/api/admin/leadgen/inspector-widgets." + lazyWidgetChunkVersion() + ".js";
+}
+
+export function widgetClientTable(lazy = false): string {
+  const registrations = inspectorWidgets().map(def => {
+    const { id, owns, source } = def;
+    if (lazy && isLazyWidget(def)) return "";
     const key = jsonForScriptTag(id);
     switch (source.kind) {
       case "dyn-group": {
@@ -55,7 +120,7 @@ export function widgetClientTable(): string {
         return `inspector.widget(${key}, legacyWidget(${jsonForScriptTag(owns)}, ${fallback}, new Map([${uses.join(", ")}])));`;
       }
       case "script":
-        return source.script ? `(function () {\n${source.script.replace(/<\/script/gi, "<\\/script")}\n}());` : "";
+        return scriptRegistration(source);
     }
   });
 
@@ -96,12 +161,21 @@ export function widgetClientTable(): string {
     slot.inspectorBlockedSave = moved && save;
     var message = showError(slot, title, 'save', document.getElementById('lg-section-error'),
       reason + (moved ? ' Reselect the part to try again.' : ''));
+    // FULL-U4 (sweep B3b): the page alert names this field until the field reads again (collectedField).
+    slot.inspectorPageError = message;
     var failure = new Error(message);
     failure.name = 'InspectorSaveError';
     return failure;
   }
   function collectedField(slot) {
     clearFieldError(slot);
+    // FULL-U4 (sweep B3b): once the half-filled field reads (e.g. Show when's condition gets its field), its reason
+    // leaves the page alert — never a stale red message over a valid field. Other messages stay.
+    if (slot.inspectorPageError) {
+      var pageAlert = document.getElementById('lg-section-error');
+      if (pageAlert && pageAlert.textContent === slot.inspectorPageError) { pageAlert.textContent = ''; pageAlert.hidden = true; }
+      slot.inspectorPageError = null;
+    }
     if (slot.inspectorBlockedSave) {
       slot.inspectorBlockedSave.disabled = false;
       slot.inspectorBlockedSave = null;
@@ -229,6 +303,71 @@ export function widgetClientTable(): string {
       var registry = window.__LG_STUDIO_DYN__;
       return typeof key === 'string' && registry && registry._groups[key];
     }
+    // Z1 (review A2 M1, ruling C-15: one control per catalogue row, every row works). config.rows maps a covered
+    // catalogue row to the group field that stores the same setting ({ "<control id>": "<selector in the slot>" }).
+    // The catalogue row is the one control: the group's own copy stays in the slot (its collect reads it) but is not
+    // shown; an edit of the row is written into it before the group collects. The row shows exactly when the group
+    // shows that field, and with config.rowNeeds[id] only once the named slot field has a value. The widget's own row
+    // maps to its field only to drop the repeated caption.
+    function mappedRows(slot, ctx) {
+      var rows = configured && ctx.config && ctx.config.rows;
+      if (!rows) return [];
+      return Object.keys(rows).map(function (id) {
+        var source = slot.querySelector(rows[id]);
+        if (!source) return null;
+        return { id: id, source: source, wrap: source.closest('.form-group') || source.parentNode,
+          field: id === ctx.controlId ? null : ctx.covered && ctx.covered[id] };
+      }).filter(function (row) { return row && (row.field || row.id === ctx.controlId); });
+    }
+    function rowsFromSlot(slot, ctx) {
+      mappedRows(slot, ctx).forEach(function (row) {
+        if (!row.field) {
+          var caption = row.wrap.querySelector('label');
+          if (caption) caption.hidden = true;
+          return;
+        }
+        row.wrap.setAttribute('data-insp-row-elsewhere', '');
+        var needs = ctx.config.rowNeeds && ctx.config.rowNeeds[row.id];
+        var needed = needs ? slot.querySelector(needs) : null;
+        row.field.hidden = !!row.wrap.hidden || !!(needed && !needed.value);
+        var input = row.field.querySelector('select[data-insp-input]');
+        row.field.inspectorRowSynced = row.source.value;
+        if (input && row.source.tagName === 'SELECT') {
+          each(row.source, 'option', function (option) {
+            var known = false;
+            each(input, 'option', function (mine) { if (mine.value === option.value) known = true; });
+            if (known) return;
+            var copy = document.createElement('option');
+            copy.setAttribute('value', option.value);
+            copy.textContent = option.textContent;
+            if (option.value === '') copy.setAttribute('data-insp-absent', '');
+            if (input.insertBefore && input.firstChild) input.insertBefore(copy, input.firstChild);
+            else input.appendChild(copy);
+          });
+          input.value = row.source.value;
+          return;
+        }
+        var text = '';
+        each(row.source, 'option', function (option) { if (option.value === row.source.value) text = option.textContent.trim(); });
+        each(row.field, '[data-insp-option]', function (button) {
+          button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === text));
+        });
+      });
+    }
+    function rowsToSlot(slot, ctx) {
+      mappedRows(slot, ctx).forEach(function (row) {
+        if (!row.field || row.field.hidden) return;
+        // Only an edit of the row itself is written into the group (an edit made in the group's own field stands).
+        var input = row.field.querySelector('select[data-insp-input]');
+        var value = input ? input.value : null;
+        if (!input) {
+          var pressed = row.field.querySelector('[data-insp-option][aria-pressed="true"]');
+          var label = pressed && pressed.getAttribute('data-insp-option');
+          each(row.source, 'option', function (option) { if (label && option.textContent.trim() === label) value = option.value; });
+        }
+        if (value !== null && value !== row.field.inspectorRowSynced) row.source.value = value;
+      });
+    }
     return {
       title: title,
       populate: function (record, slot, ctx) {
@@ -259,6 +398,7 @@ export function widgetClientTable(): string {
           if (configured) {
             scopePickerTargets(slot);
             groupRadioOwner(slot, ctx);
+            rowsFromSlot(slot, ctx);
           }
           draft.scratch = slot.inspectorGroupDraft = scratch;
         } catch (error) {
@@ -279,8 +419,10 @@ export function widgetClientTable(): string {
         var input = widgetInput(record, paths, draft.accepted);
         replaceFields(scratch, cloneRecord(input));
         // studio-slots.ts:168-188. Publish only a successful collection.
+        if (configured) rowsToSlot(slot, ctx);
         try {
           impl.collect(scratch, slot);
+          if (configured) rowsFromSlot(slot, ctx);
           if (configured) draft.accepted = { before: ownedValues(record, paths), after: ownedValues(scratch, paths) };
           replaceFields(record, scratch);
         } catch (error) {
@@ -326,8 +468,8 @@ export function widgetClientTable(): string {
         changed = true;
       }
       if (from.tagName === 'SELECT' && from.multiple) {
-        Array.prototype.forEach.call(from.options, function (option, i) {
-          if (to.options[i].selected === option.selected) return;
+        Array.prototype.forEach.call(from.options || [], function (option, i) {
+          if (!to.options || !to.options[i] || to.options[i].selected === option.selected) return;
           to.options[i].selected = option.selected;
           changed = true;
         });
@@ -384,14 +526,17 @@ export function widgetClientTable(): string {
       }
       function paint(id) {
         var field = ctx.covered[id];
-        var matches = sourcesFor(id);
-        var source = matches[0];
-        availability(field, source ? null : 'The Studio control for this row is unavailable.');
-        if (!source) return;
-        field.hidden = matches.every(function (el) {
+        // X3: a row mirrors the Studio controls Studio shows. Studio draws some only while their rule is in force
+        // (a box's custom check message; a make's "Send as" beside its offer mapping), so the row shows exactly
+        // when Studio does — never a disabled row with an excuse.
+        var matches = sourcesFor(id).filter(function (el) {
           var hidden = el.closest('[hidden]');
-          return hidden && hidden.closest('[data-insp-widget-slot]') === slot;
+          return !(hidden && hidden.closest('[data-insp-widget-slot]') === slot);
         });
+        var source = matches[0];
+        availability(field, null);
+        field.hidden = !source;
+        if (!source) return;
         var input = field.querySelector('[data-insp-input]');
         if (input && matches.length === 1 && /^(INPUT|SELECT|TEXTAREA)$/.test(source.tagName)) {
           // Some catalogue lookups have a text drawing but Studio supplies a
@@ -432,6 +577,39 @@ export function widgetClientTable(): string {
           if (drawn) drawn.parentNode.replaceChild(body, drawn);
           else field.appendChild(body);
           field.inspectorLegacyBody = body;
+        }
+        // X3: several Studio controls for one row (e.g. "Send as" beside each mapped offer) are drawn one group per
+        // owner, captioned with the owner's name (config.captions[id] = { from: owner selector, name: its name node }).
+        var caption = ctx.config.captions && ctx.config.captions[id];
+        if (caption) {
+          var groups = [];
+          matches.forEach(function (el) {
+            var owner = el.closest(caption.from);
+            var group = groups.filter(function (item) { return item.owner === owner; })[0];
+            if (!group) groups.push(group = { owner: owner, nodes: [] });
+            group.nodes.push(el);
+          });
+          if (groups.length > 1) {
+            while (body.childNodes.length > groups.length) body.removeChild(body.lastChild);
+            groups.forEach(function (item, index) {
+              var host = body.childNodes[index];
+              if (!host || !host.inspectorCaptionGroup) {
+                host = document.createElement('div');
+                host.inspectorCaptionGroup = true;
+                host.className = 'lg-insp-caption-group';
+                host.appendChild(document.createElement('span')).className = 'form-help';
+                var choices = host.appendChild(document.createElement('div'));
+                choices.className = 'studio-segmented lg-insp-chips';
+                choices.setAttribute('role', 'group');
+                if (body.childNodes[index]) body.replaceChild(host, body.childNodes[index]);
+                else body.appendChild(host);
+              }
+              var name = item.owner && item.owner.querySelector(caption.name);
+              host.firstChild.textContent = name ? name.textContent : '';
+              mirrorNodes(item.nodes, host.lastChild);
+            });
+            return;
+          }
         }
         mirrorNodes(matches, body);
       }
@@ -668,6 +846,9 @@ export function widgetClientTable(): string {
         Object.defineProperty(ctx, 'changed', { value: slot.inspectorChanged, configurable: true });
         try { impl.collect(record, slot, ctx); }
         catch (error) {
+          // FULL-U4 (sweep B3b): a nested widget (Create account's Show when draws the funnel-screen rule editor) has
+          // already named its field and reason; keep that one message ("Could not save “X”. <reason>"), not twice.
+          if (error && error.name === 'InspectorSaveError') { slot.inspectorPageError = error.message; throw error; }
           throw saveError(slot, impl.title || ctx.controlId,
             failureReason(error, 'The edited settings could not be read. Check this control and try again.'));
         }

@@ -10,6 +10,23 @@ import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { LEADGEN_GAP_TOKENS, validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../src/public/leadgen/dynamic/l3/options";
+import { bind as stdM01 } from "../src/admin/leadgen/inspector/spec/std/M01";
+import { bind as stdM02 } from "../src/admin/leadgen/inspector/spec/std/M02";
+import { bind as stdM03 } from "../src/admin/leadgen/inspector/spec/std/M03";
+import { bind as stdM04 } from "../src/admin/leadgen/inspector/spec/std/M04";
+import { bind as stdM05 } from "../src/admin/leadgen/inspector/spec/std/M05";
+import { bind as stdM06 } from "../src/admin/leadgen/inspector/spec/std/M06";
+import { bind as stdM07 } from "../src/admin/leadgen/inspector/spec/std/M07";
+import { bind as stdM08 } from "../src/admin/leadgen/inspector/spec/std/M08";
+
+// FULL-INT (hunks M04 H3, M06 #2, P11 #3): since S0, std() also returns the R6 mechanism hooks' bindings
+// (spec/std/Mxx.ts), and since M05 H1 a hook that binds a control wins over the standard form. This pin keeps
+// asserting the standard forms themselves: a control a hook binds is the hook's (not a form claim), except that a
+// form control a hook takes over is still counted as claimed (e.g. M05 pull-up on non-container parts).
+const hooks = [stdM01, stdM02, stdM03, stdM04, stdM05, stdM06, stdM07, stdM08];
+function hookedIds(entryId: string, controls: readonly CatalogueControl[]): Set<string> {
+  return new Set(controls.filter(c => hooks.some(hook => hook(entryId, c))).map(c => c.id));
+}
 
 const width = "Width in its row";
 const nudge = "Fine-tune position (up to 48 px each way)";
@@ -91,7 +108,9 @@ describe("shared inspector bindings", () => {
       // contract Button "Width in its row", L1-11r
       const expected = controls.filter(c => matchesSharedForm(c) && (spacingSupported || c.label !== space));
       const bindings = std(entry.id);
-      const claimed = claimedIds(bindings);
+      const hooked = hookedIds(entry.id, controls);
+      const expectedIds = new Set(expected.map(c => c.id));
+      const claimed = claimedIds(bindings).filter(id => !hooked.has(id) || expectedIds.has(id));
       for (const control of controls.filter(c => matchesSharedForm(c) && c.label === space)) {
         drawnSpacing++;
         if (!spacingSupported) {
@@ -101,6 +120,7 @@ describe("shared inspector bindings", () => {
       // Comparing arrays also detects a control claimed by two bindings.
       expect(claimed.sort(), entry.id).toEqual(expected.map(c => c.id).sort());
       for (const [id, binding] of Object.entries(bindings)) {
+        if (hooked.has(id) && !expectedIds.has(id)) continue;
         expect(claimed, id).toContain(id);
         if (binding.kind === "widget") expect(binding.covers, id).toContain(id);
       }
@@ -136,9 +156,11 @@ describe("shared inspector bindings", () => {
   it("maps every drawn placement option in order and leaves the inherited choice absent", () => {
     for (const entry of parts) {
       const bindings = std(entry.id);
+      const hooked = hookedIds(entry.id, fields(entry.controls));
       for (const control of fields(entry.controls)) {
         const binding = bindings[control.id];
         if (binding?.kind !== "scalar" || !control.options) continue;
+        if (hooked.has(control.id)) continue; // a mechanism hook's own binding (spec/std/Mxx.ts), tested by its slice
         const stored = binding.valueMap!.map(item => item.stored);
         expect(binding.valueMap!.map(item => item.option), control.id)
           .toEqual(options(control).filter(option => option !== binding.absentOption));
@@ -206,7 +228,10 @@ describe("shared inspector bindings", () => {
     const specs = SPEC_FILES.map(spec => {
       if (!spec.entries.some(id => parts.some(entry => entry.id === id))) return spec;
       // L4-04 replaced the pinned state (L1-INT2-1)
-      const shared = Object.assign({}, ...spec.entries.map(std)) as Record<ControlId, Binding>;
+      // P11 #3: std() ids a spec widget already covers (the answer toast's own settings) stay with that widget.
+      const covered = new Set(Object.values(spec.bindings).flatMap(b => b.kind === "widget" ? b.covers : []));
+      const shared = Object.fromEntries(Object.entries(Object.assign({}, ...spec.entries.map(std)) as Record<ControlId, Binding>)
+        .filter(([id]) => !covered.has(id))) as Record<ControlId, Binding>;
       const sharedIds = new Set(claimedIds(shared));
       const laneBindings = Object.entries(spec.bindings).filter(([id]) => !sharedIds.has(id));
       const bindings = { ...Object.fromEntries(laneBindings), ...shared };
@@ -220,22 +245,24 @@ describe("shared inspector bindings", () => {
       // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
       liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }] });
     const mappedEntries = new Set(TYPE_MAPS.flatMap(map => Object.values(map)));
+    const specCovered = new Set(SPEC_FILES.flatMap(spec => Object.values(spec.bindings).flatMap(b => b.kind === "widget" ? b.covers : [])));
     const expected: ConformanceProblem[] = [];
     for (const entry of parts) {
       const noSample = wave0UnmappedEntries.has(entry.id) && !mappedEntries.has(entry.id);
+      if (entry.id === "part-answer-toast") continue; // R6-P11: covered by the toast widget, not std()
       for (const control of fields(entry.controls).filter(matchesSharedForm)) {
+        // FULL-INT: a control the entry's own spec widget covers is not a std() claim (e.g. P14's Create account
+        // section settings for Name in reports / Width in its row), so it reports no missing sample.
+        if (specCovered.has(control.id)) continue;
         let message: string;
         if (noSample && control.label === "Name in reports") {
           message = `No component type to validate question_key for ${entry.id}.`;
         } else if (noSample && control.label === width) {
           // contract Button "Width in its row", L1-11r
           message = `No component type to validate layout.width for ${entry.id}.`;
-        } else if (entry.id === "part-timer" && (control.label === "Name in reports" || control.label === width)) {
-          // L4-24 (d8ad278a) leaves these two pending (L1-G4-11): since L7b-16 (81586bd6) the real Timer
-          // validator refuses the Timer sample until a timer_id is picked. This test re-adds them from std().
-          const path = control.label === width ? "layout.width" : "question_key";
-          message = `Validator refused ${path} (invalid_timer at components[0].props.timer_id on Timer).`;
         } else {
+          // FULL-INT (P12 hunk 2a): the Timer conformance sample carries a picked timer_id, so the Timer's Name in
+          // reports and Width in its row validate (the former L1-G4-11 'Validator refused' rows are gone).
           continue;
         }
         expected.push({ check: 4, lane: ENTRY_OWNER[entry.id]!, entry: entry.id, control: control.id, message });

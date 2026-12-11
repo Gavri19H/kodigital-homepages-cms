@@ -41,6 +41,10 @@ export function previewRequestBody(opts: {
     content_json: typeof opts.content === "string" ? opts.content : JSON.stringify(opts.content),
     viewport: opts.viewport,
   };
+  if (typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"/.test(body.content_json)) {
+    body.picture_editor = true;
+    if (opts.siteId) body.picture_site = opts.siteId;
+  }
   if (opts.funnelPublicId && opts.funnelPublicId.trim()) {
     var frame: Record<string, string> = { funnel_public_id: opts.funnelPublicId.trim() };
     if (opts.variantPublicId && opts.variantPublicId.trim()) frame.variant_public_id = opts.variantPublicId.trim();
@@ -327,6 +331,31 @@ export const module: StudioModule = {
         return Promise.all(catalogue.quotes.slice(0, 4).map(nextQuote));
       }).then(function () { return catalogue; });
     }
+    // FULL-FK: the funnel Preview in starts on — the one the editor was opened from (quote_id: the section's
+    // placements in that quote first, then the quote's other funnels), or, opened from the Sections list, the
+    // section's only funnel. '' when neither applies, or once the operator has picked a funnel here.
+    var operatorPicked = false;
+    function startFunnel(catalogue, usage) {
+      if (operatorPicked) return '';
+      var root = document.querySelector('[data-insp-root]');
+      var opened = root && root.getAttribute('data-insp-quote-id');
+      var ids = [];
+      function add(id) { if (id && funnels[id] && ids.indexOf(id) === -1) ids.push(id); }
+      function quoteFunnels(publicId) { (catalogue.groups[publicId] || []).forEach(function (row) { add(row.public_id); }); }
+      if (opened) {
+        var match = function (id, publicId) { return String(id) === opened || publicId === opened; };
+        usage.forEach(function (row) { if (match(row.quote_id, row.quote_public_id)) add(row.funnel_public_id); });
+        catalogue.quotes.forEach(function (quote) { if (match(quote.id, quote.public_id)) quoteFunnels(quote.public_id); });
+        return ids[0] || '';
+      }
+      // A placement names its funnel; a quote-wide use (shared page, pop-up rule) reaches every funnel of the quote.
+      usage.forEach(function (row) { add(row.funnel_public_id); });
+      usage.forEach(function (row) {
+        var placed = usage.some(function (other) { return other.quote_public_id === row.quote_public_id && other.funnel_public_id; });
+        if (!row.funnel_public_id && !placed) quoteFunnels(row.quote_public_id);
+      });
+      return ids.length === 1 ? ids[0] : '';
+    }
     function populateFunnels(catalogue, usage) {
       funnels = Object.create(null);
       catalogue.quotes.forEach(function (quote) {
@@ -355,6 +384,13 @@ export const module: StudioModule = {
           funnel.variants.push({ public_id: row.variant_public_id, variant_label: row.variant_label, status: row.variant_status });
         }
       });
+      // FULL-FK: Preview in starts on the funnel the editor was opened from (quote_id), or — opened from the Sections
+      // list — on the section's only funnel. Otherwise the last pick (or the first placement) as before.
+      var opening = startFunnel(catalogue, usage);
+      if (opening) {
+        setChoices(picker, options, opening, options.length ? '' : 'Section only');
+        return;
+      }
       var saved = funnels[pick.funnel];
       if (catalogue.incomplete && pick.funnel && (!saved ||
           (saved.partial && pick.variant && !saved.variants.some(function (v) { return v.public_id === pick.variant; })))) {
@@ -488,6 +524,7 @@ export const module: StudioModule = {
       });
     }
     picker.addEventListener('change', function () {
+      operatorPicked = true;
       showPreview(true);
       selectFunnel(true, '');
       remember();

@@ -19,7 +19,9 @@ const text = (dyn?: Fields): LeadgenComponentNode => ({
 }) as LeadgenComponentNode;
 const errors = (node: LeadgenComponentNode) => validateSectionContent({ components: [node] }).errors
   .map(e => e.path.replace("components[0].props.dyn.", ""));
-const tint = "color-mix(in srgb,var(--lg-dyn-role-brand_primary,transparent) 8%,var(--lg-dyn-role-card_background,#fff))";
+// C-11 (P06 H4): the soft box takes the enclosing Card colour's tint through --lg-text-box-tint / -base; outside a
+// coloured Card those fall back to Brand over the card background (the same computed colour as before).
+const tint = "color-mix(in srgb,var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent)) 8%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)))";
 
 // Not a dyn-*.test.ts file: switch the dynamic lanes on (test/setup-dyn-lanes.ts).
 beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });

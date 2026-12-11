@@ -1,0 +1,233 @@
+// M02: drive the real flag-on Studio island (the wc-4 harness) on the saved Walk 38 paywall (prod-snapshot-3 section
+// 82, quote 16) with the real spec files: the Text part's "Look for the whole funnel" shows the funnel's stored look,
+// "Use this look for every part of this kind" sends only this kind's look to the chosen funnel, "Back to the funnel
+// default" clears only the part's own look on Save, and open + Save without an edit changes nothing. Both editor
+// paths: from the funnel (quote_id) and from the Sections list (no quote_id; ruling C-9).
+import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
+import * as engine from "../src/admin/leadgen/inspector/engine";
+import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
+import { registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
+
+// The row is on screen when the panel opens (the widget reads the funnels once it is shown).
+class ShownAtOnce {
+  constructor(private readonly cb: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe() { this.cb([{ isIntersecting: true }]); }
+  disconnect() {}
+}
+import { miniDocument } from "./helpers/mini-dom";
+
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
+type Row = Omit<StudioSectionView, "content" | "address_validation_enabled"> & {
+  id: number; public_id: string; content_json: string; address_validation_enabled: number;
+};
+const haveSnapshot = existsSync(snapshot);
+const row: Row | undefined = haveSnapshot
+  ? (JSON.parse(readFileSync(snapshot, "utf8")) as Row[]).find(item => item.id === 82) : undefined;
+const control = "part-text/style/look-for-the-whole-funnel";
+const muted = "q_mxegnrrk_e9yq"; // a Text part with its own colour (design_overrides.featureColor "text_muted")
+const plain = "q_mxdwyq5l_ev6x"; // a Text part with no look of its own
+const walk = { quote_id: 16, quote_public_id: "lgq_01M99DB8M0K7Y53H7NS2S9TE17", name: "Walk challenge (CMS build)" };
+const fit = { quote_id: 17, quote_public_id: "lgq_01M9AX1KXYHGXDQWSVBRFYKE31", name: "Walk-fit style (CMS build)" };
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+vi.setConfig({ testTimeout: 30000 });
+afterAll(() => vi.unstubAllGlobals());
+const realClient = engine.inspectorClientScript;
+// The inspector widget registry shares the dynamic registry reset; keep the registered widgets between tests.
+afterEach(() => { vi.restoreAllMocks(); });
+
+function between(script: string, start: string, end: string) {
+  const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
+  if (from < 0 || to < 0) throw new Error(`Missing Studio script between ${start} and ${end}`);
+  return script.slice(from, to);
+}
+
+function studio(select: string, quoteId: number | null, funnels: object[]) {
+  const content: StudioSectionView["content"] = JSON.parse(row!.content_json);
+  const view = { ...row!, content, address_validation_enabled: !!row!.address_validation_enabled };
+  const blob = { public_id: row!.public_id, content, answer_maps: [], selected_offers: [], continue_mode: row!.continue_mode,
+    address_validation_enabled: view.address_validation_enabled, offer_values: [], design_overrides: null };
+  registerDynamicLanes([]);
+  vi.spyOn(engine, "inspectorClientScript").mockImplementation(() => realClient() + "\n  observe(window.__LG_INSPECTOR__);");
+  const html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0,
+    required_missing_total: 0, required_mapped_total: 0 }, "", false, 0, false, [],
+  { live: true, sectionPublicId: row!.public_id, quoteId });
+  const document = miniDocument(html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
+    + JSON.stringify(blob).replace(/</g, "\\u003c") + "</script>");
+  const sectionUrl = "/api/admin/leadgen/sections/" + row!.public_id;
+  let loadSection!: (columns: object) => void;
+  const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
+  const patch = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ public_id: row!.public_id }));
+  const looksUrl = "/api/admin/leadgen/dyn/r6-m02/part-looks?";
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === sectionUrl) return init?.method === "PATCH" ? patch() : sectionLoad;
+    if (url.startsWith(looksUrl)) {
+      const query = new URLSearchParams(url.slice(looksUrl.length));
+      if (init?.method === "PUT") {
+        const quote = (funnels as { quote_id: number; looks: Record<string, unknown> }[])
+          .find(item => String(item.quote_id) === query.get("quote"))!;
+        const body = JSON.parse(String(init.body));
+        return Response.json({ funnels: [{ ...quote, looks: { ...quote.looks, [body.entry]: body.look } }] });
+      }
+      return Response.json({ funnels });
+    }
+    throw new Error("Unexpected request " + url);
+  });
+  const location = { search: quoteId === null ? "?inspector=2" : `?inspector=2&quote_id=${quoteId}`, href: "", reload: vi.fn(),
+    pathname: `/admin/leadgen/sections/${row!.public_id}/edit` };
+  const confirm = vi.fn(() => true);
+  const painters = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping", "renderScopeHeader",
+    "updateCanvasToolbar", "deleteSelectedWithUndo", "computeIssues", "afterModelChange", "renderSaveProblems",
+    "renderZeroOffersWarning", "historyReset", "loadOffers", "routeSaveFieldErrors", "showRefusal", "scheduleCanvasRender"];
+  const script = SECTION_STUDIO_SCRIPT;
+  const ui = runInNewContext([
+    "(function () {",
+    between(script, "  var dataEl =", "  function segStyle("),
+    between(script, "  function cloneJson(", "  // --- FIX 4b:"),
+    between(script, "  function bindForType(", "  function internalFieldsOf("),
+    between(script, "  function slugify(", "  function moveNodeTo("),
+    between(script, "  function removeNode(", "  function wrapSelection("),
+    between(script, "  function nodeRowId(", "  // A row-id worn by exactly ONE"),
+    between(script, "  function reopenQuery(", "  // Set at boot when the link"),
+    between(script, "  function selectComponent(", "  // §6.2/§6.4 per-choice selection:"),
+    between(script, "  function showMoveNote(", "  function doMoveToFrame("),
+    between(script, "  function addFromLibrary(", "  // --- canvas events:"),
+    between(script, "  var LOSSY_LOGOSTRIP_SAVE_CONFIRM =", "  // §8.2 save-time warning"),
+    between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function markSaveFieldControl("),
+    between(script, "  var saveBtn =", "  var archiveBtn ="),
+    "  selectComponent('" + select + "');",
+    "  return { api: window.__LG_INSPECTOR__ }; }());",
+  ].join("\n"), { document, window: { location, confirm, IntersectionObserver: ShownAtOnce }, URLSearchParams, fetch,
+    ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
+    observe() {},
+  });
+  const field = () => document.querySelector(`[data-insp-control="${control}"]`)!;
+  const part = (selector: string) => field().querySelector(selector)!;
+  const writes = () => fetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
+  const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
+  const save = document.getElementById("lg-section-save")!;
+  return { api: ui.api, field, part, writes, puts, save, location, confirm, loaded: () => loadSection({}) };
+}
+
+const base = () => ({
+  section_name: row!.section_name, activity: row!.activity, vertical: row!.vertical, headline_text: row!.headline_text,
+  subheadline_text: row!.subheadline_text || null, continue_mode: row!.continue_mode, address_validation_enabled: false,
+  content_json: row!.content_json, answer_maps: [], selected_offers: [], design_overrides: null,
+});
+function nodeIn(json: string, id: string): Record<string, any> {
+  const found: Record<string, any>[] = [];
+  const walk = (list: any[]) => list.forEach(node => { if (node.question_id === id) found.push(node); walk(node.children ?? []); });
+  walk(JSON.parse(json).components);
+  return found[0]!;
+}
+
+it.skipIf(!haveSnapshot)("shows the funnel's stored look and whether the part follows it (from the funnel)", async () => {
+  const ui = studio(muted, 16, [{ ...walk, looks: { "part-text": { "design_overrides.featureColor": "success" } } }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("Funnel default in Walk challenge"));
+  expect(ui.field().hidden).toBe(false);
+  expect(ui.part("[data-m02-default]").textContent).toMatch(/Text colour: .+\.$/);
+  expect(ui.part("[data-m02-part]").textContent).toBe("This part sets its own look.");
+  expect(ui.part("[data-m02-use]").textContent).toBe("Use this look for every part of this kind");
+  expect(ui.part("[data-m02-reset]").textContent).toBe("Back to the funnel default");
+  expect(ui.part("[data-m02-use]").hasAttribute("disabled")).toBe(false);
+  expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
+  expect(ui.field().innerHTML).not.toContain("Not available yet");
+});
+
+it.skipIf(!haveSnapshot)("open + Save without an edit changes nothing and sends no funnel look", async () => {
+  const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default for text yet"));
+  expect(ui.api.collectOwners()).toEqual([]);
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  expect(ui.writes()).toHaveLength(1);
+  expect(ui.writes()[0]![1]!.body).toBe(JSON.stringify(base()));
+  expect(ui.puts()).toHaveLength(0);
+});
+
+it.skipIf(!haveSnapshot)("Use this look sends only the Text look of this part to this funnel, and the part is unchanged", async () => {
+  const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default"));
+  ui.part("[data-m02-use]").click();
+  await vi.waitFor(() => expect(ui.part("[data-m02-note]").textContent).toContain("Saved as the funnel default"));
+  expect(ui.confirm).toHaveBeenCalledTimes(1);
+  expect(ui.puts()).toHaveLength(1);
+  const [url, init] = ui.puts()[0]!;
+  expect(url).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
+  expect(JSON.parse(String(init!.body))).toEqual({ entry: "part-text", look: { "design_overrides.featureColor": "text_muted" } });
+  expect(ui.part("[data-m02-default]").textContent).toBe("Funnel default in Walk challenge (CMS build): Text colour: Muted text.");
+  expect(ui.api.collectOwners()).toEqual([]);
+});
+
+it.skipIf(!haveSnapshot)("a part with no look of its own sends nothing", async () => {
+  const ui = studio(plain, 16, [{ ...walk, looks: {} }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default"));
+  expect(ui.part("[data-m02-part]").textContent).toBe("This part follows the funnel default.");
+  ui.part("[data-m02-use]").click();
+  expect(ui.part("[data-m02-note]").textContent).toContain("has no look of its own yet");
+  expect(ui.puts()).toHaveLength(0);
+  expect(ui.confirm).not.toHaveBeenCalled();
+});
+
+it.skipIf(!haveSnapshot)("Back to the funnel default clears only this part's own look on Save", async () => {
+  const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-part]").textContent).toBe("This part sets its own look."));
+  ui.part("[data-m02-reset]").click();
+  expect(ui.part("[data-m02-part]").textContent).toBe("This part follows the funnel default.");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  expect(ui.writes()).toHaveLength(1);
+  const body = JSON.parse(String(ui.writes()[0]![1]!.body));
+  const { content_json: saved, ...rest } = body;
+  const { content_json: _was, ...wasRest } = base();
+  expect(rest).toEqual(wasRest);
+  const before = nodeIn(row!.content_json, muted);
+  const after = nodeIn(saved, muted);
+  expect(before.design_overrides).toEqual({ featureColor: "text_muted" });
+  const { design_overrides: _d, ...beforeRest } = before;
+  const { design_overrides: left, ...afterRest } = after;
+  expect(left?.featureColor).toBeUndefined();
+  expect(afterRest).toEqual(beforeRest);
+  // Every other part is byte-identical.
+  const strip = (json: string) => JSON.stringify(JSON.parse(json), (key, value) =>
+    value && value.question_id === muted ? "(the reset part)" : value);
+  expect(strip(saved)).toBe(strip(row!.content_json));
+  expect(ui.puts()).toHaveLength(0);
+});
+
+it.skipIf(!haveSnapshot)("from the Sections list with one funnel, that funnel is the target", async () => {
+  const ui = studio(muted, null, [{ ...walk, looks: {} }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("Walk challenge (CMS build) has no funnel default"));
+  expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
+  ui.part("[data-m02-use]").click();
+  await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
+  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
+});
+
+it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the person picks the funnel before anything is written", async () => {
+  const ui = studio(muted, null, [{ ...walk, looks: {} }, { ...fit, looks: { "part-text": { "design_overrides.featureColor": "accent" } } }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("2 funnels use this section"));
+  expect(ui.part("[data-m02-pick-label]").hidden).toBe(false);
+  expect(ui.part("[data-m02-use]").hasAttribute("disabled")).toBe(true);
+  ui.part("[data-m02-use]").click();
+  expect(ui.puts()).toHaveLength(0);
+  const picker = ui.part("[data-m02-funnel]");
+  expect(picker.querySelectorAll("option").map(option => option.textContent))
+    .toEqual(["Pick a funnel", "Walk challenge (CMS build)", "Walk-fit style (CMS build)"]);
+  picker.value = "17";
+  picker.fire("change");
+  expect(ui.part("[data-m02-default]").textContent).toMatch(/^Funnel default in Walk-fit style \(CMS build\): Text colour: /);
+  ui.part("[data-m02-use]").click();
+  await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
+  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");
+  expect(ui.api.collectOwners()).toEqual([]);
+});

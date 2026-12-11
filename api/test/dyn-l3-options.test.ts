@@ -37,17 +37,22 @@ const fixtures = [
   // R5: Compare has its own pack.
   { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
   // R3: the collapsible container has its own pack; Show as loads both.
-  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story"], value: slides }, // contract K6a-24, L6a-39
+  // FULL-INT: R6 slices widen stored option groups through extendDynOptionGroupTypes (S0) from their own lanes:
+  // show_as + Reviews (P11); limit + InPageProgress (P12); pull_up + GetApp/InPageProgress/PlanStages/Rating/Story/Timer
+  // (M05), Visual (P10), Reviews (P11), LoadingSteps (P12); steps + InPageProgress (P12). Pinned in registration order.
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story", "PlanStages", "Reviews"], value: slides }, // contract K6a-24, L6a-39; PlanStages: P08 (r6-p08/stages.ts)
   { key: "limit", pack: "l3-layout", types: containers,
-    additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"],
+    additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup", "InPageProgress"],
     value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
   { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"],
     additionalTypes: ["LegalNote", "Timer"], value: { to: "bottom" } }, // contract K6a-18, L6a-22; gap L1-G4-17, L6a-37
-  { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
+  { key: "pull_up", pack: null, types: containers,
+    additionalTypes: ["GetApp", "InPageProgress", "PlanStages", "Rating", "Story", "Timer", "Visual", "Reviews", "LoadingSteps"],
+    value: { step: "md" } },
   { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
   { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
   { key: "corner", pack: "l3-place", types: containers, value: { at: "top_right" } },
-  { key: "steps", pack: "l3-place", types: containers, value: { colour: "success" } },
+  { key: "steps", pack: "l3-place", types: containers, additionalTypes: ["InPageProgress"], value: { colour: "success" } },
   // T5 G11: Scratch to reveal has its own pack.
   { key: "scratch", pack: "l3-scratch", types: containers, value: { cover: "success", text: "Scratch to get your gift!", popup: "woohoo1" } },
   // T9 (d): Card colour is drawn by the server on the Card part; no pack.

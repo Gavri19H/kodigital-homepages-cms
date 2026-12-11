@@ -241,9 +241,12 @@ describe("T9 (d) Card colour", () => {
     const html = renderComponent(card({ card_colour: { colour: "success" } }), defaultFunnelDesign);
     const plain = renderComponent(card(), defaultFunnelDesign);
     const tint = (percent: number) => `color-mix(in srgb,var(--lg-dyn-role-success,transparent) ${percent}%,var(--lg-dyn-role-card_background,#fff))`;
-    expect(html).toContain(`;background:${tint(8)};border-color:${tint(25)}"`);
+    // C-11 (P06 H4): the card also hands its Text soft boxes the role tint over its own fill.
+    const style = `;background:${tint(8)};border-color:${tint(25)}` +
+      `;--lg-text-box-tint:var(--lg-dyn-role-success,transparent);--lg-text-box-base:${tint(8)}`;
+    expect(html).toContain(style + '"');
     // Off by default: the card markup is today's markup.
-    expect(html.replace(`;background:${tint(8)};border-color:${tint(25)}`, "")).toBe(plain);
+    expect(html.replace(style, "")).toBe(plain);
     // Walk theme success #2BAE8E on a white card (B1-plan.md:89).
     expect([mix("#2BAE8E", "#FFFFFF", 8), mix("#2BAE8E", "#FFFFFF", 25)]).toEqual(["#EEF9F6", "#CAEBE3"]);
   });

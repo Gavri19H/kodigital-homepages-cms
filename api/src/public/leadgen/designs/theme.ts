@@ -731,6 +731,8 @@ export interface ThemeScales {
 // and because an answer button and an input field already SHARE their box
 // tokens in this design, one component axis moves both, so their look cannot
 // drift apart into two half-configured controls.
+export type ThemeRecordButtonDefaults = Omit<ThemeButtonDefaults, "fill" | "layout" | "selected">;
+
 export interface ThemeButtonDefaults {
   background_role?: FunnelTokenRole;
   text_role?: FunnelTokenRole;
@@ -794,6 +796,9 @@ export interface ThemeJson {
   button_defaults?: ThemeButtonDefaults;
   card_defaults?: ThemeCardDefaults;
   field_defaults?: ThemeFieldDefaults;
+  // C-34: a funnel with no saved theme keeps its saved-theme style settings (message look, picture tiles…) here,
+  // in the saved theme's own dyn vocabulary. A saved theme's value wins over these; absent = today.
+  dyn?: Record<string, Record<string, unknown>> & { shape?: FunnelShape };
 }
 
 // Layer 3 (§9.2): the `theme` sub-object of a Variant's frame_overrides_json.
@@ -1337,6 +1342,9 @@ export interface ThemeRecordTypography {
   // base design's weight decide, byte-identical to every existing record.
   headline_px?: (typeof THEME_HEADLINE_PX_OPTIONS)[number];
   headline_weight?: (typeof THEME_HEADLINE_WEIGHTS)[number];
+  // Z2 (ruling C-35): Fonts › Body text size on a saved theme — the inline typography.size step, applied before
+  // base_px (the two compound). Absent => "m" => byte-identical.
+  size?: ThemeSizeScale;
 }
 
 export const THEME_OWN_FONT_FAMILY = '"lg-own-font"';
@@ -1361,7 +1369,7 @@ function parseFontMedia(ref: unknown) {
 }
 
 export function validateThemeTypographyExtras(raw: unknown) {
-  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels"> = {};
+  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels" | "size"> = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
     errors.typography = "Choose the font settings under Typography.";
@@ -1381,6 +1389,11 @@ export function validateThemeTypographyExtras(raw: unknown) {
     const labels = THEME_RECORD_SMALL_LABELS.find(choice => choice === raw.small_labels);
     if (labels !== undefined) value.small_labels = labels;
     else errors["typography.small_labels"] = "Choose As written or CAPITALS, spaced for small labels.";
+  }
+  if (raw.size != null) {
+    const size = THEME_SIZE_SCALES.find(choice => choice === raw.size);
+    if (size !== undefined) value.size = size;
+    else errors["typography.size"] = "Choose Small, Medium or Large for the body text size.";
   }
   return { value, errors };
 }
@@ -1494,6 +1507,19 @@ export interface ThemeRecord {
   // that reproduce v1).
   extra_roles?: ThemeRecordExtraRoles;
   button_style?: ThemeRecordButtonStyle;
+  // X3 (ruling 3b): a saved theme's own Part defaults › Buttons — the same keys and vocabulary as the inline
+  // theme_json.button_defaults (minus fill/layout/selected, which live in button_style). Absent ⇒ byte-identical.
+  button_defaults?: ThemeRecordButtonDefaults;
+  // Z2 (ruling C-35): a saved theme's own Part defaults › Cards (incl. Exact sizes) and Shapes › Shadows / Spacing —
+  // the same keys and vocabulary as the inline theme_json.card_defaults / scales (radius stays controls.corners).
+  // Absent => byte-identical.
+  card_defaults?: ThemeCardDefaults;
+  scales?: ThemeRecordScales;
+}
+
+export interface ThemeRecordScales {
+  shadow?: ThemeShadowScale;
+  spacing?: ThemeSpacingScale;
 }
 
 // PURE precedence rule (§10.1 "A funnel variant overrides it for A/B via
@@ -1782,7 +1808,8 @@ export function resolveTokens(
   }
 
   // --- scales (§9.3) --------------------------------------------------------
-  const spacingScale: ThemeSpacingScale = theme.scales?.spacing ?? "regular";
+  const recordScales = safeRecordScales(record);
+  const spacingScale: ThemeSpacingScale = theme.scales?.spacing ?? recordScales?.spacing ?? "regular";
   // R2 F-1: a resolved theme RECORD's `controls.corners` IS this path's radius
   // scale (THEME_RECORD_CORNERS_TO_RADIUS_SCALE above), so the preset path and
   // the inline path converge on the ONE derivation below (applyRadiusScale)
@@ -1793,7 +1820,7 @@ export function resolveTokens(
   // the existing precedence for any caller that supplies both. Absent record /
   // `rounded` (the UI's default) resolves to "soft", the pre-F-1 value.
   const radiusScale: ThemeRadiusScale = theme.scales?.radius ?? safeRecordCorners(record) ?? "soft";
-  const shadowScale: ThemeShadowScale = theme.scales?.shadow ?? "mid";
+  const shadowScale: ThemeShadowScale = theme.scales?.shadow ?? recordScales?.shadow ?? "mid";
   applySpacingScale(design, spacingScale);
   applyRadiusScale(design, radiusScale);
   applyShadowScale(design, shadowScale);
@@ -1818,7 +1845,7 @@ export function resolveTokens(
   applyFieldHeightStep(design, inlineFieldMinHeight(theme) ?? safeRecordFieldHeight(record));
 
   // --- typography (§9.3) ----------------------------------------------------
-  const sizeScale: ThemeSizeScale = theme.typography?.size ?? "m";
+  const sizeScale: ThemeSizeScale = theme.typography?.size ?? safeRecordSize(record) ?? "m";
   // P6 (deliverable 2): the DISPLAY ramp — a separate axis from `size` scaling
   // ONLY the display font-size tokens, so a display-XXL headline never enlarges
   // body copy. `m` (absent) is the identity ⇒ byte-identical to pre-P6.
@@ -1931,7 +1958,7 @@ export function resolveTokens(
 
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
   // step reads the effective radius scale and role picks read resolved roles.
-  const bd = theme.button_defaults ?? {};
+  const bd = theme.button_defaults ?? safeRecordButtonDefaults(record) ?? {};
   if (bd.background_role !== undefined) design.primaryButton.background = roles[bd.background_role];
   if (bd.text_role !== undefined) design.primaryButton.color = roles[bd.text_role];
   if (bd.radius !== undefined) design.primaryButton.borderRadius = design.radius[bd.radius];
@@ -2047,7 +2074,7 @@ export function resolveTokens(
   // color.card / content.cardRadius / cardPanel.border — a theme that sets none
   // of these keys is untouched either way), so this is purely additive: the
   // label now reaches the surface it names as well as the ones it already did.
-  const cd = theme.card_defaults ?? {};
+  const cd = theme.card_defaults ?? safeRecordCardDefaults(record) ?? {};
   if (cd.background_role !== undefined) {
     // R2 P8 F4 (review MAJOR-1) — THE `design.color.card = …` WRITE THAT USED TO
     // SIT HERE IS GONE, deliberately.
@@ -2187,8 +2214,11 @@ export function resolveTokens(
   if (followTheme(result)) {
     // Inline part styles need to distinguish an inherited corner from a fixed
     // step. Keep that decision off the public design_tokens JSON.
-    if (record?.dyn?.shape) {
-      const shape = themeShapeLengths(record.dyn.shape, baseDesign);
+    // C-34: the saved theme's shape fields over the funnel's own (theme_json.dyn.shape).
+    const ownShape = theme.dyn?.shape;
+    const shapeSetting = ownShape && record?.dyn?.shape ? { ...ownShape, ...record.dyn.shape } : record?.dyn?.shape ?? ownShape;
+    if (shapeSetting) {
+      const shape = themeShapeLengths(shapeSetting, baseDesign);
       if (shape.radius !== undefined || shape.borderWidth !== undefined) {
         Object.defineProperty(design, "funnelShape", { value: shape });
       }
@@ -2953,6 +2983,8 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   // preset->inline fork had nowhere to put the operator's Field height and
   // discarded it.
   "field_defaults",
+  // C-34: the funnel's own dyn group (groups are checked by the admin PUT; here only its shape).
+  "dyn",
 ]);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -3273,6 +3305,10 @@ export function validateTheme(raw: unknown): ThemeValidation {
     look: "field_look",
     label: "field_label",
   } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
+  const dyn = raw["dyn"];
+  if (dyn !== undefined && (!isRecord(dyn) || Object.values(dyn).some((group) => !isRecord(group)))) {
+    push("error", "theme.dyn", "Theme style settings must be grouped by name.");
+  }
 
   const hasErrors = problems.some((p) => p.severity === "error");
   return { theme: hasErrors ? null : (raw as ThemeJson), problems };
@@ -3291,6 +3327,61 @@ type DefaultsFieldKind =
   | "btn_layout"
   | "btn_selected"
   | ThemePxFieldKind;
+
+// X3 (ruling 3b): the saved-theme button defaults reuse the inline validator (one vocabulary, one gate).
+// Built inside the function (no module-level statement) so the runtime packs that bundle theme.ts keep their bytes.
+export function validateRecordButtonDefaults(raw: unknown): { path: string; message: string }[] {
+  const RECORD_BUTTON_DEFAULT_FIELDS: Record<string, DefaultsFieldKind> = Object.fromEntries(
+    Object.entries(THEME_BUTTON_DEFAULT_FIELDS).filter(([key]) => key !== "fill" && key !== "layout" && key !== "selected"),
+  );
+  const problems: { path: string; message: string }[] = [];
+  validateComponentDefaults(raw, "button_defaults", "button", (severity, path, message) => {
+    if (severity === "error") problems.push({ path, message });
+  }, RECORD_BUTTON_DEFAULT_FIELDS);
+  return problems;
+}
+// Defense in depth (as safeRecordCorners): a stored group that fails the write-time gate is ignored whole.
+function safeRecordButtonDefaults(record: ThemeRecord | null): ThemeButtonDefaults | undefined {
+  const raw: unknown = record?.button_defaults;
+  if (raw === undefined || !isRecord(raw) || validateRecordButtonDefaults(raw).length) return undefined;
+  return raw as ThemeButtonDefaults;
+}
+// Z2 (ruling C-35): the saved-theme card defaults and Shapes scales reuse the inline validators (one vocabulary,
+// one gate). Built inside the functions (no module-level statement) for the same runtime-pack reason as above.
+export function validateRecordCardDefaults(raw: unknown): { path: string; message: string }[] {
+  const problems: { path: string; message: string }[] = [];
+  validateComponentDefaults(raw, "card_defaults", "card", (severity, path, message) => {
+    if (severity === "error") problems.push({ path, message });
+  }, THEME_CARD_DEFAULT_FIELDS);
+  return problems;
+}
+export function validateRecordScales(raw: unknown): { path: string; message: string }[] {
+  if (!isRecord(raw)) return [{ path: "scales", message: "Shapes must be a group of settings." }];
+  const problems: { path: string; message: string }[] = [];
+  for (const key of Object.keys(raw)) {
+    const values: readonly string[] | undefined = key === "shadow" ? THEME_SHADOW_SCALES : key === "spacing" ? THEME_SPACING_SCALES : undefined;
+    if (!values) problems.push({ path: `scales.${key}`, message: `'${key}' isn't a recognised Shapes setting.` });
+    else if (!values.includes(raw[key] as string)) {
+      problems.push({ path: `scales.${key}`, message: key === "shadow" ? "Choose None, Low, Medium or High for shadows." : "Choose Compact, Regular or Roomy for spacing." });
+    }
+  }
+  return problems;
+}
+// Defense in depth: a stored group that fails the write-time gate is ignored whole.
+function safeRecordCardDefaults(record: ThemeRecord | null): ThemeCardDefaults | undefined {
+  const raw: unknown = record?.card_defaults;
+  if (raw === undefined || !isRecord(raw) || validateRecordCardDefaults(raw).length) return undefined;
+  return raw as ThemeCardDefaults;
+}
+function safeRecordScales(record: ThemeRecord | null): ThemeRecordScales | undefined {
+  const raw: unknown = record?.scales;
+  if (raw === undefined || !isRecord(raw) || validateRecordScales(raw).length) return undefined;
+  return raw as ThemeRecordScales;
+}
+function safeRecordSize(record: ThemeRecord | null): ThemeSizeScale | undefined {
+  const size: unknown = record?.typography?.size;
+  return THEME_SIZE_SCALES.find(choice => choice === size);
+}
 
 function validateComponentDefaults(
   raw: unknown,

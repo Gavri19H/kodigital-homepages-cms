@@ -468,16 +468,37 @@ function renderHeaderCounter({ frame, progressCounter, sectionCount }: RenderQuo
   return { bandClass, style, html };
 }
 
-function renderHeaderRegion(input: RenderQuoteFrameInput, design: DefaultFunnelDesign, branding: SiteBranding | null): string {
+// W3: back.position "in_header" puts the back region first in the header row, in its own grid column at the
+// start; the logo keeps its place and a header counter keeps the far side. Emitted only for that position.
+function headerBackStyle(counterSide: "left" | "right" | undefined, centered: boolean): string {
+  const band = ".lg-frame-header.lg-frame-header--back";
+  const areas = counterSide === "left" ? "back counter logo" : `back logo ${counterSide === "right" ? "counter" : "."}`;
+  const tracks = centered && counterSide !== "left"
+    ? "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)"
+    : counterSide === "left" ? "auto auto minmax(0,1fr)" : "auto minmax(0,1fr) auto";
+  return `<style>${band}{display:grid;grid-template:"${areas}" / ${tracks};align-items:center}` +
+    `${band}>*{grid-column:1/-1}${band}>.lg-frame-back{grid-area:back;justify-self:start;margin:0;max-width:none}` +
+    `${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
+    `${band}>.lg-frame-header-counter{grid-area:counter}` +
+    // The engine hides Back on the first screen; the logo stays where it is.
+    `${band}>.lg-frame-back .lg-back[hidden]{display:inline-flex;visibility:hidden}</style>`;
+}
+
+function renderHeaderRegion(
+  input: RenderQuoteFrameInput, design: DefaultFunnelDesign, branding: SiteBranding | null, backHtml = "",
+): string {
   const { frame, effectiveTokens } = input;
   const h = frame.header;
   if (!h.enabled) return "";
+  // P15: "No logo" draws neither the image nor the fallback mark; logo_alt replaces the image's alt text.
+  const showLogo = h.logo_source !== "none";
   const logoProps = logoNodeProps(h, branding);
+  const accessibleLogo = logoProps.logoUrl !== undefined && h.logo_alt !== undefined ? { ...logoProps, siteName: h.logo_alt } : logoProps;
   const heights = { s: 24, m: funnelImagePixels(design.headerBar.logoMaxHeight, 32), l: 44 };
-  let logo =
+  let logo = !showLogo ? "" :
     logoProps.logoUrl !== undefined
       ? renderHeaderLogo(
-          { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
+          { ...frameNode("HeaderLogo", "frame_logo", accessibleLogo), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
       : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
@@ -485,7 +506,7 @@ function renderHeaderRegion(input: RenderQuoteFrameInput, design: DefaultFunnelD
   if (brandName !== "") {
     // Insert into HeaderLogo's flex row after its complete image or picture.
     // The fallback has no header shell. Keep its chip and settings link together.
-    logo = logoProps.logoUrl !== undefined
+    logo = showLogo && logoProps.logoUrl !== undefined
       ? logo.replace("</div></header>", () => brandName + "</div></header>")
       : `<div class="lg-header"><div class="lg-header-inner">${logo ? `<div>${logo}</div>` : ""}${brandName}</div></div>`;
   }
@@ -533,10 +554,14 @@ function renderHeaderRegion(input: RenderQuoteFrameInput, design: DefaultFunnelD
     `lg-frame-header lg-frame-header--${h.logo_align} lg-frame-header--logo-${h.logo_size}` +
     (counter ? ` ${counter.bandClass}` : "") +
     (headerRight !== "" ? " lg-frame-header--has-right" : "") +
+    (backHtml !== "" ? " lg-frame-header--back" : "") +
     (h.sticky ? " lg-frame-header--sticky" : " lg-frame-header--static");
   const brandStyle = brandName !== "" ? renderHeaderBrandNameStyle(h, design) : "";
-  return brandStyle + (counter?.style ?? "") +
-    region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + (counter?.html ?? "") + extrasHtml + headerRightHtml);
+  const backStyle = backHtml !== ""
+    ? headerBackStyle(counter ? (counter.bandClass.endsWith("left") ? "left" : "right") : undefined, h.logo_align === "center")
+    : "";
+  return brandStyle + (counter?.style ?? "") + backStyle +
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, backHtml + logo + (counter?.html ?? "") + extrasHtml + headerRightHtml);
 }
 
 // 11 §11.1 progress — rendered ONCE at frame_config.progress.position; style
@@ -1355,8 +1380,13 @@ function renderFooterBlock(block: FrameFooterBlock, branding: SiteBranding | nul
       return isNonEmptyStr(block.text)
         ? `<address class="lg-frame-footer2-address"${alignA}>${escapeHtml(String(block.text))}</address>`
         : "";
-    case "logo":
-      return `<div class="lg-frame-footer2-logo"${alignA}>${renderFooterBlockLogo(block, branding, funnelImagePixels(design.logoStrip.logoMaxHeight, 32))}</div>`;
+    case "logo": {
+      const image = renderFooterBlockLogo(block, branding, funnelImagePixels(design.logoStrip.logoMaxHeight, 32));
+      // P15: an optional link destination around the logo (validated by SAFE_HREF_RE; absent = no link).
+      const href = typeof block.logo_href === "string" ? block.logo_href.trim() : "";
+      const content = href && SAFE_HREF_RE.test(href) ? `<a href="${escapeHtml(href)}">${image}</a>` : image;
+      return `<div class="lg-frame-footer2-logo"${alignA}>${content}</div>`;
+    }
     // OWNER 2026-08-23 — a divider between blocks. An <hr> is the element that
     // MEANS this, so a screen reader announces the separation the sighted
     // operator drew. No fields, no align (a rule spans the band either way):
@@ -1603,6 +1633,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     below_card: "",
     footer: "",
     beside_progress: "",
+    in_header: "",
   };
   const backHtml = renderBackRegion(frame, effectiveTokens);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
@@ -1610,6 +1641,8 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   // the button keeps the nearest standalone place: under the header.
   const besideProgress = frame.back.position === "beside_progress" && frame.progress.style !== "hidden";
   if (frame.back.position === "beside_progress" && !besideProgress) backAt.under_header_left = backHtml;
+  // W3: with the header off, "In the header" keeps the nearest standalone place too.
+  else if (frame.back.position === "in_header" && !frame.header.enabled) backAt.under_header_left = backHtml;
   else backAt[frame.back.position] = backHtml;
   progressAt[frame.progress.position] = renderProgressRegion(
     frame, design, sectionCount, branding, besideProgress ? backHtml : "",
@@ -1680,7 +1713,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     discV2Top +
     progressAt.top +
     aboveHeaderEls +
-    renderHeaderRegion(input, design, branding) +
+    renderHeaderRegion(input, design, branding, backAt.in_header) +
     progressAt.under_header +
     ctaUnderHeader +
     backAt.under_header_left +

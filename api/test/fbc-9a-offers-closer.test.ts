@@ -82,10 +82,12 @@ it("accounts for every catalogue control once and gives each remaining prerequis
   expect([...covered, ...spec.pending].sort()).toEqual(allControlsOf(spec.entries).slice().sort());
   expect(Object.keys(spec.pendingReasons!).sort()).toEqual([...spec.pending].sort());
   for (const id of spec.pending) expect(spec.pendingReasons![id], id).toMatch(/^NEEDS: \S/);
+  // Slice P13 binds the Exit offer's paywall price rows and "Decline as" through its widgets (r6-p13-2 on the
+  // paywall Checkout, r6-p13 on the pop-up section), so these keys' controls are covered, never pending.
   for (const id of ["K9a-24", "K9a-26", "K9a-27"]) {
     const [control] = KEYS_9A.find(key => key.id === id)!.backs;
-    expect(spec.pendingReasons![control!]).toContain(id);
-    expect(spec.bindings).not.toHaveProperty(control!);
+    expect(covered, id).toContain(control!);
+    expect(spec.pending, id).not.toContain(control!);
   }
 });
 
@@ -408,4 +410,73 @@ it("keeps a screen missing from the picker until the operator explicitly replace
   current!.click();
   expect(await ui.client.saveOwners()).toEqual({ saved: [owner], failed: [] });
   expect(JSON.parse(ui.stored())).toEqual({ rules: [{ ...rule, where: [nextId] }] });
+});
+
+// Integration brief step 26 (C-15): "Only when" (Opens when widget) and "Show when" (pop-up rule widget) edit the same
+// rule field; an edit in either redraws the other, and the other row keeps its own edits (the trigger).
+it("Only when and Show when show the same condition after an edit in either; the trigger edit survives", async () => {
+  const condition = { when: "device", op: "eq", value: "mobile" };
+  const base = { id: "discount", popup: sectionId, trigger: { kind: "leave" }, show_when: condition };
+  const ui = popupPanel([base]);
+  await ui.client.openPopupRule(base.id);
+  await idle();
+  const only = () => ui.field("action/only-when");
+  const show = () => ui.field("action/show-when");
+  const clearIn = (field: ReturnType<typeof only>) => field.querySelectorAll("button").find(b => b.textContent === "Clear condition")!;
+  expect(clearIn(only()).hidden).toBe(false);
+  expect(clearIn(show()).hidden).toBe(false);
+  // A trigger edit in the Opens when widget, then Show when cleared in the pop-up rule widget.
+  ui.field("action/opens-when").querySelectorAll("button").find(b => b.textContent === "Time on screen")!.click();
+  const seconds = ui.field("action/opens-when").querySelector("input")!;
+  seconds.value = "12";
+  seconds.fire("input");
+  clearIn(show()).click();
+  await idle();
+  expect(clearIn(only()).hidden).toBe(true);
+  expect(only().querySelector("output")!.textContent).toBe("Always");
+  // The redrawn Opens when still shows (and saves) the trigger edit.
+  expect(ui.field("action/opens-when").querySelector("input")!.value).toBe("12");
+  expect(await ui.client.saveOwners()).toEqual({ saved: [owner], failed: [] });
+  expect(JSON.parse(ui.stored())).toEqual({ rules: [{ id: base.id, popup: base.popup, trigger: { kind: "time_on_screen", seconds: 12 } }] });
+  // Back: Clear in Only when redraws Show when as Always.
+  const again = popupPanel([base]);
+  await again.client.openPopupRule(base.id);
+  await idle();
+  clearIn(again.field("action/only-when")).click();
+  await idle();
+  expect(again.field("action/show-when").querySelector("output")!.textContent).toBe("Always");
+  expect(clearIn(again.field("action/show-when")).hidden).toBe(true);
+});
+
+// Integration brief step 26: the paywall Checkout rows read the screens of the OPEN rule's "On screens", not the
+// first rule of the pop-up.
+it("reads the paywall Checkout from the open rule's screens", async () => {
+  const rules = [
+    { id: "first", popup: sectionId, trigger: { kind: "leave" }, where: ["lgs_first_paywall"] },
+    { id: "second", popup: sectionId, trigger: { kind: "back_press" }, where: ["lgs_second_paywall"] },
+  ];
+  const ui = popupPanel(rules);
+  expect(await ui.client.openPopupRule("second")).toBe(true);
+  await idle();
+  await idle();
+  const urls = ui.fetch.mock.calls.map(([url]) => String(url));
+  expect(urls).toContain("/api/admin/leadgen/sections/lgs_second_paywall");
+  expect(urls).not.toContain("/api/admin/leadgen/sections/lgs_first_paywall");
+});
+
+// Integration brief step 26: Look for the whole funnel takes the OPEN rule's look.
+it("Use this look for every part of this kind copies the open rule's shape and panel to every exit offer", async () => {
+  const rules = [
+    { id: "first", popup: sectionId, trigger: { kind: "leave" }, shape: "card" },
+    { id: "second", popup: sectionId, trigger: { kind: "back_press" }, shape: "sheet", panel: popupPanels[0] },
+  ];
+  const ui = popupPanel(rules);
+  expect(await ui.client.openPopupRule("second")).toBe(true);
+  await idle();
+  const confirm = vi.fn(() => true);
+  Object.assign(ui.scope.window ?? {}, { confirm });
+  ui.field("style/look-for-the-whole-funnel").querySelectorAll("button")
+    .find(button => button.textContent === "Use this look for every part of this kind")!.click();
+  expect(await ui.client.saveOwners()).toEqual({ saved: [owner], failed: [] });
+  expect(JSON.parse(ui.stored())).toEqual({ rules: [{ ...rules[0], shape: "sheet", panel: popupPanels[0] }, rules[1]] });
 });

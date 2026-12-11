@@ -180,7 +180,14 @@ it("adds and clears the section's rule through the flow editor while preserving 
   const ui = await open(showSection, section, quote.id);
   expect(ui.field.querySelectorAll("[data-l12-rule]")).toHaveLength(0);
   ui.field.querySelector("[data-l12-show-add]")!.click();
-  expect(() => ui.client.collectOwners()).toThrow('"Show this section when"');
+  // SB-7 (FULL-U3 ruling (a)): a half-filled rule never throws out of a "what changed" read (the Studio's Save state and
+  // canvas draft call collectOwners on every input); it is skipped there, and Save fails visibly with the same error.
+  expect(() => ui.client.collectOwners()).not.toThrow();
+  expect(ui.client.collectOwners()).not.toContainEqual(expect.objectContaining({ owner: "quote-area:flow" }));
+  expect(await ui.client.saveOwners()).toEqual({
+    saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show this section when"') }],
+  });
+  expect((await request<{ settings: unknown }>("GET", flowPath)).settings).toEqual(flow);
   const field = ui.field.querySelector('[name="rule_field"]')!;
   field.value = "dyn:l12:opened_with_back";
   field.fire("change");

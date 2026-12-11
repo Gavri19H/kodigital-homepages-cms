@@ -7,7 +7,6 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { LeadgenSectionAnswerMapApi, LeadgenSectionAnswerMapRow } from "../src/admin/leadgen/db-types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import * as engine from "../src/admin/leadgen/inspector/engine";
-import * as specs from "../src/admin/leadgen/inspector/spec";
 import "../src/admin/leadgen/inspector/widgets/offer-map";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
@@ -38,13 +37,7 @@ interface Island {
 }
 
 beforeAll(() => {
-  // Wave B will supply this binding. Render the real catalogue control and both Studio islands.
-  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{
-    lane: "3", entries: ["part-choice"], pending: [], bindings: {
-      [control]: { kind: "widget", widget: "offer-map", owner: "section", owns: ["answer_maps"],
-        covers: [control], config: { use: "offer-map" } },
-    },
-  }, ...specs.SPEC_FILES]);
+  // Exercise the registered Choice binding through the real section record provider.
   vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => renderInspector(ctx, { entries: ["part-choice"] }));
 });
 afterAll(() => vi.restoreAllMocks());
@@ -246,6 +239,13 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 
     if (path) expect(stored.find(edge => edge.offer_payload_field_path === path)).toMatchObject({
       offer_id: 5, output_value_map_json: before[0]!.output_value_map_json,
     });
+    const payload = await call(db, "POST", route + "/validate-payload", {
+      offers: [5], answers: { field_mrumft0a_kks3: "excellent_720" },
+    });
+    expect(payload.status).toBe(200);
+    const [offer] = payload.json.offers as { payload: { company?: Record<string, unknown> } }[];
+    expect(offer!.payload.company?.credit_score).toBeUndefined();
+    if (path) expect(offer!.payload.company?.industry).toBe("Excellent (700+)");
   });
 
   it("saves a field replacement followed by a sibling removal without another click in the widget", async () => {

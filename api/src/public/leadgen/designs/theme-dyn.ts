@@ -11,6 +11,41 @@ import {
 } from "./theme";
 
 export type ThemeRecordDyn = Pick<ThemeRecord, "dyn">;
+export type ThemeDyn = NonNullable<ThemeRecord["dyn"]>;
+
+const isGroupBag = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// C-34: a funnel with no saved theme keeps its saved-theme style settings in its own theme_json.dyn. Read from the
+// stored column (JSON text) or a parsed value; a {theme_id} reference or a malformed group carries none.
+export function funnelOwnDyn(themeJson: unknown): ThemeDyn | undefined {
+  let value = themeJson;
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { return undefined; }
+  }
+  if (!isGroupBag(value) || "theme_id" in value) return undefined;
+  const dyn = value["dyn"];
+  if (!isGroupBag(dyn) || Object.keys(dyn).length === 0 || !Object.values(dyn).every(isGroupBag)) return undefined;
+  return dyn as ThemeDyn;
+}
+
+// C-34 precedence, per setting: saved theme value > the funnel's own value > the group default (applied by the
+// reader). No funnel value: the saved theme's own dyn object, unchanged (byte-identical for every other funnel).
+export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, funnelDyn?: ThemeDyn): ThemeRecord["dyn"] {
+  if (!funnelDyn) return record?.dyn;
+  const merged: Record<string, Record<string, unknown>> = {};
+  for (const [key, group] of Object.entries(funnelDyn)) merged[key] = { ...group };
+  for (const [key, group] of Object.entries(record?.dyn ?? {})) {
+    merged[key] = isGroupBag(group) && merged[key] ? { ...merged[key], ...group } : group as Record<string, unknown>;
+  }
+  return merged as ThemeDyn;
+}
+
+// The record the dyn readers below look at: the saved theme with the funnel's own settings under it.
+function dynView(record: ThemeRecord | null, funnelDyn?: ThemeDyn): ThemeRecord | null {
+  if (!funnelDyn) return record;
+  return { ...(record ?? {}), dyn: effectiveThemeDyn(record, funnelDyn) } as ThemeRecord;
+}
 
 // A saved theme applies only to a composed frame. The scope also outranks
 // the linked-words pack's later colour rule on both anchors and pop-up buttons.
@@ -231,8 +266,19 @@ function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>
   return { inks, checkout };
 }
 
-export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
-  const vars = dynThemeCssVars(record);
+// The theme's 14 colour roles as the --lg-dyn-role-* variables dynamic parts
+// paint with. The visitor page writes this block inside dynThemeCss; the
+// Studio canvas and preview write the same block so they draw the same colours.
+export function dynRoleVarsCss(roles: EffectiveTokens["roles"]): string {
+  return cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
+}
+
+export function dynThemeCss(
+  record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"], funnelDyn?: ThemeDyn,
+): string {
+  // C-34: `record` stays the saved theme (its presence picks the ink block and roles); `styles` adds the funnel's own.
+  const styles = dynView(record, funnelDyn);
+  const vars = dynThemeCssVars(styles);
   const groups = dynThemeGroups();
   if (groups.length === 0 && record === null) return "";
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
@@ -240,7 +286,7 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   if (record !== null || isDarkPage(roles.page_background)) {
     const setChartDefault = (token: keyof typeof themedChartDefaults) => {
       const key = `--lg-dyn-visuals-${token}`;
-      if (Object.hasOwn(vars, key) && !Object.hasOwn(record?.dyn?.visuals ?? {}, token)) {
+      if (Object.hasOwn(vars, key) && !Object.hasOwn(styles?.dyn?.visuals ?? {}, token)) {
         vars[key] = themedChartDefaults[token];
       }
     };
@@ -254,7 +300,41 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
     )) setChartDefault("line");
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
-  const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
-  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock +
-    partShapeCss(vars, record) + pageLinkCss(record);
+  const rules = groups.map(group => group.css?.(groupValue(group, styles)) ?? "").join("");
+  return declarations + rules + dynRoleVarsCss(roles) + inkBlock +
+    partShapeCss(vars, styles) + pageLinkCss(styles);
+}
+
+// A button does not inherit the page font. Every answer button takes the
+// theme font; the zero-specificity root lets any authored font still win.
+const answerFontCss = ":where(#lg-funnel-root) button[data-lg-choice]{font-family:inherit}";
+
+// The chrome widens a columns or grid part to the page on a wide screen. In a
+// card slot that puts the part past the card's edges, so it stays in the card.
+const cardSlotLayoutCss =
+  "#lg-funnel-root .lg-frame-slot--card .lg-question-card :is(.lg-columns,.lg-grid-container){width:auto;margin-inline:0}";
+
+// W3: a column never grows past its share of the Columns part. A grid track's
+// automatic minimum is its widest unbreakable content (two store cards in a
+// card measured 34 px past the card on desktop; a list beside a picture ran
+// off a phone screen), so each column may shrink to its track instead.
+const columnsFitCss = "#lg-funnel-root .lg-columns>*{min-width:0}";
+
+// W3: Card Background None ("transparent", presets.ts renderCardPanel) draws no
+// card, so the base sheet's 1px hairline goes too. Outline only also paints a
+// transparent fill but carries its border inline, which outranks this rule.
+// Kept off renderCardPanel so the classic Card bytes stay as pinned.
+const cardNoneCss = '#lg-funnel-root .lg-card-panel[style*="background:transparent;"]{border:none}';
+
+// Served after the theme sheet on a dynamic page only. The theme sheet keeps
+// the bytes pinned for the classic live funnels' themes.
+export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + columnsFitCss + cardNoneCss + answerFontCss;
+
+// On a phone a tap leaves :hover on the spot touched, so the answer under the
+// finger on the next screen looked picked (W2-D). A dyn page keeps the answer
+// hover looks for devices that really hover; the classic chrome is unchanged.
+export function touchSafeAnswerHover(chromeCss: string, scope: string): string {
+  const escaped = scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return chromeCss.replace(new RegExp(`${escaped} \\.(?:lg-btn\\.lg-btn-answer|lg-card):hover\\{[^{}]*\\}`, "g"),
+    rule => `@media (hover:hover){${rule}}`);
 }

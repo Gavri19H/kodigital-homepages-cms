@@ -53,11 +53,16 @@ export function mediaCss(includeTiles = false): string {
     `${group}[data-l2-size=${size}]{--lg-l2-size:${px}px}`,
   ).join("");
 
+  // Side media makes a theme card a row: the label starts beside the media and the
+  // row takes its height from its content, not the stacked card's minimum. An
+  // answer button does not inherit the page font, so the theme font is passed on.
   const css = sizes + `
 ${placed} > ${choice} {display:flex;flex-direction:row;align-items:center}
 ${sides} > ${choice}:dir(rtl) {flex-direction:row-reverse}
 ${sides} > ${choice}:has(> ${subtitle}) {flex-wrap:wrap}
 ${sides} > ${choice} > ${subtitle} {order:2;flex-basis:100%}
+${sides} > .lg-card${choice} {justify-content:flex-start;column-gap:.75rem;min-height:0;text-align:start}
+${placed} > button[data-lg-choice] {font-family:inherit}
 ${group}[data-l2-place=top] > ${choice} {flex-direction:column}
 ${placed} > [data-lg-choice] > ${media} {
   display:inline-flex;align-items:center;justify-content:center;flex:none;order:-1;
@@ -100,7 +105,11 @@ ${background} .lg-card-img {object-fit:cover!important}
   const widths = Object.entries(TILE_SIZE_PX).map(([size, px]) =>
     `${group}[data-l2-tile=${size}]{--lg-l2-tile-width:${size === "fill_row" ? "100%" : `${px}px`}}`,
   ).join("");
+  // A list button style stacks answers one per row. Photo tiles keep the part's
+  // own answers per row beside a phone (the phone count is the choice look's).
   return css + widths + `
+@media (min-width:481px){${tiled}[data-btn-layout=list][data-btn-layout=list]{grid-template-columns:repeat(var(--lg-cols,1),minmax(0,1fr))}}
+${tiled} > button[data-lg-choice] {font-family:inherit}
 ${tile} {
   display:flex;flex-flow:column nowrap;align-items:stretch;justify-content:flex-start;justify-self:center;
   box-sizing:border-box;width:var(--lg-l2-tile-width);min-width:0;max-width:100%;padding:0;gap:0;overflow:hidden

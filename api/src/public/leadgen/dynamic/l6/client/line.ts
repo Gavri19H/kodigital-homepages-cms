@@ -35,6 +35,42 @@ export function linePoints(ctx: VisualCtx, baseline = plotBaseline(ctx)): Array<
   });
 }
 
+// W2-G: the drawn line as a polyline in plot units, so a rider can follow the stroke's dash progress by length.
+function lineTrack(shape: string, points: ReadonlyArray<{ x: number; y: number }>): Array<{ x: number; y: number; at: number }> {
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const span = last.x - first.x;
+  let track: Array<{ x: number; y: number }>;
+  if (shape === "ease_out") {
+    // The same cubic as the drawn path (control x's at thirds, both control y's at the end).
+    track = Array.from({ length: 65 }, (_, i) => {
+      const s = i / 64;
+      const u = 1 - s;
+      const y = u ** 3 * first.y + (3 * u * u * s + 3 * u * s * s + s ** 3) * last.y;
+      return { x: first.x + span * s, y };
+    });
+  } else if (shape === "steps") {
+    track = [first];
+    for (const p of points.slice(1)) track.push({ x: p.x, y: track[track.length - 1]!.y }, p);
+  } else track = [first, last];
+  let at = 0;
+  return track.map((p, i) => {
+    if (i) at += Math.hypot(p.x - track[i - 1]!.x, p.y - track[i - 1]!.y);
+    return { ...p, at };
+  });
+}
+
+export function pointAlong(track: ReadonlyArray<{ x: number; y: number; at: number }>, progress: number): { x: number; y: number } {
+  const total = track[track.length - 1]!.at;
+  const goal = Math.max(0, Math.min(1, progress)) * total;
+  const i = track.findIndex(p => p.at >= goal);
+  if (i <= 0) return track[i < 0 ? track.length - 1 : 0]!;
+  const a = track[i - 1]!;
+  const b = track[i]!;
+  const f = b.at === a.at ? 1 : (goal - a.at) / (b.at - a.at);
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+}
+
 function calendarDate(stamp: number | undefined): Date | undefined {
   if (stamp === undefined) return;
   const date = new Date(stamp);
@@ -206,9 +242,11 @@ registerDrawer("line", ctx => {
   // User-space gradients also paint horizontal lines, whose bounding box has no height.
   // Point bubbles share the paint from a viewport in CSS pixels, so express its endpoints in both viewports' proportions.
   const gradientX = (x: number) => point_labels === "bubble" ? `${100 * x / width}%` : x;
+  const startColour = ctx.effects?.lineColour(ctx.chart?.line_start_colour);
+  const endColour = ctx.effects?.lineColour(ctx.chart?.line_end_colour);
   const stroke = gradient ? paint("stroke", {
     gradientUnits: "userSpaceOnUse", x1: gradientX(first.x), x2: gradientX(last.x), y1: 0, y2: 0,
-  }, color("bad"), color("good")) : color("line");
+  }, startColour ?? color("bad"), endColour ?? color("good")) : startColour ?? color("line");
   let clipRect: SVGElement | undefined;
   if (area) {
     const fill = color("fill");
@@ -226,6 +264,43 @@ registerDrawer("line", ctx => {
     pathLength: 1, "stroke-dasharray": 1,
   }));
   const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
+  // W2-G (walk 18 source): a dot rides the drawing edge and a label under the chart counts the value there.
+  // Both are absent unless set; the dot sits in the unstretched text layer so it stays round.
+  const { travelling_dot, running_value } = ctx.props.line ?? {};
+  const track = travelling_dot || running_value ? lineTrack(shape, points) : undefined;
+  const rider = travelling_dot ? words.appendChild(svg("circle", {
+    "data-lg-dyn-line-dot": "", r: 5, fill: color("line"), stroke: color("card_background"), "stroke-width": 2,
+  })) : undefined;
+  const runningFrom = ctx.value(ctx.props.start) ?? 0;
+  const runningTo = ctx.value(ctx.props.end) ?? 0;
+  const runningRef = ctx.props.end && "var" in ctx.props.end ? ctx.props.end
+    : ctx.props.start && "var" in ctx.props.start ? ctx.props.start : undefined;
+  const runningWhole = Number.isInteger(runningFrom) && Number.isInteger(runningTo);
+  let running: HTMLElement | undefined;
+  if (running_value) {
+    running = root.appendChild(document.createElement("div"));
+    running.setAttribute("data-lg-dyn-line-running", "");
+    running.setAttribute("aria-hidden", "true");
+    Object.assign(running.style, {
+      color: color("labels"), fontSize: "1.5em", fontWeight: "700", lineHeight: "1.2", textAlign: "center",
+      marginTop: "var(--lg-space-xs)", fontVariantNumeric: "tabular-nums",
+    });
+  }
+  let runningShown: number | undefined;
+  function ride(progress: number) {
+    if (!track) return;
+    const at = pointAlong(track, progress);
+    rider?.setAttribute("cx", `${100 * at.x / width}%`);
+    rider?.setAttribute("cy", String(at.y));
+    if (!running) return;
+    const raw = progress >= 1 || last.y === first.y ? (progress >= 1 ? runningTo : runningFrom)
+      : runningFrom + (runningTo - runningFrom) * (at.y - first.y) / (last.y - first.y);
+    const value = runningWhole ? Math.round(raw) : Number(raw.toFixed(1));
+    if (value === runningShown) return;
+    runningShown = value;
+    running.textContent = ctx.nonnumericLabel(progress >= 1 ? ctx.props.end : ctx.props.start)
+      ?? ctx.format(value, runningRef, "unit_visitor", String(value));
+  }
   const noteText = ctx.props.note_under_chart && ctx.text(ctx.props.note_under_chart);
   if (noteText?.trim()) {
     const note = root.appendChild(document.createElement("div"));
@@ -239,7 +314,8 @@ registerDrawer("line", ctx => {
   const seriesRef = start && "var" in start ? start : end;
   const marks = points.map(({ x, y, value }, i) => {
     const ends = i === 0 || i === points.length - 1;
-    const pointPaint = !ends && middle_points === "grey" ? color("track") : stroke;
+    const endpointColour = i === 0 ? startColour : i === points.length - 1 ? endColour : undefined;
+    const pointPaint = endpointColour ?? (!ends && middle_points === "grey" ? color("track") : stroke);
     const dot = point_markers === "none" ? undefined : plot.appendChild(svg("circle", {
       cx: x, cy: y, r: 3.5, ...(point_markers === "ring"
         ? { fill: color("card_background"), stroke: pointPaint, "stroke-width": 1.5 } : { fill: pointPaint }),
@@ -259,17 +335,18 @@ registerDrawer("line", ctx => {
     }
     return { x, dot, text };
   });
-  if (ctx.props.axis_ticks?.weeks) {
+  const axis = ctx.chart?.axis_labels ?? (ctx.props.axis_ticks?.weeks ? "weeks" : "months");
+  if (axis === "weeks") {
     // "Weeks (Week 1...N)": one tick under each point; set start/goal labels still name the ends.
     // The operator's week word replaces "Week"; empty keeps it.
-    const { start_label, goal_label, week_word } = ctx.props.axis_ticks;
+    const { start_label, goal_label, week_word } = ctx.props.axis_ticks ?? {};
     const week = (week_word && ctx.text(week_word)) || "Week";
     points.forEach(({ x }, i) => {
       const last = i === points.length - 1;
       const caption = i ? last ? goal_label : undefined : start_label;
       label(x, axisBaseline, caption ? ctx.text(caption) : `${week} ${i + 1}`, i ? last ? "end" : "middle" : "start");
     });
-  } else monthAxis(ctx, first.x, last.x, axisBaseline, label);
+  } else if (axis === "months") monthAxis(ctx, first.x, last.x, axisBaseline, label);
   function fitLabels() {
     const scale = words.getBoundingClientRect().width / width;
     if (!scale) return false;
@@ -374,6 +451,7 @@ registerDrawer("line", ctx => {
       }
       pointsShownAtEnd = showAtEnd;
       extras.frame(t, refreshing, edge);
+      ride(progress);
     },
   };
 });

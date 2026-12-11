@@ -64,7 +64,8 @@ function html(): string {
     </template>`;
 }
 
-const script = `
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => `
 ${MESSAGE_CHIPS_SCRIPT}
   function control(root, name) {
     return root.querySelector('[data-l2="after-' + name + '"]');
@@ -119,10 +120,65 @@ ${MESSAGE_CHIPS_SCRIPT}
     }
   }
 
-  function showMode(root, mode, selectedPopup) {
-    control(root, 'messages').hidden = !withMessage(mode);
-    control(root, 'delay-field').hidden = !timed(mode);
-    control(root, 'popup-fields').hidden = mode !== 'popup';
+${v2 ? `  // RULING C-15: in the inspector panel the catalogue draws its own rows for the per-answer messages (M07), the wait
+  // and the pop-up with its answers (M06). This editor then keeps only its own row (After an answer) so no control is
+  // drawn twice; its hidden fields keep their loaded values, so they write nothing.
+  function drawnElsewhere(root, suffix) {
+    if (!root.hasAttribute || !root.hasAttribute('data-insp-widget-slot')) { return false; }
+    var panel = root.closest && root.closest('[data-insp-entry]');
+    return !!(panel && panel.querySelector('[data-insp-control$="' + suffix + '"]'));
+  }
+  // Z5 (owner: every control works): "Move on at once" is the screen moving on after the answer (the section's
+  // continue_mode auto_advance, written by setContinueMode). A screen with more than one question, a list answer or
+  // a question shown under a condition cannot do that, and the pick used to fall back to "Nothing more" without a
+  // word. There the option is unavailable and a note says why with the nearest working action as a button: move
+  // on 0.1 s after the answer (then: move_after, delay_ms: 100), which the visitor runs on any screen.
+  function atOnceAvailability(root, ownRule) {
+    var then = control(root, 'then');
+    var option = then.querySelector('option[value="at_once"]');
+    var note = control(root, 'at-once-note');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'form-help';
+      note.setAttribute('data-l2', 'after-at-once-note');
+      note.appendChild(document.createElement('span'));
+      note.appendChild(document.createTextNode(' '));
+      var use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'btn btn-sm btn-secondary';
+      use.setAttribute('data-l2', 'after-at-once-use');
+      use.textContent = 'Move on 0.1 s after the answer';
+      use.addEventListener('click', function () {
+        var select = control(root, 'then');
+        select.value = 'move_after';
+        // The mode is set here with its delay, so the collector keeps 0.1 s rather than the mode's default.
+        select.setAttribute('data-previous-mode', 'move_after');
+        setDelay(root, 100);
+        showMode(root, 'move_after', control(root, 'popup').value);
+        note.hidden = true;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      note.appendChild(use);
+      // Directly under the select; a host without insertBefore (the Studio's test DOM) gets it at the end.
+      if (typeof then.parentNode.insertBefore === 'function') { then.parentNode.insertBefore(note, then.nextSibling); }
+      else { then.parentNode.appendChild(note); }
+    }
+    var elig = !ownRule && option && typeof sectionAutoAdvanceEligibility === 'function' ? sectionAutoAdvanceEligibility() : null;
+    var blocked = !!(elig && !elig.eligible && then.value !== 'at_once');
+    if (elig) { option.disabled = blocked; }
+    note.hidden = !blocked;
+    if (!blocked) { return; }
+    var count = elig.producers ? elig.producers.length : 0;
+    note.querySelector('span').textContent = elig.reason === 'multiple_producers'
+      ? 'Move on at once needs this to be the only question on the screen (this screen has ' + count + ').'
+      : elig.reason === 'not_click_to_answer' ? 'Move on at once needs a tap answer; a list answer is picked, not tapped.'
+      : elig.reason === 'conditional_producer' ? 'Move on at once needs a question that always shows; this one shows only under a condition.'
+      : 'This screen cannot move on at once.';
+  }
+` : ""}  function showMode(root, mode, selectedPopup) {
+    control(root, 'messages').hidden = !withMessage(mode)${v2 ? " || drawnElsewhere(root, '/message-per-answer')" : ""};
+    control(root, 'delay-field').hidden = !timed(mode)${v2 ? " || drawnElsewhere(root, '/wait-before-moving-on')" : ""};
+    control(root, 'popup-fields').hidden = mode !== 'popup'${v2 ? " || drawnElsewhere(root, '/pop-up-to-open')" : ""};
 
     var select = control(root, 'popup');
     // The Studio reuses this block when changing question or preview quote.
@@ -214,7 +270,7 @@ ${MESSAGE_CHIPS_SCRIPT}
       checks.appendChild(checkRow);
     });
     showMode(root, then.value, saved.popup || '');
-    root.l2AfterFields = readFields(node, root, then.value);
+${v2 ? "    atOnceAvailability(root, typed || multi);\n" : ""}    root.l2AfterFields = readFields(node, root, then.value);
     root.l2AfterLast = null;
     loadMessageNames(root, quoteId);
     var frame = document.querySelector('[data-frame-pick-quote]');
@@ -337,5 +393,6 @@ export const groups: DynInspectorGroup[] = [{
   tab: "content",
   title: "After an answer",
   html,
-  script,
+  script: scriptFor(false),
+  v2Script: scriptFor(true),
 }];

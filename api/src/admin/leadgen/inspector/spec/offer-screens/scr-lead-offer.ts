@@ -1,6 +1,7 @@
 import type { LeadgenOfferRow } from "../../../db-types";
 import { CATALOGUE } from "../../catalogue.generated";
 import type { CatalogueControl, ScalarBinding, WidgetBinding } from "../../types";
+import { P17_ACTIONS, P17_FIELD_WIDGET, P17_PROVIDERS } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-lead-offer";
@@ -57,7 +58,8 @@ function block(selector: string, owns: readonly string[], first: string, ...othe
 const children = ["schema_json.root.children"];
 
 function offerColumn(path: keyof LeadgenOfferRow, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "seed"> = {}): ScalarBinding {
-  return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_offers." + path, ...options };
+  // FULL-FJ (C-22): the lead offer row is its own record (GET/PATCH /offers/:id, owner "lead-offer").
+  return { kind: "scalar", owner: "lead-offer", path, key: "existing:leadgen_offers." + path, ...options };
 }
 
 // Blank URL controls and the illustrated, abbreviated dataset ID need valid
@@ -136,7 +138,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...offerFields,
-    [partner("Offer id")]: { kind: "readonly", source: "computed", owner: "offer", path: "public_id", describe: "Offer public ID" },
+    [partner("Offer id")]: { kind: "readonly", source: "computed", owner: "lead-offer", path: "public_id", describe: "Offer public ID" },
     // Basics: Placements (provider placement/feed id). collectPlacements preserves the public IDs (ui-offers.ts:2835).
     ...block("#lg-placements-rows", ["placements"], partner("Placements (the partner’s feed ids)")),
 
@@ -188,7 +190,13 @@ export const part: EntrySpecPart = {
     // Keep the real password input empty on load. The page's save reads these
     // independently (ui-offers.ts:3049–3050, offers-handlers.ts:1666–1686).
     ...block(".form-group:has(> #lg-token-value)", [], request("API token")),
-    ...block(".form-group:has(#lg-token-clear)", [], request("Remove the saved token")),
+    // FIX-X2: the page draws "Remove the saved token" only while a token is saved (ui-payload-builder.ts
+    // api_token_present); with none saved the slot says so instead of "could not be found". The moved checkbox is
+    // labelled by its own text, so the row's label is hidden (ownLabel).
+    [request("Remove the saved token")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [request("Remove the saved token")],
+      config: { selector: ".form-group:has(#lg-token-clear)", ownLabel: true,
+        absent: "No token is saved, so there is nothing to remove. After you save a token, this box removes it." } },
 
     // Test inputs and drafts are separate from the offer. Keep the existing
     // loading/empty states, regenerate/save buttons and versioned parser save.
@@ -207,14 +215,42 @@ export const part: EntrySpecPart = {
 
     // These two blocks contain the Fix links for the server's exact reasons.
     // A readonly text provider cannot render the focusable links (ui-offers.ts:2661–2689).
-    ...block("[data-test-eligibility]", [], test("Blocked from the live auction")),
+    // FULL-FN: the test panel draws this note only for an offer the live auction blocks (ui-payload-builder.ts).
+    [test("Blocked from the live auction")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [test("Blocked from the live auction")],
+      config: { selector: "[data-test-eligibility]", absent: "Nothing blocks this offer from the live auction." } },
     ...block("[data-eligibility-banner]", [], who("Ready for the live auction")),
     ...block('[data-lg-tab-panel="region"] .card', ["region_rules"], who("Region rules")),
     // The catalogue supplies no select options here. Keep the existing time zone
     // picker and the fallback offer search (the submitted ID is a hidden input).
-    ...block("#lg-edit-cap-timezone", ["cap_timezone"], who("Day ends at")),
+    // FULL-U1 (sweep SB-1): "Day ends at" belongs to the lead offer row with Daily cap / Cap / Count (owner
+    // "lead-offer", one PATCH): the moved picker's own value is that row's cap_timezone, never the old form's.
+    [who("Day ends at")]: { kind: "widget", widget: "offers-legacy", owner: "lead-offer",
+      config: { selector: "#lg-edit-cap-timezone", value: "cap_timezone" }, owns: ["cap_timezone"], covers: [who("Day ends at")] },
     ...block("#lg-cap-conditional fieldset", ["cap_fallback_offer_id", "cap_fallback_url"],
       who("When capped, show instead"), who("Or send to this link")),
+
+    // P17. Readouts of the saved offer and its own GET routes; the buttons drive the page's existing saves and runs.
+    // GET /offers/:id clickout_meta_last_* plus the server's token status ([data-lg-clickout-meta-status]).
+    [facebook("Facebook status")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.offerFacebook },
+    // Save = #lg-offer-save, Archive = PATCH status, Duplicate…/Delete… = the list page's dialogs, ← Offers = the list.
+    [partner("Page buttons")]: { kind: "action", action: P17_ACTIONS.offerPage },
+    // GET /dyn/l8/quotes/:quote_id/test-visits (last 7 days) fills the test's sample answers; nothing is stored.
+    [test("From a test visit")]: { kind: "action", action: P17_ACTIONS.offerTestVisit },
+    // #lg-test-run keeps its schema check and live-address confirmation (ui-payload-builder.ts:5399).
+    [test("Run")]: { kind: "action", action: P17_ACTIONS.offerTestRun },
+    // The saved last_test_status, as the payload chip shows it (ui-payload-builder.ts:5361).
+    [test("Test status")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.offerTestStatus },
+    [who("Today")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.offerCap },
+    [usage("Used by")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.offerUsage },
+    // A screen-only switch: shows #lg-schema-preview (the whole list, chosen field highlighted). It writes nothing.
+    [sends("Show the whole list as it will be sent, chosen field highlighted")]: {
+      kind: "widget", widget: P17_FIELD_WIDGET, owner: "lead-offer", owns: [],
+      covers: [sends("Show the whole list as it will be sent, chosen field highlighted")],
+      config: { view: "#lg-schema-preview" },
+    },
+    // Save a new version = #lg-schema-save, Copy as code = #lg-schema-copy, Open the Test tab = [data-pb-open-test].
+    [sends("Save")]: { kind: "action", action: P17_ACTIONS.offerSchema },
 
     // The list page owns these dialogs. Their forms act on the selected offer
     // through the existing duplicate, usage/409 and delete handlers.
@@ -236,16 +272,5 @@ export const part: EntrySpecPart = {
       newOffer("How it gets a price"), newOffer("Fixed price, currency, order"),
       newOffer("Daily cap (set it up in the editor)"), newOffer("Tag and partner"), newOffer("New offer buttons")),
   },
-  pendingReasons: {
-    [test("From a test visit")]: "NEEDS: L9b-16 offer-specific test-visit list and sample routes (N2/A3)",
-    [test("Run")]: "NEEDS: lead-offer inspector action for #lg-test-run (schema check and live-address confirmation)",
-    [test("Test status")]: "NEEDS: lead-offer readonly provider for the saved test chip (ui-payload-builder.ts:5361,5643)",
-    [who("Today")]: "NEEDS: lead-offer readonly provider for GET /offers/:id/cap including counter date and time zone",
-    [usage("Used by")]: "NEEDS: lead-offer usage provider for GET /offers/:id/usage with per-kind links and deletion checks",
-    [partner("Page buttons")]: "NEEDS: lead-offer page action for Save, Archive, Duplicate…, Delete… and ← Offers (Duplicate and Delete are in the offers list)",
-    [facebook("Facebook status")]: "NEEDS: lead-offer readonly provider combining the server token status and the last click (ui-offers.ts:1946–1947)",
-    [sends("Show the whole list as it will be sent, chosen field highlighted")]:
-      "NEEDS: lead-offer preview toggle for #lg-schema-preview (ui-payload-builder.ts:1008,2429 draws the highlighted preview)",
-    [sends("Save")]: "NEEDS: payload action for Save a new version, Copy as code and Open the Test tab (ui-payload-builder.ts:1017–1022 has separate button blocks)",
-  },
+  pendingReasons: {},
 };

@@ -12,6 +12,9 @@ type GetAppProps = {
   google_play_rating?: string;
   badge_look?: BadgeLook;
   buttons_shown?: "both" | "visitor_store";
+  // KR6-P09-01 / -02 (full-editor P09). Absent = no open-the-app link / store buttons side by side, as before.
+  open_link_text?: string;
+  arrange?: "stacked";
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,6 +36,12 @@ function readProps(raw: unknown, issues?: DynIssue[]): GetAppProps {
     } else if (key === "buttons_shown") {
       if (value === "both" || value === "visitor_store") props.buttons_shown = value;
       else issues?.push({ path: "props.buttons_shown", code: "invalid_get_app", message: "Choose Both or Only the visitor’s store." });
+    } else if (key === "open_link_text") {
+      if (typeof value === "string" && value.trim() && value.length <= 60) props.open_link_text = value;
+      else issues?.push({ path: "props.open_link_text", code: "invalid_get_app", message: "Enter an open-the-app link text of 1 to 60 characters." });
+    } else if (key === "arrange") {
+      if (value === "stacked") props.arrange = value;
+      else issues?.push({ path: "props.arrange", code: "invalid_get_app", message: "Choose Side by side or One under another." });
     } else if (key !== "app_store_rating" && key !== "google_play_rating") {
       issues?.push({ path: `props.${key}`, code: "invalid_get_app", message: "This setting is unavailable for Get the app." });
     } else if (typeof value !== "string") {
@@ -74,6 +83,13 @@ ${scope}.lg-get-app-stars{display:inline-flex;max-width:100%;color:${colour("acc
 }
 
 const legacyCss = badgeCss("", canvasRole);
+// KR6-P09-02: One under another. KR6-P09-01: the open-the-app text link under the store buttons.
+const arrangeCss = `
+.lg-get-app[data-lg-get-app-arrange="stacked"]{grid-template-columns:minmax(0,1fr)}
+`;
+const openLinkCss = `
+.lg-get-app-open{grid-column:1/-1;justify-self:center;min-height:44px;display:inline-flex;align-items:center;text-decoration:underline;color:inherit}
+`;
 const storeFilterCss = `
 [data-lg-get-app-platform] > .lg-get-app{grid-template-columns:minmax(0,1fr)}
 [data-lg-get-app-platform="ios"] > .lg-get-app > [data-lg-get-app-store="android"],[data-lg-get-app-platform="android"] > .lg-get-app > [data-lg-get-app-store="ios"]{display:none}
@@ -123,6 +139,13 @@ function storeBadge(store: "ios" | "android", rating: string | undefined, look: 
   return `<a ${attrs} href="${href}"${target}${downloadLabel}>${content}</a>`;
 }
 
+function openLink(label: string, action?: ButtonAction): string {
+  const text = escapeHtml(label);
+  if (!action?.links) return `<span class="lg-get-app-open" data-lg-get-app-open>${text}</span>`;
+  const target = action.new_tab ? ' target="_blank" rel="noopener noreferrer"' : "";
+  return `<a class="lg-get-app-open" data-lg-get-app-open href="${escapeHtml(pickLink(action.links, "other"))}"${target}>${text}</a>`;
+}
+
 export function renderGetApp(node: Record<string, unknown>): string {
   const props = readProps(node.props);
   const dyn = isRecord(node.props) ? node.props.dyn : undefined;
@@ -133,7 +156,10 @@ export function renderGetApp(node: Record<string, unknown>): string {
   const look = props.badge_look;
   const lookAttr = look ? ` data-lg-get-app-look="${look}"` : "";
   const filterCss = props.buttons_shown === "visitor_store" ? storeFilterCss : "";
-  return `<style>${look ? lookCss : legacyCss}${filterCss}</style><div class="lg-get-app"${lookAttr}>` +
+  // New settings add bytes only when stored: an untouched part renders exactly as before.
+  const extraCss = (props.arrange ? arrangeCss : "") + (props.open_link_text ? openLinkCss : "");
+  const arrangeAttr = props.arrange ? ` data-lg-get-app-arrange="${props.arrange}"` : "";
+  return `<style>${look ? lookCss : legacyCss}${filterCss}${extraCss}</style><div class="lg-get-app"${lookAttr}${arrangeAttr}>` +
     storeBadge("ios", props.app_store_rating, look, action) + storeBadge("android", props.google_play_rating, look, action) +
-    hint + "</div>";
+    (props.open_link_text ? openLink(props.open_link_text, action) : "") + hint + "</div>";
 }

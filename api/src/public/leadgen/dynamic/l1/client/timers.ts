@@ -202,6 +202,16 @@ export function createTimers(engine: LgDynEngineApi & { onRecheck?(cb: () => voi
       for (const [key, timer] of timers) if (timer.start === PRICE_LIST_START) begin(key, timer);
       update("tick");
     },
+    // A Timer part may repeat its own clock after expiry. Other clocks keep their deadlines.
+    restartEnded(id: string): boolean {
+      const key = prefix + id;
+      const timer = timers.get(key);
+      const start = now();
+      if (!timer?.run || !timer.announced || remaining(timer) !== 0 || deadline(timer, start) <= start) return false;
+      begin(key, timer);
+      update("tick");
+      return true;
+    },
     value(id: string): number | undefined {
       const timer = timers.get(prefix + id);
       return timer && remaining(timer);

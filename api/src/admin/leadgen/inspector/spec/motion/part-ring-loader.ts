@@ -1,7 +1,9 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { chartField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-ring-loader";
 const value = entry + "/content/value-it-fills-to-when-to-a-value";
@@ -83,6 +85,11 @@ export const part: EntrySpecPart = {
         { option: "Pulse once", stored: "pulse_once" },
       ],
     },
+    // W2-G (owner 2026-12-10 ruling on obvious additions): visual-model.ts RingCentre.animation and client/ring.ts.
+    // Absent = Fills (today's drawing); a stored "fills" also reads Fills, and picking it removes the path.
+    [entry + "/animation/ring"]: existing("props.ring.animation", { absentOption: "Fills", valueMap: [
+      { option: "Fills", stored: "fills" }, { option: "Ring starts full, only the number counts", stored: "starts_full" },
+    ] }),
     // visual-model.ts:267 and client/core.ts:78–86 use elapsed time for an absent or explicit steady curve.
     [entry + "/animation/speed"]: {
       ...ringKey("K7a-03"), absentOption: "Steady", valueMap: [
@@ -95,21 +102,31 @@ export const part: EntrySpecPart = {
     // L4-03 link destinations. K7b-10 (rules[].trigger) is owned by quote-area:popups.
     [pause]: { kind: "widget", widget: "list", covers: [pause], owns: [], config: { mode: "link", to: "#popups" } },
     [events]: { kind: "widget", widget: "list", covers: [events], owns: [], config: { mode: "link", to: "#event-plan" } },
+    [entry + "/content/above-the-number"]: chartWidget(entry + "/content/above-the-number", "ring-centre",
+      ["props.ring.emoji", "props.ring.picture"]),
+    [entry + "/content/line-under-the-ring"]: chartField("KR6-P10-23", "ring_caption", { absentOption: "" }),
+    [entry + "/style/track-colour"]: chartField("KR6-P10-24", "ring_track_colour", {
+      colour: "theme-role", absentOption: "Theme: Border",
+    }),
+    [entry + "/style/number-size"]: chartField("KR6-P10-25", "number_size", {
+      absentOption: "Large", valueMap: [
+        { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
+        { option: "Extra large", stored: "extra_large" },
+      ],
+    }),
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
+    [entry + "/animation/number-counts"]: chartField("KR6-P10-26", "number_counts", {
+      absentOption: "With the ring", valueMap: [
+        { option: "With the ring", stored: "with_ring" }, { option: "Off", stored: "off" },
+      ],
+    }),
+    [entry + "/animation/repeat"]: chartField("KR6-P10-27", "ring_repeat", {
+      absentOption: "Once", valueMap: [
+        { option: "Once", stored: "once" }, { option: "Loop until the screen ends", stored: "loop" },
+      ],
+    }),
   },
-  pendingReasons: {
-    [entry + "/content/above-the-number"]: "NEEDS: a centre picker widget. Emoji and Picture need the emoji text or a picked media key (l6/visual-model.ts:503–518, one of the two), which the catalogue's chips alone cannot supply; the widget registry is frozen (widgets/index.ts).",
-    [entry + "/content/line-under-the-ring"]: "NEEDS: a separate ring caption. The Visual stores a centre word, accessible title and rotating messages.",
-    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a ring look.",
-    [entry + "/style/track-colour"]: "NEEDS: a per-ring track colour. The drawer reads the theme's visuals.track.",
-    [entry + "/style/number-size"]: "NEEDS: a stored ring number size.",
-    [entry + "/style/more-placement/height"]: "NEEDS: the custom pixel height from the Studio edge-drag editor.",
-    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: a Studio layout action that groups both neighbouring parts.",
-    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The option group accepts containers.",
-    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Ring loader entry in FUNNEL_DEFAULT_TARGETS.",
-    [entry + "/animation/number-counts"]: "NEEDS: an independent ring count setting. fill.show already selects the centre display.",
-    [entry + "/animation/repeat"]: "NEEDS: a ring repeat setting. The Visual completes its fill once.",
-    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Continue timing belongs to the section.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   // dynamic/l6/visual-model.ts:8 — the ring loader is the Visual whose props.kind is "ring".
   typeMap: { "Visual:ring": entry },
 };

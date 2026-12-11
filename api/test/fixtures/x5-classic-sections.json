@@ -1,0 +1,791 @@
+[
+ {
+  "public_id": "lgs_01KZ18T46WAPWY3HXPT665X76A",
+  "section_name": "Vehicle Brand",
+  "status": "active",
+  "activity": "Insurance",
+  "vertical": "Car",
+  "headline_text": "Vehicle Make",
+  "subheadline_text": null,
+  "continue_mode": "button",
+  "address_validation_enabled": false,
+  "content": {
+   "components": [
+    {
+     "type": "QuestionHeadline",
+     "question_id": "q_bound_headline",
+     "bind": "section_headline"
+    },
+    {
+     "type": "Subheadline",
+     "question_id": "q_bound_subheadline",
+     "bind": "section_subheadline"
+    },
+    {
+     "internal_field": "field_msbrrr2s_dnpv",
+     "required": false,
+     "choices": [
+      {
+       "label": "Buick",
+       "value": "buick",
+       "analytics_id": "buick",
+       "imageMediaId": "2026/08/02/6bc8e670-f5d6-4ebf-a7e7-eabc94f485c0.png",
+       "image_alt": "buick"
+      },
+      {
+       "label": "Cadillac",
+       "value": "cadillac",
+       "analytics_id": "cadillac",
+       "icon": "★",
+       "imageMediaId": "2026/08/02/9a20492b-b89a-4420-8604-d5deb0524ac7.png",
+       "image_alt": "cadillac"
+      },
+      {
+       "label": "Chevrolet",
+       "value": "chevrolet",
+       "analytics_id": "chevrolet",
+       "imageMediaId": "2026/08/02/112978ca-33c1-4572-9e07-d773a8066687.png",
+       "image_alt": "chevrolet"
+      },
+      {
+       "label": "Chrysler",
+       "value": "chrysler",
+       "analytics_id": "chrysler",
+       "imageMediaId": "2026/08/02/0274c179-df2c-4df3-96bd-a13cf087b8a7.png",
+       "image_alt": "chrysler"
+      },
+      {
+       "label": "Dodge",
+       "value": "dodge",
+       "analytics_id": "dodge",
+       "imageMediaId": "2026/08/02/d38139fb-2742-4629-8116-f0a2514ed6d2.png",
+       "image_alt": "dodge"
+      },
+      {
+       "label": "Ford",
+       "value": "ford",
+       "analytics_id": "ford",
+       "imageMediaId": "2026/08/02/34c9f2f5-80e7-4df5-b545-74e65ba82c9e.png",
+       "image_alt": "ford"
+      },
+      {
+       "label": "GMC",
+       "value": "gmc",
+       "analytics_id": "gmc",
+       "imageMediaId": "2026/08/02/0fb16aa8-cc4d-4df3-a017-9b38c8dbd592.png",
+       "image_alt": "gmc"
+      },
+      {
+       "label": "Honda",
+       "value": "honda",
+       "analytics_id": "honda",
+       "imageMediaId": "2026/08/02/06fdae82-b8f8-42da-9d3c-8e09ef6c149d.png",
+       "image_alt": "honda"
+      },
+      {
+       "label": "Hyundai",
+       "value": "hyundai",
+       "analytics_id": "hyundai",
+       "imageMediaId": "2026/08/02/02dec5b4-6c81-4236-b87c-d72f1b27a065.png",
+       "image_alt": "hyundai"
+      },
+      {
+       "label": "Jeep",
+       "value": "jeep",
+       "analytics_id": "jeep",
+       "imageMediaId": "2026/08/02/6a76d15a-82c5-4840-b65d-1a3d4005e8bd.png",
+       "image_alt": "jeep"
+      },
+      {
+       "label": "Kia",
+       "value": "kia",
+       "analytics_id": "kia",
+       "imageMediaId": "2026/08/02/a5f98535-0c4c-42f9-bae2-8fe931335890.png",
+       "image_alt": "kia"
+      },
+      {
+       "label": "Mazda",
+       "value": "mazda",
+       "analytics_id": "mazda",
+       "imageMediaId": "2026/08/02/f3f9c926-1a0a-43d6-acb1-2ad2c652906f.png",
+       "image_alt": "mazda"
+      },
+      {
+       "label": "Nissan",
+       "value": "nissan",
+       "analytics_id": "nissan",
+       "imageMediaId": "2026/08/02/ac1f3cbb-fae1-49cd-8b95-d65cc4899dcc.png",
+       "image_alt": "nissan"
+      },
+      {
+       "label": "Pontiac",
+       "value": "pontiac",
+       "analytics_id": "pontiac",
+       "imageMediaId": "2026/08/02/e9312804-8d0b-4570-b627-fad4c975785c.png",
+       "image_alt": "pontiac"
+      },
+      {
+       "label": "Toyota",
+       "value": "toyota",
+       "analytics_id": "toyota",
+       "imageMediaId": "2026/08/02/60648e18-659d-49be-bc4c-5e9d8adc5dfd.png",
+       "image_alt": "toyota"
+      },
+      {
+       "label": "Volkswagen",
+       "value": "volkswagen",
+       "analytics_id": "volkswagen",
+       "imageMediaId": "2026/08/02/56569208-e9f0-46f3-aefe-a5be65d9a4cc.png",
+       "image_alt": "volkswagen"
+      }
+     ],
+     "answer_type": "enum",
+     "type": "ImageCardAnswerGrid",
+     "question_id": "q_msbrrr2s_dnpv"
+    },
+    {
+     "internal_field": "field_msbsjmy2_507g",
+     "required": false,
+     "choices": [
+      {
+       "label": "Acura",
+       "value": "acura",
+       "analytics_id": "acura"
+      },
+      {
+       "label": "Alfa",
+       "value": "alfa",
+       "analytics_id": "alfa"
+      },
+      {
+       "label": "American",
+       "value": "american",
+       "analytics_id": "american"
+      },
+      {
+       "label": "American",
+       "value": "american",
+       "analytics_id": "american"
+      },
+      {
+       "label": "Aro",
+       "value": "aro",
+       "analytics_id": "aro"
+      },
+      {
+       "label": "Aston",
+       "value": "aston",
+       "analytics_id": "aston"
+      },
+      {
+       "label": "Audi",
+       "value": "audi",
+       "analytics_id": "audi"
+      },
+      {
+       "label": "Automobili",
+       "value": "automobili",
+       "analytics_id": "automobili"
+      },
+      {
+       "label": "Avanti",
+       "value": "avanti",
+       "analytics_id": "avanti"
+      },
+      {
+       "label": "Azure",
+       "value": "azure",
+       "analytics_id": "azure"
+      },
+      {
+       "label": "Bentley",
+       "value": "bentley",
+       "analytics_id": "bentley"
+      },
+      {
+       "label": "BMW",
+       "value": "bmw",
+       "analytics_id": "bmw"
+      },
+      {
+       "label": "Brightdrop",
+       "value": "brightdrop",
+       "analytics_id": "brightdrop"
+      },
+      {
+       "label": "Bugatti",
+       "value": "bugatti",
+       "analytics_id": "bugatti"
+      },
+      {
+       "label": "Bugatti",
+       "value": "bugatti",
+       "analytics_id": "bugatti"
+      },
+      {
+       "label": "Buick",
+       "value": "buick",
+       "analytics_id": "buick"
+      },
+      {
+       "label": "Byd",
+       "value": "byd",
+       "analytics_id": "byd"
+      },
+      {
+       "label": "Cadillac",
+       "value": "cadillac",
+       "analytics_id": "cadillac"
+      },
+      {
+       "label": "Chanje",
+       "value": "chanje",
+       "analytics_id": "chanje"
+      },
+      {
+       "label": "Chevrolet",
+       "value": "chevrolet",
+       "analytics_id": "chevrolet"
+      },
+      {
+       "label": "Chrysler",
+       "value": "chrysler",
+       "analytics_id": "chrysler"
+      },
+      {
+       "label": "Cruise",
+       "value": "cruise",
+       "analytics_id": "cruise"
+      },
+      {
+       "label": "Daewoo",
+       "value": "daewoo",
+       "analytics_id": "daewoo"
+      },
+      {
+       "label": "Daihatsu",
+       "value": "daihatsu",
+       "analytics_id": "daihatsu"
+      },
+      {
+       "label": "Datsun",
+       "value": "datsun",
+       "analytics_id": "datsun"
+      },
+      {
+       "label": "Dodge",
+       "value": "dodge",
+       "analytics_id": "dodge"
+      },
+      {
+       "label": "Eagle",
+       "value": "eagle",
+       "analytics_id": "eagle"
+      },
+      {
+       "label": "Ferrari",
+       "value": "ferrari",
+       "analytics_id": "ferrari"
+      },
+      {
+       "label": "Fiat",
+       "value": "fiat",
+       "analytics_id": "fiat"
+      },
+      {
+       "label": "Fisker",
+       "value": "fisker",
+       "analytics_id": "fisker"
+      },
+      {
+       "label": "Fisker",
+       "value": "fisker",
+       "analytics_id": "fisker"
+      },
+      {
+       "label": "Ford",
+       "value": "ford",
+       "analytics_id": "ford"
+      },
+      {
+       "label": "Freightliner",
+       "value": "freightliner",
+       "analytics_id": "freightliner"
+      },
+      {
+       "label": "Genesis",
+       "value": "genesis",
+       "analytics_id": "genesis"
+      },
+      {
+       "label": "Geo",
+       "value": "geo",
+       "analytics_id": "geo"
+      },
+      {
+       "label": "Global",
+       "value": "global",
+       "analytics_id": "global"
+      },
+      {
+       "label": "Gm",
+       "value": "gm",
+       "analytics_id": "gm"
+      },
+      {
+       "label": "GMC",
+       "value": "gmc",
+       "analytics_id": "gmc"
+      },
+      {
+       "label": "Honda",
+       "value": "honda",
+       "analytics_id": "honda"
+      },
+      {
+       "label": "Hummer",
+       "value": "hummer",
+       "analytics_id": "hummer"
+      },
+      {
+       "label": "Hyundai",
+       "value": "hyundai",
+       "analytics_id": "hyundai"
+      },
+      {
+       "label": "Ineos",
+       "value": "ineos",
+       "analytics_id": "ineos"
+      },
+      {
+       "label": "Infiniti",
+       "value": "infiniti",
+       "analytics_id": "infiniti"
+      },
+      {
+       "label": "International",
+       "value": "international",
+       "analytics_id": "international"
+      },
+      {
+       "label": "Isuzu",
+       "value": "isuzu",
+       "analytics_id": "isuzu"
+      },
+      {
+       "label": "Iveco",
+       "value": "iveco",
+       "analytics_id": "iveco"
+      },
+      {
+       "label": "Jaguar",
+       "value": "jaguar",
+       "analytics_id": "jaguar"
+      },
+      {
+       "label": "Jeep",
+       "value": "jeep",
+       "analytics_id": "jeep"
+      },
+      {
+       "label": "Karma",
+       "value": "karma",
+       "analytics_id": "karma"
+      },
+      {
+       "label": "Kia",
+       "value": "kia",
+       "analytics_id": "kia"
+      },
+      {
+       "label": "Laforza",
+       "value": "laforza",
+       "analytics_id": "laforza"
+      },
+      {
+       "label": "Lamborghini",
+       "value": "lamborghini",
+       "analytics_id": "lamborghini"
+      },
+      {
+       "label": "Lancia",
+       "value": "lancia",
+       "analytics_id": "lancia"
+      },
+      {
+       "label": "Land",
+       "value": "land",
+       "analytics_id": "land"
+      },
+      {
+       "label": "Lexus",
+       "value": "lexus",
+       "analytics_id": "lexus"
+      },
+      {
+       "label": "Lincoln",
+       "value": "lincoln",
+       "analytics_id": "lincoln"
+      },
+      {
+       "label": "Lordstown",
+       "value": "lordstown",
+       "analytics_id": "lordstown"
+      },
+      {
+       "label": "Lotus",
+       "value": "lotus",
+       "analytics_id": "lotus"
+      },
+      {
+       "label": "Lucid",
+       "value": "lucid",
+       "analytics_id": "lucid"
+      },
+      {
+       "label": "Mahindra",
+       "value": "mahindra",
+       "analytics_id": "mahindra"
+      },
+      {
+       "label": "Maserati",
+       "value": "maserati",
+       "analytics_id": "maserati"
+      },
+      {
+       "label": "Maybach",
+       "value": "maybach",
+       "analytics_id": "maybach"
+      },
+      {
+       "label": "Mazda",
+       "value": "mazda",
+       "analytics_id": "mazda"
+      },
+      {
+       "label": "Mclaren",
+       "value": "mclaren",
+       "analytics_id": "mclaren"
+      },
+      {
+       "label": "Mercedes",
+       "value": "mercedes",
+       "analytics_id": "mercedes"
+      },
+      {
+       "label": "Mercury",
+       "value": "mercury",
+       "analytics_id": "mercury"
+      },
+      {
+       "label": "Merkur",
+       "value": "merkur",
+       "analytics_id": "merkur"
+      },
+      {
+       "label": "Mini",
+       "value": "mini",
+       "analytics_id": "mini"
+      },
+      {
+       "label": "Mitsubishi",
+       "value": "mitsubishi",
+       "analytics_id": "mitsubishi"
+      },
+      {
+       "label": "Nissan",
+       "value": "nissan",
+       "analytics_id": "nissan"
+      },
+      {
+       "label": "Oldsmobile",
+       "value": "oldsmobile",
+       "analytics_id": "oldsmobile"
+      },
+      {
+       "label": "Peugeot",
+       "value": "peugeot",
+       "analytics_id": "peugeot"
+      },
+      {
+       "label": "Plymouth",
+       "value": "plymouth",
+       "analytics_id": "plymouth"
+      },
+      {
+       "label": "Polestar",
+       "value": "polestar",
+       "analytics_id": "polestar"
+      },
+      {
+       "label": "Pontiac",
+       "value": "pontiac",
+       "analytics_id": "pontiac"
+      },
+      {
+       "label": "Porsche",
+       "value": "porsche",
+       "analytics_id": "porsche"
+      },
+      {
+       "label": "Ram",
+       "value": "ram",
+       "analytics_id": "ram"
+      },
+      {
+       "label": "Renault",
+       "value": "renault",
+       "analytics_id": "renault"
+      },
+      {
+       "label": "Rivian",
+       "value": "rivian",
+       "analytics_id": "rivian"
+      },
+      {
+       "label": "Rolls",
+       "value": "rolls",
+       "analytics_id": "rolls"
+      },
+      {
+       "label": "Saab",
+       "value": "saab",
+       "analytics_id": "saab"
+      },
+      {
+       "label": "Saturn",
+       "value": "saturn",
+       "analytics_id": "saturn"
+      },
+      {
+       "label": "Smart",
+       "value": "smart",
+       "analytics_id": "smart"
+      },
+      {
+       "label": "Spartan",
+       "value": "spartan",
+       "analytics_id": "spartan"
+      },
+      {
+       "label": "Sprinter",
+       "value": "sprinter",
+       "analytics_id": "sprinter"
+      },
+      {
+       "label": "Sterling",
+       "value": "sterling",
+       "analytics_id": "sterling"
+      },
+      {
+       "label": "Subaru",
+       "value": "subaru",
+       "analytics_id": "subaru"
+      },
+      {
+       "label": "Suzuki",
+       "value": "suzuki",
+       "analytics_id": "suzuki"
+      },
+      {
+       "label": "Tesla",
+       "value": "tesla",
+       "analytics_id": "tesla"
+      },
+      {
+       "label": "Toyota",
+       "value": "toyota",
+       "analytics_id": "toyota"
+      },
+      {
+       "label": "Triumph",
+       "value": "triumph",
+       "analytics_id": "triumph"
+      },
+      {
+       "label": "Tvr",
+       "value": "tvr",
+       "analytics_id": "tvr"
+      },
+      {
+       "label": "Vinfast",
+       "value": "vinfast",
+       "analytics_id": "vinfast"
+      },
+      {
+       "label": "Volkswagen",
+       "value": "volkswagen",
+       "analytics_id": "volkswagen"
+      },
+      {
+       "label": "Volvo",
+       "value": "volvo",
+       "analytics_id": "volvo"
+      },
+      {
+       "label": "Yugo",
+       "value": "yugo",
+       "analytics_id": "yugo"
+      },
+      {
+       "label": "Zeekr",
+       "value": "zeekr",
+       "analytics_id": "zeekr"
+      }
+     ],
+     "answer_type": "enum",
+     "type": "DropdownQuestion",
+     "question_id": "q_msbsjmy2_507g",
+     "props": {
+      "placeholder": "Other Make",
+      "label": "Vehicle Brand"
+     }
+    },
+    {
+     "type": "ContinueButton",
+     "question_id": "q_msbsqp5p_79sh"
+    },
+    {
+     "type": "TextBlock",
+     "question_id": "q_msbrog62_jisc",
+     "props": {
+      "role": "heading",
+      "text": "Vehicle Make"
+     },
+     "design_overrides": {
+      "featureColor": "brand_primary"
+     },
+     "layout": {
+      "align": "center",
+      "width": "s",
+      "nudge_x": 48,
+      "nudge_y": -48
+     }
+    }
+   ]
+  }
+ },
+ {
+  "public_id": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+  "section_name": "Personal Details",
+  "status": "active",
+  "activity": "leadgen",
+  "vertical": "Home Security",
+  "headline_text": "Your details",
+  "subheadline_text": null,
+  "continue_mode": "button",
+  "address_validation_enabled": false,
+  "content": {
+   "components": [
+    {
+     "type": "QuestionHeadline",
+     "question_id": "q_bound_headline",
+     "bind": "section_headline"
+    },
+    {
+     "type": "Subheadline",
+     "question_id": "q_bound_subheadline",
+     "bind": "section_subheadline"
+    },
+    {
+     "type": "Stack",
+     "question_id": "q_msygrr88_l7r8",
+     "children": [
+      {
+       "required": true,
+       "answer_type": "object",
+       "type": "NameFieldsGroup",
+       "question_id": "q_msygrr88_b216"
+      },
+      {
+       "internal_field": "field_msygrr88_5u7q",
+       "required": true,
+       "answer_type": "string",
+       "type": "EmailInputQuestion",
+       "question_id": "q_msygrr88_5u7q",
+       "props": {
+        "label": "E-mail"
+       }
+      },
+      {
+       "internal_field": "field_msygrr88_h6j5",
+       "required": true,
+       "answer_type": "string",
+       "type": "PhoneInputQuestion",
+       "question_id": "q_msygrr88_h6j5",
+       "props": {
+        "label": "Phone",
+        "phone_format": {
+         "mask": {
+          "pattern": "3 3 4"
+         }
+        },
+        "format": "phone"
+       }
+      }
+     ]
+    },
+    {
+     "type": "ContinueButton",
+     "question_id": "q_msygw8qw_cr2y",
+     "props": {
+      "label": "Submit"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "public_id": "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2",
+  "section_name": "Walk 13 height",
+  "status": "active",
+  "activity": "Walk challenge",
+  "vertical": "Walking",
+  "headline_text": "What's your height?",
+  "subheadline_text": "We'll use this to determine your ideal weight loss pace.",
+  "continue_mode": "button",
+  "address_validation_enabled": false,
+  "content": {
+   "components": [
+    {
+     "type": "QuestionHeadline",
+     "question_id": "q_bound_headline",
+     "bind": "section_headline"
+    },
+    {
+     "type": "Subheadline",
+     "question_id": "q_bound_subheadline",
+     "bind": "section_subheadline"
+    },
+    {
+     "internal_field": "heightCm",
+     "answer_type": "number",
+     "type": "NumberInputQuestion",
+     "question_id": "q_mxdwn3xs_iijc",
+     "props": {
+      "label": "Height",
+      "min": 100,
+      "max": 250,
+      "dyn": {
+       "units": {
+        "pair": "cm_ftin",
+        "start": "b"
+       },
+       "number_look": {
+        "look": "big"
+       },
+       "choice_look": {
+        "label": "hidden"
+       }
+      }
+     },
+     "required": true
+    },
+    {
+     "type": "ContinueButton",
+     "question_id": "q_mxdwn572_dfdd"
+    }
+   ]
+  }
+ }
+]

@@ -5,10 +5,11 @@ import { mediaHtml, type PublicMediaItem } from "../../l2/shared/media-markup";
 import { revealTimes } from "../../l3/client/limit";
 import { EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { iconListCss } from "./css";
+import type { IconListStyle } from "../../r6-p05/iconlist-styles";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [GLOBAL_TEXT]?: unknown };
 type Item = { title: string; line?: string; icon?: PublicMediaItem };
-type IconListComponent = LgComponentConfig & { dyn?: { icon_list?: { items?: Item[]; ticks?: "shown" | "tick_one_one" } } };
+type IconListComponent = LgComponentConfig & { dyn?: { icon_list_style?: IconListStyle; icon_list?: { items?: Item[]; ticks?: "shown" | "tick_one_one" } } };
 const runtime = window.__LG_DYN__;
 const drawn = new WeakSet<HTMLElement>();
 const valueUpdates = new Set<() => void>();
@@ -72,7 +73,7 @@ function drawItems(component: IconListComponent, root: HTMLElement, items: Item[
   drawn.add(root);
 }
 
-function staggerTicks(root: HTMLElement): void {
+function staggerTicks(root: HTMLElement, gap?: number): void {
   const id = "lg-dyn-iconlist-ticks";
   if (!document.getElementById(id)) {
     const sheet = document.createElement("style");
@@ -87,8 +88,7 @@ function staggerTicks(root: HTMLElement): void {
     document.head.appendChild(sheet);
   }
   const rows = root.querySelectorAll(".lg-text-li");
-  // TextBlock has no stored item gap (l3/options.ts:498,733). Use the reveal's own default.
-  const offsets = revealTimes(rows.length);
+  const offsets = revealTimes(rows.length, gap);
   rows.forEach((row, index) => {
     const marker = row.children[0] as SVGElement | HTMLElement;
     marker.style.animationDelay = `${offsets[index]}ms`;
@@ -100,7 +100,11 @@ runtime.register("iconlist", {
     const options = component.dyn?.icon_list;
     if (!options || !root.hasAttribute("data-l3-icons")) return;
     if (options.items?.length) drawItems(component, root, options.items);
-    if (options.ticks === "tick_one_one") staggerTicks(root);
+    if (options.ticks === "tick_one_one") {
+      // Ticks follow the list's own item gap once its items appear one by one.
+      const style = component.dyn?.icon_list_style;
+      staggerTicks(root, style?.gap_s ?? (style?.items_appear ? 0.3 : undefined));
+    }
   },
   screenEnter: refreshValues,
 });

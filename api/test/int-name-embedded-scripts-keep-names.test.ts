@@ -53,7 +53,8 @@ describe("INT-NAME embedded function sources survive esbuild keep-names", () => 
       plan: m.PLAN_SCRIPT, buttonTiming: m.buttonTimingFieldsScript, engine: m.inspectorClientScript(),
     };
     // keep-names is really on: the Studio add-part script carries the inner `bag` helper's __name call.
-    expect(scripts.addPart).toContain('__name(bag, "bag")');
+    // esbuild may rename the inner symbol when another bundled module declares a top-level `bag` (bag2, …).
+    expect(scripts.addPart).toMatch(/__name\(bag\d*, "bag"\)/);
     for (const [name, script] of Object.entries(scripts)) {
       let from = 0;
       for (let at = script.indexOf("__name(", from); at !== -1; at = script.indexOf("__name(", from)) {

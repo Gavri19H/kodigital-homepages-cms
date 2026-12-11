@@ -49,7 +49,17 @@ export interface CatalogueEntry {
 
 // "theme" = the saved theme record (KEYS rule 9, unchanged). "funnel-theme" = the inline theme_json of the funnel
 // being edited (existing fields only; KEYS rule 9 still forbids new keys there). Closes the G8b-2 ruling request.
-export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | "site";
+// FULL-FJ (ruling C-22): the offer screens edit four different records, so each names its own owner and the Studio
+// registers one records() provider per owner (widgets/r6/p17.ts): "lead-offer" = the lead offer row (GET/PATCH
+// /offers/:id), "traffic-split" = the split's settings (GET/PATCH /auctions/:id), "offer-banner" = the split's card
+// look (GET/PUT /auctions/:id/banner), "product-offer" = the product offer document (GET/PUT /dyn/l8/offers/:id).
+// "offer" stays for the controls that act through the old editors' own forms.
+// FULL-FN (ruling C-27): "screen" = a screen host's own empty record (screen-host.ts SCREEN_HOST_OWNER), for controls
+// that read and write no record (the build checklist, the build path steps, the funnel offer rules' own pages), so they
+// work on any page that hosts their screen.
+export type OfferOwner = "lead-offer" | "traffic-split" | "offer-banner" | "product-offer";
+export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | OfferOwner | "site"
+  | "screen";
 
 export interface ValueMapEntry {
   option: string;
@@ -106,6 +116,9 @@ export interface ScalarBinding extends BindingTarget {
   /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
    *  `value` there (l6/visual-model.ts:437–447: an older Visual can omit props.scale). */
   parent?: ParentSeed | readonly ParentSeed[];
+  /** X1 (M7): set by the engine on a catalogue-default row. Removing the value (picking the default) also removes the
+   *  props.dyn objects that removal leaves empty (an empty dyn group is never saved). */
+  pruneEmpty?: true;
 }
 
 export type WidgetId = string;
@@ -115,6 +128,8 @@ export interface WidgetBinding extends BindingTarget {
   widget: WidgetId;
   covers: readonly ControlId[];
   owns: readonly string[];
+  /** FULL-U1: paths a removal never prunes as an emptied parent (the funnel-look reset, engine clearPaths). */
+  keeps?: readonly string[];
   config?: Readonly<Record<string, unknown>> & {
     /** For legacy-dom, map each covered sibling id to a Studio control or editor subtree inside this use's roots.
      *  A segmented group exposes its choices in catalogue order. The binding's own row hosts the original roots. */
@@ -152,8 +167,9 @@ export interface LinkBinding { kind: "link"; to: string }
  *  (studio.swapType → setAcceptFormat) and reopens the panel. It owns no binder path. */
 export interface SwapBinding {
   kind: "swap";
-  /** WC-3: `look` = the K5a-13 props.dyn.choice_look.look the option names (absent = no look); the Studio hook applies it. */
-  options: readonly { option: string; type: string; format?: string; look?: string }[];
+  /** WC-3: `look` = the K5a-13 props.dyn.choice_look.look the option names (absent = no look); the Studio hook applies it.
+   *  R5-REV-B: `columns` = the design_overrides.columns ("Answers per row") the option names. */
+  options: readonly { option: string; type: string; format?: string; look?: string; columns?: number }[];
   /** WC-3: catalogue options with no storage yet, drawn disabled ("Not available yet"). */
   unavailable?: readonly string[];
 }
@@ -202,7 +218,12 @@ export interface InspectorWidgetDef {
 }
 
 /** C2: renderInspectorV2(ctx, options). Absent entries = every part entry (today's output, byte-identical). */
-export interface InspectorRenderOptions { entries?: readonly string[] }
+export interface InspectorRenderOptions {
+  entries?: readonly string[];
+  /** X11 (R13 speed): the served Studio page only — #lg-inspector-bootstrap is filled from the cached widget chunk file
+   *  (adapter.ts lazyWidgetChunkFile) and the record-independent panel markup is built once per isolate. */
+  served?: boolean;
+}
 
 /** Type map key grammar (C3), documented here; TYPE_MAPS stay Record<string, string>:
  *  "Type" | "Type:kind" (props.kind) | "Type?a.b" (path holds a value that is not null/false) | "Type?a.b=v" (String(value) === v). */

@@ -1,5 +1,6 @@
 import { CATALOGUE } from "../../catalogue.generated";
 import type { ReadOnlyBinding, ScalarBinding, WidgetBinding } from "../../types";
+import { P17_FIELD_WIDGET, P17_PROVIDERS, P17_VISITOR_WIDGET } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-traffic-split";
@@ -41,13 +42,31 @@ function block(selector: string, owns: readonly string[], first: string, ...othe
     [first]: { kind: "widget", widget: "offers-legacy", owner: "offer", config: { selector }, owns, covers: [first, ...others] },
   };
 }
+// FULL-FN: a block the split editor draws only in some states says why it is missing (offers-legacy config.absent).
+function stateBlock(selector: string, absent: string, owns: readonly string[], first: string, ...others: string[]): Record<string, WidgetBinding> {
+  const binding = block(selector, owns, first, ...others)[first]!;
+  return { [first]: { ...binding, config: { selector, absent } } };
+}
+// A split with buckets keeps its rules per share (ui-auctions.ts renderRulesPanel, Buckets list mode).
+const perShare = "This split sorts visitors into buckets, so its rules belong to a share: open them with a share’s "
+  + "“Open rules” in Who goes where › Buckets.";
 
 function readout(describe: string, source: ReadOnlyBinding["source"] = "computed"): ReadOnlyBinding {
   return { kind: "readonly", owner: "offer", source, describe };
 }
 
+// FULL-FJ (C-22): the split's settings are their own record (GET/PATCH /auctions/:id, owner "traffic-split"), and the
+// card look is the banner record (GET/PUT /auctions/:id/banner, owner "offer-banner"); the Studio registers a provider
+// for each (widgets/r6/p17.ts), so neither save ever writes the other's fields.
 function auctionField(path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number"> = {}): ScalarBinding {
-  return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_auctions." + path, ...options };
+  return { kind: "scalar", owner: "traffic-split", path, key: "existing:leadgen_auctions." + path, ...options };
+}
+function cardCopy(label: string, path: string, map?: Record<string, string>): Record<string, WidgetBinding> {
+  const id = card(label);
+  return { [id]: {
+    kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer-banner", owns: [path], covers: [id],
+    config: map ? { path, options: Object.keys(map), stored: Object.values(map) } : { path },
+  } };
 }
 function choices(values: Record<string, string>) {
   return Object.entries(values).map(([option, stored]) => ({ option, stored }));
@@ -100,9 +119,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...settingsFields,
-    [newSplit("Name")]: settingsFields[settings("Name")]!,
-    [newSplit("Quote it belongs to")]: settingsFields[settings("Quote it belongs to")]!,
-    [newSplit("Type")]: settingsFields[settings("Type")]!,
+    // The New split form creates a split: it never edits the split in view, so it keeps the shared "offer" owner.
+    [newSplit("Name")]: { ...settingsFields[settings("Name")]!, owner: "offer" },
+    [newSplit("Quote it belongs to")]: { ...settingsFields[settings("Quote it belongs to")]!, owner: "offer" },
+    [newSplit("Type")]: { ...settingsFields[settings("Type")]!, owner: "offer" },
     ...block("#lg-a-offer-search", [], offers("Find offers to add")),
     ...block("#lg-a-offer-vertical", [], offers("Vertical")),
     [offers("Search")]: { kind: "action", action: "lg-a-offer-search-btn" },
@@ -126,11 +146,11 @@ export const part: EntrySpecPart = {
     // The current editor chooses a share via its Open rules links (?share=...), or
     // opens the all-visitors rules at the same URL when the split has no buckets.
     [rules("Rules for")]: { kind: "link", to: "?tab=rules" },
-    ...block("#lg-a-rules-list", [], rules("Waterfalls"), rules("Show or hide rules")),
+    ...stateBlock("#lg-a-rules-list", perShare, [], rules("Waterfalls"), rules("Show or hide rules")),
     // Keep the builder intact. Edit/Cancel show and hide it as a unit. saveRule
     // sends tiers for a waterfall, tier_offer_ids for a group and target_offer_id
     // for one offer. The current share supplies share_id only on creation.
-    ...block("#lg-a-rule-builder", [
+    ...stateBlock("#lg-a-rule-builder", perShare, [
       "rule_level", "action", "priority", "traffic_share_pct", "target_offer_id", "tier_offer_ids",
       "tiers", "carrier_match_json", "conditions_json", "strictly_override", "enabled",
     ], rule("Applies to"), ...[
@@ -146,8 +166,17 @@ export const part: EntrySpecPart = {
     // These controls edit only the existing POST /simulate request.
     ...block("#lg-sim-funnel", [], visitor("Funnel")),
     ...block("#lg-sim-answer-picker", [], visitor("Answers")),
-    ...block("[data-sim-buckets]", [], visitor("Bucket"), visitor("Share")),
-    ...block("#lg-sim-waterfall", [], visitor("Waterfall path")),
+    // FIX-X2: the simulator draws the Bucket and Share pickers only for a split with buckets (ui-auctions.ts
+    // bucketPicker); without buckets every visitor takes the normal path, and the slot says so. The moved pickers
+    // carry their own labels ("Bucket", "Share"), so the row's label is hidden (ownLabel: never "Bucket Bucket").
+    [visitor("Bucket")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [visitor("Bucket"), visitor("Share")],
+      config: { selector: "[data-sim-buckets]", ownLabel: true,
+        absent: "This split has no buckets, so every visitor takes the normal path. "
+          + "Add a bucket in Who goes where › Buckets to force one here." } },
+    // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
+    ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: this split has none, or its buckets pick the share’s waterfall.",
+      [], visitor("Waterfall path")),
     ...block("#lg-sim-answers", [], raw("Answers as raw data")),
     ...block("#lg-sim-context", [], raw("Visitor as raw data")),
     [visitor("Try")]: { kind: "action", action: "lg-a-simulate" },
@@ -170,6 +199,21 @@ export const part: EntrySpecPart = {
     [reports("Time range")]: readout("auction-analytics-range"),
     [reports("Numbers")]: readout("auction-analytics"),
 
+    // P17. GET/PUT /banner (auctions-handlers.ts): mode is a leadgen_auction_banners column, the copy fields are
+    // leaves of banner_config_json. Each control owns one path of the banner record and collects only when changed.
+    ...cardCopy("Cards made", "mode", { "By hand": "manual", "From the partner’s reply": "automatic" }),
+    ...cardCopy("Headline", "banner_config_json.headline"),
+    ...cardCopy("Subheadline", "banner_config_json.subheadline"),
+    ...cardCopy("Logo link", "banner_config_json.logo"),
+    ...cardCopy("Small print", "banner_config_json.legal"),
+    ...cardCopy("Button text", "banner_config_json.cta"),
+    ...cardCopy("Top card badge", "banner_config_json.badge"),
+    // GET /auctions/:id/offers (cap_today), /buckets and /rules?share= (waterfall tiers), read only. No owner: the provider
+    // reads the open record (the split on its own page; on the Studio host, the funnels' split).
+    [offers("Shares and caps at a glance")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.splitSharesCaps },
+    // The fact table edits only the transient POST /simulate context (#lg-sim-context), never the split.
+    [visitor("Visitor")]: { kind: "widget", widget: P17_VISITOR_WIDGET, owner: "traffic-split", owns: [], covers: [visitor("Visitor")] },
+
     // The widget moves one element. The toolbar (including Dates) and the table
     // card share a parent on the list page (ui-auctions.ts:322,417–425).
     ...block(":has(> .toolbar > .toolbar-filters):has(> .card .leadgen-auctions-list)", [],
@@ -177,25 +221,5 @@ export const part: EntrySpecPart = {
     // Keep Back with the form whose submit handler sends the create body (ui-auctions.ts:751,757,807).
     ...block(":has(> .lg-editor-head):has(> .card > #lg-auction-new-form)", [], newSplit("New split buttons")),
   },
-  pendingReasons: {
-    // checkSplitField checks the auction settings. PUT /banner separately validates
-    // the banner mode and the individual leaves of banner_config_json.
-    ...Object.fromEntries(["Cards made", "Headline", "Subheadline", "Logo link", "Small print", "Button text", "Top card badge"]
-      .map(label => [card(label), "NEEDS: check 4 for the traffic split's PUT /banner fields"])),
-    [offers("Shares and caps at a glance")]: "NEEDS: per-offer readout joining share and waterfall positions to the L9b-23 cap counts",
-    [visitor("Visitor")]: "NEEDS: simulator visitor-fact table synchronized with #lg-sim-context",
-  },
+  pendingReasons: {},
 };
-
-/* Banner bindings awaiting the /banner validator (db-types.ts:841,949).
-  // GET/PUT /banner exposes mode from leadgen_auction_banners, not a column on leadgen_auctions (db-types.ts:952).
-  [card("Cards made")]: { kind: "scalar", owner: "offer", path: "mode", key: "existing:leadgen_auction_banners.mode",
-    valueMap: choices({ "By hand": "manual", "From the partner’s reply": "automatic" }) },
-  // The other banner fields are leaves of leadgen_auctions.banner_config_json (db-types.ts:841; ui-auctions.ts:1587–1603).
-  [card("Headline")]: auctionField("banner_config_json.headline"),
-  [card("Subheadline")]: auctionField("banner_config_json.subheadline"),
-  [card("Logo link")]: auctionField("banner_config_json.logo"),
-  [card("Small print")]: auctionField("banner_config_json.legal"),
-  [card("Button text")]: auctionField("banner_config_json.cta"),
-  [card("Top card badge")]: auctionField("banner_config_json.badge"),
-*/

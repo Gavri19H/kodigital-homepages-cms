@@ -78,6 +78,12 @@ function backgroundHex(style: CSSStyleDeclaration): string {
   return rgb ? "#" + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, "0")).join("") : colour;
 }
 
+function readableOnTrack(bar: HTMLElement, track: HTMLElement): boolean {
+  const contrast = contrastRatioAA(backgroundHex(getComputedStyle(bar)), backgroundHex(getComputedStyle(track)));
+  // Colours the browser cannot resolve to sRGB here are left as drawn.
+  return !contrast || contrast.ratio >= 3;
+}
+
 function ensureLoaderContrast(bar: HTMLElement, track: HTMLElement): void {
   const theme = getComputedStyle(track);
   const background = backgroundHex(theme);
@@ -110,16 +116,20 @@ registerDrawer("bars", ctx => {
   const shares = bars?.shares ?? false;
   const ticks = bars?.tick === true;
   let answers: Readonly<Record<string, unknown>> | undefined;
-  const items = (bars?.items ?? []).flatMap(item => {
-    if (item.conditional && !conditionMet(item.conditional, answers ??= ctx.answers())) return [];
+  const effects = ctx.chart && ctx.effects;
+  const options = ctx.chart ?? {};
+  const candidates = (bars?.items ?? []).flatMap(item => {
+    const visible = !item.conditional || conditionMet(item.conditional, answers ??= ctx.answers());
+    if (!visible && !(effects && options.bar_min)) return [];
     const label = ctx.text(item.label);
     const value = ctx.value(item.value);
     const nonnumeric = value === undefined && fill.show === "number" ? ctx.nonnumericLabel(item.value) : undefined;
     if (value === undefined && !label.trim() && !nonnumeric) return [];
-    return [{ item, label, value, nonnumeric }];
+    return [{ item, label, value, nonnumeric, visible }];
   });
-
+  const items = effects ? effects.selectBars(candidates, ctx, options) : candidates;
   const count = items.length;
+  const timing = effects?.barTiming(options, count);
   if (bars?.number_headline_follows) ctx.publishShownCount(count);
   const loading = fill.mode === "time";
   // A lone value has no peer for comparison. On a 0–100 scale the Studio's 50 fills half the track.
@@ -145,7 +155,7 @@ registerDrawer("bars", ctx => {
   const percents = showPercent ? percentLabels(fractions, shares && !loading) : [];
   // Apportion tied remainders in authored order, then draw by rank. Unresolved values follow the numeric ones.
   const order = items.map((_, index) => index);
-  if (bars?.sort === "biggest_first") {
+  if (!effects && bars?.sort === "biggest_first") {
     order.sort((a, b) => (items[b]!.value ?? -Infinity) - (items[a]!.value ?? -Infinity) || a - b);
   }
   // Bar tips display each item's value. Keep a separate, explicitly authored end counter.
@@ -225,7 +235,17 @@ registerDrawer("bars", ctx => {
         ? singleBarColour(ctx, root, !loading && fractions[index]! > 0)
         : ctx.color(tones[rank % tones.length]!),
     });
-    if (loading) ensureLoaderContrast(bar, track);
+    const pickedColour = effects?.barColour(options, source.item, rank, count);
+    if (pickedColour) bar.style.backgroundColor = pickedColour;
+    else if (loading) ensureLoaderContrast(bar, track);
+    else if (count === 1 && fractions[index]! > 0 && !ctx.host.closest("[data-lg-rank-colour]")) {
+      // A kept theme fill can be as pale as the track (walk 27: wash on a light track), so the value never shows.
+      // Below 3:1 the value takes the theme's line ink, then the loader's readable swatches.
+      if (!readableOnTrack(bar, track)) {
+        bar.style.backgroundColor = ctx.color("line");
+        ensureLoaderContrast(bar, track);
+      }
+    }
     const tip = showTip ? div(position || numbers || behindLabel ? item : track) : undefined;
     if (tip) {
       if (numbers) {
@@ -267,17 +287,22 @@ registerDrawer("bars", ctx => {
         tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
       }
     }
+    effects?.sizeTrack(track, options, bars?.direction ?? "across", position === "inside_bar");
     const countUp = tip && numbers && source.value !== undefined
       ? ctx.countUp?.(tip, ctx.format(source.value, source.item.value, undefined, numbers.format(source.value))) : undefined;
     return { index, bar, tip, tick, countUp, lastShown: undefined as number | undefined };
   });
 
+  const start = effects ? ctx.value(ctx.props.start) ?? 0 : 0;
+  const startPercent = maximum > 0 ? 100 * Math.min(1, Math.max(0, start / maximum)) : 0;
   return {
-    frame(t) {
+    seconds: timing?.seconds,
+    frame(t, _refreshing, elapsed = t) {
       rows.forEach((row, rank) => {
         const { index, bar, tip, tick } = row;
-        const progress = Math.min(1, Math.max(0, (t * (count + 1) - rank) / 2));
-        const filledPercent = fractions[index]! * progress * 100;
+        const progress = timing?.progress(elapsed, rank, ctx.ease) ?? Math.min(1, Math.max(0, (t * (count + 1) - rank) / 2));
+        const endPercent = fractions[index]! * 100;
+        const filledPercent = startPercent ? startPercent + (endPercent - startPercent) * progress : fractions[index]! * progress * 100;
         bar.style[length] = `${filledPercent}%`;
         if (tick) {
           // The tick replaces this bar's number once the bar has filled.
@@ -296,8 +321,9 @@ registerDrawer("bars", ctx => {
         }
         const { value, item } = items[index]!;
         // Cap each moving percentage at its apportioned final share.
-        const shown = showPercent ? (progress === 1 ? percents[index]! : Math.min(percents[index]!, Math.round(filledPercent)))
-          : value === undefined ? undefined : value * progress;
+        const shown = showPercent ? (progress === 1 ? percents[index]! : startPercent > endPercent
+          ? Math.max(percents[index]!, Math.round(filledPercent)) : Math.min(percents[index]!, Math.round(filledPercent)))
+          : value === undefined ? undefined : start + (value - start) * progress;
         if (shown === undefined || shown === row.lastShown) return;
         tip.textContent = showPercent ? ctx.format(shown / 100, undefined, "percent", `${shown}%`)
           : ctx.format(shown, item.value, undefined, numbers!.format(Number.isInteger(value) ? Math.round(shown) : shown));

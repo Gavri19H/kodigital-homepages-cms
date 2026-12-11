@@ -2,6 +2,7 @@ import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
 import { acceptsValidMessage, AFTER_ANSWER_TYPED_TYPES, stripVarTokens } from "./shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer, type SpanMap, type SpanText } from "./shared/types";
+import { isVehicleIdShaped, readVehicleSource } from "../../../../leadgen/vehicles/props";
 
 const SECTION_PUBLIC_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -112,10 +113,14 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
   }
   if (messages !== undefined) {
     if (!isRecord(messages)) return invalid("messages", "Set messages by answer.");
+    // R6 M07 H2: a car-database question's answers are make ids, years or model ids (no stored choices).
+    const vehicle = typeof node.type === "string" ? readVehicleSource(node.type, node.props) : null;
     const entries: Record<string, SpanText> = Object.create(null);
     for (const [key, rawMessage] of Object.entries(messages)) {
       const path = `messages.${key}`;
-      if (!allowed.has(key)) return invalid(path, `No answer on this question has the saved value "${key}".`);
+      if (!allowed.has(key) && !(vehicle && isVehicleIdShaped(vehicle.asks, key))) {
+        return invalid(path, `No answer on this question has the saved value "${key}".`);
+      }
       const message = readMessage(rawMessage, path);
       if ("code" in message) return message;
       entries[key] = message;

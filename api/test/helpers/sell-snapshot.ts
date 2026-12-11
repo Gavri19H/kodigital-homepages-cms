@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { SqliteDb } from "./x06-a2-sqlite";
+import { PROD_CONFIG_DIR } from "./prod-config-fixture";
 
 // The read-only production snapshot (walk = quote 16, walk-fit = quote 17) with its offers.
-export const SNAPSHOT_DIR = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3";
+export const SNAPSHOT_DIR = PROD_CONFIG_DIR;
 export const hasSnapshot = existsSync(SNAPSHOT_DIR + "/leadgen_dyn_product_offers.json");
 
 const TABLES = [

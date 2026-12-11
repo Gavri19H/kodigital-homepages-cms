@@ -3,6 +3,7 @@ import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry"
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-yes-no";
 const ids = allControlsOf([entry]);
@@ -30,6 +31,16 @@ const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [control("pre-picked-answer")]: {
+    kind: "widget", widget: "r6-p02", config: { use: "default" }, covers: [control("pre-picked-answer")],
+    owns: ["props.defaultValue", "props.default"],
+  },
+  [control("icon-for-yes-icon-for-no")]: {
+    kind: "widget", widget: "r6-p02-3", config: { use: "yes-no" },
+    covers: ["icon-for-yes-icon-for-no", "icon-on-each-answer", "icon-place",
+      "yes-button/look", "no-button/look", "picked-answer-looks"].map(control),
+    owns: ["props.dyn.answer_media", "props.dyn.binary_look", "props.selected_marker"],
+  },
   [control("yes-label")]: existing("props.yesLabel", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("no-label")]: existing("props.noLabel", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("help-line")]: existing("props.helper", "ui-section-studio.ts:475", { absentOption: "" }),
@@ -37,7 +48,6 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ "Yes / No": "boolean" }),
   }),
   [values]: { kind: "widget", widget: "values", owns: ["props.dyn.vars"], covers: [values] },
-  [control("advanced/saved-looks")]: { kind: "action", action: "look-apply" },
 
   // L3-19. An explicit side_by_side reopens on the same picture as the inherited two columns.
   [control("style/look")]: {
@@ -106,25 +116,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const media = "NEEDS: L5a-12 and an answer_media editor for the two boolean answers. The group requires place, size and a complete media item.";
-const buttonLook = "NEEDS: a per-answer fill setting. The Yes / No style validator has no field for Filled, Outline, Soft or Text link.";
-const afterAnswerRow = "NEEDS: L1-G3-11. The after_answer editor collects this setting with its mode. Its separate catalogue row needs to forward edits to that editor.";
-const pendingReasons: Record<ControlId, string> = {
-  [control("icon-on-each-answer")]: media,
-  [control("icon-for-yes-icon-for-no")]: "NEEDS: L5a-12 and a paired media picker. This single row edits two complete answer_media items.",
-  [control("icon-place")]: media,
-  [control("pre-picked-answer")]: "NEEDS: the Studio Yes / No default picker. It must save a boolean in props.defaultValue and clear the legacy props.default on edit.",
-  [control("yes-button/look")]: buttonLook,
-  [control("no-button/look")]: buttonLook,
-  [control("picked-answer-looks")]: "NEEDS: a part-level Outline override. The selected_marker validator accepts only wash and mark.",
-  [control("more-style/height")]: "NEEDS: the measured canvas height for Custom (drag the edge). This chip has no fixed pixel value.",
-  [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row placement action to assign a shared row ID to contiguous parts and enforce the three-part limit.",
-  [control("wait-before-moving-on")]: afterAnswerRow,
-  [control("pop-up-to-open")]: afterAnswerRow,
-  [control("only-after-these-answers")]: afterAnswerRow,
-  [control("message-per-answer")]: afterAnswerRow,
-  [control("next-screen-per-answer")]: "NEEDS: L1-G3-11 destination picker for K5a-11. It must map true and false to screen public IDs.",
-};
+const pendingReasons: Record<ControlId, string> = {};
 
 // The key registry can arrive before the visitor validator. In particular choice_look
 // already validates other fields. Check this field in isolation before offering or seeding it.
@@ -155,4 +147,4 @@ bindVisitorEnum(control("style/order"), "K5a-17", "choice_look", "order", { "No 
 bindVisitorEnum(control("when-an-answer-is-picked"), "K5a-08", "answer_motion", "picked", { None: "none", Pop: "pop", Glow: "glow" },
   "NEEDS: L5a-06a to validate and project K5a-08 on Yes / No.");
 
-export const part: EntrySpecPart = { entry, bindings, pendingReasons, typeMap: {} };
+export const part: EntrySpecPart = { entry, bindings, pendingReasons: mechanismRows("part-yes-no", pendingReasons, "INLINE"), typeMap: {} };

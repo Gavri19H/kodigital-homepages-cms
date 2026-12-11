@@ -72,12 +72,10 @@ it.each([progress, toast])("accounts for each drawn %s control once and resolves
       }
     }
   } else {
-    // R1: the view opens on the question; it binds the question's own after_answer fields.
-    expect([...new Set(bound)].sort()).toEqual([
-      "action/move-on-after", "action/only-after-these-answers", "action/pop-up-when-open-a-pop-up", "action/then",
-      "content/advanced/part-id", "content/after-an-answer-to", "content/message-for-each-answer", "style/icon",
-    ].map(suffix => toast + "/" + suffix));
-    expect(spec.pendingReasons?.[toast + "/animation/how-it-appears"]).toContain("Rise from the bottom");
+    // R6-P11 (FULL-INT P11 hunk 1): every drawn toast control is bound (the question's after_answer fields +
+    // props.dyn.answer_toast).
+    expect(pending).toEqual([]);
+    expect([...new Set(bound)].sort()).toEqual(drawnIds(catalogue.controls).sort());
   }
   for (const binding of Object.values(bindings)) {
     if (binding.kind !== "scalar" || binding.key.startsWith("existing:")) continue;

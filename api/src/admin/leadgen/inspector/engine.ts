@@ -1,5 +1,15 @@
+// S0 mechanism std() hooks first: leaf modules, evaluated before the engine/spec import cycle starts.
+import { bind as stdM01 } from "./spec/std/M01";
+import { bind as stdM02 } from "./spec/std/M02";
+import { bind as stdM03 } from "./spec/std/M03";
+import { bind as stdM04 } from "./spec/std/M04";
+import { bind as stdM05 } from "./spec/std/M05";
+import { bind as stdM06 } from "./spec/std/M06";
+import { bind as stdM07 } from "./spec/std/M07";
+import { bind as stdM08 } from "./spec/std/M08";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
+import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
@@ -7,9 +17,11 @@ import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { dynInspectorGroups } from "../dynamic/slots";
+import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
+import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
@@ -20,12 +32,57 @@ import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
+import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
+import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 function mergedBindings(): Record<ControlId, Binding> {
-  return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
+  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+}
+
+// X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
+// Where that IS the catalogue default (control.drawn), the default chip shows pressed, clicking it writes nothing,
+// another value writes, and returning to the default removes the key. Candidates (catalogueDefaultCandidates): part
+// chip / picture / select rows bound to a part scalar whose catalogue default is one of their mapped options, with
+// no absent option of their own, not multi / presence, and the default stored at the binding's own path. Only the
+// candidates whose visitor output with the key absent equals the output with the default written apply the rule
+// (ABSENT_IS_DEFAULT, kept exact by test/x1-default-equivalence.test.ts); the others show the stored value only, as
+// the answer-motion rows do. A new part is still seeded as before (seedNewPart uses the binding without the absent
+// option). Theme, funnel and offer records keep their own absent meaning.
+const DEFAULT_ROW_TYPES = new Set<CatalogueControl["t"]>(["chips", "pics", "select"]);
+export interface CatalogueDefaultCandidate {
+  id: ControlId;
+  entry: string;
+  drawn: string;
+  stored: unknown;
+  binding: Extract<Binding, { kind: "scalar" }>;
+}
+export function catalogueDefaultCandidates(
+  bindings: Readonly<Record<ControlId, Binding>> = Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)),
+): CatalogueDefaultCandidate[] {
+  const out: CatalogueDefaultCandidate[] = [];
+  for (const entry of CATALOGUE) {
+    if (entry.kind !== "part") continue;
+    for (const control of flattenControls(entry.controls)) {
+      const binding = bindings[control.id];
+      const drawn = control.drawn;
+      if (binding?.kind !== "scalar" || typeof drawn !== "string" || !DEFAULT_ROW_TYPES.has(control.t)) continue;
+      if ((binding.owner ?? "part") !== "part" || binding.absentOption !== undefined || binding.multi || binding.presence) continue;
+      if (!control.options?.some(option => option.label === drawn)) continue;
+      const mapped = binding.valueMap?.find(item => item.option === drawn);
+      if (!mapped || mapped.stored === undefined || mapped.path !== undefined) continue;
+      out.push({ id: control.id, entry: entry.id, drawn, stored: mapped.stored, binding });
+    }
+  }
+  return out;
+}
+function withCatalogueDefaults(bindings: Record<ControlId, Binding>): Record<ControlId, Binding> {
+  for (const { id, drawn, binding } of catalogueDefaultCandidates(bindings)) {
+    if (ABSENT_IS_DEFAULT.has(id)) bindings[id] = { ...binding, absentOption: drawn, pruneEmpty: true };
+  }
+  return bindings;
 }
 
 function mergedTypeMap(): Record<string, string> {
@@ -49,21 +106,27 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
     Object.keys(typeMap).forEach(function (key) {
       if (key.indexOf(prefix) !== 0) return;
       // "a=x&b=y" needs every predicate. It ranks as equality only if all are, by the paths' summed length.
+      // "!a" needs the path absent (a plain container: Contact's three boxes in a Stack with no layout of its own).
       var terms = key.slice(prefix.length).split("&");
       var rank = terms.every(function (term) { return term.indexOf("=") >= 0; }) ? 2 : 1;
       var length = 0;
       for (var i = 0; i < terms.length; i++) {
-        var equals = terms[i]!.indexOf("=");
-        if (equals === 0 || !terms[i]) return;
-        length += equals < 0 ? terms[i]!.length : equals;
+        var absent = terms[i]!.charAt(0) === "!";
+        var path = absent ? terms[i]!.slice(1) : terms[i]!;
+        var equals = path.indexOf("=");
+        if (equals === 0 || !path || (absent && equals > 0)) return;
+        length += equals < 0 ? path.length : equals;
       }
       if (rank < bestRank || (rank === bestRank && length <= bestLength)) return;
       var matches = terms.every(function (term) {
+        var absent = term.charAt(0) === "!";
+        if (absent) term = term.slice(1);
         var equals = term.indexOf("=");
         var value = term.slice(0, equals < 0 ? undefined : equals).split(".").reduce<unknown>(function (parent, field) {
           return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
             ? (parent as Record<string, unknown>)[field] : undefined;
         }, node);
+        if (absent) return value === undefined;
         if (value === undefined) return false;
         return equals < 0 ? value !== null && value !== false : String(value) === term.slice(equals + 1);
       });
@@ -83,28 +146,40 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
   return hasOwn.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
 }
 
-export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
-  const bindings = mergedBindings();
-  const renderControl = createControlRenderer(bindings);
-  const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
-  const requestedEntries = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
-  const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
-    ?? CATALOGUE.filter(entry => entry.kind === "part");
-  const panels = entries.map((entry, index) => {
-    const tabs = entry.tabs.map((tab, index) => {
-      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
-      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+// X7 (ruling C-30): mark every text box visitors see, so the shared value decorator (dynamic/l1/studio-vars.ts)
+// puts "+ Value" and "Format of a value…" beside it; give a part without a value store a hidden "values" slot.
+function markValueBoxes(entryId: string, html: string, bindings: Readonly<Record<ControlId, Binding>>, anchors: Readonly<Record<ControlId, Binding>>): string {
+  const marked = html.replace(/ data-insp-control="([^"]+)" data-insp-type="(text|area)"((?: data-insp-covered-by="([^"]+)")?)/g,
+    (tag, id: string, _t: string, _c: string, coveredBy: string | undefined) => {
+      const owner = valueTextRow(id) ? valueOwner(id, bindings, coveredBy) : null;
+      return owner ? tag + ` data-insp-values="${owner}"` : tag;
     });
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${tabs.join("")}</div>`;
-  }).join("");
-  // renderControl also renders nested groups. Fill only its bound slot tags,
-  // after rendering, so the widget's own markup never undergoes substitution.
-  const widgetServerHtml: (def: InspectorWidgetDef, config?: WidgetBinding["config"]) => string = renderWidgetHtml;
-  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
-    const def = widgets.get(id);
-    const binding = bindings[control];
-    return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
-  });
+  const anchor = entryId + VALUE_ANCHOR_SUFFIX;
+  if (!anchors[anchor]) return marked;
+  const slot = `<div class="lg-insp-control" data-insp-control="${escapeHtml(anchor)}" data-insp-values-anchor hidden>`
+    + `<div data-insp-widget-slot="values" data-insp-covers="${escapeHtml(anchor)}"></div></div>`;
+  return marked.replace(/<\/section>/, slot + "</section>");
+}
+
+// X11 (R13 speed): the panel markup depends only on the catalogue, the spec bindings and the registered widgets and
+// inspector groups (never on the record or the request), so the served page builds it once per set of registrations.
+// FULL-INT3: the spec files are part of the key too (a page drawn from other bindings never reuses this markup).
+let servedPanelsMemo: { key: string; specs: readonly unknown[]; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string } | undefined;
+function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
+export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
+  const requested = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
+  let filled: string;
+  if (options.served) {
+    const key = JSON.stringify(requested ?? null), specs = SPEC_FILES, widgets = registeredWidgets(), groups = dynInspectorGroups();
+    if (!servedPanelsMemo || servedPanelsMemo.key !== key || !sameItems(servedPanelsMemo.specs, specs)
+      || !sameItems(servedPanelsMemo.widgets, widgets) || !sameItems(servedPanelsMemo.groups, groups)) {
+      servedPanelsMemo = { key, specs: specs.slice(), widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested) };
+    }
+    filled = servedPanelsMemo.html;
+  } else filled = renderPanels(requested);
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
@@ -116,11 +191,89 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
     + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
     + `<output data-insp-save-label>Save 0 changes</output>`
     + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
+  // X11: the served page's bootstrap JSON rides in the cached widget chunk file, which fills this element before the
+  // inline script reads it (lazyBootstrapFill).
   return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
-    + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
+    + `<script type="application/json" id="lg-inspector-bootstrap">${options.served ? "" : inspectorBootstrapJson()}</script>`;
+}
+
+function renderPanels(requestedEntries: readonly string[] | undefined): string {
+  // X7 (ruling C-30): the value anchors join the spec bindings for the widget slots; rows render from the spec.
+  const specBindings = mergedBindings();
+  const anchors = valueAnchorBindings(specBindings);
+  const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), specBindings, anchors);
+  const renderControl = createControlRenderer(specBindings);
+  const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
+  const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
+    ?? CATALOGUE.filter(entry => entry.kind === "part");
+  const panels = entries.map((entry, index) => {
+    const tabs = entry.tabs.map((tab, index) => {
+      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
+      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+    });
+    const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${body}</div>`;
+  }).join("");
+  // renderControl also renders nested groups. Fill only its bound slot tags,
+  // after rendering, so the widget's own markup never undergoes substitution.
+  const widgetServerHtml: (def: InspectorWidgetDef, config?: WidgetBinding["config"]) => string = renderWidgetHtml;
+  return panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
+    const def = widgets.get(id);
+    const binding = bindings[control];
+    return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
+  });
 }
 
 export function inspectorClientScript(): string {
+  return clientScript(undefined);
+}
+
+// FULL-FD / FULL-FK: the served Studio page's script. The full-editor widgets come from the chunk file at
+// `lazyWidgetsUrl` (loaded by the page just before this script) and run inside this closure (lazyWidgetsLoader);
+// inspectorClientScript() keeps every widget inline, as before.
+export function inspectorClientScriptLazy(lazyWidgetsUrl: string): string {
+  return clientScript(lazyWidgetsUrl);
+}
+
+// Z4: the served Studio page runs that script inside this guard. If the inspector cannot start (the widget chunk and
+// its synchronous re-read both failed — an older deploy's chunk address answers 404 during a deploy — or anything else
+// throws while it starts), the panel area shows one plain message with a Reload button instead of nothing, and the
+// rest of the Studio keeps working around an inspector that edits and saves nothing.
+export const LOAD_FAILED_TEXT = "The editor could not load. Reload the page.";
+export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
+  return `try {${clientScript(lazyWidgetsUrl)}
+} catch (lgError) {
+  if (typeof console !== 'undefined') console.error('The editor could not load', lgError);
+  (function () {
+    var root = document.querySelector('[data-insp-root]');
+    if (root) {
+      var box = document.createElement('div'), text = document.createElement('p'), reload = document.createElement('button');
+      box.className = 'alert alert-error';
+      box.setAttribute('role', 'alert');
+      box.setAttribute('data-insp-load-failed', '');
+      text.textContent = ${jsonForScriptTag(LOAD_FAILED_TEXT)};
+      reload.type = 'button';
+      reload.className = 'btn btn-sm btn-primary';
+      reload.textContent = 'Reload';
+      reload.setAttribute('data-insp-reload', '');
+      reload.addEventListener('click', function () { window.location.reload(); });
+      box.appendChild(text);
+      box.appendChild(reload);
+      root.textContent = '';
+      root.appendChild(box);
+    }
+    var none = function () {};
+    var api = window.__LG_INSPECTOR__ = { failed: true, canSave: function () { return false; },
+      changes: function () { return []; }, collect: function () { return { changed: false }; },
+      collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
+    ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
+      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf'
+    ].forEach(function (name) { api[name] = none; });
+  }());
+}`;
+}
+
+function clientScript(lazyWidgetsUrl: string | undefined): string {
   const bindings = mergedBindings();
   const themePathsByEntry = Object.fromEntries(Object.entries(FUNNEL_DEFAULT_TARGETS).map(([entry, targets]) =>
     [entry, targets.map(target => target.from)]));
@@ -131,6 +284,16 @@ export function inspectorClientScript(): string {
     .find(c => bindings[c.id]?.kind === "readonly" && (bindings[c.id] as { describe?: string }).describe === EXISTING_WHAT_YOU_SEE);
   const whatYouSeeDrawn = whatYouSeeControl?.drawn as { items?: unknown[] } | undefined;
   const whatYouSee = (whatYouSeeDrawn?.items ?? []).map(item => Array.isArray(item) ? item.map(String) : [String(item)]);
+  // C-31: a new part starts with its catalogue Animation defaults where they differ from today's absent behaviour.
+  const motionSeeds: Record<string, Record<string, unknown>> = Object.create(null);
+  for (const [id, binding] of Object.entries(bindings)) {
+    if (binding.kind !== "widget" || binding.widget !== TIMELINE_WIDGET) continue;
+    const entryId = id.slice(0, id.indexOf("/"));
+    const entry = CATALOGUE.find(item => item.id === entryId);
+    const controls = entry ? flattenControls(entry.controls).filter(control => binding.covers.includes(control.id)) : [];
+    const seed = timelineSeed(controls);
+    if (seed) motionSeeds[entryId] = seed;
+  }
   const drawn: Record<string, unknown> = Object.create(null);
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
@@ -146,10 +309,28 @@ export function inspectorClientScript(): string {
 (function () {
   var root = document.querySelector('[data-insp-root]');
   var boot = document.getElementById('lg-inspector-bootstrap');
-  if (!root || !boot) return;
+  if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
   var data = JSON.parse(boot.textContent);
+  // FULL-V2 (ruling C-30): the new editor's value picker is "Insert a value". The picker (dynamic/var-picker.ts) is
+  // shared with the classic editor, whose bytes stay as they are, so its words change here, just before it opens.
+  (function valuePickerTitle() {
+    function retitle() {
+      var picker = document.getElementById('lg-dyn-var-picker');
+      if (!picker) return;
+      picker.setAttribute('aria-label', 'Insert a value');
+      var title = picker.querySelector('h2');
+      if (title && title.textContent !== 'Insert a value') title.textContent = 'Insert a value';
+    }
+    retitle();
+    document.addEventListener('click', function (event) {
+      var target = event.target;
+      if (target && target.closest && target.closest('[data-dyn-var-target]')) retitle();
+    }, true);
+  })();
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
+  var motionSeeds = ${jsonForScriptTag(motionSeeds)};
+  var lookSeeds = ${jsonForScriptTag({ "part-picture-answers": { answer_style: PICTURE_LOOK_NEW_PART } })};
   var resolveEntry = ${embedFn(resolveEntry)};
   var multiChoiceLabels = ${embedFn(multiChoiceLabels)};
   var load = ${embedFn(load)};
@@ -323,6 +504,7 @@ export function inspectorClientScript(): string {
   function populateWidget(id, field, binding, record) {
     var slot = field.querySelector('[data-insp-widget-slot]');
     var impl = widgets[binding.widget];
+    if (slot && !impl && lazyWidgetIds.indexOf(binding.widget) !== -1) loadLazyWidgets();
     if (!slot || !impl) return;
     var ctx = widgetContext(id);
     if (slot.inspectorMounted !== impl) {
@@ -375,7 +557,10 @@ export function inspectorClientScript(): string {
   }
   function scalarValue(binding, record, path) {
     var stored = readPath(record, path);
-    var value = stored === undefined ? binding.absentOption : stored;
+    // FULL-U1 (sweep SB-3): a number column stored as null (a row's "none", e.g. the split's Fill from offer) shows
+    // its absent choice, as an absent key does, so picking that choice is no change.
+    var value = stored === undefined || (stored === null && binding.number && binding.absentOption !== undefined && !binding.valueMap)
+      ? binding.absentOption : stored;
     var custom = false;
     if (binding.valueMap && !binding.presence) {
       var base = stored;
@@ -423,7 +608,10 @@ export function inspectorClientScript(): string {
     if (owner === 'frame') return 'template';
     if (owner.indexOf('quote-area:') === 0) return 'funnel';
     if (stored !== undefined) return owner;
-    switch (binding.absentOption) {
+    // A catalogue-default row (X1 rule, pruneEmpty) shows its default pressed but still inherits it: its source is
+    // the one the row had before the rule gave it an absent option (fbc-1-17).
+    var absentOption = binding.pruneEmpty ? undefined : binding.absentOption;
+    switch (absentOption) {
       case 'Section gap': case 'With the section timing': return 'section';
       case 'Template': case 'The page frame': return 'template';
       case 'Funnel default': case 'Funnel setting': return 'funnel';
@@ -432,9 +620,9 @@ export function inspectorClientScript(): string {
     var themePaths = themePathsByEntry[id.split('/')[0]] || [];
     if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
         (input && input.hasAttribute('data-insp-inherited-colour')) ||
-        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+        (absentOption || '').indexOf('Theme:') === 0) return 'theme';
     // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
-    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    if (absentOption !== undefined && absentOption !== 'Auto') return null;
     return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
       binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
   }
@@ -509,10 +697,14 @@ export function inspectorClientScript(): string {
     var looks = binding.options.some(function (item) { return item.look !== undefined; });
     var dyn = record.props && record.props.dyn;
     var look = dyn && dyn.choice_look ? dyn.choice_look.look : undefined;
-    return binding.options.find(function (item) {
+    // R5-REV-B: a per-row option ("2 per row") names a stored column count; it wins over the plain option.
+    var columns = record.design_overrides ? record.design_overrides.columns : undefined;
+    function fits(item) {
       return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format)) &&
         (!looks || item.look === look);
-    });
+    }
+    return binding.options.find(function (item) { return item.columns !== undefined && item.columns === columns && fits(item); }) ||
+      binding.options.find(function (item) { return item.columns === undefined && fits(item); });
   }
   function populateSwap(id, field, binding, record) {
     restorePlainField(field);
@@ -852,6 +1044,29 @@ export function inspectorClientScript(): string {
     popupRuleNotice.hidden = false;
     return false;
   }
+  // An exit offer is a pop-up whose claim button applies a price list (catalogue: "with a personal headline and a
+  // better price"; "Claim applies a price list and closes"). Any other pop-up opens in the Pop-up view (ruling C-17b).
+  function offerPopup(section) {
+    var found = false;
+    (function walk(nodes) {
+      (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
+        if (found || !node || typeof node !== 'object') return;
+        var act = node.props && node.props.dyn && node.props.dyn.button_action;
+        if (node.type === 'ContinueButton' && act && act.do === 'price_list') found = true;
+        else walk(node.children);
+      });
+    }(section && section.content && section.content.components));
+    return found;
+  }
+  function openPlainPopup(section) {
+    if (!section || section.display_mode !== 'popup' || offerPopup(section) || !entries['part-popup']) return false;
+    var sectionOwner = providers.section;
+    var sectionRecord = sectionOwner && sectionOwner.provider.read();
+    if (!sectionRecord || typeof sectionRecord.then === 'function') return false;
+    populate('part-popup', sectionRecord, { owner: 'section' });
+    return true;
+  }
+  // ruleId null (the outline's "Exit offer" row): the first rule of the funnel's pop-up rules that opens this section.
   function openPopupRule(ruleId) {
     var owner = providers[popupOwner];
     if (owner && !owner.record) providerSession(popupOwner);
@@ -862,10 +1077,11 @@ export function inspectorClientScript(): string {
       var inspector = window.__LG_INSPECTOR__;
       var studio = inspector.studio;
       var section = studio && studio.state && studio.state();
+      if (openPlainPopup(section)) return true;
       var record = owner && owner === providers[popupOwner] && owner.record;
-      if (!ruleId || !section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
+      if (!section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
       var row = record.rules.findIndex(function (rule) {
-        return rule && rule.id === ruleId && rule.popup === section.public_id;
+        return rule && (ruleId ? rule.id === ruleId : true) && rule.popup === section.public_id;
       });
       if (row < 0 || !entries['${EXIT_OFFER_ENTRY}']) return popupRuleNotFound();
       inspector.populate('${EXIT_OFFER_ENTRY}', record, { owner: popupOwner, row: row });
@@ -1065,10 +1281,13 @@ export function inspectorClientScript(): string {
     // subscriber or Save can request the same draft during the event.
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
       Promise.resolve().then(function () {
-        if (sessions[session.owner.name] === session) afterTouch(session);
+        if (sessions[session.owner.name] !== session) return;
+        afterTouch(session);
+        repaintSharedRows(id, session);
       });
     } else {
       afterTouch(session);
+      repaintSharedRows(id, session);
       refreshHiddenPart(id, session);
       var binding = session.bindings[id];
       if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
@@ -1077,14 +1296,60 @@ export function inspectorClientScript(): string {
       }
     }
   }
+  // Brief step 26 (C-15): two catalogue rows that edit the same stored field draw it in two widgets (an Exit offer's
+  // "Only when" in the Opens when widget and "Show when" in the pop-up rule widget: rules.$row.show_when). After an
+  // edit in one, the other redraws from the draft, so both always show the value Save writes.
+  var SHARED_ROW_PATHS = ['rules.$row.show_when'];
+  function repaintSharedRows(id, session) {
+    // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
+    var binding = data.bindings[id];
+    if (!binding || binding.kind !== 'widget' || !binding.owns) return;
+    var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
+    if (!shared.length) return;
+    var draft = null;
+    Object.keys(inputSessions).forEach(function (other) {
+      var twin = data.bindings[other];
+      if (other === id || inputSessions[other] !== session || !fields[other] || !twin || twin.kind !== 'widget' || !twin.owns) return;
+      if (!twin.owns.some(function (path) { return shared.indexOf(path) !== -1; })) return;
+      if (!draft) {
+        // A row still being filled in (e.g. "A timer ends" before its timer is chosen) cannot be drawn yet; its
+        // twin keeps what it shows and the incomplete row is reported at Save, never as a stray error.
+        try { draft = draftRecord(session); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
+      }
+      // The twin keeps its own other edits: its slot is told this is a redraw of the same row (inspectorRepaint).
+      var twinSlot = fields[other].querySelector('[data-insp-widget-slot]');
+      if (twinSlot) twinSlot.inspectorRepaint = shared;
+      try { showField(other, session, draft); } finally { if (twinSlot) twinSlot.inspectorRepaint = null; }
+    });
+  }
   // The choice_look validator requires at least one field. Only an edit to
-  // Look can clear this group here, and a sibling from the canvas still wins.
+  // Look or to the question label (W3) can clear this group here, and a
+  // sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
-    var layout = readPath(record, 'props.dyn.choice_look');
-    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
-      delete record.props.dyn.choice_look;
+    if (paths.indexOf('props.dyn.choice_look.look') !== -1 || paths.indexOf('props.dyn.choice_look.label') !== -1) {
+      var layout = readPath(record, 'props.dyn.choice_look');
+      if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+        delete record.props.dyn.choice_look;
+        // W3: a dyn object this left empty goes too (the part had no other dynamic setting).
+        if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
+      }
     }
+    // FULL-INT2: a widget owning the whole group (P01's Question label / looks) removed choice_look; a dyn object that
+    // edit left empty goes too, never saved as {}.
+    if (paths.indexOf('props.dyn.choice_look') !== -1 && readPath(record, 'props.dyn.choice_look') === undefined) {
+      var emptied = readPath(record, 'props.dyn');
+      if (emptied && typeof emptied === 'object' && !Array.isArray(emptied) && !Object.keys(emptied).length) delete record.props.dyn;
+    }
+    // R5-REV-B: the same for the trust look. Badges look Pills -> Side by side clears trust_look.badges_look;
+    // an emptied trust_look (and a dyn left empty by it) is removed, never saved as {}.
+    if (!paths.some(function (path) { return path.indexOf('props.dyn.trust_look.') === 0; })) return;
+    var trustLook = readPath(record, 'props.dyn.trust_look');
+    if (!trustLook || typeof trustLook !== 'object' || Array.isArray(trustLook) || Object.keys(trustLook).length) return;
+    delete record.props.dyn.trust_look;
+    if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
   }
   function edits(session) {
     var owner = session.owner;
@@ -1232,7 +1497,14 @@ export function inspectorClientScript(): string {
     Object.keys(providers).forEach(function (name) {
       var owner = providers[name];
       if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) {
-        var result = collectOwner(owner);
+        // FULL-U3 (SB-7): a half-filled edit (Back to a chosen screen before the screen is picked, a new condition
+        // before its field) is shown on its field (adapter.ts saveError) and reported by Save (saveOwner); a reader
+        // asking what changed (the Studio's Save state, the canvas draft) skips it instead of throwing out of the page.
+        var result;
+        try { result = collectOwner(owner); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
         if (result) changed.push(result);
       }
     });
@@ -1362,8 +1634,8 @@ export function inspectorClientScript(): string {
       var field = button.closest('[data-insp-control]');
       var binding = field && data.bindings[field.getAttribute('data-insp-control')];
       if (!binding || binding.kind !== 'action') return;
+      // X3: an action row never carries an excuse title (render.ts serves none).
       if (handler) button.removeAttribute('title');
-      else button.setAttribute('title', 'Not available yet');
     });
   }
   function appendChange(label, status) {
@@ -1410,7 +1682,8 @@ export function inspectorClientScript(): string {
     var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
     historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
   }
-  function clearPaths(paths) {
+  // FULL-U1: keeps — paths the clear never removes as an emptied parent (what makes the part its kind).
+  function clearPaths(paths, keeps) {
     if (!primary || primaryOwner !== 'part' || !paths.length) return;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var current = draftRecord(primary);
@@ -1421,6 +1694,7 @@ export function inspectorClientScript(): string {
     var id = 'clear:' + JSON.stringify(paths);
     if (!primary.clears) primary.clears = Object.create(null);
     primary.clears[id] = { kind: 'widget', widget: id, covers: [id], owns: paths.slice() };
+    if (keeps && keeps.length) primary.clears[id].keeps = keeps.slice();
     touch(state, id);
     if (lastCollected) lastCollected.touched.add(id);
     primary.draft = null;
@@ -1484,13 +1758,28 @@ export function inspectorClientScript(): string {
       if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
           binding.path.indexOf('props.') !== 0 || binding.path.split('.').indexOf('$row') !== -1 || !acceptsType(binding, type)) return;
       if (binding.seed === 'drawn') {
-        fromDrawing[id] = binding;
+        // X1: a catalogue-default row (pruneEmpty) seeds its drawn value as before, not as its absent option.
+        fromDrawing[id] = binding.pruneEmpty ? Object.assign({}, binding, { absentOption: undefined, pruneEmpty: undefined }) : binding;
         values[id] = inputValue(control.t, drawnSeeds[id], binding);
       } else writePath(record, binding.path, binding.seed.value);
     });
     var fresh = load(record, { live: false });
     Object.keys(fromDrawing).forEach(function (id) { touch(fresh, id); });
-    return binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+    var props = binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+    // C-31: the new part's catalogue Animation defaults (a part type the motion group accepts: forTypes "*").
+    var motion = motionSeeds[resolveEntry(data.typeMap, { type: type })];
+    if (motion) {
+      if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
+      // A motion key the part's own seeds already wrote (e.g. Question group's hidden_question_appears) is kept.
+      props.dyn.motion = Object.assign(cloneRecord(motion), props.dyn.motion);
+    }
+    // X9 (C-33 / C-31): a new picture-answers part gets the catalogue default Look written (absent draws the plain tile).
+    var looks = lookSeeds[resolveEntry(data.typeMap, { type: type })];
+    if (looks) {
+      if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
+      Object.keys(looks).forEach(function (key) { props.dyn[key] = Object.assign({}, looks[key], props.dyn[key]); });
+    }
+    return props;
   }
 
   each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });
@@ -1588,7 +1877,8 @@ export function inspectorClientScript(): string {
   var whatYouSeeRows = ${jsonForScriptTag(whatYouSee)};
   readonly('${EXISTING_WHAT_YOU_SEE}', function () { return { rows: whatYouSeeRows }; });
   ${publishFieldsScript}
-  ${widgetClientTable()}
+  ${widgetClientTable(!!lazyWidgetsUrl)}
+  ${lazyWidgetsLoader(lazyWidgetsUrl)}
   ${numberRangeScript}
   ${offerFieldsScript()}
   if (initialPopupRule) Promise.resolve().then(function () {
@@ -1597,18 +1887,85 @@ export function inspectorClientScript(): string {
 }());`;
 }
 
+// FULL-FD / FULL-FK (ruling C-25): the full-editor widgets of the served Studio page. The page loads the chunk file
+// (GET /inspector-widgets.<hash>.js, adapter.ts lazyWidgetChunkFile) with a <script src> just before this script; it
+// stores the chunk's code in window.__LG_INSPECTOR_WIDGETS__, which runs here, inside this closure, at the place the
+// inline widgets run — so every widget is registered before any panel renders. Only if that file did not load (a
+// failed request) does the page fetch the same URL and draw the open panel again once it has run.
+// Without a URL it declares an empty list, so the inline page behaves exactly as before.
+function lazyWidgetsLoader(url: string | undefined): string {
+  if (!url) return `function loadLazyWidgets() {}
+  var lazyWidgetIds = [];`;
+  const ids = registeredWidgets().filter(isLazyWidget).map(def => def.id);
+  return `var lazyWidgetIds = ${jsonForScriptTag(ids)};
+  var lazyWidgetsLoad = null;
+  function runLazyWidgets(lgLazyWidgetCode) {
+    // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
+    eval(lgLazyWidgetCode);
+    lazyWidgetIds = [];
+  }
+  function loadLazyWidgets() {
+    if (lazyWidgetsLoad || !lazyWidgetIds.length || typeof fetch !== 'function') return lazyWidgetsLoad;
+    lazyWidgetsLoad = fetch(lgUrl, { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('HTTP ' + reply.status);
+      return reply.text();
+    }).then(function (file) {
+      var holder = {};
+      new Function('window', file)(holder);
+      runLazyWidgets(holder.${LAZY_WIDGETS_GLOBAL});
+      if (panel && activeRecord) populate(panel.getAttribute('data-insp-entry'), activeRecord, { owner: primaryOwner, row: activeRow });
+    });
+    lazyWidgetsLoad.catch(function (error) {
+      lazyWidgetsLoad = null;
+      console.error('Inspector widgets could not be loaded', error);
+    });
+    return lazyWidgetsLoad;
+  }
+  var lazyWidgetCode = window.${LAZY_WIDGETS_GLOBAL};
+  if (typeof lazyWidgetCode === 'string') {
+    try { delete window.${LAZY_WIDGETS_GLOBAL}; } catch (e) { window.${LAZY_WIDGETS_GLOBAL} = undefined; }
+    runLazyWidgets(lazyWidgetCode);
+  } else loadLazyWidgets();
+  lazyWidgetCode = null;`;
+}
+
+// X11 (R13 speed): the served page's #lg-inspector-bootstrap is empty; the widget chunk file (run just before this
+// script) fills it with the same JSON text (adapter.ts chunkBuild). Only if that file did not run (a failed request)
+// is the same file read once, synchronously, and run as the page would have; its widgets then run from it too
+// (lazyWidgetsLoader), so nothing is fetched twice.
+function lazyBootstrapFill(url: string | undefined): string {
+  return url ? `
+  var lgUrl = ${jsonForScriptTag(url)}, lgX;
+  if (!boot.textContent) lgX = new XMLHttpRequest(), lgX.open('GET', lgUrl, false), lgX.send(), new Function(lgX.responseText)();` : "";
+}
+
+// One bootstrap per set of registered widgets for the chunk file (the catalogue, spec bindings and type maps are static).
+let servedBootstrapMemo: { widgets: readonly InspectorWidgetDef[]; json: string } | undefined;
+function servedBootstrapJson(): string {
+  const widgets = registeredWidgets();
+  if (!servedBootstrapMemo || !sameItems(servedBootstrapMemo.widgets, widgets)) {
+    servedBootstrapMemo = { widgets: widgets.slice(), json: inspectorBootstrapJson() };
+  }
+  return servedBootstrapMemo.json;
+}
+provideChunkBootstrap(servedBootstrapJson);
+
 export function inspectorBootstrapJson(): string {
+  const specBindings = mergedBindings();
+  const anchors = valueAnchorBindings(specBindings);
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
     name: entry.name,
     tabs: entry.tabs,
-    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] })),
+    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
+      // The hidden value store is named like the catalogue's own row in "Changes waiting to save".
+      .concat(anchors[entry.id + VALUE_ANCHOR_SUFFIX] ? [{ id: entry.id + VALUE_ANCHOR_SUFFIX, t: "group", label: "Values from answers", options: [] }] : []),
   }]));
   const widgets = inspectorWidgets().map(({ id, owns, source }) => ({
     id, owns, kind: source.kind,
     ...(source.kind === "legacy-dom" && { selector: source.selector }),
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
-  return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
+  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
 }
 
 export function entryForNode(
@@ -1634,6 +1991,10 @@ function stdChips(path: string, key: string, absentOption: string, choices: Read
   };
 }
 
+function withClears(form: StdForm, clears: Readonly<Record<string, readonly string[]>>): StdForm {
+  return form.binding.kind === "scalar" ? { ...form, binding: { ...form.binding, clears } } : form;
+}
+
 export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const entry = CATALOGUE.find(item => item.id === entryId);
   if (!entry || entry.kind !== "part" || entry.readOnly || entry.inside) return {};
@@ -1654,10 +2015,11 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
       t: "btns", options: ["← 4 px", "→ 4 px", "↑ 4 px", "↓ 4 px", "Reset"],
       binding: { kind: "action", action: "nudge" },
     },
-    // dynamic/l3/options.ts:457–462 limits this option to containers.
-    "Pull up over the part above": stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
+    // dynamic/l3/options.ts:457–462 limits this option to containers. None removes the whole group: the l3 validator
+    // refuses an empty pull_up ("Choose a spacing step"), so clearing only .step would leave a section Save refuses.
+    "Pull up over the part above": withClears(stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
       Small: "sm", Medium: "md", Large: "lg",
-    }, L3_CONTAINER_TYPES),
+    }, L3_CONTAINER_TYPES), { None: ["props.dyn.pull_up"] }),
     "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
       "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
     "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up", "Slide in", "Pop"], binding: timeline },
@@ -1679,21 +2041,35 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const bindings: Record<ControlId, Binding> = {};
   const motionIds: ControlId[] = [];
   for (const control of flattenControls(entry.controls)) {
+    // S0 mechanism hooks (spec/std/<Mxx>.ts) first: a hook that binds a control wins over the standard form (R6 M05:
+    // the containers-only "Pull up over the part above" form on GetApp, InPageProgress, PlanStages, Rating, Story, Timer).
+    let hooked: Binding | undefined;
+    for (const hook of [stdM01, stdM02, stdM03, stdM04, stdM05, stdM06, stdM07, stdM08]) {
+      hooked = hook(entryId, control);
+      if (hooked) break;
+    }
+    if (hooked) { bindings[control.id] = hooked; continue; }
+    bindStdForm(control);
+  }
+  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
+  return bindings;
+
+  function bindStdForm(control: CatalogueControl): boolean {
     const form = forms[control.label];
-    if (!form || form.t !== control.t) continue;
+    if (!form || form.t !== control.t) return false;
     const options = form.options ?? [];
     const drawnOptions = control.options ?? [];
-    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) continue;
+    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) return false;
     const binding = form.binding;
     if (binding.kind === "scalar" && !binding.key.startsWith("existing:") &&
-        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) continue;
+        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) return false;
     if (binding.kind === "scalar" && binding.path.startsWith("props.dyn.")) {
       // The section save path checks the group's forTypes and calls validate(value, node).
       // A shared binding must accept every offered value on every type it covers.
       ensureDynamicRegistered();
       const [, , groupKey, ...fields] = binding.path.split(".");
       const group = dynOptionGroups().find(def => def.key === groupKey);
-      if (!group || !binding.valueMap?.length) continue;
+      if (!group || !binding.valueMap?.length) return false;
       const types = [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)];
       const values = binding.valueMap.map(({ stored }) =>
         fields.reduceRight<unknown>((value, field) => ({ [field]: value }), stored));
@@ -1701,13 +2077,12 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
       const accepted = intendedTypes.every(type => types.includes(type) &&
         (group.forTypes === "*" || group.forTypes.includes(type)) &&
         values.every(value => group.validate(value, { type, props: { dyn: { [group.key]: value } } }).length === 0));
-      if (!intendedTypes.length || !accepted) continue;
+      if (!intendedTypes.length || !accepted) return false;
     }
     if (binding === timeline) motionIds.push(control.id);
     else bindings[control.id] = binding.kind === "widget" ? { ...binding, covers: [control.id] } : binding;
+    return true;
   }
-  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
-  return bindings;
 }
 
 // Specs call this during the import cycle, before esbuild initializes its name helper.

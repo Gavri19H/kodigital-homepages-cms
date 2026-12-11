@@ -2,11 +2,17 @@ import { KEYS_7B } from "../../../../../public/leadgen/dynamic/keys/7b";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { partScalar, partWidget, choices } from "../../../../../public/leadgen/dynamic/r6-p12/inspector-bindings";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-in-page-progress";
 const componentType = "InPageProgress";
 const steps = `${entry}/content/steps`;
 const stepText = `${entry}/content/text-under-each-step-steps-down-the-page/step-text`;
+const sourceId = entry + "/content/current-step";
+const fixed = entry + "/content/step";
+const reveal = entry + "/animation/steps-down-the-page-appear";
+const progress = (path: string, settings?: Parameters<typeof partScalar>[2]) => partScalar(componentType, path, settings);
 const standardBindings = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes(componentType)));
 
@@ -36,6 +42,17 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standardBindings,
+    [sourceId]: partWidget(sourceId, "r6-p12", "source", ["props.current_step_from", "props.current_step_value"]),
+    [fixed]: partWidget(fixed, "r6-p12", "step", ["props.current"]),
+    [entry + "/style/current-step"]: progress("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Brand" }),
+    [entry + "/style/labels"]: progress("props.labels", choices("Under the steps", { "Under the steps": "under", Hidden: "hidden" })),
+    [entry + "/style/line-between-the-steps"]: progress("props.dyn.steps.colour", { colour: "theme-role", absentOption: "Theme: Border" }),
+    [entry + "/style/size"]: progress("props.size", choices("Medium", { Small: "small", Medium: "medium" })),
+    [reveal]: progress("props.dyn.limit.reveal", { ...choices("All at once", { "One by one": "one_by_one" }),
+      key: "K5a-05", clears: { "All at once": ["props.dyn.limit"] } }),
+    [entry + "/animation/gap-between-steps"]: progress("props.dyn.limit.gap_s", {
+      key: "K5a-06", number: { min: 0.1, max: 5, step: 0.1 }, showIf: { control: reveal, equals: ["One by one"] }, absentOption: "0.2",
+    }),
     // l6/progress-area.ts:49–72 stores a segment's label with its screen IDs and optional spans.
     [steps]: stepList(steps, "sections.segments", "quote-area:progress"),
     [stepText]: stepList(stepText, progressKey("K7b-36").path, "part"),
@@ -76,19 +93,6 @@ export const part: EntrySpecPart = {
       ],
     }),
   },
-  pendingReasons: {
-    [`${entry}/content/current-step`]: "NEEDS: a fixed-step mode and a picker that supplies the VarRef string required with K7b-20's From a value (K7b-34).",
-    [`${entry}/content/step`]: "NEEDS: a stored fixed step index on InPageProgress.",
-    [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio handlers for applying and saving a look.",
-    [`${entry}/style/labels`]: "NEEDS: an InPageProgress setting for label visibility.",
-    [`${entry}/style/line-between-the-steps`]: "NEEDS: an InPageProgress theme-role override for the line between steps.",
-    [`${entry}/style/current-step`]: "NEEDS: an InPageProgress theme-role override for the current step.",
-    [`${entry}/style/size`]: "NEEDS: an InPageProgress setting for step size.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor that can take the custom height from dragging the edge.",
-    [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that groups both neighbouring parts in the same layout row.",
-    [`${entry}/style/more-placement/pull-up-over-the-part-above`]: "NEEDS: pull_up support for InPageProgress. The shared validator accepts containers only.",
-    [`${entry}/animation/steps-down-the-page-appear`]: "NEEDS: an InPageProgress setting for revealing individual steps.",
-    [`${entry}/animation/gap-between-steps`]: "NEEDS: an InPageProgress setting for the delay between successive steps.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { [componentType]: entry },
 };

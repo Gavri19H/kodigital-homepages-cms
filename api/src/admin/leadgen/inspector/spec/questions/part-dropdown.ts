@@ -1,7 +1,9 @@
+import { iconColour, questionField, questionTool } from "../../widgets/r6/p04-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import { WIDGET_IDS } from "../../widgets/ids";
 import { vehicleSource, type EntrySpecPart } from "./shared";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-dropdown";
 const ids = allControlsOf([entry]);
@@ -28,18 +30,23 @@ const mapping = control("where-the-answer-goes");
 // Read lazily: widgets/index.ts reaches this module through a circular import, so WIDGET_IDS is not initialised at load.
 function hasOfferMap(): boolean { return WIDGET_IDS.includes("offer-map"); }
 const afterAnswer = control("after-an-answer");
-const afterAnswerRow = "NEEDS: after_answer widget support for forwarding this catalogue row to its editor inside After an answer.";
 
 export const part: EntrySpecPart = {
   entry,
   get bindings() { return buildBindings(hasOfferMap()); },
-  get pendingReasons() { return buildPendingReasons(hasOfferMap()); },
+  get pendingReasons() { return mechanismRows("part-dropdown", buildPendingReasons(hasOfferMap()), "INLINE"); },
   typeMap: { SearchableDropdownQuestion: entry },
 };
 
 function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
   return {
     ...std(entry),
+    [control("search-inside-the-list")]: questionTool(control("search-inside-the-list"), "search"),
+    [control("pre-picked-answer")]: questionField(control("pre-picked-answer"), "default", "props.defaultValue", ["props.default"]),
+    [control("style/look")]: questionField(control("style/look"), "dropdown-look", "props.dyn.field_appearance", ["props.dyn.choice_look"]),
+    [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Muted text"),
+    [control("when-the-list-opens")]: { kind: "scalar", owner: "part", key: "K5a-18", path: "props.dyn.answer_motion.list_opens", absentOption: "None",
+      valueMap: valueMap({ None: "none", "Slide down": "slide_down", Fade: "fade" }) },
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:488", { absentOption: "" }),
     [dropdownAnswers]: {
@@ -48,7 +55,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     },
     [control("answers-come-from")]: vehicleSource(entry),
     [control("help-line")]: existing("props.helper", "ui-section-studio.ts:488", { absentOption: "" }),
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: valueMap({ Small: "small", Medium: "medium", Large: "large" }),
     }),
@@ -109,19 +115,5 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
 function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
   return {
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map in inspector/widgets/index.ts." }),
-    [control("search-inside-the-list")]: "NEEDS: a toggle swap that calls toggleSearchableDropdown. The Studio swap binding accepts only an Accept format.",
-    [control("pre-picked-answer")]: "NEEDS: a record-backed default picker over this part’s choices that reads props.default and clears it when editing props.defaultValue.",
-    [control("style/look")]: "NEEDS: L5a-08 (K5a-19) and a stored distinction between Closed box and Box with arrow.",
-    [control("style/width")]: "NEEDS: the canvas drag’s measured width for the Custom chip.",
-    [control("icon-colour")]: "NEEDS: a Dropdown arrow that consumes the icon colour role. Studio gates design_overrides.iconColor to card grids.",
-    [control("more-style/height")]: "NEEDS: the canvas drag’s measured height for the Custom chip.",
-    [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio placement operation that sets a shared row ID on adjacent parts and enforces the three-part limit.",
-    [control("when-the-list-opens")]: "NEEDS: L5a-07 (K5a-18) to validate and project list_opens on Dropdown.",
-    [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) to validate and project wrong on Dropdown.",
-    [control("wait-before-moving-on")]: afterAnswerRow,
-    [control("pop-up-to-open")]: afterAnswerRow,
-    [control("only-after-these-answers")]: afterAnswerRow,
-    [control("next-screen-per-answer")]: "NEEDS: a K5a-11 destination picker for the question’s saved answer values and the funnel’s screens.",
-    [control("message-per-answer")]: afterAnswerRow,
   };
 }

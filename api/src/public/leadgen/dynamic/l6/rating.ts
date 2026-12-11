@@ -2,6 +2,7 @@
 // look comes from the theme roles; the operator picks every value.
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { buttonIconSvg } from "../l4/icons";
 import type { DynComponentDef, DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
@@ -20,7 +21,7 @@ type StoreBadge = { store: keyof typeof STORES; score: string };
 export type RatingAvatar = { letter: string } | { var: VarRef } | { picture: string };
 export type RatingProps = {
   stars: number;
-  colour: (typeof RATING_COLOURS)[number];
+  colour: FunnelTokenRole;
   show: (typeof RATING_SHOWS)[number];
   score?: string;
   store_badges?: StoreBadge[];
@@ -121,9 +122,8 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
     else result.stars = stars;
   }
   if (own(props, "colour")) {
-    const colour = RATING_COLOURS.find(value => value === props.colour);
-    if (colour === undefined) bad("props.colour", "Choose the theme's Success or Accent colour.");
-    else result.colour = colour;
+    if (isFunnelTokenRole(props.colour)) result.colour = props.colour;
+    else bad("props.colour", "Choose a colour from the funnel theme.");
   }
   if (own(props, "show")) {
     const show = RATING_SHOWS.find(value => value === props.show);
@@ -187,10 +187,17 @@ export function projectRatingProps(props: unknown): RatingProps {
 const role = (name: string, token: string) => `var(--lg-dyn-role-${name},var(--lg-${token}))`;
 const STAR_PATH = "M7 1L8.8 5.1L13 5.6L9.9 8.4L10.8 12.5L7 10.3L3.2 12.5L4.1 8.4L1 5.6L5.2 5.1L7 1Z";
 
-function square(fill: "full" | "half", colour: string, animated: boolean): string {
-  const inkRole = colour === role("accent", "accent") ? "accent" : "success";
-  const surface = fill === "half" ? `${inkRole}-and-border` : inkRole;
-  const ink = `var(--lg-dyn-ink-on-${surface},${role("card_background", "card")})`;
+function starColour(name: FunnelTokenRole): string {
+  return role(name, name === "accent" || name === "success" ? name : "role-" + name);
+}
+
+function square(fill: "full" | "half", inkRole: FunnelTokenRole, animated: boolean): string {
+  const colour = starColour(inkRole);
+  // The theme publishes a two-surface ink for the original half stars, and an ink for every named role.
+  const original = inkRole === "accent" || inkRole === "success";
+  const surface = original && fill === "half" ? `${inkRole}-and-border` : inkRole;
+  const fallback = original ? role("card_background", "card") : role("text_primary", "role-text_primary");
+  const ink = `var(--lg-dyn-ink-on-${surface},${fallback})`;
   const target = fill === "half" ? 50 : 100;
   const marker = animated ? ` data-lg-rating-fill="${target}"` : "";
   const layer = animated || fill === "half"
@@ -201,14 +208,14 @@ function square(fill: "full" | "half", colour: string, animated: boolean): strin
     `<svg width="50%" height="50%" viewBox="0 0 14 14" style="position:relative" aria-hidden="true"><path d="${STAR_PATH}" fill="${ink}"/></svg></span>`;
 }
 
-function starSquares(stars: number, colour: string, animated: boolean): string {
+function starSquares(stars: number, colour: FunnelTokenRole, animated: boolean): string {
   const full = Math.floor(stars);
   const squares = Array.from({ length: full }, () => square("full", colour, animated));
   if (stars > full) squares.push(square("half", colour, animated));
   return squares.join("");
 }
 
-function storeBadgeList(rows: StoreBadge[], stars: number, colour: string, align: string): string {
+function storeBadgeList(rows: StoreBadge[], stars: number, colour: FunnelTokenRole, align: string): string {
   const smallStars = '<span data-lg-rating-badge-stars aria-hidden="true" style="display:inline-flex;gap:1px;font-size:.55em">' +
     starSquares(stars, colour, false) + "</span>";
   const card = "box-sizing:border-box;flex:0 1 200px;min-width:0;max-width:100%;padding:.5em .75em;" +
@@ -249,10 +256,9 @@ export function avatarLetter(value: unknown): string {
 }
 
 export function renderRating(props: RatingProps): string {
-  const colour = role(props.colour, props.colour);
   const align = props.alignment === "centre" ? "center" : "flex-start";
   const scale = props.size === "small" ? ";font-size:.75em" : props.size === "large" ? ";font-size:1.25em" : "";
-  const badges = props.store_badges?.length ? storeBadgeList(props.store_badges, props.stars, colour, align) : "";
+  const badges = props.store_badges?.length ? storeBadgeList(props.store_badges, props.stars, props.colour, align) : "";
   if (badges && props.show === "store_badges") {
     return `<div class="lg-dyn-rating" style="display:flex${scale}">${badges}</div>`;
   }
@@ -274,9 +280,9 @@ export function renderRating(props: RatingProps): string {
       `color:var(--lg-dyn-ink-on-wash,${role("text_primary", "text")});font-weight:700;line-height:1">${face}</span>`);
   }
   if (props.show !== "avatar") {
-    const squares = starSquares(props.stars, colour, props.stars_fill !== undefined);
+    const squares = starSquares(props.stars, props.colour, props.stars_fill !== undefined);
     const stars = `<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares}</span>`;
-    if (props.show === "laurel") parts.push(laurelBadge(stars + score, colour, props.laurel_badge_text));
+    if (props.show === "laurel") parts.push(laurelBadge(stars + score, starColour(props.colour), props.laurel_badge_text));
     else if (bigScore) parts.push(score, stars);
     else parts.push(stars, score);
   }

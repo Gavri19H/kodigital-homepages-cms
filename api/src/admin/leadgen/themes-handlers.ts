@@ -35,6 +35,12 @@ import {
   type ThemeRecordExtraRoleKey,
   type ThemeRecordExtraRoles,
   type ThemeRecordRoleKey,
+  validateRecordButtonDefaults,
+  validateRecordCardDefaults,
+  validateRecordScales,
+  type ThemeCardDefaults,
+  type ThemeRecordScales,
+  type ThemeRecordButtonDefaults,
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import {
@@ -163,7 +169,8 @@ function mustBeOneOf(
 
 const HEX_ACTION = "Pick a colour, or type a hex value like #1B3A5C.";
 
-function mergeThemeDyn(
+// C-34: also the funnel's own dyn group (frame-handlers.ts PUT /funnels/:id/theme) — one vocabulary, one gate.
+export function mergeThemeDyn(
   patch: unknown,
   current: (ThemeRecord & ThemeRecordDyn) | undefined,
   errors: FieldErrors,
@@ -457,6 +464,35 @@ export function validateThemeBody(
     }
   }
 
+  // X3 (ruling 3b): OPTIONAL saved-theme button defaults (Part defaults › Buttons). A null field is a clear
+  // (the editor PATCHes explicit nulls); the rest goes through the inline theme's own validator.
+  const buttonDefaultsRaw = raw["button_defaults"];
+  let outButtonDefaults: ThemeRecordButtonDefaults | undefined;
+  if (buttonDefaultsRaw !== undefined && buttonDefaultsRaw !== null) {
+    if (!isRecord(buttonDefaultsRaw)) {
+      errors["button_defaults"] = "Button defaults must be a group of settings.";
+    } else {
+      const kept = Object.fromEntries(Object.entries(buttonDefaultsRaw).filter(([, v]) => v !== null));
+      const problems = validateRecordButtonDefaults(kept);
+      for (const problem of problems) errors[problem.path] = problem.message;
+      if (!problems.length && Object.keys(kept).length) outButtonDefaults = kept as ThemeRecordButtonDefaults;
+    }
+  }
+  // Z2 (ruling C-35): OPTIONAL saved-theme Part defaults › Cards and Shapes › Shadows / Spacing, the same way.
+  const outGroups: { card_defaults?: ThemeCardDefaults; scales?: ThemeRecordScales } = {};
+  for (const [group, check] of [["card_defaults", validateRecordCardDefaults], ["scales", validateRecordScales]] as const) {
+    const groupRaw = raw[group];
+    if (groupRaw === undefined || groupRaw === null) continue;
+    if (!isRecord(groupRaw)) {
+      errors[group] = group === "scales" ? "Shapes must be a group of settings." : "Card defaults must be a group of settings.";
+      continue;
+    }
+    const kept = Object.fromEntries(Object.entries(groupRaw).filter(([, v]) => v !== null));
+    const problems = check(kept);
+    for (const problem of problems) errors[problem.path] = problem.message;
+    if (!problems.length && Object.keys(kept).length) Object.assign(outGroups, { [group]: kept });
+  }
+
   if (Object.keys(errors).length > 0 || outTypography === null || outControls === null) {
     return { value: null, errors };
   }
@@ -472,6 +508,9 @@ export function validateThemeBody(
   // key is ever set on the stored record ⇒ byte-identical to a pre-P6 save.
   if (outExtraRoles !== undefined) value.extra_roles = outExtraRoles;
   if (outButtonStyle !== undefined) value.button_style = outButtonStyle;
+  if (outButtonDefaults !== undefined) value.button_defaults = outButtonDefaults;
+  if (outGroups.card_defaults !== undefined) value.card_defaults = outGroups.card_defaults;
+  if (outGroups.scales !== undefined) value.scales = outGroups.scales;
   if (dyn !== undefined) value.dyn = dyn;
   return { value, errors };
 }
@@ -493,10 +532,13 @@ function mergeThemeBody(current: ThemeRecord, patch: Record<string, unknown>): R
   if (current.spacing !== undefined) merged["spacing"] = current.spacing;
   if (current.extra_roles !== undefined) merged["extra_roles"] = { ...current.extra_roles };
   if (current.button_style !== undefined) merged["button_style"] = { ...current.button_style };
+  if (current.button_defaults !== undefined) merged["button_defaults"] = { ...current.button_defaults };
+  if (current.card_defaults !== undefined) merged["card_defaults"] = { ...current.card_defaults };
+  if (current.scales !== undefined) merged["scales"] = { ...current.scales };
   for (const key of ["name", "spacing"] as const) {
     if (patch[key] !== undefined) merged[key] = patch[key];
   }
-  for (const group of ["roles", "typography", "controls", "extra_roles", "button_style"] as const) {
+  for (const group of ["roles", "typography", "controls", "extra_roles", "button_style", "button_defaults", "card_defaults", "scales"] as const) {
     const patchGroup = patch[group];
     if (patchGroup === undefined) continue;
     if (isRecord(patchGroup)) {
@@ -616,6 +658,14 @@ async function refreshThemeConsumers(c: AdminContext, themeId: string, reason: s
 export async function listThemesHandler(c: AdminContext): Promise<Response> {
   const records = await readThemeRecords(c.env.CACHE);
   return c.json({ items: Object.values(records) });
+}
+
+// X3 (ruling 3b): the funnels a saved theme is used by, so an edit from one funnel can ask before it changes all.
+export async function themeFunnelsHandler(c: AdminContext): Promise<Response> {
+  const id = (c.req.param("id") ?? "").trim();
+  if (id === "") return c.json({ error: "Not Found" }, 404);
+  const funnels = await findFunnelsReferencingTheme(c.env.DB, id);
+  return c.json({ items: funnels.map(f => ({ public_id: f.public_id, quote_id: f.quote_id, funnel_name: f.funnel_name })) });
 }
 
 export async function getThemeHandler(c: AdminContext): Promise<Response> {

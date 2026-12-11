@@ -13,7 +13,7 @@ import {
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
-import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, type CheckoutProps } from "./plans";
+import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, shownPlans, type CheckoutProps } from "./plans";
 import { formatMoney, productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
@@ -382,7 +382,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   function render(leaving = false): void {
     const answer = state ? state.answer : null;
     const addons = answer && addon && picker ? addon.choices(answer, props, variantLabel, chosenPlan(picker)) : undefined;
-    const plans = answer && (addons?.products ?? answer.products.filter(p => !p.addon && (!props.products || props.products.includes(p.key))));
+    const plans = answer && (addons?.products ?? shownPlans(answer.products, props));
     const product = addons ? addons.picked : plans && pickedProduct(plans, props, variantLabel, chosenPlan(state!));
     const extra = extraFor(props);
     const price = product && productPrice(answer!, product, extra);

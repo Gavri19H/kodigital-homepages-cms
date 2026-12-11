@@ -2,12 +2,19 @@ import { KEYS_7B } from "../../../../../public/leadgen/dynamic/keys/7b";
 import { std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
+import { partScalar, partWidget, choices } from "../../../../../public/leadgen/dynamic/r6-p12/inspector-bindings";
+import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-timer";
-// The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23).
+// The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23); the
+// conformance sample carries one (conformance.ts, FULL-INT P12 hunk 2a), so std()'s existing: placement and report
+// keys stay bound (Name in reports, Width in its row; Pull up through the M05 hook). Forms for other types drop.
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
-  (!binding.key.startsWith("existing:") && (!binding.forTypes || binding.forTypes.includes("Timer")))));
-const timerSample = "NEEDS: L1-G4-11. The Timer conformance sample needs a picked timer_id. Its registered library tile supplies empty props.";
+  !binding.forTypes || binding.forTypes.includes("Timer")));
+const face = (path: string, settings?: Parameters<typeof partScalar>[2]) => partScalar("Timer", "props.dyn.timer_face." + path, settings);
+const screen = entry + "/action/screen";
+const links = entry + "/action/also-when-this-timer-runs-or-ends-set-where-they-live";
+const spans = entry + "/content/values-from-answers";
 
 // dynamic/timer/model.ts:18–43 validates the timer id and its appearance settings.
 function timerKey(id: string, absentOption: string, valueMap: readonly ValueMapEntry[]): ScalarBinding {
@@ -20,12 +27,25 @@ function timerKey(id: string, absentOption: string, valueMap: readonly ValueMapE
 }
 const option = (label: string, stored: string): ValueMapEntry => ({ option: label, stored });
 
-const valuesTimer = "NEEDS: L1-G4-8 (the part panel cannot bind quote-area:variables). The Funnel › Values timer";
-
 export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/content/words-before"]: face("before", { absentOption: "" }),
+    [entry + "/content/words-under-the-digits"]: face("under", { absentOption: "" }),
+    [entry + "/content/show"]: partWidget(entry + "/content/show", "r6-p12-2", "format", ["props.dyn.timer_face.format"]),
+    [spans]: partWidget(spans, "r6-p12-3", "timer", ["props.dyn.vars"]),
+    [entry + "/style/size"]: face("size", choices("Large", { Small: "small", Medium: "medium", Large: "large" })),
+    [entry + "/style/separator"]: face("separator", choices(":", { ":": "colon", "Words only": "words" })),
+    [entry + "/style/digits-colour"]: face("colour", { colour: "theme-role", absentOption: "Theme: Text" }),
+    [entry + "/style/background"]: face("background", { colour: "theme-role", absentOption: "Theme: Cards and pop-ups" }),
+    [entry + "/action/at-zero"]: partScalar("Timer", "props.dyn.timer_end.action", {
+      ...choices("Hide the timer", { "Go to a screen": "go_screen", "Hide the timer": "hide", "Show a message": "message", "Start again": "restart" }),
+      // "Start again" asks the Values clock to restart this one timer (r6-p12/client/pack.ts -> restart_timer).
+    }),
+    [entry + "/action/message-at-zero"]: partScalar("Timer", "props.dyn.timer_end.message", { absentOption: "" }),
+    [screen]: partWidget(screen, "r6-p12", "screen", ["props.dyn.timer_end.screen"]),
+    [links]: partWidget(links, "r6-p12", "links", []),
     // K7b-15 props.timer_id: the funnel's Funnel › Values timers (widgets/timer-pick.ts). Its "+ New timer" and
     // "Edit this timer" buttons open the funnel's Values tab.
     "part-timer/content/timer-from-funnel-values": {
@@ -57,32 +77,6 @@ export const part: EntrySpecPart = {
       option("Smoothly", "smoothly"), option("Each second", "second"),
     ]),
   },
-  pendingReasons: {
-    "part-timer/style/more-placement/width-in-its-row": timerSample,
-    "part-timer/action/name-in-reports": timerSample,
-    "part-timer/content/words-before": "NEEDS: a stored Timer field for the words before the digits; readTimerProps accepts none.",
-    // Catalogue: "Hours, minutes, seconds and words under the digits (the Funnel › Values timer formats)".
-    // l1/formats.ts timer ids: hmmss = Hours + Minutes + Seconds, mmss = Minutes + Seconds, minutes = Minutes.
-    "part-timer/content/show":
-      "NEEDS: a stored Values timer format id (hmmss / mmss / minutes) on the Timer; readTimerProps stores none.",
-    "part-timer/content/words-under-the-digits":
-      "NEEDS: a stored Timer field for the words under the digits; readTimerProps stores none.",
-    "part-timer/content/values-from-answers": "NEEDS: a Timer text field the values widget can insert into.",
-    "part-timer/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Timer look.",
-    "part-timer/style/size": "NEEDS: a stored Timer size; readTimerProps accepts none.",
-    "part-timer/style/separator": "NEEDS: a stored Timer separator; readTimerProps accepts none.",
-    "part-timer/style/digits-colour": "NEEDS: a stored Timer digits colour; readTimerProps accepts none.",
-    "part-timer/style/background": "NEEDS: a stored Timer background colour; readTimerProps accepts none.",
-    "part-timer/style/more-placement/height": "NEEDS: a placement editor for the custom height measured by dragging the edge.",
-    "part-timer/style/more-placement/side-by-side-with-the-next-part": "NEEDS: a Studio placement action to group the adjacent parts in the same row.",
-    "part-timer/style/more-placement/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Timer validator accepts. The existing group applies only to containers.",
-    "part-timer/style/look-for-the-whole-funnel": "NEEDS: a Timer entry in FUNNEL_DEFAULT_TARGETS for the funnel look actions.",
-    "part-timer/action/at-zero": valuesTimer + " end action is not stored on the Timer part.",
-    "part-timer/action/message-at-zero": valuesTimer + " end message is not stored on the Timer part.",
-    "part-timer/action/screen": valuesTimer + " end screen is not stored on the Timer part.",
-    "part-timer/action/also-when-this-timer-runs-or-ends-set-where-they-live":
-      "NEEDS: quote-aware links to the price list and pop-up rules that use this timer.",
-    "part-timer/action/events-it-sends": "NEEDS: a quote-aware list link to the selected funnel’s Event plan in its Connectors tab.",
-  },
+  pendingReasons: mechanismRows(entry, {}, "INLINE"),
   typeMap: { Timer: entry },
 };

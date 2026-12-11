@@ -341,15 +341,16 @@ it("a stored off-theme hex shows as Custom (kept), saves untouched, and picking 
 // ---- Number Look (Walk 13 height, WF 05 height: number_look big) ----
 const numberLook = "part-number/style/look";
 
-it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section %i (%s): Big number shown, Box / Label above disabled, Stepper writes only the look", (id, field) => {
+// Slice P03 makes Box and Label above working looks (no "Not available yet" anywhere, integration brief 5).
+it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section %i (%s): Big number shown, every look offered, Stepper writes only the look", (id, field) => {
   expect(pending.has(numberLook)).toBe(false);
   const copy = copyPart(id, field);
   const saved = JSON.stringify(copy.part);
   const ui = openInspector(copy, "part-number", []);
   const chips = ui.control(numberLook).querySelectorAll("[data-insp-option]");
   expect(chips.map(chip => [chip.getAttribute("data-insp-option"), chip.getAttribute("aria-pressed"), chip.hasAttribute("disabled")]))
-    .toEqual([["Big number", "true", false], ["Box", "false", true], ["Label above", "false", true], ["Stepper − 3 +", "false", false]]);
-  expect(chips[1]!.getAttribute("title")).toBe("Not available yet");
+    .toEqual([["Big number", "true", false], ["Box", "false", false], ["Label above", "false", false], ["Stepper − 3 +", "false", false]]);
+  expect(chips.map(chip => chip.getAttribute("title")).filter(title => title === "Not available yet")).toEqual([]);
   const untouched = ui.collect();
   expect(untouched.changed).toBe(false);
   expect(JSON.stringify(untouched.record)).toBe(saved);
@@ -366,7 +367,8 @@ it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section
 // ---- Choice Look (Walk 01 motivation, Icon cards). The type switch is the Studio hook (WC-1b, lane 1). ----
 const choiceLook = "part-choice/style/look";
 
-it("Walk 01: Look shows Icon cards, Tall cards is drawn disabled, open + save writes nothing, a pick goes to the Studio hook", () => {
+// Slice P01 makes Tall cards a working look.
+it("Walk 01: Look shows Icon cards, every look offered, open + save writes nothing, a pick goes to the Studio hook", () => {
   expect(pending.has(choiceLook)).toBe(false);
   const copy = copyPart(84, "motivation");
   const saved = JSON.stringify(copy.part);
@@ -375,7 +377,7 @@ it("Walk 01: Look shows Icon cards, Tall cards is drawn disabled, open + save wr
   const chips = ui.control(choiceLook).querySelectorAll("[data-insp-option]");
   expect(chips.map(chip => [chip.getAttribute("data-insp-option"), chip.getAttribute("aria-pressed"), chip.hasAttribute("disabled")]))
     .toEqual([
-      ["Buttons", "false", false], ["List with circles", "false", false], ["Tall cards", "false", true],
+      ["Buttons", "false", false], ["List with circles", "false", false], ["Tall cards", "false", false],
       ["Icon cards", "true", false], ["Picture on the right", "false", false], ["Pills", "false", false],
     ]);
   const untouched = ui.collect();

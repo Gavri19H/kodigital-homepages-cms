@@ -28,7 +28,9 @@ describe("R4F: the returning-visitor theme rule is not in this release", () => {
     expect(registeredAreas).toContain("variables");
     expect(registeredAreas).not.toContain("look");
     expect(registeredAdminPaths).toContain("l1/variables");
-    expect(registeredAdminPaths.filter(path => /look/.test(path))).toEqual([]);
+    // The removed rule's routes were the "look" area's own (l1/look…). The full-editor saved looks and funnel looks
+    // (r6-m02/part-looks and others) are a different feature with their own lanes.
+    expect(registeredAdminPaths.filter(path => /(^|\/)look(\/|$)/.test(path))).toEqual([]);
     expect(Object.keys(LG_DYN_PACKS).filter(key => /look/.test(key))).toEqual([]);
     const html = renderThemesTabPanel(true);
     expect(html).not.toContain("Use this other theme when");

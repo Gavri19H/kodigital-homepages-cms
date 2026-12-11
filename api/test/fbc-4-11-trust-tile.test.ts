@@ -35,7 +35,7 @@ const strip = {
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
 const rows: { content_json: string }[] = existsSync(copy) ? JSON.parse(readFileSync(copy, "utf8")) : [];
 const copied = rows.flatMap(row => flattenComponents((JSON.parse(row.content_json) as LeadgenSectionContent).components));
-const examples = [bar, strip].map(fallback => copied.find(node => node.type === fallback.type) ?? fallback);
+const examples: LeadgenComponentNode[] = [bar, strip].map(fallback => copied.find(node => node.type === fallback.type) ?? fallback);
 
 interface Inspector {
   select(node: LeadgenComponentNode): void;
@@ -63,22 +63,18 @@ function expectUnchanged(api: Inspector, node: LeadgenComponentNode, bytes: stri
   expect(api.canSave()).toBe(false);
 }
 
-it.each(examples)("opens $type as Trust and keeps the logo editor and Show pending", node => {
+it.each(examples)("opens $type as Trust and keeps both stored lists untouched", node => {
   expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
   const bytes = JSON.stringify(node);
   const { api, panel } = openTrust(node);
   expectUnchanged(api, node, bytes);
-  // contract walk-critical part-trust/content/badges, WC-4: the badge pair editor is bound for TrustBar only.
   expect(spec.pending).not.toContain(badges);
-  const badgeRow = panel.querySelector('[data-insp-control="' + badges + '"]')!;
-  expect(badgeRow.hidden).toBe(node.type !== "TrustBar");
-  for (const id of [entry + "/content/logos", entry + "/content/show"]) {
-    expect(spec.pending).toContain(id);
-    const field = panel.querySelector('[data-insp-control="' + id + '"]')!;
-    expect(field.getAttribute("aria-disabled")).toBe("true");
-    expect(field.querySelector('[data-insp-widget-slot="list"]')).toBeNull();
-    api.onInput(id);
-  }
+  expect(panel.querySelector('[data-insp-control="' + badges + '"]')!.hidden).toBe(false);
+  const logos = panel.querySelector('[data-insp-control="' + entry + '/content/logos"]')!;
+  const descriptions = Array.isArray(node.props?.logos) ? node.props.logos.map(logo => logo.alt || "") : [];
+  expect(logos.querySelectorAll("[data-p06-logo-alt]").map(input => input.value)).toEqual(descriptions);
+  const show = panel.querySelector('[data-insp-control="' + entry + '/content/show"]')!;
+  expect(show.querySelector('[aria-pressed="true"]')?.textContent).toBe("Both");
   expectUnchanged(api, node, bytes);
 });
 

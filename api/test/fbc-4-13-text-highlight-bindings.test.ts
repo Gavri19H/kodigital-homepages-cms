@@ -170,7 +170,9 @@ describe.each(entries)("$entry", ({ entry, count, make }) => {
     const on = field("animation/count-up-when-shown").querySelector('[type="checkbox"]')!;
     on.checked = false;
     on.fire("change");
-    expect(client.collect(node).record.props.dyn).toEqual({});
+    // C-31 item 4 (X1): turning count-up off removes the group and the props.dyn it leaves empty (never saved as {}).
+    const { dyn: _dyn, ...rest } = node.props;
+    expect(client.collect(node).record.props).toEqual(rest);
     expect(from.disabled).toBe(true);
   });
 });
@@ -311,7 +313,10 @@ it("keeps unsupported choices pending when saving their stored shapes would fail
     expect(ALL_KEYS.find(def => def.id === key)).toMatchObject({ record: "part", path: `props.dyn.${group}.${field}`, backs: [id] });
     const candidate = { ...node, props: { ...node.props, dyn: { [group]: { [field]: value } } } };
     const problems = validateSectionContent({ components: [candidate] }).errors;
-    if (problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))) {
+    if (id === "part-text/style/box-shape") {
+      expect(problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))).toBe(true);
+      expect(spec.pending).not.toContain(id);
+    } else if (problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))) {
       expect(spec.pending, id).toContain(id);
     }
   }

@@ -69,7 +69,8 @@ function unitsHtml(choice = false): string {
     </div>`;
 }
 
-function unitsScript(choice: boolean): string {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+function unitsScript(choice: boolean, v2 = false): string {
   const key = choice ? CHOICE_UNITS_KEY : L2_KEYS.units;
   return `
   var CHOICE = ${choice};
@@ -144,7 +145,88 @@ function unitsScript(choice: boolean): string {
     select.value = selected || '';
   }
 
+${v2 ? `  // R5-D: a section opened from the Sections list has no quote on the page. Its
+  // funnels come from the section's own usage, so the picker still lists their questions.
+  function sectionIdFor(root) {
+    var owner = root.closest('[data-section-public-id]') ||
+      (typeof document !== 'undefined' && document.querySelector('[data-section-public-id]'));
+    return owner ? owner.getAttribute('data-section-public-id') || '' : '';
+  }
+
+  function readJson(url) {
+    return fetch(url).then(function (response) {
+      if (!response.ok) { throw new Error('Could not list questions.'); }
+      return response.json();
+    });
+  }
+
+  function usageQuoteIds(root) {
+    var section = sectionIdFor(root);
+    if (!section) { return Promise.resolve([]); }
+    return readJson('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage').then(function (data) {
+      var quotes = [];
+      (data && data.usage && data.usage.variants || []).forEach(function (row) {
+        if (row.quote_public_id && quotes.indexOf(row.quote_public_id) === -1) { quotes.push(row.quote_public_id); }
+      });
+      return quotes;
+    });
+  }
+
+  // R5-REV-A: a failed questions request says so in plain words instead of leaving a silent, short list.
+  var FOLLOW_FAILED = 'Could not load the questions of this funnel, so some may be missing here. ' +
+    'The saved link is kept. Reload the page to try again.';
+  function followNotice(root, text) {
+    var row = root.querySelector('[data-l2="units-follow-row"]');
+    if (!row) { return; }
+    var note = row.querySelector('[data-l2="units-follow-error"]');
+    if (!text) {
+      if (note) { note.hidden = true; note.textContent = ''; }
+      return;
+    }
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'form-help';
+      note.setAttribute('data-l2', 'units-follow-error');
+      note.setAttribute('role', 'status');
+      row.appendChild(note);
+    }
+    note.textContent = text;
+    note.hidden = false;
+  }
+
   function loadFollow(root) {
+    if (typeof fetch !== 'function') { return; }
+    var request = {};
+    root.l2FollowRequest = request;
+    var failed = false;
+    function variables(quotes) {
+      return Promise.all(quotes.map(function (quote) {
+        return readJson('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
+          .catch(function () { failed = true; return { groups: [] }; });
+      }));
+    }
+    var quoteId = quoteIdFor(root);
+    (quoteId ? variables([quoteId]) : usageQuoteIds(root).then(variables)).then(function (lists) {
+      if (root.l2FollowRequest !== request) { return; }
+      followNotice(root, failed ? FOLLOW_FAILED : '');
+      if (!lists.length) { return; }
+      var items = [];
+      var seen = Object.create(null);
+      lists.forEach(function (data) {
+        (data && data.groups || []).forEach(function (group) {
+          group.items.forEach(function (item) {
+            if (item.id.indexOf(FOLLOW_PREFIX) === 0 && !seen[item.id]) { seen[item.id] = true; items.push(item); }
+          });
+        });
+      });
+      root.l2FollowItems = items;
+      renderFollow(root, field(root, 'follow').value);
+    }).catch(function () {
+      if (root.l2FollowRequest === request) { followNotice(root, FOLLOW_FAILED); }
+    });
+  }
+
+` : `  function loadFollow(root) {
     var quoteId = quoteIdFor(root);
     if (!quoteId || typeof fetch !== 'function') { return; }
     var request = {};
@@ -165,7 +247,7 @@ function unitsScript(choice: boolean): string {
     }).catch(function () {});
   }
 
-  function readControls(root) {
+`}  function readControls(root) {
     var radio = radios(root, 'pair').find(checked);
     var startRadio = radios(root, 'start').find(checked);
     var pair = radio ? radio.value : root.l2StoredUnits && root.l2StoredUnits.pair;
@@ -374,10 +456,10 @@ const lookScript = `
   window.__LG_STUDIO_DYN__.group(${JSON.stringify(L2_KEYS.numberLook)}, { populate: populate, collect: collect });`;
 
 export const groups: DynInspectorGroup[] = [
-  { lane: "l2", key: L2_KEYS.units, target, tab: "content", title: "Units", html: () => unitsHtml(), script: unitsScript(false) },
+  { lane: "l2", key: L2_KEYS.units, target, tab: "content", title: "Units", html: () => unitsHtml(), script: unitsScript(false), v2Script: unitsScript(false, true) },
   {
     lane: "l2", key: CHOICE_UNITS_KEY, target: { kind: "component", forTypes: L2_CHOICE_TYPES }, tab: "content", title: "Units",
-    html: () => unitsHtml(true), script: unitsScript(true),
+    html: () => unitsHtml(true), script: unitsScript(true), v2Script: unitsScript(true, true),
   },
   {
     lane: "l2", key: L2_KEYS.numberLook, target, tab: "style", title: "Look",

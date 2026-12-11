@@ -48,7 +48,8 @@ import { mintPublicId } from "../../leadgen/ids";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, themeRecordExists } from "./themes-handlers";
+import { getThemeRecord, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
+import { funnelRunsDynEngine } from "./sections-handlers";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -266,19 +267,35 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
-  const raw = body["theme_json"];
-  if (!isRecord(raw)) {
+  // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).
+  if (body["theme_json"] === undefined && body["dyn"] !== undefined) return putFunnelOwnDyn(c, funnel, body["dyn"]);
+
+  const rawBody = body["theme_json"];
+  if (!isRecord(rawBody)) {
     return c.json(
       { error: "Validation failed", fields: { theme_json: "theme_json must be a JSON object" } },
       400,
     );
   }
 
+  let raw: Record<string, unknown> = rawBody;
   // 14 §14.3: same validation/versioning rules as the frame PUT. The §9.3
   // custom-hex palette rows are WARNINGS — they persist with the save.
   const validation = validateTheme(raw);
   if (validation.theme === null) {
     return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+  }
+  if (!isThemeIdRef(validation.theme)) {
+    if (raw["dyn"] !== undefined) {
+      const errors: Record<string, string> = {};
+      mergeThemeDyn(raw["dyn"], undefined, errors);
+      if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+    } else {
+      // C-34: an inline theme saved without the dyn group keeps the funnel's own style settings (editors that do not
+      // show them never clear them).
+      const stored = parsedJsonRecord(funnel.theme_json);
+      if (stored !== null && !("theme_id" in stored) && isRecord(stored["dyn"])) raw = { ...raw, dyn: stored["dyn"] };
+    }
   }
 
   // v3.1 §10.1 assignment write-path: theme_json may be a {theme_id}
@@ -324,6 +341,47 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   const bumped = await refreshFunnelFrame(c, funnel);
 
   const projection = await themeProjection(c.env.DB, funnel, raw, c.env.CACHE);
+  projection["bumped_variants"] = bumped;
+  return c.json(projection);
+}
+
+// C-34: PUT /funnels/:id/theme {dyn} — the funnel's own saved-theme style settings (message look, picture tiles…) for
+// a funnel with no saved theme. Only the named groups change; the rest of theme_json is kept as stored. Empty → NULL.
+async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, patch: unknown): Promise<Response> {
+  let stored = parsedJsonRecord(funnel.theme_json);
+  if (stored !== null && "theme_id" in stored) {
+    // FULL-V2 (C-34): a saved theme deleted after it was assigned is no saved theme. Every render already draws such
+    // a funnel as one with no theme (resolveTokens: an absent record degrades to the base design), so the first own
+    // setting replaces the dangling reference and the look changes only by that setting.
+    const ref = stored["theme_id"];
+    if (typeof ref !== "string" || await themeRecordExists(c.env.CACHE, ref)) {
+      return c.json({ error: "This funnel uses a saved theme. Change this setting on that theme." }, 409);
+    }
+    stored = null;
+  }
+  const errors: Record<string, string> = {};
+  const current = { dyn: isRecord(stored?.["dyn"]) ? stored["dyn"] : undefined };
+  const dyn = mergeThemeDyn(patch, current as Parameters<typeof mergeThemeDyn>[1], errors);
+  if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+  const next: Record<string, unknown> = { ...(stored ?? {}) };
+  delete next["dyn"];
+  if (dyn !== undefined) next["dyn"] = dyn;
+  const validation = validateTheme(next);
+  if (validation.theme === null) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+  const serialized = Object.keys(next).length === 0 ? null : JSON.stringify(next);
+  if ((funnel.theme_json ?? null) === serialized) {
+    const projection = await themeProjection(c.env.DB, funnel, stored, c.env.CACHE);
+    projection["bumped_variants"] = 0;
+    return c.json(projection);
+  }
+  // C-37: a classic-engine page never draws these settings, so its served bytes (content version included) stay as
+  // they are; a dyn-engine page refreshes like any theme change.
+  const dynEngine = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id);
+  await c.env.DB.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?")
+    .bind(serialized, funnel.id)
+    .run();
+  const bumped = dynEngine === false ? 0 : await refreshFunnelFrame(c, funnel);
+  const projection = await themeProjection(c.env.DB, funnel, serialized === null ? null : next, c.env.CACHE);
   projection["bumped_variants"] = bumped;
   return c.json(projection);
 }

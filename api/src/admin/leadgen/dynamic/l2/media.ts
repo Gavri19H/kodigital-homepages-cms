@@ -56,7 +56,8 @@ function html(): string {
 
 // The studio scopes each group's script inside its island. Only read the
 // palette when populating, after the island has initialized it.
-const script = String.raw`
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => String.raw`
   function control(root, name) {
     return root.querySelector('[data-l2="media-' + name + '"]');
   }
@@ -234,8 +235,46 @@ const script = String.raw`
     return previous && kind === (previous.kind || '') && kind !== 'emoji' && kind !== 'icon' ? previous : null;
   }
 
-  function collectItems(node, root, media) {
-    var items = media.items || Object.create(null);
+${v2 ? String.raw`  // W2-I: the new editor does not repopulate this group when the Answers table
+  // renames a saved value, so its rows can still carry the values drawn at
+  // selection (e.g. option_1 after the answer became "yes"). Re-key a stale row
+  // to the answer now at its position, add rows for new answers, and drop the
+  // rest, keeping each row's controls exactly as the operator left them.
+  function syncRows(node, root) {
+    var rows = control(root, 'rows');
+    var current = Array.prototype.slice.call(root.querySelectorAll('[data-l2="media-row"]'));
+    var choices = node.choices || [];
+    var values = choices.map(function (choice) { return String(choice.value); });
+    var stale = current.some(function (row, i) { return row.getAttribute('data-value') !== values[i]; });
+    if (!stale && current.length === values.length) { return; }
+    var byValue = Object.create(null);
+    current.forEach(function (row) {
+      var value = row.getAttribute('data-value');
+      if (values.indexOf(value) !== -1) { byValue[value] = row; }
+    });
+    var template = control(root, 'template').content.querySelector('[data-l2="media-row"]');
+    var next = choices.map(function (choice, i) {
+      var value = values[i];
+      var row = byValue[value];
+      var old = current[i];
+      if (!row && old && values.indexOf(old.getAttribute('data-value')) === -1) {
+        row = old;
+        row.setAttribute('data-value', value);
+      }
+      if (row) {
+        control(row, 'label').textContent = choice.label || 'Answer';
+        return row;
+      }
+      row = template.cloneNode(true);
+      fillRow(row, choice, {});
+      return row;
+    });
+    current.forEach(function (row) { if (next.indexOf(row) === -1 && row.parentNode) { row.parentNode.removeChild(row); } });
+    next.forEach(function (row) { rows.appendChild(row); });
+  }
+
+` : ""}  function collectItems(node, root, media) {
+${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.create(null);
     var kept = Object.create(null);
     // The Answers editor can remove an answer before this block repopulates.
     var values = (node.choices || []).map(function (choice) { return String(choice.value); });
@@ -315,5 +354,6 @@ export const groups: DynInspectorGroup[] = [{
   tab: "content",
   title: "Answer media",
   html,
-  script,
+  script: scriptFor(false),
+  v2Script: scriptFor(true),
 }];
