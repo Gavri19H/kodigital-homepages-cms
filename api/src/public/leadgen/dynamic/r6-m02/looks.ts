@@ -25,12 +25,12 @@ export type M02LookEntry = typeof M02_LOOK_ENTRIES[number];
 // the editor opens for it. test/r6-M02-looks.test.ts keeps this equal to the engine's map.
 // FULL-INT: regenerated from the merged type maps (P04 Contact routes, P07 containers joined).
 export const M02_TYPE_MAP: Readonly<Record<string, string>> = {
-  "Stack?children.0.type=NameFieldsGroup&children.1.type=EmailInputQuestion&children.2.type=PhoneInputQuestion": "part-contact",
-  "Stack?children.0.type=NameFieldsGroup&children.1.type=PhoneInputQuestion&children.2.type=EmailInputQuestion": "part-contact",
-  "Stack?children.0.type=EmailInputQuestion&children.1.type=NameFieldsGroup&children.2.type=PhoneInputQuestion": "part-contact",
-  "Stack?children.0.type=EmailInputQuestion&children.1.type=PhoneInputQuestion&children.2.type=NameFieldsGroup": "part-contact",
-  "Stack?children.0.type=PhoneInputQuestion&children.1.type=NameFieldsGroup&children.2.type=EmailInputQuestion": "part-contact",
-  "Stack?children.0.type=PhoneInputQuestion&children.1.type=EmailInputQuestion&children.2.type=NameFieldsGroup": "part-contact",
+  "Stack?children.0.type=NameFieldsGroup&children.1.type=EmailInputQuestion&children.2.type=PhoneInputQuestion&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
+  "Stack?children.0.type=NameFieldsGroup&children.1.type=PhoneInputQuestion&children.2.type=EmailInputQuestion&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
+  "Stack?children.0.type=EmailInputQuestion&children.1.type=NameFieldsGroup&children.2.type=PhoneInputQuestion&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
+  "Stack?children.0.type=EmailInputQuestion&children.1.type=PhoneInputQuestion&children.2.type=NameFieldsGroup&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
+  "Stack?children.0.type=PhoneInputQuestion&children.1.type=NameFieldsGroup&children.2.type=EmailInputQuestion&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
+  "Stack?children.0.type=PhoneInputQuestion&children.1.type=EmailInputQuestion&children.2.type=NameFieldsGroup&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch": "part-contact",
   "QuestionHeadline": "part-headline",
   "Subheadline": "part-subheadline",
   "TextBlock": "part-text",
@@ -75,6 +75,8 @@ export const M02_TYPE_MAP: Readonly<Record<string, string>> = {
   "Stack?props.dyn.scratch": "part-scratch",
   "GridContainer?props.dyn.scratch": "part-scratch",
   "Columns?props.dyn.scratch": "part-scratch",
+  "Columns?props.dyn.scratch.cover": "part-columns",
+  "GridContainer?props.dyn.scratch.cover": "part-grid",
   "CardPanel?props.dyn.scratch": "part-scratch",
   "PlanStages": "part-plan-stages",
   "Story": "part-story",
@@ -100,17 +102,23 @@ export function lookEntryOf(typeMap: Readonly<Record<string, string>>, node: { t
     var rank = terms.every(function (term) { return term.indexOf("=") >= 0; }) ? 2 : 1;
     var length = 0;
     for (var i = 0; i < terms.length; i++) {
-      var equals = terms[i]!.indexOf("=");
-      if (equals === 0 || !terms[i]) return;
-      length += equals < 0 ? terms[i]!.length : equals;
+      // "!path" needs the path absent (engine.ts resolveEntry, FULL-INT2).
+      var absent = terms[i]!.charAt(0) === "!";
+      var path = absent ? terms[i]!.slice(1) : terms[i]!;
+      var equals = path.indexOf("=");
+      if (equals === 0 || !path || (absent && equals > 0)) return;
+      length += equals < 0 ? path.length : equals;
     }
     if (rank < bestRank || (rank === bestRank && length <= bestLength)) return;
     var matches = terms.every(function (term) {
+      var not = term.charAt(0) === "!";
+      if (not) term = term.slice(1);
       var at = term.indexOf("=");
       var value = term.slice(0, at < 0 ? undefined : at).split(".").reduce<unknown>(function (parent, field) {
         return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
           ? (parent as Record<string, unknown>)[field] : undefined;
       }, node);
+      if (not) return value === undefined;
       if (value === undefined) return false;
       return at < 0 ? value !== null && value !== false : String(value) === term.slice(at + 1);
     });
