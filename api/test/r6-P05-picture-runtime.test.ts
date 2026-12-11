@@ -7,7 +7,7 @@ import { handleAdminAiImage } from "../src/admin/ai-image";
 import { listPresets } from "../src/admin/ai-presets";
 import { uploadMediaHandler } from "../src/admin/media-crud-handlers";
 import type { Env } from "../src/env";
-import { renderComponent } from "../src/public/leadgen/components/presets";
+import { renderComponent, renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
@@ -111,3 +111,17 @@ it.skipIf(!hasSqlite)("passes count, shape and saved style to the real CMS gener
     expect(applied).toHaveBeenCalledWith(picked.storage_key);
   } finally { upstream.mockRestore(); db.close(); }
 }, 30_000);
+
+it("shows the selected site logo and measured height in each full-editor render while preserving the classic picture", () => {
+  const node = { ...image, props: { ...image.props, source: "auto_logo" }, design_overrides: { size: { height: { custom_px: 252 } } } };
+  const context = { headline_text: "", subheadline_text: null, picture_branding: { logo_url: "/media/brand.png", site_name: "Walking" } };
+  const render = () => renderSectionComponents([node], getFunnelDesign(), context);
+  for (const html of [render(), withPlainMediaUrls(render)]) {
+    expect(html).toContain("/media/brand.png");
+    expect(html).toContain("height:252px");
+    expect(html).not.toContain('data-placeholder="true"');
+  }
+  expect(renderComponent(node, getFunnelDesign())).toContain('data-placeholder="true"');
+  const movie = { ...image, props: { ...image.props, dyn: { media: { kind: "video", video: "walk.mp4" } } } };
+  expect(withPlainMediaUrls(() => renderSectionComponents([movie], getFunnelDesign(), context))).toContain('src="/media/walk.mp4"');
+});

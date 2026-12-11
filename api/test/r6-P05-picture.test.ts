@@ -168,3 +168,20 @@ it("shows a saved tap destination and edits only links.other, retaining per-devi
   ui.finish(withDyn({ button_action: { ...action, links: { ...action.links, other: "/second" } } }));
   validBad(withDyn({ button_action: { do: "link", links: { other: "javascript:bad" } } }));
 });
+it("switches media kind to the site logo, clearing video and retaining the original picture", () => {
+  const ui = open("content/show", withDyn({ media: { kind: "video", video: "walk.mp4", loop: false }, picture: { shadow: "soft" } }));
+  expect(ui.button("Video").getAttribute("aria-pressed")).toBe("true");
+  ui.button("Site logo").click();
+  const expected = withDyn({ picture: { shadow: "soft" } });
+  expected.props!.source = "auto_logo";
+  ui.finish(expected);
+  validBad(withDyn({ media: { kind: "video", video: "walk.png" } }));
+});
+it("reads a measured picture height and preserves unrelated dimensions when switching to Auto", () => {
+  const node = { ...saved(), design_overrides: { size: { width: "m" as const, height: { custom_px: 252 } } } };
+  const ui = open("style/height", node);
+  expect(ui.button("Custom (drag the edge)").getAttribute("aria-pressed")).toBe("true");
+  ui.button("Auto").click();
+  ui.finish({ ...node, design_overrides: { size: { width: "m" } } });
+  validBad({ ...node, design_overrides: { size: { height: { custom_px: 9999 } } } });
+});

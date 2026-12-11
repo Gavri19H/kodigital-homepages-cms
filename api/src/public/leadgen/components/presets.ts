@@ -40,7 +40,7 @@ import { mediaHtml, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "
 import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
-import { withPartHeight } from "../dynamic/r6-m04/height";
+import { partHeightCss, withPartHeight } from "../dynamic/r6-m04/height";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -136,6 +136,8 @@ import {
 } from "../../../leadgen/vehicles/props";
 import { cfTransform, inPlainMediaScope, srcsetWidths } from "../../templates/responsive-img";
 import { croppedPictureAttrs } from "../dynamic/l2/media";
+import { renderAuthoredPicture } from "../dynamic/r6-p05/picture-display";
+import type { SiteBranding } from "../../../leadgen/branding";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
 
 // ---------------------------------------------------------------------------
@@ -315,6 +317,8 @@ export interface LeadgenSectionDesignOverrides {
 // renderSectionComponents argument (03 §3.4). A legacy call site that omits
 // it renders byte-identically to the pre-v2.5 output.
 export interface LeadgenSectionRenderCtx {
+  /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
+  picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
   // §3.4 canonical text — the Section row's headline/subheadline columns. A
   // BOUND QuestionHeadline/Subheadline node renders THIS text (escaped exactly
   // like props.text is), never its own props.
@@ -6088,8 +6092,17 @@ function renderComponentMarkup(
       return renderLegalNote(node, design, state?.ctx);
     case "TextBlock":
       return renderTextBlock(node, design, state?.ctx);
-    case "ImageBlock":
-      return renderImageBlock(node, design);
+    case "ImageBlock": {
+      const ctx = state?.ctx;
+      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design);
+      const brand = ctx.picture_branding;
+      const picture = brand && node.props?.source === "auto_logo"
+        ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
+        : node;
+      // The one height mechanism (M04 dynamic/r6-m04/height.ts): the same CSS length its min-height draws.
+      const height = partHeightCss(picture);
+      return renderAuthoredPicture(picture, renderImageBlock(picture, design), height);
+    }
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
     case "Stack":

@@ -86,7 +86,8 @@ function mount(props: Record<string, unknown>, answer: number, variables?: objec
   const frames: Array<(now: number) => void> = [];
   const window = { addEventListener: document.addEventListener,
     dispatchEvent: (event: { type: string; detail?: unknown }) => document.root.fire(event.type, { detail: event.detail } as Partial<MiniEvent> & { detail?: unknown }),
-    __LG_DYN__: { register: (name: string, incoming: object) => { packs[name] = incoming; },
+    // The real runtime (dynamic/client/registry.ts) always carries an actions table (l1-calc adds restart_timer).
+    __LG_DYN__: { actions: Object.create(null) as Record<string, unknown>, register: (name: string, incoming: object) => { packs[name] = incoming; },
     c: (hook: string, field: string) => packs["l1-calc"]?.[hook]?.(field),
     vars: (ref: string) => ref === "answer:heightCm" ? answer : undefined } };
   const scope = { window, document, location: { href: "https://example.test/lg/walk?utm_source=wire" },

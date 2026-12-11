@@ -8,7 +8,7 @@ export const pictureWidget: InspectorWidgetDef = {
     kind: "script", html: () => "",
     script: String.raw`
   var photoEditor = window.__LG_INSPECTOR__;
-  var pictureGroup = 'props.dyn.picture.', actionPath = 'props.dyn.button_action';
+  var pictureGroup = 'props.dyn.picture.', mediaPath = 'props.dyn.media', actionPath = 'props.dyn.button_action';
   function photoEl(tag, text) {
     var el = document.createElement(tag);
     if (text !== undefined) el.textContent = text;
@@ -102,6 +102,33 @@ export const pictureWidget: InspectorWidgetDef = {
       writePath(scratch, actionPath, next);
     };
   }
+  function mountSource(slot, ctx) {
+    var source, edited = false, file, pick, panel;
+    var options = ['Picture', 'Site logo', 'Video', 'Moving picture'];
+    var paint = photoChoices(slot, options, function (value) { source = value; edited = true; panel.hidden = source !== 'Video'; photoEditor.onInput(ctx.controlId); });
+    panel = photoEl('div'); slot.appendChild(panel); file = photoInput(panel, 'Video file', 'text', 'data-p05-video');
+    file.placeholder = 'Media library video key';
+    pick = photoButton(panel, 'Choose video', function () {
+      if (typeof openMediaPicker !== 'function') return;
+      openMediaPicker({ input: file, onpick: function () { file.dispatchEvent(new Event('change', { bubbles: true })); } });
+    });
+    var touch = function () { edited = true; }; file.addEventListener('input', touch); file.addEventListener('change', touch);
+    slot.readPhoto = function (rec) {
+      var media = readPath(rec, mediaPath) || {}; edited = false;
+      source = readPath(rec, 'props.source') === 'auto_logo' ? 'Site logo' : media.kind === 'video' ? 'Video' : media.kind === 'moving' ? 'Moving picture' : 'Picture';
+      paint(source); panel.hidden = source !== 'Video'; file.value = media.video || ''; pick.disabled = typeof openMediaPicker !== 'function';
+    };
+    slot.savePhoto = function (scratch) {
+      if (!edited) return;
+      var old = readPath(scratch, mediaPath), props = scratch.props || {};
+      if (source === 'Site logo') { writePath(scratch, 'props.source', 'auto_logo'); writePath(scratch, mediaPath, undefined); return; }
+      if (props.source === 'auto_logo') writePath(scratch, 'props.source', 'media');
+      if (source === 'Picture') { writePath(scratch, mediaPath, undefined); return; }
+      var media = Object.assign({}, old, { kind: source === 'Video' ? 'video' : 'moving' });
+      if (media.kind === 'video') media.video = file.value.trim();
+      writePath(scratch, mediaPath, media);
+    };
+  }
   function mountCrop(slot, ctx) {
     var draft, original, fields = {}, panel = photoEl('div');
     var toggle = photoButton(slot, 'Crop and focus point', function () { panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', String(!panel.hidden)); });
@@ -167,6 +194,7 @@ export const pictureWidget: InspectorWidgetDef = {
     mount: function (slot, ctx) {
       var mode = ctx.config.mode;
       if (mode === 'tap') mountTap(slot, ctx);
+      if (mode === 'show') mountSource(slot, ctx);
       if (mode === 'crop') mountCrop(slot, ctx);
       if (mode === 'changes' || mode === 'sound') mountToggle(slot, ctx, mode === 'changes');
       if (mode === 'rows') mountPhotoRows(slot, ctx);

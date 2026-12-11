@@ -27,6 +27,7 @@ function validateAi(value: unknown): DynIssue[] {
   return problems;
 }
 function previewVideo(value: unknown, node: Record<string, unknown>, html: string): string {
+  if (html.includes("data-p05-manual-video")) return html;
   const props = node.props;
   const media = record(props) && record(props.dyn) ? props.dyn.media : undefined;
   if (value !== false || !record(media)) return html;

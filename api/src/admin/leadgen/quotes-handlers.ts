@@ -6148,8 +6148,8 @@ export function renderComposedVariantPreview(
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  const css = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0
-    ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
+  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
+  const css = dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
 
   // ONE body renderer for every mode: renderQuoteFrame when a frame resolves,
   // the byte-pinned legacy shell otherwise (the same §13.1 serve fork).
@@ -6217,6 +6217,7 @@ export function renderComposedVariantPreview(
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     input.vehicle ?? null,
+    dynamicPage ? input.siteBranding ?? null : undefined,
   );
 
   if (input.mode === "all") {

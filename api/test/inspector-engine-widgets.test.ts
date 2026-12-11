@@ -7,10 +7,10 @@ describe("inspector widget registry", () => {
   // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
   // FULL-INT: pin = the real registry after the R6 slice merges (36 + 46 reserved r6-<slice> ids registered by the 21
   // merged slices M01–M08, P02, P04, P06, P07, P09–P17). Each slice registers its widgets/r6/<slice>-ids.ts in order.
-  it("loads all 82 widgets in contract order with their owner lanes", () => { // contract INT-M18 union + R6 slices
+  it("loads all 88 widgets in contract order with their owner lanes", () => { // contract INT-M18 union + R6 slices
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(82); // FULL-INT: pin = real registry (36 + 46 R6)
+    expect(widgets).toHaveLength(88); // FULL-FI: pin = real registry (36 + 52 R6: + r6-p05 x3, + r6-p08 x3)
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -66,12 +66,18 @@ describe("inspector widget registry", () => {
       ["r6-p04", "3"],
       ["r6-p04-2", "3"],
       ["r6-p04-3", "3"],
+      ["r6-p05", "4"], // FULL-FI: P05 merged (highlight, picture, icon list)
+      ["r6-p05-2", "4"],
+      ["r6-p05-3", "4"],
       ["r6-p06", "4"],
       ["r6-p06-2", "4"],
       ["r6-p06-3", "4"],
       ["r6-p07", "4"],
       ["r6-p07-2", "4"],
       ["r6-p07-3", "4"],
+      ["r6-p08", "4"], // P08 merged in full-int (a0abef42) without this pin; FULL-FI sets the real registry
+      ["r6-p08-2", "6a"],
+      ["r6-p08-3", "7a"],
       ["r6-p09", "4"],
       ["r6-p09-2", "4"],
       ["r6-p09-3", "4"],
@@ -108,6 +114,6 @@ describe("inspector widget registry", () => {
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
     // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-    expect(inspectorWidgets()).toHaveLength(82); // FULL-INT: pin = real registry (36 + 46 R6)
+    expect(inspectorWidgets()).toHaveLength(88); // FULL-FI: pin = real registry (36 + 52 R6: + r6-p05 x3, + r6-p08 x3)
   });
 });

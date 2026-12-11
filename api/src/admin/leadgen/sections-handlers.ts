@@ -37,6 +37,7 @@ import {
   renderQuoteFrame,
 } from "../../public/leadgen/designs/frame";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
+import { picturePreviewBranding } from "./picture-preview-branding";
 // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge used just
 // below (resolveFrameComposition's own inputs) to find a footer's picked
 // legal-links leg before resolveSiteBranding runs.
@@ -2657,6 +2658,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     ? themeTokens?.theme_controls ?? frame.composition?.effectiveTokens.theme_controls
     : themeTokens?.theme_controls;
   if (themeControls !== undefined) sectionCtx.theme_controls = themeControls;
+  if (body["picture_editor"] === true) {
+    const site = body["picture_site"], quote = body["picture_quote"], section = body["section_public_id"];
+    sectionCtx.picture_branding = frame?.branding ?? null;
+    if (!sectionCtx.picture_branding && flattenComponents(content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
+      sectionCtx.picture_branding = await picturePreviewBranding(c.env.DB, typeof section === "string" ? section : null,
+        typeof quote === "number" && Number.isSafeInteger(quote) ? quote : 0, typeof site === "string" && site ? site : undefined);
+    }
+  }
   // The design the UNIT renders under. theme_id (§10.6 "Preview theme" switcher) wins in both branches.
   // R5-B2: the unit-only tail now builds its stylesheet from the same themed design (unitDesign below), so the
   // markup and the sheet stay consistent; with no theme_id both are the plain `design`, byte-identical to before.

@@ -38,6 +38,9 @@ registerInspectorWidget({
   var M04_SELECTS = { DropdownQuestion: 1, SearchableDropdownQuestion: 1 };
   var m04Active = null; // { slot, qid, type } of the shown Height control, else null
   var m04Handle = null, m04Doc = null, m04Observer = null, m04Dragging = false, m04Queued = false;
+  // A part can show two Height controls on the same stored field (the picture's Style › Height and its
+  // More placement › Height): the handle follows the one last used, and an edit repaints the other.
+  var m04Last = null;
 
   function m04Snap(px) {
     return Math.max(M04_MIN, Math.min(M04_MAX, Math.round(px / M04_GRID) * M04_GRID));
@@ -74,7 +77,19 @@ registerInspectorWidget({
     slot.m04Hint = false;
     m04Paint(slot);
     onInput(slot.m04ControlId);
+    m04Siblings(slot).forEach(function (other) {
+      other.m04Value = slot.m04Value === undefined ? undefined : cloneRecord(slot.m04Value);
+      other.m04Hint = false;
+      m04Paint(other);
+    });
     return true;
+  }
+  function m04Siblings(slot) {
+    var entry = slot.closest('[data-insp-entry]');
+    if (!entry) return [];
+    return Array.prototype.filter.call(entry.querySelectorAll('[data-insp-widget-slot="' + M04_ID + '"]'), function (other) {
+      return other !== slot && other.m04ControlId;
+    });
   }
 
   // --- canvas: the bottom-edge handle of the selected part -------------------------------------------------
@@ -215,7 +230,8 @@ registerInspectorWidget({
   }
   function m04Follow() {
     // Every panel populate: show the handle only while this part's Height control is on screen.
-    var slot = panel && activeRecord && panel.querySelector('[data-insp-widget-slot="' + M04_ID + '"]');
+    var slots = panel && activeRecord ? Array.prototype.slice.call(panel.querySelectorAll('[data-insp-widget-slot="' + M04_ID + '"]')) : [];
+    var slot = slots.indexOf(m04Last) >= 0 ? m04Last : slots[0];
     m04Active = slot && slot.m04ControlId ? { slot: slot, qid: activeRecord.question_id, type: activeRecord.type } : null;
     m04Queue();
   }
@@ -228,6 +244,8 @@ registerInspectorWidget({
         var button = event.target.closest('[data-insp-option]');
         if (!button || button.disabled || populating) return;
         var caption = button.getAttribute('data-insp-option');
+        m04Last = slot;
+        if (m04Active && m04Active.slot !== slot) m04Active = { slot: slot, qid: m04Active.qid, type: m04Active.type };
         if (caption === M04_CUSTOM) {
           // Custom has no fixed value: the canvas drag supplies the pixels.
           if (m04Caption(slot.m04Value) !== M04_CUSTOM) { slot.m04Hint = true; m04Paint(slot); }
