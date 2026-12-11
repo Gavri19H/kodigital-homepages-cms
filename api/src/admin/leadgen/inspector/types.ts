@@ -213,7 +213,12 @@ export interface InspectorWidgetDef {
 }
 
 /** C2: renderInspectorV2(ctx, options). Absent entries = every part entry (today's output, byte-identical). */
-export interface InspectorRenderOptions { entries?: readonly string[] }
+export interface InspectorRenderOptions {
+  entries?: readonly string[];
+  /** X11 (R13 speed): the served Studio page only — #lg-inspector-bootstrap is filled from the cached widget chunk file
+   *  (adapter.ts lazyWidgetChunkFile) and the record-independent panel markup is built once per isolate. */
+  served?: boolean;
+}
 
 /** Type map key grammar (C3), documented here; TYPE_MAPS stay Record<string, string>:
  *  "Type" | "Type:kind" (props.kind) | "Type?a.b" (path holds a value that is not null/false) | "Type?a.b=v" (String(value) === v). */

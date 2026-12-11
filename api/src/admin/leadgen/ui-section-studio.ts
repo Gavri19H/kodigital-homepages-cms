@@ -3963,7 +3963,7 @@ export function renderSectionStudio(
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks())}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks())}${renderInspectorV2(inspector, lazyWidgetsUrl ? { entries: STUDIO_INSPECTOR_ENTRIES, served: true } : { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
     return studioModules.filter(mod => mod.region === region).map(mod =>

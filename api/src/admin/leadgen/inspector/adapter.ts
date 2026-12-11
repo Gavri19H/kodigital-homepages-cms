@@ -56,17 +56,29 @@ function scriptRegistration(source: { script?: string }): string {
 /** The global the chunk file stores its code in; the inline inspector script evaluates it and deletes it. */
 export const LAZY_WIDGETS_GLOBAL = "__LG_INSPECTOR_WIDGETS__";
 
+// X11 (R13 speed): engine.ts provides the record-independent bootstrap JSON (#lg-inspector-bootstrap) the served page
+// reads from this file instead of its own HTML, so a repeat visit does not download it again.
+let chunkBootstrap: (() => string) | undefined;
+const BOOTSTRAP_ID = "lg-inspector-bootstrap";
+export function provideChunkBootstrap(source: () => string): void {
+  chunkBootstrap = source;
+  chunkMemo = undefined;
+}
+
 // One build per set of registered widgets (the registry only grows; tests may reset it).
 let chunkMemo: { defs: readonly InspectorWidgetDef[]; code: string; file: string; version: string } | undefined;
 function chunkBuild() {
-  const defs = inspectorWidgets().filter(isLazyWidget);
+  // The bootstrap describes every registered widget, so the file is rebuilt when any of them changes.
+  const defs = chunkBootstrap ? inspectorWidgets() : inspectorWidgets().filter(isLazyWidget);
   if (chunkMemo && chunkMemo.defs.length === defs.length && chunkMemo.defs.every((def, i) => def === defs[i])) return chunkMemo;
-  const code = defs.map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
-  const file = `window.${LAZY_WIDGETS_GLOBAL} = ${jsonForScriptTag(code)};\n`;
+  const code = defs.filter(isLazyWidget).map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
+  const file = `window.${LAZY_WIDGETS_GLOBAL} = ${jsonForScriptTag(code)};\n`
+    // X11: run just before the page's inline script, the file fills the page's empty #lg-inspector-bootstrap.
+    + (chunkBootstrap ? `(function (boot) {\n  if (boot && !boot.textContent) boot.textContent = ${JSON.stringify(chunkBootstrap())};\n}(typeof document === "object" && document ? document.getElementById(${JSON.stringify(BOOTSTRAP_ID)}) : null));\n` : "");
   // FNV-1a over the served file: a new chunk always gets a new URL.
   let hash = 0x811c9dc5;
   for (let i = 0; i < file.length; i++) hash = Math.imul(hash ^ file.charCodeAt(i), 0x01000193) >>> 0;
-  chunkMemo = { defs, code, file, version: hash.toString(16).padStart(8, "0") };
+  chunkMemo = { defs: defs.slice(), code, file, version: hash.toString(16).padStart(8, "0") };
   return chunkMemo;
 }
 

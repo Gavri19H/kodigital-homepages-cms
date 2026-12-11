@@ -116,7 +116,12 @@ async function open(id: string, search: string) {
   const location = { search, hash: "", href: "", reload: vi.fn() };
   const window = { location, addEventListener() {} };
   // The real island through first paint, then the real module mount (ui-section-studio.ts mountStudioModule).
-  const { ready } = runInNewContext(region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
+  // FULL-X11: the page's widget chunk file (its own <script src>) runs first, as in the browser; it also fills
+  // #lg-inspector-bootstrap, which the served page leaves empty.
+  const chunkUrl = /<script src="(\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js)"><\/script>/.exec(html)![1]!;
+  const chunk = await read(chunkUrl);
+  expect(chunk.status).toBe(200);
+  const { ready } = runInNewContext(await chunk.text() + "\n;" + region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
     "studioBooted = true; mountStudioModule('outline');" +
     "return { ready: loadUsage() }; }());", {
     document, window, URL, URLSearchParams, fetch, crypto, TextEncoder, setTimeout: vi.fn(), clearTimeout: vi.fn(),

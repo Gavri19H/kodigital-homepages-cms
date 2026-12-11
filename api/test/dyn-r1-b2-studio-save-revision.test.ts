@@ -5,6 +5,7 @@ import { showAsGroup } from "../src/admin/leadgen/dynamic/l7/show-as";
 import * as slots from "../src/admin/leadgen/dynamic/slots";
 import admin from "../src/admin/router";
 import { miniDocument, type MiniEvent } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 // R1 b2: "The editor never writes a value you did not change" (open + save without edits = no write;
@@ -66,7 +67,9 @@ async function openStudio(publicId: string, groups: string, inspector = true) {
   const end = script.indexOf("  renderDirtyIndicator();\n  updatePendingUi();", start);
   if (start < 0 || end < 0) throw new Error("Missing Studio bootstrap");
   const location = { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" };
-  runInNewContext(script.slice(start, end) + "}());", {
+  // FULL-X11: the new editor's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+  const chunk = inspector ? await servedWidgetChunk(document, env(db)) + "\n;" : "";
+  runInNewContext(chunk + script.slice(start, end) + "}());", {
     document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
     window: { location, addEventListener() {} },
   });

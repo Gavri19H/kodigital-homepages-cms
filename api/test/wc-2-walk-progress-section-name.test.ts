@@ -12,6 +12,7 @@ import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); ensureDynamicRegistered(); });
@@ -137,7 +138,9 @@ describe.skipIf(!hasSnapshot)("Outline › Section › Section name on a walk sc
       expect(end).toBeGreaterThan(start);
       const bindings = env(db);
       const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
-      const ui = runInNewContext(script.slice(start, end) +
+      // FULL-X11: the page's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+      const chunk = await servedWidgetChunk(document, bindings);
+      const ui = runInNewContext(chunk + "\n;" + script.slice(start, end) +
         "mountStudioModule('outline'); return { client: inspectorApi, submit: submitInspectorSection }; }());", {
         document, fetch, URL, URLSearchParams, crypto, TextEncoder, setTimeout() {}, clearTimeout() {},
         window: { document, location: new URL("https://studio.test" + route), addEventListener() {} },
