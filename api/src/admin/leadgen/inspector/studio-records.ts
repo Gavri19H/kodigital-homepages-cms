@@ -710,7 +710,9 @@ export function studioRecordsScript(): string {
         });
         return { dyn: dyn };
       },
-      shared: askSharedTheme
+      shared: askSharedTheme,
+      // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
+      assigned: function (row) { checkEngine(row); }
     });
   }
   // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
@@ -820,12 +822,16 @@ export function studioRecordsScript(): string {
   registerSavedTheme();
   // C-37: on a funnel whose page runs on the classic engine, the saved-theme style settings only the dyn engine draws
   // (message look, picture tiles, motion…) are hidden, with one note where each group of them was. Never a disabled row.
-  if (!Array.isArray(themeFunnels)) funnelContext().then(function (row) {
-    if (!row || !row.public_id) return;
-    return request('/funnels/' + encodeURIComponent(row.public_id) + '/engine').then(function (reply) {
+  // FULL-INT3: asked when the saved-theme record is first read (register's assigned hook), never at panel start, so a
+  // panel that opens no theme row makes no request.
+  var engineAsked = false;
+  function checkEngine(row) {
+    if (engineAsked || Array.isArray(themeFunnels) || !row || !row.public_id) return;
+    engineAsked = true;
+    request('/funnels/' + encodeURIComponent(row.public_id) + '/engine').then(function (reply) {
       if (reply.body && reply.body.dyn_engine === false) hideDynOnlyRows();
-    });
-  }).catch(function () {});
+    }).catch(function () { engineAsked = false; });
+  }
   function hideDynOnlyRows() {
     var boot = document.getElementById('lg-inspector-bootstrap');
     var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};

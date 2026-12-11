@@ -11,10 +11,11 @@ import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/i
 import { renderScreenNav, screenHostScript, STUDIO_SCREEN_ENTRIES, THEME_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/screen-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
+import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
 import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
-import { miniDocument, type MiniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, hasSqlite, page } from "./helpers/x06-a2-sqlite";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -54,6 +55,18 @@ function startV2(document: MiniDocument, env: ReturnType<typeof buildEnv>, reque
   const script = document.querySelectorAll("script").find(el => el.textContent.includes(THEME_MGR_SCRIPT))!.textContent;
   const v2 = script.slice(0, script.indexOf(THEME_MGR_SCRIPT));
   const window: Record<string, unknown> = { location: { hash: "", search: "?inspector=2" }, addEventListener() {}, localStorage: { getItem: () => null, setItem() {} } };
+  // mini-dom has no insertBefore; the browser's DOM does (C-35 puts its one note at the top of a theme screen panel).
+  for (const panel of document.querySelectorAll("[data-insp-entry]")) {
+    if (typeof (panel as unknown as { insertBefore?: unknown }).insertBefore === "function") continue;
+    Object.assign(panel, { insertBefore(node: MiniNode, ref: MiniNode | null) {
+      node.parentNode?.removeChild(node);
+      const at = ref ? panel.childNodes.indexOf(ref) : -1;
+      if (at < 0) return panel.appendChild(node);
+      panel.childNodes.splice(at, 0, node);
+      node.parentNode = panel;
+      return node;
+    } });
+  }
   runInNewContext(v2, {
     document, window, URLSearchParams, setTimeout, clearTimeout, Promise, MutationObserver: class { observe() {} disconnect() {} },
     fetch: (url: string, init: RequestInit = {}) => {
@@ -216,8 +229,14 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
         // Funnel connections and Test links, which move to the Connectors / Flow tabs when they open.
         expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES]);
         // theme_json is {"theme_id": …} only, so the screens edit that saved theme (owner "theme"), not an inline copy.
-        // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings with Object.assign(data.bindings, …).)
-        expect(v2).not.toContain("Object.assign(data.bindings,");
+        // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings to the inline format with
+        // Object.assign(data.bindings, …); since X3 (ruling 3b) the saved-theme script adds only its own Part defaults ›
+        // Buttons rows the same way, so the page carries exactly the saved-theme rewrite and never the inline one.)
+        const rewrites = (text: string) => text.match(/Object\.assign\(data\.bindings, [^\n]*\);/g) ?? [];
+        const [inlineRewrite] = rewrites(themeScreenClientScript("funnel-theme"));
+        expect(inlineRewrite).toBeDefined();
+        expect(v2).not.toContain(inlineRewrite!);
+        expect(rewrites(v2)).toEqual(rewrites(themeScreenClientScript("theme")));
         expect(v2).toContain("var updated = false;"); // the theme screen script is served
         const classic = await page(db, path);
         expect(panels(classic)).toEqual([]);
