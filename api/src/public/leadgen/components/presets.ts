@@ -5845,6 +5845,12 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
+  // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
+  for (const group of dynOptionGroups()) {
+    if (!group.markup || !Object.hasOwn(options, group.key)) continue;
+    if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
+    html = group.markup((options as Record<string, unknown>)[group.key], node, html);
+  }
   for (const group of dynOptionGroups()) {
     if (!Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;

@@ -4,7 +4,7 @@ import type { LgDynRuntime } from "../../client/hooks";
 import { parseTextFragments, type Spans } from "../../l1/client/fill";
 import { splitLinked } from "../../l2/shared/linked-words";
 import { ACTION_OPEN_POPUP, EVENT_DYN_VARS } from "../../shared/actions";
-import { isLegalWebUrl, type LegalLink, type LegalSettings } from "../model";
+import { hasLegalMarkup, isLegalWebUrl, matchLegalWords, type LegalLink, type LegalSettings } from "../model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 type LegalComponent = LgComponentConfig & { dyn?: { legal?: LegalSettings; vars?: { spans: Spans } } };
@@ -57,6 +57,52 @@ function makeLink(row: LegalLink, safeHref: RegExp | null): HTMLElement | null {
   }
 }
 
+// Rich copy: the server drew the note as safe inline html (legal/index.ts markup). Link the words inside its text
+// runs in place, keeping the bold, italic, paragraphs and the copy's own links. Each pass first turns a script-free
+// preview disclosure back into its words and only adds the links still missing (L1 may refill a run).
+function linkRichNote(root: HTMLElement, links: LegalLink[], safeHref: RegExp | null): void {
+  root.querySelectorAll("[data-lg-legal-preview]").forEach(preview => {
+    const words = preview.querySelector("summary")?.textContent ?? "";
+    preview.parentNode?.replaceChild(document.createTextNode(words), preview);
+  });
+  const drawn = new Set<string>();
+  root.querySelectorAll("[data-lg-legal-row]").forEach(el => drawn.add(el.getAttribute("data-lg-legal-row") ?? ""));
+  const runs: { node: Text; text: string; linked: boolean }[] = [];
+  const visit = (parent: Node, linked: boolean) => {
+    parent.childNodes.forEach(child => {
+      if (child.nodeType === Node.TEXT_NODE) runs.push({ node: child as Text, text: child.textContent ?? "", linked });
+      else if (child instanceof Element) {
+        visit(child, linked || child.tagName === "A" || child.hasAttribute("data-lg-legal-row"));
+      }
+    });
+  };
+  visit(root, false);
+  const rows = links.map((row, index) => ({ row, index })).filter(({ index }) => !drawn.has(String(index)));
+  const matches = matchLegalWords(runs, rows.map(({ row }) => row.label));
+  // One replacement per text run, built in reading order (a run can hold several linked phrases).
+  const bySegment = new Map<number, typeof matches>();
+  for (const match of matches) bySegment.set(match.segment, [...(bySegment.get(match.segment) ?? []), match]);
+  bySegment.forEach((list, segment) => {
+    const { node, text } = runs[segment]!;
+    const parent = node.parentNode;
+    if (!parent) return;
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const match of list) {
+      const { row, index } = rows[match.link]!;
+      const element = makeLink(row, safeHref);
+      if (!element) continue;
+      element.setAttribute("data-lg-legal-row", String(index));
+      if (match.start > cursor) fragment.appendChild(document.createTextNode(text.slice(cursor, match.start)));
+      fragment.appendChild(element);
+      cursor = match.start + row.label.length;
+    }
+    if (!cursor) return;
+    if (cursor < text.length) fragment.appendChild(document.createTextNode(text.slice(cursor)));
+    parent.replaceChild(fragment, node);
+  });
+}
+
 const sheet = document.createElement("style");
 sheet.textContent = `
 .lg-legal .lg-legal-link{color:var(--lg-legal-link-colour,inherit);font:inherit;cursor:pointer;text-decoration:underline}
@@ -90,6 +136,12 @@ window.__LG_DYN__.register("legal", {
     if (typeof raw !== "string") return;
     const pattern = root.getAttribute("data-legal-href-pattern");
     const safeHref = pattern ? new RegExp(pattern, root.getAttribute("data-legal-href-flags") ?? "") : null;
+    if (component.type === "LegalNote" && hasLegalMarkup(raw)) {
+      const drawRich = () => linkRichNote(root, links, safeHref);
+      if (raw.includes("{{")) notesWithValues.set(root, drawRich);
+      drawRich();
+      return;
+    }
     // Match the first occurrence in the authored text, even when an answer
     // displayed earlier in the note happens to contain the same words.
     const parts = splitLinked(raw, links.map(row => ({ words: row.label })));

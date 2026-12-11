@@ -34,6 +34,8 @@ export interface DynOptionGroupDef {
   // Script-free admin previews only (Studio canvas, preview pane): draw what the
   // visitor pack adds after boot. The visitor page markup never runs this.
   previewMarkup?(value: unknown, node: Record<string, unknown>, html: string): string;
+  // Every render (visitor page, Play, Studio canvas): redraw the part's own markup, before any previewMarkup.
+  markup?(value: unknown, node: Record<string, unknown>, html: string): string;
   // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15)
   valuePacks?(value: unknown): readonly string[];
   packs: string[];

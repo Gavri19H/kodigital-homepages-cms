@@ -5,14 +5,66 @@ import { resolvePickedLegalPageLinks } from "../../../../leadgen/branding";
 import type { PublicSiteVariables } from "../../../middleware";
 import { SAFE_HREF_RE } from "../../designs/frames";
 import { escapeHtml } from "../../../../editor/sanitize";
+import { sanitizeFrameInlineHtml } from "../../../../lib/inline-sanitizer";
 import { isSafeLinkUrl, splitLinked } from "../l2/shared/linked-words";
 import { registerDynOptionGroup, registerDynPublicRoute } from "../registry";
-import { readLegal } from "./model";
+import { hasLegalMarkup, matchLegalWords, readLegal, type LegalLink } from "./model";
 
 type PublicRouteContext = Context<{ Bindings: Env; Variables: PublicSiteVariables }>;
 
 function settings(value: unknown, node: Record<string, unknown>) {
   return readLegal(value, node, LEGAL_PAGE_TYPES, SAFE_HREF_RE);
+}
+
+function legalRaw(node: Record<string, unknown>): unknown {
+  const props = (node.props ?? {}) as { text?: unknown; html?: unknown };
+  return node.type === "TextBlock" ? props.text : props.html;
+}
+
+// The note's inner markup between its own opening tag and closing </div> (renderLegalNote).
+function noteInner(html: string): { start: number; end: number } | null {
+  const start = html.indexOf(">") + 1, end = html.lastIndexOf("</div>");
+  return start > 0 && end >= start ? { start, end } : null;
+}
+
+const disclosureMarkup = (words: string, text: string) =>
+  `<details class="lg-disclosure-wrap" data-lg-legal-preview><summary class="lg-legal-link lg-disclosure">${words}</summary>` +
+  `<div class="lg-disclosure-panel">${escapeHtml(text)}</div></details>`;
+
+// Rich legal copy (already the sanitized inline html): wrap each text pop-up's words in its disclosure, matching
+// words only inside text runs and outside the copy's own links, as the visitor pack does on the same markup.
+function richPreview(inner: string, links: readonly LegalLink[]): string {
+  const tokens = inner.split(/(<[^>]*>)/);
+  const segments: { text: string; linked: boolean; token: number }[] = [];
+  let depth = 0;
+  tokens.forEach((token, index) => {
+    if (index % 2 === 1) {
+      if (/^<a[\s>]/i.test(token)) depth++;
+      else if (/^<\/a\s*>/i.test(token)) depth = Math.max(0, depth - 1);
+    } else if (token) segments.push({ text: token, linked: depth > 0, token: index });
+  });
+  const matches = matchLegalWords(segments, links.map(link => sanitizeFrameInlineHtml(link.label)));
+  for (const match of [...matches].reverse()) {
+    const link = links[match.link]!;
+    if (link.to !== "text_popup") continue;
+    const segment = segments[match.segment]!;
+    const words = sanitizeFrameInlineHtml(link.label);
+    const text = tokens[segment.token]!;
+    tokens[segment.token] = text.slice(0, match.start) + disclosureMarkup(words, link.text) + text.slice(match.start + words.length);
+  }
+  // The HTML parser closes an open <p> at <details>, which would split the paragraph on the canvas. A paragraph that
+  // holds a disclosure is drawn as a block with a paragraph's own margins instead (same look, valid markup); the
+  // visitor pack inserts its disclosures into the real <p> through the DOM, where nesting is allowed.
+  let open = -1, holds = false;
+  tokens.forEach((token, index) => {
+    if (index % 2 === 0) { if (open >= 0 && token.includes("data-lg-legal-preview")) holds = true; return; }
+    if (/^<p>$/i.test(token)) { open = index; holds = false; }
+    else if (/^<\/p>$/i.test(token)) {
+      if (open >= 0 && holds) { tokens[open] = '<div data-lg-legal-p style="margin:1em 0">'; tokens[index] = "</div>"; }
+      open = -1;
+    }
+  });
+  return tokens.join("");
 }
 
 export function register(): void {
@@ -22,6 +74,15 @@ export function register(): void {
       const result = settings(value, node);
       return "code" in result ? [result] : [];
     },
+    // Rich copy saved by the older editor is drawn as the safe inline html (bold, italic, links, lists, paragraphs),
+    // never as literal tags. Plain copy keeps today's escaped text byte for byte.
+    markup(value, node, html) {
+      const raw = legalRaw(node);
+      if (node.type !== "LegalNote" || !hasLegalMarkup(raw) || "code" in settings(value, node)) return html;
+      const inner = noteInner(html);
+      if (!inner || html.slice(inner.start, inner.end) !== escapeHtml(raw)) return html;
+      return html.slice(0, inner.start) + sanitizeFrameInlineHtml(raw) + html.slice(inner.end);
+    },
     project(value, node) {
       const result = settings(value, node);
       return "code" in result ? undefined : result;
@@ -29,16 +90,20 @@ export function register(): void {
     previewMarkup(value, node, html) {
       const result = settings(value, node);
       if ("code" in result || !result.links?.some(link => link.to === "text_popup")) return html;
-      const props = node.props as { text?: string; html?: string };
-      const raw = node.type === "TextBlock" ? props.text : props.html;
+      const raw = legalRaw(node);
       if (typeof raw !== "string") return html;
-      const start = html.indexOf(">") + 1, end = html.lastIndexOf("</div>");
-      if (!start || html.slice(start, end) !== escapeHtml(raw)) return html;
+      const inner = noteInner(html);
+      if (!inner) return html;
+      const { start, end } = inner;
       const links = result.links;
+      if (node.type === "LegalNote" && hasLegalMarkup(raw) && html.slice(start, end) === sanitizeFrameInlineHtml(raw)) {
+        return html.slice(0, start) + richPreview(html.slice(start, end), links) + html.slice(end);
+      }
+      if (html.slice(start, end) !== escapeHtml(raw)) return html;
       const marked = splitLinked(raw, links.map(link => ({ words: link.label }))).map(part => {
         const link = part.link && links.find(row => row.label === part.text);
         if (link?.to !== "text_popup") return escapeHtml(part.text);
-        return `<details class="lg-disclosure-wrap" data-lg-legal-preview><summary class="lg-legal-link lg-disclosure">${escapeHtml(part.text)}</summary><div class="lg-disclosure-panel">${escapeHtml(link.text)}</div></details>`;
+        return disclosureMarkup(escapeHtml(part.text), link.text);
       }).join("");
       return html.slice(0, start) + marked + html.slice(end);
     },

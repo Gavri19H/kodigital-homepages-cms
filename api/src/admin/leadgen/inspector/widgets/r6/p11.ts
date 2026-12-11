@@ -730,13 +730,59 @@ registerInspectorWidget({
     input.value = typeof review[key] === 'string' ? review[key] : '';
     input.addEventListener('input', function (event) {
       event.stopPropagation();
-      if (input.value === '' && (key === 'photo' || key === 'date' || key === 'country')) delete review[key];
+      if (input.value === '' && (key === 'date' || key === 'country')) delete review[key];
       else review[key] = input.value;
       rvEdited(view);
     });
     var box = rvEl('label', '');
     box.appendChild(rvEl('span', label, { class: 'form-label' }));
     box.appendChild(input);
+    parent.appendChild(box);
+  }
+  // The review photo comes from the Studio's picture picker, Upload or Library (as P02's answer pictures open it); the
+  // row stores the picked media key (dynamic/reviews/model.ts accepts media keys only), never a typed file name.
+  function rvPhoto(view, parent, review, index) {
+    var box = rvEl('div', '', { 'data-r6-review-photo': String(index), role: 'group', 'aria-label': 'Photo ' + (index + 1) });
+    box.appendChild(rvEl('span', 'Photo', { class: 'form-label' }));
+    if (review.photo && typeof mediaSrc === 'function') {
+      var preview = rvEl('img', '', { src: mediaSrc(review.photo), alt: '' });
+      preview.style.cssText = 'display:block;width:40px;height:40px;border-radius:50%;object-fit:cover;margin:0 0 4px';
+      box.appendChild(preview);
+    }
+    var service = window.__LG_INSPECTOR__.studio;
+    var usable = !!(service && service.openMediaPicker);
+    function open(action) {
+      if (!usable) return;
+      var owner = service.selected();
+      var input = rvEl('input', '', { type: 'hidden' });
+      input.value = review.photo || '';
+      service.openMediaPicker({ input: input, onpick: function () {
+        if (service.selected() !== owner || !input.value || view.rows[index] !== review) return;
+        review.photo = input.value;
+        rvDraw(view); rvEdited(view);
+      } });
+      var dialog = document.getElementById('lg-media-picker');
+      var trigger = dialog && dialog.querySelector(action === 'Upload' ? '[data-ai-upload]' : '[data-picture-library]');
+      var tab = trigger && trigger.closest('[role="tabpanel"]');
+      var tabButton = tab && document.getElementById(tab.getAttribute('aria-labelledby'));
+      if (tabButton) tabButton.click();
+      if (action === 'Upload' && dialog && typeof dialog.chooseLibraryFiles === 'function') dialog.chooseLibraryFiles(true);
+      else if (trigger) trigger.click();
+    }
+    var row = rvEl('div', '', { class: 'studio-pair' });
+    var upload = rvButton(row, 'Upload', 'Upload photo ' + (index + 1), function () { open('Upload'); });
+    upload.setAttribute('data-r6-review-photo-upload', String(index));
+    var library = rvButton(row, 'Library', 'Choose photo ' + (index + 1) + ' from the Library', function () { open('Library'); });
+    library.setAttribute('data-r6-review-photo-pick', String(index));
+    if (!usable) upload.disabled = library.disabled = true;
+    if (review.photo) {
+      library.setAttribute('title', review.photo);
+      rvButton(row, 'Remove photo', 'Remove photo ' + (index + 1), function () {
+        delete review.photo;
+        rvDraw(view); rvEdited(view);
+      }).setAttribute('data-r6-review-photo-remove', String(index));
+    }
+    box.appendChild(row);
     parent.appendChild(box);
   }
   function rvDraw(view) {
@@ -755,7 +801,7 @@ registerInspectorWidget({
       item.appendChild(starBox);
       rvText(view, item, review, 'text', 'Text', index, true);
       rvText(view, item, review, 'name', 'Name', index);
-      rvText(view, item, review, 'photo', 'Photo (media library file)', index);
+      rvPhoto(view, item, review, index);
       rvText(view, item, review, 'date', 'Date', index);
       rvText(view, item, review, 'country', 'Country', index);
       var verified = rvEl('input', '', { type: 'checkbox', 'aria-label': 'Verified tag ' + (index + 1) });

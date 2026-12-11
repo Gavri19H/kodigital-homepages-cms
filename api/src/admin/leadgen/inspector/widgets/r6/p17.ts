@@ -585,17 +585,9 @@ const shared = String.raw`
 
 // r6-p17: config.path = one stored path of the record (text, or chips through options/stored); config.via = a chips
 // picker that mirrors another control (a pick presses that control's option, so only that control writes);
-// config.view = a screen-only switch that shows the element it names. Collect writes config.path only when changed.
+// config.view = a screen-only switch that shows the element it names; config.display = read-only chips that show the
+// saved value (and follow the control config.follows names on screen). Collect writes config.path only when changed.
 const fieldScript = String.raw`
-  // C-14: show the key fields of one key set (test / live) without touching the offer's mode.
-  function p17ShowKeys(selector, mode) {
-    var card = document.querySelector(selector);
-    if (!card || !mode) return;
-    card.setAttribute('data-keys-for', mode);
-    Array.prototype.forEach.call(card.querySelectorAll('[data-l8-key] .form-label'), function (label) {
-      label.textContent = label.textContent.replace(/\((test|live)\)\s*$/, '(' + mode + ')');
-    });
-  }
   function p17Mirror(id, label) {
     var target = p17Field(id);
     var button = target && target.querySelector('[data-insp-option="' + label + '"]');
@@ -641,15 +633,33 @@ const fieldScript = String.raw`
           button.setAttribute('data-p17-option', option);
           button.setAttribute('aria-pressed', 'false');
           button.addEventListener('click', function () {
+            if (config.display) return;
             if (config.via) { if (p17Mirror(config.via, option)) view.press(option); return; }
-            if (config.keys) { view.press(option); p17ShowKeys(config.keys, config.stored[config.options.indexOf(option)]); return; }
             view.press(option);
             inspector.onInput(ctx.controlId);
           });
+          if (config.display) { button.disabled = true; button.setAttribute('aria-disabled', 'true'); }
           group.appendChild(button);
           return button;
         });
         slot.appendChild(group);
+        if (config.display) {
+          // C-14: one key set serves test and live, so this shows the mode and Plans › Mode changes it.
+          var note = document.createElement('p');
+          note.className = 'form-help';
+          note.setAttribute('data-p17-display-note', '');
+          note.textContent = 'These keys are used in test and live. Change the mode in Plans › Mode.';
+          slot.appendChild(note);
+          if (config.follows) {
+            document.addEventListener('click', function (event) {
+              var picked = event.target && event.target.closest ? event.target.closest('[data-insp-option]') : null;
+              var field = picked && picked.closest('[data-insp-control]');
+              if (!field || field.getAttribute('data-insp-control') !== config.follows || picked.disabled) return;
+              var option = picked.getAttribute('data-insp-option');
+              if (config.options.indexOf(option) !== -1) view.press(option);
+            }, true);
+          }
+        }
         return;
       }
       var input = view.input = document.createElement('input');
@@ -680,7 +690,7 @@ const fieldScript = String.raw`
     collect: function (scratch, slot) {
       var view = slot.p17;
       var config = view.config;
-      if (config.view || config.via || config.keys) return;
+      if (config.view || config.via || config.display) return;
       if (view.buttons) {
         var pressed = view.buttons.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
         var option = pressed ? pressed.getAttribute('data-p17-option') : null;
