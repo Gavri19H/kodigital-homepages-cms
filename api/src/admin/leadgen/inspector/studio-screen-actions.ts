@@ -264,6 +264,85 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     run(ctx, one('[data-studio-events-clear]'), 'There is no event list on this page.', true);
   });
 
+  // ---- FULL-INT2: the panels' text, select and switch rows drive the Studio's own control for the same command ----
+  // (studio/add-part.ts, library-box.ts, outline.ts, preview.ts, play.ts): a typed value, a picked option or a switch is
+  // copied to that control and its own input / change listeners run, so the Studio does exactly what it does today.
+  function rowInput(controlId) {
+    var row = field(controlId);
+    return row && row.querySelector('input, select, textarea');
+  }
+  // Returns the row's handler; each command is registered by its literal id below.
+  function forward(controlId, selector, events) {
+    function apply(ctx) {
+      var mine = rowInput(controlId), native = one(selector);
+      if (!mine) return;
+      if (!native) { say(ctx || { controlId: controlId }, 'This Studio control is not on this page.'); return; }
+      if (native.disabled) { say(ctx || { controlId: controlId }, 'Not available until the preview has loaded.'); return; }
+      say(ctx || { controlId: controlId }, '');
+      if (mine.type === 'checkbox') native.checked = mine.checked; else native.value = mine.value;
+      events.forEach(function (type) { native.dispatchEvent(new Event(type, { bubbles: true })); });
+    }
+    var mine = rowInput(controlId);
+    if (!mine) return apply;
+    // A select row offers the Studio control's own choices; every row starts from the Studio control's value.
+    function load() {
+      var native = one(selector);
+      if (!native) return;
+      if (mine.tagName === 'SELECT' && native.tagName === 'SELECT') {
+        mine.textContent = '';
+        Array.prototype.forEach.call(native.options, function (option) {
+          var copy = document.createElement('option');
+          copy.value = option.value;
+          copy.textContent = option.textContent;
+          mine.appendChild(copy);
+        });
+        mine.disabled = native.disabled;
+      }
+      if (mine.type === 'checkbox') mine.checked = native.checked; else mine.value = native.value;
+    }
+    load();
+    var native = one(selector);
+    if (native && typeof MutationObserver === 'function') {
+      new MutationObserver(load).observe(native, { childList: true, attributes: true, attributeFilter: ['disabled'] });
+    }
+    mine.addEventListener(mine.tagName === 'SELECT' || mine.type === 'checkbox' ? 'change' : 'input', function (event) {
+      event.stopPropagation();
+      apply(null);
+    });
+    return apply;
+  }
+  inspector.action('studio:add-part:search', forward('fn-add-part/search/search-parts', '[data-part-search]', ['input']));
+  inspector.action('studio:library-box:search', forward('fn-add-part/from-the-library/search-sections', '#lg-library-search', ['input']));
+  inspector.action('studio:outline:screen-name', forward('fn-outline/screen/screen-name', '[data-outline-screen-name]', ['input', 'change']));
+  inspector.action('studio:preview:theme', forward('fn-preview/preview/preview-in', '[data-preview-in]', ['change']));
+  inspector.action('studio:preview:site-branding', forward('fn-preview/preview/site-branding', '[data-preview-site]', ['change']));
+  inspector.action('studio:preview:funnel-version', forward('fn-preview/preview/funnel-version', '[data-preview-version]', ['change']));
+  inspector.action('studio:preview:page-frame', forward('fn-preview/preview/show-the-page-frame-header-footer', '[data-preview-frame]', ['change']));
+  inspector.action('studio:play:jump-to-screen', forward('fn-preview/play/jump-to-screen', '[data-preview-screen]', ['change']));
+  // Sample answers: the Play module's own sample table (studio/play.ts); this row brings it into view to edit there.
+  inspector.action('studio:play:sample-answers', function (ctx) {
+    var table = one('[data-sample-questions]');
+    if (!table) { say(ctx, 'Open Play to edit the sample answers.'); return; }
+    if (typeof table.scrollIntoView === 'function') table.scrollIntoView({ block: 'nearest' });
+    var first = table.querySelector('input, select');
+    if (first && typeof first.focus === 'function') first.focus();
+  });
+  // Where each answer goes: the funnel's Answer → offer map screen (scr-answer-offer-map) shows it for this screen.
+  inspector.action('studio:preview:offer-links', function (ctx) {
+    var mine = rowInput(ctx.controlId);
+    if (mine && mine.type === 'checkbox' && !mine.checked) return;
+    if (inspector.screens && typeof inspector.screens.open === 'function') inspector.screens.open('scr-answer-offer-map');
+    else say(ctx, 'Open Answer → offer map from the screen list.');
+  });
+  (function () {
+    var mine = rowInput('fn-preview/test-tools/show-where-each-answer-goes-offer-links');
+    if (mine) mine.addEventListener('change', function (event) {
+      event.stopPropagation();
+      if (!mine.checked) return;
+      if (inspector.screens && typeof inspector.screens.open === 'function') inspector.screens.open('scr-answer-offer-map');
+    });
+  }());
+
   // ---- FULL-FO (C-28): Funnel connections and Test links are plain links to the quote editor that hosts them ----
   // (quote-offer-screens.ts): the funnel being edited, or on the Sections list path each funnel that uses the section.
   var screenNav = one('[data-insp-screens]');

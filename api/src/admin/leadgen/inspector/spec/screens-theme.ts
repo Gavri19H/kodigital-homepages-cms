@@ -783,6 +783,9 @@ function themeReadabilityClientScript(): string {
       warning.textContent = messages.length ? 'Hard to read: ' + messages.join(', ') : '';
     }
     toggle.checked = read(preference) !== 'off';
+    // The row is an action binding: register its id so the editor knows this script answers it (the change listener
+    // below is the behaviour).
+    if (typeof inspector.action === 'function') inspector.action('warn-while-picking', function () {});
     toggle.addEventListener('change', function (event) {
       event.stopPropagation();
       remember(preference, toggle.checked ? 'on' : 'off');
