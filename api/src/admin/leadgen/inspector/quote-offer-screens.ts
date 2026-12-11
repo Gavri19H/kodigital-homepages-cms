@@ -23,10 +23,16 @@ import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "./catalogue.generated";
 
-export const QUOTE_OFFER_SCREEN_ENTRIES = ["scr-connections", "scr-test-links"] as const;
+// FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
+// cell window and "Copy from a saved funnel" (dynamic/l11/plan-script.ts), so it shares the Connectors tab.
+// FIX-X4 (B3): Publish (Funnel tools) is the Activation tab's own sites list, Save / Deactivate, check and status
+// (publish widget, quotes-tabs/funnel.ts), and opening it shows that tab, so the host moves there for it too.
+export const QUOTE_OFFER_SCREEN_ENTRIES = ["scr-connections", "scr-event-plan", "scr-test-links", "fn-publish"] as const;
 // The quote editor tab each screen lives on.
 export const QUOTE_OFFER_SCREEN_TABS: Readonly<Record<(typeof QUOTE_OFFER_SCREEN_ENTRIES)[number], string>> = {
   "scr-connections": "dyn-connectors",
+  "scr-event-plan": "dyn-connectors",
+  "fn-publish": "activation",
   "scr-test-links": "dyn-flow",
 };
 
@@ -417,6 +423,57 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     }, function (error) { say(id, error && error.message ? error.message : 'Could not make a test link.'); });
   });
 
+  // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"
+  // picker above it chooses the rule it shows and edits (the funnel's rules, GET /dyn/l7/settings), first rule first. ----
+  var popupRule = null, popupRules = null;
+  var OVERLAP = 'fn-popups/where-and-how-often/if-another-pop-up-is-open';
+  function popupRuleSelect() {
+    var row = control(OVERLAP);
+    if (!row) return null;
+    var holder = row.parentNode.querySelector('[data-x4-popup-rule]');
+    if (holder) return holder.querySelector('select');
+    holder = make('label', { 'class': 'form-label', 'data-x4-popup-rule': '' }, 'Pop-up rule');
+    var select = make('select', { 'class': 'form-select', 'aria-label': 'Pop-up rule' });
+    holder.appendChild(select);
+    row.parentNode.insertBefore(holder, row);
+    select.addEventListener('change', function () {
+      popupRule = select.value === '' ? null : Number(select.value);
+      openPopupRule();
+    });
+    return select;
+  }
+  function openPopupRule() {
+    if (current() !== 'fn-popups') return;
+    inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row: popupRule === null ? undefined : popupRule });
+  }
+  function loadPopupRules() {
+    var select = popupRuleSelect();
+    if (!select || popupRules || typeof fetch !== 'function') return;
+    popupRules = [];
+    var id = editorRoot.getAttribute('data-quote-id');
+    fetch('/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (res) {
+      return res.ok ? res.json() : { rules: [] };
+    }).then(function (body) {
+      var names = {};
+      (body.popups || []).forEach(function (item) { names[item.section_public_id] = item.name; });
+      popupRules = body.rules || [];
+      select.textContent = '';
+      if (!popupRules.length) select.appendChild(make('option', { value: '' }, 'No pop-up rule in this funnel yet'));
+      popupRules.forEach(function (rule, i) {
+        select.appendChild(make('option', { value: String(i) }, 'Rule ' + (i + 1) + ' · ' + (names[rule.popup] || rule.popup)));
+      });
+      select.disabled = !popupRules.length;
+      if (popupRules.length && popupRule === null) { popupRule = 0; select.value = '0'; openPopupRule(); }
+    }, function () { popupRules = null; });
+  }
+  var popupNav = document.querySelector('[data-insp-screens]');
+  if (popupNav) popupNav.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-insp-screen="fn-popups"]');
+    if (!button) return;
+    // After the host opens the screen (its own listener), show the picked rule.
+    Promise.resolve().then(function () { loadPopupRules(); if (popupRules && popupRules.length) openPopupRule(); });
+  });
+
   // ---- Where the host sits: Connectors tab, Flow tab, or the Templates tab (theme screens) ----
   var host = document.querySelector('[data-insp-host]');
   var nav = host && host.querySelector('[data-insp-screens]');
@@ -459,7 +516,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         if (MINE.indexOf(current()) !== -1) open(nav.querySelector('[data-insp-screen]:not([hidden])').getAttribute('data-insp-screen'));
         return;
       }
-      var id = MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
+      // A tab holding two screens (Connectors: Funnel connections, Event plan) keeps the one already open there.
+      var id = HOMES[current()] === tab ? current() : MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
       panelOf(tab).setAttribute('data-fo-hosting', id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();

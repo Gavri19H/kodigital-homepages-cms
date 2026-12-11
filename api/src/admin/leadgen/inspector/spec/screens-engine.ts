@@ -52,7 +52,10 @@ export const spec: SpecFile = {
 // mount existing editor blocks on the client; a standalone saved theme has no quote host.
 export function quoteScreensScript(): string {
   const render = createControlRenderer();
-  const screens = ["fn-board", "fn-ab", "fn-values", "fn-check"].map(id => {
+  // FIX-X4 (B3): the rest of the "Funnel tools" group (Pop-ups, Visits and links, Analytics) join their siblings here:
+  // their widgets mount this page's own Pop-ups / Flow blocks and its Analytics tab. Publish is drawn by the page's
+  // host with the Activation tab as its home (quote-offer-screens.ts).
+  const screens = ["fn-board", "fn-ab", "fn-values", "fn-check", "fn-popups", "fn-visits", "fn-analytics"].map(id => {
     const entry = CATALOGUE.find(item => item.id === id)!;
     const tabs = entry.tabs.map((tab, i) => {
       const controls = entry.controls.filter(control => control.tab === tab).map(render).join("");
@@ -71,6 +74,8 @@ export function quoteScreensScript(): string {
       var binding = data.bindings[id];
       if ((id.indexOf('fn-board/') === 0 || id.indexOf('fn-ab/') === 0) && !binding.owner &&
           (binding.widget === 'funnel-board' || binding.widget === 'funnel-ab')) binding.owner = 'screen';
+      // FIX-X4: Publish's rows are this page's Activation block (its own Save / Deactivate), no record of their own.
+      if (id.indexOf('fn-publish/') === 0 && !binding.owner && binding.widget === 'publish') binding.owner = 'screen';
     });
     boot.textContent = JSON.stringify(data);
     var style = document.createElement('style');

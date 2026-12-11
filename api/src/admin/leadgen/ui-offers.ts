@@ -1742,7 +1742,7 @@ const LG_OFFER_LIST_STYLES = `
 .leadgen-offers-list summary,.lg-offer-filters summary{cursor:pointer}
 `;
 
-function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string {
+function offersListHtml(props: OffersPageProps, brand: LeadgenBranding, native?: { host: string; scripts: string }): string {
   const pager = renderListPager(
     {
       page: props.paging.page,
@@ -1760,7 +1760,7 @@ function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string 
   const content = `<div id="lg-offers-root"${props.autoOpenCreate ? ' data-autopen-create="1"' : ""}>
 ${renderLeadgenTabs("offers", dateWindowSuffix(props.timeframe))}
 ${loadErrorHtml}
-${renderOffersToolbar(props)}
+${native ? native.host + "\n" : ""}${renderOffersToolbar(props)}
 ${renderOffersTable(props)}
 ${pager}
 ${renderCreateOfferModal()}
@@ -1774,7 +1774,8 @@ ${renderLgDialogShell()}
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
     styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
-    scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+    scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
+      + (native ? native.scripts : ""),
   });
 }
 
@@ -1843,7 +1844,15 @@ async function readSplitRow(c: UiContext, row: OffersListEntry, products: Readon
 }
 
 async function renderOffersList(c: UiContext, autoOpenCreate: boolean): Promise<Response> {
-  return c.html(offersListHtml(await offersListProps(c, autoOpenCreate), branding(c)));
+  // FIX-X4 (B3, ruling C-27): with ?inspector=2 the Offers list screen (scr-offers-list) is drawn on this page, over the
+  // page's own search, Show chips, Create links and table (moved into the panel by offers-legacy). Without it the page
+  // is byte-identical to today.
+  let native: { host: string; scripts: string } | undefined;
+  if (c.req.query("inspector") === "2") {
+    const host = await import("./inspector/native-host");
+    native = { host: host.renderNativeHost("offers-list"), scripts: host.nativeHostScripts("offers-list") };
+  }
+  return c.html(offersListHtml(await offersListProps(c, autoOpenCreate), branding(c), native));
 }
 
 // The list page's data (filters from the address, every kind of offer, one page of rows).

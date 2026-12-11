@@ -88,6 +88,8 @@ export function studioRecordsScript(): string {
     AutoAdvanceButton: 'Auto-continue button', SuccessState: 'Success message', ReassuranceBadge: 'Reassurance badge',
     SecureFormBadge: 'Secure form badge', ValidationError: 'Error message'
   };
+  // FIX-X4 (M3): Outline › Kept parts › Read-only types lists these (studio-screen-actions.ts).
+  inspector.olderPartNames = olderNames;
   var panelLooks = { card: 'Card background', wash: 'Soft fill', ghost: 'Faint fill',
     page: 'Page background', primary: 'Brand primary', accent: 'Accent' };
   var tokenLabels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};

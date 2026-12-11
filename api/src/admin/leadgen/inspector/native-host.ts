@@ -17,7 +17,8 @@ import { escapeHtml } from "../../templates/layout";
 import { inspectorClientScript } from "./engine";
 import { renderScreenHost, screenHostScript } from "./screen-host";
 
-export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "product-split";
+// FIX-X4 (B3, C-27): the Offers list screen (scr-offers-list) is drawn on the offers list page itself.
+export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "product-split" | "offers-list";
 
 export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[]>> = {
   "lead-offer": ["scr-lead-offer"],
@@ -25,6 +26,7 @@ export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[
   "traffic-split": ["scr-traffic-split", "scr-funnel-offer-rules"],
   "product-offer": ["scr-product-offer"],
   "product-split": ["scr-product-offer-split"],
+  "offers-list": ["scr-offers-list"],
 };
 
 // The element whose children (other than the host's own ancestors) are hidden once the blocks have moved.
@@ -33,6 +35,8 @@ const NATIVE_ROOTS: Readonly<Record<NativePage, string>> = {
   "traffic-split": "#lg-auction-editor",
   "product-offer": "#l8-offer",
   "product-split": "#l8-auction",
+  // The host itself: nothing else of the list page is hidden (its tabs, pager and windows stay where they are).
+  "offers-list": '[data-insp-native="offers-list"]',
 };
 
 // The page's own form whose single save covers the moved blocks inside it (null: every block saves itself).
@@ -41,6 +45,7 @@ const NATIVE_FORMS: Readonly<Record<NativePage, string | null>> = {
   "traffic-split": "#lg-a-fieldmap",
   "product-offer": "#l8-offer",
   "product-split": null,
+  "offers-list": null,
 };
 
 export function nativeInspectorRequested(query: string | undefined): boolean {
@@ -52,6 +57,14 @@ const NATIVE_STYLE = `<style>
 .lg-insp-native .lg-insp-host{min-width:0}
 .lg-insp-native [data-insp-widget-slot]{min-width:0;max-width:100%;overflow-x:auto}
 [data-insp-native-hidden]{display:none!important}
+@media (max-width:640px){
+[data-insp-native="offers-list"] [data-insp-widget-slot] table,[data-insp-native="offers-list"] [data-insp-widget-slot] tbody,
+[data-insp-native="offers-list"] [data-insp-widget-slot] tr,[data-insp-native="offers-list"] [data-insp-widget-slot] td{display:block;width:auto;min-width:0}
+[data-insp-native="offers-list"] [data-insp-widget-slot] thead{display:none}
+[data-insp-native="offers-list"] [data-insp-widget-slot] tr{padding:8px 0;border-bottom:1px solid var(--c-border,#e2e8f0)}
+[data-insp-native="offers-list"] [data-insp-widget-slot] td{padding:2px 0;border:0;overflow-wrap:anywhere;white-space:normal}
+[data-insp-native="offers-list"] [data-insp-widget-slot] td[data-x4-label]::before{content:attr(data-x4-label) ": ";font-weight:600}
+}
 </style>`;
 
 /** The inspector host drawn on the page (only with ?inspector=2). */
@@ -522,6 +535,15 @@ function nativeAfterHostScript(page: NativePage): string {
       hostStatus.textContent = text;
       hostStatus.hidden = false;
     }).observe(ownStatus, { childList: true, characterData: true, subtree: true });
+  }
+  // FIX-X4: on a phone the offers table stacks each row; every cell carries its column name.
+  if (${JSON.stringify(page)} === 'offers-list') {
+    Array.prototype.forEach.call(host.querySelectorAll('table'), function (table) {
+      var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return String(th.textContent || '').trim(); });
+      Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
+        Array.prototype.forEach.call(tr.children, function (td, i) { if (heads[i]) td.setAttribute('data-x4-label', heads[i]); });
+      });
+    });
   }
   // Enter in a field never submits the page's own form as a page load.
   var form = formSelector && document.querySelector(formSelector);
