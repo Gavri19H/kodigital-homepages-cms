@@ -1658,6 +1658,10 @@ function stdChips(path: string, key: string, absentOption: string, choices: Read
   };
 }
 
+function withClears(form: StdForm, clears: Readonly<Record<string, readonly string[]>>): StdForm {
+  return form.binding.kind === "scalar" ? { ...form, binding: { ...form.binding, clears } } : form;
+}
+
 export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const entry = CATALOGUE.find(item => item.id === entryId);
   if (!entry || entry.kind !== "part" || entry.readOnly || entry.inside) return {};
@@ -1678,10 +1682,11 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
       t: "btns", options: ["← 4 px", "→ 4 px", "↑ 4 px", "↓ 4 px", "Reset"],
       binding: { kind: "action", action: "nudge" },
     },
-    // dynamic/l3/options.ts:457–462 limits this option to containers.
-    "Pull up over the part above": stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
+    // dynamic/l3/options.ts:457–462 limits this option to containers. None removes the whole group: the l3 validator
+    // refuses an empty pull_up ("Choose a spacing step"), so clearing only .step would leave a section Save refuses.
+    "Pull up over the part above": withClears(stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
       Small: "sm", Medium: "md", Large: "lg",
-    }, L3_CONTAINER_TYPES),
+    }, L3_CONTAINER_TYPES), { None: ["props.dyn.pull_up"] }),
     "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
       "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
     "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up", "Slide in", "Pop"], binding: timeline },
