@@ -146,13 +146,22 @@ it("M7 / C-31: a props.dyn default row (Number live line look, Banner) prunes th
   expect(JSON.stringify(second.inspector.collect(card).record)).toBe(before);
 });
 
-it("M7 / C-31: Answer order (absent and As listed differ in the part data the visitor runtime reads) shows only a stored value", () => {
+// X9 (conductor item 2): the visitor runtime shuffles only on "shuffled" (dynamic/l2/client/only-this.ts
+// `order?.order === "shuffled"`), so absent IS As listed: the default shows pressed, picking it writes nothing, and
+// returning to it from Shuffled removes the key (replaces X1's "shows only a stored value" verdict for this row).
+it("M7 / C-31 / X9: Answer order (the runtime shuffles only on shuffled) shows As listed when absent; As listed writes nothing; back to it removes the key", () => {
   const node = choice();
+  const before = JSON.stringify(node);
   const { inspector, row } = open("part-choice", node);
-  expect(row(ORDER).pressed()).toEqual([]);
+  expect(row(ORDER).pressed()).toEqual(["As listed"]);
   expect(inspector.collect(node).changed).toBe(false);
+  row(ORDER).pick("As listed");
+  expect(JSON.stringify(inspector.collect(node).record)).toBe(before);
   const shuffled = choice({ answer_order: { order: "shuffled" } });
-  expect(open("part-choice", shuffled).row(ORDER).pressed()).toEqual(["Shuffled for each visitor"]);
+  const back = open("part-choice", shuffled);
+  expect(back.row(ORDER).pressed()).toEqual(["Shuffled for each visitor"]);
+  back.row(ORDER).pick("As listed");
+  expect(JSON.stringify(back.inspector.collect(shuffled).record)).toBe(before);
 });
 
 it("M2: Picture draws one Height control (Style › Height); More placement › Height is not drawn again", () => {

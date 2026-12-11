@@ -64,20 +64,30 @@ it("Picture answers Look and Width are bound (not pending) with the catalogue op
     // FULL-INT: catalogue cc14a126 lists 'Picture on the right' after the approved 'Small icon'.
     ["Label under the photo", false], ["Small icon", false], ["Picture on the right", false],
   ]);
-  expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
+  // X9 (C-33): no catalogue look draws today's plain tile, so with no look stored no Look chip is pressed.
+  expect(row(document, look).pressed()).toEqual([]);
   expect(row(document, width).options()).toEqual([
     // FULL-INT: the M05 width widget makes Custom (drag the edge) available (no "Not available yet" option).
     ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom (drag the edge)", false],
   ]);
 });
 
-it("Look: untouched writes nothing; Picture on the right writes only choice_look.look; Photo with label bar removes it", () => {
+it("Look: untouched writes nothing; Photo with label bar writes it and clearing restores the bytes; Picture on the right writes only choice_look.look", () => {
   const node = stored("body_type");
   const before = JSON.stringify(node);
   const untouched = open("part-picture-answers", node);
   untouched.inspector.select(node);
   expect(untouched.inspector.collect(node).changed).toBe(false);
+  // X9 (C-33): with no look stored, picking Photo with label bar writes answer_style.look photo_band (and only that).
   row(untouched.document, look).pick("Photo with label bar");
+  expect(row(untouched.document, look).pressed()).toEqual(["Photo with label bar"]);
+  const band = untouched.inspector.collect(node);
+  expect(band.changed).toBe(true);
+  expect(band.record).toEqual(stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), answer_style: { look: "photo_band" } }; }));
+  expect(validateSectionContent({ components: [band.record] }).errors).toEqual([]);
+  // Clearing (the picked chip again) shows no look pressed and gives back the original record bytes.
+  row(untouched.document, look).pick("Photo with label bar");
+  expect(row(untouched.document, look).pressed()).toEqual([]);
   expect(JSON.stringify(untouched.inspector.collect(node).record)).toBe(before);
 
   const right = open("part-picture-answers", node);
@@ -88,15 +98,35 @@ it("Look: untouched writes nothing; Picture on the right writes only choice_look
   expect(saved.record).toEqual(stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { look: "picture_right" } }; }));
   expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
 
-  // Back to Photo with label bar: the look goes, a hidden label stays.
+  // Back to Photo with label bar: it is written (X9, C-33: absent is the plain tile), the right look goes, a hidden
+  // label stays; picking the stored look again restores the original bytes.
   const withLabel = stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { look: "picture_right", label: "hidden" } }; });
   const back = open("part-picture-answers", withLabel);
   back.inspector.select(withLabel);
   expect(row(back.document, look).pressed()).toEqual(["Picture on the right"]);
   row(back.document, look).pick("Photo with label bar");
   const cleared = back.inspector.collect(withLabel).record;
-  expect(cleared).toEqual(stored("body_type", n => { n.props.dyn = { ...(n.props.dyn as object), choice_look: { label: "hidden" } }; }));
+  expect(cleared).toEqual(stored("body_type", n => {
+    n.props.dyn = { ...(n.props.dyn as object), choice_look: { label: "hidden" }, answer_style: { look: "photo_band" } };
+  }));
   expect(validateSectionContent({ components: [cleared] }).errors).toEqual([]);
+  row(back.document, look).pick("Picture on the right");
+  expect(row(back.document, look).pressed()).toEqual(["Picture on the right"]);
+  expect(JSON.stringify(back.inspector.collect(withLabel).record)).toBe(JSON.stringify(withLabel));
+});
+
+it("Look: a newly added picture-answers part is created with Photo with label bar written (C-31), and shows it pressed", () => {
+  const { document, inspector } = open("part-picture-answers", stored("body_type")) as ReturnType<typeof open> & {
+    inspector: { seedNewPart(type: string): Record<string, unknown> };
+  };
+  const props = inspector.seedNewPart("ImageCardAnswerGrid") as { dyn?: Record<string, unknown> };
+  expect(props.dyn?.answer_style).toEqual({ look: "photo_band" });
+  const fresh = { type: "ImageCardAnswerGrid", question_id: "q_x9_new", props } as unknown as LeadgenComponentNode;
+  inspector.select(fresh);
+  expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
+  expect(inspector.collect(fresh).changed).toBe(false);
+  // Only picture answers: a new Choice part gets no picture look.
+  expect((inspector.seedNewPart("ButtonAnswerGroup") as { dyn?: Record<string, unknown> }).dyn?.answer_style).toBeUndefined();
 });
 
 it("Width: Small writes design_overrides.size.width only, and the grid draws that max-width", () => {

@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
+import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
@@ -232,6 +233,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
   var motionSeeds = ${jsonForScriptTag(motionSeeds)};
+  var lookSeeds = ${jsonForScriptTag({ "part-picture-answers": { answer_style: PICTURE_LOOK_NEW_PART } })};
   var resolveEntry = ${embedFn(resolveEntry)};
   var multiChoiceLabels = ${embedFn(multiChoiceLabels)};
   var load = ${embedFn(load)};
@@ -1657,6 +1659,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (motion) {
       if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
       props.dyn.motion = cloneRecord(motion);
+    }
+    // X9 (C-33 / C-31): a new picture-answers part gets the catalogue default Look written (absent draws the plain tile).
+    var looks = lookSeeds[resolveEntry(data.typeMap, { type: type })];
+    if (looks) {
+      if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
+      Object.keys(looks).forEach(function (key) { props.dyn[key] = Object.assign({}, looks[key], props.dyn[key]); });
     }
     return props;
   }
