@@ -212,7 +212,8 @@ it("shows a saved custom size, seeds only a new Number and removes only the labe
   ].join("\n"), { document, window, selectedNode: () => saved });
   inspector.select(saved);
   const field = (label: string) => document.querySelector(`[data-insp-control="${idOf(label)}"]`)!;
-  expect(inspector.seedNewPart(saved.type)).toEqual({ dyn: { input_look: { text_box: "left" } } });
+  // C-31 item 1 (X1): a new Number also starts with its catalogue Animation default (How it appears: Fade up).
+  expect(inspector.seedNewPart(saved.type)).toEqual({ dyn: { input_look: { text_box: "left" }, motion: { enter: "fade_up" } } });
   expect(field("Box height").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
   const colours = field("Icon colour").querySelectorAll("option").map(option => option.value);
   expect(colours.sort()).toEqual([...LEADGEN_THEME_ROLES, "Theme: Muted text"].sort());

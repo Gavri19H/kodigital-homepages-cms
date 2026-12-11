@@ -5221,8 +5221,20 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   function makeInspectorNode(type) {
     var node = makeNode(type);
     var seeds = inspectorApi.seedNewPart && inspectorApi.seedNewPart(type);
-    if (seeds && Object.keys(seeds).length) { node.props = Object.assign({}, seeds, node.props); }
+    if (seeds && Object.keys(seeds).length) { node.props = mergeNewPartSeeds(seeds, node.props); }
     return node;
+  }
+  // X9: the inspector's new-part seeds under the part type's own starting props, merged deeply (a type whose own
+  // props include dyn keeps both); where both set the same value the type's own wins.
+  function mergeNewPartSeeds(seeds, own) {
+    if (!own || typeof own !== 'object' || Array.isArray(own)) { return own === undefined ? seeds : own; }
+    var out = Object.assign({}, seeds);
+    Object.keys(own).forEach(function (key) {
+      var a = seeds[key], b = own[key];
+      var plain = function (v) { return v && typeof v === 'object' && !Array.isArray(v); };
+      out[key] = plain(a) && plain(b) ? mergeNewPartSeeds(a, b) : b;
+    });
+    return out;
   }
   inspectorApi.studio = {
     state: function () {

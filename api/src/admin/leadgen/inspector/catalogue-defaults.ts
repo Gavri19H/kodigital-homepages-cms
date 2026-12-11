@@ -3,13 +3,12 @@ import type { ControlId } from "./types";
 // X1 (review M7, rule C-31 item 3): the catalogue-default rows (engine.ts catalogueDefaultCandidates) whose visitor
 // output with the key absent is byte-equal to the output with the catalogue default written (renderComponent html and
 // the public part data, on the live section parts of each type). Only these show the default pressed when absent.
-// X9: plus 20 of the 23 rows whose html is equal but whose public part data differs, where the visitor runtime's reading
-// of the key falls back, when absent, to the catalogue default value (the code line is named per row in the test). The
-// 3 "When the answer is valid" rows are held: test/r6-m07-answer-messages-motion.test.ts pins M07's absent = nothing
-// pressed and None stored as "none" (conductor ruling pending).
+// X9: plus the 23 rows whose html is equal but whose public part data differs, where the visitor runtime's reading of
+// the key falls back, when absent, to the catalogue default value (the code line is named per row in the test).
 // test/x1-default-equivalence.test.ts recomputes the set and fails on any difference.
 export const ABSENT_IS_DEFAULT: ReadonlySet<ControlId> = new Set<ControlId>([
   "part-address/style/more-style/alignment",
+  "part-amount/animation/when-the-answer-is-valid",
   "part-amount/style/more-style/alignment",
   "part-beforeafter/style/shape",
   "part-beforeafter/style/width",
@@ -26,6 +25,7 @@ export const ABSENT_IS_DEFAULT: ReadonlySet<ControlId> = new Set<ControlId>([
   "part-dropdown/style/text-in-the-box",
   "part-email/style/more-style/alignment",
   "part-foldout/animation/opening",
+  "part-free-text/animation/when-the-answer-is-valid",
   "part-free-text/style/more-style/alignment",
   "part-get-app/content/buttons-shown",
   "part-headline/style/alignment",
@@ -38,6 +38,7 @@ export const ABSENT_IS_DEFAULT: ReadonlySet<ControlId> = new Set<ControlId>([
   "part-multi-select/content/answer-order",
   "part-multi-select/style/answer-text-size",
   "part-multi-select/style/more-style/alignment",
+  "part-name/animation/when-the-answer-is-valid",
   "part-name/style/more-style/alignment",
   "part-number/animation/when-the-live-line-appears",
   "part-number/style/live-line-look",

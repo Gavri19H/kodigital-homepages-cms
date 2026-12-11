@@ -97,9 +97,7 @@ export function verdicts() {
 // runtime's reading of the key (or, where no visitor client code reads it, the one renderer that does): "equal" when
 // its fallback with the key absent is the catalogue default value, so the row joins ABSENT_IS_DEFAULT; "differs" when
 // absent takes another branch (no fallback to the default). [row, verdict, file under src/public/leadgen, code line].
-// "held": the runtime reads absent as the default, but an M07 slice test pins the opposite editor behaviour (absent shows
-// nothing pressed; None is stored as "none"), so the row is not applied until the conductor rules.
-type PartDataRow = [id: string, verdict: "equal" | "held" | "differs", file: string, code: string];
+type PartDataRow = [id: string, verdict: "equal" | "differs", file: string, code: string];
 const PART_DATA_ROWS: PartDataRow[] = [
   // Answer order: only "shuffled" shuffles; absent = As listed.
   ["part-choice/content/answer-order", "equal", "dynamic/l2/client/only-this.ts", 'order?.order === "shuffled"'],
@@ -112,10 +110,10 @@ const PART_DATA_ROWS: PartDataRow[] = [
   ["part-car/style/answer-text-size", "equal", "components/presets.ts", 'if (el.size === "s" || el.size === "l")'],
   // Number look: only "stepper" mounts the stepper; absent = Big number.
   ["part-number/style/look", "equal", "dynamic/l1/client/inputs-stepper.ts", 'number_look?.look === "stepper"'],
-  // When the answer is valid: only "tick_appears" draws ticks; absent = None (held: test/r6-m07-answer-messages-motion).
-  ["part-name/animation/when-the-answer-is-valid", "held", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
-  ["part-free-text/animation/when-the-answer-is-valid", "held", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
-  ["part-amount/animation/when-the-answer-is-valid", "held", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
+  // When the answer is valid: only "tick_appears" draws ticks; absent = None (conductor: equal, applied).
+  ["part-name/animation/when-the-answer-is-valid", "equal", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
+  ["part-free-text/animation/when-the-answer-is-valid", "equal", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
+  ["part-amount/animation/when-the-answer-is-valid", "equal", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
   // Inside a tile (server render only): absent = value over label.
   ["part-highlight/style/inside-a-tile", "equal", "dynamic/highlight/render.ts", 'layout === "label_above_value_icon" ? label + value : value + label'],
   // Before / after width (ImageBlock, M05 wrapper; no client reader): absent and Full (100%) both leave the markup.
@@ -165,8 +163,7 @@ it("the catalogue-default rows that apply are exactly the rows whose absent key 
   const { equal, different, unverifiable, htmlOnly } = result;
   console.log(JSON.stringify({ candidates: equal.length + different.length + unverifiable.length, equal: equal.length,
     different: different.length, unverifiable: unverifiable.length, differentInPartDataOnly: htmlOnly.length,
-    partDataRuntimeEqual: runtimeEqual.length, partDataRuntimeEqualHeld: PART_DATA_ROWS.filter(row => row[1] === "held").length,
-    partDataRuntimeDiffers: PART_DATA_ROWS.filter(row => row[1] === "differs").length }));
+    partDataRuntimeEqual: runtimeEqual.length, partDataRuntimeDiffers: PART_DATA_ROWS.filter(row => row[1] === "differs").length }));
   if (process.env.X1_PRINT) console.log(JSON.stringify({ equal, different, unverifiable, htmlOnly }, null, 1));
   // Every part-data-only row is judged once in PART_DATA_ROWS, and nothing else is.
   expect(PART_DATA_ROWS.map(row => row[0]).sort()).toEqual([...htmlOnly].sort());
@@ -174,7 +171,7 @@ it("the catalogue-default rows that apply are exactly the rows whose absent key 
 });
 
 for (const [id, verdict, file, code] of PART_DATA_ROWS) {
-  it(`${id}: absent ${verdict === "differs" ? "≠" : "="} default${verdict === "held" ? " (held)" : ""} — ${file}: ${code}`, () => {
+  it(`${id}: absent ${verdict === "differs" ? "≠" : "="} default — ${file}: ${code}`, () => {
     const source = readFileSync(new URL("../src/public/leadgen/" + file, import.meta.url), "utf8");
     expect(source.includes(code), `${file} no longer has: ${code}`).toBe(true);
     expect(result.htmlOnly).toContain(id);

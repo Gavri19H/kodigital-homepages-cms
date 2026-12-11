@@ -153,15 +153,23 @@ const looks = String.raw`
         event.stopPropagation();
         var name = button.value;
         if (use === 'choice-look') { swapChoiceLook(slot, ctx, name); return; }
-        // X9 (C-33): the stored look, or the look picked here again when none is stored, clears this pick, so the
-        // part keeps its original bytes.
-        if (slot.shown === name || (slot.shown === undefined && slot.pick === name)) {
-          if (slot.pick === undefined) return;
-          slot.pick = undefined;
-          press(slot.buttons, slot.shown);
+        // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
+        // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
+        if (use === 'picture-look') {
+          if (name === slot.pick || (name === slot.shown && slot.pick !== undefined)) {
+            slot.pick = undefined;
+            press(slot.buttons, slot.shown);
+          } else if (name === slot.shown) {
+            slot.pick = '';
+            press(slot.buttons, undefined);
+          } else {
+            slot.pick = name;
+            press(slot.buttons, name);
+          }
           api.onInput(ctx.controlId);
           return;
         }
+        if (slot.shown === name) return;
         slot.pick = name;
         press(slot.buttons, name);
         api.onInput(ctx.controlId);
@@ -183,6 +191,11 @@ const looks = String.raw`
     if (slot.pick === undefined || slot.pick === slot.shown) return;
     if (use === 'phone-cols') {
       setGroup(scratch, 'choice_look', 'phone_cols', PHONE_COLS[slot.pick]);
+      return;
+    }
+    if (use === 'picture-look' && slot.pick === '') {
+      setGroup(scratch, 'answer_style', 'look', undefined);
+      setGroup(scratch, 'choice_look', 'look', undefined);
       return;
     }
     if (use === 'picture-look') {

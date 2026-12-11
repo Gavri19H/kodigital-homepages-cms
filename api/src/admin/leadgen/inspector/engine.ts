@@ -508,7 +508,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (owner === 'frame') return 'template';
     if (owner.indexOf('quote-area:') === 0) return 'funnel';
     if (stored !== undefined) return owner;
-    switch (binding.absentOption) {
+    // A catalogue-default row (X1 rule, pruneEmpty) shows its default pressed but still inherits it: its source is
+    // the one the row had before the rule gave it an absent option (fbc-1-17).
+    var absentOption = binding.pruneEmpty ? undefined : binding.absentOption;
+    switch (absentOption) {
       case 'Section gap': case 'With the section timing': return 'section';
       case 'Template': case 'The page frame': return 'template';
       case 'Funnel default': case 'Funnel setting': return 'funnel';
@@ -517,9 +520,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var themePaths = themePathsByEntry[id.split('/')[0]] || [];
     if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
         (input && input.hasAttribute('data-insp-inherited-colour')) ||
-        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+        (absentOption || '').indexOf('Theme:') === 0) return 'theme';
     // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
-    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    if (absentOption !== undefined && absentOption !== 'Auto') return null;
     return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
       binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
   }
@@ -1658,7 +1661,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var motion = motionSeeds[resolveEntry(data.typeMap, { type: type })];
     if (motion) {
       if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
-      props.dyn.motion = cloneRecord(motion);
+      // A motion key the part's own seeds already wrote (e.g. Question group's hidden_question_appears) is kept.
+      props.dyn.motion = Object.assign(cloneRecord(motion), props.dyn.motion);
     }
     // X9 (C-33 / C-31): a new picture-answers part gets the catalogue default Look written (absent draws the plain tile).
     var looks = lookSeeds[resolveEntry(data.typeMap, { type: type })];
