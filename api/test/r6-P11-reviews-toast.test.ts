@@ -16,7 +16,7 @@ import { KEYS_R6_P11 } from "../src/public/leadgen/dynamic/keys/r6-p11";
 import { __resetDynamicRegistryForTests, packsFor } from "../src/public/leadgen/dynamic/registry";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 type Node = Record<string, unknown> & { type: string; question_id: string; props?: Record<string, unknown>; children?: Node[] };
 // Section 72's toast question, as exported (used when the snapshot is not on disk).
 const fallbackQuestion: Node = {

@@ -731,7 +731,7 @@ it("passes conformance for every bound M07 row", () => {
   expect(problems.filter(problem => problem.control !== null && ALL_IDS.includes(problem.control))).toEqual([]);
 });
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 it.skipIf(!existsSync(snapshot) && process.env.REQUIRE_LIVE_COPY !== "1")("passes conformance on every stored part of the production snapshot", () => {
   const rows = JSON.parse(readFileSync(snapshot, "utf8")) as { id: number; content_json: string }[];
   const problems = checkConformance({ catalogue: CATALOGUE, specs: SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: rows });

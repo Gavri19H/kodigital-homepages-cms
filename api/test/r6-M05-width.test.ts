@@ -33,7 +33,7 @@ function resetRegistries() {
 }
 afterEach(() => { vi.restoreAllMocks(); resetRegistries(); });
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 type Row = Omit<StudioSectionView, "content" | "address_validation_enabled"> & {
   id: number; public_id: string; content_json: string; address_validation_enabled: number; design_overrides_json: string | null;
 };

@@ -16,7 +16,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const rows: { section_name: string; content_json: string }[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
 // Trimmed copies of the same saved parts, used only where the snapshot is not on disk.
 const fallback: Record<string, LeadgenComponentNode> = {

@@ -210,11 +210,18 @@ it("keeps a new section editable and refuses to open saved keys when usage is un
 });
 
 it("gives disabled action buttons the muted fill and text, including the primary in each pending row", async () => {
-  const document = miniDocument(await page(db, section(12).edit + "?inspector=2"));
   // contract W0F-6, L1-33/L3-17 (L1-INT3-1)
   // FULL-INT2: the full editor binds every catalogue action row (coverage: pending 0; FH gives each action button a
-  // handler), so no pending row draws action buttons any more; any that would is disabled, with the style below.
+  // handler), so the shipped page draws no pending action row. X6 (ruling C-19, never narrow a test): the page is
+  // drawn with the action bindings withheld, so the renderer's own pending path draws those rows, and the original
+  // pin (at least two pending rows, each with disabled buttons) is kept.
+  const files = specs.SPEC_FILES;
+  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue(files.map(file => ({
+    ...file, bindings: Object.fromEntries(Object.entries(file.bindings).filter(([, binding]) => binding.kind !== "action")),
+  })));
+  const document = miniDocument(await page(db, section(12).edit + "?inspector=2"));
   const rows = document.querySelectorAll("[data-insp-pending] .lg-insp-buttons");
+  expect(rows.length).toBeGreaterThanOrEqual(2);
   for (const row of rows) {
     expect(row.children[0]?.tagName).toBe("BUTTON");
     expect(row.children.every(button => button.hasAttribute("disabled"))).toBe(true);

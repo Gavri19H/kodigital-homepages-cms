@@ -23,7 +23,7 @@ vi.setConfig({ testTimeout: 30000 });
 beforeAll(ensureDynamicRegistered);
 afterAll(() => { vi.unstubAllGlobals(); });
 
-const SNAP = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const SNAP = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const hasSnapshot = existsSync(new URL("leadgen_sections.json", SNAP));
 function snap<T>(name: string): T[] { return JSON.parse(readFileSync(new URL(name + ".json", SNAP), "utf8")) as T[]; }
 type Row = { id: number; public_id: string; content_json: string; continue_timing_json: string | null; continue_mode: string; dyn_json: string | null };

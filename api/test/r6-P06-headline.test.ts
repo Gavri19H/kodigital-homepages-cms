@@ -17,7 +17,7 @@ vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 beforeAll(() => { ensureDynamicRegistered(); });
 afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const walk13 = {
   id: 71, public_id: "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2",
   headline_text: "What's your height?", subheadline_text: "We'll use this to determine your ideal weight loss pace.",

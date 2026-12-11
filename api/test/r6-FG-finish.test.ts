@@ -23,7 +23,7 @@ import { validateSectionContent } from "../src/public/leadgen/components/content
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 afterAll(() => vi.unstubAllGlobals());
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 type Row = Record<string, any> & { id: number; content_json: string };
 const rows: Row[] = JSON.parse(readFileSync(snapshot, "utf8"));
 const walk108 = rows.find(row => row.id === 108)!;

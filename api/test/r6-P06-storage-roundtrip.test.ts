@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
-const path = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const path = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // Walk 13, as exported in snapshot-3. Keep the bound nodes on checkouts without the evidence tree.
 const example = {
   id: 71, public_id: "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", section_name: "Walk 13 height",

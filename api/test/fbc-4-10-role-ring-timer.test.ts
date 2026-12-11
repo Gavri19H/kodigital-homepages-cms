@@ -11,6 +11,14 @@ import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { defaultVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
+const TIMER_FACE_BINDINGS: Record<string, unknown> = {
+  // X6 (ruling C-19): the exact R6 P12 bindings, not only "defined".
+  "part-timer/content/show": { kind: "widget", owner: "part", widget: "r6-p12-2", covers: ["part-timer/content/show"],
+    owns: ["props.dyn.timer_face.format"], config: { mode: "format" } },
+  "part-timer/content/words-under-the-digits": { kind: "scalar", owner: "part", forTypes: ["Timer"],
+    path: "props.dyn.timer_face.under", key: "KR6-P12-05", absentOption: "" },
+};
+
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
@@ -181,7 +189,7 @@ describe("part-timer Position / Show / Words under the digits", () => {
   // a field), so neither stays pending.
   it("uses the stick editor for Position and binds the timer face fields", () => {
     for (const id of timerIds) {
-      expect(motion.bindings[id], id).toBeDefined();
+      expect(motion.bindings[id], id).toEqual(TIMER_FACE_BINDINGS[id]);
       expect(motion.pending, id).not.toContain(id);
       expect(motion.pendingReasons?.[id], id).toBeUndefined();
     }

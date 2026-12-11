@@ -22,7 +22,7 @@ const assigned = ["picture-or-icon", "btns-6", "clears-the-other-answers-multi-s
   ["size", "colour", "text-colour", "text", "text-alignment", "picked-look", "btns-7"].map(key => style + key),
   table + "/content/row-tools", table + "/style/show-which-offer-each-answer-reaches-editor-only", table + "/action/answers-drive-routing",
 );
-const source = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const source = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const rows: { id: number; public_id: string; content_json: string }[] = existsSync(source) ? JSON.parse(readFileSync(source, "utf8")) : fallback;
 const bucketId = "lgab_01M980V820GSQF40Y7R980PE58";
 const ruleQuote = "lgq_01KZX86X7XNC6FQQQN1N9376SD";

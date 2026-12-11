@@ -15,7 +15,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 type Fields = Record<string, any>;
 type Node = LeadgenComponentNode & { props: { dyn: Fields }; children: LeadgenComponentNode[] };
 type Api = { select(node: Node): void; collect(node: Node): { changed: boolean; record: Node }; changes(): { path: string }[] };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const popup = "lgs_01M9AXS6A8W666PJ4N1W8SGTT9";
 const fallback: Record<string, Fields> = {
   q_mxeqsg5r_ldx: { type: "CardPanel", question_id: "q_mxeqsg5r_ldx", children: [

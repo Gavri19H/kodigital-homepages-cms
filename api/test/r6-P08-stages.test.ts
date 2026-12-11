@@ -23,7 +23,7 @@ type Fields = Record<string, unknown>;
 type Stored = { type: string; question_id: string; props?: Fields; children?: Stored[] };
 type Stage = { tab: string; picture?: string; title: string; text: string };
 const entry = "part-plan-stages";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // The first two stages from Walk 27, for checkouts without the snapshot export.
 const exported = [
   { tab: "Stage 1", title: "Start your plan", picture: "2026/12/07/a1c35b89-96a2-4234-ac2a-dd18e6ddc995.webp",

@@ -25,7 +25,7 @@ const fixture: LeadgenComponentNode = {
     { label: "Opening one soon", value: "false", analytics_id: "false" },
   ],
 };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 function realPart(): LeadgenComponentNode {
   if (!existsSync(snapshot)) return structuredClone(fixture);
   const row = JSON.parse(readFileSync(snapshot, "utf8")).find((s: { id: number }) => s.id === 14);

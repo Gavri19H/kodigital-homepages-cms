@@ -47,7 +47,7 @@ describe("step 28: Reviews › Pull up over the part above", () => {
 // The r6-FG-finish / r6-M06-destinations harness: the real inspector client with the real After an answer editor;
 // the browser's CustomEvent / dispatchEvent are given to the mini DOM. Section 84 (prod-snapshot-3, Walk 01) choice.
 describe("step 28: M07 message rows follow an M06 pick at once", () => {
-  const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+  const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
   const rows: { id: number; content_json: string }[] = JSON.parse(readFileSync(snapshot, "utf8"));
   const walk84 = rows.find(row => row.id === 84)!;
   const choiceQid = "q_mxdwxekv_9b73";

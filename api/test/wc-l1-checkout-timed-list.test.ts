@@ -9,6 +9,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { validateCheckout } from "../src/public/leadgen/dynamic/l9/model";
 import { mediaUrl } from "../src/public/view-models/media-url";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -16,7 +17,7 @@ ensureDynamicRegistered();
 
 // WF P1 checkout_sheet (walk-fit) from the production snapshot: a payment-only
 // Checkout whose own exit price list times the Pay amount (l9/client/pay.ts:73).
-const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json";
+const snapshot = PROD_CONFIG_DIR + "/leadgen_sections.json";
 type Part = { type: string; question_id: string; props: Record<string, unknown>; children?: Part[] };
 type Row = { section_name: string; content_json: string | null };
 function checkouts(nodes: Part[]): Part[] {

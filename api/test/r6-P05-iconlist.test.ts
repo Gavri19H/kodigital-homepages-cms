@@ -17,7 +17,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 const sectionId = "lgs_01M99FH6F3GTB9N63FR1SG0CF9";
 const entry = "part-iconlist";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // Walk 41 coaching_upsell, section 101. This exact exported node is the fixture for stand-alone checkouts.
 const saved = { type: "TextBlock", question_id: "q_mxdxu2em_ciei", props: {
   role: "body", text: "Daily Burn Score analysis", dyn: { icon_list: {} },

@@ -14,7 +14,7 @@ import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-d
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 beforeAll(() => ensureDynamicRegistered());
 afterAll(() => vi.unstubAllGlobals());
-const source = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const source = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const snapshot = existsSync(source) ? JSON.parse(readFileSync(source, "utf8")) as { id: number; content_json: string }[] : [];
 const projected = (nodes: object[]) => parseSectionComponents(JSON.stringify({ components: nodes }));
 const render = (nodes: object[]) => renderSectionComponents(projected(nodes), getFunnelDesign());

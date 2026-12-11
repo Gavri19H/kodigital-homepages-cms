@@ -16,7 +16,7 @@ import { popupLookCss, popupLookSelector, projectPopupPart, validatePopupPart } 
 
 const ids: string[] = JSON.parse(readFileSync(new URL(
   "../../../kodigital-homepages-cms-dynfunnel-evidence/B/R6/full-editor-plan/briefs/slice-ids.json", import.meta.url), "utf8")).P09;
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 type Row = { id: number; public_id: string; section_name: string; activity: string; vertical: string; headline_text: string;
   subheadline_text: string | null; continue_mode: string; display_mode: string | null; dyn_json: string | null; content_json: string };
 // WF P5 loader_q1 (id 133) as exported: a pop-up with NO / YES buttons side by side in Columns.

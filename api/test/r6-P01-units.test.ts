@@ -18,7 +18,7 @@ vi.setConfig({ testTimeout: 120_000 });
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const haveSnapshot = existsSync(snapshot);
 const rows: { id: number; public_id: string; content_json: string }[] = JSON.parse(readFileSync(
   haveSnapshot ? snapshot : new URL("./fixtures/fbc-8a-live-sections.json", import.meta.url), "utf8",

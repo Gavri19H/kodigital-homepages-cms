@@ -10,7 +10,7 @@ import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
 
-const SNAP = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const SNAP = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const haveSnapshot = existsSync(new URL("leadgen_sections.json", SNAP));
 const read = (name: string): Record<string, unknown>[] => JSON.parse(readFileSync(new URL(name, SNAP), "utf8"));
 const url = "/api/admin/leadgen/dyn/r6-m02/part-looks";

@@ -13,7 +13,7 @@ import { renderScreenHost, screenHostScript } from "../src/admin/leadgen/inspect
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { createDb, env as makeEnv } from "./helpers/x06-a2-sqlite";
 
-const directory = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const directory = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const existing = "existing-funnels/";
 const check = "fn-check/";
 const locked = existing + "protected/locked-on-live-sections";

@@ -6,12 +6,13 @@ import * as slots from "../src/admin/leadgen/dynamic/slots";
 import admin from "../src/admin/router";
 import { miniDocument, type MiniEvent } from "./helpers/mini-dom";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 // R1 b2: "The editor never writes a value you did not change" (open + save without edits = no write;
 // one edit = one path), and a save made over another operator's newer save is refused, never
 // overwrites it. Driven on the real served Studio island (?inspector=2) against the real admin API
 // on walk / walk-fit section rows from the read-only production snapshot.
-const snapshot = "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json";
+const snapshot = PROD_CONFIG_DIR + "/leadgen_sections.json";
 type Row = Record<string, string | number | null> & { public_id: string; section_name: string };
 const rows: Row[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
 // WF 09 plan_ring stores continue_timing {"mode":"visual"} (minor 13); Walk 06 stores a timer.

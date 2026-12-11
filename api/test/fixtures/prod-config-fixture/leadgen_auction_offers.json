@@ -1,0 +1,15 @@
+[
+{"auction_id":1,"offer_placement_id":7,"offer_id":7,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":1,"offer_placement_id":8,"offer_id":8,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":4,"offer_placement_id":9,"offer_id":9,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":6,"offer_placement_id":12,"offer_id":12,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":3,"offer_placement_id":13,"offer_id":13,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":3,"offer_placement_id":5,"offer_id":5,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":3,"offer_placement_id":14,"offer_id":14,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":7,"offer_placement_id":2,"offer_id":2,"static_order":0,"static_bid_override":null,"enabled":1},
+{"auction_id":7,"offer_placement_id":16,"offer_id":16,"static_order":1,"static_bid_override":null,"enabled":1},
+{"auction_id":5,"offer_placement_id":10,"offer_id":10,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":5,"offer_placement_id":13,"offer_id":13,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":5,"offer_placement_id":5,"offer_id":5,"static_order":null,"static_bid_override":null,"enabled":1},
+{"auction_id":5,"offer_placement_id":14,"offer_id":14,"static_order":null,"static_bid_override":null,"enabled":1}
+]
