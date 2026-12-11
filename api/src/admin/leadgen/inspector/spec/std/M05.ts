@@ -16,6 +16,12 @@ export const CUSTOM_OPTION = "Custom (drag the edge)";
 export const EDGE_OPTION = "Edge to edge";
 // content-schema.ts §7.1 (the canvas drag handles use the same rule, ui-section-studio.ts:9116-9120).
 export const WIDTH_PX = { min: 200, max: 600, grid: 4 } as const;
+// The parts whose Width presets.ts draws through withOwnWidth (OWN_WIDTH_TYPES: Headline, Subheadline, Text, Picture,
+// Slider, Name). The classic Studio canvas gives them no live edge handle (SIZE_CONSUMING_TYPES, ui-section-studio.ts),
+// so the full editor's width widget adds the side-edge handles for them (widgets/r6/m05.ts).
+export const CANVAS_DRAG_TYPES: readonly string[] = [
+  "QuestionHeadline", "Subheadline", "TextBlock", "ImageBlock", "NumberRangeQuestion", "NameFieldsGroup",
+];
 // presets.ts WIDTH_PRESET_CSS: the start of a Custom width when the canvas cannot be measured.
 export const PRESET_PX: Readonly<Record<string, number>> = { s: 300, m: 384, l: 480, full: 600 };
 export interface WidthConfig {

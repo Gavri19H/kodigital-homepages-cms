@@ -2,7 +2,7 @@
 // Register only the ids listed in ./m05-ids.ts, in that order.
 import { registerInspectorWidget } from "../../adapter";
 import { IDS } from "./m05-ids";
-import { CUSTOM_OPTION, EDGE_OPTION, PRESET_PX, WIDTH_PRESETS, WIDTH_PX, WIDTH_WIDGET_ID } from "../../spec/std/M05";
+import { CANVAS_DRAG_TYPES, CUSTOM_OPTION, EDGE_OPTION, PRESET_PX, WIDTH_PRESETS, WIDTH_PX, WIDTH_WIDGET_ID } from "../../spec/std/M05";
 
 if (IDS[0] !== WIDTH_WIDGET_ID) throw new Error("widgets/r6/m05-ids.ts must list " + WIDTH_WIDGET_ID + " first");
 
@@ -77,7 +77,58 @@ registerInspectorWidget({
     if (m05Same(now, view.nodeSeen)) return;
     view.nodeSeen = now === undefined ? undefined : cloneRecord(now);
     view.width = view.loaded = view.nodeSeen === undefined ? undefined : cloneRecord(view.nodeSeen);
+    // A dragged width on an edge-to-edge Picture replaces Edge to edge (the same clear-the-other rule as the chips).
+    var dragged = view.edgePath && view.edge === true && m05Custom(view.width) !== null;
+    if (dragged) view.edge = undefined;
     m05Draw(slot);
+    if (dragged) window.__LG_INSPECTOR__.onInput(view.controlId);
+  }
+
+  // "Custom (drag the edge)" on the canvas for the parts the classic Studio gives no live edge handle
+  // (CANVAS_DRAG_TYPES). This script runs only in the full editor, inside the Studio island; the classic Studio script
+  // itself is unchanged. The side edges drag the width with the Studio's own gesture (onWidthHandleMouseDown: snapped
+  // to 4 px within 200-600 px, written to design_overrides.size.width, then followed above). The height keeps the
+  // Height control's own bottom-edge handle (r6-m04), so the corner and top/bottom handles stay inert here.
+  var M05_DRAG_TYPES = ${JSON.stringify(Object.fromEntries(CANVAS_DRAG_TYPES.map(type => [type, 1])))};
+  function m05Draggable(node) { return !!node && M05_DRAG_TYPES[node.type] === 1; }
+  function m05InertHeightHandles(wrap, qid) {
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-field-resize-handle]'), function (handle) {
+      if (handle.getAttribute('data-field-resize-handle') !== qid || !handle.getAttribute('data-fr-hside')) return;
+      handle.removeEventListener('mousedown', onWidthHandleMouseDown);
+      ['data-field-resize-handle', 'data-fr-wside', 'data-fr-hside', 'data-width-handle', 'data-handle-side'].forEach(function (name) {
+        handle.removeAttribute(name);
+      });
+      handle.style.cursor = '';
+      handle.style.pointerEvents = 'none';
+    });
+  }
+  if (typeof decorateFieldSelection === 'function' && typeof isSizeConsumingType === 'function' &&
+      typeof onWidthHandleMouseDown === 'function') {
+    var m05DecorateField = decorateFieldSelection;
+    decorateFieldSelection = function (el, qid, node) {
+      if (!m05Draggable(node)) return m05DecorateField(el, qid, node);
+      var consumes = isSizeConsumingType;
+      isSizeConsumingType = function (type) { return consumes(type) || M05_DRAG_TYPES[type] === 1; };
+      try { m05DecorateField(el, qid, node); } finally { isSizeConsumingType = consumes; }
+      if (el && el.parentNode) m05InertHeightHandles(el.parentNode, qid);
+    };
+  }
+  // Headline and Subheadline keep their own selection look (outline + name tag) and gain the two side-edge handles.
+  if (typeof decorateSimpleSelection === 'function' && typeof buildHandle === 'function' && typeof findRef === 'function') {
+    var m05DecorateSimple = decorateSimpleSelection;
+    decorateSimpleSelection = function (el, kind) {
+      m05DecorateSimple(el, kind);
+      var qid = kind === 'headline' && el && el.getAttribute ? el.getAttribute('data-question-id') : null;
+      var ref = qid ? findRef(qid) : null;
+      var wrap = el && el.parentNode;
+      if (!ref || !m05Draggable(ref.node) || !wrap || !wrap.getBoundingClientRect || !el.getBoundingClientRect) return;
+      var box = el.getBoundingClientRect();
+      var outer = wrap.getBoundingClientRect();
+      var left = box.left - outer.left - 5.5;
+      var midY = box.top - outer.top + box.height / 2 - 5.5;
+      wrap.appendChild(buildHandle(left, midY, 'ew-resize', 'left', '', qid));
+      wrap.appendChild(buildHandle(left + box.width, midY, 'ew-resize', 'right', '', qid));
+    };
   }
 
   window.__LG_INSPECTOR__.widget('${WIDTH_WIDGET_ID}', {

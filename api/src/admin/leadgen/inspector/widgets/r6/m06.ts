@@ -240,7 +240,9 @@ const script = `
     return view.quoteId === null && view.groups.length > 1 ? 'Grouped by the funnels that use this section.' : '';
   }
   function m06Draw(view) {
-    var config = m06Effective(view);
+    // C-15: once the inspector has collected this part, the rows show its draft, the value Save writes.
+    var config = view.shown ? view.shown.config : m06Effective(view);
+    if (!m06Object(config)) config = {};
     var goTo = config.then === 'go_to' && m06Object(config.go_to) ? config.go_to : {};
     switch (view.use) {
       case 'then-go-to':
@@ -271,13 +273,17 @@ const script = `
       }
       case 'wait': {
         var off = config.then === 'popup' || config.then === 'go_to';
-        var ms = m06Timed(config.then) && typeof config.delay_ms === 'number' ? config.delay_ms : 700;
-        view.pick.value = m06Delays.indexOf(ms) === -1 ? 'custom' : String(ms);
+        // C-15: the row shows the stored wait. Without a timed move nothing is stored, so it shows "Not used".
+        var ms = m06Timed(config.then) && typeof config.delay_ms === 'number' ? config.delay_ms : null;
+        var idle = view.pick.querySelector('option[value=""]');
+        if (idle) idle.hidden = ms !== null;
+        view.pick.value = ms === null ? '' : m06Delays.indexOf(ms) === -1 ? 'custom' : String(ms);
         view.custom.hidden = view.pick.value !== 'custom';
-        view.seconds.value = String(ms / 1000);
+        view.seconds.value = ms === null ? '' : String(ms / 1000);
         view.pick.disabled = view.seconds.disabled = off;
         m06Note(view, off ? 'Used when After an answer goes on after a wait. Not used while it ' +
-          (config.then === 'popup' ? 'opens a pop-up.' : 'goes to a screen.') : '');
+          (config.then === 'popup' ? 'opens a pop-up.' : 'goes to a screen.')
+          : ms === null ? 'Used when After an answer goes on after a wait. Picking a wait makes it go on after it.' : '');
         break;
       }
       case 'popup-for': {
@@ -338,7 +344,65 @@ const script = `
   function m06Edited(view, op) {
     view.op = op;
     view.seq = ++m06Seq;
+    m06Views.forEach(function (other) { if (other.node === view.node) other.shown = null; });
     m06Repaint(view);
+  }
+
+  // ---- RULING C-15: one setting, one value on screen ---------------------------------------------------------------
+  // The older After an answer editor (dynamic/l2/after-answer.ts) and these rows all edit props.dyn.after_answer; the
+  // inspector collects them in the order they were last edited. After any edit of either, the rows redraw from the
+  // inspector's own draft of the part (draftRecord), so each row shows the value Save writes, and the After an answer
+  // row shows the mode that is stored (its previous-mode mark moves with it: it is shown, not edited).
+  var m06RefreshQueued = false;
+  function m06Refresh() {
+    if (m06RefreshQueued || typeof draftRecord !== 'function' || typeof setTimeout !== 'function') return;
+    m06RefreshQueued = true;
+    setTimeout(function () {
+      m06RefreshQueued = false;
+      if (!primary || primaryOwner !== 'part') return;
+      var draft = draftRecord(primary);
+      if (!draft || !draft.question_id) return;
+      var config = m06Copy(readPath(draft, M06_PATH));
+      m06Views.forEach(function (view) {
+        if (!view.node || view.node.question_id !== draft.question_id) return;
+        view.shown = { config: config };
+        m06Draw(view);
+        m06ShowMode(view, config);
+      });
+    }, 0);
+  }
+  function m06ShowMode(view, config) {
+    var panel = view.slot.closest('[data-insp-entry]');
+    var then = panel && panel.querySelector('[data-l2="after-then"]');
+    if (!then) return;
+    var mode = m06Object(config) && typeof config.then === 'string' ? config.then : '';
+    if (!mode) {
+      // No action stored: the editor's own "nothing" choice (dynamic/l2/after-answer.ts populate).
+      if (then.value === '' || then.value === 'at_once') return;
+      var waits = m06Typed.indexOf(view.node.type) !== -1 || view.node.type === 'MultiChoiceCardGroup';
+      mode = !waits && typeof state === 'object' && state && state.continue_mode === 'auto_advance' ? 'at_once' : '';
+    }
+    if (then.value === mode) return;
+    var option = then.querySelector('option[value="' + mode + '"]');
+    if (!option || option.disabled) return;
+    then.value = mode;
+    then.setAttribute('data-previous-mode', mode);
+  }
+  function m06AfterAnswerEdit(event) {
+    var target = event.target;
+    // A custom wait is being typed (or Custom was just picked and has no seconds yet): redraw once it is committed.
+    if (target && target.hasAttribute && (target.hasAttribute('data-m06-seconds') && event.type !== 'change' ||
+        target.hasAttribute('data-m06-pick') && target.value === 'custom')) return;
+    var field = target && target.closest ? target.closest('[data-insp-control]') : null;
+    if (!field) return;
+    var id = field.getAttribute('data-insp-control') || '';
+    var tail = '/after-an-answer';
+    if (id.slice(-tail.length) === tail || field.querySelector('[data-m06-note]')) m06Refresh();
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('change', m06AfterAnswerEdit);
+    document.addEventListener('input', m06AfterAnswerEdit);
+    document.addEventListener('click', m06AfterAnswerEdit);
   }
   function m06Mount(slot, ctx) {
     var use = ctx.config && ctx.config.use;
@@ -353,6 +417,7 @@ const script = `
       slot.appendChild(view.pick);
     }
     if (use === 'wait') {
+      view.pick.appendChild(m06El('option', { value: '' }, 'Not used'));
       m06Delays.forEach(function (ms) { view.pick.appendChild(m06El('option', { value: String(ms) }, ms / 1000 + ' s')); });
       view.pick.appendChild(m06El('option', { value: 'custom' }, 'Custom'));
       view.custom = m06El('label', { class: 'form-label', 'data-m06-custom': '' }, 'Seconds (0.1\\u201310) ');
@@ -410,6 +475,7 @@ const script = `
       } else if (view.use === 'popup' && target === view.pick) {
         m06Edited(view, { use: 'popup', value: target.value });
       } else if (view.use === 'wait' && (target === view.pick || target === view.seconds)) {
+        if (!view.pick.value) return; // "Not used" stores nothing.
         var custom = view.pick.value === 'custom';
         view.custom.hidden = !custom;
         if (custom && target === view.pick) return; // The seconds field supplies the value.
@@ -441,6 +507,7 @@ const script = `
       view.quoteId = ctx.quoteId;
       view.node = record;
       view.base = m06Copy(readPath(record, M06_PATH));
+      view.shown = null;
       view.op = null;
       view.seq = 0;
       // A new part (or the preview funnel changing) reads its lists again, once the row is seen.
