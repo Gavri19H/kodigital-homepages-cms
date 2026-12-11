@@ -366,6 +366,13 @@ const perAnswerScript = `
           syncMode(slot);
         }
       });
+      // M06's destination and pop-up rows choose the mode too (Go to a screen / Open a pop-up): follow them at once.
+      document.addEventListener('lg-insp-after-answer-mode', function (event) {
+        var detail = event && event.detail;
+        if (!detail || !slot.m07Fields || detail.question_id !== slot.m07Qid) { return; }
+        slot.m07Mode = detail.then || undefined;
+        syncMode(slot);
+      });
     },
     populate: function (record, slot) {
       var host = slot.querySelector('[data-m07="per-answer"]');
@@ -375,6 +382,7 @@ const perAnswerScript = `
       var saved = config && config.messages && typeof config.messages === 'object' ? config.messages : {};
       rows.textContent = '';
       slot.m07Fields = [];
+      slot.m07Qid = record && record.question_id;
       slot.m07Mode = config && config.then;
       var asks = vehicleAsks(record);
       slot.querySelector('[data-m07-vehicle]').hidden = !asks;

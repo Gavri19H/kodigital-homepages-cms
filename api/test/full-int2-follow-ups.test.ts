@@ -1,0 +1,108 @@
+// FULL-INT2 follow-ups (integration brief steps 26-28) on the merged full editor.
+import { readFileSync } from "node:fs";
+import { Script } from "node:vm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
+import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
+import * as engine from "../src/admin/leadgen/inspector/engine";
+import { MiniNode, miniDocument } from "./helpers/mini-dom";
+afterAll(() => vi.unstubAllGlobals());
+
+ensureDynamicRegistered();
+const bindings = Object.assign({}, ...SPEC_FILES.map(file => file.bindings)) as Record<string, any>;
+const unexpected = () => { throw new Error("Unexpected read of an untouched control"); };
+
+describe("step 28: Reviews › Pull up over the part above", () => {
+  const id = "part-reviews/style/more-style/pull-up-over-the-part-above";
+  const reviews = {
+    type: "Reviews", question_id: "reviews_a",
+    props: { reviews: [{ stars: 5, text: "Lost 6 kg in two months", name: "Dana" }, { stars: 4, text: "Easy to follow", name: "Avi" }] },
+  };
+  const above = { type: "TextBlock", question_id: "intro", props: { role: "body", text: "What people say" } };
+  const errors = (node: unknown) => validateSectionContent({ components: [above, node] } as never).errors;
+
+  it("Medium then None removes the whole pull_up group and the section still saves", () => {
+    const binding = bindings[id];
+    expect(binding).toMatchObject({ kind: "scalar", path: "props.dyn.pull_up.step", clears: { None: ["props.dyn.pull_up"] } });
+    const panel = { [id]: binding };
+    expect(errors(reviews)).toEqual([]);
+    const state = load(reviews, { live: false });
+    touch(state, id);
+    const medium = collect(state, panel, () => "Medium", unexpected);
+    expect((medium.record as any).props.dyn.pull_up).toEqual({ step: "md" });
+    expect(errors(medium.record)).toEqual([]);
+    const reopened = load(medium.record, { live: false });
+    touch(reopened, id);
+    const none = collect(reopened, panel, () => "None", unexpected);
+    expect((none.record as any).props.dyn?.pull_up).toBeUndefined();
+    expect(errors(none.record)).toEqual([]);
+    expect(collect(load(reviews, { live: false }), panel, unexpected, unexpected)).toEqual({ record: reviews, changed: false, paths: [] });
+  });
+});
+
+// The r6-FG-finish / r6-M06-destinations harness: the real inspector client with the real After an answer editor;
+// the browser's CustomEvent / dispatchEvent are given to the mini DOM. Section 84 (prod-snapshot-3, Walk 01) choice.
+describe("step 28: M07 message rows follow an M06 pick at once", () => {
+  const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+  const rows: { id: number; content_json: string }[] = JSON.parse(readFileSync(snapshot, "utf8"));
+  const walk84 = rows.find(row => row.id === 84)!;
+  const choiceQid = "q_mxdwxekv_9b73";
+  const stored84 = () => JSON.parse(walk84.content_json).components.find((node: any) => node.question_id === choiceQid);
+  const PER_ANSWER = "part-choice/action/message-after-an-answer/message-per-answer";
+  const POPUP = "part-choice/action/pop-up-to-open";
+  let script: Script;
+  beforeAll(() => {
+    const groups = dynInspectorGroups().filter(group => group.key === "after_answer");
+    script = new Script(`${groups.map(group => `(function () { ${group.script} }());`).join("\n")}
+${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
+  });
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+  class Ev { type: string; detail: unknown; constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } }
+  async function open(node: any) {
+    const section = "lgs_01M99E1RJ2A2A406MGG7TPTZ4Z";
+    const html = engine.renderInspectorV2({ sectionPublicId: section, quoteId: null, live: false }, { entries: ["part-choice"] });
+    const document = miniDocument(`<html><body><div id="lg-section-editor" data-section-public-id="${section}">${html}</div></body></html>`);
+    const proto = MiniNode.prototype as any;
+    if (!proto.dispatchEvent) proto.dispatchEvent = function (this: MiniNode, ev: Ev) { return this.fire(ev.type, { detail: ev.detail } as any); };
+    // The mini document forwards listeners to its root node; the browser's document.dispatchEvent does the same here.
+    Object.assign(document, { dispatchEvent: (ev: Ev) => (document as any).root.fire(ev.type, { detail: ev.detail }) });
+    const state = { public_id: section, content: { components: [node] }, continue_mode: "auto_advance" };
+    const groups: Record<string, unknown> = {};
+    const reply = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    const context = {
+      document, selectedNode: () => node, state, setContinueMode: (mode: string) => { state.continue_mode = mode; },
+      fetch: (url: string) => /usage$/.test(url)
+        ? reply({ usage: { variants: [{ quote_public_id: "16", quote_name: "Walk" }], rules: [] } })
+        : reply({ screens: [{ id: "lgs_next", name: "Next screen", popup: false }, { id: "lgs_gift", name: "Gift", popup: true }] }),
+      window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+      setTimeout, clearTimeout, Promise, CustomEvent: Ev, Event: Ev,
+      IntersectionObserver: class { constructor(private readonly cb: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.cb([{ isIntersecting: true }]); } },
+    };
+    const inspector = script.runInNewContext(context);
+    inspector.select(node);
+    await settle();
+    const panel = document.querySelector('[data-insp-entry="part-choice"]')!;
+    const row = (id: string) => panel.querySelector(`[data-insp-control="${id}"]`)!;
+    const messages = () => row(PER_ANSWER).querySelectorAll("[data-m07-rows] textarea");
+    return { row, messages, settle, after: () => inspector.collect(node).record.props?.dyn?.after_answer };
+  }
+
+  it("picking a pop-up in Pop-up to open turns the per-answer messages off at once; the stored message mode had them on", async () => {
+    const node = stored84();
+    expect(["message_move", "message_stay"]).toContain(node.props.dyn.after_answer.then);
+    const ui = await open(node);
+    expect(ui.messages().length).toBeGreaterThan(0);
+    expect(ui.messages().map(el => el.disabled), "on open").not.toContain(true);
+    const pick = ui.row(POPUP).querySelector("[data-m06-pick]")!;
+    expect(pick.querySelectorAll("option").map(option => option.value)).toContain("lgs_gift");
+    pick.value = "lgs_gift";
+    pick.fire("change");
+    await ui.settle();
+    expect(ui.after()).toMatchObject({ then: "popup", popup: "lgs_gift" });
+    expect(ui.messages().map(el => el.disabled), "after the pick").not.toContain(false);
+  });
+});

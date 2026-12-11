@@ -81,6 +81,8 @@ export const part: EntrySpecPart = {
     [entry + "/style/more-style/pull-up-over-the-part-above"]: {
       kind: "scalar", owner: "part", forTypes: ["Reviews"], key: "existing:props.dyn.pull_up.step", path: "props.dyn.pull_up.step",
       absentOption: "None", valueMap: [{ option: "Small", stored: "sm" }, { option: "Medium", stored: "md" }, { option: "Large", stored: "lg" }],
+      // None removes the whole pull_up group (its validator refuses an empty group), as std/M05.ts does.
+      clears: { None: ["props.dyn.pull_up"] },
     },
     [REVIEWS_DECK_ROW]: {
       kind: "widget", owner: "part", widget: "r6-p11", forTypes: ["Reviews"], covers: [REVIEWS_DECK_ROW, ...REVIEWS_DECK_COVERS],

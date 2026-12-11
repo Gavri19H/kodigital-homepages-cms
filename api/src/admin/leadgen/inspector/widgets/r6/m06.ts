@@ -369,7 +369,15 @@ const script = `
         m06Draw(view);
         m06ShowMode(view, config);
       });
+      m06Announce(draft.question_id, config);
     }, 0);
+  }
+  // Brief step 28: rows that depend on the mode (M07's per-answer messages) follow a pick here at once. Setting the
+  // older select's value fires no change event, so the stored mode is announced to the page.
+  function m06Announce(questionId, config) {
+    if (typeof document.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    var mode = m06Object(config) && typeof config.then === 'string' ? config.then : '';
+    document.dispatchEvent(new CustomEvent('lg-insp-after-answer-mode', { detail: { question_id: questionId, then: mode } }));
   }
   function m06ShowMode(view, config) {
     var panel = view.slot.closest('[data-insp-entry]');
