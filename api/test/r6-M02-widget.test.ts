@@ -9,6 +9,13 @@ import { afterAll, afterEach, expect, it, vi } from "vitest";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
+
+// The row is on screen when the panel opens (the widget reads the funnels once it is shown).
+class ShownAtOnce {
+  constructor(private readonly cb: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe() { this.cb([{ isIntersecting: true }]); }
+  disconnect() {}
+}
 import { miniDocument } from "./helpers/mini-dom";
 
 const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
@@ -92,7 +99,7 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
     "  return { api: window.__LG_INSPECTOR__ }; }());",
-  ].join("\n"), { document, window: { location, confirm }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { location, confirm, IntersectionObserver: ShownAtOnce }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe() {},
   });

@@ -216,6 +216,11 @@ it.each([null, 16])("loads Follow from the section's funnels or the entered funn
   const ui = unitsPage(quoteId);
   const row = ui.field(unitGroup + "follow-the-unit-picked-on");
   const select = row.querySelector("select")!;
+  // From the Sections list the funnels are read when the person reaches the Follow row, never on open.
+  if (quoteId === null) {
+    expect(ui.fetch.mock.calls.map(([url]) => url).filter(url => String(url).includes("/dyn/variables"))).toEqual([]);
+    select.closest('[data-l2="units-follow-row"]')!.fire("focusin");
+  }
   await vi.waitFor(() => expect(select.querySelector('option[value="previous"]')?.textContent).toBe("Weight"));
   for (const id of quoteId === null ? ["walk", "walk-fit", ruleQuote] : ["16"]) {
     expect(ui.fetch.mock.calls.map(([url]) => url)).toContain("/api/admin/leadgen/dyn/variables?quote_id=" + id);

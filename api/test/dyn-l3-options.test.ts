@@ -40,7 +40,7 @@ const fixtures = [
   // FULL-INT: R6 slices widen stored option groups through extendDynOptionGroupTypes (S0) from their own lanes:
   // show_as + Reviews (P11); limit + InPageProgress (P12); pull_up + GetApp/InPageProgress/PlanStages/Rating/Story/Timer
   // (M05), Visual (P10), Reviews (P11), LoadingSteps (P12); steps + InPageProgress (P12). Pinned in registration order.
-  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story", "Reviews"], value: slides }, // contract K6a-24, L6a-39
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story", "PlanStages", "Reviews"], value: slides }, // contract K6a-24, L6a-39; PlanStages: P08 (r6-p08/stages.ts)
   { key: "limit", pack: "l3-layout", types: containers,
     additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup", "InPageProgress"],
     value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },

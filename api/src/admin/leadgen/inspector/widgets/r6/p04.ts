@@ -274,9 +274,13 @@ registerInspectorWidget({
   function connectCanvas() {
     var frame = document.getElementById('lg-studio-canvas-frame');
     if (!frame || typeof MutationObserver !== 'function') return;
+    var watched = null;
     function connect() {
       var doc = frame.contentDocument;
       var region = doc && doc.getElementById('lg-studio-canvas-render');
+      // A replaced frame document: stop watching the old region (it is gone with its document).
+      if (watched && watched !== region && watched.p04Observer) { watched.p04Observer.disconnect(); watched.p04Observer = null; }
+      watched = region || null;
       if (!region || region.p04Observer) return;
       function draw() {
         var names = region.querySelectorAll('.lg-name-group[data-question-id]');

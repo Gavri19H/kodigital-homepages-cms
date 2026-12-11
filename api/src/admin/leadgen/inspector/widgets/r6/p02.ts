@@ -13,8 +13,10 @@ const sectionContextReaders = String.raw`  // Use the same two admin readers as 
   // Several variants may reuse the same quote or auction.
   var reads = new Map();
   function read(url) {
-    if (!reads.has(url)) reads.set(url, fetch('/api/admin/leadgen/' + url, { credentials: 'same-origin',
-      headers: { Accept: 'application/json' } }).then(function (res) {
+    // A host whose fetch is missing or throws reports a failed read (the row's own message), never a broken panel.
+    if (!reads.has(url)) reads.set(url, new Promise(function (resolve) {
+      resolve(fetch('/api/admin/leadgen/' + url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }));
+    }).then(function (res) {
       if (!res.ok) throw new Error('Could not read this funnel.');
       return res.json();
     }).catch(function (error) { reads.delete(url); throw error; }));
@@ -87,7 +89,7 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
         }
         visit(inspector.studio.draftSection().content.components);
         var doc = frame.contentDocument;
-        var countryMatch = navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i);
+        var countryMatch = typeof navigator !== "undefined" && navigator.language ? navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i) : null;
         var country = countryMatch ? countryMatch[1] : undefined;
         var fieldUnits = new Map(nodes.map(function (node) { return [node.internal_field, read(node, ["props", "dyn", "choice_units"]) || read(node, ["props", "dyn", "units"])]; }));
         function startingUnit(units, visited) {
@@ -376,6 +378,17 @@ registerInspectorWidget({
       }
       if (note) { note.textContent = message; note.hidden = !message; }
     }
+    // The section's funnels are read when the person reaches the Follow row (focus, press or pointer), never on open.
+    if (!row) return;
+    var started = false;
+    function start() {
+      if (started || slot.l2FollowRequest !== request) return;
+      started = true;
+      ['focusin', 'pointerdown', 'mouseover'].forEach(function (type) { row.removeEventListener(type, start); });
+      load();
+    }
+    ['focusin', 'pointerdown', 'mouseover'].forEach(function (type) { row.addEventListener(type, start); });
+    function load() {
     readFunnels(slot, ctx, function (id) { return 'dyn/variables?quote_id=' + id; }).then(function (result) {
       if (slot.l2FollowRequest !== request) return;
       var items = new Map();
@@ -392,6 +405,7 @@ registerInspectorWidget({
     }).catch(function () {
       if (slot.l2FollowRequest === request) notice('Could not load the questions from the funnels using this section.');
     });
+    }
   }
   function populateUnits(record, slot, ctx) {
     widgets.units.populate(record, slot, ctx);

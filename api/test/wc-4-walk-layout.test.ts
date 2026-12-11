@@ -240,13 +240,15 @@ it("reads Walk 24's ranked card as One by one and turns the reveal off, keeping 
   expect(api.collect(node).changed).toBe(false);
 });
 
-it("turns on One by one for a group built by hand, adding only limit.reveal", () => {
+// Slice P08: turning One by one on also writes the catalogue's drawn "Gap between them" (0.2 s on a Group); a saved
+// reveal without a gap keeps today's 0.4 s.
+it("turns on One by one for a group built by hand, adding only the limit group (reveal and the drawn gap)", () => {
   const node = saved("q_mxeh8owe_jk9q", "Walk 03 goals_intro");
   const { api, field, before } = open(node, "part-group");
   const appear = field("animation/parts-inside-appear");
   expect(pressed(appear)).toEqual(["All at once"]);
   pick(appear, "One by one");
-  only(before, api.collect(node).record, copy => { dyn(copy).limit = { reveal: "one_by_one" }; });
+  only(before, api.collect(node).record, copy => { dyn(copy).limit = { reveal: "one_by_one", gap_s: 0.2 }; });
 });
 
 it("reads Walk 24's ranked list and switches it to List, removing only the ranking settings", () => {

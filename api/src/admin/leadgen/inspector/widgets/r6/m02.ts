@@ -150,7 +150,18 @@ registerInspectorWidget({
     var view = slot.m02;
     if (view.loading || view.funnels || view.watching || typeof fetch !== 'function') return;
     var Observer = window.IntersectionObserver;
-    if (typeof Observer !== 'function') { m02Load(slot); return; }
+    if (typeof Observer !== 'function') {
+      // No visibility signal: read the funnels on the person's first touch of this row, never on open.
+      view.watching = { disconnect: function () {} };
+      ['focusin', 'pointerdown', 'mouseover'].forEach(function (type) {
+        slot.addEventListener(type, function first() {
+          slot.removeEventListener(type, first);
+          view.watching = null;
+          m02Load(slot);
+        });
+      });
+      return;
+    }
     view.watching = new Observer(function (entries) {
       if (!entries.some(function (entry) { return entry.isIntersecting; })) return;
       view.watching.disconnect();
