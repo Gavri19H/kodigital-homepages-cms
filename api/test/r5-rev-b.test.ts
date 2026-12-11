@@ -151,13 +151,14 @@ function openStudio() {
 }
 
 describe("MAJOR 6: Multi-select per-row looks", () => {
-  it("draws 2 per row and 3 per row enabled; Buttons stays unavailable", () => {
+  // Slice P02 makes Buttons a working multi-select look (no "Not available yet" anywhere, integration brief 5).
+  it("draws 2 per row, 3 per row and Buttons enabled", () => {
     const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: ["part-multi-select"] }));
     const look = document.querySelector('[data-insp-control="part-multi-select/style/look"]')!;
     const buttons = look.querySelectorAll("[data-insp-option]");
-    expect(buttons.filter(b => b.hasAttribute("disabled")).map(b => b.getAttribute("data-insp-option"))).toEqual(["Buttons"]);
+    expect(buttons.filter(b => b.hasAttribute("disabled")).map(b => b.getAttribute("data-insp-option"))).toEqual([]);
     expect(buttons.filter(b => !b.hasAttribute("disabled")).map(b => b.getAttribute("data-insp-option")))
-      .toEqual(expect.arrayContaining(["2 per row", "3 per row", "Icon cards"]));
+      .toEqual(expect.arrayContaining(["2 per row", "3 per row", "Icon cards", "Buttons"]));
   });
 
   it("reads a stored column count back as its per-row look", () => {
