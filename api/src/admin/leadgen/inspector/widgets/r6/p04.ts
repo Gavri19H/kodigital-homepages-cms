@@ -188,23 +188,18 @@ registerInspectorWidget({
   }
   // A Name group contributes two independent fields. Resolve both against the saved section's
   // mappings and all of its funnel placements before granting a live edit.
-  async function nameReferences(node, names) {
+  // ES5 tokens (the inspector's inline script gate): promise chains only.
+  function nameReferences(node, names) {
     var section = api.studio && api.studio.state();
-    if (!section || !section.public_id) throw Error('Section usage is unavailable');
-    async function get(path) {
-      var response = await fetch('/api/admin/leadgen/' + path, {credentials:'same-origin', headers:{Accept:'application/json'}});
-      if (!response.ok) throw Error('Unable to load usage');
-      return response.json();
+    if (!section || !section.public_id) return Promise.reject(Error('Section usage is unavailable'));
+    function get(path) {
+      return fetch('/api/admin/leadgen/' + path, {credentials:'same-origin', headers:{Accept:'application/json'}}).then(function (response) {
+        if (!response.ok) throw Error('Unable to load usage');
+        return response.json();
+      });
     }
     var path = 'sections/' + encodeURIComponent(section.public_id);
-    var info = await Promise.all([get(path), get(path + '/usage')]);
     var feeds = new Set();
-    info[0].answer_maps.forEach(function (map) {
-      if (map.question_id === node.question_id && names.indexOf(map.internal_field) >= 0) {
-        var offer = info[0].offer_values.find(function (value) { return value.offer_id === map.offer_id; });
-        feeds.add((offer ? offer.offer_name : 'Offer ' + map.offer_id) + ' · ' + map.offer_payload_field_path);
-      }
-    });
     function addRules(body) {
       body.items.forEach(function (rule) {
         if (rule.conditions_json.groups.some(function (condition) { return names.indexOf(condition.field) >= 0; })) {
@@ -212,22 +207,33 @@ registerInspectorWidget({
         }
       });
     }
-    var quotes = new Map();
-    info[1].usage.variants.forEach(function (placement) {
-      var id = placement.quote_public_id;
-      if (!id) throw Error('Missing funnel reference');
-      if (!quotes.has(id)) quotes.set(id, new Set());
-      quotes.get(id).add(placement.variant_public_id);
-    });
-    await Promise.all(Array.from(quotes, async function (item) {
-      var base = 'quotes/' + encodeURIComponent(item[0]);
-      var variants = item[1];
-      var ids = variants.has(null) ? (await get(base + '/variants')).items.map(function (v) { return v.public_id; }) : Array.from(variants);
-      await Promise.all([get(base + '/routing-rules').then(addRules)].concat(ids.map(function (id) {
-        return get('variants/' + encodeURIComponent(id) + '/rules').then(addRules);
-      })));
-    }));
-    return Array.from(feeds);
+    return Promise.all([get(path), get(path + '/usage')]).then(function (info) {
+      info[0].answer_maps.forEach(function (map) {
+        if (map.question_id === node.question_id && names.indexOf(map.internal_field) >= 0) {
+          var offer = info[0].offer_values.find(function (value) { return value.offer_id === map.offer_id; });
+          feeds.add((offer ? offer.offer_name : 'Offer ' + map.offer_id) + ' · ' + map.offer_payload_field_path);
+        }
+      });
+      var quotes = new Map();
+      info[1].usage.variants.forEach(function (placement) {
+        var id = placement.quote_public_id;
+        if (!id) throw Error('Missing funnel reference');
+        if (!quotes.has(id)) quotes.set(id, new Set());
+        quotes.get(id).add(placement.variant_public_id);
+      });
+      return Promise.all(Array.from(quotes, function (item) {
+        var base = 'quotes/' + encodeURIComponent(item[0]);
+        var variants = item[1];
+        var ids = variants.has(null)
+          ? get(base + '/variants').then(function (body) { return body.items.map(function (v) { return v.public_id; }); })
+          : Promise.resolve(Array.from(variants));
+        return ids.then(function (list) {
+          return Promise.all([get(base + '/routing-rules').then(addRules)].concat(list.map(function (id) {
+            return get('variants/' + encodeURIComponent(id) + '/rules').then(addRules);
+          })));
+        });
+      }));
+    }).then(function () { return Array.from(feeds); });
   }
   function nameKeys(slot, ctx, node) {
     var stored = node.props && node.props.fields;
@@ -244,18 +250,17 @@ registerInspectorWidget({
     });
     if (ctx.live) {
       var unlock = element(slot, 'button', 'Unlock answer keys');
-      unlock.addEventListener('click', async function () {
+      unlock.addEventListener('click', function () {
         unlock.disabled = true;
-        try {
-          var feeds = await nameReferences(node, names);
+        nameReferences(node, names).then(function (feeds) {
           if (row.inspectorLock !== permission) return;
           var message = feeds.length ? feeds.join('\\n') : 'No offer fields or routing rules use these answer keys.';
           if (!window.confirm(message + '\\n\\nUnlock both name keys?')) return;
           permission.unlocked = true;
           inputs.forEach(function (input) { input.removeAttribute('disabled'); });
           unlock.hidden = true;
-        } catch (_) { status.textContent = 'Could not check where these answer keys are used. Try again.'; }
-        finally { unlock.disabled = false; }
+        }).catch(function () { status.textContent = 'Could not check where these answer keys are used. Try again.'; })
+          .then(function () { unlock.disabled = false; });
       });
     }
     var status = document.createElement('span'); status.setAttribute('role','status'); slot.appendChild(status);

@@ -248,16 +248,24 @@ function addVersion(slot) {
     add.disabled = true;
     // Lifecycle belongs to the existing experiment routes. Refresh before every attempt so
     // retrying a partially completed create/start/fork continues with that same test and arm.
-    selectedFunnel().then(async function(funnel) {
+    // ES5 tokens (the inspector's inline script gate): the same steps as a promise chain.
+    selectedFunnel().then(function(funnel) {
       var arms = funnel.variants.filter(function(v) { return v.status === 'active'; });
+      var ready = Promise.resolve();
       if (arms.length === 1) {
-        var tests = funnel.ab_tests, test = tests.find(function(t) { return t.status === 'running'; }) || tests[0];
-        if (!test) test = await request(api + 'funnels/' + encodeURIComponent(funnelId) + '/experiments', 'POST', {});
-        if (test.status !== 'running') await request(api + 'experiments/' + encodeURIComponent(test.public_id) + '/start', 'POST');
-        await request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST');
+        var tests = funnel.ab_tests, found = tests.find(function(t) { return t.status === 'running'; }) || tests[0];
+        ready = (found ? Promise.resolve(found) : request(api + 'funnels/' + encodeURIComponent(funnelId) + '/experiments', 'POST', {}))
+          .then(function(test) {
+            return test.status !== 'running' ? request(api + 'experiments/' + encodeURIComponent(test.public_id) + '/start', 'POST') : null;
+          })
+          .then(function() { return request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST'); });
       }
-      if (!arms.length) throw new Error('The funnel has no active version to copy.');
-      currentAb = await request(abUrl);
+      return ready.then(function() {
+        if (!arms.length) throw new Error('The funnel has no active version to copy.');
+        return request(abUrl);
+      });
+    }).then(function(ab) {
+      currentAb = ab;
       if (!currentAb.arm) throw new Error('Version B was not created.');
       // Re-registering preserves other open drafts, including a test kind chosen before B existed.
       recordProvider('quote-area:p15-arm', 'Version B', abRead, writeAb);

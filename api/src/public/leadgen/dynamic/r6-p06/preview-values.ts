@@ -70,12 +70,17 @@ export const valueCanvasScript = String.raw`
         apply(text());
         if (!keys.length) return;
         quotesForCanvas(sectionId, quoteId, funnelId).then(function (quotes) {
-          return Promise.all(keys.map(async function (id) {
-            if (!spans[id]) return;
-            for (var quote of quotes) {
-              var value = await sample(quote, spans[id]);
-              if (value) { values[id] = value; return; }
+          // The first funnel that has a sample value wins (one funnel after another; ES5 tokens).
+          return Promise.all(keys.map(function (id) {
+            if (!spans[id]) return undefined;
+            function next(i) {
+              if (i >= quotes.length) return undefined;
+              return Promise.resolve(sample(quotes[i], spans[id])).then(function (value) {
+                if (value) { values[id] = value; return undefined; }
+                return next(i + 1);
+              });
             }
+            return next(0);
           }));
         }).then(function () { if (frame.contentDocument === doc && paints.get(frame) === version) apply(text()); });
       }

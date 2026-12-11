@@ -6,6 +6,7 @@ import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 
 import { groups as multiUnitGroups } from "../../../dynamic/l2/units";
 import { registerInspectorWidget } from "../../adapter";
+import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
 
 const multiUnits = multiUnitGroups.find(group => group.key === "choice_units")!;
 
@@ -183,17 +184,6 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
     inspector.on("populate", bind);
     bind();
 })`;
-// ES5 twins of units-math.ts unitLabels / startUnit for the browser script above (same results, see r6-P02 tests).
-export const unitLabelsEs5 = String.raw`function (units) {
-    if (units.pair === "kg_lbs") return { a: "kg", b: "lbs" };
-    if (units.pair === "cm_ftin") return { a: "cm", b: "ft + in" };
-    return { a: units.custom.a, b: units.custom.b };
-  }`;
-export const startUnitEs5 = String.raw`function (units, country) {
-    if (units.start !== "country") return units.start;
-    var countries = units.b_countries || ["US", "LR", "MM"];
-    return typeof country === "string" && countries.indexOf(country.toUpperCase()) !== -1 ? "b" : "a";
-  }`;
 const canvasUnitCss = `
 [data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
 [data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))}

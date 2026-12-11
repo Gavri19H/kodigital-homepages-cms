@@ -1,13 +1,13 @@
 import { recipeFields, recipePaths } from "../../../../../public/leadgen/dynamic/r6-p01/recipe";
 import { MEDIA_SIZE_PX, TILE_SIZE_PX } from "../../../../../public/leadgen/dynamic/l2/shared/media-markup";
 import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
-import { startUnit, unitLabels, UNIT_CHOSEN_PREFIX } from "../../../../../public/leadgen/dynamic/l2/shared/units-math";
+import { UNIT_CHOSEN_PREFIX } from "../../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { groups as unitsGroups } from "../../../dynamic/l2/units";
-import { embedFn } from "../../../embed-fn";
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
 import type { CatalogueControl } from "../../types";
 import { CHOICE_UNIT_BLOCKS, CHOICE_UNIT_OPTIONS, CHOICE_UNITS_PATH, IDS } from "./p01-ids";
+import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
 
 // P01 answer looks: the catalogue's own picture options for the four look pickers this widget draws.
 // C-12: On phones is the catalogue's chips row (not the older drop-down), on both entries.
@@ -428,10 +428,12 @@ const matchingSet = String.raw`
   function request(url, body) {
     var init = { credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (body) Object.assign(init, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    return fetch(url, init).then(async function (res) {
-      var data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'The picture request failed.');
-      return data;
+    // A missing or throwing fetch is a failed request (the row's own message), never a broken panel.
+    return new Promise(function (resolve) { resolve(fetch(url, init)); }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error(data.error || 'The picture request failed.');
+        return data;
+      });
     });
   }
   function notify(view, text) {
@@ -534,18 +536,17 @@ const matchingSet = String.raw`
     slot.querySelector('[data-set-use]').disabled = view.busy || !member || !member.ready;
     slot.querySelector('[data-set-use-all]').disabled = view.busy || !group.members.every(function (member) { return member.ready; });
   }
-  async function loadOptions(view) {
+  // ES5 tokens throughout (the inspector's inline script gate): promise chains only.
+  function loadStyles(styles, page) {
+    return request('/api/admin/ai/presets?category=image&active_only=true&per_page=200&page=' + page).then(function (data) {
+      styles.push.apply(styles, data.items);
+      return page + 1 <= data.pagination.total_pages ? loadStyles(styles, page + 1) : styles;
+    });
+  }
+  function loadOptions(view) {
     if (view.options) return view.options;
     var slot = view.slot;
-    view.options = Promise.all([request('/api/admin/sites'), (async function () {
-      var styles = [], page = 1, last;
-      do {
-        var data = await request('/api/admin/ai/presets?category=image&active_only=true&per_page=200&page=' + page);
-        styles.push.apply(styles, data.items);
-        last = data.pagination.total_pages;
-      } while (++page <= last);
-      return styles;
-    })()]).then(function (result) {
+    view.options = Promise.all([request('/api/admin/sites'), loadStyles([], 1)]).then(function (result) {
       if (slot.setView !== view) return false;
       var sites = result[0].resource, styles = result[1];
       var site = slot.querySelector('[data-set-site]'), preset = setField(slot, 'style');
@@ -575,44 +576,48 @@ const matchingSet = String.raw`
       return { answer: answer, index: index, key: '', ready: false };
     }) };
   }
-  async function restore(view) {
+  function restore(view) {
     var slot = view.slot;
     // The producer's key includes its immutable generation receipt (ai-image.ts).
-    // Also check the receipt's stored output and answer variant before using its inputs.
-    for (var i = 0; i < view.choices.length; i++) {
+    // Also check the receipt's stored output and answer variant before using its inputs. One answer at a time.
+    function step(i) {
+      if (i >= view.choices.length) return Promise.resolve();
       var answer = view.choices[i], key = answer.imageMediaId;
       var match = typeof key === 'string' && /^ai\/admin\/[A-Za-z0-9_-]+\/([A-Za-z0-9_-]+)\.png$/.exec(key);
-      if (!match) continue;
-      var response;
-      try { response = await request('/api/admin/ai-generations/' + encodeURIComponent(match[1])); }
-      catch (_) { continue; }
-      if (slot.setView !== view || view.edited) return;
-      var receipt = response.ai_generation;
-      if (!receipt || receipt.target_type !== 'leadgen_ai_set') continue;
-      var req = JSON.parse(receipt.request_json || '{}'), output = JSON.parse(receipt.parsed_json || '{}'), set = req.set;
-      if (output.storage_key !== key || !set || (set.kind && set.kind !== 'answers') || typeof set.variant !== 'string') continue;
-      var label = answerLabel(answer), suffix = ': ' + label;
-      var variation = set.variant === label ? '' : set.variant.endsWith(suffix) ? set.variant.slice(0, -suffix.length) : null;
-      if (variation === null) continue;
-      var recipe = { description: set.description, variation: variation, shape: req.shape || 'square', background: req.background || 'keep',
-        site: receipt.site_id, style: set.preset_id || req.preset_id };
-      var authored = view.authored;
-      view.savedSite = recipe.site; view.savedStyle = authored.preset_id || recipe.style;
-      setField(slot, 'description').value = authored.description || recipe.description;
-      setField(slot, 'variation').value = authored.variation || recipe.variation;
-      view.shape = authored.shape || recipe.shape; view.background = authored.background || recipe.background;
-      press(slot.shapes, view.shape); press(slot.backgrounds, view.background);
-      await loadOptions(view);
-      if (slot.setView !== view || view.edited) return;
-      setField(slot, 'style').value = String(view.savedStyle || '');
-      slot.querySelector('[data-set-site]').value = String(recipe.site || '');
-      snapshotInputValues(view);
-      view.review = reviewGroup(view, recipe, set.id);
-      view.review.members[i].key = key;
-      slot.querySelector('[data-set-member]').value = String(i);
-      showReview(view);
-      return;
+      if (!match) return step(i + 1);
+      return request('/api/admin/ai-generations/' + encodeURIComponent(match[1])).then(function (response) {
+        return { response: response };
+      }, function () { return null; }).then(function (got) {
+        if (!got) return step(i + 1);
+        if (slot.setView !== view || view.edited) return;
+        var receipt = got.response.ai_generation;
+        if (!receipt || receipt.target_type !== 'leadgen_ai_set') return step(i + 1);
+        var req = JSON.parse(receipt.request_json || '{}'), output = JSON.parse(receipt.parsed_json || '{}'), set = req.set;
+        if (output.storage_key !== key || !set || (set.kind && set.kind !== 'answers') || typeof set.variant !== 'string') return step(i + 1);
+        var label = answerLabel(answer), suffix = ': ' + label;
+        var variation = set.variant === label ? '' : set.variant.endsWith(suffix) ? set.variant.slice(0, -suffix.length) : null;
+        if (variation === null) return step(i + 1);
+        var recipe = { description: set.description, variation: variation, shape: req.shape || 'square', background: req.background || 'keep',
+          site: receipt.site_id, style: set.preset_id || req.preset_id };
+        var authored = view.authored;
+        view.savedSite = recipe.site; view.savedStyle = authored.preset_id || recipe.style;
+        setField(slot, 'description').value = authored.description || recipe.description;
+        setField(slot, 'variation').value = authored.variation || recipe.variation;
+        view.shape = authored.shape || recipe.shape; view.background = authored.background || recipe.background;
+        press(slot.shapes, view.shape); press(slot.backgrounds, view.background);
+        return loadOptions(view).then(function () {
+          if (slot.setView !== view || view.edited) return;
+          setField(slot, 'style').value = String(view.savedStyle || '');
+          slot.querySelector('[data-set-site]').value = String(recipe.site || '');
+          snapshotInputValues(view);
+          view.review = reviewGroup(view, recipe, set.id);
+          view.review.members[i].key = key;
+          slot.querySelector('[data-set-member]').value = String(i);
+          showReview(view);
+        });
+      });
     }
+    return step(0);
   }
   function boxWidth(view, index) {
     var frame = document.getElementById('lg-studio-canvas-frame');
@@ -624,20 +629,22 @@ const matchingSet = String.raw`
     var sizes = ${JSON.stringify(MEDIA_SIZE_PX)}, tiles = ${JSON.stringify(TILE_SIZE_PX)};
     return width || tiles[view.media.tile_size] || sizes[view.media.size] || sizes.m;
   }
-  async function generate(view, redo) {
-    if (!view || !view.available || view.busy) return;
+  function generate(view, redo) {
+    if (!view || !view.available || view.busy) return Promise.resolve();
     view.busy = view.edited = true;
     showReview(view);
-    try {
-      if (!await loadOptions(view) || view.slot.setView !== view) return;
-      var slot = view.slot, n = view.choices.length;
+    var slot = view.slot;
+    function finish() { view.busy = false; showReview(view); }
+    return loadOptions(view).then(function (ready) {
+      if (!ready || view.slot.setView !== view) return;
+      var n = view.choices.length;
       if (n < 1 || n > 50) throw new Error('A matching set needs 1 to 50 answers.');
       var group = view.review;
       if (!redo) {
-        var recipe = { description: value(slot, 'description').trim(), variation: value(slot, 'variation').trim(),
+        var fresh = { description: value(slot, 'description').trim(), variation: value(slot, 'variation').trim(),
           style: Number(value(slot, 'style')), site: value(slot, 'site'), shape: view.shape, background: view.background };
-        if (!recipe.description || !recipe.style || !recipe.site) throw new Error('Enter a description and choose a site and AI style.');
-        group = reviewGroup(view, recipe, crypto.randomUUID());
+        if (!fresh.description || !fresh.style || !fresh.site) throw new Error('Enter a description and choose a site and AI style.');
+        group = reviewGroup(view, fresh, crypto.randomUUID());
       }
       if (!group) return;
       var recipe = group.recipe;
@@ -652,41 +659,51 @@ const matchingSet = String.raw`
       }
       var jobs = indexes.map(body);
       // Previewing the real set validates its inputs and checks the site's monthly quota without consuming a picture.
-      var preview = await request('/api/admin/ai/image', Object.assign({}, jobs[0], { preview: true }));
-      if (slot.setView !== view) return;
-      var quota = preview.cost && preview.cost.quota;
-      if (!quota || quota.left < jobs.length) throw new Error('The selected site does not have enough pictures left this month.');
-      view.review = group;
-      for (var i = 0; i < jobs.length; i++) {
+      return request('/api/admin/ai/image', Object.assign({}, jobs[0], { preview: true })).then(function (preview) {
         if (slot.setView !== view) return;
-        var job = jobs[i], index = indexes[i], member = group.members[index];
-        member.error = '';
-        notify(view, 'Creating ' + (i + 1) + ' of ' + jobs.length + '…');
-        try {
-          var result = await request('/api/admin/ai/image', job);
-          if (slot.setView !== view) return;
-          if (!result.storage_key || !result.set || result.set.id !== group.id || result.set.index !== index ||
-              result.set.variant !== job.set.variant) throw new Error('The returned picture does not match this answer.');
-          var width = boxWidth(view, index);
-          var query = new URLSearchParams({ storage_key: result.storage_key, site_id: recipe.site, box_scale: '2', box_width: String(width) });
-          var media = await request('/api/admin/media/by-key?' + query), item = media.item;
-          if (!item || item.storage_key !== result.storage_key || !/^ai\/admin\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.png$/.test(item.storage_key) ||
-              ![item.width, item.height, item.size_bytes].every(function (n) { return Number.isFinite(n) && n > 0; })) {
-            throw new Error('Could not verify the generated picture, its dimensions and its file size.');
-          }
-          var checks = media.checks || [], small = checks.find(function (issue) { return issue.code === 'smaller_than_box'; });
-          if (small || item.width < width * 2) throw new Error(small && small.message || 'This tile needs a picture at least ' + (width * 2) + ' px wide.');
-          member.key = item.storage_key;
-          member.ready = true;
-          member.size = [item.width + ' × ' + item.height + ' px', Math.ceil(item.size_bytes / 1024) + ' KB',
-            item.size_bytes >= 300 * 1024 ? 'Served at responsive picture widths' : '',
-            checks.map(function (issue) { return issue.message; }).join(' ')].filter(Boolean).join(' · ');
-        } catch (error) { member.error = error.message; }
-      }
-      var failed = group.members.filter(function (member) { return member.error; });
-      notify(view, failed.length ? failed.length + ' picture(s) need attention. Select an answer to review or redo.' : 'Review the pictures before using them.');
-    } catch (error) { notify(view, error.message); }
-    finally { view.busy = false; showReview(view); }
+        var quota = preview.cost && preview.cost.quota;
+        if (!quota || quota.left < jobs.length) throw new Error('The selected site does not have enough pictures left this month.');
+        view.review = group;
+        // One picture after another, as before (each waits for the previous one).
+        function make(i) {
+          if (i >= jobs.length) return Promise.resolve(true);
+          if (slot.setView !== view) return Promise.resolve(false);
+          var job = jobs[i], index = indexes[i], member = group.members[index];
+          member.error = '';
+          notify(view, 'Creating ' + (i + 1) + ' of ' + jobs.length + '…');
+          var width;
+          return request('/api/admin/ai/image', job).then(function (result) {
+            if (slot.setView !== view) return false;
+            if (!result.storage_key || !result.set || result.set.id !== group.id || result.set.index !== index ||
+                result.set.variant !== job.set.variant) throw new Error('The returned picture does not match this answer.');
+            width = boxWidth(view, index);
+            var query = new URLSearchParams({ storage_key: result.storage_key, site_id: recipe.site, box_scale: '2', box_width: String(width) });
+            return request('/api/admin/media/by-key?' + query).then(function (media) {
+              var item = media.item;
+              if (!item || item.storage_key !== result.storage_key || !/^ai\/admin\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.png$/.test(item.storage_key) ||
+                  ![item.width, item.height, item.size_bytes].every(function (n) { return Number.isFinite(n) && n > 0; })) {
+                throw new Error('Could not verify the generated picture, its dimensions and its file size.');
+              }
+              var checks = media.checks || [], small = checks.find(function (issue) { return issue.code === 'smaller_than_box'; });
+              if (small || item.width < width * 2) throw new Error(small && small.message || 'This tile needs a picture at least ' + (width * 2) + ' px wide.');
+              member.key = item.storage_key;
+              member.ready = true;
+              member.size = [item.width + ' × ' + item.height + ' px', Math.ceil(item.size_bytes / 1024) + ' KB',
+                item.size_bytes >= 300 * 1024 ? 'Served at responsive picture widths' : '',
+                checks.map(function (issue) { return issue.message; }).join(' ')].filter(Boolean).join(' · ');
+              return true;
+            });
+          }).then(function (going) {
+            return going === false ? false : make(i + 1);
+          }, function (error) { member.error = error.message; return make(i + 1); });
+        }
+        return make(0).then(function (done) {
+          if (done === false) return;
+          var failed = group.members.filter(function (member) { return member.error; });
+          notify(view, failed.length ? failed.length + ' picture(s) need attention. Select an answer to review or redo.' : 'Review the pictures before using them.');
+        });
+      });
+    }).catch(function (error) { notify(view, error.message); }).then(finish, finish);
   }
   function useMembers(view, all, controlId) {
     if (!view || view.busy || !view.review) return;
@@ -783,7 +800,7 @@ registerInspectorWidget({
 const choiceUnitsCanvasScript = `
   var canvasFrame = document.getElementById('lg-studio-canvas-frame');
   var canvasRegion, canvasObserver, canvasEdit, queuedCanvas = false;
-  var getNames = ${embedFn(unitLabels)}, getStart = ${embedFn(startUnit)};
+  var getNames = ${unitLabelsEs5}, getStart = ${startUnitEs5};
   function unitsNames(units) {
     if (!units || !['a', 'b', 'country'].includes(units.start)) return null;
     if (units.b_countries !== undefined && !Array.isArray(units.b_countries)) return null;

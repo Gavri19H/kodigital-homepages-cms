@@ -106,3 +106,22 @@ ${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
     expect(ui.messages().map(el => el.disabled), "after the pick").not.toContain(false);
   });
 });
+
+// The ES5-token twins embedded in the inspector script (widgets/r6/units-es5.ts) return what units-math.ts returns.
+describe("ES5 unit twins", () => {
+  it("unitLabels / startUnit twins match the shared helpers", async () => {
+    const { unitLabelsEs5, startUnitEs5 } = await import("../src/admin/leadgen/inspector/widgets/r6/units-es5");
+    const { unitLabels, startUnit } = await import("../src/public/leadgen/dynamic/l2/shared/units-math");
+    const labels = new Function("return " + unitLabelsEs5)() as typeof unitLabels;
+    const start = new Function("return " + startUnitEs5)() as (units: unknown, country?: unknown) => string;
+    for (const units of [{ pair: "kg_lbs" }, { pair: "cm_ftin" }, { pair: "custom", custom: { a: "ml", b: "oz" } }] as const) {
+      expect(labels(units as never)).toEqual(unitLabels(units as never));
+    }
+    for (const [units, country] of [
+      [{ start: "a" }, "US"], [{ start: "b" }, "DE"], [{ start: "country" }, "us"], [{ start: "country" }, "DE"],
+      [{ start: "country", b_countries: ["DE"] }, "de"], [{ start: "country" }, undefined],
+    ] as const) {
+      expect(start(units, country)).toBe(startUnit(units as never, country));
+    }
+  });
+});
