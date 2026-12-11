@@ -679,7 +679,21 @@ export function studioRecordsScript(): string {
       },
       body: function (record, before) {
         var body = savedThemeBody(record, before);
-        if (!before || own(before, 'id')) return body;
+        if (!before || own(before, 'id')) {
+          // C-37: a saved theme's PATCH carries only what changed (PATCH merges each group and replaces each named
+          // dyn group), so a saved-theme edit writes only the edited setting's group.
+          var changed = {};
+          Object.keys(body).forEach(function (key) {
+            if (key === 'dyn') {
+              var groups = {};
+              Object.keys(body.dyn || {}).forEach(function (group) {
+                if (JSON.stringify(body.dyn[group]) !== JSON.stringify(before && before.dyn && before.dyn[group])) groups[group] = body.dyn[group];
+              });
+              if (Object.keys(groups).length) changed.dyn = groups;
+            } else if (JSON.stringify(body[key]) !== JSON.stringify(before && before[key])) changed[key] = body[key];
+          });
+          return changed;
+        }
         Object.keys(body).forEach(function (key) {
           if (key !== 'dyn' && JSON.stringify(body[key]) !== JSON.stringify(before[key])) throw new Error(ownStyleOnly);
         });
@@ -802,6 +816,45 @@ export function studioRecordsScript(): string {
     });
   }
   registerSavedTheme();
+  // C-37: on a funnel whose page runs on the classic engine, the saved-theme style settings only the dyn engine draws
+  // (message look, picture tiles, motion…) are hidden, with one note where each group of them was. Never a disabled row.
+  if (!Array.isArray(themeFunnels)) funnelContext().then(function (row) {
+    if (!row || !row.public_id) return;
+    return request('/funnels/' + encodeURIComponent(row.public_id) + '/engine').then(function (reply) {
+      if (reply.body && reply.body.dyn_engine === false) hideDynOnlyRows();
+    });
+  }).catch(function () {});
+  function hideDynOnlyRows() {
+    var boot = document.getElementById('lg-inspector-bootstrap');
+    var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};
+    var mark = 'data-insp-engine-only';
+    function dynOnly(binding) {
+      if (!binding || binding.owner !== 'theme') return false;
+      var paths = [binding.path, binding.config && binding.config.groupKey].concat(binding.owns || []);
+      return paths.some(function (path) { return typeof path === 'string' && path.indexOf('dyn.') === 0; });
+    }
+    var style = document.createElement('style');
+    style.textContent = '[' + mark + ']{display:none!important}';
+    (document.head || root).appendChild(style);
+    var noted = [];
+    Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control]'), function (row) {
+      var binding = bindings[row.getAttribute('data-insp-control')] || bindings[row.getAttribute('data-insp-covered-by')];
+      if (!dynOnly(binding)) return;
+      row.setAttribute(mark, '');
+      for (var next = row.nextElementSibling; next && !next.hasAttribute('data-insp-control'); next = next.nextElementSibling) {
+        if (next.classList && next.classList.contains('lg-insp-note')) next.setAttribute(mark, '');
+      }
+      // One note per group: the row's control id is entry/tab/group/control.
+      var group = row.getAttribute('data-insp-control').split('/').slice(0, -1).join('/');
+      if (noted.indexOf(group) !== -1) return;
+      noted.push(group);
+      var note = document.createElement('p');
+      note.className = 'form-help lg-insp-note';
+      note.setAttribute('data-insp-engine-note', group);
+      note.textContent = 'This funnel runs on the classic page engine, which doesn\'t draw these settings.';
+      row.parentNode.insertBefore(note, row);
+    });
+  }
   register('frame', {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },

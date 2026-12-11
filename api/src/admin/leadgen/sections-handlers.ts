@@ -2489,6 +2489,8 @@ function previewDynRoleCss(nodes: LeadgenComponentNode[], roles: EffectiveTokens
 async function previewRuntimeScripts(
   config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
   themeDyn?: Record<string, unknown> | null,
+  // C-34/C-37: the saved theme's groups with the funnel's own under them choose packs; only themeDyn makes it dynamic.
+  packDyn: Record<string, unknown> | null | undefined = themeDyn,
 ): Promise<string> {
   const draftConfig = { ...config, sections: [{
     ...config.sections[0]!,
@@ -2505,7 +2507,7 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
   // A section preview has exactly one screen, so all its packs are first-screen packs.
-  const names = new Set([...packsFor(config, themeDyn).first, ...packsFor(draftConfig, themeDyn).first]);
+  const names = new Set([...packsFor(config, packDyn).first, ...packsFor(draftConfig, packDyn).first]);
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -2875,8 +2877,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // drawn and the frame's progress packs; a dyn page serves the touch-safe answer hover (W2-D).
     const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
     const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
-    const dynPage = usesDynamic(liveConfig, effectiveThemeDyn(pickedThemeRecord ?? frame.themeRecord, frame.funnelDyn)) ||
-      framePacks.length > 0 ||
+    // C-37: the funnel's own dyn group never makes a page dynamic by itself (serve.ts renderFunnelShell).
+    const dynPage = usesDynamic(liveConfig, (pickedThemeRecord ?? frame.themeRecord)?.dyn) || framePacks.length > 0 ||
       draftUsesDynamic(body, nodes);
     // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
     // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
@@ -3013,7 +3015,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // One shell-shaped srcdoc builder for BOTH preview documents. With
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
-    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn,
+    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn,
       effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn));
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
@@ -3987,3 +3989,23 @@ export async function inspectorWidgetsChunkHandler(c: AdminContext): Promise<Res
   } });
 }
 export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immutable";
+
+// C-37: GET /funnels/:id/engine — whether the funnel's visitor page runs on the dyn engine, by serve.ts
+// renderFunnelShell's own check over the served version (its dyn parts and quote settings, the winning saved theme's
+// dyn groups, the frame's progress packs). The funnel's own dyn group never counts. A funnel with no served version
+// has no live page to keep, so it edits as a dyn-engine funnel. The editor hides the settings only the dyn engine
+// draws on a classic funnel.
+export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> {
+  const result = await resolveSectionPreviewFrame(db, { funnel_public_id: funnelPublicId }, null, cache);
+  if (result.kind !== "ok") return null;
+  const frame = result.frame;
+  if (!frame.liveConfig) return true;
+  const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
+  return usesDynamic(frame.liveConfig, frame.themeRecord?.dyn) || framePacks.length > 0;
+}
+
+export async function funnelEngineHandler(c: AdminContext): Promise<Response> {
+  const dyn = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, c.req.param("id") ?? "");
+  if (dyn === null) return c.json({ error: "Not Found" }, 404);
+  return c.json({ dyn_engine: dyn });
+}

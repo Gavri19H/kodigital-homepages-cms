@@ -300,10 +300,11 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     expect(await ui.client.saveOwners()).toEqual({ saved: ["frame", "theme"], failed: [] });
     const frame = JSON.parse(row.frame_config_json!);
     frame.progress.align = "left";
-    const { id, ...fields } = saved;
+    const { id } = saved;
     expect(writes().map(call => [call.method, call.url, call.body])).toEqual([
       ["PUT", api + "/funnels/" + row.public_id + "/frame", { frame_config_json: frame }],
-      ["PATCH", api + "/themes/" + id, { ...fields, name: "Edited" }],
+      // C-37: only the edited setting goes to the saved theme.
+      ["PATCH", api + "/themes/" + id, { name: "Edited" }],
     ]);
     expect(writes()[0]!.reply.frame_config).toEqual(frame);
     expect(writes()[1]!.reply.item).toEqual({ ...saved, name: "Edited" });
@@ -311,7 +312,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     // A merged PATCH needs its explicit clear even when the binder removed the key.
     const cleared = { ...saved, name: "Edited", typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 } };
     await ui.providers.get("theme")!.write(cleared, ["typography.headline_weight"]);
-    expect(writes()[2]!.body).toEqual({ ...fields, name: "Edited", typography: { ...saved.typography, headline_weight: null } });
+    expect(writes()[2]!.body).toEqual({ typography: { ...saved.typography, headline_weight: null } });
     expect(writes()[2]!.reply.item).toEqual(cleared);
     expect(ui.client.collectOwners()).toEqual([]);
     ui.expectPartUnchanged();

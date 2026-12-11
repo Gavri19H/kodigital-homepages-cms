@@ -49,6 +49,7 @@ import { mintPublicId } from "../../leadgen/ids";
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
 import { getThemeRecord, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
+import { funnelRunsDynEngine } from "./sections-handlers";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -366,10 +367,13 @@ async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, patch:
     projection["bumped_variants"] = 0;
     return c.json(projection);
   }
+  // C-37: a classic-engine page never draws these settings, so its served bytes (content version included) stay as
+  // they are; a dyn-engine page refreshes like any theme change.
+  const dynEngine = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id);
   await c.env.DB.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?")
     .bind(serialized, funnel.id)
     .run();
-  const bumped = await refreshFunnelFrame(c, funnel);
+  const bumped = dynEngine === false ? 0 : await refreshFunnelFrame(c, funnel);
   const projection = await themeProjection(c.env.DB, funnel, serialized === null ? null : next, c.env.CACHE);
   projection["bumped_variants"] = bumped;
   return c.json(projection);

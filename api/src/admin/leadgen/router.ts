@@ -81,6 +81,7 @@ import {
   deleteComponentPresetHandler,
   deleteSectionHandler,
   duplicateSectionHandler,
+  funnelEngineHandler,
   getSectionHandler,
   listComponentPresetsHandler,
   listSectionsHandler,
@@ -436,6 +437,7 @@ routes.get("/funnels/:id/frame", getFunnelFrameHandler);
 routes.put("/funnels/:id/frame", putFunnelFrameHandler);
 routes.get("/funnels/:id/theme", getFunnelThemeHandler);
 routes.put("/funnels/:id/theme", putFunnelThemeHandler);
+routes.get("/funnels/:id/engine", funnelEngineHandler); // C-37: dyn or classic page engine
 // Rework M5 (§8.2/§11D "Apply to funnel…") + funnel duplicate (§8.2 kebab).
 routes.post("/funnels/:id/duplicate", duplicateFunnelHandler);
 routes.post("/funnels/:id/place-section", placeFunnelSectionHandler);

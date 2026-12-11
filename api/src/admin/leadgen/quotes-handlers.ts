@@ -181,7 +181,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -6148,9 +6148,7 @@ export function renderComposedVariantPreview(
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  // C-34: the funnel's own saved-theme style settings (theme_json.dyn, the draft when one is given) under the theme's.
-  const funnelDyn = funnelOwnDyn(input.draftTheme === undefined ? input.funnel.theme_json : input.draftTheme);
-  const dynamicPage = usesDynamic(liveConfig, effectiveThemeDyn(input.themeRecord, funnelDyn)) || framePacks.length > 0;
+  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
   const css = dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
 
   // ONE body renderer for every mode: renderQuoteFrame when a frame resolves,

@@ -1250,10 +1250,11 @@ function renderFunnelShell(
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
   const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
-  // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's.
+  // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
+  // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const themeDyn = effectiveThemeDyn(themeRecord, funnelDyn);
-  const pictureEnabled = usesDynamic(config, themeDyn) || framePacks.length > 0;
+  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
@@ -1309,7 +1310,7 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (usesDynamic(config, themeDyn) || framePacks.length > 0
+    (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints), funnelDyn) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
@@ -1333,10 +1334,10 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
-    `<style>${usesDynamic(config, themeDyn) || framePacks.length > 0 ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
+    `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
-    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeDyn) || framePacks.length > 0
+    ((composition !== null && followTheme(composition.effectiveTokens)) || dynamicPage
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
     rootHtml +
