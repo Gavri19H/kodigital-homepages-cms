@@ -9,21 +9,28 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
+import admin from "../src/admin/router";
 import { LEADGEN_FIELD_ACCEPT_TYPE } from "../src/public/leadgen/components/content-schema";
 import { inputLook } from "../src/public/leadgen/dynamic/l1/inputs";
-import { call, createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import { miniDocument } from "./helpers/mini-dom";
+import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 vi.setConfig({ testTimeout: 120_000 });
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
-afterAll(() => vi.unstubAllGlobals());
+afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
 
 const src = (path: string) => readFileSync(new URL("../src/admin/leadgen/" + path, import.meta.url), "utf8");
 const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 
 describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", () => {
-  it("the Studio's Save-button check never throws a half-filled edit at the page; collectOwners and Save still refuse it", () => {
+  it("the Studio's Save-button check never throws a half-filled edit at the page; collectOwners and Save still refuse it", async () => {
     const studio = src("ui-section-studio.ts");
     const check = studio.slice(studio.indexOf("function ownersChanged()"), studio.indexOf("function refreshSaveEnabled()"));
     expect(check).toContain("try { return inspectorApi.collectOwners().length > 0; } catch (error) {");
@@ -31,9 +38,73 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
     expect(studio).toContain("(inspectorApi.canSave && inspectorApi.canSave()) ||\n      ownersChanged() || sectionLooksChanged());");
     const pending = studio.slice(studio.indexOf("function pendingSectionEdit()"), studio.indexOf("function pendingSectionEdit()") + 700);
     expect(pending).toContain("if (error && error.name === 'InspectorSaveError') { return undefined; }");
-    const engine = src("inspector/engine.ts");
-    const owners = engine.slice(engine.indexOf("function collectOwners()"), engine.indexOf("function saveRank("));
-    expect(owners).not.toContain("InspectorSaveError"); // fbc-2-16: collectOwners itself still refuses a half-filled rule
+    // FULL-T1: driven, not read. The shipped Studio checks run against (1) a reader that refuses with InspectorSaveError
+    // and (2) the real inspector client holding a half-filled Show when ("+ Add condition" before its field).
+    const studioChecks = (inspectorApi: unknown) => runInNewContext(check + "\n" +
+      studio.slice(studio.indexOf("function pendingSectionEdit()"), studio.indexOf("function inspectorSectionColumns(")) +
+      "\n({ ownersChanged: ownersChanged, pendingSectionEdit: pendingSectionEdit })", { inspectorApi }) as
+      { ownersChanged(): boolean; pendingSectionEdit(): unknown };
+    const refusing = (name: string) => studioChecks({ collectOwners() { throw Object.assign(new Error("half-filled"), { name }); } });
+    expect(refusing("InspectorSaveError").ownersChanged()).toBe(false);
+    expect(refusing("InspectorSaveError").pendingSectionEdit()).toBeUndefined();
+    expect(() => refusing("TypeError").ownersChanged()).toThrow("half-filled"); // only the half-filled refusal is quiet
+    expect(() => refusing("TypeError").pendingSectionEdit()).toThrow("half-filled");
+
+    const db = createDb();
+    try {
+      const request = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+        const reply = await call(db, method, "/api/admin/leadgen" + path, body);
+        expect(reply.status, method + " " + path + " " + JSON.stringify(reply.json)).toBe(method === "POST" ? 201 : 200);
+        return reply.json as T;
+      };
+      type Section = { public_id: string; activity: string; vertical: string };
+      const section = (name: string) => request<Section>("POST", "/sections", {
+        section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
+        content_json: { components: [{ type: "TextBlock", question_id: "intro", props: { text: name } }] },
+      });
+      const [screen, next] = [await section("Create account"), await section("Next")];
+      const quote = await request<{ id: number; funnels: { variants: { public_id: string }[] }[] }>("POST", "/quotes", {
+        quote_name: "B3b", activity: "quote_funnel", verticals: ["finance"],
+      });
+      await request("PUT", "/variants/" + quote.funnels[0]!.variants[0]!.public_id, {
+        pages: [screen, next].map(row => ({ slots: [{ kind: "fixed", section_id: row.public_id }] })),
+      });
+      const flowPath = "/dyn/l12/flow?quote_id=" + quote.id, flow = { v: 1, screens: [{ section: next.public_id, report_name: "Next" }] };
+      await request("PUT", flowPath, flow);
+      const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item => item.label === "Show this section when")!;
+      const document = miniDocument(renderInspectorV2({ sectionPublicId: screen.public_id, quoteId: quote.id, live: true }, { entries: ["section-settings"] }));
+      const environment = env(db);
+      const client = runInNewContext(inspectorClientScript() + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__", {
+        document, URLSearchParams, window: { sessionStorage: { getItem: () => null, setItem: () => undefined } },
+        fetch: (url: string, init: RequestInit = {}) => admin.request(url, init, environment),
+      }) as { studio: unknown; populate(entry: string, section: Section, target: { owner: "section" }): void;
+        collectOwners(): { owner: string }[]; saveOwners(): Promise<unknown> };
+      client.studio = { state: () => screen };
+      client.populate("section-settings", screen, { owner: "section" });
+      document.querySelectorAll("[data-insp-tab-btn]").find(button => button.getAttribute("data-insp-tab-btn") === found.tab)!.click();
+      const field = document.querySelector(`[data-insp-control="${found.id}"]`)!;
+      await vi.waitFor(() => expect(field.querySelector("[data-l12-show-add]")).toBeTruthy());
+      field.querySelector("[data-l12-show-add]")!.click();
+      expect(field.querySelectorAll("[data-l12-rule]")).toHaveLength(1); // the half-filled rule: no field picked yet
+      expect(() => client.collectOwners()).not.toThrow();
+      expect(client.collectOwners()).not.toContainEqual(expect.objectContaining({ owner: "quote-area:flow" }));
+      const checks = studioChecks(client);
+      expect(() => checks.ownersChanged()).not.toThrow();
+      expect(checks.ownersChanged()).toBe(false); // nothing is ready to save yet: Save stays off, no page error
+      expect(checks.pendingSectionEdit()).toBeUndefined();
+      expect(await client.saveOwners()).toEqual({ // Save still refuses it and says why, on the field's own name
+        saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show this section when"') }],
+      });
+      expect((await request<{ settings: unknown }>("GET", flowPath)).settings).toEqual(flow); // nothing written
+      const pick = field.querySelector('[name="rule_field"]')!;
+      pick.value = "dyn:l12:opened_with_back";
+      pick.fire("change");
+      const value = field.querySelector('[name="rule_value"]')!;
+      value.value = value.querySelectorAll("option").find(option => option.textContent === "Yes")!.value;
+      value.fire("change");
+      expect(checks.ownersChanged()).toBe(true); // once the field is picked the edit is ready and Save turns on
+      expect(client.collectOwners()).toContainEqual(expect.objectContaining({ owner: "quote-area:flow" }));
+    } finally { db.close(); }
   });
   it("the field's reason leaves the page alert when the field reads again, and is said once", () => {
     const adapter = src("inspector/adapter.ts");
