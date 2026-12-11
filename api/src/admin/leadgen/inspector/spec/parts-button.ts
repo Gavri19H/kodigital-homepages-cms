@@ -109,6 +109,8 @@ const bindings: Record<ControlId, Binding> = {
   // timings match no option and read as Custom (kept) until the operator picks.
   // l4/shared/timing-plan.ts:31 accepts { mode: "valid_answers" }; l4/client/timing.ts:68–110 greys
   // (aria-disabled) and disables Continue until the screen's answers are valid.
+  // C-20: "When a part finishes" also reads the slides part's Turn on Continue ({ mode: "slides", after: "unlock" });
+  // prepareButtonTimingField points the option at the screen's form (stored slides, or a deck and no visual).
   [control("can-be-tapped")]: {
     kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
     absentOption: "Always",
@@ -147,7 +149,27 @@ export const typeMap: Readonly<Record<string, string>> = { ContinueButton: "part
 
 // Runs when the inspector receives the section record, including a late detail load.
 export const buttonTimingFieldsScript = `
+  function partFinishesForm(binding, section) {
+    var entry = (binding.valueMap || []).filter(function (item) { return item.option === 'When a part finishes'; })[0];
+    if (!entry) return;
+    var timing = section && section.continue_timing;
+    var mode = timing && typeof timing === 'object' ? timing.mode : undefined;
+    var slides = mode === 'slides';
+    if (mode !== 'slides' && mode !== 'visual') {
+      var studio = window.__LG_INSPECTOR__.studio;
+      var content = (studio && studio.state && studio.state().content) || (section && section.content);
+      var deck = false, visual = false;
+      if (content && Array.isArray(content.components) && typeof walkTree === 'function') walkTree(content.components, 1, function (part) {
+        var show = part.props && part.props.dyn && part.props.dyn.show_as;
+        if (show && show.mode === 'slides' && !show.scroll_s && part.children && part.children.length) deck = true;
+        if (part.type === 'Visual' || part.type === 'LoadingSteps') visual = true;
+      });
+      slides = deck && !visual;
+    }
+    entry.stored = slides ? { mode: 'slides', after: 'unlock' } : { mode: 'visual', after: 'unlock' };
+  }
   function prepareButtonTimingField(binding, field, section) {
+    if (binding.kind === 'scalar' && binding.path === 'continue_timing') partFinishesForm(binding, section);
     if (binding.key !== 'K5b-43' && binding.key !== 'K5b-44') return true;
     if (!section.continue_timing || section.continue_timing.mode !== 'visual') return false;
     if (binding.key === 'K5b-44') return true;

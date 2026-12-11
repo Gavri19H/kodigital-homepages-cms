@@ -28,7 +28,11 @@ export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
     }
     return timing;
   }
-  if (mode === "slides" || mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
+  if (mode === "slides") {
+    if (keys.length === 1) return { mode };
+    return keys.length === 2 && keys.includes("after") && settings.after === "unlock" ? { mode, after: "unlock" } : "fields";
+  }
+  if (mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
   if (mode !== "timer") return "mode";
   if (keys.some(key => key !== "mode" && key !== "seconds" && key !== "fill")) return "fields";
 
