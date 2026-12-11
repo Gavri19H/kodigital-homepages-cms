@@ -34,8 +34,9 @@ export interface DynOptionGroupDef {
   // Script-free admin previews only (Studio canvas, preview pane): draw what the
   // visitor pack adds after boot. The visitor page markup never runs this.
   previewMarkup?(value: unknown, node: Record<string, unknown>, html: string): string;
-  // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15)
-  valuePacks?(value: unknown): readonly string[];
+  // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15); node = the part,
+  // for a group shared by several slices that serves each part type its own slice's pack (field_appearance).
+  valuePacks?(value: unknown, node?: Record<string, unknown>): readonly string[];
   packs: string[];
 }
 
@@ -346,8 +347,9 @@ function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, u
       if (!onPart && !onTheme) continue;
       if (group.forTypes !== "*" && !group.forTypes.includes(component.type)) continue;
       if (group.valuePacks) {
-        if (onPart) yield* group.valuePacks(options[group.key]);
-        if (onTheme) yield* group.valuePacks(themeDyn[group.key]);
+        const part = component as unknown as Record<string, unknown>;
+        if (onPart) yield* group.valuePacks(options[group.key], part);
+        if (onTheme) yield* group.valuePacks(themeDyn[group.key], part);
       }
       yield* group.packs;
     }

@@ -4,7 +4,6 @@ import { questions, spacing } from "./reasons";
 // Shared reason rows of part-number (moved from spec/pending.ts). The slice that binds a control deletes its row here
 // in the same commit.
 export const ROWS: Readonly<Record<ControlId, string>> = {
-  "part-number/content/kind-of-answer": questions,
   "part-number/content/question-label": questions,
   "part-number/content/placeholder": questions,
   "part-number/content/help-line-under-the-box": questions,
@@ -17,19 +16,9 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-number/content/units/follow-the-unit-picked-on": questions,
   "part-number/content/units/start-in": questions,
   "part-number/content/units/countries-that-start-in-the-second-unit": questions,
-  "part-number/content/live-line-under-the-answer/shows": questions,
-  "part-number/content/live-line-under-the-answer/title": questions,
-  "part-number/content/live-line-under-the-answer/line": questions,
-  "part-number/content/live-line-under-the-answer/band-from-funnel-values": questions,
-  "part-number/content/live-line-under-the-answer/shows-when": questions,
-  "part-number/content/live-line-under-the-answer/icon": questions,
-  "part-number/content/icon-in-the-box": questions,
   "part-number/content/screen-reader-label": questions,
-  "part-number/content/values-from-answers": questions,
   "part-number/content/advanced/part-id": questions,
   "part-number/content/advanced/raw-part-data": questions,
-  "part-number/style/look": questions,
-  "part-number/style/unit-switch": questions,
   "part-number/style/live-line-look": questions,
   "part-number/style/box-height": questions,
   "part-number/style/corners": questions,
