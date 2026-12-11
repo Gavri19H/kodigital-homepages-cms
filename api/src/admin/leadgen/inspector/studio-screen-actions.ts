@@ -452,12 +452,19 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     }).filter(Boolean);
   });
   // From the library › Sections / Pop-up sections: the library box's own lists (loaded when it first opens).
+  // A library row is the section name, then its note in a <small> ("in this funnel", "opens as a pop-up").
+  function libraryCells(el) {
+    var note = el.querySelector('small');
+    var name = Array.prototype.filter.call(el.childNodes, function (node) { return node !== note; })
+      .map(function (node) { return node.textContent; }).join(' ').replace(/\s+/g, ' ').trim();
+    return note && text(note) ? [name, text(note)] : [name];
+  }
   var refreshSections = readout('studio:library-box:sections', function () {
-    return all('[data-library-sections] [data-library-section]').map(function (el) { return { el: el, cells: [text(el)] }; });
+    return all('[data-library-sections] [data-library-section]').map(function (el) { return { el: el, cells: libraryCells(el) }; });
   }, 'Loading the library…');
   var refreshPopups = readout('studio:library-box:popups', function () {
-    return all('[data-library-popups] [data-library-popup]').map(function (el) { return { el: el, cells: [text(el), 'opens as a pop-up'] }; });
-  }, 'No pop-up sections in the library.');
+    return all('[data-library-popups] [data-library-popup]').map(function (el) { return { el: el, cells: libraryCells(el) }; });
+  }, 'Pop-up sections are listed when Kind is Pop-up sections (Section library).');
   // The library box draws its lists inside the add-part block when it first loads: watch the block (one refresh per
   // burst of redraws).
   var libraryQueued = false;

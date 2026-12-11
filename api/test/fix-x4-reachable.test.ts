@@ -5,7 +5,7 @@
 // folder (B/R6/X4/drive/x4.mjs); these checks pin the wiring it relies on.
 import { describe, expect, it } from "vitest";
 import { NATIVE_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/native-host";
-import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREEN_TABS } from "../src/admin/leadgen/inspector/quote-offer-screens";
+import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREEN_TABS, QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { STUDIO_OFFER_PAGE_LINKS, STUDIO_SCREEN_LINKS } from "../src/admin/leadgen/inspector/screen-entries";
 import { quoteScreensScript } from "../src/admin/leadgen/inspector/spec/screens-engine";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
@@ -18,6 +18,11 @@ describe("FIX-X4: every catalogue screen is drawn by a page a person reaches", (
     // Publish is the Activation tab's block: the page's host draws it and moves to that tab for it.
     expect(QUOTE_OFFER_SCREEN_ENTRIES as readonly string[]).toContain("fn-publish");
     expect(QUOTE_OFFER_SCREEN_TABS["fn-publish"]).toBe("activation");
+  });
+
+  it("Pop-ups › If another pop-up is open edits the rule picked above it (rules.$row)", () => {
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("data-x4-popup-rule");
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row:");
   });
 
   it("Event plan is a Connectors-tab screen of the funnel editor and a Studio link (C-28)", () => {
