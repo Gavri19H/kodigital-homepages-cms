@@ -23,6 +23,8 @@ export const bindings: Record<ControlId, Binding> = {
   [picture + "/style/height"]: {
     kind: "widget", widget: HEIGHT_WIDGET, covers: [picture + "/style/height", picture + "/style/more-placement/height"],
     owns: [...HEIGHT_OWNS],
+    // X1 (review M2): the More placement row is this same field, so it is not drawn a second time (render.ts sameField).
+    config: { sameField: [picture + "/style/more-placement/height"] },
   },
   [picture + "/content/create-with-ai/make"]: pictureControl("make", "content/create-with-ai/make", ["props.dyn.picture_ai.make"]),
   [picture + "/content/create-with-ai/pictures-in-the-set"]: {

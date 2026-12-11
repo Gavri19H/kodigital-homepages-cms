@@ -34,7 +34,35 @@ import { numberRangeScript } from "./widgets/answers-table";
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 function mergedBindings(): Record<ControlId, Binding> {
-  return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
+  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+}
+
+// X1 (review M7), conductor rule: when the key is absent, the catalogue default chip shows pressed and clicking it
+// writes nothing; another value writes; returning to the default removes the key. Applied here, once, to every part
+// chip / picture / select row bound to a part scalar whose catalogue default (control.drawn) is one of its mapped
+// options and that has no absent option of its own. A new part is still seeded exactly as before (seedNewPart uses
+// the binding without this absent option). Rows left alone: multi / presence rows, an option stored at another path
+// (C6), and
+// props.dyn.answer_motion.* (M07: absent = no answer motion, spec/std/M07.ts), so the editor never shows a value the
+// visitor does not get. Theme, funnel and offer records keep their own absent meaning.
+const DEFAULT_ROW_TYPES = new Set<CatalogueControl["t"]>(["chips", "pics", "select"]);
+const ABSENT_IS_NOT_DEFAULT = ["props.dyn.answer_motion."];
+function withCatalogueDefaults(bindings: Record<ControlId, Binding>): Record<ControlId, Binding> {
+  for (const entry of CATALOGUE) {
+    if (entry.kind !== "part") continue;
+    for (const control of flattenControls(entry.controls)) {
+      const binding = bindings[control.id];
+      const drawn = control.drawn;
+      if (binding?.kind !== "scalar" || typeof drawn !== "string" || !DEFAULT_ROW_TYPES.has(control.t)) continue;
+      if ((binding.owner ?? "part") !== "part" || binding.absentOption !== undefined || binding.multi ||
+          binding.presence || ABSENT_IS_NOT_DEFAULT.some(prefix => binding.path.startsWith(prefix))) continue;
+      if (!control.options?.some(option => option.label === drawn)) continue;
+      const mapped = binding.valueMap?.find(item => item.option === drawn);
+      if (!mapped || mapped.stored === undefined || mapped.path !== undefined) continue;
+      bindings[control.id] = { ...binding, absentOption: drawn, pruneEmpty: true };
+    }
+  }
+  return bindings;
 }
 
 function mergedTypeMap(): Record<string, string> {
@@ -1588,7 +1616,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
           binding.path.indexOf('props.') !== 0 || binding.path.split('.').indexOf('$row') !== -1 || !acceptsType(binding, type)) return;
       if (binding.seed === 'drawn') {
-        fromDrawing[id] = binding;
+        // X1: a catalogue-default row (pruneEmpty) seeds its drawn value as before, not as its absent option.
+        fromDrawing[id] = binding.pruneEmpty ? Object.assign({}, binding, { absentOption: undefined, pruneEmpty: undefined }) : binding;
         values[id] = inputValue(control.t, drawnSeeds[id], binding);
       } else writePath(record, binding.path, binding.seed.value);
     });

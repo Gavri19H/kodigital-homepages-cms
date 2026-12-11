@@ -116,6 +116,9 @@ export interface ScalarBinding extends BindingTarget {
   /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
    *  `value` there (l6/visual-model.ts:437–447: an older Visual can omit props.scale). */
   parent?: ParentSeed | readonly ParentSeed[];
+  /** X1 (M7): set by the engine on a catalogue-default row. Removing the value (picking the default) also removes the
+   *  props.dyn objects that removal leaves empty (an empty dyn group is never saved). */
+  pruneEmpty?: true;
 }
 
 export type WidgetId = string;

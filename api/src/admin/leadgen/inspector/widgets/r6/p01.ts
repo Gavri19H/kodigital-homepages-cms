@@ -58,6 +58,13 @@ const PICTURE_LOOK_VALUES: Record<string, string> = {
   "Photo with label bar": "photo_band", "Round photo rising above": "round_pop", "Label on the photo": "label_over",
   "Label under the photo": "label_under", "Small icon": "small_icon", "Picture on the right": "picture_right",
 };
+// X1 (review M7): the picture look's catalogue default. With no look stored it shows pressed and picking it writes
+// nothing; returning to it removes the stored look (the tile grid's own look, l2 answer_style absent).
+const PICTURE_LOOK_DEFAULT = (() => {
+  const drawn = CATALOGUE.map(entry => findControl(entry.controls, "part-picture-answers/style/look")).find(Boolean)?.drawn;
+  if (typeof drawn !== "string" || !Object.hasOwn(PICTURE_LOOK_VALUES, drawn)) throw new Error("P01: picture look default is not a look");
+  return drawn;
+})();
 const PICKED_VALUES: Record<string, string> = { Filled: "wash", Outline: "outline", "Tick mark": "mark", "Funnel default": "" };
 const PHONE_COLS: Record<string, number> = { "1 per row": 1, "2 per row": 2 };
 
@@ -65,6 +72,7 @@ const looks = String.raw`
   var LOOK_PICS = ${JSON.stringify(PICS)};
   var CHOICE_LOOKS = ${JSON.stringify(CHOICE_LOOKS)};
   var PICTURE_LOOKS = ${JSON.stringify(PICTURE_LOOK_VALUES)};
+  var PICTURE_LOOK_DEFAULT = ${JSON.stringify(PICTURE_LOOK_DEFAULT)};
   var PICKED_LOOKS = ${JSON.stringify(PICKED_VALUES)};
   var PHONE_COLS = ${JSON.stringify(PHONE_COLS)};
   var LOOK_USES = ['choice-look', 'picture-look', 'picked-look', 'phone-cols'];
@@ -100,6 +108,7 @@ const looks = String.raw`
   }
   function pictureLookOf(record) {
     var look = dynGroup(record, 'answer_style').look || dynGroup(record, 'choice_look').look;
+    if (look === undefined) return PICTURE_LOOK_DEFAULT;
     return Object.keys(PICTURE_LOOKS).find(function (name) { return PICTURE_LOOKS[name] === look; });
   }
   function phoneColsOf(record) {
@@ -178,7 +187,7 @@ const looks = String.raw`
       } else {
         setGroup(scratch, 'choice_look', 'circle_side', undefined);
         setGroup(scratch, 'choice_look', 'look', undefined);
-        setGroup(scratch, 'answer_style', 'look', value);
+        setGroup(scratch, 'answer_style', 'look', slot.pick === PICTURE_LOOK_DEFAULT ? undefined : value);
       }
       return;
     }

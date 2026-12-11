@@ -203,6 +203,7 @@ function collectEdits(
       if (!Number.isFinite(value)) return;
     }
     var candidates = Array.from(scalarPaths.values());
+    var pruneEmpty = binding.pruneEmpty === true;
     candidates.forEach(function (candidate) {
       if (value !== undefined && (candidate === destination || destination.indexOf(candidate + ".") === 0)) return;
       var current = stored.read(working, candidate);
@@ -213,6 +214,14 @@ function collectEdits(
         return other.indexOf(candidate + ".") === 0;
       })) return;
       stored.edit(id, candidate, undefined);
+      // X1 (M7): the default removed its value; a props.dyn object it left empty goes too.
+      if (pruneEmpty && candidate.indexOf("props.dyn.") === 0) {
+        for (var parent = candidate.slice(0, candidate.lastIndexOf(".")); parent.length >= 9; parent = parent.slice(0, parent.lastIndexOf("."))) {
+          var left = stored.read(working, parent);
+          if (left === null || typeof left !== "object" || Array.isArray(left) || Object.keys(left as object).length) break;
+          stored.edit(id, parent, undefined);
+        }
+      }
     });
     if (binding.clears && !Array.isArray(binding.clears) && typeof picked === "string" && Object.prototype.hasOwnProperty.call(binding.clears, picked)) {
       (binding.clears as Readonly<Record<string, readonly string[]>>)[picked]!.forEach(function (template) {
