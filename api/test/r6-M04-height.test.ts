@@ -136,8 +136,9 @@ describe("M04 binding: 50 Height controls, one widget, no pending reason", () =>
       for (const option of HEIGHT_OPTIONS) expect(html).toContain(`data-insp-option="${option}"`);
       // Brief step 29 (C-15): Picture's More placement › Height is drawn once, by the same r6-m04 widget on Style › Height.
       if (id === "part-picture/style/more-placement/height") {
+        // X1 (review M2, C-15): the widget names the More placement row as its same field, so render.ts draws it once.
         expect(bindings["part-picture/style/height"], id).toEqual({ kind: "widget", widget: "r6-m04",
-          covers: ["part-picture/style/height", id], owns: ["design_overrides.size"] });
+          covers: ["part-picture/style/height", id], owns: ["design_overrides.size"], config: { sameField: [id] } });
         expect(bindings[id], id).toBeUndefined();
       } else {
         expect(bindings[id], id).toEqual({ kind: "widget", widget: "r6-m04", covers: [id], owns: ["design_overrides.size"] });

@@ -172,7 +172,12 @@ describe("P10 Rating editor", () => {
     expect(reload.value(tap, "popup").value).toBe(popup);
     expect(reload.save().changed).toBe(false);
     reload.press(tap, "Nothing");
-    expect(reload.save().record.props.dyn).not.toHaveProperty("button_action");
+    // C-31 item 4 (X1): clearing On tap removes button_action and the props.dyn it empties: the original record bytes.
+    expect(node.props).not.toHaveProperty("dyn");
+    const cleared = reload.save();
+    expect(cleared.changed).toBe(true);
+    expect(cleared.record.props).not.toHaveProperty("dyn");
+    expect(JSON.stringify(cleared.record)).toBe(JSON.stringify(node));
   });
 
   it("preserves device links and sibling dyn settings while changing a saved link destination", () => {

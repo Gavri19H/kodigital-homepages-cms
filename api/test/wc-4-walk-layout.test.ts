@@ -156,8 +156,11 @@ it.each([
   // Theme card removes the whole group (no colour, no strength).
   colour.value = "";
   colour.fire("change");
-  // The binder keeps the loaded props.dyn container (binder.ts update), as for every other group removal.
-  only(before, api.collect(node).record, copy => { delete dyn(copy).card_colour; });
+  // C-31 item 4 (X1): removing the group also removes the props.dyn it leaves empty (was: the empty container kept).
+  only(before, api.collect(node).record, copy => {
+    delete dyn(copy).card_colour;
+    if (!Object.keys(dyn(copy)).length) delete copy.props!.dyn;
+  });
   expect(JSON.stringify(node)).toBe(before);
 });
 
