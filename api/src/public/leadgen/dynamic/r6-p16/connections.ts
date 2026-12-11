@@ -3,7 +3,7 @@ import { readConnectorsArea } from "../../../../admin/leadgen/dynamic/l11/routes
 import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { PRESETS } from "../l11/shared/presets";
 import { loopsTestEndings } from "../l11/server/events";
-import { vaultList } from "../../../../leadgen/dyn-vault";
+import { productOfferKeyListed, vaultList } from "../../../../leadgen/dyn-vault";
 import { control, enc, field, h, linkHere, screens, select, type PageBody, type Scope } from "./context";
 import { fieldTag } from "./connector-field";
 
@@ -29,16 +29,17 @@ export async function connectionsPage(c: UiContext, scope: Scope): Promise<PageB
       FROM placed p JOIN json_tree(CASE WHEN json_valid(p.content_json) THEN p.content_json END, '$.components') node
       WHERE node.key='type' AND node.atom='Checkout'
         AND trim(replace(replace(node.path, '$.components[', ''), '].children[', ''), '0123456789]')=''
-    ) SELECT o.public_id AS id, o.name FROM leadgen_dyn_product_offers o
+    ) SELECT o.public_id AS id, o.name, o.mode FROM leadgen_dyn_product_offers o
       WHERE o.public_id IN (SELECT offer FROM checkout) OR o.id IN (
         SELECT m.product_offer_id FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id=m.auction_id
         WHERE a.id=?3 OR a.public_id IN (SELECT auction FROM checkout))
-      ORDER BY o.name,o.id`).bind(scope.variant?.id ?? null,scope.quote.id,scope.variant?.auction_id ?? null).all<{id:string;name:string}>();
+      ORDER BY o.name,o.id`).bind(scope.variant?.id ?? null,scope.quote.id,scope.variant?.auction_id ?? null).all<{id:string;name:string;mode:"test"|"live"}>();
     const selected = allowed.find(o => o.id === c.req.query("product")) ?? allowed[0];
     const picker = select("Product offer","product",allowed.map(o => [o.id,o.name]),selected?.id ?? "","No product offer in this funnel");
     if (!selected) return {html:links + picker + "<p>Choose a product offer in this funnel’s Checkout or split first.</p>"};
     const keys = await vaultList(c.env.DB, {kind:"product_offer",id:selected.id});
-    const set = keys.some(k => k.name === "app_internal_key");
+    // RULING C-32: the key the checkout reads in the offer's mode (its own "<mode>_app_internal_key", else the shared one).
+    const set = productOfferKeyListed(new Set(keys.map(k => k.name)), "app_internal_key", selected.mode);
     const key = control(screen,tab,"App internal key");
     return { html:links + '<label>Product offer' + picker + '</label>' + field(key,
       '<p data-key-state>' + (set ? "•••• set" : "No key set") + '</p><form id="p16-key"><input type="password" autocomplete="new-password" aria-label="App internal key" name="key" class="form-input">'

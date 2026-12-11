@@ -7,6 +7,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { miniDocument } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
+import { vaultDelete, vaultPut } from "../src/leadgen/dyn-vault";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
@@ -116,6 +117,25 @@ it("uses the chosen product's write-only vault and keeps the key out of reloaded
   expect(after).not.toContain(secret);
   expect(miniDocument(after).querySelector('[name="key"]')!.value).toBe("");
   expect((await call(db,"PUT",target,{value:""})).status).toBe(400);
+});
+
+it("C-32: the App internal key reads as set from the offer's own mode key, else the shared key (one lookup)", async () => {
+  const url=prefix + connections + "?section=" + section + "&tab=App%20account";
+  const product="lgpo_01M99DVSW67CJ1G9PV05X9EWEV";
+  const {mode}=db.prepare("SELECT mode FROM leadgen_dyn_product_offers WHERE public_id = ?").get(product) as {mode:"test"|"live"};
+  const other=mode === "live" ? "test" : "live";
+  const owner={kind:"product_offer",id:product} as const;
+  const bindings={...env(db),LEADGEN_CONFIG_SIGNING_KEY:"p16-test-only"};
+  const state=async () => miniDocument(await page(db,url)).querySelector("[data-key-state]")!.textContent;
+  for (const name of ["app_internal_key","test_app_internal_key","live_app_internal_key"]) await vaultDelete(bindings.DB,owner,name);
+  expect(await state()).toBe("No key set");
+  await vaultPut(bindings.DB,bindings,owner,other + "_app_internal_key","p16-local-other-mode");
+  expect(await state()).toBe("No key set"); // the other mode's key never serves this one
+  await vaultPut(bindings.DB,bindings,owner,mode + "_app_internal_key","p16-local-own-mode");
+  expect(await state()).toBe("•••• set");
+  await vaultDelete(bindings.DB,owner,mode + "_app_internal_key");
+  await vaultPut(bindings.DB,bindings,owner,"app_internal_key","p16-local-shared");
+  expect(await state()).toBe("•••• set"); // absent mode key = today: the shared key
 });
 afterAll(() => db?.close());
 
