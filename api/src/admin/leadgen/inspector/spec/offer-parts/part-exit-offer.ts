@@ -4,6 +4,8 @@ import { popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-mod
 import { allControlsOf } from "../../engine";
 import { exitOffer, exitAction, onScreens, opensWhen, onlyWhen } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+import { part as popupPart } from "../motion/part-popup";
+import { P09_RULE_WIDGET } from "../../widgets/r6/p09-ids";
 
 export const entry = exitOffer;
 
@@ -118,6 +120,29 @@ export const bindings: Record<string, Binding> = {
   [exitAction + "name-in-reports"]: {
     kind: "scalar", owner: "section", path: "dyn.exit_offer.name", key: "KR6-P13-14", absentOption: "",
   },
+};
+
+// Ruling C-17b: the Exit offer is a pop-up section, so its placement, saved looks and Show when use the pop-up's own
+// store and widgets (P09): section dyn.popup_part (KR6-P09-06…11, drawn by the r6-p09 visitor pack on the pop-up panel)
+// and the r6-p09-3 look widget. One store per pop-up section: the Pop-up view and the Exit offer view edit the same
+// fields. Show when is the open rule row's show_when (the same field as "Only when"), edited by the P09 rule widget.
+const popupPlacement = "part-popup/style/more-placement/";
+for (const [from, to] of [
+  [popupPlacement + "width-in-its-row", exitStyle + "more-placement/width-in-its-row"],
+  [popupPlacement + "height", exitStyle + "more-placement/height"],
+  [popupPlacement + "side-by-side-with-the-next-part", exitStyle + "more-placement/side-by-side-with-the-next-part"],
+  [popupPlacement + "pull-up-over-the-part-above", exitStyle + "more-placement/pull-up-over-the-part-above"],
+  [popupPlacement + "space-above-and-below-overrides-the-section-gap",
+    exitStyle + "more-placement/space-above-and-below-overrides-the-section-gap"],
+  ["part-popup/content/advanced/saved-looks", exitContent + "advanced/saved-looks"],
+] as const) {
+  const shared = popupPart.bindings[from];
+  if (!shared || (shared.kind !== "scalar" && shared.kind !== "widget")) throw new Error(`P09 no longer binds ${from}`);
+  bindings[to] = shared.kind === "widget" ? { ...shared, covers: [to] } : shared;
+}
+bindings[exitAction + "show-when"] = {
+  kind: "widget", widget: P09_RULE_WIDGET, owner: popupOwner, covers: [exitAction + "show-when"],
+  owns: ["rules.$row.show_when"], config: { use: "show-when" },
 };
 
 const reasons: Record<ControlId, string> = {};

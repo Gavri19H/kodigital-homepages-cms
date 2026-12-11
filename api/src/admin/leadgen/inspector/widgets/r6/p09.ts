@@ -325,9 +325,14 @@ const script = String.raw`
     populate: function (record, slot, ctx) {
       var use = ctx.config && ctx.config.use;
       slot.textContent = '';
-      var view = { use: use, rule: record && record.rule ? p09Clone(record.rule) : null, edited: false };
+      // The Exit offer view (ruling C-17b) binds Show when on the funnel's pop-up rules record (owner
+      // quote-area:popups, { rules }) at the open rule row; the Pop-up view binds the { rule, quote } record.
+      var atRow = !!record && Array.isArray(record.rules) && typeof ctx.row === 'number';
+      var opened = atRow ? record.rules[ctx.row] : record && record.rule;
+      var view = { use: use, rule: opened ? p09Clone(opened) : null, edited: false, row: atRow ? ctx.row : undefined };
       slot.p09 = view;
       if (!record) return;
+      var ruleQuote = record.quote || quote || window.__LG_INSPECTOR__.popupsQuote;
       function changed() { view.edited = true; onInput(ctx.controlId); }
       var funnelNote = record.funnels > 1 && !quote ? 'The rule in the first of ' + record.funnels + ' funnels that use this pop-up.' : '';
       if (!view.rule) {
@@ -376,19 +381,33 @@ const script = String.raw`
         var setOnly = p09Button(row, 'Set condition'), clear = p09Button(row, 'Clear condition');
         setOnly.setAttribute('data-l7-show-set', '');
         clear.hidden = rule.show_when === undefined;
-        var drawer = p09El(slot, 'div'), editor;
-        ruleFields(record.quote).then(function (fields) {
-          if (slot.p09 !== view) return;
-          editor = conditionEditor(drawer, fields, function () { return setOnly; });
-          if (rule.show_when !== undefined) summary.textContent = editor.summary(rule.show_when);
-        }).catch(function () {});
-        setOnly.addEventListener('click', function () {
-          if (!editor) { drawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
+        var drawer = p09El(slot, 'div'), editor, fieldsLoad;
+        function loadEditor() {
+          if (!fieldsLoad) fieldsLoad = ruleFields(ruleQuote).then(function (fields) {
+            if (slot.p09 !== view) return null;
+            editor = conditionEditor(drawer, fields, function () { return setOnly; });
+            if (rule.show_when !== undefined) summary.textContent = editor.summary(rule.show_when);
+            return editor;
+          });
+          return fieldsLoad;
+        }
+        function openEditor() {
           editor.open(rule, function () {
             changed();
             clear.hidden = rule.show_when === undefined;
             summary.textContent = rule.show_when === undefined ? 'Always' : editor.summary(rule.show_when);
           }, 'show');
+        }
+        // The Exit offer view (rule row) opens with no request at all (fbc-1-exit-offer-addressing): its condition
+        // fields load on "Set condition".
+        if (!atRow) loadEditor().catch(function () {});
+        setOnly.addEventListener('click', function () {
+          if (editor) { openEditor(); return; }
+          if (!atRow) { drawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
+          loadEditor().then(function (loaded) { if (loaded) openEditor(); }, function () {
+            fieldsLoad = null;
+            drawer.textContent = 'Could not load the answers for conditions. Try again.';
+          });
         });
         clear.addEventListener('click', function () {
           if (editor) editor.close();
@@ -543,11 +562,12 @@ const script = String.raw`
         }
         if (!record.rule) record.rule = p09Clone(rule);
         else record.rule.trigger = p09Clone(rule.trigger);
-      } else if (record.rule && rule) {
+      } else if (rule) {
+        var target = view.row !== undefined ? record.rules && record.rules[view.row] : record.rule;
         var key = { shape: 'shape', panel: 'panel', once: 'once', overlap: 'if_another_open', 'show-when': 'show_when' }[use];
-        if (!key) return;
-        if (p09Own(rule, key)) record.rule[key] = p09Clone(rule[key]);
-        else delete record.rule[key];
+        if (!key || !target) return;
+        if (p09Own(rule, key)) target[key] = p09Clone(rule[key]);
+        else delete target[key];
       }
       collectedField(slot);
     }
@@ -887,7 +907,7 @@ const script = String.raw`
   });
 
   // --- Studio canvas: draw the pop-up's stored look on the open section while the pop-up view is shown ---
-  function p09CanvasCss(part) {
+  function p09CanvasCss(part, scope) {
     var css = [];
     Object.keys(fragments).forEach(function (field) {
       if (part[field] === undefined) return;
@@ -900,12 +920,17 @@ const script = String.raw`
     var x = (part.nudge && part.nudge.x) || 0, y = ((part.nudge && part.nudge.y) || 0) - (pulls[part.pull_up] || 0);
     if (x || y) box.push('translate:' + x + 'px ' + y + 'px');
     if (box.length) css.push('§{' + box.join(';') + '}');
-    return css.join('\n').split('§').join('#lg-studio-canvas-render');
+    return css.join('\n').split('§').join(scope);
   }
-  // Only while the pop-up view is open (and once more to clear it); every other panel is left alone.
+  // Only while the pop-up view or the Exit offer view (same section store, ruling C-17b) is open (and once more to
+  // clear it); every other panel is left alone.
+  function p09PopupPanel() {
+    var entry = panel && panel.getAttribute('data-insp-entry');
+    return entry === 'part-popup' || entry === 'part-exit-offer';
+  }
   var p09Painted = false;
   function p09PaintCanvas() {
-    var open = panel && panel.getAttribute('data-insp-entry') === 'part-popup';
+    var open = p09PopupPanel();
     if (!open && !p09Painted) return;
     var part;
     try {
@@ -913,10 +938,17 @@ const script = String.raw`
       part = session ? p09Part(draftRecord(session)) : undefined;
     } catch (_) { return; }
     p09Painted = !!part;
+    var section = p09Section();
+    var pid = section && section.public_id;
     Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
       var doc;
       try { doc = frame.contentDocument; } catch (_) { return; }
-      if (!doc || !doc.getElementById || !doc.getElementById('lg-studio-canvas-render')) return;
+      if (!doc || !doc.getElementById) return;
+      // The classic canvas render, or the V2 preview canvas (preview.ts srcdoc: the section element as visitors get it).
+      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render'
+        : pid && doc.querySelector('[data-lg-section][data-lg-section-id="' + pid + '"]')
+          ? '[data-lg-section][data-lg-section-id="' + pid + '"]' : null;
+      if (!scope) return;
       var style = doc.getElementById('lg-r6-p09-canvas');
       if (!part) { if (style) style.parentNode.removeChild(style); return; }
       if (!style) {
@@ -924,17 +956,21 @@ const script = String.raw`
         style.setAttribute('id', 'lg-r6-p09-canvas');
         (doc.head || doc.documentElement).appendChild(style);
       }
-      style.textContent = p09CanvasCss(part);
+      style.textContent = p09CanvasCss(part, scope);
     });
   }
   // No 'changes' subscriber: a subscriber makes every widget edit publish synchronously (engine onInput), which
   // changes when other parts' widgets collect. Repaint after the panel's own handlers instead.
   ['click', 'input', 'change'].forEach(function (type) {
     root.addEventListener(type, function () {
-      if (panel && panel.getAttribute('data-insp-entry') === 'part-popup') Promise.resolve().then(p09PaintCanvas);
+      if (p09PopupPanel()) Promise.resolve().then(p09PaintCanvas);
     });
   });
   on('populate', p09PaintCanvas);
+  // The preview canvas redraws as a new srcdoc after each edit: paint the reloaded document too.
+  document.addEventListener('load', function (event) {
+    if (event.target && event.target.tagName === 'IFRAME' && p09PopupPanel()) p09PaintCanvas();
+  }, true);
 `;
 
 registerInspectorWidget({ id: P09_SECTION_WIDGET, lane: "4", owns: ["dyn.popup_part"], source: { kind: "script", html: () => "", script } });

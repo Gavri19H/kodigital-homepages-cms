@@ -398,7 +398,7 @@ export function studioRecordsScript(): string {
     }
     function read() {
       if (cached !== undefined) return cached;
-      if (!pending) pending = funnelContext().then(function (row) {
+      if (!pending) pending = (def.context || funnelContext)().then(function (row) {
         funnel = row;
         url = row && def.url(row);
         if (!url) {
@@ -603,8 +603,48 @@ export function studioRecordsScript(): string {
     read: function (body) { return body.frame_config || {}; },
     body: function (record) { return { frame_config_json: record }; }
   });
+  // C-9 / C-17b: a pop-up section opened from the Sections list (no funnel in view) edits the pop-up rules of a funnel
+  // that uses it: the one holding the requested rule (?popup_rule=), else the first whose rules open this section.
+  function popupFunnel() {
+    return funnelContext().then(function (row) {
+      var studio = inspector.studio;
+      var section = studio && studio.state && studio.state();
+      var pid = section && section.public_id;
+      if (row || quote || !pid || section.display_mode !== 'popup') {
+        if (row) inspector.popupsQuote = String(row.quote_id);
+        return row;
+      }
+      var search = window.location && window.location.search;
+      var wanted = search ? new URLSearchParams(search).get('popup_rule') : null;
+      return request('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
+        var quotes = [];
+        ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
+          var id = variant && variant.quote_id != null ? String(variant.quote_id) : null;
+          if (id && quotes.indexOf(id) === -1) quotes.push(id);
+        });
+        var index = 0, first = null;
+        function next() {
+          if (index >= quotes.length) return first;
+          var id = quotes[index++];
+          return request('/dyn/l7/settings?quote=' + encodeURIComponent(id)).then(function (settings) {
+            var mine = (settings.body.rules || []).filter(function (rule) { return rule && rule.popup === pid; });
+            var found = { quote_id: id };
+            if (wanted && mine.some(function (rule) { return rule.id === wanted; })) return found;
+            if (mine.length && !first) first = found;
+            return next();
+          });
+        }
+        return next();
+      }).then(function (found) {
+        if (found) inspector.popupsQuote = found.quote_id;
+        return found;
+      });
+    });
+  }
   register('quote-area:popups', {
     label: 'Pop-up settings',
+    why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
+    context: popupFunnel,
     url: function (row) { return quoteUrl(row, 'l7/settings'); },
     read: function (body) {
       if (inspector.rememberPopupScreens) inspector.rememberPopupScreens(body.screens || []);
