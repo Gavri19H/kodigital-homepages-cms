@@ -189,6 +189,18 @@ export const module: StudioModule = {
       grip.textContent = '⋮⋮';
       parent.appendChild(grip);
     }
+    function offerPopup(content) {
+      var found = false;
+      (function walk(nodes) {
+        (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
+          if (found || !node || typeof node !== 'object') return;
+          var act = node.props && node.props.dyn && node.props.dyn.button_action;
+          if (node.type === 'ContinueButton' && act && act.do === 'price_list') found = true;
+          else walk(node.children);
+        });
+      }(content && content.components));
+      return found;
+    }
     function viewRow(text, entryId, questionId) {
       var item = document.createElement('li');
       var button = rowLabel(text, true);
@@ -257,6 +269,9 @@ export const module: StudioModule = {
           var children = document.createElement('ul');
           item.appendChild(children);
           if (state.display_mode === 'popup') children.appendChild(viewRow('Pop-up', 'part-popup'));
+          // C-17b: a pop-up whose claim button applies a price list is also an Exit offer (its rule row, opened from
+          // the funnel in view or, on the Sections list, from a funnel that uses this pop-up).
+          if (state.display_mode === 'popup' && offerPopup(state.content)) children.appendChild(viewRow('Exit offer', 'part-exit-offer'));
           drawParts(state.content.components, children, 'components');
         } else {
           var link = document.createElement('a');
@@ -321,6 +336,8 @@ export const module: StudioModule = {
           // The Studio island registers sectionProvider for the section owner.
           var record = sectionProvider.read();
           if (record && record.display_mode === 'popup') inspector.openView(entryId, record, { owner: 'section' });
+        } else if (entryId === 'part-exit-offer' && typeof inspector.openPopupRule === 'function') {
+          inspector.openPopupRule(null);
         }
         return;
       }

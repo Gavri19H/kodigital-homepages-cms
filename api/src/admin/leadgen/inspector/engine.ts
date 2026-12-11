@@ -865,6 +865,29 @@ export function inspectorClientScript(): string {
     popupRuleNotice.hidden = false;
     return false;
   }
+  // An exit offer is a pop-up whose claim button applies a price list (catalogue: "with a personal headline and a
+  // better price"; "Claim applies a price list and closes"). Any other pop-up opens in the Pop-up view (ruling C-17b).
+  function offerPopup(section) {
+    var found = false;
+    (function walk(nodes) {
+      (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
+        if (found || !node || typeof node !== 'object') return;
+        var act = node.props && node.props.dyn && node.props.dyn.button_action;
+        if (node.type === 'ContinueButton' && act && act.do === 'price_list') found = true;
+        else walk(node.children);
+      });
+    }(section && section.content && section.content.components));
+    return found;
+  }
+  function openPlainPopup(section) {
+    if (!section || section.display_mode !== 'popup' || offerPopup(section) || !entries['part-popup']) return false;
+    var sectionOwner = providers.section;
+    var sectionRecord = sectionOwner && sectionOwner.provider.read();
+    if (!sectionRecord || typeof sectionRecord.then === 'function') return false;
+    populate('part-popup', sectionRecord, { owner: 'section' });
+    return true;
+  }
+  // ruleId null (the outline's "Exit offer" row): the first rule of the funnel's pop-up rules that opens this section.
   function openPopupRule(ruleId) {
     var owner = providers[popupOwner];
     if (owner && !owner.record) providerSession(popupOwner);
@@ -875,10 +898,11 @@ export function inspectorClientScript(): string {
       var inspector = window.__LG_INSPECTOR__;
       var studio = inspector.studio;
       var section = studio && studio.state && studio.state();
+      if (openPlainPopup(section)) return true;
       var record = owner && owner === providers[popupOwner] && owner.record;
-      if (!ruleId || !section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
+      if (!section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
       var row = record.rules.findIndex(function (rule) {
-        return rule && rule.id === ruleId && rule.popup === section.public_id;
+        return rule && (ruleId ? rule.id === ruleId : true) && rule.popup === section.public_id;
       });
       if (row < 0 || !entries['${EXIT_OFFER_ENTRY}']) return popupRuleNotFound();
       inspector.populate('${EXIT_OFFER_ENTRY}', record, { owner: popupOwner, row: row });

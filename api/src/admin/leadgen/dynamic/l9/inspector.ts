@@ -302,14 +302,43 @@ const script = `(function () {
     var item = props.items && Object.prototype.hasOwnProperty.call(props.items, picked) ? props.items[picked] : {};
     if (summary) summary.textContent = item.summary_name || item.name || shown[keys.indexOf(picked)].name;
   }
-  function paintPreviews() {
+  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of the section as visitors get it) has no
+  // .studio-canvas-render ancestor, so the server's preview stays hidden there: show it as the classic canvas does.
+  var v2PreviewCss = '[data-lg-dyn="Checkout"] [data-l9-spacer]{display:none}' +
+    '[data-lg-dyn="Checkout"] [data-l9-preview][hidden]{display:grid;gap:var(--lg-space-md);overflow-wrap:anywhere}';
+  function previewDocs() {
+    var docs = [];
     var doc = canvasFrame && canvasFrame.contentDocument;
     var root = doc && doc.getElementById('lg-studio-canvas-render');
-    var previews = root ? Array.prototype.slice.call(root.querySelectorAll('[data-l9-preview]')) : [];
-    if (!previews.length) return;
-    if (sourceOptions === undefined) { loadSources(); return; }
-    previews.forEach(function (preview) { paintPreview(doc, preview); });
+    if (root) docs.push({ doc: doc, root: root });
+    Array.prototype.forEach.call(document.querySelectorAll('iframe.studio-preview-canvas'), function (frame) {
+      var v2;
+      try { v2 = frame.contentDocument; } catch (_) { return; }
+      if (!v2 || !v2.body || !v2.querySelector('[data-l9-preview]')) return;
+      if (!v2.getElementById('lg-l9-v2-preview')) {
+        var style = v2.createElement('style');
+        style.setAttribute('id', 'lg-l9-v2-preview');
+        style.textContent = v2PreviewCss;
+        (v2.head || v2.documentElement).appendChild(style);
+      }
+      docs.push({ doc: v2, root: v2.body });
+    });
+    return docs;
   }
+  function paintPreviews() {
+    var docs = previewDocs();
+    var any = docs.some(function (item) { return item.root.querySelector('[data-l9-preview]'); });
+    if (!any) return;
+    if (sourceOptions === undefined) { loadSources(); return; }
+    docs.forEach(function (item) {
+      Array.prototype.forEach.call(item.root.querySelectorAll('[data-l9-preview]'), function (preview) { paintPreview(item.doc, preview); });
+    });
+  }
+  // The V2 canvas redraws as a new srcdoc after each edit: paint the reloaded document too.
+  document.addEventListener('load', function (event) {
+    var frame = event.target;
+    if (frame && frame.tagName === 'IFRAME' && frame.classList && frame.classList.contains('studio-preview-canvas')) paintPreviews();
+  }, true);
   var previewRoot;
   function bindPreviews() {
     var doc = canvasFrame.contentDocument;
