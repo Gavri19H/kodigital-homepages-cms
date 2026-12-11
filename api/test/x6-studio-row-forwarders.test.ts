@@ -65,7 +65,9 @@ it("the Preview in row offers the Studio select's choices, and a pick there is a
   const actions = new Map<string, (ctx: unknown) => void>();
   runInNewContext(STUDIO_SCREEN_ACTIONS_SCRIPT, {
     document, Event, Promise,
-    window: { __LG_INSPECTOR__: { action: (id: string, handler: (ctx: unknown) => void) => actions.set(id, handler) }, location: { search: "" } },
+    // The engine's inspector API (engine.ts) also offers readonly(); FIX-X4's Studio read-only lists register with it.
+    window: { __LG_INSPECTOR__: { action: (id: string, handler: (ctx: unknown) => void) => actions.set(id, handler), readonly: () => {} },
+      location: { search: "" } },
   });
   expect(actions.has("studio:preview:theme")).toBe(true);
   const row = document.querySelector(`[data-insp-control="${rowId}"] select`)!;
