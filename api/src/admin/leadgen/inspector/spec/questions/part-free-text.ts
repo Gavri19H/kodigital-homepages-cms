@@ -56,7 +56,6 @@ export const part: EntrySpecPart = {
         control("must-match"), control("message-when-they-don-t-match")], owns: ["props.dyn.hidden_typing", "props.dyn.secret"],
     },
     [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3025"),
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: [
         { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },

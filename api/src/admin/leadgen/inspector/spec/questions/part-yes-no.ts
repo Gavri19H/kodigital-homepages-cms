@@ -48,7 +48,6 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ "Yes / No": "boolean" }),
   }),
   [values]: { kind: "widget", widget: "values", owns: ["props.dyn.vars"], covers: [values] },
-  [control("advanced/saved-looks")]: { kind: "action", action: "look-apply" },
 
   // L3-19. An explicit side_by_side reopens on the same picture as the inherited two columns.
   [control("style/look")]: {

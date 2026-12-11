@@ -47,7 +47,6 @@ export const part: EntrySpecPart = {
     },
     [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3025"),
     [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: [

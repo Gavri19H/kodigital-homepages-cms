@@ -65,7 +65,6 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [values]: widget(values, "values", ["props.dyn.vars"]),
   [unitPair]: choiceUnitsBinding(entry),
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("answers-per-row")]: field("design_overrides.columns", "components/presets.ts:1941", {
     valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),

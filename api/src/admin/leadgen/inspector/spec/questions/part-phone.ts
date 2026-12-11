@@ -59,7 +59,6 @@ export const part: EntrySpecPart = {
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:504", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:504", { absentOption: "" }),
     [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3026"),
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),

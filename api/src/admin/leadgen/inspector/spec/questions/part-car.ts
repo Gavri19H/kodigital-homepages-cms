@@ -64,7 +64,6 @@ const bindings: Record<ControlId, Binding> = {
     typePaths: { DropdownQuestion: "props.dyn.field_appearance.text_colour", SearchableDropdownQuestion: "props.dyn.field_appearance.text_colour" },
   }),
   [source]: { ...vehicle, covers: [source, ...Object.keys(vehicleRows)], config: { ...vehicle.config, rows: vehicleRows } },
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("style/look")]: {
     kind: "scalar", owner: "part", path: "props.dyn.choice_look.car_look", key: "K5a-22", seed: "drawn",

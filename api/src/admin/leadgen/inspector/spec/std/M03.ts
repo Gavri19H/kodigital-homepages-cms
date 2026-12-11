@@ -19,6 +19,18 @@ export const SIDE_BY_SIDE_LABEL = "Side by side with the next part";
 export const SIDE_BY_SIDE_NO = "No";
 export const SIDE_BY_SIDE_YES = "Yes (up to 3 in a row)";
 
+// FULL-FH: the two other placement actions every part's Style › More style / More placement draws (catalogue
+// 0-shared.js): "Take out of the row" (the question parts' own specs bind it) and "Fine-tune position (up to 48 px each
+// way)" (engine.ts std()). widgets/r6/m03.ts registers both handlers on the Studio's placement code.
+export const REMOVE_FROM_ROW_ACTION = "remove-from-row";
+export const NUDGE_ACTION = "nudge";
+/** content-schema.ts PLACEMENT_NUDGE_MIN / MAX, and the Studio's 4 px step (ui-section-studio.ts stepPlacementNudge). */
+export const NUDGE_LIMIT_PX = 48;
+/** Catalogue caption → [axis, px]. "Reset" clears both axes. */
+export const NUDGE_STEPS: Readonly<Record<string, readonly ["x" | "y", number]>> = {
+  "← 4 px": ["x", -4], "→ 4 px": ["x", 4], "↑ 4 px": ["y", -4], "↓ 4 px": ["y", 4],
+};
+
 export const SIDE_BY_SIDE_ENTRIES: readonly string[] = [
   "part-addon-offer", "part-address", "part-amount", "part-bars-chart", "part-beforeafter", "part-button", "part-car", "part-card",
   "part-choice", "part-columns", "part-contact", "part-cycle", "part-date", "part-divider", "part-dropdown",

@@ -80,7 +80,6 @@ const choiceBindings: Record<ControlId, Binding> = {
     valueMap: choices({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }), seed: "drawn",
   }),
   [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
-  [choiceId("advanced/saved-looks")]: { kind: "action", action: "look-apply" },
   [choiceId("answers-per-row")]: choiceField("design_overrides.columns", "components/presets.ts:1774", {
     valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }),
   }),

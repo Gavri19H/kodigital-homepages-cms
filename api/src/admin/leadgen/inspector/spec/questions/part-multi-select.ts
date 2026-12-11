@@ -74,7 +74,6 @@ const bindings: Record<ControlId, Binding> = {
     covers: [unitPair, ...Object.keys(unitRows), switchLook, switchPlace],
     config: { use: "units", unitRows, switchLook, switchPlace },
   },
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
   [keepLast]: {
     // C-12: catalogue On phones chips (Same as above = no choice_look.phone_cols). Clearing the last
     // choice_look setting removes the group.

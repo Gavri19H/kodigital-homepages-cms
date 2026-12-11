@@ -360,11 +360,15 @@ it("edits an A/B row in place and restores its original bytes when the first pro
   expect(JSON.stringify(reverted.record)).toBe(original);
 });
 
-it("dispatches each saved-look and funnel-default action from its own button without touching the part", async () => {
+it("dispatches each funnel-default action from its own button without touching the part", async () => {
   const part = plans();
   const { field, client } = await openPlans(part);
+  // FULL-FH: Saved looks is the M01 saved-looks widget (spec/std/M01.ts MORE_ENTRIES), not an action with no handler.
+  const looks = field(fieldId("content/advanced/saved-looks"));
+  expect(looks.querySelector("[data-m01-apply]")!.textContent).toBe("Apply a saved look");
+  expect(looks.querySelector("[data-m01-save]")!.textContent).toBe("Save this look");
+  expect(looks.querySelectorAll("[data-insp-action]")).toHaveLength(0);
   const rows = [
-    ["content/advanced/saved-looks", [["Apply a saved look", "look-apply"], ["Save this look", "look-save"]]],
     ["style/look-for-the-whole-funnel", [
       ["Use this look for every part of this kind", "look-funnel-default"], ["Back to the funnel default", "look-funnel-reset"],
     ]],
@@ -383,7 +387,7 @@ it("dispatches each saved-look and funnel-default action from its own button wit
     }
     for (const button of buttons) button.click();
   }
-  expect(calls).toEqual(["look-apply", "look-save", "look-funnel-default", "look-funnel-reset"]);
+  expect(calls).toEqual(["look-funnel-default", "look-funnel-reset"]);
   expect(client.collect(part)).toEqual({ record: part, changed: false });
 });
 
