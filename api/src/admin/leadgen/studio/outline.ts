@@ -97,6 +97,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
     .studio-outline [data-outline-qid],.studio-outline [data-outline-view]{padding-inline:6px;border-radius:6px}
+    .studio-outline [data-outline-value]{display:inline;padding:0 .4em;border:1px solid var(--c-border);border-radius:1em;background:var(--c-surface);color:var(--c-primary);font-size:.92em}
     .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline [data-outline-kept] .studio-outline-name::after{content:" · Kept";font-size:11px}
     .studio-outline [data-outline-selected]{background:${STUDIO_COLOR.navy};color:${STUDIO_COLOR.white}}
@@ -176,6 +177,57 @@ export const module: StudioModule = {
       if (typeof props.text === 'string' && props.text.trim()) return props.text;
       return entry || (types[node.type] || {}).label || catalogue.older;
     }
+    // FULL-W2 (ruling C-30): a part's words show each value from answers as a chip with the value's name, never as
+    // code ({{v:s1}}). The names are the funnel's (the "+ Value" picker's list), then the section's own funnels
+    // (ruling C-9); "Value" stands in until they load or when a name cannot be found.
+    var valueToken = /\{\{v:([a-z0-9_]{1,32})\}\}/g;
+    var valueNames = null, valueNamesFor = null, valueRows = [];
+    function valueName(span) {
+      var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
+      return ref && valueNames && own(valueNames, ref) ? valueNames[ref] : 'Value';
+    }
+    function paintValueWords(label, text, node) {
+      var dyn = node.props && node.props.dyn;
+      var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
+      var end = 0;
+      label.textContent = '';
+      text.replace(valueToken, function (token, id, start) {
+        if (start > end) label.appendChild(document.createTextNode(text.slice(end, start)));
+        var chip = document.createElement('span');
+        chip.setAttribute('data-outline-value', id);
+        chip.textContent = valueName(own(spans, id) ? spans[id] : null);
+        label.appendChild(chip);
+        end = start + token.length;
+        return token;
+      });
+      if (end < text.length) label.appendChild(document.createTextNode(text.slice(end)));
+      label.setAttribute('title', label.textContent);
+    }
+    function loadValueNames(sectionId) {
+      var key = (quoteId || '') + '|' + (sectionId || '');
+      if (valueNamesFor === key) return;
+      valueNamesFor = key;
+      var urls = [];
+      if (quoteId) urls.push('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId));
+      if (sectionId) urls.push('/api/admin/leadgen/dyn/variables?section_id=' + encodeURIComponent(sectionId));
+      Promise.all(urls.map(function (url) {
+        return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+          return response.ok ? response.json() : null;
+        }).catch(function () { return null; });
+      })).then(function (lists) {
+        if (valueNamesFor !== key) return;
+        var names = Object.create(null);
+        lists.forEach(function (data) {
+          (data && Array.isArray(data.groups) ? data.groups : []).forEach(function (group) {
+            (Array.isArray(group.items) ? group.items : []).forEach(function (item) {
+              if (item && typeof item.id === 'string' && typeof item.label === 'string' && !own(names, item.id)) names[item.id] = item.label;
+            });
+          });
+        });
+        valueNames = names;
+        valueRows.forEach(function (row) { paintValueWords(row.label, row.text, row.node); });
+      });
+    }
     function rowLabel(text, interactive) {
       var el = document.createElement(interactive ? 'button' : 'span');
       if (interactive) el.type = 'button';
@@ -233,8 +285,15 @@ export const module: StudioModule = {
         item.setAttribute('data-outline-path', path);
         var row = document.createElement('div');
         var entry = entryName(node);
-        var label = rowLabel(partName(node, entry), true);
+        var words = partName(node, entry);
+        var label = rowLabel(words, true);
         label.classList.add('studio-outline-name');
+        valueToken.lastIndex = 0;
+        if (valueToken.test(words)) {
+          valueToken.lastIndex = 0;
+          paintValueWords(label, words, node);
+          valueRows.push({ label: label, text: words, node: node });
+        }
         label.setAttribute('aria-keyshortcuts', 'Enter');
         if (!entry) {
           row.setAttribute('data-outline-kept', '');
@@ -267,6 +326,8 @@ export const module: StudioModule = {
       rowsById = Object.create(null);
       rowsByPath = Object.create(null);
       namesById = Object.create(null);
+      valueRows = [];
+      loadValueNames(state && state.public_id);
       parts.textContent = '';
       var foundCurrent = false;
       var currentName = (sectionName && sectionName.value) || state.section_name;

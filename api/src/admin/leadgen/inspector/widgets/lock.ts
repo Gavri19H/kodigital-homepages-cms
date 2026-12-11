@@ -84,7 +84,10 @@ registerInspectorWidget({
     if (field === 'question_key' || field === 'internal_field') {
       return value === undefined || value === node[field] ? JSON.stringify(key) : null;
     }
-    if ((field !== 'value' && field !== 'analytics_id') || value === undefined) return null;
+    // FIX-W1 (M2): another single field of the part (Scratch card › Saved as, props.dyn.scratch.saved_as) is keyed
+    // like the answer key; only the answers table's row columns carry a row value.
+    if (field !== 'value' && field !== 'analytics_id') return value === undefined ? JSON.stringify(key) : null;
+    if (value === undefined) return null;
     var list = choices(node);
     var matches = list.filter(function (row) { return String(row[field]) === value; });
     if (!boundRow && matches.length > 1) {
@@ -432,8 +435,9 @@ registerInspectorWidget({
       report(sectionId, quoteId, qid, field, value, view).then(function (result) {
         if (pending !== review) return;
         if (!stillSelected()) { close(false, 'The selection changed. This field is still locked.'); return; }
-        var labels = { value: 'Saved value', analytics_id: 'Analytics name', question_key: 'Question name', internal_field: 'Answer key' };
-        var label = labels[field] + (value === undefined ? '' : ' “' + value + '”');
+        var labels = { value: 'Saved value', analytics_id: 'Analytics name', question_key: 'Question name', internal_field: 'Answer key',
+          saved_as: 'Saved as' };
+        var label = (labels[field] || 'This field') + (value === undefined ? '' : ' “' + value + '”');
         dialog = dialogFor(result, quoteId, label);
         var cancel = dialog.querySelector('[data-insp-lock-cancel]');
         cancel.addEventListener('click', function () { close(false); });

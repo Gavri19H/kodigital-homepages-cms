@@ -272,6 +272,7 @@ ${v2 ? `      for (var n = 2, base = id; document.getElementById(id); n++) id = 
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
 ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
+    else if (section) valueLabel(button, function () { return showFormat(field); });
 ` : ``}    if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
       // The headline strip is editable even when the Studio opens on a part.
@@ -294,16 +295,7 @@ ${v2 ? `  }
   // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
   function valueBox(field, button) {
-    button.textContent = '+ Value';
-    button.setAttribute('data-l1-value-button', '');
-    var format = document.createElement('button');
-    format.setAttribute('type', 'button');
-    format.className = 'btn btn-secondary btn-sm';
-    format.setAttribute('data-l1-format-button', '');
-    format.textContent = 'Format of a value\u2026';
-    button.insertAdjacentElement('afterend', format);
-    button.l1Format = format;
-    format.addEventListener('click', function () { if (!showFormat(field)) button.click(); });
+    valueLabel(button, function () { return showFormat(field); });
     var cover = document.createElement('div');
     cover.setAttribute('data-l1-box-chips', '');
     cover.setAttribute('aria-hidden', 'true');
@@ -317,6 +309,76 @@ ${v2 ? `  }
     field.addEventListener('blur', paint);
     field.addEventListener('input', paint);
     paint();
+  }
+
+  // FULL-W2 (C-30): the pair is named the same on every value picker of the new editor: the headline strip and the
+  // pickers the parts' own controls draw (Answer toast messages, Before / after labels, Rating value, plan cards).
+  // The picker itself is keyed by data-dyn-var-target, so only the words change.
+  // The Studio test DOM has neither insertAdjacentElement nor insertBefore on every node.
+  function placeAfter(node, el) {
+    if (typeof node.insertAdjacentElement === 'function') { node.insertAdjacentElement('afterend', el); return; }
+    var parent = node.parentNode;
+    if (!parent) return;
+    var next = node.nextSibling;
+    if (next && typeof parent.insertBefore === 'function') parent.insertBefore(el, next);
+    else parent.appendChild(el);
+  }
+  function valueLabel(button, format) {
+    button.textContent = '+ Value';
+    button.setAttribute('data-l1-value-button', '');
+    if (button.l1Format) return;
+    // A copied button (a widget redrawing its row from markup) brings a copy of the pair's second button along.
+    var copied = button.nextElementSibling;
+    if (copied && copied.hasAttribute('data-l1-format-button') && !copied.l1Owner && copied.parentNode) copied.parentNode.removeChild(copied);
+    var el = document.createElement('button');
+    el.l1Owner = button;
+    el.setAttribute('type', 'button');
+    el.className = 'btn btn-secondary btn-sm';
+    el.setAttribute('data-l1-format-button', '');
+    el.textContent = 'Format of a value\u2026';
+    el.hidden = button.hidden;
+    placeAfter(button, el);
+    button.l1Format = el;
+    el.addEventListener('click', function () { if (!format()) button.click(); });
+  }
+
+  // A part's own picker writes the same value tokens: open this part's format row for the token when there is one,
+  // otherwise the picker opens (as on a box with no value yet).
+  function formatOwnPicker(field) {
+    if (!field || !view || !view.list || view.root.hidden || typeof field.value !== 'string') return false;
+    var tokens = field.value.match(tokenPattern) || [];
+    var known = tokens.some(function (token) { return view.list.querySelector('[data-l1-span="' + token.slice(4, -2) + '"]'); });
+    return known && showFormat(field);
+  }
+
+  var ownPickers = [];
+  function relabelPickers() {
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-dyn-var-target]'), function (button) {
+      if (button.l1Format || ownPickers.indexOf(button) !== -1) return;
+      var words = button.textContent.trim();
+      if (words !== '+ Variable' && !(words === '+ Value' && button.hasAttribute('data-l1-value-button'))) return;
+      valueLabel(button, function () { return formatOwnPicker(document.getElementById(button.getAttribute('data-dyn-var-target'))); });
+      ownPickers.push(button);
+    });
+    // A part's widget can move or hide its picker (Before / after draws its label box afresh): the second button
+    // stays beside it.
+    ownPickers = ownPickers.filter(function (button) { return button.isConnected !== false; });
+    ownPickers.forEach(function (button) {
+      var format = button.l1Format;
+      if (!format) return;
+      if (format.hidden !== button.hidden) format.hidden = button.hidden;
+      if (button.parentNode && button.nextElementSibling !== format && typeof button.insertAdjacentElement === 'function') placeAfter(button, format);
+    });
+  }
+  var relabelRoot = document.body || document.documentElement;
+  if (!section && relabelRoot && typeof MutationObserver === 'function') {
+    var relabelQueued = false;
+    relabelPickers();
+    new MutationObserver(function () {
+      if (relabelQueued) return;
+      relabelQueued = true;
+      Promise.resolve().then(function () { relabelQueued = false; relabelPickers(); });
+    }).observe(relabelRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
   }
 
   function paintBox(field) {

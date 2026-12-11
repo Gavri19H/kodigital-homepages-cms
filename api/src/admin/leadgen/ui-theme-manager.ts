@@ -2943,6 +2943,12 @@ interface ThemesListBody {
   items: ThemeRecord[];
 }
 
+// The theme's Button role (Colours › Button), which falls back to the brand colour like every other button reader.
+export function themeButtonColour(theme: Pick<ThemeRecord, "roles" | "extra_roles">): string | null {
+  const colour = theme.extra_roles?.button_primary_bg ?? theme.roles?.brand_primary;
+  return typeof colour === "string" && /^#[0-9a-f]{3,8}$/i.test(colour) ? colour : null;
+}
+
 function pickSelectedTheme(themes: ThemeRecord[], requestedId: string): ThemeRecord | null {
   if (themes.length === 0) return null;
   const requested = themes.find((t) => t.id === requestedId);
@@ -3031,8 +3037,10 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // at 1280: with no themes the three columns stay beside each other
   // (list 300 / centre 360 / rail 320 across .tm-body's 980).
   const libraryBody = () => {
+    // FULL-W2: the look drawings (Part and motion defaults › Buttons, …) paint in the selected theme's Button colour.
+    const buttonColour = selected ? themeButtonColour(selected) : null;
     const centerHtml = selected !== null && inspectorV2
-      ? `<div data-pin="8.4-center-pane" style="flex:1 1 680px;padding:20px;min-width:0">${renderScreenHost(
+      ? `<div data-pin="8.4-center-pane" style="flex:1 1 680px;padding:20px;min-width:0${buttonColour ? `;--insp-theme-button:${buttonColour}` : ""}"${buttonColour ? " data-insp-theme-button" : ""}>${renderScreenHost(
         { sectionPublicId: null, quoteId: null, live: false, themeId: selected.id }, THEME_SCREEN_ENTRIES,
       )}<div data-tm-canvas>${canvasHtml}</div></div>`
       : selected !== null

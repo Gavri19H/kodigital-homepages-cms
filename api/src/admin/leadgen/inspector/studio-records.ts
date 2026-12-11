@@ -841,12 +841,13 @@ export function studioRecordsScript(): string {
   }
   function engineCheckFailed(error) {
     engineLog('Could not tell which page engine this funnel runs on; editing it as classic.', error);
-    editAsClassic();
+    editAsClassic(true);
   }
-  function editAsClassic() {
-    try { hideDynOnlyRows(); } catch (error) { engineLog('Could not hide the settings the classic page engine does not draw.', error); }
+  // FULL-W2: a failed check says so in the note, so the operator knows the rows were hidden without an answer.
+  function editAsClassic(unchecked) {
+    try { hideDynOnlyRows(unchecked); } catch (error) { engineLog('Could not hide the settings the classic page engine does not draw.', error); }
   }
-  function hideDynOnlyRows() {
+  function hideDynOnlyRows(unchecked) {
     var boot = document.getElementById('lg-inspector-bootstrap');
     var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};
     var mark = 'data-insp-engine-only';
@@ -873,7 +874,8 @@ export function studioRecordsScript(): string {
       var note = document.createElement('p');
       note.className = 'form-help lg-insp-note';
       note.setAttribute('data-insp-engine-note', group);
-      note.textContent = 'This funnel runs on the classic page engine, which doesn\'t draw these settings.';
+      note.textContent = 'This funnel runs on the classic page engine, which doesn\'t draw these settings.'
+        + (unchecked ? ' (couldn\'t check the engine — reload to retry)' : '');
       row.parentNode.insertBefore(note, row);
     });
   }

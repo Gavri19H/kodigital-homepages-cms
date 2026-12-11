@@ -50,7 +50,8 @@ export const part: EntrySpecPart = {
     // The revealed copy is the card's first text part; the cover is a theme role or the first picture (widgets/scratch-content.ts).
     [`${entry}/content/hidden-text`]: {
       kind: "widget", widget: "scratch-content", owns: ["props.dyn.scratch.cover", "children"],
-      covers: [`${entry}/content/hidden-text`, `${entry}/content/cover`], config: { cover: `${entry}/content/cover` },
+      covers: [`${entry}/content/hidden-text`, `${entry}/content/cover`],
+      config: { cover: `${entry}/content/cover`, under: `${entry}/content/under-the-cover` },
     },
     // dynamic/l3/options.ts:1089–1092,1106–1117,1144–1148.
     [entry + "/style/cover-pattern"]: {

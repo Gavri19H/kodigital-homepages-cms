@@ -102,7 +102,9 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   if (items !== undefined && !isRecord(items)) return issue(issues, "items", "Choose media for each answer separately.");
   const entries = Object.entries(items ?? {});
   const grid = node.type === "IconCardAnswerGrid" || node.type === "ImageCardAnswerGrid";
-  if (!yesNo && !grid && !entries.length) return issue(issues, "items", "Choose media for at least one answer.");
+  // FIX-W1 (M1): media settings with no answer media are "None", as on Yes / No. Walk 01, 05, 08, 19, 20, 22, 23 and
+  // 32 store place + size with no items on a card grid; a Look change to Buttons keeps those stored bytes and must save.
+  if (!yesNo && !grid && !entries.length) return undefined;
   if (entries.length > 50) return issue(issues, "items", "Choose media for up to 50 answers.");
 
   // renderTwoButtonYesNo uses the fixed boolean pair, even when its labels are renamed.
