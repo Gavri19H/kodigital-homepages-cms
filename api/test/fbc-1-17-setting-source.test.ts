@@ -49,7 +49,8 @@ function page(extra: Record<string, Binding> = {}, entries = [choice], browser =
   const input = field(preference.id).querySelector('input[role="switch"]')!;
   function expectSource(id: string, source: ReturnType<Inspector["sourceOf"]>, label = "") {
     expect(client.sourceOf(id), id).toBe(source);
-    const slots = field(id).querySelectorAll("[data-lg-source]");
+    // A widget may draw the rows it covers inside its own row (P01's units block); each row keeps its own one span.
+    const slots = field(id).querySelectorAll("[data-lg-source]").filter(slot => slot.closest("[data-insp-control]") === field(id));
     expect(slots.map(slot => [slot.textContent, slot.hidden]), id).toEqual([[label, !label]]);
   }
   return { html, document, field, input, client, expectSource, window, fetch };
@@ -83,7 +84,8 @@ it("renders one empty, hidden span on every bound or widget-covered field, inclu
   expect(Buffer.byteLength(ui.html) - Buffer.byteLength(ui.html.replaceAll(slotHtml, ""))).toBe(35 * bound.length);
   for (const field of fields) {
     const id = field.getAttribute("data-insp-control")!;
-    const slots = field.querySelectorAll("[data-lg-source]");
+    // A widget may draw the rows it covers inside its own row (P01's units block); each row keeps its own one span.
+    const slots = field.querySelectorAll("[data-lg-source]").filter(slot => slot.closest("[data-insp-control]") === field);
     expect(field.hasAttribute("data-insp-pending"), id).toBe(!bindings.has(id));
     expect(slots.map(slot => [slot.tagName, slot.hidden, slot.textContent]), id)
       .toEqual(bindings.has(id) ? [["SPAN", true, ""]] : []);
@@ -105,7 +107,9 @@ it("renders one empty, hidden span on every bound or widget-covered field, inclu
     const binding = bindings.get(id)!;
     let source: keyof typeof labels | null = null;
     if (binding.kind === "scalar" && binding.owner === "part" && (!binding.forTypes || binding.forTypes.includes(part.type))) {
-      source = namedDefaults[binding.absentOption ?? ""] ?? (themePaths.has(binding.path) ? "theme" : null);
+      // Slice P01's colour rows name their theme role ("Theme: Text", "Theme: Brand"): the theme is their source too.
+      source = namedDefaults[binding.absentOption ?? ""] ?? ((binding.absentOption ?? "").startsWith("Theme: ") ? "theme" : null)
+        ?? (themePaths.has(binding.path) ? "theme" : null);
     }
     ui.expectSource(id, source, source ? labels[source] : "");
   }

@@ -78,7 +78,9 @@ it("projects only the stored progress settings and accepts all four kinds of pic
 });
 
 it("reports an invalid source or missing or malformed value at the field the author must change", () => {
-  for (const current_step_from of ["fixed", "", true, 2, {}, null]) {
+  // Slice P12: "A fixed step" is now a stored source (catalogue part-in-page-progress Current step), so it validates.
+  expect(errors(progress("meter", { current_step_from: "fixed" }))).toEqual([]);
+  for (const current_step_from of ["", true, 2, {}, null]) {
     const node = progress("meter", { current_step_from });
     expect(errors(node)).toMatchObject([{
       path: "components[0].props.current_step_from", message: expect.stringMatching(/where the visitor is.*value/i),

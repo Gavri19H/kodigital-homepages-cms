@@ -125,7 +125,11 @@ it("matches the L7a-17 validation, projection, pack list and served bytes when t
     { show: "store_badges", score: "4.9", stars: 4.5, line_under_stars: "Members" }, { stars: 8, colour: "other" },
   ]) {
     const node = rating(props);
-    expect(ratingDef.validate(node)).toEqual(base.validate(node));
+    // Slice P10 accepts any funnel theme colour (catalogue Stars colour), so a refused colour is worded for that;
+    // the issues stay the same fields and codes.
+    const strip = (issues: { path: string; code: string; message: string }[]) =>
+      issues.map(issue => issue.path === "props.colour" ? { path: issue.path, code: issue.code } : issue);
+    expect(strip(ratingDef.validate(node) as never)).toEqual(strip(base.validate(node) as never));
     expect(ratingDef.project(node)).toEqual(base.project(node));
     expect(ratingDef.renderServer!(node)).toBe(base.renderServer!(node));
   }

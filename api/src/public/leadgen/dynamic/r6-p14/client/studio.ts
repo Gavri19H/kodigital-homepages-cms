@@ -12,7 +12,15 @@ type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; on
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
 export function installForm(inspector: Inspector, resolve: typeof registrationParts) {
-  function form() { return resolve(inspector.studio?.state().content.components ?? []); }
+  // A page whose Studio object has no state() (a script-only host) reads no parts; never a thrown error.
+  function studioState(host: { studio?: { state?: () => Section } }): Section | undefined {
+    return host.studio && typeof host.studio.state === "function" ? host.studio.state() : undefined;
+  }
+  function studioComponents(host: { studio?: { state?: () => Section } }): AccountPart[] {
+    var state = studioState(host);
+    return (state && state.content && state.content.components) || [];
+  }
+  function form() { return resolve(studioComponents(inspector)); }
   function mountEntry() {
     const studio = inspector.studio;
     const header = document.querySelector(".studio-outline header");
@@ -308,6 +316,14 @@ export function installCanvas(api: Inspector, resolve: typeof registrationParts,
   api.on("changes", () => paint(false));
 }
 export function installSettings(api: Inspector, resolve: typeof registrationParts, validate: typeof validateAccountSettings) {
+  // A page whose Studio object has no state() (a script-only host) reads no parts; never a thrown error.
+  function studioState(host: { studio?: { state?: () => Section } }): Section | undefined {
+    return host.studio && typeof host.studio.state === "function" ? host.studio.state() : undefined;
+  }
+  function studioComponents(host: { studio?: { state?: () => Section } }): AccountPart[] {
+    var state = studioState(host);
+    return (state && state.content && state.content.components) || [];
+  }
   type Ref = { section_public_id: string; section_name: string };
   type Tree = { shared_page?: { sections: Ref[] }; funnels: { public_id: string; funnel_name: string;
     variants: { public_id: string; sections: Ref[] }[]; active_variant_pages?: {
@@ -651,7 +667,7 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         return;
       }
       const legacy = () => {
-        const parts = resolve(api.studio?.state().content.components ?? []);
+        const parts = resolve(studioComponents(api));
         if (key === "show_password" && parts) return parts.password.props?.dyn?.hidden_typing?.show_hide === true;
         return config.initial;
       };
@@ -719,7 +735,7 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         });
         if (key === "side_by_side") {
           // Side by side needs a part after the form on this screen (the visitor page pairs it with that part).
-          const list = api.studio?.state().content.components ?? [];
+          const list = studioComponents(api);
           const own = resolve(list);
           const ids = own ? Object.values(own).filter(Boolean).map(part => part!.question_id) : [];
           const lastAt = Math.max(-1, ...ids.map(id => list.findIndex(part => part.question_id === id)));
@@ -763,6 +779,14 @@ type FlowInspector = Inspector & {
 };
 type FlowSlot = HTMLElement & { fieldSlots?: { id: number; el: HTMLElement }[]; template?: Element };
 export function installFlow(api: FlowInspector, flow: Widget) {
+  // A page whose Studio object has no state() (a script-only host) reads no parts; never a thrown error.
+  function studioState(host: { studio?: { state?: () => Section } }): Section | undefined {
+    return host.studio && typeof host.studio.state === "function" ? host.studio.state() : undefined;
+  }
+  function studioComponents(host: { studio?: { state?: () => Section } }): AccountPart[] {
+    var state = studioState(host);
+    return (state && state.content && state.content.components) || [];
+  }
   let opened: AccountFlow, views: FlowView[] = [], section: string, request: Promise<AccountFlow> | undefined;
   async function get(url: string) {
     const res = await fetch("/api/admin/leadgen/" + url, { credentials: "same-origin" });
@@ -794,7 +818,7 @@ export function installFlow(api: FlowInspector, flow: Widget) {
   }
   // Lazy provider: other section and host pages do not read usage, flow settings or rule choices.
   Promise.resolve().then(() => {
-    if (!api.studio?.state().public_id) return;
+    if (!studioState(api)?.public_id) return;
     api.records("quote-area:r6-p14", { label: "Registration flow",
       read() { return request ??= load().catch(error => { request = undefined; throw error; }); },
       async write(record, paths) {

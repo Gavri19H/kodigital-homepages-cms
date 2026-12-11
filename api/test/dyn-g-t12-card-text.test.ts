@@ -59,13 +59,16 @@ describe("T12 Solid card text colour", () => {
     expect(errors(node)).toEqual([]);
     expect(toPublicComponent(node).dyn).toEqual({ card_colour: { colour: "text_primary", strength: "solid", text: "page_background" } });
     const html = renderComponent(node, defaultFunnelDesign);
-    expect(html).toContain(";background:var(--lg-dyn-role-text_primary);border-color:var(--lg-dyn-role-text_primary);color:var(--lg-dyn-role-page_background)\"");
+    // C-11 (P06 H4): the Solid card also hands its Text soft boxes their tint.
+    expect(html).toContain(";background:var(--lg-dyn-role-text_primary);border-color:var(--lg-dyn-role-text_primary);color:var(--lg-dyn-role-page_background)"
+      + ";--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-text_primary)\"");
     expect(drawnContrast(html)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("Automatic keeps today's pairing byte-identical (white on white on this theme, which is why the pick exists)", () => {
     const html = renderComponent(card({ colour: "text_primary", strength: "solid" }), defaultFunnelDesign);
-    expect(html).toContain(";color:var(--lg-dyn-role-button_primary_text)\"");
+    expect(html).toContain(";color:var(--lg-dyn-role-button_primary_text)"
+      + ";--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-text_primary)\"");
     expect(drawnContrast(html)).toBe(1);
     expect(toPublicComponent(card({ colour: "text_primary", strength: "solid" })).dyn)
       .toEqual({ card_colour: { colour: "text_primary", strength: "solid" } });
