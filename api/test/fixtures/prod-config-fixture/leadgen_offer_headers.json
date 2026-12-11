@@ -1,6 +1,6 @@
 [
 {"id":250,"offer_id":9,"header_name":"Content-Type","value_kind":"static","value_text":"application/json","created_at":1791459220},
-{"id":281,"offer_id":12,"header_name":"kodigital","value_kind":"static","value_text":"20260622","created_at":1793910593},
+{"id":281,"offer_id":12,"header_name":"kodigital","value_kind":"static","value_text":"00000000","created_at":1793910593},
 {"id":337,"offer_id":16,"header_name":"content-type","value_kind":"static","value_text":"application/json","created_at":1795527186},
 {"id":344,"offer_id":8,"header_name":"Content-Type","value_kind":"static","value_text":"application/json","created_at":1796567046},
 {"id":345,"offer_id":7,"header_name":"content-type","value_kind":"static","value_text":"application/json","created_at":1796567094},

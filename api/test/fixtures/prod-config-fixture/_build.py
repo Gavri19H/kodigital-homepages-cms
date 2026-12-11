@@ -53,6 +53,27 @@ def redact_values(node):
 
 
 def redact(table, rows):
+    if table == "leadgen_offer_headers":
+        for r in rows:
+            if r["header_name"] == "kodigital" and r["value_kind"] == "static" and r["value_text"]:
+                r["value_text"] = "0" * len(r["value_text"])
+                redactions.append(f"leadgen_offer_headers id {r['id']} (kodigital) value_text -> zeros, same length")
+    if table == "leadgen_offer_placements":
+        # The same partner account number is that offer's placement id.
+        secret = {(h["offer_id"], h["value_text"]) for h in load("leadgen_offer_headers.json")
+                  if h["header_name"] == "kodigital" and h["value_kind"] == "static" and h["value_text"]}
+        for r in rows:
+            if (r["offer_id"], r["placement_id"]) in secret:
+                r["placement_id"] = "0" * len(r["placement_id"])
+                redactions.append(f"leadgen_offer_placements id {r['id']} placement_id (same partner account number) -> zeros, same length")
+    if table == "leadgen_dyn_product_offers":
+        for r in rows:
+            doc = json.loads(r["settings_json"]) if r.get("settings_json") else None
+            ids = ((doc or {}).get("payment_settings") or {}).get("test_user_ids")
+            if ids:
+                doc["payment_settings"]["test_user_ids"] = [format(i + 1, "024x") for i in range(len(ids))]
+                r["settings_json"] = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+                redactions.append(f"leadgen_dyn_product_offers id {r['id']} payment_settings.test_user_ids -> placeholder ids")
     if table == "leadgen_offer_payload_schemas":
         offers = load("leadgen_offers.json")
         maps = load("leadgen_section_answer_maps.json")
