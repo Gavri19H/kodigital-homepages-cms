@@ -9,6 +9,7 @@ import admin from "../src/admin/router";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { renderScreenNav, screenHostScript, STUDIO_SCREEN_ENTRIES, THEME_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/screen-host";
+import { QUOTE_OFFER_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
@@ -211,8 +212,9 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
         const v2 = await page(db, path + "?inspector=2");
         const host = v2.slice(v2.indexOf("data-insp-templates-host"));
         expect(v2).toContain('<div class="lg-qpanel" data-panel="templates" data-insp-templates-host>');
-        // FULL-FN (ruling C-27): the build path is the funnel editor's own screen, hosted after the theme screens.
-        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES, "scr-build-path"]);
+        // FULL-FN (C-27): the build path is the funnel editor's own screen; FULL-FO (C-28): the same host also carries
+        // Funnel connections and Test links, which move to the Connectors / Flow tabs when they open.
+        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES]);
         // theme_json is {"theme_id": …} only, so the screens edit that saved theme (owner "theme"), not an inline copy.
         // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings with Object.assign(data.bindings, …).)
         expect(v2).not.toContain("Object.assign(data.bindings,");

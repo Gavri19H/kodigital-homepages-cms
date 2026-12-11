@@ -13,10 +13,19 @@
 // page (STUDIO_OFFER_PAGE_LINKS, drawn in the screen switcher).
 export const STUDIO_SCREEN_ENTRIES = [
   "screen-settings", "section-settings", "existing-funnels",
-  "scr-answer-offer-map", "scr-connections", "scr-lead-offers-split",
+  // FULL-FN (C-27) moved the offer screens to their own pages; FULL-FO (C-28) moved Funnel connections to the quote editor.
+  "scr-answer-offer-map", "scr-lead-offers-split",
   "fn-routing",
-  // FULL-FL: the Studio's own tool panels (their buttons run the Studio's commands, studio-screen-actions.ts) and Test links.
-  "fn-add-part", "fn-library", "fn-preview", "scr-test-links",
+  // FULL-FL: the Studio's own tool panels (their buttons run the Studio's commands, studio-screen-actions.ts).
+  "fn-add-part", "fn-library", "fn-preview",
+] as const;
+// FULL-FO (C-28): Funnel connections and Test links ("Connections and events") live on the quote editor, where the
+// connector editor and the test-link inputs are (quote-offer-screens.ts). The Studio's screen switcher shows them as
+// plain links to that page (studio-screen-actions.ts): the funnel being edited, or on the Sections list path each
+// funnel that uses the section (C-9).
+export const STUDIO_SCREEN_LINKS = [
+  { id: "scr-connections", tab: "dyn-connectors" },
+  { id: "scr-test-links", tab: "dyn-flow" },
 ] as const;
 
 // Each moved screen and the page that holds it: the record of the funnels in view, else that kind's list page.

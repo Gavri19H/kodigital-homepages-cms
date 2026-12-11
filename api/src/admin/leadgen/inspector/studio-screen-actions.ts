@@ -7,12 +7,15 @@
 // Studio control they drive. A command the Studio cannot run right now (no screen selected, nothing playing) shows
 // the reason in the row instead of doing something else.
 //
-// Test links (scr-test-links): the quote editor's Flow tab makes them with POST /api/admin/leadgen/dyn/l8/test-link
-// (dynamic/l12/flow-tab.ts:476); the panel posts the same body for the funnel being edited, or, opened from the
-// Sections list, for every funnel that uses the section (ruling C-9, M08's funnels()).
+// FULL-FO (C-28): Funnel connections and Test links moved to the quote editor (quote-offer-screens.ts); here they are
+// plain links in the screen switcher to that page.
 //
 // Runs inside the Studio inspector client only (ui-section-studio.ts studioInspectorClient), after the Studio
 // modules: the flag-off Studio never includes it.
+
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { CATALOGUE } from "./catalogue.generated";
+import { STUDIO_SCREEN_LINKS } from "./screen-entries";
 
 export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
 (function () {
@@ -261,72 +264,67 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     run(ctx, one('[data-studio-events-clear]'), 'There is no event list on this page.', true);
   });
 
-  // ---- scr-test-links: the quote editor's test link (POST /dyn/l8/test-link), for this funnel or the section's ----
-  var testLinks = [];
-  inspector.readonly('test-link.url', function () { return testLinks.length ? testLinks[0].url : undefined; });
-  function checked(id) {
-    var input = field(id) && field(id).querySelector('input[type="checkbox"]');
-    return !!(input && input.checked);
+  // ---- FULL-FO (C-28): Funnel connections and Test links are plain links to the quote editor that hosts them ----
+  // (quote-offer-screens.ts): the funnel being edited, or on the Sections list path each funnel that uses the section.
+  var screenNav = one('[data-insp-screens]');
+  var LINKS = ${jsonForScriptTag(STUDIO_SCREEN_LINKS.map(link => ({ ...link, name: CATALOGUE.find(entry => entry.id === link.id)!.name })))};
+  function linkTo(quoteRef, link) {
+    return '/admin/leadgen/quotes/' + encodeURIComponent(quoteRef) + '/edit?inspector=2&screen=' + encodeURIComponent(link.id)
+      + '#tab=' + link.tab;
   }
-  function showLinks(ctx) {
-    var row = field('scr-test-links/content/test-link');
-    if (!row) return;
-    var input = row.querySelector('input');
-    if (input) input.value = testLinks.length ? testLinks[0].url : '';
-    var list = row.querySelector('[data-fl-test-links]');
-    if (list) list.parentNode.removeChild(list);
-    if (testLinks.length < 2) return;
-    list = document.createElement('ul');
-    list.setAttribute('data-fl-test-links', '');
-    testLinks.forEach(function (link) {
-      var item = document.createElement('li');
-      item.textContent = link.name + ': ' + link.url;
-      list.appendChild(item);
-    });
-    row.appendChild(list);
-  }
-  function post(body) {
-    return fetch('/api/admin/leadgen/dyn/l8/test-link', {
-      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (json) {
-        if (!response.ok) throw new Error(json.error || 'Could not make a test link.');
-        return json;
+  function drawLinks(quotes) {
+    if (!screenNav) return;
+    all('[data-fo-screen-link]').forEach(function (old) { old.parentNode.removeChild(old); });
+    LINKS.forEach(function (link) {
+      if (!quotes.length) {
+        var none = document.createElement('span');
+        none.className = 'form-help';
+        none.setAttribute('data-fo-screen-link', link.id);
+        none.textContent = link.name + ': no funnel uses this section yet.';
+        screenNav.appendChild(none);
+        return;
+      }
+      quotes.forEach(function (q) {
+        var a = document.createElement('a');
+        a.className = 'btn btn-secondary btn-sm';
+        a.setAttribute('data-fo-screen-link', link.id);
+        if (q.ref === null) a.setAttribute('data-fo-resolve', '');
+        a.setAttribute('href', q.ref === null ? '#' : linkTo(q.ref, link));
+        a.textContent = link.name + (quotes.length > 1 ? ' · ' + q.name : '') + ' ›';
+        screenNav.appendChild(a);
       });
     });
   }
-  inspector.action('test-link', function (ctx) {
-    if (ctx.caption === 'Copy') {
-      if (!testLinks.length) return say(ctx, 'Make a test link first.');
-      var copied = testLinks.map(function (link) { return testLinks.length > 1 ? link.name + ': ' + link.url : link.url; }).join('\n');
-      var done = function () { say(ctx, testLinks.length > 1 ? 'Copied ' + testLinks.length + ' links.' : 'Copied.'); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copied).then(done, function () {
-        say(ctx, 'Could not copy; select the link and copy it.');
+  var pageQuote = window.location && window.location.search ? new URLSearchParams(window.location.search).get('quote_id') : null;
+  if (pageQuote) drawLinks([{ ref: pageQuote, name: '' }]);
+  else if (inspector.m08 && typeof inspector.m08.funnels === 'function' && screenNav) {
+    // Sections list path: the funnels that use the section are read when the operator reaches for a link (the
+    // Studio's opening requests stay as they were).
+    drawLinks([{ ref: null, name: '' }]);
+    var resolving = null;
+    var resolveLinks = function () {
+      if (!resolving) resolving = inspector.m08.funnels().then(function (quotes) {
+        drawLinks(quotes.map(function (q) { return { ref: q.public_id, name: q.name }; }));
+        return quotes;
       });
-      else say(ctx, 'Could not copy; select the link and copy it.');
-      return;
-    }
-    var m08 = inspector.m08;
-    if (!m08 || typeof m08.funnels !== 'function') return say(ctx, 'Open this section from a funnel to make a test link.');
-    var body = { mark: checked('scr-test-links/content/mark-as-a-test-visit') };
-    if (checked('scr-test-links/content/start-fresh-clear-saved-progress-answers-and-timers')) body.fresh = true;
-    say(ctx, 'Making the test link…');
-    m08.funnels().then(function (quotes) {
-      if (!quotes.length) throw new Error('No funnel uses this section yet.');
-      return Promise.all(quotes.map(function (quote) {
-        return post(Object.assign({ quote: quote.public_id }, body)).then(function (link) {
-          return { name: quote.name, url: link.url, warning: link.warning };
-        });
-      }));
-    }).then(function (links) {
-      testLinks = links;
-      showLinks(ctx);
-      var warnings = links.filter(function (link) { return link.warning; }).map(function (link) { return link.warning; });
-      say(ctx, 'Valid for 7 days.' + (warnings.length ? ' ' + warnings.join(' ') : ''));
-    }, function (error) {
-      say(ctx, error && error.message ? error.message : 'Could not make a test link.');
+      return resolving;
+    };
+    ['pointerover', 'focusin'].forEach(function (type) {
+      screenNav.addEventListener(type, function (event) {
+        if (event.target.closest && event.target.closest('[data-fo-resolve]')) resolveLinks();
+      });
     });
-  });
+    screenNav.addEventListener('click', function (event) {
+      var pending = event.target.closest && event.target.closest('[data-fo-resolve]');
+      if (!pending) return;
+      event.preventDefault();
+      var id = pending.getAttribute('data-fo-screen-link');
+      resolveLinks().then(function (quotes) {
+        var links = all('[data-fo-screen-link="' + id + '"][href]');
+        if (quotes.length === 1 && links.length === 1) window.location.href = links[0].getAttribute('href');
+      });
+    });
+  } else drawLinks([]);
 
   if (typeof inspector.on === 'function') inspector.on('populate', function () { later(sync); });
   document.addEventListener('click', function (event) {
