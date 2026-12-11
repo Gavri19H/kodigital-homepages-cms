@@ -290,7 +290,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
       if (!native) return;
       if (mine.tagName === 'SELECT' && native.tagName === 'SELECT') {
         mine.textContent = '';
-        Array.prototype.forEach.call(native.options, function (option) {
+        Array.prototype.forEach.call(native.options || native.querySelectorAll('option'), function (option) {
           var copy = document.createElement('option');
           copy.value = option.value;
           copy.textContent = option.textContent;
