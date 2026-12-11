@@ -305,6 +305,48 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(runtime.querySelector("[data-lg-dyn-popup-open]")?.getAttribute("class")).toContain("lg-dyn-popup--sheet");
   });
 
+  it("FULL-FK: a played pop-up with no look of its own shows the picked funnel's pop-up look (part_looks); its own keys win", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Pop-up look", activity: "quote_funnel", verticals: ["finance"] });
+    const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    const first = await saveSection("Welcome");
+    const popup = await saveSection("Reminder", { display_mode: "popup" });
+    await save("/variants/" + version.public_id, { sections: [{ section_id: first.id }] }, "PUT");
+    await save("/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "remind", popup: popup.public_id,
+      where: [first.public_id], once: true, shape: "full", trigger: { kind: "time_on_screen", seconds: 2 } }] }, "PUT");
+    await save("/dyn/r6-m02/part-looks?quote=" + quote.public_id,
+      { entry: "part-popup", look: { "dyn.popup_part.button_look": "soft" } }, "PUT");
+    async function played(draft: RecordData) {
+      const view = mountPlay(popup.public_id, { content, display_mode: "popup", ...draft }, fetch, funnel.public_id);
+      view.click("screen");
+      const { runtime } = await view.receiveFrame();
+      const config = JSON.parse(runtime.getElementById("lg-config")!.textContent);
+      return { runtime, section: config.sections.find((s: RecordData) => s.section_public_id === popup.public_id) };
+    }
+    // No look of its own: the funnel's Button look reaches the played pop-up, and its look pack draws it.
+    const plain = await played({});
+    expect(plain.section.dyn.popup_part).toEqual({ button_look: "soft" });
+    expect(plain.runtime.querySelector('script[data-lg-dyn-pack="r6-p09"]')).not.toBeNull();
+    // Its own key wins; the funnel fills only what it does not set.
+    const own = await played({ dyn: { popup_part: { button_look: "outline", width: "s" } } });
+    expect(own.section.dyn.popup_part).toEqual({ button_look: "outline", width: "s" });
+  });
+
+  it("FULL-FK: with no funnel picked, a pop-up opened from its funnel (quote_id) plays with that funnel's pop-up look", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Pop-up look alone", activity: "quote_funnel", verticals: ["finance"] });
+    const popup = await saveSection("Reminder", { display_mode: "popup" });
+    await save("/dyn/r6-m02/part-looks?quote=" + quote.public_id,
+      { entry: "part-popup", look: { "dyn.popup_part.width": "l" } }, "PUT");
+    const view = mountPlay(popup.public_id, { content, display_mode: "popup" }, fetch, "");
+    const root = view.document.createElement("div");
+    root.setAttribute("data-insp-root", "");
+    root.setAttribute("data-insp-quote-id", String(quote.id));
+    view.document.querySelector('[data-studio-module="play"]')!.appendChild(root);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    const config = JSON.parse(runtime.getElementById("lg-config")!.textContent);
+    expect(config.sections[0].dyn.popup_part).toEqual({ width: "l" });
+  });
+
   it("starts on the edited screen and shows the following screen when the draft's five seconds expire", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Middle screen", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;

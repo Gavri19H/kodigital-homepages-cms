@@ -40,8 +40,11 @@ function legacyUseScript(use: LegacyUse): string {
 }
 
 // FULL-FD (ruling C-18 size watch): the full-editor widgets (ids "r6-…", +932 KB of script since 5a324205) load as one
-// lazily fetched chunk on the served Studio page, so the editor opens no slower than before. The page's inline
-// inspector script keeps every other widget; the chunk is evaluated inside the same inspector closure (engine.ts).
+// separately cached chunk on the served Studio page. The page's inline inspector script keeps every other widget; the
+// chunk is evaluated inside the same inspector closure (engine.ts).
+// FULL-FK (ruling C-25): the chunk is a script file at a content-hashed URL (GET /inspector-widgets.<hash>.js, cached
+// immutable), referenced by a <script src> just before the page's inline script, so its widgets are registered before
+// any panel renders.
 export function isLazyWidget(def: InspectorWidgetDef): boolean {
   return def.id.startsWith("r6-") && def.source.kind === "script" && !!def.source.script;
 }
@@ -50,18 +53,41 @@ function scriptRegistration(source: { script?: string }): string {
   return source.script ? `(function () {\n${source.script.replace(/<\/script/gi, "<\\/script")}\n}());` : "";
 }
 
-/** The lazily loaded widget chunk: the script registrations of the full-editor widgets, in registration order. */
-export function lazyWidgetChunk(): string {
-  return inspectorWidgets().filter(isLazyWidget)
-    .map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
+/** The global the chunk file stores its code in; the inline inspector script evaluates it and deletes it. */
+export const LAZY_WIDGETS_GLOBAL = "__LG_INSPECTOR_WIDGETS__";
+
+// One build per set of registered widgets (the registry only grows; tests may reset it).
+let chunkMemo: { defs: readonly InspectorWidgetDef[]; code: string; file: string; version: string } | undefined;
+function chunkBuild() {
+  const defs = inspectorWidgets().filter(isLazyWidget);
+  if (chunkMemo && chunkMemo.defs.length === defs.length && chunkMemo.defs.every((def, i) => def === defs[i])) return chunkMemo;
+  const code = defs.map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
+  const file = `window.${LAZY_WIDGETS_GLOBAL} = ${jsonForScriptTag(code)};\n`;
+  // FNV-1a over the served file: a new chunk always gets a new URL.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < file.length; i++) hash = Math.imul(hash ^ file.charCodeAt(i), 0x01000193) >>> 0;
+  chunkMemo = { defs, code, file, version: hash.toString(16).padStart(8, "0") };
+  return chunkMemo;
 }
 
-/** A short content version of the chunk (FNV-1a), for an immutable cache URL. */
+/** The lazily loaded widget chunk: the script registrations of the full-editor widgets, in registration order. */
+export function lazyWidgetChunk(): string {
+  return chunkBuild().code;
+}
+
+/** The served chunk file: it stores lazyWidgetChunk() in window.__LG_INSPECTOR_WIDGETS__ (a JSON string). */
+export function lazyWidgetChunkFile(): string {
+  return chunkBuild().file;
+}
+
+/** A short content hash of the served chunk file (FNV-1a, 8 hex digits). */
 export function lazyWidgetChunkVersion(): string {
-  const text = lazyWidgetChunk();
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return hash.toString(16).padStart(8, "0");
+  return chunkBuild().version;
+}
+
+/** The chunk's URL: /api/admin/leadgen/inspector-widgets.<hash>.js. */
+export function lazyWidgetChunkUrl(): string {
+  return "/api/admin/leadgen/inspector-widgets." + lazyWidgetChunkVersion() + ".js";
 }
 
 export function widgetClientTable(lazy = false): string {

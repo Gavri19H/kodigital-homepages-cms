@@ -6,6 +6,7 @@ import * as specs from "../src/admin/leadgen/inspector/spec";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { miniDocument } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sectionId = "lgs_00000000000000000000000001";
@@ -95,8 +96,11 @@ async function openEditor() {
   expect(end).toBeGreaterThan(start);
   const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900 });
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
+  // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+  const chunk = await servedWidgetChunk(document, bindings);
   // Execute the served inspector, binder, widget and Studio state bridge for the selected part.
-  const api = runInNewContext(`(function () {
+  const api = runInNewContext(`${chunk}
+  (function () {
     ${script.slice(start, end)}
     function selectedNode() { return state.content.components[0]; }
     inspectorApi.select(selectedNode());

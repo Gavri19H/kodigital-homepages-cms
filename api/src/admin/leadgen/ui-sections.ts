@@ -1102,6 +1102,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     quoteId: quoteId || null,
     live,
     ...(previewThemeId !== undefined && { themeId: previewThemeId }),
+    // FULL-FK (ruling C-25): the full-editor widgets load from their content-hashed chunk file.
+    lazyWidgets: true,
   } : undefined;
   // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
   const canvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);

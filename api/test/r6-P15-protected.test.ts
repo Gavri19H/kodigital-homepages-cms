@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { miniDocument } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { hasSnapshot, loadSellSnapshot } from "./helpers/sell-snapshot";
 
@@ -63,7 +64,9 @@ describe.skipIf(!hasSnapshot || !hasSqlite)("P15 protected answers with equal st
       const window = { location, fetch, innerWidth: 1280, innerHeight: 900, addEventListener() {} };
       const script = document.querySelectorAll("script").at(-1)!.textContent;
       const firstPaint = script.indexOf("  // --- first paint"); expect(firstPaint).toBeGreaterThan(0);
-      const api = runInNewContext(script.slice(0, firstPaint) + "\nreturn inspectorApi; }());", {
+      // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+      const chunk = await servedWidgetChunk(document, env(db));
+      const api = runInNewContext(chunk + "\n" + script.slice(0, firstPaint) + "\nreturn inspectorApi; }());", {
         document, window, location, fetch, URL, URLSearchParams, setTimeout() {}, clearTimeout() {},
       });
       const existing = document.querySelector('[data-insp-entry="existing-funnels"]')!;

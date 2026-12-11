@@ -13,6 +13,7 @@ import * as ui from "../src/admin/leadgen/ui";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniEvent, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
@@ -75,8 +76,11 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     }, capture);
   };
   const script = document.querySelectorAll("script").at(-1)!.textContent;
+  const chunk = await servedWidgetChunk(document, env(db));
   // Run the served Studio island's bootstrap, part lookup, collector and Save listener.
   const { client, part, editors } = runInNewContext([
+    // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+    chunk,
     "(function () {",
     between(script, "  var dataEl =", "  var ROLE_VALUES ="),
     between(script, "  function cloneJson(", "  function clearChildren("),

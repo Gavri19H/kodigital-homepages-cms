@@ -16,7 +16,7 @@ import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { isLazyWidget, inspectorWidgets as registeredWidgets, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
@@ -133,9 +133,9 @@ export function inspectorClientScript(): string {
   return clientScript(undefined);
 }
 
-// FULL-FD: the served Studio page's script. The full-editor widgets are fetched from `lazyWidgetsUrl` after the page
-// opens and evaluated inside this closure (adapter.ts lazyWidgetChunk); inspectorClientScript() keeps every widget
-// inline, as before.
+// FULL-FD / FULL-FK: the served Studio page's script. The full-editor widgets come from the chunk file at
+// `lazyWidgetsUrl` (loaded by the page just before this script) and run inside this closure (lazyWidgetsLoader);
+// inspectorClientScript() keeps every widget inline, as before.
 export function inspectorClientScriptLazy(lazyWidgetsUrl: string): string {
   return clientScript(lazyWidgetsUrl);
 }
@@ -1634,8 +1634,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
 }());`;
 }
 
-// FULL-FD: the loader of the lazily loaded full-editor widgets. It starts once the page is idle (never on the opening
-// path), or at once when a panel needs one of them first; after the chunk runs, the open panel draws again with them.
+// FULL-FD / FULL-FK (ruling C-25): the full-editor widgets of the served Studio page. The page loads the chunk file
+// (GET /inspector-widgets.<hash>.js, adapter.ts lazyWidgetChunkFile) with a <script src> just before this script; it
+// stores the chunk's code in window.__LG_INSPECTOR_WIDGETS__, which runs here, inside this closure, at the place the
+// inline widgets run — so every widget is registered before any panel renders. Only if that file did not load (a
+// failed request) does the page fetch the same URL and draw the open panel again once it has run.
 // Without a URL it declares an empty list, so the inline page behaves exactly as before.
 function lazyWidgetsLoader(url: string | undefined): string {
   if (!url) return `function loadLazyWidgets() {}
@@ -1643,14 +1646,20 @@ function lazyWidgetsLoader(url: string | undefined): string {
   const ids = registeredWidgets().filter(isLazyWidget).map(def => def.id);
   return `var lazyWidgetIds = ${jsonForScriptTag(ids)};
   var lazyWidgetsLoad = null;
+  function runLazyWidgets(lgLazyWidgetCode) {
+    // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
+    eval(lgLazyWidgetCode);
+    lazyWidgetIds = [];
+  }
   function loadLazyWidgets() {
-    if (lazyWidgetsLoad || typeof fetch !== 'function') return lazyWidgetsLoad;
+    if (lazyWidgetsLoad || !lazyWidgetIds.length || typeof fetch !== 'function') return lazyWidgetsLoad;
     lazyWidgetsLoad = fetch(${jsonForScriptTag(url)}, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('HTTP ' + reply.status);
       return reply.text();
-    }).then(function (code) {
-      // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
-      eval(code);
+    }).then(function (file) {
+      var holder = {};
+      new Function('window', file)(holder);
+      runLazyWidgets(holder.${LAZY_WIDGETS_GLOBAL});
       if (panel && activeRecord) populate(panel.getAttribute('data-insp-entry'), activeRecord, { owner: primaryOwner, row: activeRow });
     });
     lazyWidgetsLoad.catch(function (error) {
@@ -1659,8 +1668,12 @@ function lazyWidgetsLoader(url: string | undefined): string {
     });
     return lazyWidgetsLoad;
   }
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(function () { loadLazyWidgets(); });
-  else setTimeout(function () { loadLazyWidgets(); }, 1);`;
+  var lazyWidgetCode = window.${LAZY_WIDGETS_GLOBAL};
+  if (typeof lazyWidgetCode === 'string') {
+    try { delete window.${LAZY_WIDGETS_GLOBAL}; } catch (e) { window.${LAZY_WIDGETS_GLOBAL} = undefined; }
+    runLazyWidgets(lazyWidgetCode);
+  } else loadLazyWidgets();
+  lazyWidgetCode = null;`;
 }
 
 export function inspectorBootstrapJson(): string {

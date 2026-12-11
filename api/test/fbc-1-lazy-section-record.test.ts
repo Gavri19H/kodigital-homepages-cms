@@ -7,6 +7,7 @@ import * as specs from "../src/admin/leadgen/inspector/spec";
 import "../src/admin/leadgen/inspector/widgets/offer-map";
 import admin from "../src/admin/router";
 import { miniDocument, type MiniEvent, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const entry = "part-choice";
@@ -59,7 +60,9 @@ async function openStudio(classicGroup = false) {
   const start = script.indexOf("(function () {\n  var dataEl =");
   const end = script.indexOf("  // --- first paint", start);
   if (start < 0 || end < 0) throw new Error("Missing Studio bootstrap");
-  const island: Island = runInNewContext(script.slice(start, end) + "return { api: inspectorApi, read: sectionProvider.read }; }());", {
+  // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+  const chunk = await servedWidgetChunk(document, env(db));
+  const island: Island = runInNewContext(chunk + "\n" + script.slice(start, end) + "return { api: inspectorApi, read: sectionProvider.read }; }());", {
     // L9b-10 build-checklist reads location with URL at Studio load (L1-INT6-1)
     document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
     window: { location: { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" }, addEventListener() {} },

@@ -6,6 +6,7 @@ import { parseSectionContinueVisibleWhen } from "../../../public/leadgen/config-
 import { LG_DYN_ENGINE_JS } from "../../../public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { ACTION_OPEN_POPUP } from "../../../public/leadgen/dynamic/shared/actions";
+import { POPUP_LOOK_FIELDS } from "../../../public/leadgen/dynamic/r6-p09/model";
 import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { LEADGEN_PREVIEW_SIM_STATES, type LeadgenPreviewSimState } from "../preview-sim";
@@ -679,6 +680,49 @@ export const module: StudioModule = {
         return next(0);
       }).catch(function () { return null; });
     }
+    // FULL-FK: "Look for the whole funnel" of the pop-up (M02 quote area part_looks, entry part-popup,
+    // { "dyn.popup_part.<key>": value }), drawn into a played pop-up the way visitors get it (r6-m02/section-looks.ts
+    // applySectionLooks): each look key the pop-up does not set itself takes the funnel's value. {} when none.
+    var popupLookKeys = ${jsonForScriptTag(POPUP_LOOK_FIELDS)};
+    function popupFunnelLook(funnels) {
+      for (var at = 0; at < funnels.length; at++) {
+        var stored = funnels[at] && funnels[at].looks && funnels[at].looks['part-popup'];
+        if (!stored || typeof stored !== 'object') continue;
+        var look = {}, paths = Object.keys(stored);
+        var valid = paths.length > 0 && paths.every(function (path) {
+          var key = path.indexOf('dyn.popup_part.') === 0 ? path.slice('dyn.popup_part.'.length) : '';
+          if (popupLookKeys.indexOf(key) === -1) return false;
+          look[key] = stored[path];
+          return true;
+        });
+        if (valid) return look;
+      }
+      return {};
+    }
+    // The funnel whose look a played pop-up shows: the picked funnel's quote, else the quote the editor was opened from,
+    // else the first funnel using the pop-up that has a pop-up look (ruling C-9, as the pop-up view finds it).
+    function funnelPopupLook(quote, popupId, signal) {
+      var root = document.querySelector('[data-insp-root]');
+      var opened = root && root.getAttribute('data-insp-quote-id');
+      var ref = quote != null && quote !== '' ? quote : opened;
+      var query = ref ? 'quote=' + encodeURIComponent(ref) : 'section=' + encodeURIComponent(popupId);
+      return read('/dyn/r6-m02/part-looks?' + query, signal).then(function (reply) {
+        return popupFunnelLook((reply && reply.funnels) || []);
+      }).catch(function () { return {}; });
+    }
+    function withPopupLook(model, look) {
+      if (!model || model.display_mode !== 'popup' || !Object.keys(look).length) return model;
+      var dyn = model.dyn && typeof model.dyn === 'object' ? model.dyn : {};
+      var own = dyn.popup_part && typeof dyn.popup_part === 'object' ? dyn.popup_part : {};
+      var part = Object.assign({}, own), added = false;
+      Object.keys(look).forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(own, key)) return;
+        part[key] = JSON.parse(JSON.stringify(look[key]));
+        added = true;
+      });
+      if (!added) return model;
+      return Object.assign({}, model, { dyn: Object.assign({}, dyn, { popup_part: part }) });
+    }
     function start(fromStart) {
       stop();
       if (!host) return;
@@ -691,17 +735,21 @@ export const module: StudioModule = {
       var answers = answersForPlay();
       var device = viewport();
       status.textContent = 'Loading Play…';
+      var popupLook = {};
       function unit(id) {
-        if (id === editedId) return screenDocument(id, draft, device, signal, answers);
+        if (id === editedId) return screenDocument(id, withPopupLook(draft, popupLook), device, signal, answers);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, row, device, signal, answers);
+          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers);
         });
       }
       var result;
       if (!funnel) {
-        result = Promise.all([unit(editedId), draft.display_mode === 'popup' ? ownPopupRule(editedId, signal) : null])
+        // FULL-FK: a pop-up played on its own shows its funnel's pop-up look (funnelPopupLook); other screens start at once.
+        var current = draft.display_mode !== 'popup' ? unit(editedId)
+          : funnelPopupLook(null, editedId, signal).then(function (look) { popupLook = look; return unit(editedId); });
+        result = Promise.all([current, draft.display_mode === 'popup' ? ownPopupRule(editedId, signal) : null])
           .then(function (loaded) {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
@@ -725,7 +773,9 @@ export const module: StudioModule = {
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
-            read('/dyn/l1/variables?quote_id=' + quoteId, signal)]).then(function (settings) {
+            read('/dyn/l1/variables?quote_id=' + quoteId, signal),
+            funnelPopupLook(reply.config.quote_id, editedId, signal)]).then(function (settings) {
+            popupLook = settings[2];
             // Rules and target content come from the same quote as the preview.
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
