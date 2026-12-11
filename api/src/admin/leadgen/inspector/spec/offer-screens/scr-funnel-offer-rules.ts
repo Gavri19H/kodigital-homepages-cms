@@ -24,7 +24,8 @@ function field(path: string, options: Pick<ScalarBinding, "valueMap" | "number" 
 function picker(label: string, selector: string): Record<string, WidgetBinding> {
   const id = rules(label);
   return { [id]: { kind: "widget", widget: "offers-legacy", owner: "offer",
-    config: { selector, container: ".form-group" }, covers: [id], owns: [] } };
+    // FIX-X2: the moved form group keeps its own <label for> (the select's name), so the row's label is hidden (ownLabel).
+    config: { selector, container: ".form-group", ownLabel: true }, covers: [id], owns: [] } };
 }
 
 // The variant API parses the conditions and converts the two flags to booleans

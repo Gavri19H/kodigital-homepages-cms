@@ -190,7 +190,13 @@ export const part: EntrySpecPart = {
     // Keep the real password input empty on load. The page's save reads these
     // independently (ui-offers.ts:3049–3050, offers-handlers.ts:1666–1686).
     ...block(".form-group:has(> #lg-token-value)", [], request("API token")),
-    ...block(".form-group:has(#lg-token-clear)", [], request("Remove the saved token")),
+    // FIX-X2: the page draws "Remove the saved token" only while a token is saved (ui-payload-builder.ts
+    // api_token_present); with none saved the slot says so instead of "could not be found". The moved checkbox is
+    // labelled by its own text, so the row's label is hidden (ownLabel).
+    [request("Remove the saved token")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [request("Remove the saved token")],
+      config: { selector: ".form-group:has(#lg-token-clear)", ownLabel: true,
+        absent: "No token is saved, so there is nothing to remove. After you save a token, this box removes it." } },
 
     // Test inputs and drafts are separate from the offer. Keep the existing
     // loading/empty states, regenerate/save buttons and versioned parser save.
