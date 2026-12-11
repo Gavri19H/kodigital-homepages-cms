@@ -1136,6 +1136,24 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 
 export const DYN_DIMMED_BUTTON_CSS = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
 
+// The #lg-dyn-theme sheet of a dynamic page. Exported so the admin previews (Studio canvas, Play) draw the
+// same saved-theme dyn styles a visitor gets (P15 A1); the visitor bytes are unchanged.
+export function dynamicPageCss(
+  config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
+  framePacks: readonly string[] = [],
+  frameCss = "",
+): string {
+  const first = [...new Set([...packsFor(config, themeRecord?.dyn).first, ...framePacks])];
+  // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
+  // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
+  // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
+  // (empty for every page that stores none, so those bytes stay as they are).
+  const themeCss = dynThemeCss(themeRecord, roles);
+  return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
+    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "") +
+    frameCss + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+}
+
 function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
   framePacks: readonly string[] = [],
@@ -1151,14 +1169,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
-  // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
-  // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
-  // (empty for every page that stores none, so those bytes stay as they are).
-  const themeCss = dynThemeCss(themeRecord, roles);
-  const css = themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
-    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "") +
-    frameCss + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");

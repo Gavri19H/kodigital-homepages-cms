@@ -29,7 +29,9 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
-import { resolveFrameComposition } from "../../public/leadgen/serve";
+import { dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
+import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
+import { stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition } from "../../public/leadgen/serve";
 import {
   LG_BANNERS_MOUNT_HTML,
@@ -51,7 +53,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem } from "../../public/leadgen/designs/theme";
+import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem, type ThemeRecord } from "../../public/leadgen/designs/theme";
 import { dynRoleVarsCss, touchSafeAnswerHover, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
@@ -2480,6 +2482,7 @@ function previewDynRoleCss(nodes: LeadgenComponentNode[], roles: EffectiveTokens
 
 async function previewRuntimeScripts(
   config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
+  themeDyn?: Record<string, unknown> | null,
 ): Promise<string> {
   const draftConfig = { ...config, sections: [{
     ...config.sections[0]!,
@@ -2487,7 +2490,8 @@ async function previewRuntimeScripts(
     components: draftPackComponents(nodes),
   }] };
   const inlineJs = (js: string) => js.replace(/<\/script/gi, "<\\/script");
-  if (!usesDynamic(config) && !usesDynamic(draftConfig)) {
+  // P15 A1: a saved theme's dyn groups make a visitor page dynamic and choose packs (serve.ts packsFor(config, dyn)).
+  if (!usesDynamic(config, themeDyn) && !usesDynamic(draftConfig, themeDyn)) {
     return `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${inlineJs(LEADGEN_RUNTIME_JS)}</script>`;
   }
   const [{ LG_DYN_ENGINE_JS }, { LG_DYN_PACKS }] = await Promise.all([
@@ -2495,7 +2499,7 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
   // A section preview has exactly one screen, so all its packs are first-screen packs.
-  const names = new Set([...packsFor(config).first, ...packsFor(draftConfig).first]);
+  const names = new Set([...packsFor(config, themeDyn).first, ...packsFor(draftConfig, themeDyn).first]);
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -2644,6 +2648,25 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       }
     }
+  }
+  // P15 A1: Play renders bare screens (no frame_context) but must look like the visitor page. theme_from names the
+  // picked funnel/version; its theme resolves exactly as the composed frame_context branch resolves it (winning saved
+  // theme, or the funnel's inline theme) and themes this unit like a "Preview theme" pick. An explicit theme_id wins.
+  // Absent → nothing changes.
+  // A saved theme's dyn styles apply inside a composed frame (#lg-funnel-root[data-frame-template], theme-dyn.ts), so
+  // the Play document carries the visitor root's frame-template mark when the funnel composes a frame.
+  let themeFrameTemplate: string | null = null;
+  if (frame === null && themeTokens === null && body["theme_from"] !== undefined && body["theme_from"] !== null) {
+    const themed = await resolveSectionPreviewFrame(
+      c.env.DB, body["theme_from"], typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE);
+    if (themed.kind === "invalid") return c.json({ error: "Validation failed", fields: themed.fields }, 400);
+    if (themed.kind === "not_found") return c.json({ error: "Not Found" }, 404);
+    // resolveSectionPreviewFrame reads it with getThemeRecord: the whole saved record.
+    const record = (themed.frame.themeRecord ?? null) as ThemeRecord | null;
+    pickedThemeRecord = record;
+    themeFrameTemplate = themed.frame.composition?.frame.template ?? null;
+    themeTokens = themed.frame.composition?.effectiveTokens
+      ?? (record !== null ? resolveTokens(design, { theme_id: record.id }, null, record) : null);
   }
   // v3.1 §7/§12 (adversarial review MAJOR-1): thread the resolved theme_
   // controls into sectionCtx too — the explicit theme_id override
@@ -2838,7 +2861,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
     const dynPage = usesDynamic(liveConfig, (pickedThemeRecord ?? frame.themeRecord)?.dyn) || framePacks.length > 0 ||
       draftUsesDynamic(body, nodes);
-    const css = dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
+    // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
+    // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
+    const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
+    const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
+      canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints) + stuckLayoutResetCss(frame.design.breakpoints)) : "";
+    const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId });
     const preview: Record<string, unknown> = {
@@ -2967,12 +2995,22 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // One shell-shaped srcdoc builder for BOTH preview documents. With
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
+    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn);
+    // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
+    // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
+    const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
+      ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
+        themeTokens?.roles ?? resolveTokens(design).roles)
+      : "";
+    const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>
       "<!doctype html>" +
       '<html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      `<style>${preview["css"] as string}</style></head><body>` +
-      `<div id="lg-funnel-root" data-lg-preview="1"${extraRootAttrs} ${FUNNEL_DESIGN_SCOPE_ATTR}="${escapeHtml(design.id)}"` +
+      `<style>${preview["css"] as string}</style>${dynSheetTag}</head><body>` +
+      `<div id="lg-funnel-root" data-lg-preview="1"${extraRootAttrs}` +
+      (themeFrameTemplate !== null ? ` data-frame-template="${escapeHtml(themeFrameTemplate)}"` : "") +
+      ` ${FUNNEL_DESIGN_SCOPE_ATTR}="${escapeHtml(design.id)}"` +
       ` data-funnel-id="lgf_preview" data-funnel-variant-id="lgn_preview" data-quote-id="lgq_preview"` +
       ` data-content-version="0" data-viewport="${viewport === "mobile" ? "mobile" : "desktop"}"` +
       ` class="lg-preview lg-preview-${viewport === "mobile" ? "mobile" : "desktop"}"` +
@@ -2987,8 +3025,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       "</body></html>";
     preview["events_html"] = shellDoc(
       "",
-      `<script type="application/json" id="lg-config">${configJson}</script>` +
-        await previewRuntimeScripts(previewConfig, nodes, draftDyn),
+      `<script type="application/json" id="lg-config">${configJson}</script>` + runtimeScripts,
     );
     // §9.2/§14.9: a NON-default sim is a server-rendered STILL. The MAIN
     // preview document must NOT hydrate — engine boot re-applies dependency

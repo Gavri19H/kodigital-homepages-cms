@@ -478,10 +478,12 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers) {
+    function screenDocument(id, model, device, signal, answers, themeFrom) {
       // frame_context returns composed markup before the handler's runtime branch.
       var body = sectionBody(id, model, device, false);
       body.runtime = true;
+      // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
+      if (themeFrom) body.theme_from = themeFrom;
       if (answers) body.sim = { answers: answers };
       return read('/sections/preview', signal, body).then(function (reply) {
         if (!reply.preview || !reply.preview.events_html) throw new Error('The runtime preview is unavailable.');
@@ -664,13 +666,14 @@ export const module: StudioModule = {
       var draft = studio.draftSection();
       var answers = answersForPlay();
       var device = viewport();
+      var themeFrom = null;
       status.textContent = 'Loading Play…';
       function unit(id) {
-        if (id === editedId) return screenDocument(id, draft, device, signal, answers);
+        if (id === editedId) return screenDocument(id, draft, device, signal, answers, themeFrom);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, row, device, signal, answers);
+          return screenDocument(id, row, device, signal, answers, themeFrom);
         });
       }
       var result;
@@ -680,6 +683,7 @@ export const module: StudioModule = {
         });
       } else {
         result = selectedVariant(funnel, editedId, signal).then(function (variant) {
+          themeFrom = { funnel_public_id: funnel, variant_public_id: variant };
           // The composed variant preview resolves the shared first page before
           // the chosen variant's screens (quotes-handlers.ts, sectionsFromPages).
           return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, { mode: 'frame' });
