@@ -18,7 +18,7 @@ describe("X7 value text box classification", () => {
     const textRows = CATALOGUE.flatMap(entry => flat(entry.controls).filter(c => c.t === "text" || c.t === "area").map(c => c.id));
     expect(rows.map(row => row.control).sort()).toEqual([...textRows].sort());
     expect(rows.length).toBe(533);
-    expect(rows.every(row => ["value", "internal", "screen"].includes(row.class.kind))).toBe(true);
+    expect(rows.every(row => ["value", "internal", "screen", "attribute"].includes(row.class.kind))).toBe(true);
   });
 
   it("names the internal part fields that never get + Value", () => {
@@ -37,12 +37,22 @@ describe("X7 value text box classification", () => {
     for (const id of [
       "part-headline/content/headline", "part-subheadline/content/subheadline", "part-text/content/text",
       "part-button/content/label", "part-button/content/small-line-under-the-label", "part-name/content/first-name/label",
-      "part-free-text/content/placeholder", "part-phone/content/help-line-under-the-box", "part-choice/action/if-it-is-not-answered-say",
+      "part-phone/content/help-line-under-the-box", "part-choice/action/if-it-is-not-answered-say",
       "part-timer/action/message-at-zero", "part-dropdown/content/question-label", "part-yes-no/content/yes-label",
       "part-checkout/content/guarantee-and-legal/guarantee-line", "part-button/action/settings-for-the-chosen-action/value-to-copy",
     ]) expect(value.has(id), id).toBe(true);
     for (const id of ["part-button/content/advanced/part-id", "part-button/action/name-in-reports", "part-free-text/action/save-the-answer-as",
       "part-get-app/content/iphone-link", "part-phone/content/custom-pattern"]) expect(value.has(id), id).toBe(false);
+  });
+
+  it("keeps placeholders and screen-reader text out: visitors get them from an attribute, where values are not drawn", () => {
+    const attribute = rows.filter(row => row.class.kind === "attribute");
+    expect([...new Set(attribute.map(row => row.label))].sort()).toEqual([
+      "Described for screen readers as", "Description for screen readers", "Descriptions for screen readers",
+      "Picture description", "Picture description for screen readers", "Placeholder",
+      "Plans label (read aloud by screen readers)", "Screen-reader label",
+    ].sort());
+    expect(attribute.every(row => row.entry.startsWith("part-"))).toBe(true);
   });
 
   it("marks the boxes in the new editor and gives a part without a value store one hidden values slot", () => {

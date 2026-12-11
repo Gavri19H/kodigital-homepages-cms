@@ -12,7 +12,10 @@ export type TextFieldClass =
   | { kind: "internal"; reason: string }
   // Words a visitor may see, on a screen that edits a funnel, offer or theme record. Values from answers are
   // stored on a part or section (props.dyn.vars / dyn.vars_section), so these screens have no value store.
-  | { kind: "screen"; reason: string };
+  | { kind: "screen"; reason: string }
+  // Words a visitor gets from an attribute (placeholder, picture or screen-reader description). The visitor runtime
+  // fills values only in drawn text (dynamic/l1/client/pack.ts decorateText), so a value there would show as code.
+  | { kind: "attribute"; reason: string };
 
 // Internal fields on parts, by catalogue label. Each reason says why a value never belongs in the box.
 const INTERNAL_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -33,8 +36,11 @@ const INTERNAL_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Pauses while open$/, "list of timers"],
 ];
 
+const ATTRIBUTE_LABELS: readonly RegExp[] = [/^Placeholder$/, /screen.?reader/i, /^Picture description$/, /read aloud/];
+
 export function classifyTextControl(entry: Pick<CatalogueEntry, "id" | "kind">, control: Pick<CatalogueControl, "label" | "t">): TextFieldClass {
   if (entry.kind !== "part") return { kind: "screen", reason: "edits a funnel, offer or theme record" };
+  if (ATTRIBUTE_LABELS.some(pattern => pattern.test(control.label))) return { kind: "attribute", reason: "placeholder or screen-reader text" };
   for (const [pattern, reason] of INTERNAL_LABELS) {
     if (pattern.test(control.label)) return { kind: "internal", reason };
   }

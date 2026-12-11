@@ -146,7 +146,11 @@ function groupScript(key: "vars" | "vars_section"): string {
     });
     var engine = window.__LG_INSPECTOR__;
     if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;
-    return classic.concat(engine.textFields().filter(function (field) {
+    // X7: each answer's own text in the part's answer list (Studio's choice rows, moved into the panel).
+    var panelEntry = view.root.closest('[data-insp-entry]');
+    var answerTexts = panelEntry ? Array.from(panelEntry.querySelectorAll('input[data-choice-field="label"], input[data-other-field="label"]'))
+      .filter(function (field) { return !field.disabled && !field.closest('[hidden]') && (!field.getClientRects || field.getClientRects().length > 0); }) : [];
+    return classic.concat(answerTexts, engine.textFields().filter(function (field) {
       var id = controlId(field);
       if (!id) return false;
       // X7 (C-30): the server marks every text box visitors see (inspector/value-fields.ts). A marked
@@ -185,6 +189,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     var name = field.getAttribute('data-inspector-field');
     if (!field.id) {
       var id = name !== null ? 'lg-l1-f-' + name : 'lg-l1-v2-' + controlId(field).replace(/[^a-z0-9-]/g, '-');
+      for (var n = 2, base = id; document.getElementById(id); n++) id = base + '-' + n;
       field.setAttribute('id', id);
     }
     var button = document.createElement('button');
@@ -198,7 +203,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (section || name !== null) field.setAttribute('data-l1-variable-field', '');
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
-    if (!section && name === null && field.closest('[data-insp-values]')) valueBox(field, button);
+    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
     if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
       // The headline strip is editable even when the Studio opens on a part.
@@ -250,8 +255,11 @@ function groupScript(key: "vars" | "vars_section"): string {
     var cover = field.l1Cover;
     if (!cover) return;
     var raw = field.value;
-    var shown = !!raw && !!raw.match(tokenPattern) && document.activeElement !== field && !field.closest('[hidden]');
+    var shown = !!raw && !!raw.match(tokenPattern) && !field.closest('[hidden]');
     cover.hidden = !shown;
+    // While the operator types, the words stay drawn with chips over the box: only the caret shows through.
+    field.style.color = shown ? 'transparent' : '';
+    field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
     if (!shown) return;
     var parent = field.parentNode;
     if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
@@ -259,6 +267,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     cover.style.top = field.offsetTop + 'px';
     cover.style.width = field.offsetWidth + 'px';
     cover.style.height = field.offsetHeight + 'px';
+    cover.scrollLeft = field.scrollLeft;
     cover.textContent = '';
     appendTokens(document, cover, raw);
     var spans = view && view.spans;
@@ -297,6 +306,16 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (focus) focus.focus();
     else if (row) row.scrollIntoView && row.scrollIntoView({ block: 'nearest' });
     return !!row;
+  }
+
+  function answerText(field) {
+    return field.tagName === 'INPUT' && (field.getAttribute('data-choice-field') === 'label' || field.getAttribute('data-other-field') === 'label');
+  }
+
+  // Ruling C-9: a section opened under a funnel it is not part of names its values from its own funnels.
+  function sectionCatalogue() {
+    var id = typeof state !== 'undefined' && state && state.public_id;
+    return id ? catalogueAt('/api/admin/leadgen/dyn/variables?section_id=' + encodeURIComponent(id)) : null;
   }
 
   function answerRefsUrl(quote) {
@@ -412,6 +431,11 @@ function groupScript(key: "vars" | "vars_section"): string {
           caption = name + ' \\u00b7 ' + chipFormat(span, item);
         }
         if (chip.el.textContent !== caption) chip.el.textContent = caption;
+        var own = items && span && typeof span.var === 'string' && !items.get(span.var) && sectionCatalogue();
+        if (own) own.ready.then(function (sectionItems) {
+          var found = sectionItems.get(span.var);
+          if (found && root.l1ChipBinding === binding) chip.el.textContent = found.label + ' \\u00b7 ' + chipFormat(span, found);
+        }, function () {});
       }
       label(entry && entry.items);
       if (entry && !entry.items) entry.ready.then(label, function () {});
@@ -898,7 +922,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     syncSpans();
     var owner = section ? node : node.props;
     if (!owner) return;
-    var text = section ? view.fields.map(function (field) { return field.value; }) : owner;
+    var text = section ? view.fields.map(function (field) { return field.value; }) : node;
     var spans = Object.create(null);
     Object.keys(view.spans).forEach(function (id) {
       if (usesToken(text, '{{v:' + id + '}}')) {
@@ -964,7 +988,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     // Keep spans that already lacked a token when the operator opened this
     // editor. The classic Studio also calls the hidden group for its own cleanup.
     if (!root.hidden || view.widgetControl) {
-      var initialText = section ? visible.map(function (el) { return el.value; }) : owner;
+      var initialText = section ? visible.map(function (el) { return el.value; }) : node;
       view.unreferenced = new Set(Object.keys(view.spans).filter(function (id) {
         return !usesToken(initialText, '{{v:' + id + '}}');
       }));
@@ -989,7 +1013,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     var target = event.target;
     if (view && target === frameQuote) { render(); return; }
     if (view && (section || !view.root.hidden) && view.fields.indexOf(target) !== -1) {
-      if (view.widgetControl && target.hasAttribute('data-insp-input')) {
+      if (view.widgetControl && (target.hasAttribute('data-insp-input') || answerText(target))) {
         // The engine has touched the text binding. When tokens change, collect
         // the span widget after the text, including on the picker's final change.
         if (view.tokensEdited || fieldTokens(target) !== view.tokens.get(target)) {

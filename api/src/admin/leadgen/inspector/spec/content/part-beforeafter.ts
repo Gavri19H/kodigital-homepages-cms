@@ -315,6 +315,7 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
         });
         previousText = field.value;
         refresh(field.value);
+        if (field.p06Paint) field.p06Paint();
         if (additions.size || removed.size) inspector.onInput(ctx.controlId);
       } else if (comparisonText(field) ||
                  field.closest('[data-insp-control="part-beforeafter/content/rows-under-the-pictures"]')) {
@@ -336,6 +337,10 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
     visitPanel(slot, 'input', update);
     visitPanel(slot, 'change', update);
     refresh(previousText);
+    if (section) coverChips(textOf(panel), function () { return spans; }, ctx);
+    // X7: a title that already holds a value opens its "Values from answers" group, so its rows are in view.
+    var group = buttonsRow.closest('details');
+    if (group && !group.open && Object.keys(section ? usedSpans(spans, previousText) : spans).length) group.open = true;
     slot.p06Collect = function (scratch) {
       var group = readPath(scratch, path);
       var original = (section ? group && group.spans : group) || {};
@@ -356,6 +361,57 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
         writePath(scratch, path, Object.keys(next).length ? (section ? Object.assign({}, group, { spans: next }) : next) : undefined);
       }
     };
+  }
+
+  // X7 (C-30, "It shows as a chip, never as code"): the words of a title stay drawn with named chips over its box,
+  // also while the operator types (only the caret shows through), like the shared decorator in l1/studio-vars.ts.
+  function coverChips(field, spansNow, ctx) {
+    if (!field) return;
+    var cover = field.p06Cover;
+    if (!cover) {
+      cover = document.createElement('div');
+      cover.setAttribute('data-l1-box-chips', '');
+      cover.setAttribute('aria-hidden', 'true');
+      cover.className = field.className;
+      cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:pre-wrap;background:var(--c-surface, #fff)';
+      field.insertAdjacentElement('afterend', cover);
+      field.p06Cover = cover;
+      ['input', 'change', 'focus', 'blur', 'scroll'].forEach(function (name) { field.addEventListener(name, paint); });
+    }
+    function paint() {
+      var raw = field.value || '';
+      var shown = /\{\{v:[a-z0-9_]+\}\}/.test(raw) && !field.closest('[hidden]');
+      cover.hidden = !shown;
+      field.style.color = shown ? 'transparent' : '';
+      field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+      if (!shown) return;
+      var parent = field.parentNode;
+      if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+      cover.style.left = field.offsetLeft + 'px'; cover.style.top = field.offsetTop + 'px';
+      cover.style.width = field.offsetWidth + 'px'; cover.style.height = field.offsetHeight + 'px';
+      cover.textContent = '';
+      var spans = spansNow() || {};
+      var chips = [];
+      var end = 0;
+      raw.replace(/\{\{v:([a-z0-9_]+)\}\}/g, function (token, key, at) {
+        if (at > end) cover.appendChild(document.createTextNode(raw.slice(end, at)));
+        var chip = element(cover, 'span', null, spans[key] ? spans[key].var : key);
+        chip.style.cssText = 'display:inline-block;border:1px solid var(--c-border);border-radius:1em;padding:0 .45em;background:var(--c-surface);color:var(--c-primary)';
+        chips.push({ el: chip, span: spans[key] });
+        end = at + token.length;
+        return token;
+      });
+      if (end < raw.length) cover.appendChild(document.createTextNode(raw.slice(end)));
+      cover.scrollTop = field.scrollTop;
+      if (typeof fetch === 'function' && typeof URLSearchParams !== 'undefined') catalogue(ctx).then(function (items) {
+        chips.forEach(function (chip) {
+          var item = chip.span && items.get(chip.span.var);
+          if (item && chip.el.parentNode === cover) chip.el.textContent = item.label;
+        });
+      });
+    }
+    field.p06Paint = paint;
+    paint();
   }
 
   function compareRows(record, slot, ctx) {
