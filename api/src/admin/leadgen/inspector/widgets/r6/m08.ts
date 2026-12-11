@@ -256,8 +256,9 @@ const eventsScript = `
 // Action › When it finishes. One setting per screen, shared with Section settings › When to move on:
 //  - Visual / LoadingSteps: continue_timing { mode: "visual", part, after? } (l4 picks these hosts, l4/client/timing.ts
 //    pickedHost) — "Turn on the Continue button" = after "unlock", "Move on to the next screen" = no after.
-//  - Story: continue_timing { mode: "slides" } moves on after its deck; "Turn on the Continue button" uses finish_then.
-//    C-20: a stored { mode: "slides", after: "unlock" } (the slides part's Turn on Continue) also reads as Turn on.
+//  - Story: continue_timing { mode: "slides" } moves on after its deck; "Turn on the Continue button" writes the same
+//    shared form { mode: "slides", after: "unlock" } (C-24, one setting in three places); an older finish_then unlock
+//    still reads as Turn on.
 //  - Highlight (BigNumber) / Plan stages: finish_then { then: "next" | "unlock" } (the r6-m08 pack detects the finish).
 //  - "Go to a chosen screen" / "Open a pop-up" (all): dyn.finish_then { part, then: "screen" | "popup", screen | popup }.
 const finishHtml = () => `<div data-m08-finish><div class="studio-segmented lg-insp-chips" role="group" data-m08-finish-chips></div>`
@@ -342,7 +343,8 @@ const finishScript = `
     }
     var unlock = label === M08_UNLOCK;
     if (kind === 'l4') setTiming(unlock ? { mode: 'visual', after: 'unlock', part: part } : { mode: 'visual', part: part });
-    else if (kind === 'story' && !unlock) setTiming({ mode: 'slides' });
+    // C-24 (follows C-20): the Story's Turn on the Continue button is the screen's one slides setting too.
+    else if (kind === 'story') setTiming(unlock ? { mode: 'slides', after: 'unlock' } : { mode: 'slides' });
     else setFinish({ part: part, then: unlock ? 'unlock' : 'next' });
   }
   function m08Destinations(slot, label, saved) {

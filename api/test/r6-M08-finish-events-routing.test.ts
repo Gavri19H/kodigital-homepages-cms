@@ -270,11 +270,14 @@ describe("When it finishes on parts walk does not store (library tiles)", () => 
       select.fire("change");
     }
     const [owner] = ui.inspector.collectOwners();
-    const expected = {
-      "Open a pop-up": { dyn: { finish_then: { part: node.question_id, then: "popup", popup: "lgs_pop" } } },
-      "Turn on the Continue button": { dyn: { finish_then: { part: node.question_id, then: "unlock" } } },
-      "Move on to the next screen": { continue_timing: { mode: "visual", part: node.question_id } },
-    }[option]!;
+    // RULING C-24 (follows C-20): a Story's Turn on the Continue button writes the screen's one slides setting.
+    const expected = type === "Story" && option === "Turn on the Continue button"
+      ? { continue_timing: { mode: "slides", after: "unlock" } }
+      : {
+        "Open a pop-up": { dyn: { finish_then: { part: node.question_id, then: "popup", popup: "lgs_pop" } } },
+        "Turn on the Continue button": { dyn: { finish_then: { part: node.question_id, then: "unlock" } } },
+        "Move on to the next screen": { continue_timing: { mode: "visual", part: node.question_id } },
+      }[option]!;
     expect(owner!.record).toEqual({ ...section, ...expected });
     expect(ui.inspector.collect(node).changed).toBe(false);
   });

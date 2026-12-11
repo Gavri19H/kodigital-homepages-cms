@@ -201,6 +201,34 @@ describe("three places, one value (inspector client)", () => {
     ui.chip(STORY, "Stay on the last slide").click();
     expect(saved(ui)).not.toHaveProperty("continue_timing");
   });
+
+  // RULING C-24 (follows C-20): the Story's Turn on the Continue button writes the shared form; the Continue button and
+  // a slides part on the screen then show the same setting.
+  it("C-24: a Story's Turn on the Continue button writes the shared slides form the other two places show", () => {
+    const tile = dynLibraryTiles().find(item => item.defaultType === "Story")!;
+    const story = { type: "Story", question_id: "q_new_story", props: structuredClone(tile.defaultProps ?? {}) } as unknown as LeadgenComponentNode;
+    const ui = open(story, section(), [story, button]);
+    ui.chip(STORY, "Turn on the Continue button").click();
+    const record = saved(ui);
+    expect(record.continue_timing).toEqual(TURN_ON);
+    expect(record).not.toHaveProperty("dyn");
+    expect(open(button, record, [story, button]).pressed(TAPPED)).toEqual(["When a part finishes"]);
+    expect(open(deck, record).pressed(FINISH)).toEqual(["Turn on Continue"]);
+    expect(open(story, record, [story, button]).pressed(STORY)).toEqual(["Turn on the Continue button"]);
+  });
+
+  // RULING C-23: a Visual inside a deck finishes with the deck, so the deck wins; only a Visual outside every deck
+  // makes "When a part finishes" the visual form.
+  it("C-23: the Continue button's When a part finishes writes the slides form when the only Visual sits inside the deck", () => {
+    const withChart = structuredClone(deck);
+    withChart.children = [...withChart.children!, structuredClone(chart)];
+    const inside = open(button, section(), [withChart, button]);
+    inside.chip(TAPPED, "When a part finishes").click();
+    expect(saved(inside).continue_timing).toEqual(TURN_ON);
+    const outside = open(button, section(), [withChart, structuredClone(chart), button]);
+    outside.chip(TAPPED, "When a part finishes").click();
+    expect(saved(outside).continue_timing).toEqual({ mode: "visual", after: "unlock" });
+  });
 });
 
 it("keeps the real fixture parts the tests rely on", () => {

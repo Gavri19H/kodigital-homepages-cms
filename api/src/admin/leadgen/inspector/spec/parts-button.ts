@@ -110,7 +110,8 @@ const bindings: Record<ControlId, Binding> = {
   // l4/shared/timing-plan.ts:31 accepts { mode: "valid_answers" }; l4/client/timing.ts:68–110 greys
   // (aria-disabled) and disables Continue until the screen's answers are valid.
   // C-20: "When a part finishes" also reads the slides part's Turn on Continue ({ mode: "slides", after: "unlock" });
-  // prepareButtonTimingField points the option at the screen's form (stored slides, or a deck and no visual).
+  // prepareButtonTimingField points the option at the screen's form (stored slides, or a deck and no visual outside
+  // every deck — C-23: a Visual inside a deck finishes with the deck).
   [control("can-be-tapped")]: {
     kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
     absentOption: "Always",
@@ -158,13 +159,21 @@ export const buttonTimingFieldsScript = `
     if (mode !== 'slides' && mode !== 'visual') {
       var studio = window.__LG_INSPECTOR__.studio;
       var content = (studio && studio.state && studio.state().content) || (section && section.content);
-      var deck = false, visual = false;
-      if (content && Array.isArray(content.components) && typeof walkTree === 'function') walkTree(content.components, 1, function (part) {
-        var show = part.props && part.props.dyn && part.props.dyn.show_as;
-        if (show && show.mode === 'slides' && !show.scroll_s && part.children && part.children.length) deck = true;
-        if (part.type === 'Visual' || part.type === 'LoadingSteps') visual = true;
-      });
-      slides = deck && !visual;
+      // RULING C-23: a Visual inside a deck finishes with the deck (the deck wins: slides form); only a Visual outside
+      // every deck makes the screen's part the visual one.
+      var deck = false, visualOutside = false;
+      (function scan(list, inDeck) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (part) {
+          if (!part || typeof part !== 'object') return;
+          var show = part.props && part.props.dyn && part.props.dyn.show_as;
+          var isDeck = !!(show && show.mode === 'slides' && !show.scroll_s && part.children && part.children.length);
+          if (isDeck) deck = true;
+          if ((part.type === 'Visual' || part.type === 'LoadingSteps') && !inDeck) visualOutside = true;
+          scan(part.children, inDeck || isDeck);
+        });
+      }(content && content.components, false));
+      slides = deck && !visualOutside;
     }
     entry.stored = slides ? { mode: 'slides', after: 'unlock' } : { mode: 'visual', after: 'unlock' };
   }
