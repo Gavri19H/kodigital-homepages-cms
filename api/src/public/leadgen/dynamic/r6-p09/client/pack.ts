@@ -23,13 +23,12 @@ function boot(api: LgDynEngineApi): void {
     const part = section.dyn?.popup_part;
     if (section.display_mode === "popup" && part) parts.set(section.section_public_id, part);
   }
-  // "Use this look for every part of this kind": that pop-up's look is the base of every pop-up delivered with it.
-  let base: PopupPart = {};
-  for (const part of parts.values()) if (part.funnel_look) base = popupLook(part);
+  // "Look for the whole funnel" (quote area part_looks) is drawn into each pop-up's popup_part on the server
+  // (r6-m02/section-looks.ts applySectionLooks), so every pop-up here already carries its funnel look.
   const css: string[] = [];
   for (const section of sections) {
     if (section.display_mode !== "popup") continue;
-    const look = { ...base, ...popupLook(parts.get(section.section_public_id)) };
+    const look = popupLook(parts.get(section.section_public_id));
     const { scope, closing } = popupLookSelector(section.section_public_id);
     css.push(popupLookCss(scope, look, closing));
     if (look.close === "top_right") parts.set(section.section_public_id, { ...parts.get(section.section_public_id), close: "top_right" });

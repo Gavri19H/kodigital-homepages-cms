@@ -76,7 +76,7 @@ import {
   patchMediaPlatformHandler,
 } from "./media-platforms-handlers";
 import {
-  createComponentPresetHandler,
+  createComponentPresetHandler, inspectorWidgetsChunkHandler,
   createSectionHandler,
   deleteComponentPresetHandler,
   deleteSectionHandler,
@@ -278,6 +278,8 @@ routes.put("/offers/:id/payload/sample-answers", putSampleAnswersDraftHandler);
 routes.get("/component-presets", listComponentPresetsHandler);
 routes.post("/component-presets", createComponentPresetHandler);
 routes.delete("/component-presets/:name", deleteComponentPresetHandler);
+// FULL-FD: the full-editor inspector widgets, loaded by the Studio after it opens.
+routes.get("/inspector-widgets.js", inspectorWidgetsChunkHandler);
 
 // --- Themes (v3.1 §10 — KV `lg-funnel-themes`, mirrors component-presets) ----
 // Own top-level prefix; static list/create BEFORE the /:id get/update/delete

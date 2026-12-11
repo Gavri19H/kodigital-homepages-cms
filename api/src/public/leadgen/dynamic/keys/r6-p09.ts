@@ -29,12 +29,21 @@ export const KEYS_R6_P09: readonly KeyDef[] = [
   popup("10", "pull_up", "enum: sm / md / lg (absent = none)", "style/more-placement/pull-up-over-the-part-above", "None"),
   popup("11", "space", "enum: none / xs / s / m / l / xl (absent = section gap)",
     "style/more-placement/space-above-and-below-overrides-the-section-gap", "Section gap"),
-  popup("12", "funnel_look", "boolean true: this pop-up's look is the look of every pop-up in its funnels",
-    "style/look-for-the-whole-funnel"),
+  {
+    // FULL-FD (C-18, step 16): the pop-up's funnel look is M02's quote area part_looks, entry "part-popup"
+    // ({ "dyn.popup_part.<look field>": value }), drawn into each pop-up of the funnel that sets none of its own.
+    id: "KR6-P09-12", record: "quote-area:part_looks", path: "part-popup", owner: "4", status: "new",
+    type: "object (dyn.popup_part.<look field> -> value)", backs: ["part-popup/style/look-for-the-whole-funnel"],
+  },
   popup("13", "appear", "enum: none / fade_up / rise / pop (absent = funnel default)", "animation/how-it-appears", "Funnel default"),
   popup("14", "leave", "enum: drop (absent = fade out)", "animation/how-it-leaves", "Fade out"),
   popup("15", "go_to", "string: section public id of a screen (absent = close and carry on)", "action/after-an-answer",
     "Close and carry on"),
   popup("16", "name", "string (1–80 characters): the pop-up's name in reports", "action/name-in-reports"),
-  popup("17", "look_name", "string (1–40 characters): saves this pop-up's look under a name", "content/advanced/saved-looks"),
+  {
+    // FULL-FD (C-18, step 16): "Apply a saved look" writes the look fields of popup_part; the named looks themselves
+    // are M01's component-presets list (KV lg-component-presets, component_type "part-popup", look { field: value }).
+    id: "KR6-P09-17", record: "section", path: "popup_part", owner: "4", status: "new",
+    type: "the look fields of popup_part, written by Apply a saved look", backs: ["part-popup/content/advanced/saved-looks"],
+  },
 ];

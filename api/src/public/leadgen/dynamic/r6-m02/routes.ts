@@ -9,6 +9,7 @@ import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { idSelector, parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import { lookPaths, lookUnitsFor, type LookControl } from "./look-units";
 import { M02_ENTRY_SET, M02_TYPE_MAP, PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+import { sectionLookKind } from "./section-looks";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -105,7 +106,8 @@ export async function allowedLookPaths(entry: string): Promise<string[]> {
 // Each value of the look passes the section validator on a sample part of the kind: the look may add no error.
 export async function lookIssues(entry: string, look: Record<string, unknown>): Promise<DynIssue[]> {
   const issues = validatePartLooks({ [entry]: look });
-  if (issues.length) return issues;
+  // A pop-up / create-account look is checked by its kind's own validator (section-looks.ts) inside validatePartLooks.
+  if (issues.length || sectionLookKind(entry)) return issues;
   const allowed = await allowedLookPaths(entry);
   for (const field of Object.keys(look)) {
     if (!allowed.some(path => field === path || field.startsWith(path + "."))) {
@@ -152,7 +154,7 @@ export const partLooksPutRoute: DynAdminRoute = {
     const body = await readJsonBody(c);
     const entry = body?.entry;
     const look = body?.look;
-    if (typeof entry !== "string" || !M02_ENTRY_SET.has(entry)) {
+    if (typeof entry !== "string" || !(M02_ENTRY_SET.has(entry) || sectionLookKind(entry))) {
       return c.json({ error: "Check the funnel look.", issues: [{ path: "entry", code: "unknown_part_kind",
         message: "Pick a kind of part that has a funnel look." }] }, 400);
     }

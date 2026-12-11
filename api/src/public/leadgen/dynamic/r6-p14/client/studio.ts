@@ -265,8 +265,16 @@ export function installCanvas(api: Inspector, resolve: typeof registrationParts,
   // In a funnel (quote_id), the canvas also draws that funnel's default look under the form's own settings.
   let funnelLook: Record<string, unknown> | undefined;
   const quote = Number(document.querySelector("[data-insp-root]")?.getAttribute("data-insp-quote-id"));
-  if (quote > 0) void fetch("/api/admin/leadgen/dyn/r6-p14/funnel-default?quote_id=" + quote, { credentials: "same-origin" })
-    .then(res => res.ok ? res.json() : null).then(body => { if (body?.look) { funnelLook = body.look; paint(true); } }, () => undefined);
+  // FULL-FD (C-18): the funnel look is the quote area part_looks (M02), entry part-create-account.
+  if (quote > 0) void fetch("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=" + quote, { credentials: "same-origin" })
+    .then(res => res.ok ? res.json() : null).then(body => {
+      const stored = body?.funnels?.[0]?.looks?.["part-create-account"] as Record<string, unknown> | undefined;
+      if (!stored) return;
+      const look: Record<string, unknown> = {};
+      for (const path of Object.keys(stored)) look[path.replace("dyn.create_account.", "")] = stored[path];
+      funnelLook = look;
+      paint(true);
+    }, () => undefined);
   function paint(force: boolean) {
     const doc = frame?.contentDocument;
     const region = doc?.getElementById("lg-studio-canvas-render");
@@ -387,7 +395,9 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         slot.textContent = "";
         // Keep in step with settings.ts LOOK_KEYS (this function is serialized into the Studio script).
         const lookKeys = ["field_look", "labels", "show_password", "enter", "start", "delay_s", "loop"];
-        const base = "/api/admin/leadgen/dyn/r6-p14/";
+        // FULL-FD (C-18): one store for every part — saved looks in the component-presets list (M01,
+        // component_type part-create-account) and the funnel look in the quote area part_looks (M02).
+        const base = "/api/admin/leadgen/";
         const status = document.createElement("output");
         status.setAttribute("role", "status");
         // The form's look as it stands now: the section's open edits (other controls' clicks) over its saved value.
@@ -403,7 +413,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const res = await fetch(base + url, { credentials: "same-origin", ...init,
             ...(init?.body && { headers: { "Content-Type": "application/json" } }) });
           const body = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(body.error || "The look could not be saved.");
+          if (!res.ok) {
+            const reasons = body.fields ? Object.values(body.fields as Record<string, string>)
+              : Array.isArray(body.issues) ? body.issues.map((issue: { message: string }) => issue.message) : [];
+            throw new Error(reasons.length ? reasons.join(" ") : body.error || "The look could not be saved.");
+          }
           return body;
         };
         const action = (caption: string) => {
@@ -435,7 +449,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           let looks: { name: string; look: Record<string, unknown> }[] = [];
           apply.addEventListener("click", async () => {
             status.textContent = "Loading saved looks…";
-            try { looks = (await call("saved")).looks; } catch (error) { status.textContent = (error as Error).message; return; }
+            try {
+              looks = ((await call("component-presets")).items as { name: string; component_type: string; look?: Record<string, unknown> }[])
+                .filter(item => item.component_type === "part-create-account" && item.look)
+                .map(item => ({ name: item.name, look: item.look! }));
+            } catch (error) { status.textContent = (error as Error).message; return; }
             picker.textContent = "";
             const blank = picker.appendChild(document.createElement("option"));
             blank.value = ""; blank.textContent = looks.length ? "Pick a saved look…" : "No saved looks yet";
@@ -461,7 +479,13 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
             if (!name.value.trim()) { status.textContent = "Name the look."; return; }
             if (!Object.keys(look).length) { status.textContent = "Set a field look, labels or motion on this form first."; return; }
             try {
-              await call("saved", { method: "POST", body: JSON.stringify({ name: name.value.trim(), look }) });
+              // One list for every part (M01): replacing a look of the same name is confirmed first.
+              const taken = ((await call("component-presets")).items as { name: string }[]).some(item => item.name === name.value.trim());
+              if (taken && !window.confirm("A saved look named “" + name.value.trim() + "” already exists. Replace it?")) {
+                status.textContent = "Not saved."; return;
+              }
+              await call("component-presets", { method: "POST",
+                body: JSON.stringify({ name: name.value.trim(), component_type: "part-create-account", look }) });
               status.textContent = "Saved “" + name.value.trim() + "”.";
               name.value = ""; name.hidden = confirmSave.hidden = true;
             } catch (error) { status.textContent = (error as Error).message; }
@@ -474,23 +498,23 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const picker = slot.appendChild(document.createElement("select"));
           picker.className = "form-select"; picker.hidden = true;
           picker.setAttribute("aria-label", "Funnel to use this look");
-          type Use = { quote_id: number; quote_name: string; funnel_name: string | null };
+          type Funnel = { quote_id: number; name: string; looks: Record<string, Record<string, unknown>> };
+          // The funnel of the open path (quote_id), else every funnel that uses the section (C-9), as M02 lists them.
           const funnels = async () => {
-            const res = await fetch("/api/admin/leadgen/sections/" + encodeURIComponent(api.studio!.state().public_id) + "/usage",
-              { credentials: "same-origin" });
-            if (!res.ok) throw new Error("Could not load the funnels using this section.");
-            const uses = (await res.json()).usage.variants as Use[];
-            const byQuote = new Map<number, string>();
-            for (const use of uses) if (!ctx.quoteId || use.quote_id === ctx.quoteId) byQuote.set(use.quote_id, use.funnel_name || use.quote_name);
-            return [...byQuote];
+            const query = ctx.quoteId ? "quote=" + encodeURIComponent(ctx.quoteId)
+              : "section=" + encodeURIComponent(api.studio!.state().public_id);
+            const list = (await call("dyn/r6-m02/part-looks?" + query)).funnels as Funnel[];
+            return list.map(funnel => [funnel.quote_id, funnel.name || "Funnel " + funnel.quote_id] as [number, string]);
           };
           async function promoteTo(quoteId: number, label: string) {
-            const look = ownLook();
-            if (!Object.keys(look).length) { status.textContent = "Set a field look, labels or motion on this form first."; return; }
+            const own = ownLook();
+            if (!Object.keys(own).length) { status.textContent = "Set a field look, labels or motion on this form first."; return; }
             if (!window.confirm("Use this look for every create account form in " + label + "? Forms that set their own look keep it.")) return;
+            const look: Record<string, unknown> = {};
+            for (const name of Object.keys(own)) look["dyn.create_account." + name] = own[name];
             try {
-              const before = (await call("funnel-default?quote_id=" + quoteId)).look;
-              await call("funnel-default?quote_id=" + quoteId, { method: "PUT", body: JSON.stringify({ before, after: look }) });
+              await call("dyn/r6-m02/part-looks?quote=" + quoteId, { method: "PUT",
+                body: JSON.stringify({ entry: "part-create-account", look }) });
               status.textContent = "Saved as the funnel default for " + label + ".";
             } catch (error) { status.textContent = (error as Error).message; }
           }

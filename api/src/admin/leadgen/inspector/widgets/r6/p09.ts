@@ -642,7 +642,7 @@ const script = String.raw`
           apply.addEventListener('click', function () {
             var parsed;
             try { parsed = JSON.parse(area.value); } catch (_) { parsed = undefined; }
-            var allowed = lookFields.concat(['funnel_look', 'go_to', 'name', 'look_name']);
+            var allowed = lookFields.concat(['go_to', 'name']);
             var bad = !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ? 'Enter one JSON object.' :
               Object.keys(parsed).filter(function (k) { return allowed.indexOf(k) === -1; }).map(function (k) { return 'Unknown setting "' + k + '".'; })[0];
             error.hidden = !bad;
@@ -727,6 +727,14 @@ const script = String.raw`
   }
 
   // --- The pop-up's look ---
+  // The pop-up's look as it stands now: the open section edits (other look controls) over the saved value.
+  function p09CurrentLook(record) {
+    var part;
+    try { part = sessions.section ? p09Part(draftRecord(sessions.section)) : p09Part(record); } catch (_) { part = p09Part(record); }
+    var look = {};
+    lookFields.forEach(function (field) { if (part && p09Own(part, field)) look[field] = p09Clone(part[field]); });
+    return look;
+  }
   var heightChoices = [['Auto', undefined], ['Small', 's'], ['Medium', 'm'], ['Large', 'l'], ['Custom (drag the edge)', 'custom']];
   widget(P09.look, {
     populate: function (record, slot, ctx) {
@@ -806,50 +814,102 @@ const script = String.raw`
         });
         show();
       } else if (use === 'funnel-look') {
+        // FULL-FD (C-18, step 16): one store for every part — the quote area part_looks (M02, entry "part-popup").
+        // studio-records.ts hides this row on entries without a theme funnel-default target; the pop-up has its own.
+        var lookRow = slot.closest && slot.closest('[data-insp-control]');
+        if (lookRow) lookRow.hidden = false;
         var row2 = p09El(slot, 'div', undefined, 'r6p09-row');
-        var useLook = p09Button(row2, 'Use this look for every part of this kind', !!part.funnel_look);
+        var useLook = p09Button(row2, 'Use this look for every part of this kind');
         var back = p09Button(row2, 'Back to the funnel default');
-        var note = p09El(slot, 'small', part.funnel_look ? 'Every pop-up in this pop-up’s funnels uses this look.' : '');
+        var which = p09El(slot, 'select', undefined, 'form-select');
+        which.setAttribute('aria-label', 'Funnel to use this look');
+        which.hidden = true;
+        var note = p09El(slot, 'small', 'Loading the funnel…');
+        note.setAttribute('role', 'status');
+        var funnels = null;
+        var funnelQuery = quote ? 'quote=' + encodeURIComponent(quote)
+          : 'section=' + encodeURIComponent((p09Section() && p09Section().public_id) || '');
+        function describe(look) {
+          return Object.keys(look).map(function (path) { return path.replace('dyn.popup_part.', '') + ': ' + JSON.stringify(look[path]); }).join(' · ');
+        }
+        function showDefault() {
+          if (!funnels) return;
+          if (!funnels.length) { note.textContent = 'No funnel uses this pop-up yet.'; return; }
+          note.textContent = funnels.map(function (f) {
+            var look = f.looks && f.looks['part-popup'];
+            return (f.name || ('Funnel ' + f.quote_id)) + ': ' + (look ? 'funnel default ' + describe(look) : 'no funnel default for pop-ups yet');
+          }).join(' | ');
+        }
+        p09Request('/dyn/r6-m02/part-looks?' + funnelQuery).then(function (body) {
+          if (slot.p09 !== view) return;
+          funnels = (body && body.funnels) || [];
+          showDefault();
+        }).catch(function (error) { if (slot.p09 === view) note.textContent = 'Could not load the funnel. ' + error.message; });
+        function promote(target) {
+          var look = {};
+          var own = p09CurrentLook(record);
+          Object.keys(own).forEach(function (field) { look['dyn.popup_part.' + field] = own[field]; });
+          if (!Object.keys(look).length) { note.textContent = 'Set this pop-up’s look first, then use it for the whole funnel.'; return; }
+          var label = target.name || ('Funnel ' + target.quote_id);
+          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.')) return;
+          note.textContent = 'Saving…';
+          p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(target.quote_id), {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entry: 'part-popup', look: look })
+          }).then(function (body) {
+            var saved = body && body.funnels && body.funnels[0];
+            if (saved) target.looks = saved.looks;
+            showDefault();
+            note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
+          }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
+        }
         useLook.addEventListener('click', function () {
-          view.funnel = 'use';
-          note.textContent = 'Every pop-up in this pop-up’s funnels will use this look.';
-          view.edited = true;
-          onInput(ctx.controlId);
+          if (!funnels) { note.textContent = 'Loading the funnel…'; return; }
+          if (!funnels.length) { note.textContent = 'Add this pop-up to a funnel first.'; return; }
+          if (funnels.length === 1) { promote(funnels[0]); return; }
+          // Several funnels use the pop-up: the person picks one; nothing is written before the pick.
+          which.textContent = '';
+          p09El(which, 'option', 'Pick the funnel…').value = '';
+          funnels.forEach(function (f) { p09El(which, 'option', f.name || ('Funnel ' + f.quote_id)).value = String(f.quote_id); });
+          which.hidden = false;
+        });
+        which.addEventListener('change', function (event) {
+          event.stopPropagation();
+          var target = (funnels || []).filter(function (f) { return String(f.quote_id) === which.value; })[0];
+          if (target) { which.hidden = true; promote(target); }
         });
         back.addEventListener('click', function () {
+          if (!Object.keys(p09CurrentLook(record)).length) { note.textContent = 'This pop-up already uses the funnel default.'; return; }
           view.funnel = 'reset';
-          note.textContent = 'This pop-up goes back to the funnel default look.';
+          note.textContent = 'This pop-up goes back to the funnel default look after Save.';
           view.edited = true;
           onInput(ctx.controlId);
         });
       } else if (use === 'saved') {
+        // FULL-FD (C-18, step 16): one store for every part — the named looks of the component-presets list (M01),
+        // { name, component_type: "part-popup", look: { field: value } }. Saving writes nothing to the pop-up.
         var row3 = p09El(slot, 'div', undefined, 'r6p09-row');
         var apply = p09Button(row3, 'Apply a saved look'), save = p09Button(row3, 'Save this look');
         var pane = p09El(slot, 'div');
-        if (part.look_name) p09El(slot, 'small', 'Saved as “' + part.look_name + '”.');
         apply.addEventListener('click', function () {
           pane.textContent = 'Loading saved looks…';
-          p09Request('/dyn/l7/popups').then(function (body) {
-            var self = p09Section() && p09Section().public_id;
-            var items = ((body && body.items) || []).filter(function (i) { return i.section_public_id !== self; }).slice(0, 60);
-            return Promise.all(items.map(function (item) {
-              return p09Request('/sections/' + encodeURIComponent(item.section_public_id)).then(function (row) {
-                var dyn = row && (row.dyn || row.dyn_json);
-                if (typeof dyn === 'string') { try { dyn = JSON.parse(dyn); } catch (_) { dyn = null; } }
-                var saved = dyn && dyn.popup_part;
-                return saved && saved.look_name ? { name: saved.look_name, from: item.name, look: saved } : null;
-              }).catch(function () { return null; });
-            }));
-          }).then(function (looks) {
+          p09Request('/component-presets').then(function (body) {
             if (slot.p09 !== view) return;
-            looks = looks.filter(Boolean);
+            var looks = ((body && body.items) || []).filter(function (item) {
+              return item && item.component_type === 'part-popup' && item.look && typeof item.look === 'object';
+            });
             pane.textContent = '';
             if (!looks.length) { p09El(pane, 'small', 'No saved pop-up looks yet. Use “Save this look” on a pop-up.'); return; }
             var select = p09El(pane, 'select', undefined, 'form-select');
             select.setAttribute('aria-label', 'Saved look');
-            looks.forEach(function (look, n) { p09El(select, 'option', look.name + ' (' + look.from + ')').value = String(n); });
+            looks.forEach(function (look, n) { p09El(select, 'option', look.name).value = String(n); });
             p09Button(pane, 'Apply').addEventListener('click', function () {
               var chosen = looks[Number(select.value)];
+              var own = p09CurrentLook(record);
+              if (lookFields.every(function (field) { return JSON.stringify(own[field]) === JSON.stringify(chosen.look[field]); })) {
+                pane.textContent = 'This pop-up already has the look “' + chosen.name + '”.';
+                return;
+              }
               view.apply = {};
               lookFields.forEach(function (field) { view.apply[field] = p09Own(chosen.look, field) ? chosen.look[field] : undefined; });
               pane.textContent = 'Applied “' + chosen.name + '”. Save to keep it.';
@@ -862,13 +922,24 @@ const script = String.raw`
           pane.textContent = '';
           var input = p09El(pane, 'input', undefined, 'form-input');
           input.setAttribute('aria-label', 'Look name');
-          input.maxLength = 40;
-          input.value = part.look_name || '';
+          input.maxLength = 64;
+          ['input', 'change'].forEach(function (type) { input.addEventListener(type, function (event) { event.stopPropagation(); }); });
           p09Button(pane, 'Save look').addEventListener('click', function () {
             var name = input.value.trim();
-            if (!name || /[<>]/.test(name)) { input.focus(); return; }
-            set('look_name', name);
-            pane.textContent = 'Saved as “' + name + '” when you save the section.';
+            if (!name) { input.focus(); return; }
+            var look = p09CurrentLook(record);
+            if (!Object.keys(look).length) { pane.textContent = 'Set this pop-up’s look first, then save it.'; return; }
+            // One list for every part (M01): replacing a look of the same name is confirmed first.
+            p09Request('/component-presets').then(function (body) {
+              var taken = ((body && body.items) || []).some(function (item) { return item && item.name === name; });
+              if (taken && !window.confirm('A saved look named “' + name + '” already exists. Replace it?')) throw new Error('Not saved.');
+              return p09Request('/component-presets', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name, component_type: 'part-popup', look: look })
+              });
+            }).then(function () {
+              pane.textContent = 'Saved “' + name + '”. It is listed under “Apply a saved look” on every pop-up.';
+            }).catch(function (error) { pane.textContent = error.message === 'Not saved.' ? 'Not saved.' : 'The look was not saved. ' + error.message; });
           });
         });
       }
@@ -878,10 +949,7 @@ const script = String.raw`
       if (!view || !view.edited) return;
       Object.keys(view.set).forEach(function (field) { p09SetField(record, field, view.set[field]); });
       if (view.apply) Object.keys(view.apply).forEach(function (field) { p09SetField(record, field, view.apply[field]); });
-      if (view.funnel === 'use') p09SetField(record, 'funnel_look', true);
-      else if (view.funnel === 'reset') {
-        lookFields.concat(['funnel_look']).forEach(function (field) { p09SetField(record, field, undefined); });
-      }
+      if (view.funnel === 'reset') lookFields.forEach(function (field) { p09SetField(record, field, undefined); });
       collectedField(slot);
     }
   });
@@ -903,7 +971,7 @@ const script = String.raw`
     return css.join('\n').split('§').join('#lg-studio-canvas-render');
   }
   // Only while the pop-up view is open (and once more to clear it); every other panel is left alone.
-  var p09Painted = false;
+  var p09Painted = false, p09FunnelLook;
   function p09PaintCanvas() {
     var open = panel && panel.getAttribute('data-insp-entry') === 'part-popup';
     if (!open && !p09Painted) return;
@@ -912,6 +980,23 @@ const script = String.raw`
       var session = open && sessions.section;
       part = session ? p09Part(draftRecord(session)) : undefined;
     } catch (_) { return; }
+    // Opened from a funnel, the canvas draws that funnel's pop-up look (part_looks) under the pop-up's own look.
+    if (open && quote && p09FunnelLook === undefined) {
+      p09FunnelLook = null;
+      p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(quote)).then(function (body) {
+        var looks = body && body.funnels && body.funnels[0] && body.funnels[0].looks;
+        var stored = looks && looks['part-popup'];
+        if (!stored) return;
+        p09FunnelLook = {};
+        Object.keys(stored).forEach(function (path) { p09FunnelLook[path.replace('dyn.popup_part.', '')] = stored[path]; });
+        p09PaintCanvas();
+      }).catch(function () {});
+    }
+    if (open && p09FunnelLook) {
+      var merged = p09Clone(p09FunnelLook);
+      Object.keys(part || {}).forEach(function (field) { merged[field] = part[field]; });
+      part = merged;
+    }
     p09Painted = !!part;
     Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
       var doc;

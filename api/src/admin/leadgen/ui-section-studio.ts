@@ -86,7 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
-import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { inspectorClientScript, inspectorClientScriptLazy, renderInspectorV2 } from "./inspector/engine";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
@@ -3924,7 +3924,8 @@ export function renderSectionStudio(
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
   ruleFields: readonly RuleBuilderField[] = [],
-  inspector?: InspectorContext,
+  // FULL-FD: lazyWidgetsUrl (the served page only) loads the full-editor widgets after the Studio opens.
+  inspector?: InspectorContext & { lazyWidgetsUrl?: string },
   // R5-REV-D: the Preview theme the inspector starts on (inspector.themeId), drawn by the canvas's first paint.
   canvasTheme?: CanvasTheme,
 ): string {
@@ -4648,7 +4649,7 @@ function studioCanvasDraftFetch(editsButtons: boolean): string {
   }`;
 }
 
-function studioInspectorClient(live: boolean, themeId?: string): string {
+function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?: string): string {
   return `
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
@@ -4669,7 +4670,7 @@ function studioInspectorClient(live: boolean, themeId?: string): string {
       } });
     }, true);
   }
-  ${inspectorClientScript()}
+  ${lazyWidgetsUrl ? inspectorClientScriptLazy(lazyWidgetsUrl) : inspectorClientScript()}
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -5420,7 +5421,7 @@ function studioInspectorClient(live: boolean, themeId?: string): string {
 
 const SECTION_STUDIO_SCRIPT = (
   editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
-  hasRuleFields = false, editsButtons = false, inspector?: InspectorContext, editPhoneFields = false,
+  hasRuleFields = false, editsButtons = false, inspector?: InspectorContext & { lazyWidgetsUrl?: string }, editPhoneFields = false,
 ): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
@@ -5431,7 +5432,7 @@ const SECTION_STUDIO_SCRIPT = (
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live, inspector.themeId) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live, inspector.themeId, inspector.lazyWidgetsUrl) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');

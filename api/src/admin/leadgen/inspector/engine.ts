@@ -16,7 +16,7 @@ import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { isLazyWidget, inspectorWidgets as registeredWidgets, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
@@ -130,6 +130,17 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
 }
 
 export function inspectorClientScript(): string {
+  return clientScript(undefined);
+}
+
+// FULL-FD: the served Studio page's script. The full-editor widgets are fetched from `lazyWidgetsUrl` after the page
+// opens and evaluated inside this closure (adapter.ts lazyWidgetChunk); inspectorClientScript() keeps every widget
+// inline, as before.
+export function inspectorClientScriptLazy(lazyWidgetsUrl: string): string {
+  return clientScript(lazyWidgetsUrl);
+}
+
+function clientScript(lazyWidgetsUrl: string | undefined): string {
   const bindings = mergedBindings();
   const themePathsByEntry = Object.fromEntries(Object.entries(FUNNEL_DEFAULT_TARGETS).map(([entry, targets]) =>
     [entry, targets.map(target => target.from)]));
@@ -332,6 +343,7 @@ export function inspectorClientScript(): string {
   function populateWidget(id, field, binding, record) {
     var slot = field.querySelector('[data-insp-widget-slot]');
     var impl = widgets[binding.widget];
+    if (slot && !impl && lazyWidgetIds.indexOf(binding.widget) !== -1) loadLazyWidgets();
     if (!slot || !impl) return;
     var ctx = widgetContext(id);
     if (slot.inspectorMounted !== impl) {
@@ -1612,13 +1624,43 @@ export function inspectorClientScript(): string {
   var whatYouSeeRows = ${jsonForScriptTag(whatYouSee)};
   readonly('${EXISTING_WHAT_YOU_SEE}', function () { return { rows: whatYouSeeRows }; });
   ${publishFieldsScript}
-  ${widgetClientTable()}
+  ${widgetClientTable(!!lazyWidgetsUrl)}
+  ${lazyWidgetsLoader(lazyWidgetsUrl)}
   ${numberRangeScript}
   ${offerFieldsScript()}
   if (initialPopupRule) Promise.resolve().then(function () {
     if (initialPopupRule) popupRuleNotFound();
   });
 }());`;
+}
+
+// FULL-FD: the loader of the lazily loaded full-editor widgets. It starts once the page is idle (never on the opening
+// path), or at once when a panel needs one of them first; after the chunk runs, the open panel draws again with them.
+// Without a URL it declares an empty list, so the inline page behaves exactly as before.
+function lazyWidgetsLoader(url: string | undefined): string {
+  if (!url) return `function loadLazyWidgets() {}
+  var lazyWidgetIds = [];`;
+  const ids = registeredWidgets().filter(isLazyWidget).map(def => def.id);
+  return `var lazyWidgetIds = ${jsonForScriptTag(ids)};
+  var lazyWidgetsLoad = null;
+  function loadLazyWidgets() {
+    if (lazyWidgetsLoad || typeof fetch !== 'function') return lazyWidgetsLoad;
+    lazyWidgetsLoad = fetch(${jsonForScriptTag(url)}, { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('HTTP ' + reply.status);
+      return reply.text();
+    }).then(function (code) {
+      // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
+      eval(code);
+      if (panel && activeRecord) populate(panel.getAttribute('data-insp-entry'), activeRecord, { owner: primaryOwner, row: activeRow });
+    });
+    lazyWidgetsLoad.catch(function (error) {
+      lazyWidgetsLoad = null;
+      console.error('Inspector widgets could not be loaded', error);
+    });
+    return lazyWidgetsLoad;
+  }
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(function () { loadLazyWidgets(); });
+  else setTimeout(function () { loadLazyWidgets(); }, 1);`;
 }
 
 export function inspectorBootstrapJson(): string {

@@ -12,6 +12,8 @@ import { Hono } from "hono";
 import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv } from "./helpers/x06-a2-sqlite";
 import { dynQuoteAreas } from "../src/public/leadgen/dynamic/registry";
+import { applyQuotePartLooks } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { createComponentPresetHandler, listComponentPresetsHandler } from "../src/admin/leadgen/sections-handlers";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
@@ -63,10 +65,20 @@ function panel(quoteId: number | null = null, settings?: Record<string, unknown>
   const window = { location, confirm: () => true, __LG_INSPECTOR__: undefined as any };
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.endsWith("/check-form")) return Response.json({ valid: true });
-    if (path.endsWith("/r6-p14/saved")) return init?.method === "POST" ? Response.json({ saved: true })
-      : Response.json({ looks: [{ name: "Clean outline", look: { field_look: "outline", labels: "above", loop: "pulse" } }] });
-    if (path.includes("/r6-p14/funnel-default")) return init?.method === "PUT" ? Response.json({ saved: true })
-      : Response.json({ look: path.includes("quote_id=17") ? { labels: "inside" } : null });
+    // FULL-FD (C-18): saved looks are the M01 component-presets list; the funnel look is M02's part_looks.
+    if (path.endsWith("/component-presets")) return init?.method === "POST" ? Response.json({ item: {}, items: [] }, { status: 201 })
+      : Response.json({ items: [
+        { name: "Wide grid", component_type: "GridContainer", overrides: { gridGap: "lg" }, props_subset: {} },
+        { name: "Clean outline", component_type: entry, overrides: {}, props_subset: {},
+          look: { field_look: "outline", labels: "above", loop: "pulse" } },
+      ] });
+    if (path.includes("/dyn/r6-m02/part-looks?")) {
+      const funnel = (quote: number) => ({ quote_id: quote, name: routes.find(r => r.quote_id === quote)!.funnel_name,
+        looks: quote === 17 ? { [entry]: { "dyn.create_account.labels": "inside" } } : {} });
+      if (init?.method === "PUT") return Response.json({ funnels: [funnel(Number(new URL(path, location).searchParams.get("quote")))] });
+      const quote = new URL(path, location).searchParams.get("quote");
+      return Response.json({ funnels: quote ? [funnel(Number(quote))] : routes.map(r => funnel(r.quote_id)) });
+    }
     if (init?.method === "PATCH") return Response.json({ saved: true });
     if (path.endsWith("/usage")) return Response.json({ usage: { variants: routes } });
     const url = new URL(path, location);
@@ -456,12 +468,14 @@ it("Saved looks: Apply sets only the look's keys; Save this look stores the form
   actions.find(b => b.textContent === "Save look")!.click();
   await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
   const post = ui.fetch.mock.calls.find(([, init]) => init?.method === "POST")!;
-  expect(post[0]).toBe("/api/admin/leadgen/dyn/r6-p14/saved");
-  expect(JSON.parse(String(post[1]!.body))).toEqual({ name: "Filled form", look: { field_look: "filled" } });
+  expect(post[0]).toBe("/api/admin/leadgen/component-presets");
+  expect(JSON.parse(String(post[1]!.body))).toEqual({ name: "Filled form", component_type: entry, look: { field_look: "filled" } });
   expect(ui.api.collectOwners()).toEqual([]);
   actions[0]!.click();
   const picker = slot.querySelector("select")!;
   await vi.waitFor(() => expect(picker.querySelectorAll("option").map(o => o.textContent)).toContain("Clean outline"));
+  // Only this kind's looks are listed (the shared list also holds other parts' looks).
+  expect(picker.querySelectorAll("option").map(o => o.textContent)).not.toContain("Wide grid");
   picker.value = "Clean outline"; picker.fire("change");
   expect(ui.api.collectOwners().map((c: any) => c.record.dyn)).toEqual([{ create_account:
     { field_look: "outline", side_by_side: true, labels: "above", loop: "pulse" } }]);
@@ -483,8 +497,10 @@ it("Look for the whole funnel: several funnels → the person picks one, nothing
   await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
   const puts = ui.fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(puts).toHaveLength(1);
-  expect(puts[0]![0]).toBe("/api/admin/leadgen/dyn/r6-p14/funnel-default?quote_id=17");
-  expect(JSON.parse(String(puts[0]![1]!.body))).toEqual({ before: { labels: "inside" }, after: { labels: "above", enter: "pop" } });
+  expect(puts[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");
+  expect(JSON.parse(String(puts[0]![1]!.body))).toEqual({ entry,
+    look: { "dyn.create_account.labels": "above", "dyn.create_account.enter": "pop" } });
+  expect(ui.fetch.mock.calls.some(([path]) => String(path).includes("part-looks?section=" + row.public_id))).toBe(true);
   expect(ui.api.collectOwners()).toEqual([]);
   actions[1]!.click();
   expect(ui.api.collectOwners().map((c: any) => c.record.dyn)).toEqual([{ create_account: { pull_up: "md" } }]);
@@ -496,47 +512,57 @@ it("Look for the whole funnel inside one funnel (quote 16) writes that funnel wi
   ui.field("style/look-for-the-whole-funnel").querySelectorAll("[data-account-look-action]")[0]!.click();
   await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
   const put = ui.fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
-  expect(put[0]).toBe("/api/admin/leadgen/dyn/r6-p14/funnel-default?quote_id=16");
-  expect(JSON.parse(String(put[1]!.body))).toEqual({ before: null, after: { field_look: "outline" } });
+  expect(put[0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
+  expect(JSON.parse(String(put[1]!.body))).toEqual({ entry, look: { "dyn.create_account.field_look": "outline" } });
 });
 
 it("validates the new placement keys and the funnel look on the server and loads the pack for a funnel default", () => {
   const field = dynSectionFields().find(f => f.key === "create_account")!;
   expect(field.validate({ width_in_row: "l", side_by_side: true, pull_up: "lg" })).toEqual([]);
   for (const bad of [{ width_in_row: "xl" }, { side_by_side: false }, { pull_up: "huge" }]) expect(field.validate(bad)).not.toEqual([]);
-  const area = dynQuoteAreas().find(a => a.area === "create_account")!;
-  expect(area.packs).toEqual(["r6-p14"]);
-  expect(area.validate({ field_look: "outline" })).toEqual([]);
-  for (const bad of [{}, { side_by_side: true }, { field_look: "dotted" }, []]) expect(area.validate(bad)).not.toEqual([]);
-  const config = { sections: [{ components: [] }], dyn: { quote: { create_account: { labels: "above" } } } } as unknown as LeadgenPublicConfig;
+  // FULL-FD (C-18): no create_account quote area any more — the funnel look is M02's part_looks entry.
+  expect(dynQuoteAreas().find(a => a.area === "create_account")).toBeUndefined();
+  const looks = dynQuoteAreas().find(a => a.area === "part_looks")!;
+  expect(looks.validate({ [entry]: { "dyn.create_account.field_look": "outline" } })).toEqual([]);
+  for (const bad of [{}, { "dyn.create_account.side_by_side": true }, { "dyn.create_account.field_look": "dotted" },
+    { "props.field_look": "outline" }, []]) expect(looks.validate({ [entry]: bad }), JSON.stringify(bad)).not.toEqual([]);
+  // The resolver hook draws the funnel look into the form section (its own keys win), so the section field loads the pack.
+  const section = { display_mode: null, content_json: row.content_json, dyn_json: JSON.stringify({ create_account: { labels: "inside" } }) };
+  const plain = { display_mode: null, content_json: '{"components":[]}', dyn_json: null };
+  applyQuotePartLooks([{ section }, { section: plain }], { quote: { part_looks: { [entry]: {
+    "dyn.create_account.labels": "above", "dyn.create_account.field_look": "outline" } } } });
+  expect(JSON.parse(section.dyn_json)).toEqual({ create_account: { labels: "inside", field_look: "outline" } });
+  expect(plain.dyn_json).toBeNull();
+  const config = { sections: [{ components: [], dyn: JSON.parse(section.dyn_json) }] } as unknown as LeadgenPublicConfig;
   expect(packsFor(config).first).toContain("r6-p14");
 });
 
-it("stores the funnel look with a compare-and-swap and keeps named saved looks in KV", async () => {
+it("stores the funnel look in part_looks and the saved looks in the component-presets list (one mechanism)", async () => {
   const sqlite = createDb("0084"), env = sqliteEnv(sqlite);
   const kv = new Map<string, string>();
   Object.assign(env, { CACHE: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => { kv.set(k, v); } } });
   try {
     sqlite.prepare("INSERT INTO leadgen_quotes(id,public_id,quote_name,activity,verticals_json) VALUES(16,?,'Walk','quote_funnel','[]')")
       .run("lgq_01M99D00M0ZESNZDQ0RWRCEPP4");
+    expect(dynAdminRoutes().some(r => r.path.startsWith("r6-p14/funnel-default") || r.path === "r6-p14/saved")).toBe(false);
     const app = new Hono<{ Bindings: Env }>();
-    for (const r of dynAdminRoutes().filter(r => r.path.startsWith("r6-p14/funnel-default") || r.path === "r6-p14/saved")) {
-      app.on(r.method, "/" + r.path, r.handler);
-    }
-    const call = (method: string, path: string, body?: unknown) => app.request("/r6-p14/" + path, {
+    for (const r of dynAdminRoutes().filter(r => r.path === "r6-m02/part-looks")) app.on(r.method, "/" + r.path, r.handler);
+    app.get("/component-presets", c => listComponentPresetsHandler(c as never));
+    app.post("/component-presets", c => createComponentPresetHandler(c as never));
+    const call = (method: string, path: string, body?: unknown) => app.request("/" + path, {
       method, headers: { "Content-Type": "application/json" }, ...(body !== undefined && { body: JSON.stringify(body) }) }, env);
-    const area = () => sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=16 AND area='create_account'").get();
-    expect(await (await call("GET", "funnel-default?quote_id=16")).json()).toEqual({ look: null });
-    expect((await call("PUT", "funnel-default?quote_id=16", { before: null, after: { side_by_side: true } })).status).toBe(400);
+    const area = () => sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=16 AND area='part_looks'").get();
+    expect((await call("PUT", "r6-m02/part-looks?quote=16", { entry, look: { "dyn.create_account.side_by_side": true } })).status).toBe(400);
     expect(area()).toBeUndefined();
-    expect((await call("PUT", "funnel-default?quote_id=16", { before: null, after: { labels: "above" } })).status).toBe(200);
-    expect(area()).toEqual({ json: '{"labels":"above"}' });
-    expect((await call("PUT", "funnel-default?quote_id=16", { before: null, after: { labels: "inside" } })).status).toBe(409);
-    expect((await call("PUT", "funnel-default?quote_id=16", { before: { labels: "above" }, after: null })).status).toBe(200);
-    expect(area()).toBeUndefined();
-    expect((await call("POST", "saved", { name: "", look: { labels: "above" } })).status).toBe(400);
-    expect((await call("POST", "saved", { name: "A", look: { nudge: { x: 4, y: 0 } } })).status).toBe(400);
-    expect((await call("POST", "saved", { name: "A", look: { labels: "above" } })).status).toBe(200);
-    expect(await (await call("GET", "saved")).json()).toEqual({ looks: [{ name: "A", look: { labels: "above" } }] });
+    expect((await call("PUT", "r6-m02/part-looks?quote=16", { entry, look: { "dyn.create_account.labels": "above" } })).status).toBe(200);
+    expect(area()).toEqual({ json: JSON.stringify({ [entry]: { "dyn.create_account.labels": "above" } }) });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM leadgen_dyn_quote_settings WHERE area='create_account'").get()).toEqual({ n: 0 });
+    expect((await call("POST", "component-presets", { name: "", component_type: entry, look: { labels: "above" } })).status).toBe(400);
+    expect((await call("POST", "component-presets", { name: "A", component_type: entry, look: { nudge: { x: 4, y: 0 } } })).status).toBe(400);
+    expect((await call("POST", "component-presets", { name: "A", component_type: entry, look: { labels: "above" } })).status).toBe(201);
+    const items = (await (await call("GET", "component-presets")).json() as { items: Record<string, unknown>[] }).items;
+    expect(items.map(({ name, component_type, look }) => ({ name, component_type, look })))
+      .toEqual([{ name: "A", component_type: entry, look: { labels: "above" } }]);
+    expect([...kv.keys()]).toEqual(["lg-component-presets"]);
   } finally { sqlite.close(); }
 });

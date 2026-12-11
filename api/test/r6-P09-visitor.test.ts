@@ -45,9 +45,24 @@ it("draws the stored look on the open dialog's pop-up section, and nothing for a
   expect(css).toContain("[data-lg-dyn-popup-x]{display:none!important}");
 });
 
-it("Use this look for every part of this kind: another pop-up without its own look takes it", () => {
-  const document = boot({ funnel_look: true, button_look: "soft" });
-  expect(document.document.getElementById("lg-r6-p09")!.textContent).toContain("color-mix(in srgb");
+it("Use this look for every part of this kind: the funnel look (part_looks) reaches a pop-up without its own look", async () => {
+  // FULL-FD (C-18, step 16): the server draws the quote area part_looks entry "part-popup" into each delivered pop-up's
+  // popup_part (r6-m02 applyQuotePartLooks, the resolver hook); the pack then draws what the section carries.
+  const { applyQuotePartLooks } = await import("../src/public/leadgen/dynamic/r6-m02/looks");
+  const row = { section: { public_id: popup, display_mode: "popup", content_json: '{"components":[]}', dyn_json: null as string | null } };
+  const own = { section: { public_id: "lgs_own", display_mode: "popup", content_json: '{"components":[]}',
+    dyn_json: JSON.stringify({ popup_part: { button_look: "outline" } }) as string | null } };
+  const screenRow = { section: { public_id: screen, content_json: '{"components":[]}', dyn_json: null as string | null } };
+  applyQuotePartLooks([row, own, screenRow], { quote: { part_looks: { "part-popup": { "dyn.popup_part.button_look": "soft" } } } });
+  expect(JSON.parse(row.section.dyn_json!)).toEqual({ popup_part: { button_look: "soft" } });
+  expect(JSON.parse(own.section.dyn_json!)).toEqual({ popup_part: { button_look: "outline" } });
+  expect(screenRow.section.dyn_json).toBeNull();
+  const drawn = boot(JSON.parse(row.section.dyn_json!).popup_part);
+  expect(drawn.document.getElementById("lg-r6-p09")!.textContent).toContain("color-mix(in srgb");
+  // No part_looks row: every row keeps its bytes.
+  const before = JSON.stringify([row, own, screenRow]);
+  applyQuotePartLooks([row, own, screenRow], { quote: {} });
+  expect(JSON.stringify([row, own, screenRow])).toBe(before);
 });
 
 it("names the pop-up in its moments (Name in reports)", () => {

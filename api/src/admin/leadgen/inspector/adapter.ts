@@ -39,8 +39,35 @@ function legacyUseScript(use: LegacyUse): string {
   return `Object.assign(${jsonForScriptTag(options)}, { populate: ${islandFunction(use.populate)}, collect: ${islandFunction(use.collect)} })`;
 }
 
-export function widgetClientTable(): string {
-  const registrations = inspectorWidgets().map(({ id, owns, source }) => {
+// FULL-FD (ruling C-18 size watch): the full-editor widgets (ids "r6-…", +932 KB of script since 5a324205) load as one
+// lazily fetched chunk on the served Studio page, so the editor opens no slower than before. The page's inline
+// inspector script keeps every other widget; the chunk is evaluated inside the same inspector closure (engine.ts).
+export function isLazyWidget(def: InspectorWidgetDef): boolean {
+  return def.id.startsWith("r6-") && def.source.kind === "script" && !!def.source.script;
+}
+
+function scriptRegistration(source: { script?: string }): string {
+  return source.script ? `(function () {\n${source.script.replace(/<\/script/gi, "<\\/script")}\n}());` : "";
+}
+
+/** The lazily loaded widget chunk: the script registrations of the full-editor widgets, in registration order. */
+export function lazyWidgetChunk(): string {
+  return inspectorWidgets().filter(isLazyWidget)
+    .map(def => scriptRegistration(def.source as { script?: string })).filter(Boolean).join("\n  ");
+}
+
+/** A short content version of the chunk (FNV-1a), for an immutable cache URL. */
+export function lazyWidgetChunkVersion(): string {
+  const text = lazyWidgetChunk();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+export function widgetClientTable(lazy = false): string {
+  const registrations = inspectorWidgets().map(def => {
+    const { id, owns, source } = def;
+    if (lazy && isLazyWidget(def)) return "";
     const key = jsonForScriptTag(id);
     switch (source.kind) {
       case "dyn-group": {
@@ -55,7 +82,7 @@ export function widgetClientTable(): string {
         return `inspector.widget(${key}, legacyWidget(${jsonForScriptTag(owns)}, ${fallback}, new Map([${uses.join(", ")}])));`;
       }
       case "script":
-        return source.script ? `(function () {\n${source.script.replace(/<\/script/gi, "<\\/script")}\n}());` : "";
+        return scriptRegistration(source);
     }
   });
 

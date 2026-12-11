@@ -97,7 +97,7 @@ import {
   buildPublicConfig, hasPublicDynamicValue, parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { applyPartLooksToNodes } from "../../public/leadgen/dynamic/r6-m02/looks";
+import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -3784,6 +3784,8 @@ interface ComponentPresetEntry {
   component_type: string;
   overrides: Record<string, string | number | boolean>;
   props_subset: Record<string, string | number | boolean>;
+  // FULL-FD (C-18, step 16): a pop-up / create-account look (component_type = its catalogue entry) is a section setting.
+  look?: Record<string, unknown>;
   created_by: string | null;
   created_at: number;
 }
@@ -3857,12 +3859,21 @@ export async function createComponentPresetHandler(c: AdminContext): Promise<Res
   const componentType = trimmedString(body["component_type"]);
   // R6 M01: Saved looks run on every part, including the dyn part types (Visual, Checkout, Rating, …).
   ensureDynamicRegistered();
-  if (componentType === null ||
-      !(componentType in COMPONENT_CATALOG || dynComponents().some((def) => def.type === componentType))) {
+  // FULL-FD (C-18, step 16): the pop-up and the create-account form keep their saved looks in this same list,
+  // as { component_type: "<entry>", look: { <key>: value } } checked by the kind's own validator.
+  const sectionKind = componentType === null ? undefined : sectionLookKind(componentType);
+  if (componentType === null || !(sectionKind ||
+      componentType in COMPONENT_CATALOG || dynComponents().some((def) => def.type === componentType))) {
     errors["component_type"] = "Component type must be a known component type";
   }
   const overrides = parsePresetScalarMap(body["overrides"], "overrides", PRESET_OVERRIDE_KEY_SET, errors);
   const propsSubset = parsePresetScalarMap(body["props_subset"], "props_subset", PRESET_PROP_KEY_SET, errors);
+  if (sectionKind) {
+    const issue = sectionKind.validate(body["look"])[0];
+    if (issue) errors[issue.path ? `look.${issue.path}` : "look"] = issue.message;
+  } else if (body["look"] !== undefined) {
+    errors["look"] = "Only a pop-up or create-account look carries look settings";
+  }
   if (Object.keys(errors).length > 0) {
     return c.json({ error: "Validation failed", fields: errors }, 400);
   }
@@ -3872,6 +3883,7 @@ export async function createComponentPresetHandler(c: AdminContext): Promise<Res
     component_type: componentType as string,
     overrides,
     props_subset: propsSubset,
+    ...(sectionKind && { look: structuredClone(body["look"] as Record<string, unknown>) }),
     // Behind Cloudflare Access this header carries the operator identity;
     // absent (tests / bypass) → null, never a fake value.
     created_by: trimmedString(c.req.header("cf-access-authenticated-user-email")),
@@ -3899,4 +3911,18 @@ export async function deleteComponentPresetHandler(c: AdminContext): Promise<Res
   if (items.length === existing.length) return c.json({ error: "Not Found" }, 404);
   await c.env.CACHE.put(COMPONENT_PRESETS_KV_KEY, JSON.stringify(items));
   return c.json({ ok: true, items });
+}
+
+// FULL-FD (ruling C-18 size watch): GET /inspector-widgets.js?v=<version> — the full-editor inspector widgets, fetched
+// by the served Studio page once it has opened (inspector/engine.ts lazyWidgetsLoader). The URL carries the chunk's
+// version (a new deploy never reuses an old chunk); the admin router keeps its private, no-store header on it.
+// Imported lazily, so this module's line layout is unchanged.
+let inspectorWidgetsChunk: { body: string } | undefined;
+export async function inspectorWidgetsChunkHandler(c: AdminContext): Promise<Response> {
+  if (!inspectorWidgetsChunk) {
+    await import("./inspector/engine");
+    const { lazyWidgetChunk } = await import("./inspector/adapter");
+    inspectorWidgetsChunk = { body: lazyWidgetChunk() };
+  }
+  return new Response(inspectorWidgetsChunk.body, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
 }
