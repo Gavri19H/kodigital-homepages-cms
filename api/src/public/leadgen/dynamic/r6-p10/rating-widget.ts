@@ -107,6 +107,10 @@ export function registerRatingWidget(): void {
       if (mode === 'link' && !field(slot, 'url').value) status.textContent = 'Enter the link to open on other devices.';
     }
   }
+  function pictureNotChosen(slot) {
+    var view = slot.ratingView;
+    return view.kind === 'avatar' && view.mode === 'picture' && !field(slot, 'picture').value.trim();
+  }
   function incomplete(view, reason) {
     view.problem = reason;
     return false;
@@ -202,6 +206,10 @@ export function registerRatingWidget(): void {
         if (!completeValue(slot) && view.mode === view.initialMode && view.stored === undefined) {
           view.problem = '';
           view.value = undefined;
+        } else if (pictureNotChosen(slot)) {
+          // FIX-X8: "A picture" waits for its picture. Nothing changes (and nothing is refused) until one is picked.
+          view.problem = '';
+          view.value = view.stored;
         }
         widget.onInput(ctx.controlId);
       });
@@ -238,6 +246,7 @@ export function registerRatingWidget(): void {
       paint(slot);
     },
     collect: function (scratch, slot, ctx) {
+      if (pictureNotChosen(slot)) return;
       if (slot.ratingView.problem) throw new Error(slot.ratingView.problem);
       writePath(scratch, ctx.config.path, slot.ratingView.value);
     }

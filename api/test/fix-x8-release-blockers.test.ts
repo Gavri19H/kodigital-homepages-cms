@@ -57,3 +57,19 @@ describe("FIX-X8 3: Publish row Save", () => {
     expect(publishFieldsScript).toContain("setTimeout(restoreFields, 0);");
   });
 });
+
+describe("FIX-X8 round 2: sizes checked after an upload; a picture choice waits for its picture", () => {
+  const pictures = widgetScript("ai-pictures");
+  it("Upload on the Picture row uploads that row's picture, then the picker shows its size against the box and its crop", () => {
+    expect(widgetScript("media")).toContain("dialog.chooseLibraryFiles(true);");
+    expect(pictures).toContain("if (slot.showPictureChecks) slot.showPictureChecks(target);");
+    expect(pictures).toContain("document.querySelector('iframe.studio-preview-canvas')");
+    expect(pictures).toContain("target.input.closest('[data-insp-entry=\"part-picture\"]')");
+  });
+  it("Avatar shows › A picture and Background › An image write nothing and refuse nothing until a picture is picked", () => {
+    expect(widgetScript("r6-p10-3")).toContain("if (pictureNotChosen(slot)) return;");
+    const flow = inspectorWidgets().map(def => def.source.kind === "script" ? def.source.script : "").join("\n");
+    expect(flow).not.toContain("invalid(view, 'Pick a background image from the media library.')");
+    expect(flow).toContain("Pick a background image from the media library. Nothing changes until you pick one.");
+  });
+});

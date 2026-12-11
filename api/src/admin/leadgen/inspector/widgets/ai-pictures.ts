@@ -638,6 +638,9 @@ const pictureLibraryScript = String.raw`
         // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
         if (result.ok && list.length === 1 && target && target === mediaPickTarget) {
           inspector.studio.applyMediaPick(result.item.storage_key);
+          // FIX-X8 (C-30 "Sizes are checked and pictures are cropped to their box"): the uploaded picture is now the
+          // row's picture. Show its stored size against its box and its crop, as for a picture already in place.
+          if (slot.showPictureChecks) slot.showPictureChecks(target);
         }
       }).then(function () {
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;
@@ -702,23 +705,34 @@ const pictureCropScript = String.raw`
     }
   }
 
-  function selectedPictureBox(node, row, key) {
-    var frame = document.getElementById('lg-studio-canvas-frame');
-    var doc = frame && frame.contentDocument;
+  function measurePictureBox(frame, node, row, key) {
+    var doc;
+    try { doc = frame && frame.contentDocument; } catch (e) { doc = null; }
     var host = doc && node && Array.prototype.find.call(doc.querySelectorAll('[data-component-type][data-question-id]'), function (el) {
       return el.getAttribute('data-question-id') === node.question_id;
     });
-    var screen = host && host.closest('[data-lg-section][data-lg-index]');
+    if (!host) return null;
+    var screen = host.closest('[data-lg-section][data-lg-index]');
     var firstScreen = screen ? screen.getAttribute('data-lg-index') === '0' : null;
-    if (host && row >= 0) host = host.querySelectorAll('[data-lg-choice]')[row];
+    if (row >= 0) host = host.querySelectorAll('[data-lg-choice]')[row];
     var img = host && Array.prototype.find.call(host.querySelectorAll('img'), function (el) {
       var src = el.getAttribute('src'), url = mediaSrc(key);
       return src === url || src === url.replace(/\s/g, encodeURIComponent);
     });
     var element = node && node.type === 'ImageBlock' && node.props && node.props.source !== 'auto_logo' ? host : img;
     var rect = element && element.getBoundingClientRect();
-    if (rect && rect.width > 0 && rect.height > 0) {
-      return { width: Math.round(rect.width), height: Math.round(rect.height), firstScreen: firstScreen };
+    return { width: rect ? Math.round(rect.width) : 0, height: rect ? Math.round(rect.height) : 0, firstScreen: firstScreen };
+  }
+
+  function selectedPictureBox(node, row, key) {
+    // FIX-X8: with the new inspector the section canvas frame can be hidden while the funnel preview beside the panel
+    // draws the screen; measure the picture's box in whichever of the two draws it.
+    var frames = [document.getElementById('lg-studio-canvas-frame'), document.querySelector('iframe.studio-preview-canvas')];
+    var firstScreen = null;
+    for (var i = 0; i < frames.length; i++) {
+      var measured = measurePictureBox(frames[i], node, row, key);
+      if (measured && measured.firstScreen !== null && firstScreen === null) firstScreen = measured.firstScreen;
+      if (measured && measured.width > 0 && measured.height > 0) return measured;
     }
     var size = node && node.design_overrides && node.design_overrides.size || {};
     var width = (node && node.layout && node.layout.width || size.width || {}).custom_px;
@@ -840,7 +854,10 @@ const pictureCropScript = String.raw`
       var local = !!key && !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(key);
       context = { node: node, key: key, row: row, site: site, local: local,
         editable: local && node && node.type === 'ImageBlock' && (!target || !target.input ||
-          target.input.id === 'lg-imageblock-media' || ref === pictureRef) };
+          target.input.id === 'lg-imageblock-media' || ref === pictureRef ||
+          // FIX-X8: the panel's own Picture row (a new upload is its picture before the part is collected).
+          !!(target.input.hasAttribute && target.input.hasAttribute('data-insp-media-key') &&
+            target.input.closest('[data-insp-entry="part-picture"]'))) };
       slot.cropRecord = node;
       paintChoices();
       summary.textContent = key ? 'Picture size unknown.' : 'No picture selected.';
@@ -1102,7 +1119,7 @@ const pictureReviewScript = String.raw`
       group.index = index;
       change.value = tile.change;
       var input = document.createElement('input');
-      var target = { input: input, onpick: function () {
+      var target = { input: input, aiTile: true, onpick: function () {
         if (group !== review || group.index !== index) return;
         tile.key = input.value;
         tile.state = 'ready';
@@ -1638,6 +1655,14 @@ registerInspectorWidget({
         // immediately, including when the operator switches tabs in one frame.
         if (index === 3 && typeof requestAnimationFrame === 'function') requestAnimationFrame(slot.loadPictureLibrary);
       }
+      slot.showPictureChecks = function (target) {
+        // An AI tile's own upload stays in Results until Use (its onpick shows the tile).
+        if (!inspector.studio || typeof inspector.studio.openMediaPicker !== 'function' || target.aiTile) return;
+        inspector.studio.openMediaPicker(target);
+        show(2);
+        // The canvas draws the new picture after this task; measure its box once it has.
+        setTimeout(function () { if (slot.pictureTab === 2 && !slot.classList.contains('lg-hidden')) slot.loadPictureChecks(); }, 400);
+      };
       Array.prototype.forEach.call(tabs, function (tab, index) {
         tab.addEventListener('click', function () { show(index); });
         tab.addEventListener('keydown', function (event) {
