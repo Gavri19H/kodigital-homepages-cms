@@ -27,12 +27,12 @@ export const KEYS_R6_P13: readonly KeyDef[] = [
   { id: "KR6-P13-11", record: checkout, path: "props.pay_look.load_on_open", type: "boolean (absent = true: the form loads when this screen opens)",
     owner: "9a", status: "new", backs: ["part-checkout/action/load-the-payment-form-only-when-this-screen-opens"] },
   // The Exit offer's pop-up section (section dyn_json.exit_offer, validated by dynamic/r6-p13/index.ts).
-  { id: "KR6-P13-12", record: "section", path: "exit_offer.appear", type: "enum: default / none / fade_up / rise / pop (absent = the funnel's pop-up motion)",
+  { id: "KR6-P13-12", record: "section", path: "dyn.exit_offer.appear", type: "enum: default / none / fade_up / rise / pop (absent = the funnel's pop-up motion)",
     owner: "9a", status: "new", backs: ["part-exit-offer/animation/how-it-appears"] },
-  { id: "KR6-P13-13", record: "section", path: "exit_offer.leave", type: "enum: fade / drop (absent = fade)",
+  { id: "KR6-P13-13", record: "section", path: "dyn.exit_offer.leave", type: "enum: fade / drop (absent = fade)",
     owner: "9a", status: "new", backs: ["part-exit-offer/animation/how-it-leaves"] },
-  { id: "KR6-P13-14", record: "section", path: "exit_offer.name", type: "string (1–60): popup_name on the pop-up's report events",
+  { id: "KR6-P13-14", record: "section", path: "dyn.exit_offer.name", type: "string (1–60): popup_name on the pop-up's report events",
     owner: "9a", status: "new", backs: ["part-exit-offer/action/name-in-reports"] },
-  { id: "KR6-P13-15", record: "section", path: "exit_offer.nudge", type: "object { x, y }: px, multiples of 4 within ±48 (absent = no offset)",
+  { id: "KR6-P13-15", record: "section", path: "dyn.exit_offer.nudge", type: "object { x, y }: px, multiples of 4 within ±48 (absent = no offset)",
     owner: "9a", status: "new", backs: ["part-exit-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way"] },
 ];

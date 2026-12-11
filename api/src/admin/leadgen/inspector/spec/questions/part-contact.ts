@@ -35,13 +35,15 @@ shared[showWhen] = {
   config: { ...rule.config, rows: { [showGroup]: "[data-rules-always-row], [data-rules-condition-fields]" } },
 };
 
-// The Contact tile has no stored type tag. Its three usual boxes may be reordered in the list.
+// The Contact tile has no stored type tag. Its three usual boxes may be reordered in the list. A Stack that stores
+// a layout of its own (slides / fold-out, sticky, scratch card) stays that container's entry whatever it holds.
 const contactBoxes = ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"];
+const plainStack = "&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch";
 const contactTypes: Record<string, string> = {};
 for (const first of contactBoxes) {
   for (const second of contactBoxes.filter(type => type !== first)) {
     const third = contactBoxes.find(type => type !== first && type !== second)!;
-    contactTypes[`Stack?children.0.type=${first}&children.1.type=${second}&children.2.type=${third}`] = entry;
+    contactTypes[`Stack?children.0.type=${first}&children.1.type=${second}&children.2.type=${third}${plainStack}`] = entry;
   }
 }
 

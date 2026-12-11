@@ -57,7 +57,7 @@ describe("the 32 P09 controls", () => {
     expect(KEYS_R6_P09.map(key => key.id)).toEqual(Array.from({ length: 17 }, (_, i) => `KR6-P09-${String(i + 1).padStart(2, "0")}`));
     for (const key of KEYS_R6_P09) {
       expect(key.backs.every(id => ids.includes(id)), key.id).toBe(true);
-      expect(key.record === "section" ? key.path.startsWith("popup_part.") : key.record === "part-type:GetApp").toBe(true);
+      expect(key.record === "section" ? key.path.startsWith("dyn.popup_part.") : key.record === "part-type:GetApp").toBe(true);
     }
   });
 });

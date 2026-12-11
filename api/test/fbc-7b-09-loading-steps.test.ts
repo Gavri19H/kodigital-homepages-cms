@@ -39,7 +39,8 @@ it("adds a neutral tile and requests the pack only for sections that contain Loa
   const tiles = dynLibraryTiles().filter(tile => tile.defaultType === type);
   expect(tiles).toHaveLength(1);
   expect(tiles[0]).toMatchObject({ label: "Loading steps", lane: pack, svg: expect.stringContaining("<svg") });
-  expect(tiles[0]!.defaultProps).toStrictEqual({ steps: ["Step one", "Step two"] });
+  // RULING C-16: a newly added Loading steps part gets the design's Speed "Slows at the end" written at creation.
+  expect(tiles[0]!.defaultProps).toStrictEqual({ steps: ["Step one", "Step two"], fill: { curve: "slows_end" } });
   const classic = { components: [{ type: "TextBlock", question_id: "old", props: { text: "Hello" } }] };
   const loading = { components: [toPublicComponent(part({ steps }))] };
   const config = (...sections: object[]) => ({ sections }) as LeadgenPublicConfig;

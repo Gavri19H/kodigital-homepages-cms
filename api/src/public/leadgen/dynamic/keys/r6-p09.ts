@@ -5,7 +5,7 @@ import type { KeyDef } from "./index";
 // SECTION (display_mode popup) in dyn_json.popup_part, validated by dynamic/r6-p09/model.ts validatePopupPart. Every key
 // is absent by default: an untouched part or pop-up keeps its bytes and today's drawing.
 const popup = (n: string, field: string, type: string, backs: string, drawnStart?: string): KeyDef => ({
-  id: `KR6-P09-${n}`, record: "section", path: `popup_part.${field}`, type, owner: "4", status: "new",
+  id: `KR6-P09-${n}`, record: "section", path: `dyn.popup_part.${field}`, type, owner: "4", status: "new",
   ...(drawnStart !== undefined && { drawnStart }), backs: [`part-popup/${backs}`],
 });
 

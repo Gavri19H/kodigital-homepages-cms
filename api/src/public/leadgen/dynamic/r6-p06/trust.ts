@@ -8,7 +8,7 @@ export const TRUST_DISPLAY_KEYS: readonly KeyDef[] = [
     owner: "4", status: "new", backs: ["part-trust/style/logo-height"] },
   { id: "KR6-P06-12", record: "part", path: "props.dyn.trust_look.logos", type: "list: logo picture and description",
     owner: "4", status: "new", backs: ["part-trust/content/logos"] },
-  { id: "KR6-P06-13", record: "part-type:LogoStrip", path: "props.dyn.trust_look.badges", type: "list: icon and badge text",
+  { id: "KR6-P06-13", record: "part", path: "props.dyn.trust_look.badges", type: "list: icon and badge text",
     owner: "4", status: "new", backs: ["part-trust/content/show", "part-trust/content/badges"] },
 ];
 

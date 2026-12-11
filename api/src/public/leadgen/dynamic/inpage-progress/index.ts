@@ -33,7 +33,9 @@ export function register(): void {
     dataName: "in-page progress steps stepper numbered dots bar segments down the page",
     label: "In-page progress",
     defaultType: "InPageProgress",
-    defaultProps: {},
+    // RULING C-16: a newly added part gets the design's Animation › Steps appear "One by one" written at creation;
+    // parts saved without it keep today's look (absent = today).
+    defaultProps: { dyn: { limit: { reveal: "one_by_one" } } },
     svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 12h4m4 0h4"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg>',
   });
 }

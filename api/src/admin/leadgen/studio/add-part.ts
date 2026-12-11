@@ -41,22 +41,21 @@ export function pushRecent(list: readonly string[], entryId: string): string[] {
 
 // Registration takes place after module initialization. This also lets a
 // pending type pick up its tile's real defaults as soon as its pack lands.
-function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"], designDefaults?: Record<string, unknown>): PartType {
+function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"]): PartType {
   return {
     type,
     get defaultProps() {
       ensureDynamicRegistered();
       const tile = dynLibraryTiles().find(item => item.defaultType === type && (!lane || item.lane === lane));
-      const props = tile?.defaultProps ?? fallbackProps;
-      return designDefaults ? { ...(props ?? {}), ...structuredClone(designDefaults) } : props;
+      return tile?.defaultProps ?? fallbackProps;
     },
   };
 }
 
 // RULING C-16: where the approved design's default differs from today's drawing, a NEWLY ADDED part gets the design's
-// value written at creation. Parts already saved without the setting keep today's look (absent = today).
-const LOADING_STEPS_DESIGN = { fill: { curve: "slows_end" } }; // Animation › Speed: "Slows at the end"
-const IN_PAGE_PROGRESS_DESIGN = { dyn: { limit: { reveal: "one_by_one" } } }; // Animation › Steps appear: "One by one"
+// value written at creation (Loading steps "Slows at the end", In-page progress "One by one"). The values live on the
+// registered library tiles (dynamic/loading-steps, dynamic/inpage-progress), so the Parts tab and the Studio palette
+// insert the same part. Parts already saved without the setting keep today's look (absent = today).
 
 const storedParts: Readonly<Record<string, PartType>> = {
   "part-button": { type: "ContinueButton" },
@@ -99,7 +98,7 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-slides": { type: "Stack", defaultProps: { dyn: { show_as: { mode: "slides" } } } },
   "part-foldout": { type: "Stack", defaultProps: { dyn: { show_as: { mode: "collapsible" } } } },
   "part-sticky": { type: "Stack", defaultProps: { dyn: { stick: { to: "bottom" } } } },
-  "part-loading-steps": dynamicTile("LoadingSteps", undefined, undefined, LOADING_STEPS_DESIGN),
+  "part-loading-steps": dynamicTile("LoadingSteps"),
   "part-ring-loader": { type: "Visual", defaultProps: defaultVisualProps("ring") },
   "part-line-chart": { type: "Visual", defaultProps: defaultVisualProps("line") },
   "part-bars-chart": { type: "Visual", defaultProps: defaultVisualProps("bars") },
@@ -108,7 +107,7 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-rating": dynamicTile("Rating"),
   "part-reviews": dynamicTile("Reviews"),
   "part-timer": dynamicTile("Timer"),
-  "part-in-page-progress": dynamicTile("InPageProgress", undefined, undefined, IN_PAGE_PROGRESS_DESIGN),
+  "part-in-page-progress": dynamicTile("InPageProgress"),
   "part-scratch": { type: "Stack", defaultProps: { dyn: { scratch: { cover: "brand_primary" } } } },
   "part-plan-stages": dynamicTile("PlanStages"),
   "part-story": dynamicTile("Story"),

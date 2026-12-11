@@ -198,7 +198,8 @@ it.each([
   [contact, "Labels above", "label_above"], [contact, "Labels inside", "labels_inside"], [contact, "Underline", "underline"],
 ] as const)("round-trips %s untouched and saves only the %s look", (entry, option, stored) => {
   const { content, node } = entry === grid ? starterGrid() : copiedContact();
-  expect(engine.entryForNode(node)).toBe(entry === grid ? grid : "part-group");
+  // P04 H4 (integration brief step 20): a saved three-box Contact Stack reopens as Contact.
+  expect(engine.entryForNode(node)).toBe(entry === grid ? grid : contact);
   expect(validateSectionContent(content).errors).toEqual([]);
   const original = entry === contact ? section43.content_json : JSON.stringify(content);
   const ui = openPart(entry, content, node);

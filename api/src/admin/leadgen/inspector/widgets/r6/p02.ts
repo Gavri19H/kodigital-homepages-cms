@@ -4,7 +4,6 @@ import { splitLinked, isSafeLinkUrl } from "../../../../../public/leadgen/dynami
 import { embedFn } from "../../../embed-fn";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 
-import { unitLabels, startUnit } from "../../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { groups as multiUnitGroups } from "../../../dynamic/l2/units";
 import { registerInspectorWidget } from "../../adapter";
 
@@ -54,37 +53,47 @@ const sectionContextReaders = String.raw`  // Use the same two admin readers as 
   }
 `;
 
-// This script runs in the Studio browser. The Workers module only serializes it.
-const installMultiUnitCanvas = String.raw`(function (names, first, css) {
-    const frame = document.getElementById("lg-studio-canvas-frame");
+// This script runs in the Studio browser. The Workers module only serializes it. It is written with the inspector
+// script's ES5 tokens (no const/let/arrows/template literals: inspector-engine-client inline-script gate); the unit
+// names and starting unit come from units-math.ts through ES5 twins checked against it in r6-P02 tests.
+export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
+    var frame = document.getElementById("lg-studio-canvas-frame");
     if (!frame)
         return;
-    const inspector = window.__LG_INSPECTOR__;
-    let region = null;
-    let observer;
-    const painted = new WeakSet();
+    var inspector = window.__LG_INSPECTOR__;
+    var region = null;
+    var observer;
+    var painted = new WeakSet();
+    function read(node, path) {
+        for (var i = 0; i < path.length; i++) {
+            if (node === null || node === undefined) return undefined;
+            node = node[path[i]];
+        }
+        return node;
+    }
     function draw() {
-        if (!region || !inspector.studio?.draftSection)
+        if (!region || !inspector.studio || !inspector.studio.draftSection)
             return;
-        const hosts = Array.from(region.querySelectorAll('[data-component-type="MultiChoiceCardGroup"]')).filter(host => !painted.has(host));
+        var hosts = Array.prototype.filter.call(region.querySelectorAll('[data-component-type="MultiChoiceCardGroup"]'), function (host) { return !painted.has(host); });
         if (!hosts.length)
             return;
-        const nodes = [];
+        var nodes = [];
         function visit(branch) {
-            for (const node of branch) {
-                nodes.push(node);
-                if (node.children)
-                    visit(node.children);
+            for (var i = 0; i < branch.length; i++) {
+                nodes.push(branch[i]);
+                if (branch[i].children)
+                    visit(branch[i].children);
             }
         }
         visit(inspector.studio.draftSection().content.components);
-        const doc = frame.contentDocument;
-        const country = navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i)?.[1];
-        const fieldUnits = new Map(nodes.map(node => [node.internal_field, node.props?.dyn?.choice_units || node.props?.dyn?.units]));
+        var doc = frame.contentDocument;
+        var countryMatch = navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i);
+        var country = countryMatch ? countryMatch[1] : undefined;
+        var fieldUnits = new Map(nodes.map(function (node) { return [node.internal_field, read(node, ["props", "dyn", "choice_units"]) || read(node, ["props", "dyn", "units"])]; }));
         function startingUnit(units, visited) {
-            const source = fieldUnits.get(units.follow);
+            var source = fieldUnits.get(units.follow);
             if (units.follow && source && !visited.has(units.follow)) {
-                const a = names(units), b = names(source);
+                var a = names(units), b = names(source);
                 if (a.a === b.a && a.b === b.b) {
                     visited.add(units.follow);
                     return startingUnit(source, visited);
@@ -92,34 +101,36 @@ const installMultiUnitCanvas = String.raw`(function (names, first, css) {
             }
             return first(units, country);
         }
-        for (const host of hosts) {
-            const part = nodes.find(node => node.question_id === host.getAttribute("data-question-id"));
-            const units = part?.props?.dyn?.choice_units;
+        hosts.forEach(function (host) {
+            var part = nodes.find(function (node) { return node.question_id === host.getAttribute("data-question-id"); });
+            var units = read(part, ["props", "dyn", "choice_units"]);
             if (!units || (units.pair === "custom" && !units.custom))
-                continue;
+                return;
             painted.add(host);
             if (!doc.getElementById("lg-studio-multi-units-css")) {
-                const style = doc.createElement("style");
+                var style = doc.createElement("style");
                 style.setAttribute("id", "lg-studio-multi-units-css");
                 style.textContent = css;
                 doc.head.appendChild(style);
             }
-            const captions = names(units);
-            const controls = [];
+            var captions = names(units);
+            var controls = [];
             // Keep the real label in place for Studio's existing double-click-to-edit.
-            const labels = Array.from(host.querySelectorAll("[data-lg-choice]")).flatMap(card => {
-                const title = card.querySelector(".lg-card-title");
-                const alt = units.labels?.[card.getAttribute("data-lg-choice")];
-                return title && alt !== undefined ? [{ title, alt }] : [];
+            var labels = [];
+            Array.prototype.forEach.call(host.querySelectorAll("[data-lg-choice]"), function (card) {
+                var title = card.querySelector(".lg-card-title");
+                var alt = units.labels ? units.labels[card.getAttribute("data-lg-choice")] : undefined;
+                if (title && alt !== undefined) labels.push({ title: title, alt: alt });
             });
             function show(unit) {
-                controls.forEach(button => button.setAttribute("aria-pressed", String(button.getAttribute("data-l2-unit") === unit)));
-                for (const { title, alt } of labels) {
-                    const other = title.parentNode.querySelector("[data-p02-alt-label]");
+                controls.forEach(function (button) { button.setAttribute("aria-pressed", String(button.getAttribute("data-l2-unit") === unit)); });
+                labels.forEach(function (label) {
+                    var title = label.title;
+                    var other = title.parentNode.querySelector("[data-p02-alt-label]");
                     if (unit === "b" && !other) {
-                        const copy = title.cloneNode(false);
+                        var copy = title.cloneNode(false);
                         copy.setAttribute("data-p02-alt-label", "");
-                        copy.textContent = alt;
+                        copy.textContent = label.alt;
                         title.setAttribute("data-p02-base-label", "");
                         title.parentNode.insertBefore(copy, title.nextSibling);
                     }
@@ -127,37 +138,37 @@ const installMultiUnitCanvas = String.raw`(function (names, first, css) {
                         title.removeAttribute("data-p02-base-label");
                         other.parentNode.removeChild(other);
                     }
-                }
+                });
             }
             if (units.switch_look !== "hidden") {
-                const wrap = doc.createElement("div"), toggle = doc.createElement("span");
+                var wrap = doc.createElement("div"), toggle = doc.createElement("span");
                 wrap.setAttribute("data-l2-choice-units", "");
                 toggle.setAttribute("data-l2-units", units.switch_look === "text_links" ? "text_links" : "");
                 wrap.appendChild(toggle);
-                for (const unit of ["a", "b"]) {
-                    const button = doc.createElement("button");
+                ["a", "b"].forEach(function (unit) {
+                    var button = doc.createElement("button");
                     button.type = "button";
                     button.setAttribute("data-l2-unit", unit);
                     button.textContent = captions[unit];
-                    button.addEventListener("click", event => { event.stopPropagation(); show(unit); });
+                    button.addEventListener("click", function (event) { event.stopPropagation(); show(unit); });
                     if (unit === "b" && units.switch_look === "text_links")
                         toggle.appendChild(doc.createTextNode(" · "));
                     toggle.appendChild(button);
                     controls.push(button);
-                }
-                const headline = units.switch_place === "under_headline" ? (host.closest("[data-lg-section]") || region).querySelector(".lg-headline") : null;
+                });
+                var headline = units.switch_place === "under_headline" ? (host.closest("[data-lg-section]") || region).querySelector(".lg-headline") : null;
                 if (headline)
                     headline.parentNode.insertBefore(wrap, headline.nextSibling);
                 else
                     host.parentNode.insertBefore(wrap, host);
             }
             show(startingUnit(units, new Set()));
-        }
+        });
     }
     function bind() {
-        const next = frame.contentDocument?.getElementById("lg-studio-canvas-render") ?? null;
+        var next = (frame.contentDocument && frame.contentDocument.getElementById("lg-studio-canvas-render")) || null;
         if (region !== next) {
-            observer?.disconnect();
+            if (observer) observer.disconnect();
             region = next;
             if (region && typeof MutationObserver !== "undefined") {
                 observer = new MutationObserver(draw);
@@ -170,6 +181,17 @@ const installMultiUnitCanvas = String.raw`(function (names, first, css) {
     inspector.on("populate", bind);
     bind();
 })`;
+// ES5 twins of units-math.ts unitLabels / startUnit for the browser script above (same results, see r6-P02 tests).
+export const unitLabelsEs5 = String.raw`function (units) {
+    if (units.pair === "kg_lbs") return { a: "kg", b: "lbs" };
+    if (units.pair === "cm_ftin") return { a: "cm", b: "ft + in" };
+    return { a: units.custom.a, b: units.custom.b };
+  }`;
+export const startUnitEs5 = String.raw`function (units, country) {
+    if (units.start !== "country") return units.start;
+    var countries = units.b_countries || ["US", "LR", "MM"];
+    return typeof country === "string" && countries.indexOf(country.toUpperCase()) !== -1 ? "b" : "a";
+  }`;
 const canvasUnitCss = `
 [data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
 [data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))}
@@ -191,7 +213,7 @@ registerInspectorWidget({
     kind: "script",
     html: () => "",
     script: `
-  ${installMultiUnitCanvas}(${embedFn(unitLabels)}, ${embedFn(startUnit)}, ${JSON.stringify(canvasUnitCss)});
+  ${installMultiUnitCanvas}(${unitLabelsEs5}, ${startUnitEs5}, ${JSON.stringify(canvasUnitCss)});
   ${sectionContextReaders}
   var unitsPath = 'props.dyn.choice_units';
   var groupPaths = { order: 'props.dyn.answer_order', look: 'props.dyn.choice_look', style: 'props.dyn.multi_style' };

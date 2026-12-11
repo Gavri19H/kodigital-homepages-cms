@@ -8,8 +8,9 @@ import { sectionThemeLinksScript } from "../../../../../public/leadgen/dynamic/r
 import { nativeQuotePanelsScript } from "../../../../../public/leadgen/dynamic/r6-p15/native-quote-panels";
 
 function inspectorScreenScript(): string {
-  const guarded = CATALOGUE.find(entry => entry.id === "existing-funnels")!.controls.find(control => control.id === asksFirst)!;
-  const guardRows = (guarded.drawn as { items: string[] }).items.map(item => [item]);
+  // A catalogue without the Existing funnels screen (an inspector page built for other entries) lists no guarded rows.
+  const guarded = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(control => control.id === asksFirst);
+  const guardRows = ((guarded?.drawn as { items?: string[] } | undefined)?.items ?? []).map(item => [item]);
 
   return `
   var inspector = window.__LG_INSPECTOR__;

@@ -26,10 +26,11 @@ function variantDrawings(): Record<string, string> {
   function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
     return controls.flatMap(control => control.items ? leaves(control.items) : [control]);
   }
-  return Object.fromEntries(Object.entries(variantIds).map(([mode, id]) => {
-    const entry = CATALOGUE.find(entry => entry.id === id.split("/")[0])!;
-    const control = leaves(entry.controls).find(control => control.id === id)!;
-    return [mode, renderControl(control, { kind: "scalar", owner: "part", path: "props", key: "existing:props" })];
+  // A catalogue without the entry (an inspector page built for other entries) draws no variant for it.
+  return Object.fromEntries(Object.entries(variantIds).flatMap(([mode, id]) => {
+    const entry = CATALOGUE.find(entry => entry.id === id.split("/")[0]);
+    const control = entry && leaves(entry.controls).find(control => control.id === id);
+    return control ? [[mode, renderControl(control, { kind: "scalar", owner: "part", path: "props", key: "existing:props" })]] : [];
   }));
 }
 

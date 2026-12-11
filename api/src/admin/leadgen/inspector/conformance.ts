@@ -258,11 +258,12 @@ function sampleForType(type: string, mapKey: string, entry: string, tileProps?: 
     if (Object.keys(props).length) node.props = props;
   }
   // A "children.N.type=T&…" key (a stored group told apart by its boxes, e.g. Contact) needs every term:
-  // each named box is built from its own type's sample, with its own ids.
+  // each named box is built from its own type's sample, with its own ids; a "!path" term leaves the path absent.
   const terms = mapKey.startsWith(type + "?") ? mapKey.slice(type.length + 1).split("&") : [];
   if (terms.length > 1 && terms.some(term => /^children\.\d+\.type=/.test(term))) {
     const children: Part[] = [];
     for (const term of terms) {
+      if (term.startsWith("!")) continue; // "!path" = the path stays absent on the sample
       const at = term.indexOf("=");
       const box = /^children\.(\d+)\.type$/.exec(term.slice(0, at));
       if (!box) { node = withValue(node, term.slice(0, at), term.slice(at + 1)); continue; }

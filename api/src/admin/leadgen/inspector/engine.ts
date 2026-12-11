@@ -58,21 +58,27 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
     Object.keys(typeMap).forEach(function (key) {
       if (key.indexOf(prefix) !== 0) return;
       // "a=x&b=y" needs every predicate. It ranks as equality only if all are, by the paths' summed length.
+      // "!a" needs the path absent (a plain container: Contact's three boxes in a Stack with no layout of its own).
       var terms = key.slice(prefix.length).split("&");
       var rank = terms.every(function (term) { return term.indexOf("=") >= 0; }) ? 2 : 1;
       var length = 0;
       for (var i = 0; i < terms.length; i++) {
-        var equals = terms[i]!.indexOf("=");
-        if (equals === 0 || !terms[i]) return;
-        length += equals < 0 ? terms[i]!.length : equals;
+        var absent = terms[i]!.charAt(0) === "!";
+        var path = absent ? terms[i]!.slice(1) : terms[i]!;
+        var equals = path.indexOf("=");
+        if (equals === 0 || !path || (absent && equals > 0)) return;
+        length += equals < 0 ? path.length : equals;
       }
       if (rank < bestRank || (rank === bestRank && length <= bestLength)) return;
       var matches = terms.every(function (term) {
+        var absent = term.charAt(0) === "!";
+        if (absent) term = term.slice(1);
         var equals = term.indexOf("=");
         var value = term.slice(0, equals < 0 ? undefined : equals).split(".").reduce<unknown>(function (parent, field) {
           return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
             ? (parent as Record<string, unknown>)[field] : undefined;
         }, node);
+        if (absent) return value === undefined;
         if (value === undefined) return false;
         return equals < 0 ? value !== null && value !== false : String(value) === term.slice(equals + 1);
       });
