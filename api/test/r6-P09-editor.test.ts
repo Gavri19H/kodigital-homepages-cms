@@ -7,7 +7,24 @@ import { afterAll, afterEach, expect, it, vi } from "vitest";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+
+// X7 (ruling C-30: "+ Value" beside every visitor text box, "It shows as a chip, never as code"): the editor places
+// "+ Value", "Format of a value…" and the chip cover right after the box with insertAdjacentElement("afterend"),
+// which mini-dom lacks; give the boxes and created elements the browser's method (only "afterend" is used).
+function placeAfter(document: MiniDocument): void {
+  function insertAdjacentElement(this: MiniNode, position: string, sibling: MiniNode) {
+    expect(position).toBe("afterend");
+    const parent = this.parentNode!;
+    sibling.parentNode?.removeChild(sibling);
+    parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, sibling);
+    sibling.parentNode = parent;
+    return sibling;
+  }
+  for (const box of document.querySelectorAll("input, textarea")) Object.assign(box, { insertAdjacentElement });
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
+}
 
 const root = "./fixtures/prod-config-fixture/";
 const read = (file: string) => {
@@ -63,6 +80,7 @@ function studio(quoteId: number | null) {
   { live: true, sectionPublicId: row.public_id, quoteId: quoteId ?? (null as unknown as number) });
   const document = miniDocument(html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
     + JSON.stringify(blob).replace(/</g, "\\u003c") + "</script>");
+  placeAfter(document);
   const api = "/api/admin/leadgen";
   const sectionUrl = api + "/sections/" + row.public_id;
   let rules = storedRules;

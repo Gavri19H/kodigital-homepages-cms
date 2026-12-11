@@ -7,12 +7,13 @@ import { checkConformance, formatProblems } from "../src/admin/leadgen/inspector
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { spec as button } from "../src/admin/leadgen/inspector/spec/parts-button";
 import { QUESTION_TILES, spec as questions } from "../src/admin/leadgen/inspector/spec/parts-questions";
+import { VALUE_ANCHOR_SUFFIX } from "../src/admin/leadgen/inspector/value-fields";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -76,12 +77,28 @@ it("accounts for every control of all 21 entries once and passes conformance on 
   expect(problems, formatProblems(problems)).toEqual([]);
 });
 
-it.each([[grid, 32], [contact, 25]] as const)("draws all %s controls in catalogue order and explains pending rows", (entry, count) => {
+// X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
+// "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
+// The question group's visitor texts need that store; the contact group draws none.
+function withValueStore(entry: string, ids: readonly string[]): string[] {
+  const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
+  return [...ids.slice(0, split), entry + VALUE_ANCHOR_SUFFIX, ...ids.slice(split)];
+}
+function expectHiddenValueStore(rows: readonly MiniNode[], entry: string): void {
+  const stores = rows.filter(row => row.hasAttribute("data-insp-values-anchor"));
+  expect(stores.map(row => row.getAttribute("data-insp-control"))).toEqual([entry + VALUE_ANCHOR_SUFFIX]);
+  expect(stores[0]!.hidden).toBe(true);
+  expect(stores[0]!.querySelector('[data-insp-widget-slot="values"]')).not.toBeNull();
+}
+
+it.each([[grid, 32, true], [contact, 25, false]] as const)("draws all %s controls in catalogue order and explains pending rows", (entry, count, valueStore) => {
   const ids = engine.allControlsOf([entry]);
   const html = engine.renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [entry] });
   const fields = miniDocument(html).querySelectorAll("[data-insp-control]");
   expect(ids).toHaveLength(count);
-  expect(fields.map(field => field.getAttribute("data-insp-control"))).toEqual(ids);
+  expect(fields.map(field => field.getAttribute("data-insp-control"))).toEqual(valueStore ? withValueStore(entry, ids) : ids);
+  if (valueStore) expectHiddenValueStore(fields, entry);
+  else expect(fields.filter(field => field.hasAttribute("data-insp-values-anchor"))).toEqual([]);
   const pending = questions.pending.filter(id => ids.includes(id));
   for (const id of pending) expect(remaining[entry]).toContain(id.split("/").at(-1));
   expect(fields.filter(field => field.hasAttribute("data-insp-pending")).map(field => field.getAttribute("data-insp-control"))).toEqual(pending);

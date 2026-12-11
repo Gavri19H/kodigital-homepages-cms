@@ -12,7 +12,24 @@ import { validateSectionContent, type LeadgenComponentNode as Part } from "../sr
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../src/public/leadgen/dynamic/l3/options";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+
+// X7 (ruling C-30: "+ Value" beside every visitor text box, "It shows as a chip, never as code"): the editor places
+// "+ Value", "Format of a value…" and the chip cover right after the box with insertAdjacentElement("afterend"),
+// which mini-dom lacks; give the boxes and created elements the browser's method (only "afterend" is used).
+function placeAfter(document: MiniDocument): void {
+  function insertAdjacentElement(this: MiniNode, position: string, sibling: MiniNode) {
+    expect(position).toBe("afterend");
+    const parent = this.parentNode!;
+    sibling.parentNode?.removeChild(sibling);
+    parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, sibling);
+    sibling.parentNode = parent;
+    return sibling;
+  }
+  for (const box of document.querySelectorAll("input, textarea")) Object.assign(box, { insertAdjacentElement });
+  const create = document.createElement;
+  document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
+}
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -291,6 +308,7 @@ function studio(components: Part[], saveButton = true) {
   // INT-M19 gate fix: 1874574f (L1-29 Save guard) paints the top bar Save, which the served page always renders.
   const document = miniDocument('<html><body><script type="application/json" id="lg-section-data">' +
     JSON.stringify(view).replace(/</g, "\\u003c") + '</script>' + (saveButton ? '<button type="button" id="lg-section-save">Save</button>' : "") + '<div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
+  placeAfter(document);
   const api: { inspector: Inspector; saveBody(): { content_json: string } } = studioScript.runInNewContext({
     document, window: { document, location: {}, confirm: () => true, addEventListener() {} }, URLSearchParams,
     MutationObserver: class { observe() {} disconnect() {} },

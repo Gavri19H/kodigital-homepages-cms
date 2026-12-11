@@ -7,13 +7,14 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { allControlsOf, entryForNode, inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-questions";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
+import { VALUE_ANCHOR_SUFFIX } from "../src/admin/leadgen/inspector/value-fields";
 import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/widgets";
 import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -52,6 +53,19 @@ function edit(node: LeadgenComponentNode, label: string, value: unknown) {
   touch(state, id);
   return collect(state, bindings, control => control === id ? value : unexpected(control), unexpected);
 }
+// X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
+// "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
+function withValueStore(entry: string, ids: readonly string[]): string[] {
+  const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
+  return [...ids.slice(0, split), entry + VALUE_ANCHOR_SUFFIX, ...ids.slice(split)];
+}
+function expectHiddenValueStore(rows: readonly MiniNode[], entry: string): void {
+  const stores = rows.filter(row => row.hasAttribute("data-insp-values-anchor"));
+  expect(stores.map(row => row.getAttribute("data-insp-control"))).toEqual([entry + VALUE_ANCHOR_SUFFIX]);
+  expect(stores[0]!.hidden).toBe(true);
+  expect(stores[0]!.querySelector('[data-insp-widget-slot="values"]')).not.toBeNull();
+}
+
 function phonePanel() {
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: [entry.id] });
   return miniDocument(`<html><head></head><body>${html}</body></html>`);
@@ -73,7 +87,8 @@ it("draws all 48 catalogue controls in order and claims each exactly once with a
   for (const [id, shared] of Object.entries(std(entry.id))) expect(bindings[id], id).toEqual(shared);
 
   const rows = phonePanel().querySelector(`[data-insp-entry="${entry.id}"]`)!.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(ids);
+  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry.id, ids));
+  expectHiddenValueStore(rows, entry.id);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
 });
 
