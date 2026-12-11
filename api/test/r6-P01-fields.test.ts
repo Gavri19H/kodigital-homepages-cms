@@ -133,6 +133,8 @@ it.each([choice, picture])("releases only the question label override on $type",
   expect(editor.saved()).toEqual({ changed: false, paths: [], record: part });
   editor.button("Show above the answers").click();
   const expected = structuredClone(part); delete expected.props!.dyn!.choice_look;
+  // C-31 item 4 (X1/X9): a removal also drops the props.dyn it leaves empty (never saved as {}); props itself stays.
+  if (!Object.keys(expected.props!.dyn!).length) delete expected.props!.dyn;
   expect(editor.saved().record).toEqual(expected);
   expect(check(expected)).toEqual([]);
   part.props.dyn!.choice_look!.phone_cols = 2;

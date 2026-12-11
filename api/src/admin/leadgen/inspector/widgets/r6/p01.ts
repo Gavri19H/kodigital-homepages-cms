@@ -6,7 +6,10 @@ import { groups as unitsGroups } from "../../../dynamic/l2/units";
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
 import type { CatalogueControl } from "../../types";
-import { CHOICE_UNIT_BLOCKS, CHOICE_UNIT_OPTIONS, CHOICE_UNITS_PATH, IDS } from "./p01-ids";
+import { CHOICE_UNIT_BLOCKS, CHOICE_UNIT_OPTIONS, CHOICE_UNITS_PATH, IDS, PICTURE_LOOK_NEW_PART, PICTURE_LOOK_VALUES } from "./p01-ids";
+// FULL-INT3: the constants live in the side-effect-free ids module (engine.ts reads PICTURE_LOOK_NEW_PART without
+// registering these widgets out of the widget index order).
+export { PICTURE_LOOK_NEW_PART };
 import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
 
 // P01 answer looks: the catalogue's own picture options for the four look pickers this widget draws.
@@ -54,18 +57,6 @@ const CHOICE_LOOKS: Record<string, { type: string; look?: string; tall?: true }>
   "Picture on the right": { type: "ButtonAnswerGroup", look: "picture_right" },
   Pills: { type: "ButtonAnswerGroup", look: "pills" },
 };
-const PICTURE_LOOK_VALUES: Record<string, string> = {
-  "Photo with label bar": "photo_band", "Round photo rising above": "round_pop", "Label on the photo": "label_over",
-  "Label under the photo": "label_under", "Small icon": "small_icon", "Picture on the right": "picture_right",
-};
-// X9 (ruling C-33, with C-31): no catalogue look draws today's plain tile (FIX-X1 c29 shots), so a part with no look
-// stored shows no Look pressed. A NEW picture-answers part is created with the catalogue default look written
-// (engine seedNewPart); picking it on an existing part writes it.
-export const PICTURE_LOOK_NEW_PART: Readonly<{ look: string }> = (() => {
-  const drawn = CATALOGUE.map(entry => findControl(entry.controls, "part-picture-answers/style/look")).find(Boolean)?.drawn;
-  if (typeof drawn !== "string" || !Object.hasOwn(PICTURE_LOOK_VALUES, drawn)) throw new Error("P01: picture look default is not a look");
-  return { look: PICTURE_LOOK_VALUES[drawn]! };
-})();
 const PICKED_VALUES: Record<string, string> = { Filled: "wash", Outline: "outline", "Tick mark": "mark", "Funnel default": "" };
 const PHONE_COLS: Record<string, number> = { "1 per row": 1, "2 per row": 2 };
 

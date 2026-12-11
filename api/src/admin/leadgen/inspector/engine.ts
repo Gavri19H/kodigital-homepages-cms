@@ -32,7 +32,7 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
-import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01";
+import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";

@@ -1,3 +1,6 @@
+import { CATALOGUE } from "../../catalogue.generated";
+import type { CatalogueControl } from "../../types";
+
 export const IDS: readonly string[] = ["r6-p01", "r6-p01-2", "r6-p01-3"];
 
 export const CHOICE_UNITS_PATH = "props.dyn.choice_units";
@@ -33,3 +36,24 @@ export function pickedAnswerLookBinding(id: string) {
     config: { use: "picked-look" },
   };
 }
+
+function findCatalogueControl(controls: readonly CatalogueControl[], id: string): CatalogueControl | undefined {
+  for (const control of controls) {
+    if (control.id === id) return control;
+    const inner = control.items && findCatalogueControl(control.items, id);
+    if (inner) return inner;
+  }
+}
+export const PICTURE_LOOK_VALUES: Record<string, string> = {
+  "Photo with label bar": "photo_band", "Round photo rising above": "round_pop", "Label on the photo": "label_over",
+  "Label under the photo": "label_under", "Small icon": "small_icon", "Picture on the right": "picture_right",
+};
+
+// X9 (ruling C-33, with C-31): no catalogue look draws today's plain tile (FIX-X1 c29 shots), so a part with no look
+// stored shows no Look pressed. A NEW picture-answers part is created with the catalogue default look written
+// (engine seedNewPart); picking it on an existing part writes it.
+export const PICTURE_LOOK_NEW_PART: Readonly<{ look: string }> = (() => {
+  const drawn = CATALOGUE.map(entry => findCatalogueControl(entry.controls, "part-picture-answers/style/look")).find(Boolean)?.drawn;
+  if (typeof drawn !== "string" || !Object.hasOwn(PICTURE_LOOK_VALUES, drawn)) throw new Error("P01: picture look default is not a look");
+  return { look: PICTURE_LOOK_VALUES[drawn]! };
+})();
