@@ -425,8 +425,9 @@ describe("Checkout screen hooks", () => {
     const errors = vi.spyOn(console, "error");
     await vi.importActual("../src/public/leadgen/dynamic/l10/client/pack");
     // preloadStripe sets the link's rel / as / href properties (the visitor DOM here keeps them as plain fields).
-    const preloads = ((document as unknown as MiniNode).head?.children ?? [])
-      .map(link => link as unknown as { rel?: string; href?: string })
+    const head = (globalThis as unknown as { document: MiniNode }).document.querySelector("head")!;
+    const preloads = head.children
+      .map((link: MiniNode) => link as unknown as { rel?: string; href?: string })
       .filter(link => link.rel === "preload" && link.href === "https://js.stripe.com/v3/");
     expect(preloads).toHaveLength(count);
     expect(errors.mock.calls.filter(call => String(call[0]).includes("l10 boot"))).toEqual([]);

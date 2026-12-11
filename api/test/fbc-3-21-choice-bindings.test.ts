@@ -5,6 +5,7 @@ import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import * as engine from "../src/admin/leadgen/inspector/engine";
+import { studioSectionBootstrap } from "../src/admin/leadgen/inspector/studio-records";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-questions";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
@@ -106,6 +107,7 @@ it("accounts for every catalogue control once, preserves the shared bindings, an
     const binding = spec.bindings[item.id];
     if (binding?.kind !== "scalar" || !item.options?.length) continue;
     const labels = binding.valueMap?.map(pair => pair.option) ?? [];
+    labels.push(...(binding.unavailable ?? []));
     expect(new Set(labels).size, item.id).toBe(labels.length);
     const mapped = new Set(labels);
     if (binding.absentOption !== undefined) mapped.add(binding.absentOption);
@@ -164,7 +166,7 @@ function openStudio({ row, content, node }: ReturnType<typeof copiedChoice>) {
     html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0,
       required_missing_total: 0 }, "", false, 0, false, [], { sectionPublicId: row.public_id, live: false, quoteId: null });
   } finally { panels.mockRestore(); }
-  const data = JSON.stringify(view).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ ...view, ...studioSectionBootstrap({ public_id: row.public_id }) }).replace(/</g, "\\u003c");
   const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${data}</script></body></html>`);
   const beforePaint = SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint");
   expect(beforePaint).toBeGreaterThan(0);
@@ -193,8 +195,8 @@ it.each(cases)("selects a copied $type without adding a section request for offe
   const copy = copiedChoice(example);
   const studio = openStudio(copy);
   const label = "Where the answer goes";
-  expect(spec.pendingReasons?.[control(label)]).toContain("NEEDS: lane 1");
-  expect(studio.field(label).hasAttribute("data-insp-pending")).toBe(true);
+  expect(spec.bindings[control(label)]).toMatchObject({ widget: "offer-map", owner: "section", owns: ["answer_maps"] });
+  expect(studio.field(label).querySelector("[data-studio-inspector-mapping]")).toBeTruthy();
   expect(studio.collect()).toBe(copy.row.content_json);
   expect(studio.requestsSinceSelection()).not.toContain(`/api/admin/leadgen/sections/${copy.row.public_id}`);
 });
@@ -399,9 +401,8 @@ it("preserves sibling layout settings when choosing a phone column count or retu
   const savedLook = { look: "list_circles", label: "hidden" };
   node.props = { ...node.props, dyn: { choice_look: savedLook } };
   const { inspector, field } = open(node, row.public_id);
-  const columns = field("On phones").querySelector('[data-l2="look-phone-cols"]')!;
-  columns.value = "2";
-  columns.fire("change");
+  // C-12: catalogue On phones chips (replaces the pre-catalogue [data-l2="look-phone-cols"] drop-down).
+  field("On phones").querySelector('[data-insp-option="2 per row"]')!.click();
   const edited = inspector.collect(node);
   expect(edited.record.props?.dyn).toEqual({ choice_look: { ...savedLook, phone_cols: 2 } });
   expect(inspector.changes().map(change => change.path)).toEqual(["props.dyn.choice_look"]);
@@ -409,9 +410,8 @@ it("preserves sibling layout settings when choosing a phone column count or retu
   expect(validateSectionContent(content).errors).toEqual([]);
   expect(renderComponent(edited.record, defaultFunnelDesign)).toContain('data-l2-look="list_circles"');
   const again = open(edited.record, row.public_id);
-  const inherited = again.field("On phones").querySelector('[data-l2="look-phone-cols"]')!;
-  inherited.value = "";
-  inherited.fire("change");
+  // C-12: catalogue On phones chips.
+  again.field("On phones").querySelector('[data-insp-option="Same as above"]')!.click();
   expect(again.inspector.collect(edited.record)).toEqual({ changed: true, record: node });
   expect(again.inspector.changes().map(change => change.path)).toEqual(["props.dyn.choice_look"]);
 });
