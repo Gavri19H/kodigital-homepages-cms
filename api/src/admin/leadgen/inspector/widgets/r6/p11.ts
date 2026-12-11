@@ -630,6 +630,8 @@ registerInspectorWidget({
         if (!button) return;
         view.toast.look = button.getAttribute('data-r6-toast-look');
         toastShow(view);
+        // FULL-FP: a picked look is an edit of the part (Save turns on, collect writes it).
+        toastEdit(view);
       });
       var panelEl = slot.closest('[data-insp-entry]');
       if (panelEl) panelEl.addEventListener('focusin', function (event) {
