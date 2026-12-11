@@ -9,7 +9,6 @@
 // via ui.ts's apiJson. Inline scripts are strict ES5 (layout.ts constraint,
 // asserted by the ES5 parse test). Every author value is escapeHtml-escaped.
 
-import { lazyWidgetChunkVersion } from "./inspector/adapter";
 import {
   escapeHtml,
   renderListPager,
@@ -1103,8 +1102,6 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     quoteId: quoteId || null,
     live,
     ...(previewThemeId !== undefined && { themeId: previewThemeId }),
-    // FULL-FD: the full-editor widgets load after the Studio opens (one cached chunk per version).
-    lazyWidgetsUrl: "/api/admin/leadgen/inspector-widgets.js?v=" + lazyWidgetChunkVersion(),
   } : undefined;
   // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
   const canvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
