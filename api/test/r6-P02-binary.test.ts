@@ -28,7 +28,7 @@ const fallback = {
     props: { label: "Terms agreement", yesLabel: "I understand and agree to the Terms & conditions and Privacy Policy",
       defaultValue: true, dyn: { tick_box: { must_tick: true } } } },
 } as const;
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const rows: { id: number; content_json: string }[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
 type Node = { type: string; internal_field: string; question_id: string; props: Record<string, unknown> & { dyn: Record<string, unknown> } };
 function stored(which: keyof typeof fallback): Node {

@@ -19,7 +19,7 @@ afterAll(() => vi.unstubAllGlobals());
 const links = "part-legal/content/links-in-the-text";
 const badges = "part-trust/content/badges";
 const alignment = "part-trust/style/alignment";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const rows: { section_name: string; content_json: string }[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
 // The same saved parts, used only where the snapshot is not on disk.
 const fallback: Record<string, LeadgenComponentNode> = {

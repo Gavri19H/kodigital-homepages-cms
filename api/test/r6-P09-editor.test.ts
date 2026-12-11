@@ -9,7 +9,7 @@ import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } fr
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 
-const root = "../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/";
+const root = "./fixtures/prod-config-fixture/";
 const read = (file: string) => {
   const url = new URL(root + file, import.meta.url);
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;

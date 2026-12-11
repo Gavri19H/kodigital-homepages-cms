@@ -14,7 +14,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
 type Node = Record<string, unknown> & { type: string; question_id: string; props?: Record<string, unknown>; children?: Node[] };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const fallbackQuestion: Node = {
   type: "IconCardAnswerGrid", question_id: "q_mxdwnq4j_fge6", question_key: "motivation", internal_field: "motivation",
   answer_type: "single",

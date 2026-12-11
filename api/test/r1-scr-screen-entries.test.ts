@@ -20,7 +20,7 @@ import { createDb, hasSqlite, page } from "./helpers/x06-a2-sqlite";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const themesFile = new URL("kv/lg-funnel-themes.json", snapshot);
 const funnelsFile = new URL("leadgen_funnels.json", snapshot);
 const haveSnapshot = existsSync(themesFile) && existsSync(funnelsFile);

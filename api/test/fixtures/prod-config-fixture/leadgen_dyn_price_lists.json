@@ -1,0 +1,7 @@
+[
+{"id":1,"public_id":"lgpr_01M99E2EAZPJFMEE33P8N5G270","product_offer_id":1,"key":"black_friday","name":"Black Friday","kind":"sale","label":"SAVE {%}","starts_at":null,"ends_at":null,"position":0},
+{"id":2,"public_id":"lgpr_01M99E2EAZS9Z93A08MNCSR31Y","product_offer_id":1,"key":"exit_discount","name":"Exit discount","kind":"extra","label":"SAVE {%}","starts_at":null,"ends_at":null,"position":1},
+{"id":3,"public_id":"lgpr_01M99E4704R64S70HQBDYBP2JY","product_offer_id":2,"key":"black_friday","name":"Black Friday","kind":"sale","label":"SAVE {%}","starts_at":null,"ends_at":null,"position":0},
+{"id":4,"public_id":"lgpr_01M99E47048HJBSZT3JVJPNA1G","product_offer_id":2,"key":"exit_discount","name":"Exit discount","kind":"extra","label":"SAVE {%}","starts_at":null,"ends_at":null,"position":1},
+{"id":12,"public_id":"lgpr_01M9AXBBEF3Y6E8AM267Z7HJ0N","product_offer_id":3,"key":"exit_discount","name":"Exit discount","kind":"extra","label":"SAVE {%}","starts_at":null,"ends_at":null,"position":0}
+]

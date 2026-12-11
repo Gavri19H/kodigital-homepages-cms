@@ -16,7 +16,7 @@ import * as invalidation from "../src/public/leadgen/invalidate";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 // local-only proof: production-copy data is not committed
 const hasSnapshot = existsSync(snapshot) || process.env.REQUIRE_LIVE_COPY === "1";
 const settingsRows: { quote_id: number; area: string }[] = hasSnapshot

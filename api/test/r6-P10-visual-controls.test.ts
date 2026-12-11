@@ -20,7 +20,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 type Data = Record<string, unknown>;
 interface Part { type: string; question_id: string; props: Data; children?: Part[] }
-const path = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const path = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const snapshot = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as { id: number; content_json: string }[] : undefined;
 const samples: Record<string, [number, Part]> = {
   "part-line-chart": [82, {"type": "Visual", "question_id": "q_mxdwyujh_aoe9", "props": {"kind": "line", "fill": {"mode": "time", "seconds": 2, "show": "none"}, "end": {"var": "answer:q_q_mxdwpvrh_6db9"}, "line": {"shape": "ease_out", "points": 4, "labels": "ends", "area": false, "gradient": false, "from_date": {"var": "ready:today"}, "to_date": {"var": "calc:c8"}, "zone": {"after": "end", "label": "Maintain weight"}, "callout": {"point": "end", "text": "Goal"}}, "axis_ticks": {"start_label": "NOW"}, "title": "Weight projection line chart", "start": {"var": "answer:q_q_mxdwpvs3_d4dk"}}}],

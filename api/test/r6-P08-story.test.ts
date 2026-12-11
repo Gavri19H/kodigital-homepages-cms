@@ -17,7 +17,7 @@ vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
 type Props = Record<string, unknown>;
 type Node = { type: string; question_id: string; props: Props };
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // Walk 33 (88) predates Story. Reuse its actual slide configuration and captions with the registered Story tile.
 const savedDeck = { mode: "slides", autoplay_s: 3, transition: "fade", transition_s: 0.3 };
 const savedText = '"I never thought walking could change my body this much. In 8 weeks I dropped 18 lbs and my energy is through the roof. Best decision I\'ve made for myself."';

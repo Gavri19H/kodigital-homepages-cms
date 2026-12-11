@@ -1,0 +1,11 @@
+[
+{"id":1,"slug":"home","name":"Home","display_order":1,"created_at":1778540235,"audience":"homeowners and renters looking after their homes"},
+{"id":2,"slug":"finance","name":"Finance","display_order":2,"created_at":1778540235,"audience":"people who want to make smarter everyday money decisions"},
+{"id":3,"slug":"travel","name":"Travel","display_order":3,"created_at":1778540235,"audience":"people planning their next trip"},
+{"id":4,"slug":"health","name":"Health","display_order":4,"created_at":1778540235,"audience":"adults looking for clear, practical health information"},
+{"id":5,"slug":"parenting","name":"Parenting","display_order":5,"created_at":1778540235,"audience":"parents raising young children"},
+{"id":6,"slug":"food","name":"Food","display_order":6,"created_at":1778540235,"audience":"home cooks looking for easy, reliable recipes"},
+{"id":7,"slug":"tech","name":"Tech","display_order":7,"created_at":1778540235,"audience":"everyday people choosing and using technology"},
+{"id":8,"slug":"lifestyle","name":"Lifestyle","display_order":8,"created_at":1778540235,"audience":"adults looking for practical ideas for everyday life"},
+{"id":9,"slug":"jobs","name":"Jobs & Employment","display_order":9,"created_at":1782212897,"audience":"job seekers and people growing their careers"}
+]

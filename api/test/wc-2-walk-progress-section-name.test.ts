@@ -17,7 +17,7 @@ import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); ensureDynamicRegistered(); });
 afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const hasSnapshot = existsSync(new URL("leadgen_sections.json", snapshot));
 type Row = Record<string, unknown>;
 const table = (name: string): Row[] => JSON.parse(readFileSync(new URL(name + ".json", snapshot), "utf8"));

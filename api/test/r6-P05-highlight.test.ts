@@ -19,7 +19,7 @@ function inspectorHtml(quoteId: number | null) {
     renderInspectorV2({ live: true, sectionPublicId: sectionId, quoteId }, { entries: ["part-highlight"] }) + '</body></html>';
 }
 const withFunnel = inspectorHtml(16), fromSections = inspectorHtml(null);
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // The snapshot predates BigNumber. Insert the actual library part after Walk 13's saved question.
 const savedContent = existsSync(snapshot)
   ? JSON.parse(readFileSync(snapshot, "utf8")).find((row: { public_id: string }) => row.public_id === sectionId).content_json

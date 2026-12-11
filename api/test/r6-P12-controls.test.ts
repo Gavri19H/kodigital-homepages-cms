@@ -10,7 +10,7 @@ import { MiniNode, miniDocument } from "./helpers/mini-dom";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 // Walk 33's saved loader. The snapshot predates the three distinct library types.
 const original = { type: "Visual", question_id: "q_mxdxbxtn_48sk", props: { kind: "bars",
   fill: { mode: "time", seconds: 9, show: "percent", messages: ["Analyzing your profile...", "Building your walking zones...", "Personalizing your milestones...", "Finalizing your plan..."] },

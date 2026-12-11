@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { it, expect, vi } from "vitest";
 
 const row = { public_id: "lgs_01M99FCSMBYCFZ6J00FWK91R1Z" }, destination = "lgs_01M99FHHXHBKJFNKF59C43PVYS";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const components = existsSync(snapshot) ? JSON.parse(JSON.parse(readFileSync(snapshot, "utf8"))
   .find((r: { public_id: string }) => r.public_id === row.public_id).content_json).components : [
     { type: "FreeTextQuestion", question_id: "q_mxdxrkhw_dir7", internal_field: "password" },

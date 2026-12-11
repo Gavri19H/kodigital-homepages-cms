@@ -15,7 +15,7 @@ afterAll(() => vi.unstubAllGlobals());
 type Fields = Record<string, any>;
 type Part = LeadgenComponentNode & { props: Fields };
 type Entry = "columns" | "grid" | "slides" | "foldout" | "sticky";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const realIds: Record<Entry, string> = {
   columns: "q_mxdxujig_6sih", grid: "q_mxeg1t7h_bils", slides: "q_mxes6sew_elwt",
   foldout: "q_mxegklcs_69h7", sticky: "q_mxeqz884_2xvp",

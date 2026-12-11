@@ -19,7 +19,7 @@ import { createDb, env, hasSqlite } from "./helpers/x06-a2-sqlite";
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 beforeAll(ensureDynamicRegistered);
 afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const quoteId = 17;
 const source = "answer:q_q_mxeqr39n_5jqu"; // WF 02 weight_goal
 const link = "ready:link_referral_code";

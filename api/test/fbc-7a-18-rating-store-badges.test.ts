@@ -118,6 +118,7 @@ it("matches the L7a-17 validation, projection, pack list and served bytes when t
   compileFunction(built.outputFiles[0]!.text, ["module"])(baseModule);
   const base = baseModule.exports.ratingDef;
   expect(ratingDef.packs).toEqual(base.packs);
+  let colourMessages = 0;
   for (const props of [
     {}, { show: "avatar", avatar: { var: "answer:name" } }, { show: "stars_avatar", avatar: { picture: "faces/a.webp" } },
     { show: "laurel", stars: 3.5, colour: "accent", stars_fill: "at_once", laurel_badge_text: "Rated <A>" },
@@ -130,7 +131,13 @@ it("matches the L7a-17 validation, projection, pack list and served bytes when t
     const strip = (issues: { path: string; code: string; message: string }[]) =>
       issues.map(issue => issue.path === "props.colour" ? { path: issue.path, code: issue.code } : issue);
     expect(strip(ratingDef.validate(node) as never)).toEqual(strip(base.validate(node) as never));
+    // X6 (ruling C-19): the stripped message is still pinned, to its exact new wording.
+    for (const issue of (ratingDef.validate(node) as { path: string; message: string }[]).filter(issue => issue.path === "props.colour")) {
+      expect(issue.message).toBe("Choose a colour from the funnel theme.");
+      colourMessages++;
+    }
     expect(ratingDef.project(node)).toEqual(base.project(node));
     expect(ratingDef.renderServer!(node)).toBe(base.renderServer!(node));
   }
+  expect(colourMessages).toBeGreaterThanOrEqual(1);
 });

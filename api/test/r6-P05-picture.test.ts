@@ -12,7 +12,7 @@ afterAll(() => vi.unstubAllGlobals());
 const entry = "part-picture";
 const qid = "q_mxehnlv2_hnsd";
 const section = "lgs_01M99E0ZY56BKHT7B44JAP2DJN";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 function saved(): LeadgenComponentNode {
   if (existsSync(snapshot)) {
     const rows = JSON.parse(readFileSync(snapshot, "utf8")) as { public_id: string; content_json: string }[];

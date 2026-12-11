@@ -13,7 +13,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 beforeAll(() => ensureDynamicRegistered());
 afterAll(() => vi.unstubAllGlobals());
 
-const source = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const source = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const stored: { id: number; public_id: string; headline_text: string; subheadline_text: string; content_json: string }[] =
   existsSync(source) ? JSON.parse(readFileSync(source, "utf8")) : [];
 const ref = { var: "answer:q_q_mxdwpvs3_d4dk" };

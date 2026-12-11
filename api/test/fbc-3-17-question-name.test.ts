@@ -72,7 +72,8 @@ it("binds 18 report names to the live-locked question_key and explains the pendi
       expect(spec.bindings[id], id).toBeUndefined();
       continue;
     }
-    expect(spec.bindings[id], id).toMatchObject({
+    // X6 (ruling C-19): the exact binding, as pinned at 18a31ccb (toEqual, never narrowed to toMatchObject).
+    expect(spec.bindings[id], id).toEqual({
       kind: "scalar", owner: "part", path: "question_key", key: "existing:question_key",
       absentOption: "", lock: { fields: ["question_key"], when: "live" },
     });

@@ -12,6 +12,14 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
+const TIMER_FACE_BINDINGS: Record<string, unknown> = {
+  // X6 (ruling C-19): the exact R6 P12 bindings, not only "defined".
+  "part-timer/content/show": { kind: "widget", owner: "part", widget: "r6-p12-2", covers: ["part-timer/content/show"],
+    owns: ["props.dyn.timer_face.format"], config: { mode: "format" } },
+  "part-timer/content/words-under-the-digits": { kind: "scalar", owner: "part", forTypes: ["Timer"],
+    path: "props.dyn.timer_face.under", key: "KR6-P12-05", absentOption: "" },
+};
+
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
@@ -175,7 +183,7 @@ describe("part-timer keys (K7b-33, K7b-12, K7b-13, K7b-14)", () => {
     });
     // FULL-INT: R6 P12 binds Show (r6-p12-2 format) and Words under the digits (props.dyn.timer_face.under).
     for (const id of ["part-timer/content/show", "part-timer/content/words-under-the-digits"]) {
-      expect(spec.bindings[id], id).toBeDefined();
+      expect(spec.bindings[id], id).toEqual(TIMER_FACE_BINDINGS[id]);
       expect(spec.pendingReasons?.[id], id).toBeUndefined();
     }
   });

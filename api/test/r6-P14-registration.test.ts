@@ -18,7 +18,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 const entry = "part-create-account";
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 // Section 100, Walk 40 create_account. The embedded export also runs on CI without the evidence checkout.
 const fallback = {
   "id": 100,

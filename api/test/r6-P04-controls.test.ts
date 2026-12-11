@@ -15,7 +15,7 @@ vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
 ensureDynamicRegistered();
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const copy = new URL("./fixtures/fbc-8a-live-sections.json", import.meta.url);
 const rows: { content_json: string }[] = JSON.parse(readFileSync(existsSync(snapshot) ? snapshot : copy, "utf8"));
 function tree(nodes: LeadgenComponentNode[]): LeadgenComponentNode[] {

@@ -27,7 +27,7 @@ const picture = "2026/12/07/reviewer.webp";
 const ratingClient = new URL("../src/public/leadgen/dynamic/l6/client/rating.ts", import.meta.url).href;
 type RatingHooks = (runtime: never) => { renderComponent?(comp: never, host: never): unknown };
 const loadRatingHooks = async () => ((await import(/* @vite-ignore */ ratingClient)) as { ratingHooks: RatingHooks }).ratingHooks;
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 function walk(id: 82 | 88): Part {
   if (existsSync(snapshot)) {
     const rows: { id: number; content_json: string }[] = JSON.parse(readFileSync(snapshot, "utf8"));

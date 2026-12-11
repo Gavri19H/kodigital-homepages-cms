@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 120_000 });
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
 
-const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/", import.meta.url);
+const snapshot = new URL("./fixtures/prod-config-fixture/", import.meta.url);
 const render = engine.renderInspectorV2;
 const walk = [
   [79, "q_mxdwrxrf_38u2", "part-choice"],
