@@ -123,6 +123,7 @@ import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 export {
@@ -915,7 +916,8 @@ function quoteEditorHtml(
   ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}${inspectorV2 ? `
   <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
-    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, THEME_SCREEN_ENTRIES,
+    // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
+    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, [...THEME_SCREEN_ENTRIES, ...QUOTE_OFFER_SCREEN_ENTRIES],
   )}</div>` : ""}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
@@ -943,7 +945,7 @@ function quoteEditorHtml(
     scripts: (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + studioRecordsScript() + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   });
 }
 
