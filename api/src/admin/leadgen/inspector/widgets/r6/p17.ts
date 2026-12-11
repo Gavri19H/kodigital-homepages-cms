@@ -6,6 +6,7 @@
 // banner fields (r6-p17 with config.path), each collected only when the person changed it.
 import { registerInspectorWidget } from "../../adapter";
 import { IDS, P17_ACTIONS, P17_APPLE_PAY_WIDGET, P17_FIELD_WIDGET, P17_PROVIDERS, P17_VISITOR_WIDGET } from "./p17-ids";
+import { trafficSplitActionsScript } from "./fm-traffic-split";
 
 if (IDS.join() !== [P17_FIELD_WIDGET, P17_VISITOR_WIDGET, P17_APPLE_PAY_WIDGET].join()) throw new Error("P17 widget ids out of order");
 
@@ -862,7 +863,8 @@ registerInspectorWidget({
   lane: "9b",
   // Each use declares its one path (config.path); switches and mirrors own none.
   owns: [],
-  source: { kind: "script", html: () => "", script: shared + fieldScript },
+  // FULL-FM: the traffic split screen's action buttons use the shared helpers above (./fm-traffic-split.ts).
+  source: { kind: "script", html: () => "", script: shared + trafficSplitActionsScript + fieldScript },
 });
 registerInspectorWidget({ id: P17_VISITOR_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: visitorScript } });
 registerInspectorWidget({ id: P17_APPLE_PAY_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: applePayScript } });

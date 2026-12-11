@@ -181,6 +181,11 @@ const script = `
     var node = current();
     return node && placementReady() && node.question_id && selectedNode() === node ? node : null;
   }
+  // R6 C-26: the Button (ContinueButton) takes a fine-tune position too (content-schema.ts accepts nudge_x / nudge_y on
+  // it; presets.ts draws it inline and in the Continue slot). Other placement-excluded parts stay the Quote Builder's.
+  function nudgeEligible(node) {
+    return !!node && (node.type === 'ContinueButton' || placementEligible(node));
+  }
   function nudgeOf(node) {
     var layout = node && node.layout && typeof node.layout === 'object' ? node.layout : {};
     return { x: typeof layout.nudge_x === 'number' ? layout.nudge_x : 0, y: typeof layout.nudge_y === 'number' ? layout.nudge_y : 0 };
@@ -219,7 +224,7 @@ const script = `
       help.textContent = reason;
       help.hidden = !reason;
     });
-    var movable = !!(node && placementEligible(node));
+    var movable = nudgeEligible(node);
     var moved = nudgeOf(node);
     actionFields(NUDGE).forEach(function (field) {
       var reason = !node ? PLACE.canvas : movable ? '' : PLACE.fixed;
@@ -250,7 +255,7 @@ const script = `
   });
   api.action(NUDGE, function (ctx) {
     var node = selectedPart();
-    if (!node || ctx.record !== node || !placementEligible(node)) { refreshPlacement(); return; }
+    if (!node || ctx.record !== node || !nudgeEligible(node)) { refreshPlacement(); return; }
     var moved = nudgeOf(node);
     if (ctx.caption === 'Reset') {
       if (!moved.x && !moved.y) return;

@@ -4762,10 +4762,14 @@ function renderContinueSlot(
   // ctx threads through so the slot control honours the §9.5 Section palette.
   const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
   const control = withServerAttrs(button, renderContinueButton(button, design, ctx));
+  // R6 C-26: the Button's "Fine-tune position" (layout.nudge_x / nudge_y) rides the same lone `.lg-el` wrapper as any
+  // placed part (`--lg-el-nudge`, neutralized on phones). No nudge → the slot is byte-identical to before.
+  const nudge = node === undefined ? undefined : placementNudgeVar(placementOf(node) ?? {});
+  const placed = nudge === undefined ? control : `<div class="lg-el"${style({ "--lg-el-nudge": nudge })}>${control}</div>`;
   return (
     `<div class="lg-continue-slot"` +
     attr("data-continue-style-role", ctx?.continue_style_role) +
-    `>${control}</div>`
+    `>${placed}</div>`
   );
 }
 

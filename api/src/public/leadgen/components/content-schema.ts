@@ -2500,9 +2500,11 @@ function validatePlacementLayout(
     );
   }
   const layoutKeys = Object.keys(value);
-  // The Button's "Width in its row" and "Side by side with the next part" (R6 C-13) go through the shared checks below.
+  // The Button's "Width in its row" and "Side by side with the next part" (R6 C-13) and its "Fine-tune position"
+  // (R6 C-26: nudge_x / nudge_y, drawn by the Continue slot too) go through the shared checks below.
   const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length >= 1
-    && layoutKeys.every(key => (key === "width" || key === "row") && value[key] !== undefined);
+    && layoutKeys.every(key => (key === "width" || key === "row" || key === "nudge_x" || key === "nudge_y")
+      && value[key] !== undefined);
   if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
       "invalid_placement",
