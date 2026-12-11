@@ -262,6 +262,16 @@ export function installOneTapStyle(): void {
 .l9-ribbons > *{position:relative;top:-.5em}
 [data-l9-add],[data-l9-skip]{display:block;width:100%;margin-top:var(--lg-space-md)}
 [data-l9-skip]{border:0;background:none;font:inherit;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")});text-decoration:underline;cursor:pointer}
+`;
+}
+
+// P13 (R6) add-on look (Skip as a button, the line under the button, plain price lines). Installed once, only when a
+// one-tap Checkout stores one of these settings: with none stored the page keeps today's stylesheet byte for byte.
+export function installAddonLookStyle(): void {
+  if (document.getElementById("lg-l9-addon-look")) return;
+  const style = appendElement(document.head, "style");
+  style.setAttribute("id", "lg-l9-addon-look");
+  style.textContent = `
 [data-l9-skip][data-l9-skip-button]{box-sizing:border-box;padding:var(--lg-space-sm) var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit);text-decoration:none}
 [data-l9-under-button]{margin:var(--lg-space-xs) 0 0;text-align:center;font-size:.8em;overflow-wrap:anywhere;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
 [data-l9-addon-lines=plain] [data-l9-plan]{border-width:0 0 1px;border-radius:0;background:none;box-shadow:none}

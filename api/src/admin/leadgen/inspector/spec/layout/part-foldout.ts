@@ -13,7 +13,7 @@ export const bindings: Record<ControlId, Binding> = {
     }), key: "KR6-P07-02",
   },
   [entry + "/style/line-colour"]: {
-    ...displayField("props.dyn.display_details.line_colour"), key: "KR6-P07-02", colour: "theme-role", absentOption: "Theme: Border",
+    ...displayField("props.dyn.display_details.line_colour"), key: "KR6-P07-03", colour: "theme-role", absentOption: "Theme: Border",
   },
   // dynamic/l3/container.ts:137,251,316. The existing Items editor operates on the child tree.
   "part-foldout/content/items": {

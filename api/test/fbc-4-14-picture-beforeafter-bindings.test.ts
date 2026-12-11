@@ -124,7 +124,8 @@ describe.each([[picture, 40], [comparison, 36]] as const)("%s", (entry, count) =
       const key = ALL_KEYS.find(def => def.id === binding.key);
       expect(key, id).toBeDefined();
       expect(binding.path, id).toBe(key!.path);
-      expect(key!.record).toBe(binding.key === "K6b-12" ? "part-type:ImageBlock" : binding.owner);
+      // K6b-12 and slice P05's picture keys (KR6-P05-*) are stored on the ImageBlock type; the rest on the binding's owner.
+      expect(key!.record).toBe(binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") ? "part-type:ImageBlock" : binding.owner);
       if (key!.record === "part-type:ImageBlock") expect(binding.forTypes).toEqual(["ImageBlock"]);
       if (!Object.hasOwn(std(entry), id)) expect(binding.seed).toBe(key!.drawnStart === undefined ? undefined : "drawn");
     }
@@ -133,7 +134,15 @@ describe.each([[picture, 40], [comparison, 36]] as const)("%s", (entry, count) =
     expect([...claims, ...pending].sort()).toEqual(drawn.sort());
     expect(Object.keys(PENDING_CONTROLS).filter(id => id.startsWith(entry + "/")).sort()).toEqual([...pending].sort());
     for (const id of pending) expect(spec.pendingReasons?.[id]).toMatch(/^NEEDS: /);
-    for (const [id, binding] of Object.entries(std(entry))) expect(spec.bindings[id]).toEqual(binding);
+    for (const [id, binding] of Object.entries(std(entry))) {
+      // Brief step 29 (C-15): Picture's More placement › Height is drawn by its Style › Height control.
+      if (id === picture + "/style/more-placement/height") {
+        expect(spec.bindings[id]).toBeUndefined();
+        expect(spec.bindings[picture + "/style/height"]).toMatchObject({ kind: "widget", covers: [picture + "/style/height", id] });
+        continue;
+      }
+      expect(spec.bindings[id]).toEqual(binding);
+    }
   });
 
   it("routes a valid ImageBlock, populates without a write and collects identical JSON", () => {

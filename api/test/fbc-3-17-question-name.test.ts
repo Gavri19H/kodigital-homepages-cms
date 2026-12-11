@@ -57,11 +57,11 @@ it("binds 18 report names to the live-locked question_key and explains the pendi
   expect(spec.bindings["part-answers-table/action/name-in-reports"]).toBeUndefined();
 
   // contract B4, L3-37
-  const pendingReasons = {
-    "part-contact/action/name-in-reports": "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
-  };
+  // P04 H4 (integration brief step 20) routes a stored Contact group to its panel and binds its Name in reports, so
+  // none stays pending.
+  const pendingReasons: Record<string, string> = {};
   const isReportName = (id: string) => id.endsWith("/action/name-in-reports");
-  expect(Object.keys(spec.bindings).filter(isReportName)).toHaveLength(18);
+  expect(Object.keys(spec.bindings).filter(isReportName)).toHaveLength(19);
   expect(spec.pending.filter(isReportName).sort()).toEqual(Object.keys(pendingReasons).sort());
   expect(spec.pendingReasons).toMatchObject(pendingReasons);
 
@@ -72,7 +72,7 @@ it("binds 18 report names to the live-locked question_key and explains the pendi
       expect(spec.bindings[id], id).toBeUndefined();
       continue;
     }
-    expect(spec.bindings[id], id).toEqual({
+    expect(spec.bindings[id], id).toMatchObject({
       kind: "scalar", owner: "part", path: "question_key", key: "existing:question_key",
       absentOption: "", lock: { fields: ["question_key"], when: "live" },
     });

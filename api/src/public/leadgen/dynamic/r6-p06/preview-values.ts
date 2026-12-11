@@ -240,7 +240,7 @@ export const valueCanvasScript = String.raw`
         else if (id && typeof fetch === 'function') read('/sections/' + encodeURIComponent(id))
           .then(function (section) { draw(section.content_json); }).catch(function () {});
       }
-      new MutationObserver(capturePreview).observe(previewFrame, { attributes: true, attributeFilter: ['srcdoc'] });
+      if (typeof MutationObserver === 'function') new MutationObserver(capturePreview).observe(previewFrame, { attributes: true, attributeFilter: ['srcdoc'] });
       previewFrame.addEventListener('load', paintPreview);
       Promise.resolve().then(paintPreview);
     }

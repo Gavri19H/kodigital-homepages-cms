@@ -4,7 +4,7 @@ import { keyedValues, type OfferState } from "./offer";
 import { buildPaymentRequest, buildPurchaseProps, PAYMENT_READY, type mountPayment, type PaymentSuccess } from "./pay";
 import { pickedProduct, type renderPlans, type CheckoutProps } from "./plans";
 import type { OfferAnswer, OfferProduct, productPrice } from "./price";
-import { appendElement, checkoutPart } from "./style";
+import { appendElement, checkoutPart, installAddonLookStyle } from "./style";
 
 const PAYMENT_READY_ALIAS = "lg-dyn-payment-ready";
 export type AddonSettings = {
@@ -135,6 +135,7 @@ export function renderOneTap(
   add.className = "lg-btn";
   // P13 (R6): the line under the button, Price lines look and Skip as (absent = today's look).
   const own = props.addon_look;
+  if (own?.under_button || own?.lines_look === "plain" || own?.skip_as === "button") installAddonLookStyle();
   if (own?.under_button) {
     const line = appendElement(host, "p");
     line.setAttribute("data-l9-under-button", "");

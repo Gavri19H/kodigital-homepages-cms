@@ -177,11 +177,13 @@ describe("part-ring-loader Style › Look (K7a-75 props.ring.look)", () => {
 });
 
 describe("part-timer Position / Show / Words under the digits", () => {
-  it("uses the stick editor for Position and keeps missing format fields pending", () => {
+  // Slice P12 stores the timer face (props.dyn.timer_face: Show through the r6-p12-2 widget, Words under the digits as
+  // a field), so neither stays pending.
+  it("uses the stick editor for Position and binds the timer face fields", () => {
     for (const id of timerIds) {
-      expect(motion.bindings[id], id).toBeUndefined();
-      expect(motion.pending, id).toContain(id);
-      expect(motion.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
+      expect(motion.bindings[id], id).toBeDefined();
+      expect(motion.pending, id).not.toContain(id);
+      expect(motion.pendingReasons?.[id], id).toBeUndefined();
     }
     // contract part-timer Position, L4-27
     expect(motion.bindings["part-timer/style/position"]).toMatchObject({ kind: "widget", config: { groupKey: "stick" } });

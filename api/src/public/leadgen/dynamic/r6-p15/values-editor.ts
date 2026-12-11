@@ -112,9 +112,12 @@ export const VALUES_WIDGET_SCRIPT = `
       showTab(active && active.getAttribute('data-insp-tab-btn') || 'Calculation');
     }
   });
-  bootObserver = new MutationObserver(checkNative);
-  bootObserver.observe(root, { childList: true, subtree: true });
-  if (home) bootObserver.observe(home, { attributes: true, attributeFilter: ['class'] });
+  // A page without MutationObserver (a script-only host) still reaches the native panel through the tab and load hooks.
+  if (typeof MutationObserver === 'function') {
+    bootObserver = new MutationObserver(checkNative);
+    bootObserver.observe(root, { childList: true, subtree: true });
+    if (home) bootObserver.observe(home, { attributes: true, attributeFilter: ['class'] });
+  }
   document.addEventListener('DOMContentLoaded', function () { Promise.resolve().then(checkNative); });
   checkNative();
 
@@ -275,9 +278,11 @@ export const VALUES_WIDGET_SCRIPT = `
     root.querySelector('[data-l1-new-timer]').addEventListener('click', function () { openTimer(null); });
     root.querySelector('[data-l1-new-calc]').addEventListener('click', function () { openCalc(null); });
     ['input', 'change', 'click'].forEach(function (event) { root.addEventListener(event, sync); });
-    var saveState = new MutationObserver(sync);
-    saveState.observe(nativeSave, { attributes: true, attributeFilter: ['disabled'] });
-    saveState.observe(status, { childList: true });
+    if (typeof MutationObserver === 'function') {
+      var saveState = new MutationObserver(sync);
+      saveState.observe(nativeSave, { attributes: true, attributeFilter: ['disabled'] });
+      saveState.observe(status, { childList: true });
+    }
 
     function duplicate(variable, list, prefix, limit) {
       if (list.length >= limit) { status.textContent = 'The maximum is ' + limit + (prefix === 't' ? ' timers.' : ' calculations.'); return; }

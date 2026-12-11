@@ -129,7 +129,9 @@ describe.each([
         expect(key!.record).toBe("part-type:Table");
         expect(binding.forTypes).toEqual(["Table"]);
       }
-      if (!Object.hasOwn(standard, id)) expect(binding.seed).toBe(key!.drawnStart === undefined ? undefined : "drawn");
+      // Slice P06: a drawn start that the absent value already draws (Thin, Full) is not written on a new part.
+      const drawnIsAbsent = key!.drawnStart !== undefined && key!.drawnStart === binding.absentOption;
+      if (!Object.hasOwn(standard, id) && !drawnIsAbsent) expect(binding.seed).toBe(key!.drawnStart === undefined ? undefined : "drawn");
     }
     const pending = spec.pending.filter(id => id.startsWith(entry + "/"));
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
@@ -304,8 +306,11 @@ it("keeps a stored medium Spacer size as Custom until picked and clears just its
   expect(ui.api.collect(node).record).toEqual(expected);
   pick(height, "Medium");
   expect(ui.api.collect(node).record).toEqual({ ...node, props: { variant: "line", dyn: node.props.dyn } });
+  // Slice P06: Empty space also clears the line-only settings (divider look, line draws in).
   const gap = change(node, divider + "/content/kind", "Empty space");
-  expect(gap).toEqual({ changed: true, paths: ["props.variant"], record: { ...node, props: { size: "m", dyn: node.props.dyn } } });
+  const { line_draws: _lineDraws, ...motion } = (node.props.dyn as { motion: Record<string, unknown> }).motion;
+  expect(gap).toEqual({ changed: true, paths: ["props.dyn.motion.line_draws", "props.variant"],
+    record: { ...node, props: { size: "m", dyn: { ...node.props.dyn, motion } } } });
   valid(gap.record);
 });
 

@@ -440,6 +440,8 @@ describe("Build checklist", () => {
       "renderScopeHeader", "updateCanvasToolbar", "emitStudioEvent", "deleteSelectedWithUndo", "afterModelChange", "computeIssues"];
     const studio = runInNewContext([
       inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
+      // The Studio's event registry (studioInspectorClient) that inspectorApi.studio.on writes to; emits stay idle.
+      "var studioListeners = Object.create(null);",
       // Include the shipped input bindings, withSectionInputs and STUDIO_SECTION_RECORD used by studio.state().
       between("  var sectionInputs = {", "  var hasSectionLoader ="),
       between("  function findRefIn(", "  function breadcrumbText("),
