@@ -796,6 +796,9 @@ export interface ThemeJson {
   button_defaults?: ThemeButtonDefaults;
   card_defaults?: ThemeCardDefaults;
   field_defaults?: ThemeFieldDefaults;
+  // C-34: a funnel with no saved theme keeps its saved-theme style settings (message look, picture tiles…) here,
+  // in the saved theme's own dyn vocabulary. A saved theme's value wins over these; absent = today.
+  dyn?: Record<string, Record<string, unknown>> & { shape?: FunnelShape };
 }
 
 // Layer 3 (§9.2): the `theme` sub-object of a Variant's frame_overrides_json.
@@ -2192,8 +2195,11 @@ export function resolveTokens(
   if (followTheme(result)) {
     // Inline part styles need to distinguish an inherited corner from a fixed
     // step. Keep that decision off the public design_tokens JSON.
-    if (record?.dyn?.shape) {
-      const shape = themeShapeLengths(record.dyn.shape, baseDesign);
+    // C-34: the saved theme's shape fields over the funnel's own (theme_json.dyn.shape).
+    const ownShape = theme.dyn?.shape;
+    const shapeSetting = ownShape && record?.dyn?.shape ? { ...ownShape, ...record.dyn.shape } : record?.dyn?.shape ?? ownShape;
+    if (shapeSetting) {
+      const shape = themeShapeLengths(shapeSetting, baseDesign);
       if (shape.radius !== undefined || shape.borderWidth !== undefined) {
         Object.defineProperty(design, "funnelShape", { value: shape });
       }
@@ -2958,6 +2964,8 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   // preset->inline fork had nowhere to put the operator's Field height and
   // discarded it.
   "field_defaults",
+  // C-34: the funnel's own dyn group (groups are checked by the admin PUT; here only its shape).
+  "dyn",
 ]);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -3278,6 +3286,10 @@ export function validateTheme(raw: unknown): ThemeValidation {
     look: "field_look",
     label: "field_label",
   } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
+  const dyn = raw["dyn"];
+  if (dyn !== undefined && (!isRecord(dyn) || Object.values(dyn).some((group) => !isRecord(group)))) {
+    push("error", "theme.dyn", "Theme style settings must be grouped by name.");
+  }
 
   const hasErrors = problems.some((p) => p.severity === "error");
   return { theme: hasErrors ? null : (raw as ThemeJson), problems };

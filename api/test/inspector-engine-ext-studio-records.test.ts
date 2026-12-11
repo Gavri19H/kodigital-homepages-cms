@@ -107,8 +107,9 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     });
     return response;
   }
-  async function page(quoteId: number | null = 11, search = "") {
-    vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries: [entry], bindings, pending: [] }]);
+  async function page(quoteId: number | null = 11, search = "", rebound: Record<string, ScalarBinding> = {}) {
+    const pageBindings = { ...bindings, ...rebound };
+    vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries: [entry], bindings: pageBindings, pending: [] }]);
     const changes = () => db.prepare("SELECT total_changes() AS n").get();
     const beforeOpen = changes();
     const section = sections.find(row => row.id === (quoteId === 13 ? 15 : 28))!;
@@ -117,8 +118,9 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const original = JSON.stringify(node);
     const document = miniDocument(renderInspectorV2({ quoteId, sectionPublicId: section.public_id, live: true }, { entries: [entry] }));
     const location = { search };
-    // X3: the first saved-theme edit of a funnel without one confirms the look differences (studio-records.ts).
-    const window = { location, confirm: () => true } as { location: typeof location; confirm(): boolean; __LG_INSPECTOR__: Client };
+    // C-34: no confirm on a saved-theme edit of a funnel without one (it writes the funnel's own dyn group only).
+    const confirm = vi.fn(() => true);
+    const window = { location, confirm } as unknown as { location: typeof location; confirm(): boolean; __LG_INSPECTOR__: Client };
     const context = createContext({ document, window, location, URLSearchParams, fetch });
     new Script(inspectorClientScript()).runInContext(context);
     const client = window.__LG_INSPECTOR__;
@@ -131,7 +133,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     };
     new Script(studioRecordsScript()).runInContext(context);
     client.populate(entry, node);
-    await Promise.all(Object.values(bindings).map(binding => providers.get(binding.owner)?.read()));
+    await Promise.all(Object.values(pageBindings).map(binding => providers.get(binding.owner)?.read()));
     const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
     const input = (id: string) => field(id).querySelector("[data-insp-input]")!;
     function edit(id: string, value: string | boolean) {
@@ -153,7 +155,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
       expect(writes()).toEqual([]);
       expect(changes()).toEqual(beforeOpen);
     }
-    return { client, node, providers, field, input, edit, expectPartUnchanged, expectUntouched, document };
+    return { client, node, providers, field, input, edit, expectPartUnchanged, expectUntouched, document, confirm };
   }
 
   it("loads the only funnel's stored theme into the part control and saves nothing on an untouched page", async () => {
@@ -244,21 +246,37 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     expect(exchanges).toEqual([]);
   });
 
-  it("creates the funnel's own saved theme on the first saved-theme edit and assigns it (X3)", async () => {
+  it("writes a saved-theme style edit of a funnel with no saved theme into the funnel's own dyn group only (C-34)", async () => {
     const row = funnel(13);
-    const ui = await page();
+    const stored = JSON.parse(row.theme_json!);
+    const ui = await page(11, "", { [savedField]: scalar("theme", "dyn.toast.style") });
     await ui.expectUntouched();
-    ui.edit(savedField, "Spring look");
+    expect(ui.providers.get("theme")!.read()).toEqual({});
+    ui.edit(savedField, "solid");
     expect(await ui.client.saveOwners()).toEqual({ saved: ["theme"], failed: [] });
-    const calls = writes().map(call => [call.method, call.url.replace(api, ""), call.status]);
-    expect(calls).toEqual([["POST", "/themes", 201], ["PUT", "/funnels/" + row.public_id + "/theme", 200]]);
-    const created = writes()[0]!.reply.item as JsonObject;
-    expect(created.name).toBe("Spring look");
-    expect(writes()[1]!.body).toEqual({ theme_json: { theme_id: created.id } });
-    expect(db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id))
-      .toEqual({ theme_json: JSON.stringify({ theme_id: created.id }) });
+    // No saved theme is created or assigned and nothing is confirmed: one PUT of the edited group.
+    expect(ui.confirm).not.toHaveBeenCalled();
+    expect(writes().map(call => [call.method, call.url.replace(api, ""), call.status, call.body])).toEqual([
+      ["PUT", "/funnels/" + row.public_id + "/theme", 200, { dyn: { toast: { style: "solid" } } }],
+    ]);
+    const own = { ...stored, dyn: { toast: { style: "solid" } } };
+    expect(db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id)).toEqual({ theme_json: JSON.stringify(own) });
+    expect(ui.providers.get("theme")!.read()).toEqual({ dyn: { toast: { style: "solid" } } });
     expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [] });
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
+    // The funnel's inline-theme rows never carry the dyn group, and saving them keeps it.
+    expect(ui.providers.get("funnel-theme")!.read()).toEqual(stored);
+    ui.edit(themeField, "outline");
+    expect(await ui.client.saveOwners()).toEqual({ saved: ["funnel-theme"], failed: [] });
+    expect(writes()[1]!.body).toEqual({ theme_json: { ...stored, button_defaults: { ...stored.button_defaults, fill: "outline" } } });
+    expect(JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id) as { theme_json: string }).theme_json))
+      .toEqual({ ...stored, button_defaults: { ...stored.button_defaults, fill: "outline" }, dyn: { toast: { style: "solid" } } });
+    // Clearing the only setting removes the group.
+    ui.edit(savedField, "");
+    expect(await ui.client.saveOwners()).toEqual({ saved: ["theme"], failed: [] });
+    expect(writes()[2]!.body).toEqual({ dyn: { toast: null } });
+    expect(JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id) as { theme_json: string }).theme_json))
+      .not.toHaveProperty("dyn");
   });
 
   it("PATCHes the assigned saved theme and PUTs only the stored frame configuration", async () => {

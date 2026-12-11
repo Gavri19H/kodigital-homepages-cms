@@ -55,7 +55,9 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
 import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem, type ThemeRecord } from "../../public/leadgen/designs/theme";
-import { dynRoleVarsCss, touchSafeAnswerHover, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
+import {
+  dynRoleVarsCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
+} from "../../public/leadgen/designs/theme-dyn";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
 // flattened projection; ONLY the renderer receives the full tree (it recurses).
@@ -2080,6 +2082,8 @@ interface SectionPreviewFrame {
   // R6-INT3: the funnel's own theme record and the live page's public config (null: no served version or an
   // older schema) — the inputs of the live page's dyn-page check (serve.ts renderFunnelShell).
   themeRecord?: ThemeRecordDyn | null;
+  // C-34: the funnel's own saved-theme style settings (theme_json.dyn); the theme record's values win.
+  funnelDyn?: ThemeDyn;
   liveConfig?: LeadgenPublicConfig | null;
   // null = NULL/invalid stored frame → the legacy-shell fork.
   composition: LeadgenFrameComposition | null;
@@ -2390,6 +2394,7 @@ async function resolveSectionPreviewFrame(
       branding,
       progressCounter,
       themeRecord: naturalThemeRecord,
+      funnelDyn: funnelOwnDyn(effectiveThemeJson),
       liveConfig: live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign),
       composition,
       design,
@@ -2562,6 +2567,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   }
   let themeTokens: EffectiveTokens | null = null;
   let pickedThemeRecord: ThemeRecordDyn | null = null;
+  let pickedFunnelDyn: ThemeDyn | undefined;
   if (typeof rawThemeId === "string" && rawThemeId.trim() !== "") {
     const themeRecord = pickedThemeRecord = await getThemeRecord(c.env.CACHE, rawThemeId.trim());
     if (themeRecord === null) {
@@ -2665,6 +2671,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // resolveSectionPreviewFrame reads it with getThemeRecord: the whole saved record.
     const record = (themed.frame.themeRecord ?? null) as ThemeRecord | null;
     pickedThemeRecord = record;
+    pickedFunnelDyn = themed.frame.funnelDyn;
     themeFrameTemplate = themed.frame.composition?.frame.template ?? null;
     themeTokens = themed.frame.composition?.effectiveTokens
       ?? (record !== null ? resolveTokens(design, { theme_id: record.id }, null, record) : null);
@@ -2868,13 +2875,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // drawn and the frame's progress packs; a dyn page serves the touch-safe answer hover (W2-D).
     const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
     const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
-    const dynPage = usesDynamic(liveConfig, (pickedThemeRecord ?? frame.themeRecord)?.dyn) || framePacks.length > 0 ||
+    const dynPage = usesDynamic(liveConfig, effectiveThemeDyn(pickedThemeRecord ?? frame.themeRecord, frame.funnelDyn)) ||
+      framePacks.length > 0 ||
       draftUsesDynamic(body, nodes);
     // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
     // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
     const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
-      canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints) + stuckLayoutResetCss(frame.design.breakpoints)) : "";
+      canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints) + stuckLayoutResetCss(frame.design.breakpoints),
+      frame.funnelDyn) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId });
@@ -3004,12 +3013,13 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // One shell-shaped srcdoc builder for BOTH preview documents. With
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
-    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn);
+    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn,
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn));
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
-        themeTokens?.roles ?? resolveTokens(design).roles)
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>

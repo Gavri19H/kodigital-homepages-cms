@@ -7,7 +7,6 @@ import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
 import "./engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
-import { THEME_LIBRARY_ACTIONS } from "../quotes-tabs/themes";
 
 // The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
 // characters so Studio and the server agree even where HTML 5 differs.
@@ -335,6 +334,66 @@ export function studioRecordsScript(): string {
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
   var contextRequest;
+  // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
+  // them and says so once at the top of each of those groups (never a disabled row per control).
+  if (Array.isArray(themeFunnels) && !themeFunnels.length) (function () {
+    var boot = document.getElementById('lg-inspector-bootstrap');
+    var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};
+    var perFunnel = { frame: true, 'quote-area:progress': true };
+    var mark = 'data-insp-funnel-only';
+    var style = document.createElement('style');
+    style.textContent = '[' + mark + ']{display:none!important}';
+    document.head.appendChild(style);
+    ['theme-header', 'theme-progress', 'theme-frame'].forEach(function (entry) {
+      var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
+      if (!panel) return;
+      var hidden = 0;
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-insp-control]'), function (row) {
+        // A row drawn by another row's control (data-insp-covered-by) belongs to that control's owner.
+        var binding = bindings[row.getAttribute('data-insp-control')] || bindings[row.getAttribute('data-insp-covered-by')];
+        if (!binding || !perFunnel[binding.owner]) return;
+        row.setAttribute(mark, '');
+        hidden++;
+        // The catalogue's notes about a hidden row go with it.
+        for (var next = row.nextElementSibling; next && !next.hasAttribute('data-insp-control'); next = next.nextElementSibling) {
+          if (next.classList.contains('lg-insp-note')) next.setAttribute(mark, '');
+        }
+      });
+      if (!hidden) return;
+      var selected = null, firstShown = null;
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-insp-tab]'), function (tab) {
+        var name = tab.getAttribute('data-insp-tab');
+        var button = panel.querySelector('[data-insp-tab-btn="' + name + '"]');
+        var shown = Array.prototype.some.call(tab.querySelectorAll('[data-insp-control]'), function (row) {
+          return !row.hasAttribute(mark) && !row.hidden;
+        });
+        if (!shown) {
+          tab.setAttribute(mark, '');
+          if (button) {
+            button.setAttribute(mark, '');
+            // The panel opens on its first tab: a hidden tab goes last.
+            button.parentNode.appendChild(button);
+          }
+        } else if (!firstShown) firstShown = button;
+        if (button && button.getAttribute('aria-selected') === 'true') selected = button;
+      });
+      if (selected && selected.hasAttribute(mark) && firstShown) {
+        // Open on the first tab that still has a row (the same markup state the tab buttons set).
+        var section = function (button) { return panel.querySelector('[data-insp-tab="' + button.getAttribute('data-insp-tab-btn') + '"]'); };
+        selected.setAttribute('aria-selected', 'false');
+        firstShown.setAttribute('aria-selected', 'true');
+        if (section(selected)) section(selected).hidden = true;
+        if (section(firstShown)) section(firstShown).hidden = false;
+      }
+      var tabs = panel.querySelector('.studio-tabs');
+      if (tabs && !firstShown) tabs.setAttribute(mark, '');
+      var note = document.createElement('p');
+      note.className = 'form-help lg-insp-note';
+      note.setAttribute('data-insp-funnel-note', '');
+      note.textContent = 'Header, progress and frame belong to each funnel. Assign this theme to a funnel to edit them here.';
+      panel.insertBefore(note, panel.firstChild);
+    });
+  }());
 
   function request(path, options) {
     return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
@@ -463,8 +522,17 @@ export function studioRecordsScript(): string {
     else Object.defineProperty(target, key, { value: after, enumerable: true, writable: true, configurable: true });
     return true;
   }
+  // C-34: the funnel's inline-theme rows and (no saved theme) its own style rows open from the same GET.
+  var openReads = {};
+  function sharedRead(url) {
+    if (!openReads[url]) openReads[url] = request(url).then(function (reply) {
+      delete openReads[url];
+      return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag };
+    }, function (error) { delete openReads[url]; throw error; });
+    return openReads[url].then(function (reply) { return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag }; });
+  }
   function register(owner, def) {
-    var funnel, url, pending, cached, snapshot, etag, renewTag, creating, why = openFromFunnel;
+    var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
     function remember(record) {
       snapshot = JSON.stringify(record);
@@ -477,15 +545,12 @@ export function studioRecordsScript(): string {
       if (!pending) pending = (def.context || funnelContext)().then(function (row) {
         funnel = row;
         url = row && def.url(row);
-        // X3: a funnel without its own record of this kind edits an empty one; the first real edit creates it.
-        creating = !url && !!row && !!def.create;
-        if (creating) return remember({});
         if (!url) {
           why = row && def.why || openFromFunnel;
           cached = null;
           return null;
         }
-        return request(url).then(function (reply) {
+        return sharedRead(url).then(function (reply) {
           etag = reply.etag;
           renewTag = progress && !etag;
           return remember(def.read(reply.body));
@@ -502,7 +567,7 @@ export function studioRecordsScript(): string {
       return Promise.resolve(read()).then(function (loaded) {
         if (!loaded) throw new Error(provider.why);
         // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
-        return creating || !def.shared ? loaded : def.shared(funnel).then(function () { return loaded; });
+        return !def.shared ? loaded : def.shared(funnel).then(function () { return loaded; });
       }).then(function (loaded) {
         if (def.url(funnel) !== url || (owner === 'theme' && record.id !== loaded.id)) throw new Error(assignmentChanged);
         var next = JSON.parse(snapshot);
@@ -511,18 +576,11 @@ export function studioRecordsScript(): string {
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
         function send() {
-          if (creating) return def.create(funnel, next).then(function (item) {
-            creating = false;
-            url = def.url(funnel);
-            etag = null;
-            remember(def.read({ item: item }));
-            // Open panels bind to the new record (as the funnel-look action re-publishes its owner).
-            Promise.resolve().then(function () { inspector.records(owner, provider); });
-          });
           var headers = { 'Content-Type': 'application/json' };
           if (etag) headers['If-Match'] = etag;
           var body = def.body ? def.body(next, JSON.parse(snapshot)) : next;
-          return request(url, { method: def.method || 'PUT', headers: headers, body: JSON.stringify(body) }).then(function (reply) {
+          var method = typeof def.method === 'function' ? def.method(funnel) : def.method || 'PUT';
+          return request(url, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             var saved = def.saved ? def.saved(reply.body, next) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
@@ -600,13 +658,42 @@ export function studioRecordsScript(): string {
     });
     return body;
   }
+  // C-34: a funnel with no saved theme keeps these settings (message look, picture tiles…) in its own theme
+  // settings' dyn group; its edits write only the edited groups there (PUT /funnels/:id/theme {dyn}).
+  function funnelOwnTheme(row) {
+    var theme = row && row.theme_json;
+    return !!row && !(theme && typeof theme === 'object' && own(theme, 'theme_id'));
+  }
+  var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
   function registerSavedTheme() {
     register('theme', {
-      label: 'Saved theme', method: 'PATCH',
-      url: savedThemeUrl,
-      read: function (body) { return body.item; },
-      body: savedThemeBody,
-      create: createOwnTheme,
+      label: 'Saved theme',
+      method: function (row) { return funnelOwnTheme(row) ? 'PUT' : 'PATCH'; },
+      url: function (row) { return funnelOwnTheme(row) ? funnelUrl(row, 'theme') : savedThemeUrl(row); },
+      // A saved theme's GET/PATCH answer {item}; the funnel's own answers {theme} and shows its dyn group only.
+      read: function (body) {
+        if (body && own(body, 'item')) return body.item;
+        var theme = body && body.theme;
+        var dyn = theme && !own(theme, 'theme_id') && theme.dyn && typeof theme.dyn === 'object' ? theme.dyn : null;
+        return dyn ? { dyn: JSON.parse(JSON.stringify(dyn)) } : {};
+      },
+      body: function (record, before) {
+        var body = savedThemeBody(record, before);
+        if (!before || own(before, 'id')) return body;
+        Object.keys(body).forEach(function (key) {
+          if (key !== 'dyn' && JSON.stringify(body[key]) !== JSON.stringify(before[key])) throw new Error(ownStyleOnly);
+        });
+        // Each group is sent whole (the server replaces only the groups named). A group left with no settings is
+        // removed, so the funnel is back to its defaults (absent = today).
+        var dyn = JSON.parse(JSON.stringify(record.dyn || {}));
+        Object.keys((before && before.dyn) || {}).forEach(function (key) { if (!own(dyn, key)) dyn[key] = null; });
+        Object.keys(dyn).forEach(function (key) {
+          var group = dyn[key];
+          if (group && typeof group === 'object' && !Object.keys(group).length) dyn[key] = null;
+          if (JSON.stringify(dyn[key]) === JSON.stringify(before && before.dyn && before.dyn[key])) delete dyn[key];
+        });
+        return { dyn: dyn };
+      },
       shared: askSharedTheme
     });
   }
@@ -626,46 +713,18 @@ export function studioRecordsScript(): string {
     });
     return sharedAnswer[id].catch(function (error) { delete sharedAnswer[id]; throw error; });
   }
-  ${THEME_LIBRARY_ACTIONS}
-  // X3: a funnel with no saved theme shows the theme defaults (absent = today). Its first real edit of a saved-theme
-  // setting (message look, picture-tile look…) saves the funnel's current look as its own saved theme with that edit
-  // (the same conversion as Themes › Save as a new theme, differences confirmed first) and assigns it to the funnel.
-  function createOwnTheme(row, record) {
-    var notes = [];
-    var themeUrl = '/funnels/' + encodeURIComponent(row.public_id) + '/theme';
-    var json = { 'Content-Type': 'application/json' };
-    return request(themeUrl).then(function (reply) {
-      var data = reply.body || {};
-      var errors = (data.problems || []).filter(function (problem) { return problem.severity === 'error'; });
-      if (errors.length) throw new Error(errors.map(function (problem) { return problem.message; }).join(' '));
-      if (data.theme && data.theme.theme_id) throw new Error(assignmentChanged);
-      if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
-      var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
-      // A saved theme cannot hold every value a funnel's base design shows (measured on quote 3: fonts, text colours,
-      // button height, progress colour), so the change is always confirmed with what is known to differ.
-      if (!window.confirm('To keep this setting, this funnel gets its own saved theme. A saved theme cannot hold everything '
-        + 'this funnel shows today: its fonts, some text colours, button height and the progress bar may look different.'
-        + (notes.length ? '\n\n' + notes.join('\n') : '') + '\n\nContinue?')) throw new Error('Not saved. The funnel keeps its current look.');
-      var body = JSON.parse(JSON.stringify(record));
-      delete body.id;
-      Object.keys(draft).forEach(function (key) { if (!own(body, key)) body[key] = draft[key]; });
-      if (typeof body.name !== 'string' || !body.name.trim()) body.name = (row.funnel_name || 'Funnel') + ' look';
-      return request('/themes', { method: 'POST', headers: json, body: JSON.stringify(body) });
-    }).then(function (reply) {
-      var item = reply.body && reply.body.item;
-      if (!item || !item.id) throw new Error('Could not read the newly saved theme.');
-      return request(themeUrl, { method: 'PUT', headers: json, body: JSON.stringify({ theme_json: { theme_id: item.id } }) }).then(function () {
-        row.theme_json = { theme_id: item.id };
-        // The funnel's inline-theme owner now points at a saved theme: read it again before its next edit.
-        funnelTheme.forget();
-        return item;
-      });
-    });
-  }
   var funnelTheme = register('funnel-theme', {
     label: 'Funnel theme',
     url: function (row) { return funnelUrl(row, 'theme'); },
-    read: function (body) { return body.theme || {}; },
+    // C-34: the funnel's own dyn group belongs to the saved-theme rows (owner 'theme'); the server keeps it when an
+    // inline theme is saved without it.
+    read: function (body) {
+      var theme = body.theme || {};
+      if (!own(theme, 'dyn')) return theme;
+      var rest = {};
+      Object.keys(theme).forEach(function (key) { if (key !== 'dyn') rest[key] = theme[key]; });
+      return rest;
+    },
     body: function (record) { return { theme_json: record }; },
     assigned: function (row, record) {
       var previous = savedThemeUrl(row);

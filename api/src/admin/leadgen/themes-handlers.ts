@@ -165,7 +165,8 @@ function mustBeOneOf(
 
 const HEX_ACTION = "Pick a colour, or type a hex value like #1B3A5C.";
 
-function mergeThemeDyn(
+// C-34: also the funnel's own dyn group (frame-handlers.ts PUT /funnels/:id/theme) — one vocabulary, one gate.
+export function mergeThemeDyn(
   patch: unknown,
   current: (ThemeRecord & ThemeRecordDyn) | undefined,
   errors: FieldErrors,
