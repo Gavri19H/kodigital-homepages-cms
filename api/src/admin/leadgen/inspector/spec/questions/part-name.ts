@@ -44,7 +44,6 @@ const bindings: Record<ControlId, Binding> = {
   [control("last-name/help-line")]: existing("props.lastHelper", "ui-section-studio.ts:3003", copy),
   [control("if-a-name-is-missing-say")]: existing("props.error_text", "ui-section-studio.ts:3121", copy),
   [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3026"),
-  [control("saved-looks")]: { kind: "action", action: "look-apply" },
   [control("style/layout")]: {
     kind: "scalar", owner: "part", path: "props.dyn.input_look.name_layout", key: "K5b-25", seed: "drawn",
     valueMap: choices({ "Side by side": "side_by_side", Stacked: "stacked" }),

@@ -23,6 +23,14 @@ export const ENTRIES: readonly string[] = [
   "part-sticky", "part-story", "part-subheadline", "part-table", "part-text", "part-timer", "part-trust", "part-zip",
 ];
 
+/** FULL-FH: the other part entries with the same catalogue Saved looks row. Their own specs bound it as an action with
+ *  no handler ("Not available yet" in the editor); the same M01 look store and widget serve them (a look is keyed by
+ *  the part's own type; the preset handler accepts every catalogue and dyn part type, sections-handlers.ts:3857). */
+export const MORE_ENTRIES: readonly string[] = [
+  "part-car", "part-checkout", "part-choice", "part-dropdown", "part-email", "part-free-text", "part-multi-select",
+  "part-name", "part-phone", "part-picture-answers", "part-plan-cards", "part-tick-box", "part-yes-no",
+];
+
 /** A look's design_overrides keys: content-schema.ts CURATED_DESIGN_OVERRIDE_KEYS (the server's preset whitelist).
  *  Copied here to keep this module a leaf; test/r6-m01-saved-looks.test.ts pins it to the schema's list. */
 export const LOOK_OVERRIDE_KEYS: readonly string[] = [
@@ -46,6 +54,6 @@ const SUFFIX = "/content/advanced/saved-looks";
 
 export function bind(entryId: string, control: CatalogueControl): Binding | undefined {
   if (control.id !== entryId + SUFFIX || control.t !== "btns" || control.label !== "Saved looks") return undefined;
-  if (!ENTRIES.includes(entryId)) return undefined;
+  if (!ENTRIES.includes(entryId) && !MORE_ENTRIES.includes(entryId)) return undefined;
   return { kind: "widget", widget: WIDGET_ID, covers: [control.id], owns: LOOK_PATHS };
 }

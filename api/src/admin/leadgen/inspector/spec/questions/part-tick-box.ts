@@ -80,7 +80,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
       kind: "widget", widget: "dyn-group", config: { groupKey: L2_KEYS.linkedWords },
       owns: ["props.dyn.linked_words"], covers: [linked],
     },
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
     [control("alignment")]: existing("layout.align", "components/content-schema.ts:747", {
       valueMap: [{ option: "Left", stored: "start" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "end" }],
     }),

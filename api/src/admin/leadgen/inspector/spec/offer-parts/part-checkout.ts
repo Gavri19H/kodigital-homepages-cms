@@ -54,7 +54,6 @@ export const bindings: Record<string, Binding> = {
   [methods + "layout"]: { kind: "readonly", owner: "offer", source: "computed", describe: "Payment methods layout", path: "settings.wallets.layout" },
   [methods + "btns-6"]: { kind: "link", to: productOffers },
   // INT-M18: R2-4/R2-7 bindings for these controls already exist above (L9a checkoutField/checkoutChoice, same KEYS_9A keys).
-  [checkoutContent + "advanced/saved-looks"]: { kind: "action", action: "look-save" },
   [checkoutStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [checkoutStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
   [checkoutStyle + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },

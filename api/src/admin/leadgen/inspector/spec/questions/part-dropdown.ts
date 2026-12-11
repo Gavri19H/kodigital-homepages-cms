@@ -55,7 +55,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     },
     [control("answers-come-from")]: vehicleSource(entry),
     [control("help-line")]: existing("props.helper", "ui-section-studio.ts:488", { absentOption: "" }),
-    [control("saved-looks")]: { kind: "action", action: "look-apply" },
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: valueMap({ Small: "small", Medium: "medium", Large: "large" }),
     }),

@@ -33,7 +33,6 @@ export const bindings: Record<string, Binding> = {
     ],
   },
   [content + "warnings-on-this-part"]: { kind: "readonly", source: "check", describe: "part-warnings" },
-  [content + "advanced/saved-looks"]: { kind: "action", action: "look-save" },
   [content + "line-under-the-button-follows-the-picked-plan"]: checkoutField("K9a-01", { absentOption: "" }),
   [style + "price-look"]: checkoutChoice("K9a-02", {
     Plain: "plain", "Price tag": "price_tag", "Big digits, small cents": "big_digits_small_cents",

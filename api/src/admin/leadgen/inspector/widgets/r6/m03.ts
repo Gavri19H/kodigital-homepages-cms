@@ -13,6 +13,7 @@
 // the reason under the chips.
 import { registerInspectorWidget } from "../../adapter";
 import { SIDE_BY_SIDE_ACTION, SIDE_BY_SIDE_NO, SIDE_BY_SIDE_YES } from "../../spec/std/M03";
+import { NUDGE_ACTION, NUDGE_LIMIT_PX, NUDGE_STEPS, REMOVE_FROM_ROW_ACTION } from "../../spec/std/M03";
 import { IDS } from "./m03-ids";
 
 export const M03_WIDGET_ID = IDS[0]!;
@@ -30,6 +31,18 @@ export const SIDE_BY_SIDE_TEXT = {
   canvas: "Open this part on the Studio canvas to place it side by side.",
 } as const;
 
+// FULL-FH: the other two placement actions of the same catalogue group, on the same stored `layout`
+// (content-schema.ts validatePlacementLayout): "When it sits in a row with other parts › Take out of the row" and
+// "Fine-tune position (up to 48 px each way)". Both run the Studio's own placement code — removeSelectedFromRow (the
+// classic inspector's "Remove from row": clearNodeRow + the one-member remainder cleanup) and stepPlacementNudge
+// (layout.nudge_x / nudge_y, clamped to ±48 px, 0 removes the key) — with one Undo step each.
+export const PLACEMENT_TEXT = {
+  notInRow: "This part is not in a row with other parts.",
+  // The Studio's placement rule (placementEligible) and the server's (LEADGEN_PLACEMENT_EXCLUDED_TYPES / frame parts).
+  fixed: "This part’s position is set in the Quote Builder, so it cannot be fine-tuned here.",
+  canvas: "Open this part on the Studio canvas to move it.",
+} as const;
+
 const script = `
   var api = window.__LG_INSPECTOR__;
   if (!api || typeof api.action !== 'function' || typeof api.on !== 'function') return;
@@ -38,6 +51,11 @@ const script = `
   var NO = ${JSON.stringify(SIDE_BY_SIDE_NO)};
   var MAX = ${MAX_ROW_MEMBERS};
   var TEXT = ${JSON.stringify(SIDE_BY_SIDE_TEXT)};
+  var REMOVE = ${JSON.stringify(REMOVE_FROM_ROW_ACTION)};
+  var NUDGE = ${JSON.stringify(NUDGE_ACTION)};
+  var NUDGE_STEPS = ${JSON.stringify(NUDGE_STEPS)};
+  var NUDGE_LIMIT = ${NUDGE_LIMIT_PX};
+  var PLACE = ${JSON.stringify(PLACEMENT_TEXT)};
 
   function studioReady() {
     return typeof findRef === 'function' && typeof nodeRowId === 'function' &&
@@ -153,6 +171,108 @@ const script = `
   });
   api.on('populate', refresh);
   refresh();
+
+  // FULL-FH: Take out of the row / Fine-tune position.
+  function placementReady() {
+    return studioReady() && typeof removeSelectedFromRow === 'function' && typeof stepPlacementNudge === 'function' &&
+      typeof cleanupLayout === 'function' && typeof selectedNode === 'function' && typeof afterModelChange === 'function';
+  }
+  function selectedPart() {
+    var node = current();
+    return node && placementReady() && node.question_id && selectedNode() === node ? node : null;
+  }
+  function nudgeOf(node) {
+    var layout = node && node.layout && typeof node.layout === 'object' ? node.layout : {};
+    return { x: typeof layout.nudge_x === 'number' ? layout.nudge_x : 0, y: typeof layout.nudge_y === 'number' ? layout.nudge_y : 0 };
+  }
+  function actionFields(action) {
+    var found = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-insp-action="' + action + '"]'), function (button) {
+      var field = button.closest('[data-insp-control]');
+      if (field && found.indexOf(field) === -1) found.push(field);
+    });
+    return found;
+  }
+  function placementNote(field) {
+    var el = field.querySelector('[data-fh-placement-note]');
+    if (!el) {
+      el = document.createElement('p');
+      el.className = 'form-help';
+      el.setAttribute('data-fh-placement-note', '');
+      el.setAttribute('role', 'status');
+      field.appendChild(el);
+    }
+    return el;
+  }
+  function refreshPlacement() {
+    // Outside the Studio (no placement code on the page) the rows are left as drawn.
+    if (!placementReady()) return;
+    var node = selectedPart();
+    var inRow = !!(node && nodeRowId(node));
+    actionFields(REMOVE).forEach(function (field) {
+      var reason = !node ? PLACE.canvas : inRow ? '' : PLACE.notInRow;
+      Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + REMOVE + '"]'), function (button) {
+        button.disabled = !!reason;
+        if (reason) button.setAttribute('title', reason); else button.removeAttribute('title');
+      });
+      var help = placementNote(field);
+      help.textContent = reason;
+      help.hidden = !reason;
+    });
+    var movable = !!(node && placementEligible(node));
+    var moved = nudgeOf(node);
+    actionFields(NUDGE).forEach(function (field) {
+      var reason = !node ? PLACE.canvas : movable ? '' : PLACE.fixed;
+      Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + NUDGE + '"]'), function (button) {
+        var caption = button.textContent;
+        var step = NUDGE_STEPS[caption];
+        // An arrow stops at 48 px that way; Reset needs a move to undo.
+        var off = !!reason || (caption === 'Reset' ? !moved.x && !moved.y
+          : !!step && Math.abs(moved[step[0]] + step[1]) > NUDGE_LIMIT);
+        button.disabled = !!off;
+        if (reason) button.setAttribute('title', reason); else button.removeAttribute('title');
+      });
+      var help = placementNote(field);
+      help.textContent = reason || (moved.x || moved.y
+        ? 'Moved ' + moved.x + ' px across, ' + moved.y + ' px down (phones keep it in place).' : 'Not moved.');
+      help.hidden = false;
+    });
+  }
+  // Keep the part's unsaved inspector edits before the Studio takes its Undo snapshot (as Side by side does).
+  function keepDraft(node) { if (api.collect(node).changed) api.select(node); }
+  api.action(REMOVE, function (ctx) {
+    var node = selectedPart();
+    if (!node || ctx.record !== node || !nodeRowId(node)) { refreshPlacement(); return; }
+    keepDraft(node);
+    removeSelectedFromRow();
+    refresh();
+    refreshPlacement();
+  });
+  api.action(NUDGE, function (ctx) {
+    var node = selectedPart();
+    if (!node || ctx.record !== node || !placementEligible(node)) { refreshPlacement(); return; }
+    var moved = nudgeOf(node);
+    if (ctx.caption === 'Reset') {
+      if (!moved.x && !moved.y) return;
+      keepDraft(node);
+      delete node.layout.nudge_x;
+      delete node.layout.nudge_y;
+      cleanupLayout(node);
+      if (typeof populatePlacementControls === 'function') populatePlacementControls(node);
+      if (typeof applyCanvasDecoration === 'function') applyCanvasDecoration();
+      afterModelChange();
+    } else {
+      var step = NUDGE_STEPS[ctx.caption];
+      if (!step) return;
+      var next = Math.max(-NUDGE_LIMIT, Math.min(NUDGE_LIMIT, moved[step[0]] + step[1]));
+      if (next === moved[step[0]]) { refreshPlacement(); return; }
+      keepDraft(node);
+      stepPlacementNudge(step[0], step[1]);
+    }
+    refreshPlacement();
+  });
+  api.on('populate', refreshPlacement);
+  refreshPlacement();
 `;
 
 registerInspectorWidget({
