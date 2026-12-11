@@ -123,7 +123,8 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("par
   beforeAll(registerL1StudioGroups);
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it("offers + Variable beside the live-copy headline without dirtying the part", async () => {
+  // X7 / ruling C-30: the new editor names the button as the catalogue does ("+ Value", fn-values-picker).
+  it("offers + Value beside the live-copy headline without dirtying the part", async () => {
     const { heading, words } = copyParts();
     const original = JSON.stringify(heading);
     const ui = page();
@@ -135,7 +136,9 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("par
     expect(ui.client.textFields()).toContain(field);
     expect(ui.buttons(text)).toHaveLength(1);
     const button = ui.buttons(text)[0]!;
-    expect(button.textContent).toBe("+ Variable");
+    expect(button.textContent).toBe("+ Value");
+    const siblings = button.parentNode!.childNodes;
+    expect(siblings[siblings.indexOf(button) + 1]!.textContent).toBe("Format of a value…");
     expect(button.closest("[hidden]")).toBeNull();
     expect(field.id).toBe("lg-l1-v2-part-headline-content-headline");
     expect(button.getAttribute("data-dyn-var-target")).toBe(field.id);

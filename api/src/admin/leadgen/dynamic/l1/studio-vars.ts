@@ -146,9 +146,18 @@ function groupScript(key: "vars" | "vars_section"): string {
     });
     var engine = window.__LG_INSPECTOR__;
     if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;
-    return classic.concat(engine.textFields().filter(function (field) {
+    // X7: each answer's own text in the part's answer list (Studio's choice rows, moved into the panel).
+    var panelEntry = view.root.closest('[data-insp-entry]');
+    var answerTexts = panelEntry ? Array.from(panelEntry.querySelectorAll('input[data-choice-field="label"], input[data-other-field="label"]'))
+      .filter(function (field) { return !field.disabled && !field.closest('[hidden]') && (!field.getClientRects || field.getClientRects().length > 0); }) : [];
+    return classic.concat(answerTexts, engine.textFields().filter(function (field) {
       var id = controlId(field);
       if (!id) return false;
+      // X7 (C-30): the server marks every text box visitors see (inspector/value-fields.ts). A marked
+      // panel uses that classification; an unmarked one keeps the name rules below.
+      if (view.root.closest('[data-insp-entry]') && view.root.closest('[data-insp-entry]').querySelector('[data-insp-values]')) {
+        return !!field.closest('[data-insp-values="part"]');
+      }
       var name = id.split('/').pop();
       var setting = /(^|[-_])(icon|media|url|currency|image[-_]fit)([-_]|$)/i.test(name);
       // The catalogue names URL destinations "iPhone link" and "Link on iPhone".
@@ -180,6 +189,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     var name = field.getAttribute('data-inspector-field');
     if (!field.id) {
       var id = name !== null ? 'lg-l1-f-' + name : 'lg-l1-v2-' + controlId(field).replace(/[^a-z0-9-]/g, '-');
+      for (var n = 2, base = id; document.getElementById(id); n++) id = base + '-' + n;
       field.setAttribute('id', id);
     }
     var button = document.createElement('button');
@@ -193,6 +203,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (section || name !== null) field.setAttribute('data-l1-variable-field', '');
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
+    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
     if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
       // The headline strip is editable even when the Studio opens on a part.
@@ -210,6 +221,101 @@ function groupScript(key: "vars" | "vars_section"): string {
       quoteFor(button);
       button.addEventListener('click', function () { quoteFor(button); });
     }
+  }
+
+  // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
+  // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
+  function valueBox(field, button) {
+    button.textContent = '+ Value';
+    button.setAttribute('data-l1-value-button', '');
+    var format = document.createElement('button');
+    format.setAttribute('type', 'button');
+    format.className = 'btn btn-secondary btn-sm';
+    format.setAttribute('data-l1-format-button', '');
+    format.textContent = 'Format of a value\u2026';
+    button.insertAdjacentElement('afterend', format);
+    button.l1Format = format;
+    format.addEventListener('click', function () { if (!showFormat(field)) button.click(); });
+    var cover = document.createElement('div');
+    cover.setAttribute('data-l1-box-chips', '');
+    cover.setAttribute('aria-hidden', 'true');
+    cover.className = field.className;
+    cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:' +
+      (field.tagName === 'TEXTAREA' ? 'pre-wrap' : 'nowrap') + ';background:var(--c-surface, #fff)';
+    field.insertAdjacentElement('afterend', cover);
+    field.l1Cover = cover;
+    function paint() { paintBox(field); }
+    field.addEventListener('focus', paint);
+    field.addEventListener('blur', paint);
+    field.addEventListener('input', paint);
+    paint();
+  }
+
+  function paintBox(field) {
+    var cover = field.l1Cover;
+    if (!cover) return;
+    var raw = field.value;
+    var shown = !!raw && !!raw.match(tokenPattern) && !field.closest('[hidden]');
+    cover.hidden = !shown;
+    // While the operator types, the words stay drawn with chips over the box: only the caret shows through.
+    field.style.color = shown ? 'transparent' : '';
+    field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+    if (!shown) return;
+    var parent = field.parentNode;
+    if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+    cover.style.left = field.offsetLeft + 'px';
+    cover.style.top = field.offsetTop + 'px';
+    cover.style.width = field.offsetWidth + 'px';
+    cover.style.height = field.offsetHeight + 'px';
+    cover.scrollLeft = field.scrollLeft;
+    cover.textContent = '';
+    appendTokens(document, cover, raw);
+    var spans = view && view.spans;
+    nameChips(cover, quoteFor(buttons.get(field) || field), function () { return spans; });
+  }
+
+  function paintBoxes() { buttons.forEach(function (button, field) { paintBox(field); }); }
+
+  // The format rows live in this part's values slot. A part whose catalogue has no "Values from answers"
+  // row keeps that slot hidden until the operator asks for the format of a value in one box.
+  function showFormat(field) {
+    if (!view || !view.list) return false;
+    var before = field.value.slice(0, typeof field.selectionEnd === 'number' ? field.selectionEnd : field.value.length);
+    var all = field.value.match(tokenPattern) || [];
+    var near = before.match(tokenPattern);
+    var token = (near && near[near.length - 1]) || all[0];
+    if (!token) return false;
+    var id = token.slice(4, -2);
+    var row = view.list.querySelector('[data-l1-span="' + id + '"]');
+    var control = view.root.closest('[data-insp-control]');
+    var button = buttons.get(field);
+    // A part whose catalogue has no "Values from answers" row keeps its value slot hidden, and the catalogue's
+    // own row can sit on another tab: bring the format rows beside the box, and put them back on the next populate.
+    var away = control && (control.hasAttribute('data-insp-values-anchor') ||
+      control.closest('[data-insp-tab]') !== field.closest('[data-insp-tab]'));
+    if (away) {
+      if (!control.l1Home) control.l1Home = { parent: control.parentNode, next: control.nextSibling, hidden: control.hidden };
+      var after = previews.get(field) || (button && button.l1Format) || field;
+      if (after.nextElementSibling !== control) after.insertAdjacentElement('afterend', control);
+      control.hidden = false;
+    }
+    for (var details = view.root.closest('details'); details; details = details.parentNode && details.parentNode.closest && details.parentNode.closest('details')) {
+      details.open = true;
+    }
+    var focus = row && row.querySelector('button:not([disabled]), select');
+    if (focus) focus.focus();
+    else if (row) row.scrollIntoView && row.scrollIntoView({ block: 'nearest' });
+    return !!row;
+  }
+
+  function answerText(field) {
+    return field.tagName === 'INPUT' && (field.getAttribute('data-choice-field') === 'label' || field.getAttribute('data-other-field') === 'label');
+  }
+
+  // Ruling C-9: a section opened under a funnel it is not part of names its values from its own funnels.
+  function sectionCatalogue() {
+    var id = typeof state !== 'undefined' && state && state.public_id;
+    return id ? catalogueAt('/api/admin/leadgen/dyn/variables?section_id=' + encodeURIComponent(id)) : null;
   }
 
   function answerRefsUrl(quote) {
@@ -325,6 +431,11 @@ function groupScript(key: "vars" | "vars_section"): string {
           caption = name + ' \\u00b7 ' + chipFormat(span, item);
         }
         if (chip.el.textContent !== caption) chip.el.textContent = caption;
+        var own = items && span && typeof span.var === 'string' && !items.get(span.var) && sectionCatalogue();
+        if (own) own.ready.then(function (sectionItems) {
+          var found = sectionItems.get(span.var);
+          if (found && root.l1ChipBinding === binding) chip.el.textContent = found.label + ' \\u00b7 ' + chipFormat(span, found);
+        }, function () {});
       }
       label(entry && entry.items);
       if (entry && !entry.items) entry.ready.then(label, function () {});
@@ -342,7 +453,7 @@ function groupScript(key: "vars" | "vars_section"): string {
       line.className = 'form-help';
       line.setAttribute('data-l1-preview-for', field.id);
       line.setAttribute('aria-live', 'polite');
-      anchor.insertAdjacentElement('afterend', line);
+      (anchor.l1Format || anchor).insertAdjacentElement('afterend', line);
       previews.set(field, line);
     }
     line.hidden = false;
@@ -740,6 +851,7 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   function render() {
     previewFields();
+    paintBoxes();
     if (refreshCanvas) refreshCanvas();
     var list = view.list;
     list.textContent = '';
@@ -810,7 +922,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     syncSpans();
     var owner = section ? node : node.props;
     if (!owner) return;
-    var text = section ? view.fields.map(function (field) { return field.value; }) : owner;
+    var text = section ? view.fields.map(function (field) { return field.value; }) : node;
     var spans = Object.create(null);
     Object.keys(view.spans).forEach(function (id) {
       if (usesToken(text, '{{v:' + id + '}}')) {
@@ -840,6 +952,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     buttons.forEach(function (button, field) {
       var hide = visible.indexOf(field) === -1;
       if (button.hidden !== hide) button.hidden = hide;
+      if (button.l1Format && button.l1Format.hidden !== hide) button.l1Format.hidden = hide;
     });
     writeSpans();
     render();
@@ -865,11 +978,17 @@ function groupScript(key: "vars" | "vars_section"): string {
         });
       }
     }
+    var home = root.closest('[data-insp-control]');
+    if (home && home.l1Home) {
+      home.l1Home.parent.insertBefore(home, home.l1Home.next);
+      home.hidden = home.l1Home.hidden;
+      home.l1Home = null;
+    }
     var visible = fields();
     // Keep spans that already lacked a token when the operator opened this
     // editor. The classic Studio also calls the hidden group for its own cleanup.
     if (!root.hidden || view.widgetControl) {
-      var initialText = section ? visible.map(function (el) { return el.value; }) : owner;
+      var initialText = section ? visible.map(function (el) { return el.value; }) : node;
       view.unreferenced = new Set(Object.keys(view.spans).filter(function (id) {
         return !usesToken(initialText, '{{v:' + id + '}}');
       }));
@@ -894,7 +1013,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     var target = event.target;
     if (view && target === frameQuote) { render(); return; }
     if (view && (section || !view.root.hidden) && view.fields.indexOf(target) !== -1) {
-      if (view.widgetControl && target.hasAttribute('data-insp-input')) {
+      if (view.widgetControl && (target.hasAttribute('data-insp-input') || answerText(target))) {
         // The engine has touched the text binding. When tokens change, collect
         // the span widget after the text, including on the picker's final change.
         if (view.tokensEdited || fieldTokens(target) !== view.tokens.get(target)) {
