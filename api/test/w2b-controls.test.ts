@@ -147,9 +147,14 @@ describe("Picture · Width", () => {
     expect(pressed(id)).toBe("Edge to edge");
     pick(id, "Medium");
     const medium = client.collect(edge).record;
-    expect(client.changes().map(change => change.path).sort()).toEqual(["design_overrides.size.width", "props.dyn.picture.edge_to_edge"]);
+    // C-31 item 4 (X1): removing edge_to_edge also removes the props.dyn.picture (and a props.dyn) it leaves empty,
+    // so the part's props are its original bytes again (was picture {} kept).
+    const dynLeft = Object.keys((node.props.dyn ?? {}) as object).length > 0;
+    expect(client.changes().map(change => change.path).sort()).toEqual(["design_overrides.size.width",
+      ...(dynLeft ? [] : ["props.dyn"]), "props.dyn.picture", "props.dyn.picture.edge_to_edge"]);
     expect(medium.design_overrides).toEqual({ ...node.design_overrides, size: { width: "m" } });
-    expect((medium.props.dyn as { picture: object }).picture).toEqual({});
+    expect(JSON.stringify(medium.props)).toBe(JSON.stringify(node.props));
+    expect(medium).toEqual({ ...node, design_overrides: { ...node.design_overrides, size: { width: "m" } } });
     valid(medium);
   });
   it("shows a custom pixel width as Custom (drag the edge) and leaves it untouched", () => {

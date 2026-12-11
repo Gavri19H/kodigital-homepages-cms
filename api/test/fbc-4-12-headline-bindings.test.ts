@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { ABSENT_IS_DEFAULT } from "../src/admin/leadgen/inspector/catalogue-defaults";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { entryForNode, inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-content";
@@ -136,8 +137,15 @@ describe.each(parts)("$entry", ({ entry, type, bind, count, colour }) => {
     expect(validateSectionContent(content).errors).toEqual([]);
     expect(validateSectionContent({ components: [{ ...result.record, props: { text: "Duplicate section copy" } }] }).errors)
       .toContainEqual(expect.objectContaining({ code: "bound_node_carries_text" }));
+    // C-31 items 3/4 (X1): Centre is this row's catalogue default, proven equal to the absent key on the visitor page
+    // (catalogue-defaults.ts), so going back to it removes layout.align and the layout it empties: the original bytes.
+    expect(ABSENT_IS_DEFAULT.has(entry + "/style/alignment")).toBe(true);
+    expect(controls(CATALOGUE.find(item => item.id === entry)!.controls)
+      .find(control => control.id === entry + "/style/alignment")!.drawn).toBe("Centre");
     field("style/alignment").querySelector('[data-insp-option="Centre"]')!.click();
-    expect(client.collect(node)).toEqual({ changed: true, record: { ...node, layout: { align: "center" } } });
+    const back = client.collect(node);
+    expect(back).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(back.record)).toBe(JSON.stringify(node));
   });
 
   it("switches count-up on by presence, preserves authored timing on repeated enable, and clears only that group", () => {

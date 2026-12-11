@@ -156,8 +156,10 @@ it.each([11, 49])("preserves live-copy section %i byte for byte, then validates 
 it("offers the four Funnel Values formats and seeds the drawn settings only for a new Slider", () => {
   const { node, validate } = copiedSlider(49);
   const ui = openSlider(node);
+  // C-31 item 1 (X1): a new Slider also starts with its catalogue Animation default (How it appears: Fade up).
   expect(ui.inspector.seedNewPart(node.type)).toEqual({
-    dyn: { slider_look: { number_format: "money_whole", value_shown: "big_above", track_thickness: "medium", while_dragging: "number_counts" } },
+    dyn: { slider_look: { number_format: "money_whole", value_shown: "big_above", track_thickness: "medium", while_dragging: "number_counts" },
+      motion: { enter: "fade_up" } },
   });
   expect(ui.field("Number format").querySelector('[aria-pressed="true"]')).toBeNull();
   expect(ui.inspector.collect(node)).toEqual({ record: node, changed: false });

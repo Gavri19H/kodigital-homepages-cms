@@ -222,7 +222,10 @@ function openStudio({ row, content, node }: ReturnType<typeof copiedZip>) {
 it("seeds new ZIP parts, keeps the old part sparse, and saves all five Maps controls from their catalogue rows", () => {
   const copy = copiedZip();
   const studio = openStudio(copy);
-  expect(studio.seed(copy.node.type)).toEqual({ dyn: { input_look: { text_box: "left" }, zip_town: { show_town_under: true } } });
+  // C-31 item 1 (X1): a new ZIP also starts with its catalogue Animation default (How it appears: Fade up).
+  expect(studio.seed(copy.node.type)).toEqual({
+    dyn: { input_look: { text_box: "left" }, zip_town: { show_town_under: true }, motion: { enter: "fade_up" } },
+  });
   expect(studio.field("Show the town under the box").querySelector("input")!.checked).toBe(false);
   expect(studio.save().content_json).toBe(copy.row.content_json);
   const enabled = studio.field("Check with Google Maps").querySelector("[data-maps-enabled-toggle]")!;
