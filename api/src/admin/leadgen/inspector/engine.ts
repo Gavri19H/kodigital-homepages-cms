@@ -19,6 +19,7 @@ import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
+import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
@@ -98,9 +99,26 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
   return hasOwn.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
 }
 
+// X7 (ruling C-30): mark every text box visitors see, so the shared value decorator (dynamic/l1/studio-vars.ts)
+// puts "+ Value" and "Format of a value…" beside it; give a part without a value store a hidden "values" slot.
+function markValueBoxes(entryId: string, html: string, bindings: Readonly<Record<ControlId, Binding>>, anchors: Readonly<Record<ControlId, Binding>>): string {
+  const marked = html.replace(/ data-insp-control="([^"]+)" data-insp-type="(text|area)"((?: data-insp-covered-by="([^"]+)")?)/g,
+    (tag, id: string, _t: string, _c: string, coveredBy: string | undefined) => {
+      const owner = valueTextRow(id) ? valueOwner(id, bindings, coveredBy) : null;
+      return owner ? tag + ` data-insp-values="${owner}"` : tag;
+    });
+  const anchor = entryId + VALUE_ANCHOR_SUFFIX;
+  if (!anchors[anchor]) return marked;
+  const slot = `<div class="lg-insp-control" data-insp-control="${escapeHtml(anchor)}" data-insp-values-anchor hidden>`
+    + `<div data-insp-widget-slot="values" data-insp-covers="${escapeHtml(anchor)}"></div></div>`;
+  return marked.replace(/<\/section>/, slot + "</section>");
+}
+
 export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
-  const bindings = mergedBindings();
-  const renderControl = createControlRenderer(bindings);
+  const specBindings = mergedBindings();
+  const anchors = valueAnchorBindings(specBindings);
+  const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), specBindings, anchors);
+  const renderControl = createControlRenderer(specBindings);
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
   const requestedEntries = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
@@ -110,7 +128,8 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
       const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
       return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${tabs.join("")}</div>`;
+    const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
@@ -1745,17 +1764,21 @@ function lazyWidgetsLoader(url: string | undefined): string {
 }
 
 export function inspectorBootstrapJson(): string {
+  const specBindings = mergedBindings();
+  const anchors = valueAnchorBindings(specBindings);
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
     name: entry.name,
     tabs: entry.tabs,
-    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] })),
+    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
+      // The hidden value store is named like the catalogue's own row in "Changes waiting to save".
+      .concat(anchors[entry.id + VALUE_ANCHOR_SUFFIX] ? [{ id: entry.id + VALUE_ANCHOR_SUFFIX, t: "group", label: "Values from answers", options: [] }] : []),
   }]));
   const widgets = inspectorWidgets().map(({ id, owns, source }) => ({
     id, owns, kind: source.kind,
     ...(source.kind === "legacy-dom" && { selector: source.selector }),
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
-  return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
+  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
 }
 
 export function entryForNode(
