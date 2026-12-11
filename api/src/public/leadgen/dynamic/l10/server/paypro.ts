@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../../../../../env";
-import { vaultGet } from "../../../../../leadgen/dyn-vault";
+import { productOfferKeyGet } from "../../../../../leadgen/dyn-vault";
 import type { DynPaymentOffer } from "../../registry";
 import type { Product } from "../../shared/product-offer";
 import { base64UrlEncode } from "../../shared/test-visit";
@@ -529,7 +529,7 @@ async function mintCheckout(
   const signingKey = await offerKey(c.env, offer, "paypro_signing_key");
   const testUser = Array.isArray(ids) && ids.some(id => typeof id === "string" && id.trim() === buyer.userId);
   const secretKey = offer.mode === "test" && unforced && testUser
-    ? await vaultGet(db, c.env, { kind: "product_offer", id: offer.id }, "paypro_secret_key") : undefined;
+    ? await productOfferKeyGet(db, c.env, offer.id, "paypro_secret_key", offer.mode) : undefined; // C-32: mode key, else shared
   const testMode = !!secretKey;
   const attribution = {
     ...input.attribution, ...await ltvAttribution(c.env, offer, product, input.summary), site_host: new URL(c.req.url).hostname,

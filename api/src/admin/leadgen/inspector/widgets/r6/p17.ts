@@ -615,6 +615,57 @@ const fieldScript = String.raw`
     if (button) button.click();
     return !!button;
   }
+  // RULING C-32 ("Keys for: Test / Live"): the pick chooses which key set the Keys rows show and which one their
+  // Replace / Remove write (the page's own writeKey reads each row's data-l8-key when clicked). The set's own key is
+  // "<mode>_<shared name>"; with none saved the checkout uses the shared key, and the row says so. Never the mode.
+  function p17KeySetStatus(info) {
+    return info.last4 ? 'Set \u00b7 ends in ' + info.last4 + ' \u00b7 updated ' + info.updated_at : 'Set';
+  }
+  function p17KeySet(mode, offerId) {
+    var keys = document.querySelector('[data-l8-keys]');
+    if (!keys || (mode !== 'test' && mode !== 'live')) return;
+    keys.setAttribute('data-p17-key-set', mode);
+    var rows = Array.prototype.slice.call(keys.querySelectorAll('[data-l8-key]'));
+    rows.forEach(function (row) {
+      if (!row.hasAttribute('data-p17-key-shared')) row.setAttribute('data-p17-key-shared', row.getAttribute('data-l8-key'));
+      row.setAttribute('data-l8-key', mode + '_' + row.getAttribute('data-p17-key-shared'));
+      var label = row.querySelector('.form-label');
+      if (label) label.textContent = label.textContent.replace(/\s*\((test|live)\)\s*$/, '') + ' (' + mode + ')';
+    });
+    if (!offerId) return;
+    if (!keys.p17KeyWatch && typeof MutationObserver === 'function') {
+      // The page's writeKey reports "Not set" after removing the set's own key: say what the checkout then uses.
+      keys.p17KeyWatch = new MutationObserver(function () {
+        if (keys.p17KeyRefresh) return;
+        var stale = rows.some(function (row) {
+          var status = row.querySelector('[data-l8-key-status]');
+          return status && status.textContent === 'Not set';
+        });
+        if (stale) p17KeySetRefresh(keys, rows, offerId);
+      });
+      rows.forEach(function (row) {
+        var status = row.querySelector('[data-l8-key-status]');
+        if (status) keys.p17KeyWatch.observe(status, { childList: true, characterData: true, subtree: true });
+      });
+    }
+    p17KeySetRefresh(keys, rows, offerId);
+  }
+  function p17KeySetRefresh(keys, rows, offerId) {
+    keys.p17KeyRefresh = true;
+    p17Get(api + '/dyn/vault/product_offer/' + encodeURIComponent(offerId)).then(function (entries) {
+      var byName = {};
+      (entries || []).forEach(function (entry) { byName[entry.name] = entry; });
+      rows.forEach(function (row) {
+        var status = row.querySelector('[data-l8-key-status]');
+        if (!status) return;
+        var own = byName[row.getAttribute('data-l8-key')];
+        var shared = byName[row.getAttribute('data-p17-key-shared')];
+        var text = own ? p17KeySetStatus(own)
+          : shared ? p17KeySetStatus(shared) + ' \u00b7 the shared key (used for test and live)' : 'Not set';
+        if (status.textContent !== text) status.textContent = text;
+      });
+    }, function () {}).then(function () { keys.p17KeyRefresh = false; });
+  }
   inspector.widget('${P17_FIELD_WIDGET}', {
     mount: function (slot, ctx) {
       var config = ctx.config || {};
@@ -654,6 +705,12 @@ const fieldScript = String.raw`
           button.setAttribute('data-p17-option', option);
           button.setAttribute('aria-pressed', 'false');
           button.addEventListener('click', function () {
+            if (config.keySet) {
+              view.picked = option;
+              view.press(option);
+              p17KeySet(config.stored[config.options.indexOf(option)], view.offerId);
+              return;
+            }
             if (config.display) return;
             if (config.via) { if (p17Mirror(config.via, option)) view.press(option); return; }
             view.press(option);
@@ -664,6 +721,13 @@ const fieldScript = String.raw`
           return button;
         });
         slot.appendChild(group);
+        if (config.keySet) {
+          var keyNote = document.createElement('p');
+          keyNote.className = 'form-help';
+          keyNote.setAttribute('data-p17-key-set-note', '');
+          keyNote.textContent = 'Shows and saves this set of keys. The offer stays in the mode chosen in Plans \u203a Mode.';
+          slot.appendChild(keyNote);
+        }
         if (config.display) {
           // C-14: one key set serves test and live, so this shows the mode and Plans › Mode changes it.
           var note = document.createElement('p');
@@ -698,6 +762,15 @@ const fieldScript = String.raw`
         view.box.checked = !!target && !target.hidden;
         return;
       }
+      if (config.keySet) {
+        // The rows open on the offer's saved mode; a pick made on this page stays until the page reloads.
+        view.offerId = record && record.id;
+        var mode = view.picked ? config.stored[config.options.indexOf(view.picked)] : record && record.mode;
+        var at = config.stored.indexOf(mode);
+        view.press(at === -1 ? null : config.options[at]);
+        if (at !== -1) p17KeySet(mode, view.offerId);
+        return;
+      }
       var value = record ? readPath(record, config.path) : undefined;
       if (view.buttons) {
         var index = config.stored.indexOf(value);
@@ -711,7 +784,7 @@ const fieldScript = String.raw`
     collect: function (scratch, slot) {
       var view = slot.p17;
       var config = view.config;
-      if (config.view || config.via || config.display) return;
+      if (config.view || config.via || config.display || config.keySet) return; // keySet never writes (C-14)
       if (view.buttons) {
         var pressed = view.buttons.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })[0];
         var option = pressed ? pressed.getAttribute('data-p17-option') : null;

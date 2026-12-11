@@ -278,22 +278,18 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const live = offer.mode === "live";
     expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["false", "true"] : ["true", "false"]);
     expect(client.collect(offer)).toEqual({ record: offer, changed: false });
-    // RULING C-14 (adjusted): one key set serves test and live, so "Keys for" only shows the offer's mode. Its chips
-    // are disabled, a click changes nothing, and the offer record (and its mode) stays byte-identical.
-    expect(keys.map(k => k.disabled)).toEqual([true, true]);
-    expect(field("scr-product-offer/keys-and-test/keys-for").querySelector("[data-p17-display-note]")?.textContent)
+    // RULINGS C-14 + C-32 (supersede "C-14 adjusted"): "Keys for" picks which key set (test / live) the Keys rows show
+    // and save. Its chips are enabled; a pick presses the other set, and the offer record (and its mode) stays
+    // byte-identical: only Plans › Mode writes the mode.
+    expect(keys.map(k => k.disabled)).toEqual([false, false]);
+    expect(field("scr-product-offer/keys-and-test/keys-for").querySelector("[data-p17-key-set-note]")?.textContent)
       .toContain("Plans › Mode");
     const modeBefore = JSON.stringify(offer.mode);
     keys[live ? 0 : 1]!.click();
-    expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["false", "true"] : ["true", "false"]);
+    expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["true", "false"] : ["false", "true"]);
     expect(client.collect(offer)).toEqual({ record: offer, changed: false });
     expect(JSON.stringify(offer.mode)).toBe(modeBefore);
-    // It follows Plans › Mode on screen; only Plans › Mode writes the mode.
-    const plansMode = field("scr-product-offer/plans/mode").querySelector(`[data-insp-option="${live ? "Test" : "Live"}"]`);
-    if (plansMode) {
-      plansMode.click();
-      expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["true", "false"] : ["false", "true"]);
-    }
+    keys[live ? 1 : 0]!.click();
 
     // Apple Pay: the sites from the site directory; Save file runs the same PUT as the Apple Pay page.
     const apple = field("scr-product-offer/payment/apple-pay-domain-file-per-site/sites");
@@ -440,6 +436,13 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
     expect(writes()).toEqual([]);
     expect(rowBytes()).toEqual(bytes);
+    // C-14 / C-32: picking the other key set and saving never writes the offer (its mode column stays byte-identical).
+    const keySet = field("scr-product-offer/keys-and-test/keys-for").querySelectorAll("[data-p17-option]");
+    keySet[offer.mode === "live" ? 0 : 1]!.click();
+    expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
+    expect(writes()).toEqual([]);
+    expect(rowBytes()).toEqual(bytes);
+    keySet[offer.mode === "live" ? 1 : 0]!.click();
 
     const before = row("leadgen_dyn_product_offers", `public_id = '${offer.public_id}'`);
     inputOf(nameId).value = offer.name + " (FJ)";

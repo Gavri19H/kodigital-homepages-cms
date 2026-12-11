@@ -1,5 +1,5 @@
 import type { Env } from "../../../../env";
-import { vaultGet, VaultError } from "../../../../leadgen/dyn-vault";
+import { productOfferKeyCipher, productOfferKeyGet, VaultError } from "../../../../leadgen/dyn-vault";
 import { sha256Hex } from "../../../../leadgen/meta-hash";
 import {
   planPriceIdCheck, PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName, type OfferDoc, type OfferReadyRow,
@@ -143,7 +143,8 @@ function storedOfferIds(doc: OfferDoc): OfferId[] {
 // The payment lookup uses this offer's vault slot, mode-specific base and timeout (l10/server/promo.ts:60–62).
 async function offerStripeApi(env: Env, doc: OfferDoc, fetchImpl: typeof fetch): Promise<StripeApi | string> {
   try {
-    const key = doc.id && await vaultGet(env.DB, env, { kind: "product_offer", id: doc.id }, "stripe_secret_key");
+    // RULING C-32: the key the checkout reads in this mode (the mode's own key, else the shared key).
+    const key = doc.id && await productOfferKeyGet(env.DB, env, doc.id, "stripe_secret_key", doc.mode);
     if (!key) return "The Stripe secret key (stripe_secret_key) is missing.";
     return createStripeApi(key, { base: stripeApiBase(env, doc.mode), timeoutMs: 5000, fetchImpl });
   } catch (error) {
@@ -254,9 +255,9 @@ async function idCheckVersion(env: Env, doc: OfferDoc, ids: OfferId[]): Promise<
   // A different Stripe account can give the opposite answer for the same price.
   // Fingerprint the sealed credential (dyn-vault.ts vaultPut), without opening it on editor load.
   const usesStripe = ids.some(field => field.kind === "stripe_price" || field.kind === "stripe_coupon");
-  const credential = usesStripe ? await env.DB.prepare(`
-    SELECT cipher FROM leadgen_dyn_vault WHERE owner_kind = 'product_offer' AND owner_id = ? AND key_name = 'stripe_secret_key'
-  `).bind(doc.id).first<{ cipher: string }>() : null;
+  // RULING C-32: the sealed key this mode reads (its own key, else the shared key); unchanged without a mode key.
+  const cipher = usesStripe && doc.id ? await productOfferKeyCipher(env.DB, doc.id, "stripe_secret_key", doc.mode) : null;
+  const credential = cipher === null ? null : { cipher };
   return sha256Hex(JSON.stringify([
     ids, doc.provider, doc.mode, doc.payment_settings?.app_api_base, usesStripe && stripeApiBase(env, doc.mode), credential?.cipher,
   ]));
@@ -429,10 +430,10 @@ async function liveKeysCheck(env: Env, offer: ReadyFacts): Promise<OfferReadyRow
   const owner = { kind: "product_offer", id: offer.id } as const;
   for (const { slot, label } of PRODUCT_OFFER_KEY_SLOTS[offer.provider]) {
     const fix = `Open Keys and test and save the ${label}.`;
-    // offerKey (l10/server/offer.ts:25–32) reads this owner and slot through vaultGet.
-    // Use the same reader for archived offers, which have no checkout projection.
+    // offerKey (l10/server/offer.ts) reads this owner and slot through productOfferKeyGet. Use the same reader for
+    // archived offers, which have no checkout projection. RULING C-32: going live reads the live key, else the shared.
     try {
-      if (await vaultGet(env.DB, env, owner, productOfferKeyName(offer.provider, slot))) continue;
+      if (await productOfferKeyGet(env.DB, env, owner.id, productOfferKeyName(offer.provider, slot), "live")) continue;
       return { check, ok: false, detail: `${label} is missing.`, fix };
     } catch (error) {
       if (!(error instanceof VaultError) || error.status === 400) throw error;

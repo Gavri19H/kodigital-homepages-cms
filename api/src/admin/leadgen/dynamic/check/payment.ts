@@ -1,5 +1,5 @@
 import type { Env } from "../../../../env";
-import { vaultList } from "../../../../leadgen/dyn-vault";
+import { productOfferKeyListed, vaultList } from "../../../../leadgen/dyn-vault";
 import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
@@ -100,7 +100,8 @@ async function paymentKeyProblem(id: string, ctx: CheckContext): Promise<string 
   }
   const keys = await vaultList(ctx.db, { kind: "product_offer", id: offer.id });
   const names = new Set(keys.map(key => key.name));
-  if (required.every(name => names.has(name))) return null;
+  // RULING C-32: the offer's key for its current mode, else the shared key, as the checkout reads it.
+  if (required.every(name => productOfferKeyListed(names, name, offer.mode))) return null;
   return offer.name ? `Checkout offer has no payment keys (${offer.name})` : "Checkout offer has no payment keys";
 }
 

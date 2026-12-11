@@ -1,5 +1,5 @@
 import { readEnvSecret, type Env } from "../../../../../env";
-import { vaultGet, VaultError } from "../../../../../leadgen/dyn-vault";
+import { productOfferKeyGet, VaultError } from "../../../../../leadgen/dyn-vault";
 import { dynProductOfferReader, type DynPaymentOffer } from "../../registry";
 import type { Product } from "../../shared/product-offer";
 import { base64UrlDecode } from "../../shared/test-visit";
@@ -22,9 +22,10 @@ export async function loadPaymentOffer(env: Env, offerId: string): Promise<DynPa
 
 type KeySlot = "stripe_secret_key" | "stripe_publishable_key" | "paypro_secret_key" | "paypro_signing_key" | "app_internal_key";
 
+// RULING C-32: the key for the offer's current mode ("<mode>_<slot>"), else the shared key (productOfferKeyGet).
 export async function offerKey(env: Env, offer: DynPaymentOffer, slot: KeySlot): Promise<string> {
   try {
-    const key = await vaultGet(env.DB, env, { kind: "product_offer", id: offer.id }, slot);
+    const key = await productOfferKeyGet(env.DB, env, offer.id, slot, offer.mode);
     if (key) return key;
   } catch (error) {
     if (!(error instanceof VaultError && error.status === 503)) throw error;
