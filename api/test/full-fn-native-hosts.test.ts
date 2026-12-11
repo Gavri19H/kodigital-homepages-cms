@@ -11,7 +11,9 @@ import { renderOfferPageLinks, renderScreenNav } from "../src/admin/leadgen/insp
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import type { Binding, CatalogueControl } from "../src/admin/leadgen/inspector/types";
 
-const MOVED = ["scr-lead-offer", "scr-traffic-split", "scr-funnel-offer-rules", "scr-product-offer", "scr-product-offer-split", "scr-build-path"];
+// FIX-X4 (B3): the Offers list screen joins them, on the offers list page itself (?inspector=2).
+const MOVED = ["scr-lead-offer", "scr-traffic-split", "scr-funnel-offer-rules", "scr-product-offer", "scr-product-offer-split", "scr-build-path",
+  "scr-offers-list"];
 const PAGES = Object.keys(NATIVE_SCREEN_ENTRIES) as NativePage[];
 const bindings: Record<string, Binding> = Object.assign({}, ...SPEC_FILES.map(file => file.bindings));
 
@@ -38,7 +40,7 @@ describe("FULL-FN: offer screens on their own pages (C-27)", () => {
     }
   });
 
-  it("each native page hosts its screens; together with the funnel editor's build path they are the six", () => {
+  it("each native page hosts its screens; together with the funnel editor's build path they are the seven", () => {
     expect([...PAGES.flatMap(page => NATIVE_SCREEN_ENTRIES[page]), "scr-build-path"].sort()).toEqual([...MOVED].sort());
     for (const page of PAGES) {
       const html = renderNativeHost(page);

@@ -17,7 +17,8 @@ import { escapeHtml } from "../../templates/layout";
 import { inspectorClientScript } from "./engine";
 import { renderScreenHost, screenHostScript } from "./screen-host";
 
-export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "product-split";
+// FIX-X4 (B3, C-27): the Offers list screen (scr-offers-list) is drawn on the offers list page itself.
+export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "product-split" | "offers-list";
 
 export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[]>> = {
   "lead-offer": ["scr-lead-offer"],
@@ -25,6 +26,7 @@ export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[
   "traffic-split": ["scr-traffic-split", "scr-funnel-offer-rules"],
   "product-offer": ["scr-product-offer"],
   "product-split": ["scr-product-offer-split"],
+  "offers-list": ["scr-offers-list"],
 };
 
 // The element whose children (other than the host's own ancestors) are hidden once the blocks have moved.
@@ -33,6 +35,8 @@ const NATIVE_ROOTS: Readonly<Record<NativePage, string>> = {
   "traffic-split": "#lg-auction-editor",
   "product-offer": "#l8-offer",
   "product-split": "#l8-auction",
+  // The host itself: nothing else of the list page is hidden (its tabs, pager and windows stay where they are).
+  "offers-list": '[data-insp-native="offers-list"]',
 };
 
 // The page's own form whose single save covers the moved blocks inside it (null: every block saves itself).
@@ -41,6 +45,7 @@ const NATIVE_FORMS: Readonly<Record<NativePage, string | null>> = {
   "traffic-split": "#lg-a-fieldmap",
   "product-offer": "#l8-offer",
   "product-split": null,
+  "offers-list": null,
 };
 
 export function nativeInspectorRequested(query: string | undefined): boolean {

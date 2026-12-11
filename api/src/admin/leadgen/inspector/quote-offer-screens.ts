@@ -23,10 +23,16 @@ import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "./catalogue.generated";
 
-export const QUOTE_OFFER_SCREEN_ENTRIES = ["scr-connections", "scr-test-links"] as const;
+// FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
+// cell window and "Copy from a saved funnel" (dynamic/l11/plan-script.ts), so it shares the Connectors tab.
+// FIX-X4 (B3): Publish (Funnel tools) is the Activation tab's own sites list, Save / Deactivate, check and status
+// (publish widget, quotes-tabs/funnel.ts), and opening it shows that tab, so the host moves there for it too.
+export const QUOTE_OFFER_SCREEN_ENTRIES = ["scr-connections", "scr-event-plan", "scr-test-links", "fn-publish"] as const;
 // The quote editor tab each screen lives on.
 export const QUOTE_OFFER_SCREEN_TABS: Readonly<Record<(typeof QUOTE_OFFER_SCREEN_ENTRIES)[number], string>> = {
   "scr-connections": "dyn-connectors",
+  "scr-event-plan": "dyn-connectors",
+  "fn-publish": "activation",
   "scr-test-links": "dyn-flow",
 };
 
@@ -459,7 +465,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         if (MINE.indexOf(current()) !== -1) open(nav.querySelector('[data-insp-screen]:not([hidden])').getAttribute('data-insp-screen'));
         return;
       }
-      var id = MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
+      // A tab holding two screens (Connectors: Funnel connections, Event plan) keeps the one already open there.
+      var id = HOMES[current()] === tab ? current() : MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
       panelOf(tab).setAttribute('data-fo-hosting', id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();

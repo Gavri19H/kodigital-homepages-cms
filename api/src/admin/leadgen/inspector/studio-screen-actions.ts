@@ -343,6 +343,191 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     });
   }());
 
+  // ---- FIX-X4 (M3): the read-only lists of + Add part, the outline, Section settings and Play, each from the Studio ----
+  // Each list reads the Studio's own module (the add-part search results, its Recent list, the library box, the events
+  // panel) and refreshes when that module redraws. A row that stands for a Studio item (a found part, a recent part, a
+  // starter, a library section) adds it with the Studio's own button for it (one code path, its guards and undo).
+  // C-15: with the new inspector on, the old "+ Add part" block below is not drawn a second time; its controls stay in
+  // the page (hidden) because the panel's rows run them.
+  var boot = one('#lg-inspector-bootstrap');
+  var bootData = {};
+  try { bootData = boot ? JSON.parse(boot.textContent || '{}') : {}; } catch (e) { bootData = {}; }
+  function typeName(type) {
+    var entryId = bootData.typeMap && bootData.typeMap[type];
+    var entry = entryId && bootData.entries && bootData.entries[entryId];
+    return entry && entry.name ? entry.name : String(type || 'Part');
+  }
+  var readouts = {};
+  function readout(describe, items, emptyText) {
+    function rows() {
+      var list = items().map(function (item) { return item.cells; });
+      return { rows: list.length ? list : (emptyText ? [[emptyText]] : []) };
+    }
+    readouts[describe] = { items: items, empty: emptyText };
+    inspector.readonly(describe, rows);
+    return function refresh() { inspector.readonly(describe, rows); decorate(describe); };
+  }
+  function fieldsOf(describe) {
+    var bindings = bootData.bindings || {};
+    return Object.keys(bindings).filter(function (id) {
+      var b = bindings[id];
+      return b && b.kind === 'readonly' && b.describe === describe;
+    }).map(field).filter(Boolean);
+  }
+  // A row that adds a Studio item is a button for the keyboard and screen readers too.
+  function decorate(describe) {
+    var spec = readouts[describe];
+    if (!spec) return;
+    var list = spec.items();
+    fieldsOf(describe).forEach(function (row) {
+      Array.prototype.forEach.call(row.querySelectorAll('li, tbody tr'), function (li, index) {
+        var item = list[index];
+        if (item && item.el) {
+          li.setAttribute('role', 'button');
+          li.setAttribute('tabindex', '0');
+          li.setAttribute('data-x4-pick', String(index));
+          li.style.cursor = 'pointer';
+        } else {
+          li.removeAttribute('role'); li.removeAttribute('tabindex'); li.removeAttribute('data-x4-pick');
+          li.style.cursor = '';
+        }
+      });
+      if (row.x4Wired) return;
+      row.x4Wired = true;
+      function pick(event) {
+        var li = event.target.closest && event.target.closest('[data-x4-pick]');
+        if (!li || !row.contains(li)) return;
+        if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        var item = readouts[describe].items()[Number(li.getAttribute('data-x4-pick'))];
+        if (item && item.el && !item.el.disabled && item.el.getAttribute('aria-disabled') !== 'true') item.el.click();
+        else if (item && item.el) say({ controlId: row.getAttribute('data-insp-control') }, item.el.getAttribute('data-part-hint') || 'This item cannot be added here.');
+      }
+      row.addEventListener('click', pick);
+      row.addEventListener('keydown', pick);
+    });
+  }
+  function watch(target, refresh) {
+    if (!target || typeof MutationObserver !== 'function') return;
+    new MutationObserver(function () { refresh(); }).observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+  function shown(el) {
+    for (var node = el; node && node !== document.body; node = node.parentNode) {
+      if (node.hidden && node.id !== 'lg-add-recent-panel') return false;
+    }
+    return true;
+  }
+  function partRows(selector, where) {
+    return all(selector).filter(shown).map(function (el) {
+      var group = el.closest('[data-part-group]');
+      var summary = group && group.querySelector('summary');
+      return { el: el, cells: [text(el), where || (summary ? text(summary) : '')].filter(Boolean) };
+    });
+  }
+  // + Add part › Search › Found: the Studio's search results for the words in Search parts.
+  var refreshFound = readout('studio:add-part:found', function () {
+    var results = one('[data-part-results]');
+    if (!results || results.hidden) return [];
+    return all('[data-part-results] [data-part-id]').map(function (el) {
+      var id = el.getAttribute('data-part-id');
+      var tile = id && all('[data-part-groups] [data-part-id="' + id + '"]')[0];
+      var group = tile && tile.closest('[data-part-group]');
+      var summary = group && group.querySelector('summary');
+      var name = tile ? text(tile) : text(el);
+      return { el: el, cells: [name].concat(summary ? [text(summary)] : []) };
+    });
+  }, 'Type in Search parts to find a part.');
+  watch(one('[data-part-results]'), refreshFound);
+  // Recent parts (this editor): the Studio's Recent list (newest first).
+  var refreshRecent = readout('studio:add-part:recent', function () {
+    return partRows('#lg-add-recent-panel [data-part-recent-list] [data-part-id]', 'Recent');
+  }, 'No recent parts yet.');
+  watch(one('#lg-add-recent-panel'), refreshRecent);
+  // Starters that add several parts: the palette tiles that insert a ready group (Contact; Questions on one screen).
+  var STARTERS = { 'part-contact': 'name, email and phone together', 'part-question-group': 'a group with two yes / no questions' };
+  readout('studio:add-part:starters', function () {
+    return Object.keys(STARTERS).map(function (id) {
+      var el = all('[data-part-groups] [data-part-id="' + id + '"]')[0];
+      return el ? { el: el, cells: [text(el), STARTERS[id]] } : null;
+    }).filter(Boolean);
+  });
+  // From the library › Sections / Pop-up sections: the library box's own lists (loaded when it first opens).
+  var refreshSections = readout('studio:library-box:sections', function () {
+    return all('[data-library-sections] [data-library-section]').map(function (el) { return { el: el, cells: [text(el)] }; });
+  }, 'Loading the library…');
+  var refreshPopups = readout('studio:library-box:popups', function () {
+    return all('[data-library-popups] [data-library-popup]').map(function (el) { return { el: el, cells: [text(el), 'opens as a pop-up'] }; });
+  }, 'No pop-up sections in the library.');
+  // The library box draws its lists inside the add-part block when it first loads: watch the block (one refresh per
+  // burst of redraws).
+  var libraryQueued = false;
+  watch(one('.studio-parts') || one('[data-studio-library]'), function () {
+    if (libraryQueued) return;
+    libraryQueued = true;
+    later(function () { libraryQueued = false; refreshSections(); refreshPopups(); });
+  });
+  // The library loads when its (old) tab opens: opening the panel's From the library tab opens it; the old block then
+  // goes back to its part tiles.
+  document.addEventListener('click', function (event) {
+    var tab = event.target.closest && event.target.closest('[data-insp-entry="fn-add-part"] [data-insp-tab-btn="From the library"]');
+    if (!tab) return;
+    withLibrary(function () {
+      var parts = one('#lg-add-parts-tab');
+      if (parts && parts.getAttribute('aria-selected') !== 'true') parts.click();
+      refreshSections(); refreshPopups();
+    });
+  });
+  // Outline › Keys: the keys the outline handles (studio/outline.ts keydown) and the canvas's double-click edit.
+  readout('studio:outline:keyboard', function () {
+    return [['Delete or Backspace', 'delete the part'], ['Esc', 'select the group around it'], ['Cmd/Ctrl + Z', 'undo'],
+      ['Shift + Cmd/Ctrl + Z', 'redo'], ['Cmd/Ctrl + D', 'duplicate'], ['Enter on a row', 'rename'],
+      ['Double-click text', 'edit it on the page'], ['↑ ↓', 'move through the outline']].map(function (cells) { return { cells: cells }; });
+  });
+  // Outline › Kept parts › Read-only types: the older part types the Studio keeps read-only (studio-records.ts).
+  readout('studio:outline:read-only-types', function () {
+    var names = inspector.olderPartNames || {};
+    return Object.keys(names).map(function (type) { return { cells: [names[type]] }; });
+  });
+  // Section settings › Screen timeline: the open section's parts in order and when each appears (dyn.reveal:
+  // one after another at gap_s, default 0.4 s; absent = all at once).
+  readout('studio:outline:screen-timeline', function () {
+    var studio = inspector.studio;
+    var section = studio && typeof studio.state === 'function' ? studio.state() : null;
+    var parts = section && section.content && section.content.components || [];
+    var reveal = section && section.dyn && section.dyn.reveal;
+    var oneByOne = reveal && reveal.reveal === 'one_by_one';
+    var gap = oneByOne && typeof reveal.gap_s === 'number' ? reveal.gap_s : 0.4;
+    return parts.map(function (node, index) {
+      var name = (node.props && node.props.dyn && node.props.dyn.name) || typeName(node.type);
+      return { cells: [name, (oneByOne ? index * gap : 0).toFixed(1) + ' s'] };
+    });
+  }, 'This section has no parts yet.');
+  if (inspector.studio && typeof inspector.studio.on === 'function') {
+    inspector.studio.on('change', function () { inspector.readonly('studio:outline:screen-timeline', function () {
+      return { rows: readouts['studio:outline:screen-timeline'].items().map(function (item) { return item.cells; }) };
+    }); });
+  }
+  // Play › Test tools › Events that would fire: the Studio's events panel (filled while Play runs).
+  var refreshEvents = readout('studio:play:events', function () {
+    return all('[data-studio-events-list] li').map(function (li) { return { cells: [text(li)] }; });
+  }, 'No events yet. Play the screen to see them.');
+  watch(one('[data-studio-events-list]'), refreshEvents);
+  // C-15: the old "+ Add part" block's search, results, placement chips, Recent and library tabs are the panel's twins;
+  // they stay in the page (the panel's rows run them) but are not drawn a second time. Its part tiles (the groups that
+  // Groups open opens and closes) stay where they are.
+  var oldAddPart = one('.studio-parts');
+  if (oldAddPart && one('[data-insp-entry="fn-add-part"]')) {
+    oldAddPart.setAttribute('data-x4-old-add-part', '');
+    var twins = document.createElement('style');
+    twins.textContent = '[data-x4-old-add-part] > [role="tablist"],[data-x4-old-add-part] [data-part-search],'
+      + '[data-x4-old-add-part] [data-part-count],[data-x4-old-add-part] #lg-add-parts-panel > details:not([data-part-group]),'
+      + '[data-x4-old-add-part] [data-part-results],[data-x4-old-add-part] [data-part-recent-group],'
+      + '[data-x4-old-add-part] #lg-add-recent-panel,[data-x4-old-add-part] #lg-add-library-panel{display:none!important}';
+    (document.head || oldAddPart.parentNode).appendChild(twins);
+  }
+  ['studio:add-part:found', 'studio:add-part:recent', 'studio:add-part:starters', 'studio:library-box:sections',
+    'studio:library-box:popups'].forEach(decorate);
+
   // ---- FULL-FO (C-28): Funnel connections and Test links are plain links to the quote editor that hosts them ----
   // (quote-offer-screens.ts): the funnel being edited, or on the Sections list path each funnel that uses the section.
   var screenNav = one('[data-insp-screens]');

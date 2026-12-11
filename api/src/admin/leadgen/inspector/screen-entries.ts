@@ -25,11 +25,14 @@ export const STUDIO_SCREEN_ENTRIES = [
 // funnel that uses the section (C-9).
 export const STUDIO_SCREEN_LINKS = [
   { id: "scr-connections", tab: "dyn-connectors" },
+  { id: "scr-event-plan", tab: "dyn-connectors" },
   { id: "scr-test-links", tab: "dyn-flow" },
 ] as const;
 
 // Each moved screen and the page that holds it: the record of the funnels in view, else that kind's list page.
 export const STUDIO_OFFER_PAGE_LINKS = [
+  // FIX-X4 (B3): the Offers list screen is the offers list page itself (no record to resolve).
+  { entry: "scr-offers-list", kind: "offersList", list: "/admin/leadgen/offers?inspector=2" },
   { entry: "scr-lead-offer", kind: "offer", list: "/admin/leadgen/offers" },
   { entry: "scr-traffic-split", kind: "auction", list: "/admin/leadgen/auction" },
   { entry: "scr-funnel-offer-rules", kind: "rules", list: "/admin/leadgen/auction" },
