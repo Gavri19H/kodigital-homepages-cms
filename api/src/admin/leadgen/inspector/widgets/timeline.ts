@@ -42,6 +42,27 @@ const APPEAR_LABEL = "How it appears";
 const APPEAR_OPTIONS = [MOTION_ABSENT_OPTION.appear, ...MOTION_VALUE_MAP.appear.map(entry => entry.option)];
 const ROWS = { starts: "starts", wait: "extra-wait-before-it-starts", attention: "keeps-drawing-attention" } as const;
 
+/** C-31: the motion a NEW part of an entry starts with — its catalogue defaults, where they differ from the absent
+ *  (today) meaning. Existing parts are never changed. Undefined = the defaults are today's behaviour. */
+export function timelineSeed(controls: readonly { id: string; drawn?: unknown }[]): Record<string, unknown> | undefined {
+  const drawn = (suffix: string) => controls.find(control => control.id.slice(control.id.lastIndexOf("/") + 1) === suffix)?.drawn;
+  const stored = (group: keyof typeof MOTION_ABSENT_OPTION, value: unknown) =>
+    MOTION_VALUE_MAP[group].find(entry => entry.option === value)?.stored as string | undefined;
+  const motion: Record<string, unknown> = {};
+  const enter = stored("appear", drawn("how-it-appears"));
+  if (enter) motion.enter = enter;
+  const start = stored("starts", drawn(ROWS.starts));
+  const wait = Number(drawn(ROWS.wait) ?? 0);
+  if (start) motion.start = start;
+  if (Number.isFinite(wait) && wait > 0 && wait <= 30) {
+    if (!start) motion.start = "delay";
+    motion.delay_s = wait;
+  }
+  const loop = stored("attention", drawn(ROWS.attention));
+  if (loop) motion.loop = loop;
+  return Object.keys(motion).length ? motion : undefined;
+}
+
 function html(): string {
   const buttons = APPEAR_OPTIONS.map(option => {
     const text = escapeHtml(option);

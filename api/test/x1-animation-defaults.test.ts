@@ -86,9 +86,22 @@ it("B2: Pulse, Pop, scroll and a wait write validated part motion; going back to
   wait3.value = "0";
   wait3.fire("input");
   const cleared = third.inspector.collect(stored).record;
-  // The motion group goes; the timeline widget owns props.dyn.motion only, so the emptied dyn object stays.
-  expect(cleared.props).toEqual({ text: "Pick your plan", dyn: {} });
+  // C-31 item 4: removing the last setting removes the motion group and the props.dyn it leaves empty.
+  expect(JSON.stringify(cleared)).toBe(JSON.stringify(headline()));
   expect(validateSectionContent({ components: [cleared] }).errors).toEqual([]);
+
+  // Default -> change -> back to default, in one session, gives the original bytes and Save stays off.
+  const fresh = headline();
+  const before = JSON.stringify(fresh);
+  const fourth = open("part-headline", fresh);
+  fourth.row(H + "keeps-drawing-attention").pick("Float");
+  fourth.row(H + "how-it-appears").pick("Slide in");
+  expect(fourth.inspector.collect(fresh).changed).toBe(true);
+  fourth.row(H + "keeps-drawing-attention").pick("No");
+  fourth.row(H + "how-it-appears").pick("Funnel default");
+  const back = fourth.inspector.collect(fresh);
+  expect(back.changed).toBe(false);
+  expect(JSON.stringify(back.record)).toBe(before);
 });
 
 const choice = (dyn?: Record<string, unknown>): Node => ({
@@ -97,26 +110,49 @@ const choice = (dyn?: Record<string, unknown>): Node => ({
 } as unknown as Node);
 const ORDER = "part-choice/content/answer-order";
 
-it("M7: Answer order shows As listed when absent; As listed writes nothing; returning to it removes the key", () => {
+it("M7 / C-31: a verified default row (Choice alignment, Centre) shows Centre when absent; Centre writes nothing; back to it removes the key", () => {
+  const ALIGN = "part-choice/style/more-style/alignment";
+  const node = choice();
+  const before = JSON.stringify(node);
+  const { inspector, row } = open("part-choice", node);
+  expect(row(ALIGN).pressed()).toEqual(["Centre"]);
+  row(ALIGN).pick("Centre");
+  expect(inspector.collect(node).changed).toBe(false);
+  row(ALIGN).pick("Left");
+  const left = inspector.collect(node).record;
+  expect((left as unknown as { layout: unknown }).layout).toEqual({ align: "start" });
+  row(ALIGN).pick("Centre");
+  const back = inspector.collect(node);
+  expect(back.changed).toBe(false);
+  expect(JSON.stringify(back.record)).toBe(before);
+
+  const second = open("part-choice", left);
+  expect(second.row(ALIGN).pressed()).toEqual(["Left"]);
+  second.row(ALIGN).pick("Centre");
+  expect(JSON.stringify(second.inspector.collect(left).record)).toBe(before);
+});
+
+it("M7 / C-31: a props.dyn default row (Number live line look, Banner) prunes the group and props.dyn it empties", () => {
+  const LOOK = "part-number/style/live-line-look";
+  const node = { type: "NumberInputQuestion", question_id: "q_x1_num", internal_field: "age", props: { label: "Age" } } as unknown as Node;
+  const before = JSON.stringify(node);
+  const first = open("part-number", node);
+  expect(first.row(LOOK).pressed()).toEqual(["Banner"]);
+  first.row(LOOK).pick("Card");
+  const card = first.inspector.collect(node).record;
+  expect(card.props.dyn).toEqual({ live_line: { live_line_look: "card" } });
+  const second = open("part-number", card);
+  second.row(LOOK).pick("Banner");
+  expect(JSON.stringify(second.inspector.collect(card).record)).toBe(before);
+});
+
+it("M7 / C-31: Answer order (absent and As listed differ in the part data the visitor runtime reads) shows only a stored value", () => {
   const node = choice();
   const { inspector, row } = open("part-choice", node);
-  expect(row(ORDER).pressed()).toEqual(["As listed"]);
-  row(ORDER).pick("As listed");
+  expect(row(ORDER).pressed()).toEqual([]);
   expect(inspector.collect(node).changed).toBe(false);
-  row(ORDER).pick("Shuffled for each visitor");
-  const shuffled = inspector.collect(node).record;
-  expect(shuffled.props.dyn).toEqual({ answer_order: { order: "shuffled" } });
-  row(ORDER).pick("As listed");
-  expect(inspector.collect(node).changed).toBe(false);
-
-  // A stored shuffle, returned to As listed: the key goes and so does the group and the dyn it leaves empty.
-  const second = open("part-choice", shuffled);
-  expect(second.row(ORDER).pressed()).toEqual(["Shuffled for each visitor"]);
-  second.row(ORDER).pick("As listed");
-  const back = second.inspector.collect(shuffled);
-  expect(back.changed).toBe(true);
-  expect(back.record.props).toEqual({ label: "Goal" });
-  expect(validateSectionContent({ components: [back.record] }).errors).toEqual([]);
+  const shuffled = choice({ answer_order: { order: "shuffled" } });
+  expect(open("part-choice", shuffled).row(ORDER).pressed()).toEqual(["Shuffled for each visitor"]);
 });
 
 it("M2: Picture draws one Height control (Style › Height); More placement › Height is not drawn again", () => {
@@ -127,4 +163,23 @@ it("M2: Picture draws one Height control (Style › Height); More placement › 
   expect(style.field.hasAttribute("hidden")).toBe(false);
   expect(style.pressed()).toEqual(["Auto"]);
   expect(placement.field.hasAttribute("hidden")).toBe(true);
+});
+
+it("C-31: a newly added part starts with its catalogue Animation defaults; every seeded motion validates", () => {
+  const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: ["part-headline"] }));
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+    seedNewPart(type: string): Record<string, unknown>;
+  };
+  const typeMap = (JSON.parse(engine.inspectorBootstrapJson().replace(/\\u003c/g, "<")) as { typeMap: Record<string, string> }).typeMap;
+  const seeded: Record<string, unknown> = {};
+  for (const key of Object.keys(typeMap)) {
+    const type = key.split("?")[0]!;
+    if (key.includes("?") || seeded[type]) continue;
+    const motion = (inspector.seedNewPart(type).dyn as { motion?: unknown } | undefined)?.motion;
+    if (motion === undefined) continue;
+    seeded[type] = motion;
+    expect(motionOptionGroup.validate(motion, { type, props: { dyn: { motion } } }), type).toEqual([]);
+  }
+  console.log("C-31 motion seeds", JSON.stringify(seeded));
+  expect(Object.keys(seeded).length).toBeGreaterThan(0);
 });
