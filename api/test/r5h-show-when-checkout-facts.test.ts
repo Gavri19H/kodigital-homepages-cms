@@ -10,6 +10,7 @@ import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider, registerDynServerRuleEvaluator,
 } from "../src/public/leadgen/dynamic/registry";
 import { checkoutRuleEvaluator, checkoutRuleFields } from "../src/public/leadgen/dynamic/l9/rules";
+import { STUDIO_LIBRARY_SCRIPT } from "../src/admin/leadgen/inspector/studio-library";
 import { miniDocument } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -98,7 +99,11 @@ function picker(html: string, chunk: string) {
   const document = miniDocument(html);
   const served = document.querySelectorAll("script").map(script => script.textContent)
     .find(text => text.includes("(function () {\n  var dataEl = document.getElementById('lg-section-data')"))!;
-  const script = served.slice(served.indexOf("(function () {\n  var dataEl = document.getElementById('lg-section-data')"));
+  const island = served.slice(served.indexOf("(function () {\n  var dataEl = document.getElementById('lg-section-data')"));
+  // FULL-FO: the inspector page appends the Section library script to the same tag; the island's own IIFE ends
+  // before it, and the harness reads that IIFE's return value (the program's last statement), so the cut stops there.
+  const library = island.indexOf(STUDIO_LIBRARY_SCRIPT);
+  const script = library > 0 ? island.slice(0, library) : island;
   const marker = "  var ROLE_VALUES =";
   expect(script).toContain(marker);
   // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.

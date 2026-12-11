@@ -224,7 +224,8 @@ it("keeps answer layout siblings when editing phone columns, and removes the gro
     expect(client.collect(stored).changed).toBe(false);
     chip(row, "Same as above").click();
     const edited = client.collect(stored);
-    expect(edited.record.props?.dyn).toEqual(settings.look ? { choice_look: { label: "hidden", look: "list_ticks" } } : {});
+    // W3 / FULL-INT2: a dyn object the edit leaves empty is removed with the group, never saved as {}.
+    expect(edited.record.props?.dyn).toEqual(settings.look ? { choice_look: { label: "hidden", look: "list_ticks" } } : undefined);
     content.components[index] = edited.record;
     expect(validateSectionContent(content).errors).toEqual([]);
   }

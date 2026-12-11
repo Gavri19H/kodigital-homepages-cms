@@ -1150,7 +1150,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var twin = data.bindings[other];
       if (other === id || inputSessions[other] !== session || !fields[other] || !twin || twin.kind !== 'widget' || !twin.owns) return;
       if (!twin.owns.some(function (path) { return shared.indexOf(path) !== -1; })) return;
-      if (!draft) draft = draftRecord(session);
+      if (!draft) {
+        // A row still being filled in (e.g. "A timer ends" before its timer is chosen) cannot be drawn yet; its
+        // twin keeps what it shows and the incomplete row is reported at Save, never as a stray error.
+        try { draft = draftRecord(session); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
+      }
       // The twin keeps its own other edits: its slot is told this is a redraw of the same row (inspectorRepaint).
       var twinSlot = fields[other].querySelector('[data-insp-widget-slot]');
       if (twinSlot) twinSlot.inspectorRepaint = shared;
