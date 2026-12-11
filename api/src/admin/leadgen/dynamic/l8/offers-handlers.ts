@@ -18,7 +18,14 @@ function missingOffer(c: AdminContext): Response {
 }
 
 export async function listOffersHandler(c: AdminContext): Promise<Response> {
-  return c.json({ items: await listProductOffers(c.env.DB) });
+  const items = await listProductOffers(c.env.DB);
+  // Brief step 33: ?quote=<public id> keeps the product offers that funnel's Checkouts and splits use (Test links ›
+  // Force a product offer lists "the funnel's offers").
+  const quote = c.req.query("quote");
+  if (!quote) return c.json({ items });
+  const used = await listOfferFunnels(c.env.DB, "product");
+  const page = "/admin/leadgen/quotes/" + encodeURIComponent(quote) + "/edit";
+  return c.json({ items: items.filter(item => (used.get(item.id) ?? []).some(link => link.link === page || link.link.startsWith(page + "?"))) });
 }
 
 // Plan cards are Checkout parts (studio/add-part.ts). Match the same component

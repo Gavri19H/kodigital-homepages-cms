@@ -344,13 +344,31 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   inspector.action('test-link-mark', markChanged);
   inspector.action('test-link-force', forceChanged);
   inspector.action('test-link-fresh', clearLink);
+  // Brief step 33: the catalogue row lists the funnel's own offers — the Flow tab's list, kept to the product offers
+  // this funnel's Checkouts and splits use (GET /dyn/l8/offers?quote=…; "Use the auction" stays first).
+  var funnelOffers = null, funnelOffersRequested = false;
+  function loadFunnelOffers() {
+    if (funnelOffersRequested || typeof fetch !== 'function') return;
+    funnelOffersRequested = true;
+    fetch('/api/admin/leadgen/dyn/l8/offers?quote=' + encodeURIComponent(quote), { credentials: 'same-origin' }).then(function (response) {
+      return response.ok ? response.json() : { items: [] };
+    }).then(function (json) {
+      funnelOffers = {};
+      (json.items || []).forEach(function (item) { funnelOffers[item.id] = true; });
+      offers();
+    }, function () { funnelOffers = {}; offers(); });
+  }
   function offers() {
     var select = input('force-a-product-offer'), source = flowOffer();
     if (!select) return;
     var keep = select.value;
     select.textContent = '';
     if (!source) { select.appendChild(make('option', { value: '' }, 'Use the auction')); return; }
-    Array.prototype.forEach.call(source.options, function (option) { select.appendChild(make('option', { value: option.value }, option.textContent)); });
+    loadFunnelOffers();
+    Array.prototype.forEach.call(source.options, function (option) {
+      var own = !option.value || option.value === keep || (funnelOffers && funnelOffers[option.value]);
+      if (own) select.appendChild(make('option', { value: option.value }, option.textContent));
+    });
     select.value = keep || source.value || '';
   }
   var linkInputsReady = false;

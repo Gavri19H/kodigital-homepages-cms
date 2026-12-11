@@ -125,3 +125,42 @@ describe("ES5 unit twins", () => {
     }
   });
 });
+
+// Integration brief step 33: Test links › Force a product offer lists the funnel's own offers. The list route keeps,
+// for ?quote=<id>, the product offers that quote's Checkouts use (offers-handlers.ts listOfferFunnels).
+describe("step 33: the funnel's product offers", () => {
+  it("GET /dyn/l8/offers?quote= keeps only the offers a Checkout of that quote uses", async () => {
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+    const { createDb, call } = await import("./helpers/x06-a2-sqlite");
+    const snapshot = JSON.parse(readFileSync(new URL("./fixtures/wc-9b-walk-records.json", import.meta.url), "utf8")) as
+      Record<string, Record<string, unknown>[]>;
+    const db = createDb();
+    try {
+      for (const table of ["leadgen_dyn_product_offers", "leadgen_dyn_products", "leadgen_dyn_price_lists", "leadgen_dyn_price_list_items"]) {
+        for (const row of snapshot[table] ?? []) {
+          const columns = Object.keys(row);
+          db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+            .run(...columns.map(column => row[column] as never));
+        }
+      }
+      const all = (await call(db, "GET", "/api/admin/leadgen/dyn/l8/offers")).json as { items: { id: string }[] };
+      expect(all.items.length).toBeGreaterThan(1);
+      const used = all.items[0]!.id;
+      const quote = (await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "Walk", activity: "quote_funnel", verticals: ["health"] }))
+        .json as { public_id: string; funnels: { variants: { public_id: string }[] }[] };
+      const checkout = (await call(db, "POST", "/api/admin/leadgen/sections", {
+        section_name: "Paywall", headline_text: "Paywall", activity: "quote_funnel", vertical: "health", status: "active",
+        content_json: { components: [{ type: "Checkout", question_id: "pay", props: { source: { offer: used } } }] },
+      }));
+      expect(checkout.status, JSON.stringify(checkout.json)).toBe(201);
+      const placed = await call(db, "PUT", "/api/admin/leadgen/variants/" + quote.funnels[0]!.variants[0]!.public_id, {
+        pages: [{ slots: [{ kind: "fixed", section_id: (checkout.json as { id: number }).id }] }],
+      });
+      expect(placed.status, JSON.stringify(placed.json)).toBe(200);
+      const mine = (await call(db, "GET", "/api/admin/leadgen/dyn/l8/offers?quote=" + quote.public_id)).json as { items: { id: string }[] };
+      expect(mine.items.map(item => item.id)).toEqual([used]);
+      const other = (await call(db, "GET", "/api/admin/leadgen/dyn/l8/offers?quote=lgq_none")).json as { items: unknown[] };
+      expect(other.items).toEqual([]);
+    } finally { db.close(); }
+  });
+});
