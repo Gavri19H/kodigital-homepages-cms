@@ -58,7 +58,9 @@ it.each(["part-choice", "part-picture-answers", "part-multi-select", "part-car"]
   expect(row).not.toBeNull();
   expect(row.querySelector("[data-insp-pending-note]")).toBeNull();
   // FULL-INT: on Car the row is P04's car-label editor (r6-p04 widget, one binding per row), not W3's chip scalar.
-  if (entry !== "part-car") {
+  // FULL-INT2: on Choice and Picture answers it is P01's r6-p01 widget, which draws the same two chips when it mounts
+  // (the behaviour cases below drive them).
+  if (entry !== "part-car" && entry !== "part-choice" && entry !== "part-picture-answers") {
     expect(row.querySelectorAll("[data-insp-option]").map(b => b.getAttribute("data-insp-option"))).toEqual(["Show above the answers", "Hide"]);
   }
 });

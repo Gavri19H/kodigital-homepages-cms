@@ -7,7 +7,8 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument } from "./helpers/mini-dom";
-import { call, createDb, page as editorPage, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { call, createDb, env, page as editorPage, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 
 // Shared machine under load: the real-editor harness needs more than the 5 s default.
 vi.setConfig({ testTimeout: 120_000 });
@@ -62,7 +63,9 @@ describe.skipIf(!existsSync(snapshot))("Walk section Save on both editor paths",
         const end = script.indexOf("  // --- first paint", start);
         expect(start).toBeGreaterThanOrEqual(0);
         expect(end).toBeGreaterThan(start);
-        const select = runInNewContext(script.slice(start, end) + `
+        // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+        const chunk = await servedWidgetChunk(document, env(db));
+        const select = runInNewContext(chunk + "\n" + script.slice(start, end) + `
           walkTree(state.content.components, 1, snapshotProviderValues);
           historyReset(); return selectComponent;
         }());`, {

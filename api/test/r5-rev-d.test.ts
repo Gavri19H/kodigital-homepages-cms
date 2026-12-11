@@ -61,13 +61,16 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const run = runInNewContext(v2.slice(start, end) + "\nfetch", {
       canvasDraftJson: () => JSON.stringify({ components: ["draft"] }), canvasThemeId: () => "thm_walk",
+      // FULL-FI (P05 branding): the canvas request also names the section and asks for the picture editor's branding.
+      state: { public_id: "lgs_walk_multi" },
       globalThis: { fetch: (url: string, init: { body: string }) => calls.push({ url, body: JSON.parse(init.body) }) },
       JSON, Object,
     }) as (url: string, init: { body: string }) => void;
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", viewport: "desktop" }) });
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", runtime: true }) });
     expect(calls[0]!.body).toEqual({ content_json: JSON.stringify({ components: ["draft"] }), viewport: "desktop",
-      studio_hidden_buttons: true, theme_id: "thm_walk" });
+      studio_hidden_buttons: true, theme_id: "thm_walk", picture_editor: true, picture_quote: expect.any(Number),
+      section_public_id: "lgs_walk_multi" });
     expect(calls[1]!.body).toEqual({ content_json: "{}", runtime: true });
   });
 });

@@ -59,9 +59,10 @@ it("Picture answers Look and Width are bound (not pending) with the catalogue op
   inspector.select(stored("body_type"));
   for (const id of [look, width]) expect(row(document, id).field.querySelector("[data-insp-pending-note]"), id).toBeNull();
   expect(row(document, look).options()).toEqual([
-    ["Photo with label bar", false], ["Round photo rising above", true], ["Label on the photo", true],
+    // FULL-INT2: slice P01 draws every picture look (KR6-P01-06 answer_style.look), so none is "Not available yet".
+    ["Photo with label bar", false], ["Round photo rising above", false], ["Label on the photo", false],
     // FULL-INT: catalogue cc14a126 lists 'Picture on the right' after the approved 'Small icon'.
-    ["Label under the photo", true], ["Small icon", true], ["Picture on the right", false],
+    ["Label under the photo", false], ["Small icon", false], ["Picture on the right", false],
   ]);
   expect(row(document, look).pressed()).toEqual(["Photo with label bar"]);
   expect(row(document, width).options()).toEqual([

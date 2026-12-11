@@ -239,6 +239,8 @@ const fields = String.raw`
       if (!group) return;
       delete group[field];
       if (!Object.keys(group).length) delete dyn[key];
+      // W3: a dyn object this left empty goes too (the part had no other dynamic setting); never saved as {}.
+      if (!Object.keys(dyn).length) delete scratch.props.dyn;
       return;
     }
     var props = scratch.props || (scratch.props = {});

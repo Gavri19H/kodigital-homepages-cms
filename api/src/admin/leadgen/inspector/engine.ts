@@ -1169,6 +1169,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
       }
     }
+    // FULL-INT2: a widget owning the whole group (P01's Question label / looks) removed choice_look; a dyn object that
+    // edit left empty goes too, never saved as {}.
+    if (paths.indexOf('props.dyn.choice_look') !== -1 && readPath(record, 'props.dyn.choice_look') === undefined) {
+      var emptied = readPath(record, 'props.dyn');
+      if (emptied && typeof emptied === 'object' && !Array.isArray(emptied) && !Object.keys(emptied).length) delete record.props.dyn;
+    }
     // R5-REV-B: the same for the trust look. Badges look Pills -> Side by side clears trust_look.badges_look;
     // an emptied trust_look (and a dyn left empty by it) is removed, never saved as {}.
     if (!paths.some(function (path) { return path.indexOf('props.dyn.trust_look.') === 0; })) return;
