@@ -18,7 +18,12 @@ export const bindings: Record<ControlId, Binding> = {
   // The picture's own Height reuses M04's Height widget (Auto / Small / Medium / Large / Custom (drag the edge): the
   // canvas bottom-edge handle), stored at design_overrides.size.height like Style › More placement › Height. The
   // ImageBlock renderer draws it on the picture (presets.ts case "ImageBlock" → dynamic/r6-p05/picture-display.ts).
-  [picture + "/style/height"]: { kind: "widget", widget: HEIGHT_WIDGET, covers: [picture + "/style/height"], owns: [...HEIGHT_OWNS] },
+  // Brief step 29 (C-15): Style › Height and Style › More placement › Height are the same field; one control draws it
+  // (this row), covering the More placement row (std's own M04 binding for that row is removed below).
+  [picture + "/style/height"]: {
+    kind: "widget", widget: HEIGHT_WIDGET, covers: [picture + "/style/height", picture + "/style/more-placement/height"],
+    owns: [...HEIGHT_OWNS],
+  },
   [picture + "/content/create-with-ai/make"]: pictureControl("make", "content/create-with-ai/make", ["props.dyn.picture_ai.make"]),
   [picture + "/content/create-with-ai/pictures-in-the-set"]: {
     ...imageKey("KR6-P05-07"), absentOption: "4", number: { min: 1, max: 8, step: 1 },
@@ -65,6 +70,8 @@ export const bindings: Record<ControlId, Binding> = {
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],
   },
 };
+
+delete bindings[picture + "/style/more-placement/height"];
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
 export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {

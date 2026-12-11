@@ -22,7 +22,8 @@ export function renderAuthoredPicture(node: LeadgenComponentNode, html: string, 
       const poster = /<img\b[^<>]*\ssrc="([^"]+)"/.exec(html)?.[1];
       const manual = object(dyn) && dyn.picture_playback === false;
       const alt = typeof node.props?.alt === "string" ? ' aria-label="' + escAttr(node.props.alt) + '"' : "";
-      const video = '<video class="lg-image-block-img" data-lg-media="video" playsinline preload="none"' +
+      // Brief step 29: with no size set the video fills the picture slot like the picture (not its intrinsic size).
+      const video = '<video class="lg-image-block-img" data-lg-media="video" style="display:block;width:100%" playsinline preload="none"' +
         (manual ? " data-p05-manual-video controls" : " muted autoplay") + (media.loop === false ? "" : " loop") +
         (poster ? ' poster="' + poster + '"' : "") + alt + ' src="' + escAttr(src) + '"></video>';
       html = html.replace(/(<div\b[^<>]* data-component-type="ImageBlock"[^<>]*>)[\s\S]*?(<\/div>)$/, (_, open, close) => open + video + close);

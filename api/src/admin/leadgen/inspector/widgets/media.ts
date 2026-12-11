@@ -107,6 +107,13 @@ registerInspectorWidget({
       root.mediaFile = file;
       root.appendChild(content);
       root.removeChild(template);
+      // Brief step 29 (C-15): on a Picture, Content › Show is the one Picture / Video / Moving picture choice; these
+      // radios stay as its hidden mirror (P05 Show checks them), never a second control.
+      var entryPanel = slot.closest('[data-insp-entry]');
+      if (entryPanel && entryPanel.querySelector('[data-insp-control="part-picture/content/show"]')) {
+        var kinds = root.querySelector('[role="radiogroup"]');
+        if (kinds) kinds.hidden = true;
+      }
       function groupEdited() {
         if (root.hidden) return;
         root.mediaTouched = true;

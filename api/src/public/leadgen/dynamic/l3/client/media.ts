@@ -58,6 +58,8 @@ export const mediaHooks: Partial<LgDynHooks> = {
     // An ImageBlock with no poster yet has a text placeholder instead of an img.
     const placeholder = img ? null : el.firstChild;
     if (placeholder) video.appendChild(placeholder);
+    // Brief step 29: with no picture size to copy the video fills the picture slot, as the picture does.
+    if (!img || img.getAttribute("width") === null) video.style.width = "100%";
     if (img) {
       for (const dimension of ["width", "height"]) {
         const value = img.getAttribute(dimension);

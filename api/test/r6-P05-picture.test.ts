@@ -185,3 +185,46 @@ it("reads a measured picture height and preserves unrelated dimensions when swit
   ui.finish({ ...node, design_overrides: { size: { width: "m" } } });
   validBad({ ...node, design_overrides: { size: { height: { custom_px: 9999 } } } });
 });
+
+// Integration brief step 29 (C-15: one control per catalogue row).
+it("draws Height once: Style › Height covers More placement › Height on the same field", () => {
+  expect(bindings[entry + "/style/height"]).toMatchObject({
+    kind: "widget", widget: "r6-m04", covers: [entry + "/style/height", entry + "/style/more-placement/height"],
+  });
+  expect(bindings[entry + "/style/more-placement/height"]).toBeUndefined();
+});
+it("Show is the one media choice: the media widget's own kind radios are hidden and follow Show; Show has no Video file box", async () => {
+  // The real Studio page: the l3 media group script beside the inspector (as r6-FG-finish), and the browser's
+  // dispatchEvent on the mini DOM (it bubbles with fire()).
+  const { dynInspectorGroups } = await import("../src/admin/leadgen/dynamic/slots");
+  const groups = dynInspectorGroups().filter(group => group.key === "media");
+  const withGroups = new Script(`${groups.map(group => `(function () { ${group.script} }());`).join("\n")}
+${inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
+  const proto = (miniDocument("<p></p>").querySelector("p")!.constructor as { prototype: any }).prototype;
+  if (!proto.dispatchEvent) proto.dispatchEvent = function (this: MiniNode, ev: Event) { return this.fire(ev.type); };
+  const node = withDyn({ media: { kind: "video", video: "walk.mp4", loop: false } });
+  const document = miniDocument(html);
+  const registered: Record<string, unknown> = {};
+  const api: Inspector = withGroups.runInNewContext({ document, Event, URL, selectedNode: () => node, openMediaPicker() {},
+    window: { __LG_STUDIO_DYN__: { _groups: registered, group: (key: string, editor: unknown) => { registered[key] = editor; } } } });
+  Object.assign(api, { studio: { selected: () => node, state: () => ({ public_id: section, content: { components: [node] } }), on() {} } });
+  api.select(node);
+  expect(api.collect(node)).toMatchObject({ changed: false, record: node });
+  const panel = document.querySelector('[data-insp-entry="part-picture"]')!;
+  const show = panel.querySelector('[data-insp-control="part-picture/content/show"]')!;
+  expect(show.querySelector("[data-p05-video]")).toBeNull();
+  const group = panel.querySelector('[data-insp-widget-slot="media"] [data-insp-media-group]')!;
+  expect(group.querySelector('[role="radiogroup"]')!.hidden).toBe(true);
+  show.querySelectorAll("button").find(button => button.textContent === "Moving picture")!.click();
+  expect(group.querySelectorAll('input[type="radio"]').filter(radio => radio.checked).map(radio => radio.value)).toEqual(["moving"]);
+  const result = api.collect(node);
+  expect(result.changed).toBe(true);
+  expect((result.record.props as any).dyn.media.kind).toBe("moving");
+  expect(validateSectionContent({ components: [result.record] }).errors).toEqual([]);
+});
+it("a video with no size set fills the picture slot (SSR visitor / canvas / Play markup)", async () => {
+  const { renderAuthoredPicture } = await import("../src/public/leadgen/dynamic/r6-p05/picture-display");
+  const node = withDyn({ media: { kind: "video", video: "walk.mp4" } });
+  const html = renderAuthoredPicture(node, '<div class="lg-image-block" data-component-type="ImageBlock"><img class="lg-image-block-img" src="/p.png"></div>');
+  expect(html).toMatch(/<video class="lg-image-block-img" data-lg-media="video" style="display:block;width:100%"/);
+});

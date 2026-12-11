@@ -39,7 +39,7 @@ function previewVideo(value: unknown, node: Record<string, unknown>, html: strin
   if (!src) return html;
   const poster = /<img\b[^<>]*\ssrc="([^"]+)"/.exec(html)?.[1];
   const alt = record(props) && typeof props.alt === "string" ? ` aria-label="${escAttr(props.alt)}"` : "";
-  const video = `<video class="lg-image-block-img" data-p05-manual-video controls playsinline preload="none" src="${escAttr(src)}"` +
+  const video = `<video class="lg-image-block-img" data-p05-manual-video style="display:block;width:100%" controls playsinline preload="none" src="${escAttr(src)}"` +
     (media.loop === false ? "" : " loop") + (poster ? ` poster="${poster}"` : "") + alt + `></video>`;
   return html.replace(/(<div\b[^<>]*\bdata-component-type="ImageBlock"[^<>]*>)[\s\S]*?(<\/div>)$/, (_, open, close) => open + video + close);
 }

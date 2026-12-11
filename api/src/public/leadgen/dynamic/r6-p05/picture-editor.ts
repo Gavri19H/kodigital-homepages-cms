@@ -102,31 +102,50 @@ export const pictureWidget: InspectorWidgetDef = {
       writePath(scratch, actionPath, next);
     };
   }
+  // Brief step 29 (C-15): Show is the one Picture / Site logo / Video / Moving picture choice. The shared media widget's
+  // own kind radios repeat it, so they are hidden and follow Show; the catalogue's Video file and Play in a loop rows
+  // (the media widget's covered rows) are the video's only file box.
+  function mediaGroupOf(slot) {
+    var panel = slot.closest('[data-insp-entry]');
+    return panel && panel.querySelector('[data-insp-widget-slot="media"] [data-insp-media-group]');
+  }
+  function hideMediaKinds(slot) {
+    var group = mediaGroupOf(slot), radios = group && group.querySelector('[role="radiogroup"]');
+    if (radios) radios.hidden = true;
+    return group;
+  }
+  function followShow(slot, kind) {
+    var group = hideMediaKinds(slot);
+    var radio = group && group.querySelector('input[type="radio"][value="' + kind + '"]');
+    if (!radio || radio.checked) return !!radio;
+    Array.prototype.forEach.call(group.querySelectorAll('input[type="radio"]'), function (item) { item.checked = item === radio; });
+    radio.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
   function mountSource(slot, ctx) {
-    var source, edited = false, file, pick, panel;
+    var source, edited = false, followed = false;
+    var kinds = { 'Picture': 'picture', 'Site logo': 'picture', 'Video': 'video', 'Moving picture': 'moving' };
     var options = ['Picture', 'Site logo', 'Video', 'Moving picture'];
-    var paint = photoChoices(slot, options, function (value) { source = value; edited = true; panel.hidden = source !== 'Video'; photoEditor.onInput(ctx.controlId); });
-    panel = photoEl('div'); slot.appendChild(panel); file = photoInput(panel, 'Video file', 'text', 'data-p05-video');
-    file.placeholder = 'Media library video key';
-    pick = photoButton(panel, 'Choose video', function () {
-      if (typeof openMediaPicker !== 'function') return;
-      openMediaPicker({ input: file, onpick: function () { file.dispatchEvent(new Event('change', { bubbles: true })); } });
+    var paint = photoChoices(slot, options, function (value) {
+      source = value; edited = true;
+      followed = followShow(slot, kinds[value]);
+      photoEditor.onInput(ctx.controlId);
     });
-    var touch = function () { edited = true; }; file.addEventListener('input', touch); file.addEventListener('change', touch);
     slot.readPhoto = function (rec) {
-      var media = readPath(rec, mediaPath) || {}; edited = false;
+      var media = readPath(rec, mediaPath) || {}; edited = false; followed = false;
       source = readPath(rec, 'props.source') === 'auto_logo' ? 'Site logo' : media.kind === 'video' ? 'Video' : media.kind === 'moving' ? 'Moving picture' : 'Picture';
-      paint(source); panel.hidden = source !== 'Video'; file.value = media.video || ''; pick.disabled = typeof openMediaPicker !== 'function';
+      paint(source);
+      hideMediaKinds(slot);
     };
     slot.savePhoto = function (scratch) {
       if (!edited) return;
       var old = readPath(scratch, mediaPath), props = scratch.props || {};
       if (source === 'Site logo') { writePath(scratch, 'props.source', 'auto_logo'); writePath(scratch, mediaPath, undefined); return; }
       if (props.source === 'auto_logo') writePath(scratch, 'props.source', 'media');
+      // The media widget (now on the same kind) writes props.dyn.media with its own Video file and loop.
+      if (followed) return;
       if (source === 'Picture') { writePath(scratch, mediaPath, undefined); return; }
-      var media = Object.assign({}, old, { kind: source === 'Video' ? 'video' : 'moving' });
-      if (media.kind === 'video') media.video = file.value.trim();
-      writePath(scratch, mediaPath, media);
+      writePath(scratch, mediaPath, Object.assign({}, old, { kind: kinds[source] }));
     };
   }
   function mountCrop(slot, ctx) {
