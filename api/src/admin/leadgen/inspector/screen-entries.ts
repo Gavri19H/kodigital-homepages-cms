@@ -12,4 +12,6 @@ export const STUDIO_SCREEN_ENTRIES = [
   "scr-funnel-offer-rules", "scr-answer-offer-map", "scr-connections", "scr-build-path",
   "scr-traffic-split", "scr-lead-offer", "scr-lead-offers-split", "scr-product-offer", "scr-product-offer-split",
   "fn-routing",
+  // FULL-FL: the Studio's own tool panels (their buttons run the Studio's commands, studio-screen-actions.ts) and Test links.
+  "fn-add-part", "fn-library", "fn-preview", "scr-test-links",
 ] as const;
