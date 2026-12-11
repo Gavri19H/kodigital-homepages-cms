@@ -4,8 +4,12 @@ export const entry = "fn-routing";
 const routing = screen(entry);
 const { bindings, pendingReasons, bind } = collector();
 
+// FULL-FM: the rail is not a part's block. In the Studio it belongs to the open section (owner "section", the record
+// the Studio always provides), so it draws with no part selected; config.rail makes widgets/funnel-board.ts draw the
+// quote editor's rail for the funnel in view, or for one of the funnels that use the open section (C-9). The rail saves
+// each rule through its own routes and the widget owns no path, so the Studio's Save writes nothing for it.
 bind({
-  kind: "widget", widget: "funnel-routing", config: { selector: "[data-rules-rail]" }, owns: [],
+  kind: "widget", widget: "funnel-routing", owner: "section", config: { selector: "[data-rules-rail]", rail: true }, owns: [],
   covers: [
     ...routing("Rule", "Routing rules", "Rule name", "Checked at", "Priority", "Match", "Conditions", "Rule is on", "Save rule"),
     ...routing("Then", "Send to funnel", "Funnel", "Traffic tag", "Tag", "Facebook value multiplier",

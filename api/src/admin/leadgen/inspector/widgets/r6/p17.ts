@@ -7,6 +7,7 @@
 // "product-offer" (hostRecordsScript below); a field is collected only when the person changed it.
 import { registerInspectorWidget } from "../../adapter";
 import { IDS, P17_ACTIONS, P17_APPLE_PAY_WIDGET, P17_FIELD_WIDGET, P17_PROVIDERS, P17_VISITOR_WIDGET } from "./p17-ids";
+import { trafficSplitActionsScript } from "./fm-traffic-split";
 
 if (IDS.join() !== [P17_FIELD_WIDGET, P17_VISITOR_WIDGET, P17_APPLE_PAY_WIDGET].join()) throw new Error("P17 widget ids out of order");
 
@@ -970,7 +971,9 @@ registerInspectorWidget({
   lane: "9b",
   // Each use declares its one path (config.path); switches and mirrors own none.
   owns: [],
-  source: { kind: "script", html: () => "", script: shared + hostRecordsScript + fieldScript },
+  // FULL-FJ: each offer screen's own records() provider; FULL-FM: the traffic split screen's action buttons
+  // (./fm-traffic-split.ts) use the shared helpers above.
+  source: { kind: "script", html: () => "", script: shared + hostRecordsScript + trafficSplitActionsScript + fieldScript },
 });
 registerInspectorWidget({ id: P17_VISITOR_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: visitorScript } });
 registerInspectorWidget({ id: P17_APPLE_PAY_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: applePayScript } });
