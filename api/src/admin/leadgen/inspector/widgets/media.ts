@@ -83,7 +83,10 @@ registerInspectorWidget({
             if (choose.disabled) return;
             choose.click();
             tab.click();
-            original.click();
+            // FIX-X8 (C-30): Upload here uploads this row's picture (the picker's target), not only into the library.
+            var dialog = document.getElementById('lg-media-picker');
+            if (original.hasAttribute('data-ai-upload') && dialog && typeof dialog.chooseLibraryFiles === 'function') dialog.chooseLibraryFiles(true);
+            else original.click();
           });
         });
         choose.hidden = true;
