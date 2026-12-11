@@ -1,5 +1,5 @@
 import type { Env } from "../../../../../env";
-import { vaultGet } from "../../../../../leadgen/dyn-vault";
+import { productOfferKeyGet } from "../../../../../leadgen/dyn-vault";
 import type { DynPaymentOffer } from "../../registry";
 import { createStripeApi, stripeApiBase } from "./stripe-api";
 
@@ -57,7 +57,8 @@ export async function lookupLinkPromo(
 ): Promise<LinkPromo | undefined> {
   if (!code.trim() || code.length > 200) return;
   try {
-    const key = await vaultGet(env.DB, env, { kind: "product_offer", id: offer.id }, "stripe_secret_key");
+    // RULING C-32: the offer's key for its current mode, else the shared key.
+    const key = await productOfferKeyGet(env.DB, env, offer.id, "stripe_secret_key", offer.mode);
     if (!key) return;
     const api = createStripeApi(key, { base: stripeApiBase(env, offer.mode), timeoutMs: 5000 });
     const found = await api.call<{ data?: StripePromotionCode[] }>({

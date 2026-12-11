@@ -130,11 +130,21 @@ export const PRODUCT_OFFER_KEY_SLOTS = {
   ],
 } as const;
 
+// RULING C-32: an offer can keep a key set per mode ("Keys for: Test / Live") next to the shared set. The mode's own
+// key is "<mode>_<shared name>"; the checkout reads it for the offer's current mode, else the shared key
+// (productOfferKeyGet in leadgen/dyn-vault.ts). Without a mode key the shared key serves both modes, as before.
 export function productOfferKeyName<P extends OfferDoc["provider"]>(
   provider: P,
   slot: (typeof PRODUCT_OFFER_KEY_SLOTS)[P][number]["slot"],
+  mode?: OfferDoc["mode"],
 ): string {
-  return slot === "app_internal_key" ? slot : `${provider}_${slot}`;
+  const shared = slot === "app_internal_key" ? slot : `${provider}_${slot}`;
+  return mode ? productOfferModeKeyName(shared, mode) : shared;
+}
+
+/** C-32: the vault name of a mode's own key for a shared key name (e.g. "live_stripe_secret_key"). */
+export function productOfferModeKeyName(shared: string, mode: OfferDoc["mode"]): string {
+  return `${mode}_${shared}`;
 }
 
 export const DEFAULT_OFFER_SETTINGS: OfferSettings = {

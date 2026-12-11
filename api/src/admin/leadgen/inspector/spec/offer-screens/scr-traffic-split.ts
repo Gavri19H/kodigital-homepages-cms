@@ -166,7 +166,14 @@ export const part: EntrySpecPart = {
     // These controls edit only the existing POST /simulate request.
     ...block("#lg-sim-funnel", [], visitor("Funnel")),
     ...block("#lg-sim-answer-picker", [], visitor("Answers")),
-    ...block("[data-sim-buckets]", [], visitor("Bucket"), visitor("Share")),
+    // FIX-X2: the simulator draws the Bucket and Share pickers only for a split with buckets (ui-auctions.ts
+    // bucketPicker); without buckets every visitor takes the normal path, and the slot says so. The moved pickers
+    // carry their own labels ("Bucket", "Share"), so the row's label is hidden (ownLabel: never "Bucket Bucket").
+    [visitor("Bucket")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [visitor("Bucket"), visitor("Share")],
+      config: { selector: "[data-sim-buckets]", ownLabel: true,
+        absent: "This split has no buckets, so every visitor takes the normal path. "
+          + "Add a bucket in Who goes where › Buckets to force one here." } },
     // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
     ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: this split has none, or its buckets pick the share’s waterfall.",
       [], visitor("Waterfall path")),

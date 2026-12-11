@@ -179,7 +179,38 @@ registerInspectorWidget({
       if (block && keepsSettings && keepsForm) {
         // FULL-FN: the form whose own save reads this block, so a native page knows which moved blocks it saves.
         if (form && form !== block && form.id) slot.setAttribute('data-offers-legacy-form', form.id);
+        // FIX-X2: a block whose buttons the page wires by click delegation on a fixed container (config.delegate:
+        // { container, match }) keeps working outside it: a click on a matching button is replayed on a bare copy
+        // of that button inside the container, so the page's own handler reads the same data attributes.
+        var delegate = config.delegate;
+        var home = delegate && typeof delegate.container === 'string' ? document.querySelector(delegate.container) : null;
+        if (home && typeof delegate.match === 'string' && !slot.offersDelegated) {
+          slot.offersDelegated = true;
+          slot.addEventListener('click', function (event) {
+            var hit = event.target && event.target.closest ? event.target.closest(delegate.match) : null;
+            if (!hit || !slot.contains(hit) || home.contains(slot)) return;
+            var proxy = hit.cloneNode(false);
+            proxy.removeAttribute('id');
+            proxy.hidden = true;
+            home.appendChild(proxy);
+            try { proxy.click(); } finally { home.removeChild(proxy); }
+          });
+        }
         if (block.parentNode !== slot) slot.appendChild(block);
+        // FIX-X2: a moved block that carries its own <label for> (config.ownLabel) is the row's one label: the row's
+        // catalogue label is hidden, so the label shows once ("Quote", never "Quote / Quote").
+        if (config.ownLabel) {
+          var row = slot.closest('[data-insp-control]');
+          Array.prototype.forEach.call(row ? row.children : [], function (child) {
+            if (child.tagName === 'SPAN' && child.classList.contains('form-label')) child.hidden = true;
+          });
+        }
+        // FIX-X2: blocks the page shows instead of this one in other states (config.with, e.g. the offers table's
+        // loading note and empty state) move along with it, in order, so the slot is never blank.
+        (Array.isArray(config.with) ? config.with : []).forEach(function (selector) {
+          var extra = typeof selector === 'string' && document.querySelector(selector);
+          if (extra && extra !== block && !extra.contains(slot) && extra.parentNode !== slot) slot.appendChild(extra);
+        });
         if (area && config.field === 'plan') {
           watchPlan(area, slot, ctx);
           // These rows are drawn by the mounted table or dialog itself.

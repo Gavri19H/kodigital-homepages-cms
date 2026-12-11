@@ -114,11 +114,11 @@ export const part: EntrySpecPart = {
     // (Save file), like the key vault above; the offer record is never written.
     [domain("Sites")]: { kind: "widget", widget: P17_APPLE_PAY_WIDGET, owner: "product-offer", owns: [],
       covers: [domain("Sites"), domain("Serve on this site"), domain("File text from Stripe"), domain("")] },
-    // RULING C-14 (adjusted): the offer keeps ONE key set (productOfferKeyName ignores the mode), so "Keys for" only
-    // shows the offer's current mode (follows Plans › Mode on screen) and never writes; Plans › Mode is the one control
-    // that changes it.
+    // RULINGS C-14 + C-32: "Keys for" picks which key set (test / live) the Keys rows above show and save
+    // ("<mode>_<shared name>" in the vault; the checkout falls back to the shared key). It opens on the offer's saved
+    // mode and NEVER writes the offer: Plans › Mode is the one control that changes the mode.
     [keys("Keys for")]: { kind: "widget", widget: P17_FIELD_WIDGET, owner: "product-offer", owns: [], covers: [keys("Keys for")],
-      config: { path: "mode", options: ["Test", "Live"], stored: ["test", "live"], display: true, follows: plans("Mode") } },
+      config: { options: ["Test", "Live"], stored: ["test", "live"], keySet: true } },
     // GET /dyn/l8/offers/:id/ready rows (check, ok, detail). Read only.
     [keys("Ready to go live?")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.productReady },
     // POST /dyn/l8/test-link { quote, mark: true, force } for the open funnel (or a funnel using this offer); Copy copies it.
