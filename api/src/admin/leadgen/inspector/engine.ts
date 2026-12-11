@@ -163,7 +163,8 @@ function markValueBoxes(entryId: string, html: string, bindings: Readonly<Record
 
 // X11 (R13 speed): the panel markup depends only on the catalogue, the spec bindings and the registered widgets and
 // inspector groups (never on the record or the request), so the served page builds it once per set of registrations.
-let servedPanelsMemo: { key: string; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string } | undefined;
+// FULL-INT3: the spec files are part of the key too (a page drawn from other bindings never reuses this markup).
+let servedPanelsMemo: { key: string; specs: readonly unknown[]; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string } | undefined;
 function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((item, i) => item === b[i]);
 }
@@ -172,10 +173,10 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   const requested = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
   let filled: string;
   if (options.served) {
-    const key = JSON.stringify(requested ?? null), widgets = registeredWidgets(), groups = dynInspectorGroups();
-    if (!servedPanelsMemo || servedPanelsMemo.key !== key || !sameItems(servedPanelsMemo.widgets, widgets)
-      || !sameItems(servedPanelsMemo.groups, groups)) {
-      servedPanelsMemo = { key, widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested) };
+    const key = JSON.stringify(requested ?? null), specs = SPEC_FILES, widgets = registeredWidgets(), groups = dynInspectorGroups();
+    if (!servedPanelsMemo || servedPanelsMemo.key !== key || !sameItems(servedPanelsMemo.specs, specs)
+      || !sameItems(servedPanelsMemo.widgets, widgets) || !sameItems(servedPanelsMemo.groups, groups)) {
+      servedPanelsMemo = { key, specs: specs.slice(), widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested) };
     }
     filled = servedPanelsMemo.html;
   } else filled = renderPanels(requested);
