@@ -41,6 +41,10 @@ export function previewRequestBody(opts: {
     content_json: typeof opts.content === "string" ? opts.content : JSON.stringify(opts.content),
     viewport: opts.viewport,
   };
+  if (typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"/.test(body.content_json)) {
+    body.picture_editor = true;
+    if (opts.siteId) body.picture_site = opts.siteId;
+  }
   if (opts.funnelPublicId && opts.funnelPublicId.trim()) {
     var frame: Record<string, string> = { funnel_public_id: opts.funnelPublicId.trim() };
     if (opts.variantPublicId && opts.variantPublicId.trim()) frame.variant_public_id = opts.variantPublicId.trim();

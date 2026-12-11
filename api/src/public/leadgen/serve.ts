@@ -1033,6 +1033,7 @@ export function renderVariantSectionsHtml(
   frame: EffectiveFrameConfig | null,
   themeControls?: ThemeRecordControls,
   vehicle?: VehicleRenderData | null,
+  pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1061,6 +1062,7 @@ export function renderVariantSectionsHtml(
       const renderNodes =
         frame === null ? nodes : nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       const ctx: LeadgenSectionRenderCtx = {
+        ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
         continue_mode: rs.section.continue_mode,
@@ -1241,19 +1243,21 @@ function renderFunnelShell(
   // (renderVariantSectionsHtml — wrapper contract exactly per 03 §3.2), with
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
+  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  const pictureEnabled = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     vehicle,
+    pictureEnabled ? resolved.site_branding ?? null : undefined,
   );
 
   // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
   const connectors = config.dyn?.quote?.connectors;
   const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;

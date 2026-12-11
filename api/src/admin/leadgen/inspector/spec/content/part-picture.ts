@@ -1,13 +1,44 @@
 import { std } from "../../engine";
-import type { Binding, ControlId } from "../../types";
+import type { Binding, ControlId, WidgetBinding } from "../../types";
 import { alignment, picture, imageKey, imageField, imageAlt, imageCorners, mediaPicker, pictureMedia } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 import { pictureWidthBinding } from "../std/M05";
+import { HEIGHT_OWNS, HEIGHT_WIDGET } from "../std/M04";
 
 export const entry = "part-picture";
 
+function pictureControl(mode: string, id: string, owns: string[]): WidgetBinding {
+  return { kind: "widget", widget: "r6-p05-2", owner: "part", forTypes: ["ImageBlock"],
+    config: { mode }, covers: [picture + "/" + id], owns };
+}
+
 export const bindings: Record<ControlId, Binding> = {
   ...std(picture),
+  [picture + "/content/show"]: pictureControl("show", "content/show", ["props.source", "props.dyn.media"]),
+  // The picture's own Height reuses M04's Height widget (Auto / Small / Medium / Large / Custom (drag the edge): the
+  // canvas bottom-edge handle), stored at design_overrides.size.height like Style › More placement › Height. The
+  // ImageBlock renderer draws it on the picture (presets.ts case "ImageBlock" → dynamic/r6-p05/picture-display.ts).
+  [picture + "/style/height"]: { kind: "widget", widget: HEIGHT_WIDGET, covers: [picture + "/style/height"], owns: [...HEIGHT_OWNS] },
+  [picture + "/content/create-with-ai/make"]: pictureControl("make", "content/create-with-ai/make", ["props.dyn.picture_ai.make"]),
+  [picture + "/content/create-with-ai/pictures-in-the-set"]: {
+    ...imageKey("KR6-P05-07"), absentOption: "4", number: { min: 1, max: 8, step: 1 },
+  },
+  [picture + "/content/create-with-ai/shape"]: {
+    ...imageKey("KR6-P05-08"), absentOption: "16:9", valueMap: [
+      { option: "Square", stored: "square" }, { option: "4:3", stored: "4_3" },
+      { option: "16:9", stored: "16_9" }, { option: "Tall 3:4", stored: "tall_3_4" },
+    ],
+  },
+  [picture + "/content/crop"]: pictureControl("crop", "content/crop", [imageKey("K6b-08").path]),
+  [picture + "/content/picture-changes-with-an-answer"]: pictureControl("changes", "content/picture-changes-with-an-answer", [
+    imageKey("K6b-09").path, imageKey("K6b-10").path,
+  ]),
+  [picture + "/content/picture-for-each-answer"]: pictureControl("rows", "content/picture-for-each-answer", [imageKey("K6b-10").path]),
+  [picture + "/content/video-and-moving-picture/sound-off-plays-by-itself"]: pictureControl("sound", "content/video-and-moving-picture/sound-off-plays-by-itself", ["props.dyn.picture_playback"]),
+  [picture + "/style/shadow"]: {
+    ...imageKey("K6b-11"), forTypes: ["ImageBlock"], absentOption: "None", valueMap: [{ option: "Soft", stored: "soft" }],
+  },
+  [picture + "/action/on-tap"]: pictureControl("tap", "action/on-tap", ["props.dyn.button_action"]),
   // ui-section-studio.ts:3758–3767,16776–16790 provides one picker. dynamic/l3/options.ts:185–208 accepts its video settings.
   [picture + "/content/picture"]: mediaPicker("props.logoMediaId", pictureMedia, true),
   [picture + "/content/description-for-screen-readers"]: imageAlt,
@@ -37,15 +68,4 @@ export const bindings: Record<ControlId, Binding> = {
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.
 export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {
-  [picture + "/content/show"]: "NEEDS: one source editor for Site logo (props.source) and Video / Moving picture (props.dyn.media), including the video file.",
-  [picture + "/content/create-with-ai/make"]: "NEEDS: L6b-18 picture sets in the shared AI picker. Sets currently require answer rows.",
-  [picture + "/content/create-with-ai/pictures-in-the-set"]: "NEEDS: L6b-18 set count in the shared AI picker. Its count comes from answer choices.",
-  [picture + "/content/create-with-ai/shape"]: "NEEDS: L6b-18 shape selection in the shared AI picker. Its square size is read-only.",
-  [picture + "/content/crop"]: "NEEDS: L1-G4-2 / K6b-08 crop and focus editor in the shared picker.",
-  [picture + "/content/picture-changes-with-an-answer"]: "NEEDS: L6b-20 / K6b-09 in the ImageBlock picture validator.",
-  [picture + "/content/picture-for-each-answer"]: "NEEDS: L6b-20 / K6b-10 and L4-03b for picked answer and media rows.",
-  [picture + "/content/video-and-moving-picture/sound-off-plays-by-itself"]: "NEEDS: a stored sound and autoplay choice. Videos always play muted.",
-  [picture + "/style/height"]: "NEEDS: the pixel measurement for Custom (drag the edge).",
-  [picture + "/style/shadow"]: "NEEDS: L6b-20 / K6b-11 in the ImageBlock picture validator.",
-  [picture + "/action/on-tap"]: "NEEDS: a button_action target editor for ImageBlock. Open a link requires links.other and Open a pop-up requires popup.",
 }, "INLINE");

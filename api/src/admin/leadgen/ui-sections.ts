@@ -74,6 +74,8 @@ import { idSelector, parseJsonColumn } from "./offers-handlers";
 import { resolveTokens, winningThemeId } from "../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
+import { picturePreviewBranding } from "./picture-preview-branding";
+import { flattenComponents } from "../../public/leadgen/components/content-schema";
 
 // ---------------------------------------------------------------------------
 // API shapes (sections-handlers.ts)
@@ -1080,6 +1082,9 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
+  if (inspectorEnabled && flattenComponents(view.content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
+    view.picture_branding = await picturePreviewBranding(c.env.DB, view.public_id, quoteId);
+  }
   let live = false;
   let usageNotice = "";
   if (inspectorEnabled && s) {

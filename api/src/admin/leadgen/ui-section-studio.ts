@@ -803,6 +803,7 @@ export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields:
 // ---------------------------------------------------------------------------
 
 export interface StudioSectionView {
+  picture_branding?: { logo_url: string | null; site_name: string } | null;
   public_id: string | null; // null = new section
   section_name: string;
   status: string;
@@ -1247,7 +1248,7 @@ export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSecti
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
 ): string {
   const normalized = normalizeAnswers({ components: nodes as LeadgenComponentNode[] }, {});
   const dependencies = evaluateDependencies(nodes, normalized.answers);
@@ -1286,7 +1287,7 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasT
 export function studioCanvasDocument(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
 ): string {
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
@@ -1420,7 +1421,7 @@ html,body{margin:0;padding:0;background:#fff}
 export function studioCanvasFrameSrcdoc(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
 ): string {
   return (
@@ -1778,7 +1779,7 @@ function renderCanvasToolbar(design: FunnelDesign): string {
 export function renderStudioCanvas(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
 ): string {
   const empty = !Array.isArray(content.components) || content.components.length === 0;
@@ -3984,7 +3985,7 @@ ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
   <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined)}</div>
+  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined)}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4630,8 +4631,10 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
 // R5-REV-D: in the V2 inspector the canvas re-render (renderCanvasNow, the island's only preview call without
 // "runtime: true") draws the inspector's draft (canvasDraftJson: a pick waiting to save) in the Preview theme
 // (canvasThemeId), both defined by studioInspectorClient. It also keeps I-F3's studio_hidden_buttons. The classic
-// Studio keeps STUDIO_HIDDEN_BUTTON_CANVAS and its bytes.
-function studioCanvasDraftFetch(editsButtons: boolean): string {
+// Studio keeps STUDIO_HIDDEN_BUTTON_CANVAS and its bytes. FULL-FI (P05 picture): the full editor's canvas also asks
+// for the picture's full-editor drawing (site logo of the section's site, height, video/moving poster) —
+// sections-handlers.ts picture_editor; the classic canvas request keeps its bytes.
+function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): string {
   return `
   function fetch(url, init) {
     if (url === '/api/admin/leadgen/sections/preview' && init && typeof init.body === 'string') {
@@ -4641,6 +4644,8 @@ function studioCanvasDraftFetch(editsButtons: boolean): string {
         if (typeof canvasDraftJson === 'function') { previewBody.content_json = canvasDraftJson(); }
         var previewTheme = typeof canvasThemeId === 'function' ? canvasThemeId() : '';
         if (previewTheme) { previewBody.theme_id = previewTheme; }
+        previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
+        previewBody.section_public_id = state.public_id;
         init = Object.assign({}, init, { body: JSON.stringify(previewBody) });
       }
     }
@@ -8854,7 +8859,7 @@ const SECTION_STUDIO_SCRIPT = (
       if (inlineEditing) { scheduleCanvasRender(); return; }
       renderCanvasNow();
     }, 300);
-  }${inspector ? studioCanvasDraftFetch(editsButtons) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}
+  }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}
   function renderCanvasNow() {
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
@@ -19498,7 +19503,7 @@ const SECTION_STUDIO_SCRIPT = (
       continue_mode: state.continue_mode || 'button',
       address_validation_enabled: !!state.address_validation_enabled
     };
-    if (state.public_id) { requestBody.section_public_id = state.public_id; }
+    if (state.public_id) { requestBody.section_public_id = state.public_id; }${inspector ? "\n    requestBody.picture_editor = true; requestBody.picture_quote = " + (inspector.quoteId ?? 0) + "; requestBody.section_public_id = state.public_id;" : ""}
     if (simState !== 'default') { requestBody.sim.answers = sampleAnswers(); }
     // §5.3 mode 5: a picked funnel layout rides the LANDED frame_context param —
     // the unit renders inside that funnel's effective frame (13 §13.4).
