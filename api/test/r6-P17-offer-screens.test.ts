@@ -275,12 +275,22 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const live = offer.mode === "live";
     expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["false", "true"] : ["true", "false"]);
     expect(client.collect(offer)).toEqual({ record: offer, changed: false });
-    // RULING C-14: a pick only switches the key set shown; the offer's mode is never written (byte-identical record).
+    // RULING C-14 (adjusted): one key set serves test and live, so "Keys for" only shows the offer's mode. Its chips
+    // are disabled, a click changes nothing, and the offer record (and its mode) stays byte-identical.
+    expect(keys.map(k => k.disabled)).toEqual([true, true]);
+    expect(field("scr-product-offer/keys-and-test/keys-for").querySelector("[data-p17-display-note]")?.textContent)
+      .toContain("Plans › Mode");
     const modeBefore = JSON.stringify(offer.mode);
     keys[live ? 0 : 1]!.click();
-    expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["true", "false"] : ["false", "true"]);
+    expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["false", "true"] : ["true", "false"]);
     expect(client.collect(offer)).toEqual({ record: offer, changed: false });
     expect(JSON.stringify(offer.mode)).toBe(modeBefore);
+    // It follows Plans › Mode on screen; only Plans › Mode writes the mode.
+    const plansMode = field("scr-product-offer/plans/mode").querySelector(`[data-insp-option="${live ? "Test" : "Live"}"]`);
+    if (plansMode) {
+      plansMode.click();
+      expect(keys.map(k => k.getAttribute("aria-pressed"))).toEqual(live ? ["true", "false"] : ["false", "true"]);
+    }
 
     // Apple Pay: the sites from the site directory; Save file runs the same PUT as the Apple Pay page.
     const apple = field("scr-product-offer/payment/apple-pay-domain-file-per-site/sites");

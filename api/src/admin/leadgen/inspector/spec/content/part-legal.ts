@@ -56,6 +56,41 @@ export const bindings: Record<ControlId, Binding> = {
 export const pendingReasons: Record<ControlId, string> = mechanismRows(entry, {}, "INLINE");
 
 export const legalPopupScript = String.raw`
+  // Studio canvas: a click on a legal note's pop-up words opens (or closes) its text, as it does for visitors. The
+  // canvas click also selects the part and cancels the summary's own toggle, and the selection can redraw the canvas,
+  // so the toggle is applied after it, to the same disclosure of the same part.
+  (function legalCanvasClicks() {
+    if (typeof canvasFrameEl !== 'function' || typeof canvasFrameDoc !== 'function') return;
+    var wanted = null;
+    function apply() {
+      if (!wanted || Date.now() > wanted.until) { wanted = null; return; }
+      var doc = canvasFrameDoc();
+      var part = doc && Array.prototype.filter.call(doc.querySelectorAll('[data-question-id]'), function (el) {
+        return el.getAttribute('data-question-id') === wanted.qid;
+      })[0];
+      var details = part && part.querySelectorAll('[data-lg-legal-preview]')[wanted.index];
+      if (details && details.open !== wanted.open) details.open = wanted.open;
+    }
+    function bind() {
+      var doc = canvasFrameDoc();
+      if (!doc || !doc.addEventListener || doc.lgLegalClicks) return;
+      doc.lgLegalClicks = true;
+      doc.addEventListener('click', function (event) {
+        var summary = event.target && event.target.closest ? event.target.closest('[data-lg-legal-preview] > summary') : null;
+        var host = summary && summary.closest('[data-question-id]');
+        if (!host) return;
+        wanted = { qid: host.getAttribute('data-question-id'), open: !summary.parentNode.open, until: Date.now() + 2000,
+          index: Array.prototype.indexOf.call(host.querySelectorAll('[data-lg-legal-preview]'), summary.parentNode) };
+        setTimeout(apply, 0);
+      }, true);
+      // Selecting the part can redraw the canvas just after the click: keep the picked state on the redrawn note.
+      var View = doc.defaultView && doc.defaultView.MutationObserver;
+      if (View && doc.body) new View(function () { if (wanted) apply(); }).observe(doc.body, { childList: true, subtree: true });
+    }
+    var frame = canvasFrameEl();
+    if (frame && frame.addEventListener) frame.addEventListener('load', bind);
+    bind();
+  }());
   function legalPopup(record, slot, ctx) {
     var path = 'props.dyn.legal.links';
     var links = readPath(record, path) || [];
