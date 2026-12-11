@@ -259,16 +259,22 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
 export function createControlRenderer(bindings: Readonly<Record<ControlId, Binding>> =
   Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings))) {
   const coveredBy = new Map<ControlId, ControlId>();
+  // X1 (review M2, ruling C-15): a covered row that is the same stored field as its widget's own row (config.sameField)
+  // is not drawn a second time; the widget's row is the one control.
+  const sameField = new Set<ControlId>();
   for (const [id, binding] of Object.entries(bindings)) {
     if (binding.kind !== "widget") continue;
     for (const controlId of binding.covers) {
       if (controlId !== id) coveredBy.set(controlId, id);
     }
+    const same = binding.config?.sameField;
+    if (Array.isArray(same)) for (const controlId of same) if (controlId !== id && binding.covers.includes(controlId)) sameField.add(controlId);
   }
   return function render(control: CatalogueControl): string {
     if (control.t !== "group") {
       const binding = bindings[control.id];
-      return renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+      const row = renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+      return sameField.has(control.id) ? row.replace(/^<div /, "<div hidden data-insp-same-field ") : row;
     }
     const children = (control.items ?? []).map(render).join("");
     return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;

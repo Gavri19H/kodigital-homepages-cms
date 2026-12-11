@@ -9,6 +9,7 @@ import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
+import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
@@ -29,12 +30,57 @@ import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
+import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
+import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 function mergedBindings(): Record<ControlId, Binding> {
-  return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
+  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+}
+
+// X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
+// Where that IS the catalogue default (control.drawn), the default chip shows pressed, clicking it writes nothing,
+// another value writes, and returning to the default removes the key. Candidates (catalogueDefaultCandidates): part
+// chip / picture / select rows bound to a part scalar whose catalogue default is one of their mapped options, with
+// no absent option of their own, not multi / presence, and the default stored at the binding's own path. Only the
+// candidates whose visitor output with the key absent equals the output with the default written apply the rule
+// (ABSENT_IS_DEFAULT, kept exact by test/x1-default-equivalence.test.ts); the others show the stored value only, as
+// the answer-motion rows do. A new part is still seeded as before (seedNewPart uses the binding without the absent
+// option). Theme, funnel and offer records keep their own absent meaning.
+const DEFAULT_ROW_TYPES = new Set<CatalogueControl["t"]>(["chips", "pics", "select"]);
+export interface CatalogueDefaultCandidate {
+  id: ControlId;
+  entry: string;
+  drawn: string;
+  stored: unknown;
+  binding: Extract<Binding, { kind: "scalar" }>;
+}
+export function catalogueDefaultCandidates(
+  bindings: Readonly<Record<ControlId, Binding>> = Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)),
+): CatalogueDefaultCandidate[] {
+  const out: CatalogueDefaultCandidate[] = [];
+  for (const entry of CATALOGUE) {
+    if (entry.kind !== "part") continue;
+    for (const control of flattenControls(entry.controls)) {
+      const binding = bindings[control.id];
+      const drawn = control.drawn;
+      if (binding?.kind !== "scalar" || typeof drawn !== "string" || !DEFAULT_ROW_TYPES.has(control.t)) continue;
+      if ((binding.owner ?? "part") !== "part" || binding.absentOption !== undefined || binding.multi || binding.presence) continue;
+      if (!control.options?.some(option => option.label === drawn)) continue;
+      const mapped = binding.valueMap?.find(item => item.option === drawn);
+      if (!mapped || mapped.stored === undefined || mapped.path !== undefined) continue;
+      out.push({ id: control.id, entry: entry.id, drawn, stored: mapped.stored, binding });
+    }
+  }
+  return out;
+}
+function withCatalogueDefaults(bindings: Record<ControlId, Binding>): Record<ControlId, Binding> {
+  for (const { id, drawn, binding } of catalogueDefaultCandidates(bindings)) {
+    if (ABSENT_IS_DEFAULT.has(id)) bindings[id] = { ...binding, absentOption: drawn, pruneEmpty: true };
+  }
+  return bindings;
 }
 
 function mergedTypeMap(): Record<string, string> {
@@ -157,6 +203,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     .find(c => bindings[c.id]?.kind === "readonly" && (bindings[c.id] as { describe?: string }).describe === EXISTING_WHAT_YOU_SEE);
   const whatYouSeeDrawn = whatYouSeeControl?.drawn as { items?: unknown[] } | undefined;
   const whatYouSee = (whatYouSeeDrawn?.items ?? []).map(item => Array.isArray(item) ? item.map(String) : [String(item)]);
+  // C-31: a new part starts with its catalogue Animation defaults where they differ from today's absent behaviour.
+  const motionSeeds: Record<string, Record<string, unknown>> = Object.create(null);
+  for (const [id, binding] of Object.entries(bindings)) {
+    if (binding.kind !== "widget" || binding.widget !== TIMELINE_WIDGET) continue;
+    const entryId = id.slice(0, id.indexOf("/"));
+    const entry = CATALOGUE.find(item => item.id === entryId);
+    const controls = entry ? flattenControls(entry.controls).filter(control => binding.covers.includes(control.id)) : [];
+    const seed = timelineSeed(controls);
+    if (seed) motionSeeds[entryId] = seed;
+  }
   const drawn: Record<string, unknown> = Object.create(null);
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
@@ -176,6 +232,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var data = JSON.parse(boot.textContent);
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
+  var motionSeeds = ${jsonForScriptTag(motionSeeds)};
+  var lookSeeds = ${jsonForScriptTag({ "part-picture-answers": { answer_style: PICTURE_LOOK_NEW_PART } })};
   var resolveEntry = ${embedFn(resolveEntry)};
   var multiChoiceLabels = ${embedFn(multiChoiceLabels)};
   var load = ${embedFn(load)};
@@ -450,7 +508,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (owner === 'frame') return 'template';
     if (owner.indexOf('quote-area:') === 0) return 'funnel';
     if (stored !== undefined) return owner;
-    switch (binding.absentOption) {
+    // A catalogue-default row (X1 rule, pruneEmpty) shows its default pressed but still inherits it: its source is
+    // the one the row had before the rule gave it an absent option (fbc-1-17).
+    var absentOption = binding.pruneEmpty ? undefined : binding.absentOption;
+    switch (absentOption) {
       case 'Section gap': case 'With the section timing': return 'section';
       case 'Template': case 'The page frame': return 'template';
       case 'Funnel default': case 'Funnel setting': return 'funnel';
@@ -459,9 +520,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var themePaths = themePathsByEntry[id.split('/')[0]] || [];
     if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
         (input && input.hasAttribute('data-insp-inherited-colour')) ||
-        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+        (absentOption || '').indexOf('Theme:') === 0) return 'theme';
     // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
-    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    if (absentOption !== undefined && absentOption !== 'Auto') return null;
     return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
       binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
   }
@@ -1588,13 +1649,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
           binding.path.indexOf('props.') !== 0 || binding.path.split('.').indexOf('$row') !== -1 || !acceptsType(binding, type)) return;
       if (binding.seed === 'drawn') {
-        fromDrawing[id] = binding;
+        // X1: a catalogue-default row (pruneEmpty) seeds its drawn value as before, not as its absent option.
+        fromDrawing[id] = binding.pruneEmpty ? Object.assign({}, binding, { absentOption: undefined, pruneEmpty: undefined }) : binding;
         values[id] = inputValue(control.t, drawnSeeds[id], binding);
       } else writePath(record, binding.path, binding.seed.value);
     });
     var fresh = load(record, { live: false });
     Object.keys(fromDrawing).forEach(function (id) { touch(fresh, id); });
-    return binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+    var props = binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+    // C-31: the new part's catalogue Animation defaults (a part type the motion group accepts: forTypes "*").
+    var motion = motionSeeds[resolveEntry(data.typeMap, { type: type })];
+    if (motion) {
+      if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
+      // A motion key the part's own seeds already wrote (e.g. Question group's hidden_question_appears) is kept.
+      props.dyn.motion = Object.assign(cloneRecord(motion), props.dyn.motion);
+    }
+    // X9 (C-33 / C-31): a new picture-answers part gets the catalogue default Look written (absent draws the plain tile).
+    var looks = lookSeeds[resolveEntry(data.typeMap, { type: type })];
+    if (looks) {
+      if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
+      Object.keys(looks).forEach(function (key) { props.dyn[key] = Object.assign({}, looks[key], props.dyn[key]); });
+    }
+    return props;
   }
 
   each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });

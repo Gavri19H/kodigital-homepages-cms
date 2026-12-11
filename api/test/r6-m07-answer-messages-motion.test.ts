@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { ABSENT_IS_DEFAULT } from "../src/admin/leadgen/inspector/catalogue-defaults";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { checkConformance } from "../src/admin/leadgen/inspector/conformance";
 import * as engine from "../src/admin/leadgen/inspector/engine";
@@ -743,16 +744,25 @@ describe.each([
   ["animation/when-the-answer-is-valid", "valid", "Tick appears", "tick_appears"],
 ] as const)("%s", (suffix, field, onLabel, onValue) => {
   const entries = M07_CONTROLS[suffix]!.filter(entry => !WAITING.includes(`${entry}/${suffix}`));
-  it.each(entries)("%s: absent shows nothing picked, an untouched open writes nothing, each pick writes only its key", entry => {
+  // X9 (conductor ruling): a row in catalogue-defaults.ts ABSENT_IS_DEFAULT (the visitor code reads absent as None,
+  // dynamic/l2/client/choice-look.ts `if (motion.valid === "tick_appears")`) shows None pressed when absent, picking
+  // None writes nothing, and back to None from a stored motion gives the original bytes. Other rows: nothing pressed.
+  it.each(entries)("%s: absent shows the default (catalogue-default rows: None) or nothing picked, an untouched open writes nothing, each pick writes only its key", entry => {
     const id = `${entry}/${suffix}`;
+    const isDefault = ABSENT_IS_DEFAULT.has(id as never);
     const base = PART[entry]!();
     expect(dynOf(base).answer_motion).toBeUndefined();
     const before = JSON.stringify(base);
     const first = open(entry, base);
     expect(first.field(id).hidden).toBe(false);
-    expect(first.pressed(id)).toEqual([]);
+    expect(first.pressed(id)).toEqual(isDefault ? ["None"] : []);
     expect(first.inspector.collect(base).changed).toBe(false);
     expect(JSON.stringify(base)).toBe(before);
+    if (isDefault) {
+      first.pick(id, "None");
+      expect(first.inspector.collect(base).changed).toBe(false);
+      expect(JSON.stringify(first.inspector.collect(base).record)).toBe(before);
+    }
 
     first.pick(id, onLabel);
     const on = first.inspector.collect(base);
@@ -767,8 +777,19 @@ describe.each([
     expect(again.inspector.collect(saved).changed).toBe(false);
     again.pick(id, "None");
     const off = again.inspector.collect(saved);
-    expect(off.record).toEqual(withDyn(base, "answer_motion", { [field]: "none", ...(field === "wrong" ? {} : { wrong: "shake" }) }));
+    // A catalogue-default row removes its key (None is the absent value); the sibling setting stays.
+    expect(off.record).toEqual(withDyn(base, "answer_motion", isDefault
+      ? (field === "wrong" ? undefined : { wrong: "shake" })
+      : { [field]: "none", ...(field === "wrong" ? {} : { wrong: "shake" }) }));
     expect(valid(off.record)).toEqual([]);
+    if (isDefault) {
+      // Default -> another value -> back to None in one open gives the original record bytes.
+      const back = open(entry, base);
+      back.pick(id, onLabel);
+      expect(back.inspector.collect(base).record).toEqual(withDyn(base, "answer_motion", { [field]: onValue }));
+      back.pick(id, "None");
+      expect(JSON.stringify(back.inspector.collect(base).record)).toBe(before);
+    }
   });
   it("the validator refuses an unknown motion", () => {
     expect(valid(withDyn(PART[entries[0]!]!(), "answer_motion", { [field]: "wobble" })).length).toBeGreaterThan(0);
@@ -856,7 +877,10 @@ describe("message when the answer is valid (K5a-20)", () => {
     expect(chips.hidden).toBe(true);
     type(plain, "");
     const removed = cleared.inspector.collect(saved).record;
-    expect(removed).toEqual(Object.keys(dynOf(base)).length ? base : withDyn(base, "after_answer", undefined));
+    // C-31 item 4 (X1): a removal also drops the parents it empties: the opened record's after_answer group and the
+    // props.dyn it leaves empty go (never saved as {}); the props object the opened record had stays.
+    expect(removed).toEqual(Object.keys(dynOf(base)).length ? base : { ...base, props: { ...(base.props as object) } });
+    if (!Object.keys(dynOf(base)).length) expect(removed.props as object).not.toHaveProperty("dyn");
     expect(valid(removed)).toEqual([]);
   });
   it("keeps every other after-answer setting of the part", () => {

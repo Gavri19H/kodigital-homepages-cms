@@ -170,7 +170,9 @@ describe.each(entries)("$entry", ({ entry, count, make }) => {
     const on = field("animation/count-up-when-shown").querySelector('[type="checkbox"]')!;
     on.checked = false;
     on.fire("change");
-    expect(client.collect(node).record.props.dyn).toEqual({});
+    // C-31 item 4 (X1): turning count-up off removes the group and the props.dyn it leaves empty (never saved as {}).
+    const { dyn: _dyn, ...rest } = node.props;
+    expect(client.collect(node).record.props).toEqual(rest);
     expect(from.disabled).toBe(true);
   });
 });

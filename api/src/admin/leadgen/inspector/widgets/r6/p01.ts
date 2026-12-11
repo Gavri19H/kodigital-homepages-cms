@@ -58,6 +58,14 @@ const PICTURE_LOOK_VALUES: Record<string, string> = {
   "Photo with label bar": "photo_band", "Round photo rising above": "round_pop", "Label on the photo": "label_over",
   "Label under the photo": "label_under", "Small icon": "small_icon", "Picture on the right": "picture_right",
 };
+// X9 (ruling C-33, with C-31): no catalogue look draws today's plain tile (FIX-X1 c29 shots), so a part with no look
+// stored shows no Look pressed. A NEW picture-answers part is created with the catalogue default look written
+// (engine seedNewPart); picking it on an existing part writes it.
+export const PICTURE_LOOK_NEW_PART: Readonly<{ look: string }> = (() => {
+  const drawn = CATALOGUE.map(entry => findControl(entry.controls, "part-picture-answers/style/look")).find(Boolean)?.drawn;
+  if (typeof drawn !== "string" || !Object.hasOwn(PICTURE_LOOK_VALUES, drawn)) throw new Error("P01: picture look default is not a look");
+  return { look: PICTURE_LOOK_VALUES[drawn]! };
+})();
 const PICKED_VALUES: Record<string, string> = { Filled: "wash", Outline: "outline", "Tick mark": "mark", "Funnel default": "" };
 const PHONE_COLS: Record<string, number> = { "1 per row": 1, "2 per row": 2 };
 
@@ -145,6 +153,22 @@ const looks = String.raw`
         event.stopPropagation();
         var name = button.value;
         if (use === 'choice-look') { swapChoiceLook(slot, ctx, name); return; }
+        // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
+        // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
+        if (use === 'picture-look') {
+          if (name === slot.pick || (name === slot.shown && slot.pick !== undefined)) {
+            slot.pick = undefined;
+            press(slot.buttons, slot.shown);
+          } else if (name === slot.shown) {
+            slot.pick = '';
+            press(slot.buttons, undefined);
+          } else {
+            slot.pick = name;
+            press(slot.buttons, name);
+          }
+          api.onInput(ctx.controlId);
+          return;
+        }
         if (slot.shown === name) return;
         slot.pick = name;
         press(slot.buttons, name);
@@ -167,6 +191,11 @@ const looks = String.raw`
     if (slot.pick === undefined || slot.pick === slot.shown) return;
     if (use === 'phone-cols') {
       setGroup(scratch, 'choice_look', 'phone_cols', PHONE_COLS[slot.pick]);
+      return;
+    }
+    if (use === 'picture-look' && slot.pick === '') {
+      setGroup(scratch, 'answer_style', 'look', undefined);
+      setGroup(scratch, 'choice_look', 'look', undefined);
       return;
     }
     if (use === 'picture-look') {
