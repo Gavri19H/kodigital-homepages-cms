@@ -47,8 +47,9 @@ function unitsPage() {
     // The Sections list opens the studio without a quote: quoteId null, the editor carries the section id.
     const inspector = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: "lgs_walk15" });
     const html = `<div id="lg-section-editor" data-section-public-id="lgs_walk15"><main id="lg-studio-inspector">` +
-      `<div data-insp-legacy hidden>${studioDynInspectorPanels().content}</div>${inspector}</main></div>`;
-    return { html, script: `${studioDynClient()!.script}\n${inspectorClientScript()}` };
+      `<div data-insp-legacy hidden>${studioDynInspectorPanels(true).content}</div>${inspector}</main></div>`;
+    // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+    return { html, script: `${studioDynClient(true)!.script}\n${inspectorClientScript()}` };
   } finally {
     vi.restoreAllMocks();
   }

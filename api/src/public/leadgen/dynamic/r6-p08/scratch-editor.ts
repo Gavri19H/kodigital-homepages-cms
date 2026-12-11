@@ -4,7 +4,7 @@ import { scratchCanvasScript } from "./scratch-canvas";
 import { scratchSeedScript } from "./scratch-seed";
 
 export const scratchWidgetOwns = ["props.dyn.scratch.cover", "props.dyn.scratch.popup", "props.dyn.scratch.on_reveal", "props.dyn.limit.gap_s"] as const;
-const [cover, popup, actions, gap] = scratchWidgetOwns;
+const [cover, popup, actions, gapOwn] = scratchWidgetOwns;
 
 function widget(id: string, mode: string, owns: readonly string[], covers = [id]): WidgetBinding {
   return { kind: "widget", owner: "part", widget: "r6-p08-2", config: { mode }, owns, covers };
@@ -45,7 +45,7 @@ export function layoutScratchBindings(entry: string, type: string, base: Record<
     [settings + "confetti-on-reveal"]: scalar("confetti"),
     [settings + "when-revealed-open"]: { ...widget(settings + "when-revealed-open", "popup", [popup]), forTypes: [type] },
     [entry + "/animation/gap-between-them"]: {
-      ...widget(entry + "/animation/gap-between-them", "gap", [gap]), forTypes: [type],
+      ...widget(entry + "/animation/gap-between-them", "gap", [gapOwn]), forTypes: [type],
     },
   };
 }

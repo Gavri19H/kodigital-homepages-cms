@@ -149,8 +149,9 @@ function slice(name: string, script: string): string {
 }
 
 describe("walk 16 Age line rule (birth year dropdown, greater than 1900)", () => {
-  // The dynamic Studio (rule fields on) builds the rule; the classic Studio keeps its pinned script.
-  const script = buildSectionStudioScript(true, undefined, false, true);
+  // The full editor (rule fields on) builds the rule; the classic Studio keeps its pinned script (X5: also with rule
+  // fields on, test/dyn-x5-flag-off-bytes.test.ts).
+  const script = buildSectionStudioScript(true, undefined, false, true, false, { live: false, sectionPublicId: null, quoteId: null });
   const sandbox: Record<string, unknown> = { dynRuleInfo: {} };
   const names = ["trimStr", "typedScalar", "splitTypedList", "buildConditional"];
   if (script.includes("function dynTypedCondition(")) names.push("dynTypedCondition");

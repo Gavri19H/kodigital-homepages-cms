@@ -5,7 +5,7 @@ const timer = (n: string, group: string, field: string, type: string, control: s
   id: "KR6-P12-" + n, owner: "4", record: "part-type:Timer", status: "new",
   path: "props.dyn." + group + "." + field, type, backs: ["part-timer/" + control],
 });
-const field = (n: string, part: "LoadingSteps" | "InPageProgress", path: string, type: string, control: string): KeyDef => ({
+const stepField = (n: string, part: "LoadingSteps" | "InPageProgress", path: string, type: string, control: string): KeyDef => ({
   id: "KR6-P12-" + n, owner: "4", record: `part-type:${part}`, status: "new", path, type,
   backs: [(part === "LoadingSteps" ? "part-loading-steps/" : "part-in-page-progress/") + control],
 });
@@ -20,11 +20,11 @@ export const KEYS_R6_P12: readonly KeyDef[] = [
   timer("08", "timer_face", "separator", "enum: colon / words", "style/separator"),
   timer("09", "timer_face", "colour", "theme role", "style/digits-colour"),
   timer("10", "timer_face", "background", "theme role", "style/background"),
-  field("11", "LoadingSteps", "props.bars.thickness", "enum: thin / medium / thick", "style/bar-thickness"),
-  field("12", "LoadingSteps", "props.bars.order", "enum: sequence / together", "animation/bars-fill"),
-  field("13", "LoadingSteps", "props.fill.counts", "enum: with_bar / off", "animation/the-counts"),
-  field("14", "LoadingSteps", "props.label_size", "enum: small / medium", "style/more-style/label-size"),
-  field("15", "LoadingSteps", "props.align", "enum: left / center", "style/more-style/alignment"),
-  field("16", "InPageProgress", "props.labels", "enum: under / hidden", "style/labels"),
-  field("17", "InPageProgress", "props.size", "enum: small / medium", "style/size"),
+  stepField("11", "LoadingSteps", "props.bars.thickness", "enum: thin / medium / thick", "style/bar-thickness"),
+  stepField("12", "LoadingSteps", "props.bars.order", "enum: sequence / together", "animation/bars-fill"),
+  stepField("13", "LoadingSteps", "props.fill.counts", "enum: with_bar / off", "animation/the-counts"),
+  stepField("14", "LoadingSteps", "props.label_size", "enum: small / medium", "style/more-style/label-size"),
+  stepField("15", "LoadingSteps", "props.align", "enum: left / center", "style/more-style/alignment"),
+  stepField("16", "InPageProgress", "props.labels", "enum: under / hidden", "style/labels"),
+  stepField("17", "InPageProgress", "props.size", "enum: small / medium", "style/size"),
 ];

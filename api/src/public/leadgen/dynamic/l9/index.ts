@@ -37,7 +37,10 @@ export function register(): void {
     },
   });
   const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
-  registerDynInspectorGroup({ ...checkoutInspector, script: checkoutInspector.script + "\n" + checkoutPickerExamples + "\n" + pickerScript });
+  const pickers = "\n" + checkoutPickerExamples + "\n" + pickerScript;
+  // X5: the full editor's script (v2Script) gets the same pickers; the classic Studio keeps its bytes.
+  registerDynInspectorGroup({ ...checkoutInspector, script: checkoutInspector.script + pickers,
+    ...(checkoutInspector.v2Script !== undefined && { v2Script: checkoutInspector.v2Script + pickers }) });
   registerDynThemeGroup(checkoutThemeGroup);
   registerDynThemeTab({ ...checkoutThemeTab, script: CHECKOUT_THEME_INSPECTOR_SCRIPT });
   registerDynRuleFieldProvider(checkoutRuleFields);

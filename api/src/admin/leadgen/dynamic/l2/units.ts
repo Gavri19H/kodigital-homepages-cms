@@ -69,7 +69,8 @@ function unitsHtml(choice = false): string {
     </div>`;
 }
 
-function unitsScript(choice: boolean): string {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+function unitsScript(choice: boolean, v2 = false): string {
   const key = choice ? CHOICE_UNITS_KEY : L2_KEYS.units;
   return `
   var CHOICE = ${choice};
@@ -144,7 +145,7 @@ function unitsScript(choice: boolean): string {
     select.value = selected || '';
   }
 
-  // R5-D: a section opened from the Sections list has no quote on the page. Its
+${v2 ? `  // R5-D: a section opened from the Sections list has no quote on the page. Its
   // funnels come from the section's own usage, so the picker still lists their questions.
   function sectionIdFor(root) {
     var owner = root.closest('[data-section-public-id]') ||
@@ -225,7 +226,28 @@ function unitsScript(choice: boolean): string {
     });
   }
 
-  function readControls(root) {
+` : `  function loadFollow(root) {
+    var quoteId = quoteIdFor(root);
+    if (!quoteId || typeof fetch !== 'function') { return; }
+    var request = {};
+    root.l2FollowRequest = request;
+    fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId)).then(function (response) {
+      if (!response.ok) { throw new Error('Could not list questions.'); }
+      return response.json();
+    }).then(function (data) {
+      if (root.l2FollowRequest !== request) { return; }
+      var items = [];
+      data.groups.forEach(function (group) {
+        group.items.forEach(function (item) {
+          if (item.id.indexOf(FOLLOW_PREFIX) === 0) { items.push(item); }
+        });
+      });
+      root.l2FollowItems = items;
+      renderFollow(root, field(root, 'follow').value);
+    }).catch(function () {});
+  }
+
+`}  function readControls(root) {
     var radio = radios(root, 'pair').find(checked);
     var startRadio = radios(root, 'start').find(checked);
     var pair = radio ? radio.value : root.l2StoredUnits && root.l2StoredUnits.pair;
@@ -434,10 +456,10 @@ const lookScript = `
   window.__LG_STUDIO_DYN__.group(${JSON.stringify(L2_KEYS.numberLook)}, { populate: populate, collect: collect });`;
 
 export const groups: DynInspectorGroup[] = [
-  { lane: "l2", key: L2_KEYS.units, target, tab: "content", title: "Units", html: () => unitsHtml(), script: unitsScript(false) },
+  { lane: "l2", key: L2_KEYS.units, target, tab: "content", title: "Units", html: () => unitsHtml(), script: unitsScript(false), v2Script: unitsScript(false, true) },
   {
     lane: "l2", key: CHOICE_UNITS_KEY, target: { kind: "component", forTypes: L2_CHOICE_TYPES }, tab: "content", title: "Units",
-    html: () => unitsHtml(true), script: unitsScript(true),
+    html: () => unitsHtml(true), script: unitsScript(true), v2Script: unitsScript(true, true),
   },
   {
     lane: "l2", key: L2_KEYS.numberLook, target, tab: "style", title: "Look",

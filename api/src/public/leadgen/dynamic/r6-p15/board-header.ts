@@ -4,8 +4,8 @@ import { leadgenPublicChange } from "../../../../edge/leadgen-change";
 import type { Env } from "../../../../env";
 import { cacheExecutionCtx } from "../../../html-pipeline";
 
-const fields = ["quote_name", "activity", "verticals_json"] as const;
-type Field = typeof fields[number];
+const headerFields = ["quote_name", "activity", "verticals_json"] as const;
+type Field = typeof headerFields[number];
 type Header = Record<Field, string> & { id: number; public_id: string };
 const columns = "id, public_id, quote_name, activity, verticals_json";
 
@@ -32,7 +32,7 @@ export async function patchBoardHeader(c: Context<{ Bindings: Env }>) {
     return c.json({ error: "Choose a funnel setting to save." }, 400);
   }
   const { changes, previous } = body;
-  const keys = fields.filter(key => Object.hasOwn(changes, key));
+  const keys = headerFields.filter(key => Object.hasOwn(changes, key));
   if (!keys.length || keys.length !== Object.keys(changes).length || keys.length !== Object.keys(previous).length ||
       keys.some(key => !Object.hasOwn(previous, key))) return c.json({ error: "Choose a valid funnel setting." }, 400);
   const row = await c.env.DB.prepare("SELECT " + columns + " FROM leadgen_quotes WHERE " + id.column + "=?")

@@ -231,7 +231,7 @@ const shared = String.raw`
   function stop(event) { event.stopPropagation(); }
 `;
 
-const fields = String.raw`
+const fieldsScript = String.raw`
   function storeGroupSetting(scratch, key, field, value) {
     var dyn = scratch.props && scratch.props.dyn;
     var group = dyn && dyn[key];
@@ -396,7 +396,7 @@ const fields = String.raw`
 registerInspectorWidget({
   id: IDS[0]!, lane: "3", owns: ["props.defaultValue", "props.default", "props.dyn.answer_order.keep_special_last", "props.dyn.choice_look", "props.other", "choices.$row.image_alt",
     "props.dyn.answer_style", "props.selected_marker"],
-  source: { kind: "script", html: () => "", script: shared + looks + fields },
+  source: { kind: "script", html: () => "", script: shared + looks + fieldsScript },
 });
 
 const shapes = { Square: "square", "4 : 3": "4_3", "3 : 4": "tall_3_4", "Wide 16 : 9": "16_9" };

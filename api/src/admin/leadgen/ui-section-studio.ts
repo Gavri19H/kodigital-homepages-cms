@@ -1174,9 +1174,10 @@ function chevronStyle(open: boolean): string {
   return `transform:rotate(${open ? 90 : 0}deg)`;
 }
 
-export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSectionContent): string {
+// X5: classic = the flag-off Studio (its palette inserts what it inserted before the full editor).
+export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSectionContent, classic = false): string {
   void design; // the tile SVGs are bespoke assets, independent of the active funnel design
-  const groups = [...STUDIO_LIBRARY_GROUPS, ...studioDynLibraryGroups()].map((group) => {
+  const groups = [...STUDIO_LIBRARY_GROUPS, ...studioDynLibraryGroups(classic)].map((group) => {
     const items = group.tiles.map(renderLibraryItem).join("");
     const callout =
       group.key === "layout" ? renderFrameCallout() : group.key === "content" ? renderContentCallout() : "";
@@ -1291,6 +1292,8 @@ export function studioCanvasDocument(
   design: FunnelDesign,
   ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
+  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  classic = false,
 ): string {
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
     (n): n is LeadgenComponentNode => typeof n === "object" && n !== null && typeof (n as { type?: unknown }).type === "string",
@@ -1299,8 +1302,8 @@ export function studioCanvasDocument(
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, ctx));
-  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes) +
-    canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles);
+  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic) +
+    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles));
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
@@ -1425,6 +1428,8 @@ export function studioCanvasFrameSrcdoc(
   design: FunnelDesign,
   ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
+  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  classic = false,
 ): string {
   return (
     // U13 fix (2026-07-15): the CSP meta is emitted FIRST-in-head, right after
@@ -1436,7 +1441,7 @@ export function studioCanvasFrameSrcdoc(
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
     `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
-    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme)}</div></body></html>`
+    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
   );
 }
 
@@ -1783,6 +1788,8 @@ export function renderStudioCanvas(
   design: FunnelDesign,
   ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
   theme?: CanvasTheme,
+  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  classic = false,
 ): string {
   const empty = !Array.isArray(content.components) || content.components.length === 0;
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
@@ -1793,7 +1800,7 @@ export function renderStudioCanvas(
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${renderFrameHintSkeleton("top")}
-    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme))}"></iframe>
+    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
     ${renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}><p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p></div>
     <div class="studio-canvas-hidden" data-canvas-hidden hidden></div>
@@ -2822,7 +2829,8 @@ function vehicleChoicesNoticeHtml(): string {
 // §7.3: the tab STRIP is dynamic per selection (availableTabsFor island-side)
 // — never a fixed strip; §7.4 relabeling keeps every visible string in
 // operator words.
-export function renderStudioInspector(design: FunnelDesign, sectionPublicId: string | null): string {
+// X5: v2 = the full editor (?inspector=2) — its legacy panels carry the full editor's dyn groups (slots.ts v2Only).
+export function renderStudioInspector(design: FunnelDesign, sectionPublicId: string | null, v2 = false): string {
   // v3.1 §10.2 fix round (M1 — adversarial review): the Style tab's "Manage
   // theme →" link must carry ?from=<section public_id> so the Themes
   // manager's "← Back to section" can return here instead of degrading to
@@ -2878,7 +2886,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
   // show '' server-side default state renders all 5 unhidden — the island's
   // initial populateInspector call (on load) corrects visibility before the
   // first user-visible paint, exactly like the pre-v3.1 9-tab strip did.
-  const dyn = studioDynInspectorPanels();
+  const dyn = studioDynInspectorPanels(v2);
   const tabs: ReadonlyArray<{ key: string; label: string }> = [
     { key: "content", label: "Content" },
     { key: "style", label: "Style" },
@@ -3951,7 +3959,7 @@ export function renderSectionStudio(
     studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
   }
   const design = getFunnelDesign(null);
-  const legacy = renderStudioInspector(design, view.public_id);
+  const legacy = renderStudioInspector(design, view.public_id, !!inspector);
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
@@ -3990,8 +3998,8 @@ ${renderStudioSettings(view, mapsKeyConfigured)}
 ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
-  <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined)}</div>
+  <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content, !inspector)}</div>
+  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined, !inspector)}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -13416,13 +13424,13 @@ const SECTION_STUDIO_SCRIPT = (
     if (cond.op === 'range') { cond.from = Number(parts.from); cond.to = Number(parts.to); }
     else if (cond.op === 'in' || cond.op === 'not_in') { cond.values = splitTypedList(parts.values, refType); }
     else { cond.value = typedScalar(parts.value, refType); }
-    ${inspector || dyn || hasRuleFields ? `cond = ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
+    ${inspector ? `cond = ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
     // Greater and less rules compare numbers. The page and payload checks
     // never match a text bound, such as a typed year on a dropdown answer.
     if (/^(gt|lt|gte|lte)$/.test(cond.op) && typeof cond.value === 'string' && trimStr(cond.value) !== '' && isFinite(Number(cond.value))) {
       cond.value = Number(cond.value);
     }
-    return cond;` : "return cond;"}
+    return cond;` : `return ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};`}
   }
 
   // --- Round-4 P2c (A-4 authoring) — the ANY/ALL group-row engine ---------------

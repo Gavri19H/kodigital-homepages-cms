@@ -219,7 +219,9 @@ describe("MINOR 3: Text Background help", () => {
     const studio = renderSectionStudio({
       public_id: null, section_name: "T", status: "draft", activity: "a", vertical: "v", headline_text: "", subheadline_text: null,
       continue_mode: "button", address_validation_enabled: false, content: { components: [] },
-    }, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0, required_missing_total: 0 }, "", false, 0, false);
+      // X5: the Text Background group is the full editor's (?inspector=2); the flag-off Studio keeps its bytes.
+    }, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0, required_missing_total: 0 }, "", false, 0, false,
+    [], { live: false, sectionPublicId: null, quoteId: null });
     expect(studio).toContain("Uses the Brand colour as a light tint over the card colour.");
     expect(studio).not.toContain("Uses the Card part\u2019s colour as a light tint (Brand outside a card).");
     expect(SECTION_STUDIO_SCRIPT).toContain("function hidePendingBoxShape(root)");

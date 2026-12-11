@@ -10,6 +10,9 @@ export interface DynLibraryTile {
   defaultType: string;
   svg: string;
   defaultProps?: Record<string, unknown>;
+  // X5 (M5 red line): what the flag-off (classic) Studio palette inserts, when the full editor's defaultProps
+  // changed after it (the classic palette keeps its bytes).
+  classicDefaultProps?: Record<string, unknown>;
 }
 
 export interface DynInspectorGroup {
@@ -20,6 +23,16 @@ export interface DynInspectorGroup {
   title: string;
   html(): string;
   script: string;
+  // X5 (M5 red line): the flag-off (classic) Studio serves exactly the bytes it served before the full editor.
+  // A change made for the full editor (?inspector=2) rides these: v2Script replaces script there, and a v2Only
+  // group is drawn only there. The classic Studio reads script / html() unchanged.
+  v2Script?: string;
+  v2Only?: boolean;
+}
+
+// The island script one Studio draws for a group: v2 = the full editor (?inspector=2).
+export function dynGroupScript(group: DynInspectorGroup, v2: boolean): string {
+  return v2 && group.v2Script !== undefined ? group.v2Script : group.script;
 }
 
 export interface DynQuoteTab {

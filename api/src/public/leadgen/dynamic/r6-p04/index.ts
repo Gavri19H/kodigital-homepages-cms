@@ -5,7 +5,7 @@ import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance } 
 import { fieldAppearanceGroup, type FieldAppearancePart } from "../shared/field-appearance";
 import { fieldAppearanceP03 } from "../r6-p03";
 
-const fields = new Set(["NameFieldsGroup", "ZIPInputQuestion", "AddressAutocompleteQuestion"]);
+const fieldQuestionTypes = new Set(["NameFieldsGroup", "ZIPInputQuestion", "AddressAutocompleteQuestion"]);
 const dropdowns = new Set(["DropdownQuestion", "SearchableDropdownQuestion"]);
 const icons: ReadonlySet<string> = new Set(LEADGEN_ICON_NAMES);
 function record(value: unknown): value is Record<string, unknown> {
@@ -19,7 +19,7 @@ function readField(value: unknown, node: Record<string, unknown>, errors: DynIss
   const car = record(node.props) && node.props.choice_source === "vehicle";
   const result: ProjectedAppearance = {};
   for (const [key, val] of Object.entries(value)) {
-    if (key === "look" && (fields.has(type) && ["above", "inside", "box", "underline"].includes(String(val))
+    if (key === "look" && (fieldQuestionTypes.has(type) && ["above", "inside", "box", "underline"].includes(String(val))
         || type === "CurrencyInputQuestion" && (val === "above" || val === "sign")
         || dropdowns.has(type) && !car && (val === "closed" || val === "arrow")) && typeof val === "string") {
       result.look = val as FieldAppearance["look"];
@@ -58,7 +58,7 @@ function attrs(look: ProjectedAppearance): Record<string, string> {
   return out;
 }
 
-const field: FieldAppearancePart = {
+const fieldPart: FieldAppearancePart = {
   lane: "r6-p04", types: fieldTypes, packs: ["r6-p04"],
   validate(value, node) { const errors: DynIssue[] = []; readField(value, node, errors); return errors; },
   project: (value, node) => readField(value, node, []),
@@ -100,6 +100,6 @@ const button: DynOptionGroupDef = {
 
 export function register(): void {
   // ONE props.dyn.field_appearance group: P04's field questions + P03's typed questions, each drawn by its own slice.
-  registerDynOptionGroup(fieldAppearanceGroup("r6-p04", [fieldAppearanceP03, field]));
+  registerDynOptionGroup(fieldAppearanceGroup("r6-p04", [fieldAppearanceP03, fieldPart]));
   registerDynOptionGroup(button);
 }
