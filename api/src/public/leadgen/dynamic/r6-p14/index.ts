@@ -1,7 +1,6 @@
-import { registerDynAdminRoute, registerDynQuoteArea, registerDynSectionField } from "../registry";
+import { registerDynAdminRoute, registerDynSectionField } from "../registry";
 import { validateSectionContent } from "../../components/content-schema";
-import { validateAccountLook, validateAccountSettings } from "./settings";
-import { ACCOUNT_AREA, FUNNEL_LOOK_PATH, SAVED_LOOKS_PATH, getFunnelLook, listSavedLooks, putFunnelLook, saveLook } from "./looks";
+import { validateAccountSettings } from "./settings";
 
 import { FLOW_PATH, patchRegistrationFlow } from "./flow";
 
@@ -14,16 +13,9 @@ export function register(): void {
   } });
   registerDynAdminRoute({ lane: "r6-p14", method: "PATCH", path: FLOW_PATH, handler: patchRegistrationFlow,
     publicChange: { quoteId: async c => c.get("l12SavedQuoteId") ?? null } });
-  // "Look for the whole funnel": the funnel default look, drawn by the same pack on every registration form.
-  registerDynQuoteArea({
-    lane: "r6-p14", area: ACCOUNT_AREA, packs: ["r6-p14"], validate: validateAccountLook,
-    project: value => validateAccountLook(value).length ? undefined : value,
-  });
-  registerDynAdminRoute({ lane: "r6-p14", method: "GET", path: FUNNEL_LOOK_PATH, handler: getFunnelLook });
-  registerDynAdminRoute({ lane: "r6-p14", method: "PUT", path: FUNNEL_LOOK_PATH, handler: putFunnelLook,
-    publicChange: { quoteId: async c => { const id = Number(c.req.query("quote_id")); return Number.isSafeInteger(id) && id > 0 ? id : null; } } });
-  registerDynAdminRoute({ lane: "r6-p14", method: "GET", path: SAVED_LOOKS_PATH, handler: listSavedLooks });
-  registerDynAdminRoute({ lane: "r6-p14", method: "POST", path: SAVED_LOOKS_PATH, handler: saveLook });
+  // FULL-FD (C-18): "Saved looks" and "Look for the whole funnel" use the one store of every part — the
+  // component-presets list (M01) and the quote area part_looks (M02, entry part-create-account), see
+  // r6-m02/section-looks.ts. The funnel look reaches visitors drawn into the form section's dyn.create_account.
   registerDynSectionField({
     lane: "r6-p14", key: "create_account", packs: ["r6-p14"],
     validate: validateAccountSettings,

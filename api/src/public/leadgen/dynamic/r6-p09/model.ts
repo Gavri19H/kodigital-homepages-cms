@@ -29,21 +29,21 @@ export interface PopupPart {
   nudge?: { x?: number; y?: number };
   pull_up?: typeof POPUP_PULL_UP[number];
   space?: typeof POPUP_SPACES[number];
-  funnel_look?: true;
   appear?: typeof POPUP_APPEAR[number];
   leave?: typeof POPUP_LEAVE[number];
   go_to?: string;
   name?: string;
-  look_name?: string;
 }
 
 // The look fields: what "Save this look", "Apply a saved look", "Use this look for every part of this kind" and
 // "Back to the funnel default" copy or clear. Content, behaviour and names are never part of a look.
+// FULL-FD (C-18, step 16): saved looks live in the component-presets list and the funnel look in the quote area
+// part_looks (r6-m02/section-looks.ts), as for every part — never on the pop-up section.
 export const POPUP_LOOK_FIELDS = [
   "buttons", "button_look", "close", "width", "height", "side_by_side", "nudge", "pull_up", "space", "appear", "leave",
 ] as const satisfies readonly (keyof PopupPart)[];
 
-const FIELDS: readonly (keyof PopupPart)[] = [...POPUP_LOOK_FIELDS, "funnel_look", "go_to", "name", "look_name"];
+const FIELDS: readonly (keyof PopupPart)[] = [...POPUP_LOOK_FIELDS, "go_to", "name"];
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -86,12 +86,10 @@ export function validatePopupPart(value: unknown): DynIssue[] {
         break;
       case "pull_up": if (!oneOf(POPUP_PULL_UP, field)) report(key, "For Pull up over the part above, choose None, Small, Medium or Large."); break;
       case "space": if (!oneOf(POPUP_SPACES, field)) report(key, "For Space above and below, choose Section gap, None, Extra small, Small, Medium, Large or Extra large."); break;
-      case "funnel_look": if (field !== true) report(key, "Use this look for every pop-up, or go back to the funnel default."); break;
       case "appear": if (!oneOf(POPUP_APPEAR, field)) report(key, "For How it appears, choose Funnel default, None, Fade up, Rise from the bottom or Pop."); break;
       case "leave": if (!oneOf(POPUP_LEAVE, field)) report(key, "For How it leaves, choose Fade out or Drop down."); break;
       case "go_to": if (typeof field !== "string" || !sectionId.test(field)) report(key, "Choose the screen to go to after an answer."); break;
       case "name": if (!text(field, 80)) report(key, "Enter a name in reports of 1 to 80 characters, without < or >."); break;
-      case "look_name": if (!text(field, 40)) report(key, "Enter a look name of 1 to 40 characters, without < or >."); break;
       default: report(key, `Unknown pop-up setting "${key}".`);
     }
   }

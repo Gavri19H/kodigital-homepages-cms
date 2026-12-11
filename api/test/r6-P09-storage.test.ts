@@ -57,7 +57,11 @@ describe("the 32 P09 controls", () => {
     expect(KEYS_R6_P09.map(key => key.id)).toEqual(Array.from({ length: 17 }, (_, i) => `KR6-P09-${String(i + 1).padStart(2, "0")}`));
     for (const key of KEYS_R6_P09) {
       expect(key.backs.every(id => ids.includes(id)), key.id).toBe(true);
-      expect(key.record === "section" ? key.path.startsWith("dyn.popup_part.") : key.record === "part-type:GetApp").toBe(true);
+      // FULL-FD (C-18, step 16): the funnel look (12) is M02's part_looks entry; Apply a saved look (17) writes the
+      // look fields of popup_part (the named looks are M01's component-presets list).
+      if (key.id === "KR6-P09-12") expect([key.record, key.path]).toEqual(["quote-area:part_looks", "part-popup"]);
+      else if (key.id === "KR6-P09-17") expect([key.record, key.path]).toEqual(["section", "dyn.popup_part"]);
+      else expect(key.record === "section" ? key.path.startsWith("dyn.popup_part.") : key.record === "part-type:GetApp").toBe(true);
     }
   });
 });
@@ -72,8 +76,8 @@ describe("pop-up section storage (dyn_json.popup_part)", () => {
     expect(field.packs).toEqual(["r6-p09"]);
     const good = {
       buttons: "stacked", button_look: "text_link", close: "top_right", width: "full", height: 480, side_by_side: true,
-      nudge: { x: -48, y: 12 }, pull_up: "lg", space: "xl", funnel_look: true, appear: "pop", leave: "drop",
-      go_to: "lgs_01M9B02DRBMZ4VQ2PCVJHZFXV9", name: "Loader question 1", look_name: "Walk loader",
+      nudge: { x: -48, y: 12 }, pull_up: "lg", space: "xl", appear: "pop", leave: "drop",
+      go_to: "lgs_01M9B02DRBMZ4VQ2PCVJHZFXV9", name: "Loader question 1",
     };
     expect(field.validate(good)).toEqual([]);
     expect(field.project(good)).toEqual(good);
@@ -83,8 +87,10 @@ describe("pop-up section storage (dyn_json.popup_part)", () => {
     const bad = [
       { buttons: "grid" }, { button_look: "filled" }, { close: "left" }, { width: "xl" }, { height: 50 }, { height: 905 },
       { side_by_side: false }, { nudge: { x: 3 } }, { nudge: { x: 52 } }, { nudge: { z: 4 } }, { pull_up: "xl" },
-      { space: "huge" }, { funnel_look: false }, { appear: "slide" }, { leave: "fade" }, { go_to: "x" }, { name: "" },
-      { name: "<b>x</b>" }, { look_name: "x".repeat(41) }, { colour: "red" }, "popup", null,
+      { space: "huge" }, { appear: "slide" }, { leave: "fade" }, { go_to: "x" }, { name: "" },
+      { name: "<b>x</b>" }, { colour: "red" }, "popup", null,
+      // FULL-FD (C-18, step 16): saved looks and the funnel look are no longer stored on the pop-up section.
+      { funnel_look: true }, { look_name: "Walk loader" },
     ];
     for (const value of bad) expect(validatePopupPart(value), JSON.stringify(value)).not.toEqual([]);
     expect(projectPopupPart({ width: "xl" })).toBeUndefined();

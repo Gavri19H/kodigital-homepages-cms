@@ -261,6 +261,50 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(visitor.navigator.sendBeacon).not.toHaveBeenCalled();
   });
 
+  it("FULL-FD step 16: playing a pop-up opens it with its own rule (Shape, Panel colour) and no trigger fires it again", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Pop-up shape", activity: "quote_funnel", verticals: ["finance"] });
+    const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    const first = await saveSection("Welcome");
+    const popup = await saveSection("Reminder", { display_mode: "popup" });
+    await save("/variants/" + version.public_id, { sections: [{ section_id: first.id }] }, "PUT");
+    const rule = { id: "remind", popup: popup.public_id, where: [first.public_id], once: true, shape: "full",
+      trigger: { kind: "time_on_screen", seconds: 2 } };
+    await save("/dyn/l7/settings?quote=" + quote.public_id, { rules: [rule] }, "PUT");
+    const view = mountPlay(popup.public_id, { content, display_mode: "popup" }, fetch, funnel.public_id);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    const config = JSON.parse(runtime.getElementById("lg-config")!.textContent);
+    expect(config.sections.map((s: RecordData) => s.section_public_id)).toEqual([popup.public_id]);
+    expect(config.dyn.quote.popups.rules).toEqual([{ ...rule, trigger: { kind: "manual" }, where: [], once: false }]);
+    vi.useFakeTimers();
+    await runVisitor(runtime);
+    const open = runtime.querySelector("[data-lg-dyn-popup-open]");
+    expect(open?.querySelector("[data-lg-section]")?.getAttribute("data-lg-section-id")).toBe(popup.public_id);
+    expect(open?.getAttribute("class")).toContain("lg-dyn-popup--full");
+  });
+
+  it("FULL-FD step 16: with no funnel picked, the pop-up opened from its funnel (quote_id) still plays with its own rule", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Pop-up alone", activity: "quote_funnel", verticals: ["finance"] });
+    const first = await saveSection("Welcome");
+    const popup = await saveSection("Reminder", { display_mode: "popup" });
+    await save("/variants/" + quote.funnels[0]!.variants[0]!.public_id, { sections: [{ section_id: first.id }] }, "PUT");
+    const rule = { id: "remind", popup: popup.public_id, where: [first.public_id], once: true, shape: "sheet",
+      trigger: { kind: "time_on_screen", seconds: 2 } };
+    await save("/dyn/l7/settings?quote=" + quote.public_id, { rules: [rule] }, "PUT");
+    const view = mountPlay(popup.public_id, { content, display_mode: "popup" }, fetch, "");
+    const root = view.document.createElement("div");
+    root.setAttribute("data-insp-root", "");
+    root.setAttribute("data-insp-quote-id", String(quote.id));
+    view.document.querySelector('[data-studio-module="play"]')!.appendChild(root);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    const config = JSON.parse(runtime.getElementById("lg-config")!.textContent);
+    expect(config.dyn.quote.popups.rules).toEqual([{ ...rule, trigger: { kind: "manual" }, where: [], once: false }]);
+    vi.useFakeTimers();
+    await runVisitor(runtime);
+    expect(runtime.querySelector("[data-lg-dyn-popup-open]")?.getAttribute("class")).toContain("lg-dyn-popup--sheet");
+  });
+
   it("starts on the edited screen and shows the following screen when the draft's five seconds expire", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Middle screen", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;

@@ -5,6 +5,8 @@
 // it does not set itself; a part that sets its own value there keeps it.
 // Leaf module (types only): imported by the visitor resolver path, the admin routes and the tests.
 import type { DynIssue } from "../registry";
+import { applySectionLooks, sectionLookIssues, sectionLookKind } from "./section-looks";
+export { sectionLookKind } from "./section-looks";
 
 export const PART_LOOKS_AREA = "part_looks";
 
@@ -142,6 +144,12 @@ export function validatePartLooks(value: unknown): DynIssue[] {
     issues.push({ path: "", code: "part_looks_too_large", message: "These funnel looks are too large to save." });
   }
   for (const [entry, look] of Object.entries(value)) {
+    // FULL-FD (C-18, step 16): the pop-up and create-account looks live here too, keyed "dyn.<field>.<key>".
+    const sectionKind = sectionLookKind(entry);
+    if (sectionKind) {
+      issues.push(...sectionLookIssues(sectionKind, look));
+      continue;
+    }
     if (!M02_ENTRY_SET.has(entry)) {
       issues.push({ path: entry, code: "unknown_part_kind", message: `"${entry}" is not a kind of part with a funnel look.` });
       continue;
@@ -203,6 +211,7 @@ export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[]
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],
   "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"]],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
+  "part-story": [["props.story_bars", "props.dyn.show_as"]],
   "part-text": [["props.dyn.text_look.background", "props.dyn.text_look.box_shape"]],
   "part-trust": [["props.layout", "props.dyn.trust_look.badges_look"]],
 };
@@ -265,11 +274,16 @@ export function applyPartLooksToContentJson(contentJson: string, looks: unknown)
 // The resolver hook (integrator hunk, r6-m02 integrator-hunks.md): every section of the served bundle draws the
 // quote's funnel looks. Mutates only the in-memory rows of this request.
 export function applyQuotePartLooks(
-  sections: readonly { section: { content_json?: unknown } }[], dyn: Record<string, unknown> | undefined,
+  sections: readonly { section: { content_json?: unknown; dyn_json?: unknown; display_mode?: unknown } }[],
+  dyn: Record<string, unknown> | undefined,
 ): void {
   const looks = isRecord(dyn?.quote) ? (dyn!.quote as Record<string, unknown>)[PART_LOOKS_AREA] : undefined;
-  if (!projectPartLooks(looks)) return;
+  const projected = projectPartLooks(looks);
+  if (!projected) return;
   for (const { section } of sections) {
+    // The pop-up / create-account funnel look is a section setting (section-looks.ts): drawn into dyn_json.
+    const sectionDyn = applySectionLooks(section, projected);
+    if (sectionDyn !== section.dyn_json) section.dyn_json = sectionDyn;
     if (typeof section.content_json !== "string") continue;
     const next = applyPartLooksToContentJson(section.content_json, looks);
     if (next !== section.content_json) section.content_json = next;

@@ -79,8 +79,17 @@ function studio(quoteId: number | null) {
     }
     if (url === `${api}/dyn/l7/settings?quote=17`) return init?.method === "PUT" ? put(String(init.body)) : Promise.resolve(settings());
     if (url.startsWith(`${api}/dyn/l12/flow`)) return Promise.resolve(Response.json({ rule_fields: [] }));
-    // FULL-INT: other merged mechanisms read in the background on the same panel (M02 funnel looks, M08 funnel links).
-    if (/^\/api\/admin\/leadgen\/(quotes\/\d+|dyn\/r6-m02\/part-looks\?)/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
+    // FULL-FD (C-18, step 16): the pop-up's saved looks are M01's component-presets list, its funnel look M02's part_looks.
+    if (url === `${api}/component-presets`) return Promise.resolve(init?.method === "POST"
+      ? Response.json({ item: JSON.parse(String(init.body)), items: [] }, { status: 201 })
+      : Response.json({ items: [{ name: "Soft pop-up", component_type: "part-popup", overrides: {}, props_subset: {}, look: { button_look: "soft" } },
+        { name: "Wide grid", component_type: "GridContainer", overrides: { gridGap: "lg" }, props_subset: {} }] }));
+    if (url.startsWith(`${api}/dyn/r6-m02/part-looks?`)) {
+      const looks = init?.method === "PUT" ? { "part-popup": JSON.parse(String(init.body)).look } : {};
+      return Promise.resolve(Response.json({ funnels: [{ quote_id: 17, quote_public_id: "lgq_x", name: "Walk-fit", looks }] }));
+    }
+    // FULL-INT: other merged mechanisms read in the background on the same panel (M08 funnel links).
+    if (/^\/api\/admin\/leadgen\/quotes\/\d+/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
     throw new Error("Unexpected request " + url);
   });
   const location = { search: "?inspector=2", href: "", reload: vi.fn() };
@@ -138,7 +147,7 @@ function studio(quoteId: number | null) {
     save.click();
     await vi.waitFor(() => expect(location.href).toContain("/edit"), wait);
   }
-  return { api: ui.api, document, field, writes, put, save, openPopup, saved, providers, rules: () => rules };
+  return { api: ui.api, document, field, writes, put, save, openPopup, saved, providers, rules: () => rules, fetch };
 }
 
 const control = (name: string) => "part-popup/" + name;
@@ -231,4 +240,41 @@ it("Sections-list path (no quote_id): finds the rule through the funnels that us
   await ui.openPopup();
   await vi.waitFor(() => expect(chip(ui.field(control("action/how-often")), "Once per screen visit").getAttribute("aria-pressed")).toBe("true"), wait);
   expect(ui.field(control("action/opens-when")).textContent).not.toContain("Not available");
+});
+
+it("FULL-FD: Look for the whole funnel stores this pop-up's look in part_looks (M02) and shows its row", async () => {
+  const ui = studio(17);
+  await ui.openPopup();
+  chip(ui.field(control("style/button-look")), "Outline").click();
+  const look = ui.field(control("style/look-for-the-whole-funnel"));
+  expect(look.hidden).toBe(false);
+  await vi.waitFor(() => expect(look.textContent).toContain("Walk-fit: no funnel default for pop-ups yet"), wait);
+  look.querySelectorAll("button").find(b => b.textContent === "Use this look for every part of this kind")!.click();
+  await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true), wait);
+  const put = ui.fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(put.map(([url]) => url)).toEqual(["/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17"]);
+  expect(JSON.parse(String(put[0]![1]!.body))).toEqual({ entry: "part-popup", look: { "dyn.popup_part.button_look": "outline" } });
+  // The funnel look is never stored on the pop-up section.
+  expect(JSON.stringify(ui.api.collectOwners())).not.toContain("funnel_look");
+});
+
+it("FULL-FD: Saved looks use the component-presets list (M01): Save posts the look, Apply lists only pop-up looks", async () => {
+  const ui = studio(17);
+  await ui.openPopup();
+  chip(ui.field(control("style/button-look")), "Outline").click();
+  const saved = ui.field(control("content/advanced/saved-looks"));
+  saved.querySelectorAll("button").find(b => b.textContent === "Save this look")!.click();
+  const name = saved.querySelector("input")!;
+  name.value = "Outline pop-up";
+  saved.querySelectorAll("button").find(b => b.textContent === "Save look")!.click();
+  await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true), wait);
+  const post = ui.fetch.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(post[0]).toBe("/api/admin/leadgen/component-presets");
+  expect(JSON.parse(String(post[1]!.body))).toEqual({ name: "Outline pop-up", component_type: "part-popup", look: { button_look: "outline" } });
+  saved.querySelectorAll("button").find(b => b.textContent === "Apply a saved look")!.click();
+  await vi.waitFor(() => expect(saved.querySelector("select")).toBeTruthy(), wait);
+  expect(saved.querySelector("select")!.querySelectorAll("option").map(o => o.textContent)).toEqual(["Soft pop-up"]);
+  saved.querySelectorAll("button").find(b => b.textContent === "Apply")!.click();
+  const owners = ui.api.collectOwners();
+  expect(owners[0].record.dyn.popup_part).toEqual({ button_look: "soft" });
 });

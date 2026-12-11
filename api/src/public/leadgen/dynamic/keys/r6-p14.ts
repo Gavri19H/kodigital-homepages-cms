@@ -12,9 +12,10 @@ export const KEYS_R6_P14: readonly KeyDef[] = [{
     "style/more-placement/pull-up-over-the-part-above", "content/advanced/saved-looks",
   ].map(suffix => "part-create-account/" + suffix),
 }, {
-  // "Look for the whole funnel": the funnel's default form look (leadgen_dyn_quote_settings area create_account).
-  // "Saved looks" are kept in KV (CACHE key lg-r6-p14-account-looks), not on a record.
-  id: "KR6-P14-02", record: "quote-area:create_account", path: "", owner: "9a", status: "new",
-  type: "registration form look: field_look, labels, show_password, enter, start, delay_s, loop",
+  // FULL-FD (C-18): "Look for the whole funnel" is M02's quote area part_looks, entry "part-create-account"
+  // ({ "dyn.create_account.<key>": value }). "Saved looks" are M01's component-presets list (KV lg-component-presets,
+  // component_type "part-create-account", look { key: value }).
+  id: "KR6-P14-02", record: "quote-area:part_looks", path: "part-create-account", owner: "9a", status: "new",
+  type: "object (dyn.create_account.<key> -> value; keys field_look, labels, show_password, enter, start, delay_s, loop)",
   backs: ["part-create-account/style/look-for-the-whole-funnel"],
 }];

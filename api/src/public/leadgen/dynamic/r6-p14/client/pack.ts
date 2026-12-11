@@ -12,11 +12,10 @@ window.__LG_DYN__.register("r6-p14", {
   boot(api) { engine = api as typeof engine; },
   screenEnter(index, section, el) {
     visits.get(index)?.();
-    const own = (section as LgSectionConfig & { dyn?: { create_account?: AccountSettings } }).dyn?.create_account;
-    // "Look for the whole funnel" (quote area create_account) under the form's own settings.
-    const funnel = (engine.config as { dyn?: { quote?: { create_account?: AccountSettings } } }).dyn?.quote?.create_account;
-    if (!own && !funnel) return;
-    const settings: AccountSettings = { ...funnel, ...own };
+    // "Look for the whole funnel" (quote area part_looks) is drawn into the section's own settings on the server
+    // (r6-m02/section-looks.ts applySectionLooks): the form's own keys win.
+    const settings = (section as LgSectionConfig & { dyn?: { create_account?: AccountSettings } }).dyn?.create_account;
+    if (!settings) return;
     const form = registrationParts(section.components as AccountPart[]);
     if (!form) return;
     // All packs finish decorating the stored password inputs before the form draws their controls.

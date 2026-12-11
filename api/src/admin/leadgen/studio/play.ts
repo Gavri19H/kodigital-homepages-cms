@@ -717,6 +717,32 @@ export const module: StudioModule = {
       });
       return vars;
     }
+    // FULL-FD (step 16): the pop-up's own rule — in the opened funnel (quote_id), else the first funnel using the
+    // section that has one (ruling C-9, as the pop-up view finds it) — as a button-only copy: Play opens the pop-up
+    // with its Shape and Panel colour and no trigger opens it again. Null when no funnel has a rule for it.
+    function ownPopupRule(popupId, signal) {
+      var root = document.querySelector('[data-insp-root]');
+      var opened = root && root.getAttribute('data-insp-quote-id');
+      var quotes = opened ? Promise.resolve([opened]) : read('/sections/' + encodeURIComponent(popupId) + '/usage', signal)
+        .then(function (reply) {
+          var seen = [];
+          ((reply && reply.usage && reply.usage.variants) || []).forEach(function (row) {
+            var id = row && row.quote_id != null ? String(row.quote_id) : null;
+            if (id && seen.indexOf(id) === -1) seen.push(id);
+          });
+          return seen;
+        });
+      return quotes.then(function (ids) {
+        function next(at) {
+          if (at >= ids.length) return null;
+          return read('/dyn/l7/settings?quote=' + encodeURIComponent(ids[at]), signal).then(function (settings) {
+            var own = ((settings && settings.rules) || []).filter(function (rule) { return rule.popup === popupId; })[0];
+            return own ? Object.assign({}, own, { trigger: { kind: 'manual' }, where: [], once: false }) : next(at + 1);
+          });
+        }
+        return next(0);
+      }).catch(function () { return null; });
+    }
     function start(fromStart) {
       stop();
       if (!host) return;
@@ -740,9 +766,13 @@ export const module: StudioModule = {
       }
       var result;
       if (!funnel) {
-        result = unit(editedId).then(function (current) {
-          return assemble([current], {}, draft.display_mode === 'popup' && current.section.section_public_id, answers);
-        });
+        result = Promise.all([unit(editedId), draft.display_mode === 'popup' ? ownPopupRule(editedId, signal) : null])
+          .then(function (loaded) {
+            var current = loaded[0], quote = {};
+            // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
+            if (loaded[1]) quote.popups = { rules: [loaded[1]] };
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers);
+          });
       } else {
         result = selectedVariant(funnel, editedId, signal).then(function (variant) {
           themeFrom = { funnel_public_id: funnel, variant_public_id: variant };
@@ -766,36 +796,47 @@ export const module: StudioModule = {
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
             if (Object.keys(vars).length) quote.variables = vars;
+            var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
+              if (previewed && rule.popup === previewed) return false;
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
-            if (rules.length) quote.popups = { rules: rules };
-            var popups = new Set();
-            sections.forEach(function (s) { if (s.display_mode === 'popup') popups.add(s.section_public_id); });
-            // Like resolver.ts:2050-2064, append only existing active pop-ups.
-            // The settings route puts every rule target first in its picker.
-            var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
-            rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
-            ids.forEach(function (id) { popups.delete(id); });
-            ids = ids.concat(Array.from(popups));
-            // Questions on the funnel's screens that are not played: sample answers stand in for them.
-            var others = [];
-            (function walk(nodes) {
-              (nodes || []).forEach(function (node) {
-                if (node && node.internal_field) others.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
-                if (node && node.children) walk(node.children);
+            // FULL-FD (step 16): the previewed pop-up opens with its own rule (Shape, Panel colour, …), as visitors see
+            // it. Its first rule rides along as a button-only copy, so the opening reads it and no trigger fires it again.
+            var own = previewed && settings[0].rules.filter(function (rule) { return rule.popup === previewed; })[0];
+            if (own) rules.push(Object.assign({}, own, { trigger: { kind: 'manual' }, where: [], once: false }));
+            // The picked funnel has no rule for it: the pop-up's own rule where the pop-up view finds it.
+            var fallback = previewed && !own ? ownPopupRule(previewed, signal) : null;
+            return Promise.resolve(fallback).then(function (found) {
+              if (found) rules.push(found);
+              if (rules.length) quote.popups = { rules: rules };
+              var popups = new Set();
+              sections.forEach(function (s) { if (s.display_mode === 'popup') popups.add(s.section_public_id); });
+              // Like resolver.ts:2050-2064, append only existing active pop-ups.
+              // The settings route puts every rule target first in its picker.
+              var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
+              rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
+              ids.forEach(function (id) { popups.delete(id); });
+              ids = ids.concat(Array.from(popups));
+              // Questions on the funnel's screens that are not played: sample answers stand in for them.
+              var others = [];
+              (function walk(nodes) {
+                (nodes || []).forEach(function (node) {
+                  if (node && node.internal_field) others.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
+                  if (node && node.children) walk(node.children);
+                });
+              })([].concat.apply([], sections.filter(function (s) { return ids.indexOf(s.section_public_id) === -1; })
+                .map(function (s) { return s.components || []; })));
+              var units = [], cursor = 0;
+              function loadNext() {
+                if (signal.aborted || cursor === ids.length) return;
+                var index = cursor++;
+                return unit(ids[index]).then(function (loaded) { units[index] = loaded; return loadNext(); });
+              }
+              return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
+                if (signal.aborted) return;
+                return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others);
               });
-            })([].concat.apply([], sections.filter(function (s) { return ids.indexOf(s.section_public_id) === -1; })
-              .map(function (s) { return s.components || []; })));
-            var units = [], cursor = 0;
-            function loadNext() {
-              if (signal.aborted || cursor === ids.length) return;
-              var index = cursor++;
-              return unit(ids[index]).then(function (loaded) { units[index] = loaded; return loadNext(); });
-            }
-            return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
-              if (signal.aborted) return;
-              return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others);
             });
           });
         });
