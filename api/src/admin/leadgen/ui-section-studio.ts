@@ -94,6 +94,7 @@ import { CATALOGUE } from "./inspector/catalogue.generated";
 import { renderScreenNav, screenHostScript } from "./inspector/screen-host";
 // INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
 import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
+import { STUDIO_SCREEN_ACTIONS_SCRIPT } from "./inspector/studio-screen-actions";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
@@ -5419,6 +5420,7 @@ function studioInspectorClient(live: boolean, themeId?: string): string {
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
+  ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
