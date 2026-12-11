@@ -27,7 +27,9 @@ export const part: EntrySpecPart = {
       kind: "readonly", owner: "section", source: "computed", describe: "default_value", path: "answer_maps.$row.default_value",
     },
     // Both buttons open this question's Action tab, including the live-value review.
-    [edit]: { kind: "widget", widget: "lock", owner: "part", covers: [edit], owns: [], config: { view: "offer-map" } },
+    // X3: the open section owns the row, so the screen works with or without a selected question (lock.ts reads the
+    // selected question from the Studio).
+    [edit]: { kind: "widget", widget: "lock", owner: "section", covers: [edit], owns: [], config: { view: "offer-map" } },
     // showPayloadPreview updates the pre from POST /sections/:id/validate-payload.
     // Only the output moves. The sample inputs and buttons stay with their handler.
     [payload]: {

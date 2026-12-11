@@ -474,7 +474,8 @@ registerInspectorWidget({
   function populateOfferMap(record, slot, ctx) {
     var state = studioState();
     var sectionId = record.section_public_id || ctx.sectionPublicId || (state && state.public_id);
-    var qid = record.question_id;
+    var picked = inspector.studio && typeof inspector.studio.selected === 'function' && inspector.studio.selected();
+    var qid = record.question_id || (picked && picked.question_id);
     var quoteId = ctx.quoteId || record.quote_id;
     if (!quoteId && window.location && window.location.search) quoteId = new URLSearchParams(window.location.search).get('quote_id');
     var panel = slot.closest('[data-insp-entry]');

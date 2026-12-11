@@ -1466,8 +1466,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var field = button.closest('[data-insp-control]');
       var binding = field && data.bindings[field.getAttribute('data-insp-control')];
       if (!binding || binding.kind !== 'action') return;
+      // X3: an action row never carries an excuse title (render.ts serves none).
       if (handler) button.removeAttribute('title');
-      else button.setAttribute('title', 'Not available yet');
     });
   }
   function appendChange(label, status) {

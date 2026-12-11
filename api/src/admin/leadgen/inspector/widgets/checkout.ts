@@ -251,7 +251,7 @@ const script = String.raw`
   var inspector = window.__LG_INSPECTOR__;
   var paths = ${jsonForScriptTag(ACCOUNT_MESSAGES_OWNS)};
   var labels = ${jsonForScriptTag({ ...DYN_MOMENT_LABELS, quote_started: "Funnel started", quote_completed: "Funnel completed" })};
-  var openFromFunnel = 'Open this section from its funnel to change this.';
+  var openFromFunnel = 'No funnel uses this section yet. Add it to a funnel to change this.';
   var changedElsewhere = 'The connector settings changed. Reload and try again.';
   var missingTag = 'Could not confirm the latest connector settings. Reload and try again.';
   var api = '/api/admin/leadgen';
@@ -334,11 +334,18 @@ const script = String.raw`
   function read() {
     if (cached) return cached;
     var quote = pageQuote();
-    if (!quote) return null;
+    if (!quote && !inspector.funnelContext) return null;
     if (!pending) {
-      var resolveId = /^\d+$/.test(quote)
-        ? request('/quotes/' + encodeURIComponent(quote)).then(function (reply) { return reply.body.public_id; })
-        : Promise.resolve(quote);
+      // X3 / ruling C-9: on the Sections list the funnel that uses the section is resolved (studio-records.ts).
+      var quoteId = quote ? Promise.resolve(quote) : inspector.funnelContext().then(function (row) {
+        return row && row.quote_id != null ? String(row.quote_id) : null;
+      });
+      var resolveId = quoteId.then(function (id) {
+        if (!id) return null;
+        return /^\d+$/.test(id)
+          ? request('/quotes/' + encodeURIComponent(id)).then(function (reply) { return reply.body.public_id; })
+          : id;
+      });
       pending = resolveId.then(function (id) {
         if (!id) throw new Error(openFromFunnel);
         publicId = id;

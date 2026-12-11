@@ -411,7 +411,7 @@ const flowScript = `
   function flowChoices(quoteId) {
     var key = String(quoteId);
     if (!lookups.has(key)) {
-      if (quoteId == null) return Promise.reject(new Error('Open this section from its funnel to change this.'));
+      if (quoteId == null) return Promise.reject(new Error('No funnel uses this section yet. Add it to a funnel to change this.'));
       var request = fetch('/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(quoteId), {
         credentials: 'same-origin', headers: { Accept: 'application/json' }
       }).then(function (response) {

@@ -85,11 +85,7 @@ registerInspectorWidget({
     var href = quoteId === null ? null
       : '/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/edit#tab=dyn-variables';
     Array.prototype.forEach.call(row.querySelectorAll('button[data-insp-action]'), function (button) {
-      if (href === null) {
-        button.setAttribute('disabled', '');
-        button.setAttribute('title', 'Open this section from its funnel to manage its timers.');
-        return;
-      }
+      if (href === null) return;
       var link = document.createElement('a');
       link.setAttribute('href', href);
       link.setAttribute('target', '_blank');
@@ -105,8 +101,18 @@ registerInspectorWidget({
       var picker = slot.querySelector('select');
       var view = slot.timerPick = { picker: picker, quoteId: ctx.quoteId };
       picker.setAttribute('aria-label', slot.closest('[data-insp-control]').querySelector('.form-label').textContent);
-      valuesLinks(ctx.config && ctx.covered[ctx.config.buttons], ctx.quoteId);
-      if (ctx.quoteId === null) picker.title = 'Open this section from its funnel to pick one of its timers.';
+      var buttons = ctx.config && ctx.covered[ctx.config.buttons];
+      var context = window.__LG_INSPECTOR__.funnelContext;
+      if (ctx.quoteId === null && context) {
+        // X3 / ruling C-9: on the Sections list the timers are the ones of the funnel that uses this section.
+        view.quoteId = null;
+        context().then(function (row) {
+          if (!row || row.quote_id == null) return;
+          view.quoteId = String(row.quote_id);
+          valuesLinks(buttons, view.quoteId);
+          loadTimers(slot);
+        }, function () {});
+      } else valuesLinks(buttons, ctx.quoteId);
       function edit(event) {
         if (event.target !== picker) return;
         var picked = picker.value;

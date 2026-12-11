@@ -233,7 +233,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         const text = escapeHtml(option.label);
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
-        const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}" title="Not available yet"` : "";
+        // X3: no hover excuse in the served html; the engine's action() wires the click (engine.ts action).
+        const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}"` : "";
         const missing = (binding?.kind === "scalar" || binding?.kind === "swap") && binding.unavailable?.includes(option.label)
           ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
         return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
@@ -245,8 +246,7 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         let action = binding?.kind === "action" ? binding.action : caption;
         if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
         if (action === "look-funnel-default" && caption === "Back to the funnel default") action = "look-funnel-reset";
-        const title = binding?.kind === "action" ? ' title="Not available yet"' : "";
-        return `<button type="button" data-insp-action="${escapeHtml(action)}"${title}${disabled}>${escapeHtml(caption)}</button>`;
+        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
       return `<div class="lg-insp-buttons">${buttons}</div>`;
     }

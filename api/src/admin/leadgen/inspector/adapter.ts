@@ -437,14 +437,17 @@ export function widgetClientTable(lazy = false): string {
       }
       function paint(id) {
         var field = ctx.covered[id];
-        var matches = sourcesFor(id);
-        var source = matches[0];
-        availability(field, source ? null : 'The Studio control for this row is unavailable.');
-        if (!source) return;
-        field.hidden = matches.every(function (el) {
+        // X3: a row mirrors the Studio controls Studio shows. Studio draws some only while their rule is in force
+        // (a box's custom check message; a make's "Send as" beside its offer mapping), so the row shows exactly
+        // when Studio does — never a disabled row with an excuse.
+        var matches = sourcesFor(id).filter(function (el) {
           var hidden = el.closest('[hidden]');
-          return hidden && hidden.closest('[data-insp-widget-slot]') === slot;
+          return !(hidden && hidden.closest('[data-insp-widget-slot]') === slot);
         });
+        var source = matches[0];
+        availability(field, null);
+        field.hidden = !source;
+        if (!source) return;
         var input = field.querySelector('[data-insp-input]');
         if (input && matches.length === 1 && /^(INPUT|SELECT|TEXTAREA)$/.test(source.tagName)) {
           // Some catalogue lookups have a text drawing but Studio supplies a

@@ -7,6 +7,7 @@ import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
 import "./engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
+import { THEME_LIBRARY_ACTIONS } from "../quotes-tabs/themes";
 
 // The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
 // characters so Studio and the server agree even where HTML 5 differs.
@@ -327,7 +328,8 @@ export function studioRecordsScript(): string {
   var root = document.querySelector('[data-insp-root]');
   if (!root || !inspector.records) return;
   var quote = root.getAttribute('data-insp-quote-id');
-  var openFromFunnel = 'Open this section from its funnel to change this.';
+  // X3 / ruling C-9: the funnel is resolved (funnelContext below); this is said only when no funnel uses the section.
+  var openFromFunnel = 'No funnel uses this section yet. Add it to a funnel to change this.';
   var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
   var contextRequest;
 
@@ -346,20 +348,83 @@ export function studioRecordsScript(): string {
       });
     });
   }
+  // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
+  // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
+  // it. One left → that funnel. Several → a "Which funnel?" pick (the first is used until another is picked).
+  function sectionRef() {
+    var found = ((window.location && window.location.pathname) || '').match(/\/sections\/([^/]+)\/edit/);
+    return found ? decodeURIComponent(found[1]) : null;
+  }
+  function funnelRow(id) {
+    return request('/funnels/' + encodeURIComponent(id)).then(function (reply) {
+      var row = reply.body;
+      return row && row.public_id === id && row.quote_id && (!quote || String(row.quote_id) === quote) ? row : null;
+    });
+  }
+  function quoteFunnels(id) {
+    return request('/quotes/' + encodeURIComponent(id) + '/funnels').then(function (reply) {
+      return (reply.body.items || []).filter(function (row) {
+        return row && row.public_id && String(row.quote_id) === String(id);
+      });
+    });
+  }
+  function pickFunnel(rows) {
+    if (!rows.length) return null;
+    if (rows.length === 1) return rows[0];
+    var label = document.createElement('label');
+    label.className = 'form-help lg-insp-funnel-pick';
+    label.setAttribute('data-insp-funnel-pick', '');
+    label.appendChild(document.createTextNode('Which funnel? '));
+    var select = document.createElement('select');
+    select.className = 'form-select';
+    select.setAttribute('aria-label', 'Which funnel');
+    rows.forEach(function (row) {
+      var option = document.createElement('option');
+      option.value = row.public_id;
+      option.textContent = row.funnel_name || row.public_id;
+      select.appendChild(option);
+    });
+    // Another funnel's records load on a fresh page (the same ?funnel= path a funnel link opens).
+    select.addEventListener('change', function () {
+      var params = new URLSearchParams(window.location.search);
+      params.set('funnel', select.value);
+      window.location.search = params.toString();
+    });
+    label.appendChild(select);
+    if (typeof root.insertBefore === 'function' && root.firstChild) root.insertBefore(label, root.firstChild);
+    else root.appendChild(label);
+    return rows[0];
+  }
   function resolveFunnel() {
     var search = window.location && window.location.search;
     var requested = search ? new URLSearchParams(search).getAll('funnel') : [];
     if (requested.length) {
       if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(null);
-      return request('/funnels/' + encodeURIComponent(requested[0])).then(function (reply) {
-        var row = reply.body;
-        return row.public_id === requested[0] && row.quote_id && (!quote || String(row.quote_id) === quote) ? row : null;
-      });
+      return funnelRow(requested[0]);
     }
-    if (!quote) return Promise.resolve(null);
-    return request('/quotes/' + encodeURIComponent(quote) + '/funnels').then(function (reply) {
-      var rows = reply.body.items;
-      return rows.length === 1 && rows[0].public_id && String(rows[0].quote_id) === quote ? rows[0] : null;
+    var editor = document.getElementById('lg-quote-editor');
+    var hash = editor && window.location && String(window.location.hash || '').match(/[#&]funnel=([^&]*)/);
+    var selected = editor && ((hash && decodeURIComponent(hash[1])) || editor.getAttribute('data-funnel-public-id'));
+    if (quote && selected && selected.indexOf('lgf_') === 0) return funnelRow(selected);
+    var pid = sectionRef();
+    return (quote ? quoteFunnels(quote) : Promise.resolve(null)).then(function (rows) {
+      if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
+      if (!pid) return null;
+      return request('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
+        var ids = [], quotes = [];
+        ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
+          var id = variant && variant.funnel_public_id;
+          var owner = variant && variant.quote_id != null ? String(variant.quote_id) : null;
+          if (!id || !owner || (quote && owner !== quote) || ids.indexOf(id) !== -1) return;
+          ids.push(id);
+          if (quotes.indexOf(owner) === -1) quotes.push(owner);
+        });
+        function using(list) { return list.filter(function (row) { return ids.indexOf(row.public_id) !== -1; }); }
+        if (rows) return pickFunnel(using(rows).length ? using(rows) : rows);
+        return Promise.all(quotes.map(quoteFunnels)).then(function (lists) {
+          return pickFunnel(using([].concat.apply([], lists)));
+        });
+      });
     });
   }
   function funnelContext() {
@@ -369,6 +434,8 @@ export function studioRecordsScript(): string {
     });
     return contextRequest;
   }
+  // X3: other widgets (checkout connections, timers, offer screens) find the same funnel on the Sections path.
+  inspector.funnelContext = funnelContext;
   function own(object, key) {
     return object != null && Object.prototype.hasOwnProperty.call(object, key);
   }
@@ -388,7 +455,7 @@ export function studioRecordsScript(): string {
     return true;
   }
   function register(owner, def) {
-    var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
+    var funnel, url, pending, cached, snapshot, etag, renewTag, creating, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
     function remember(record) {
       snapshot = JSON.stringify(record);
@@ -401,6 +468,9 @@ export function studioRecordsScript(): string {
       if (!pending) pending = (def.context || funnelContext)().then(function (row) {
         funnel = row;
         url = row && def.url(row);
+        // X3: a funnel without its own record of this kind edits an empty one; the first real edit creates it.
+        creating = !url && !!row && !!def.create;
+        if (creating) return remember({});
         if (!url) {
           why = row && def.why || openFromFunnel;
           cached = null;
@@ -429,6 +499,14 @@ export function studioRecordsScript(): string {
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
         function send() {
+          if (creating) return def.create(funnel, next).then(function (item) {
+            creating = false;
+            url = def.url(funnel);
+            etag = null;
+            remember(def.read({ item: item }));
+            // Open panels bind to the new record (as the funnel-look action re-publishes its owner).
+            Promise.resolve().then(function () { inspector.records(owner, provider); });
+          });
           var headers = { 'Content-Type': 'application/json' };
           if (etag) headers['If-Match'] = etag;
           var body = def.body ? def.body(next, JSON.parse(snapshot)) : next;
@@ -475,7 +553,9 @@ export function studioRecordsScript(): string {
         });
       });
     }
-    var provider = { label: def.label, read: read, write: write, get why() {
+    // Reads again on next use (after another owner changed what this record points at).
+    function forget() { if (!pending || cached !== undefined) { pending = null; cached = undefined; } }
+    var provider = { label: def.label, read: read, write: write, forget: forget, get why() {
       var studio = cached === null && (flow || progress) && inspector.studio;
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
@@ -510,10 +590,44 @@ export function studioRecordsScript(): string {
   }
   function registerSavedTheme() {
     register('theme', {
-      label: 'Saved theme', why: 'This funnel has no saved theme assigned.', method: 'PATCH',
+      label: 'Saved theme', method: 'PATCH',
       url: savedThemeUrl,
       read: function (body) { return body.item; },
-      body: savedThemeBody
+      body: savedThemeBody,
+      create: createOwnTheme
+    });
+  }
+  ${THEME_LIBRARY_ACTIONS}
+  // X3: a funnel with no saved theme shows the theme defaults (absent = today). Its first real edit of a saved-theme
+  // setting (message look, picture-tile look…) saves the funnel's current look as its own saved theme with that edit
+  // (the same conversion as Themes › Save as a new theme, differences confirmed first) and assigns it to the funnel.
+  function createOwnTheme(row, record) {
+    var notes = [];
+    var themeUrl = '/funnels/' + encodeURIComponent(row.public_id) + '/theme';
+    var json = { 'Content-Type': 'application/json' };
+    return request(themeUrl).then(function (reply) {
+      var data = reply.body || {};
+      var errors = (data.problems || []).filter(function (problem) { return problem.severity === 'error'; });
+      if (errors.length) throw new Error(errors.map(function (problem) { return problem.message; }).join(' '));
+      if (data.theme && data.theme.theme_id) throw new Error(assignmentChanged);
+      if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
+      var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      if (notes.length && !window.confirm('To keep this setting, this funnel gets its own saved theme. These look settings change:\n\n'
+        + notes.join('\n') + '\n\nContinue?')) throw new Error('Not saved. The funnel keeps its current look.');
+      var body = JSON.parse(JSON.stringify(record));
+      delete body.id;
+      Object.keys(draft).forEach(function (key) { if (!own(body, key)) body[key] = draft[key]; });
+      if (typeof body.name !== 'string' || !body.name.trim()) body.name = (row.funnel_name || 'Funnel') + ' look';
+      return request('/themes', { method: 'POST', headers: json, body: JSON.stringify(body) });
+    }).then(function (reply) {
+      var item = reply.body && reply.body.item;
+      if (!item || !item.id) throw new Error('Could not read the newly saved theme.');
+      return request(themeUrl, { method: 'PUT', headers: json, body: JSON.stringify({ theme_json: { theme_id: item.id } }) }).then(function () {
+        row.theme_json = { theme_id: item.id };
+        // The funnel's inline-theme owner now points at a saved theme: read it again before its next edit.
+        funnelTheme.forget();
+        return item;
+      });
     });
   }
   var funnelTheme = register('funnel-theme', {

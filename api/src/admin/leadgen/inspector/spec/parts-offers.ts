@@ -241,6 +241,14 @@ export function offerFieldsScript(): string {
   }));
   return `(function () {
     var api = window.__LG_INSPECTOR__;
+    // X3 / ruling C-9: the opened funnel, else (Sections list) the funnel that uses this section.
+    var quotePromise;
+    function funnelQuote() {
+      if (!quotePromise) quotePromise = quote ? Promise.resolve(String(quote))
+        : api.funnelContext ? api.funnelContext().then(function (row) { return row && row.quote_id != null ? String(row.quote_id) : null; }, function () { quotePromise = null; return null; })
+        : Promise.resolve(null);
+      return quotePromise;
+    }
     var checkoutSlot = ${jsonForScriptTag(checkoutContent + "offer-from")};
     var addonSlot = ${jsonForScriptTag(addonContent + "offer-from")};
     var tables = ${jsonForScriptTag(tables)};
@@ -250,9 +258,12 @@ export function offerFieldsScript(): string {
       var caption = connections.querySelector('.form-label');
       if (caption) destination.appendChild(caption);
       destination.appendChild(connections);
-      if (quote) connections.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(quote) + '/edit#tab=dyn-connectors');
-      else connections.removeAttribute('href');
-      connections.textContent = quote ? 'App account (Funnel connections)' : 'Open this section from its funnel';
+      connections.textContent = 'App account (Funnel connections)';
+      connections.removeAttribute('href');
+      funnelQuote().then(function (id) {
+        if (id) connections.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(id) + '/edit#tab=dyn-connectors');
+        else connections.textContent = 'App account (Funnel connections) — no funnel uses this section yet';
+      });
     }
     var adapter = widgets.checkout;
     if (!adapter) return;
@@ -562,8 +573,11 @@ export function offerFieldsScript(): string {
 
     var screens;
     function loadScreens() {
-      if (!screens) screens = fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote))
-        .then(function (reply) { if (!reply.ok) throw new Error('Screens unavailable'); return reply.json(); })
+      if (!screens) screens = funnelQuote().then(function (id) {
+        if (!id) return { screens: [] };
+        return fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(id))
+          .then(function (reply) { if (!reply.ok) throw new Error('Screens unavailable'); return reply.json(); });
+      })
         .then(function (body) { return body.screens.filter(function (screen) { return screen.popup === false; }); })
         .catch(function () { screens = null; return null; });
       return screens;
@@ -631,7 +645,6 @@ export function offerFieldsScript(): string {
       if (panel !== field.closest('[data-insp-entry]') || !primary) return;
       var session = primary;
       var current = draftRecord(session);
-      if (!quote) { showScreens(current, [], 'Open this section from its funnel'); return; }
       showScreens(current, [], 'Loading screens…');
       loadScreens().then(function (choices) {
         if (primary !== session || panel !== field.closest('[data-insp-entry]')) return;
