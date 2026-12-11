@@ -108,8 +108,9 @@ function page() {
     observe(root: MiniNode) { observers.set(root, this.callback); }
   }
   const fetch = async () => Response.json({ groups: catalogue });
-  // Studio boots the registered group (including VAR_PICKER_SCRIPT) before the engine.
-  runInNewContext(studioDynClient()!.script + "\n" + inspectorClientScript(), {
+  // Studio boots the registered group (including VAR_PICKER_SCRIPT) before the engine; ?inspector=2 serves the
+  // full editor's group scripts (ui-section-studio.ts studioDynClient(!!inspector), slots.ts v2Script).
+  runInNewContext(studioDynClient(true)!.script + "\n" + inspectorClientScript(), {
     document, window, fetch, Event, state: {}, MutationObserver,
   });
   const control = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
