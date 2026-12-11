@@ -26,6 +26,8 @@ const SOURCES: Readonly<Record<string, readonly string[]>> = {
   "form.ts": ["registrationParts"],
   "settings.ts": ["validateAccountSettings"],
 };
+/** The TypeScript files the generated copy is compiled from (api-relative), for scanners that read the sources. */
+export const P14_ES5_SOURCE_FILES: readonly string[] = Object.keys(SOURCES).map(file => P14 + file);
 
 function functionsOf(file: string, names: readonly string[]): Record<string, string> {
   const source = readFileSync(resolve(API, P14 + file), "utf8");

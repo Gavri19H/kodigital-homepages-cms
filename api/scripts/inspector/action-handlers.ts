@@ -22,6 +22,7 @@ import { ACCOUNT_MESSAGES_OWNER } from "../../src/admin/leadgen/inspector/widget
 import { POPUP_RULE_OWNER } from "../../src/admin/leadgen/inspector/widgets/r6/p09-ids";
 import { PAYWALL_OWNER } from "../../src/admin/leadgen/inspector/widgets/r6/p13";
 import { SCREEN_HOST_OWNER } from "../../src/admin/leadgen/inspector/screen-host";
+import { P14_ES5_SOURCE_FILES } from "./build-p14-es5";
 
 /** `<file relative to src>|<argument text>` → action id, for registrations whose name is a constant. */
 const RESOLVED: Readonly<Record<string, string>> = {
@@ -34,10 +35,22 @@ const RESOLVED: Readonly<Record<string, string>> = {
 
 export interface HandlerSite { file: string; line: number; arg: string; id?: string }
 
+// A generated copy of scanned TypeScript (string-escaped JS inside a .ts file) is skipped: its sources are scanned
+// themselves. The skip holds only while every listed source file exists (statSync throws otherwise).
+const GENERATED_COPIES: Readonly<Record<string, readonly string[]>> = {
+  "src/admin/leadgen/inspector/widgets/r6/p14-es5.generated.ts": P14_ES5_SOURCE_FILES,
+};
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
+    const copy = Object.keys(GENERATED_COPIES).find(key => path.endsWith("/" + key));
+    if (copy) {
+      const apiRoot = path.slice(0, path.length - copy.length);
+      for (const source of GENERATED_COPIES[copy]!) if (!statSync(join(apiRoot, source)).isFile()) throw new Error("missing source " + source);
+      return [];
+    }
     return /\.ts$/.test(name) && !/\.test\.ts$/.test(name) && name !== "catalogue.generated.ts" ? [path] : [];
   });
 }
