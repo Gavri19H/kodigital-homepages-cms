@@ -42,6 +42,14 @@ function block(selector: string, owns: readonly string[], first: string, ...othe
     [first]: { kind: "widget", widget: "offers-legacy", owner: "offer", config: { selector }, owns, covers: [first, ...others] },
   };
 }
+// FULL-FN: a block the split editor draws only in some states says why it is missing (offers-legacy config.absent).
+function stateBlock(selector: string, absent: string, owns: readonly string[], first: string, ...others: string[]): Record<string, WidgetBinding> {
+  const binding = block(selector, owns, first, ...others)[first]!;
+  return { [first]: { ...binding, config: { selector, absent } } };
+}
+// A split with buckets keeps its rules per share (ui-auctions.ts renderRulesPanel, Buckets list mode).
+const perShare = "This split sorts visitors into buckets, so its rules belong to a share: open them with a share’s "
+  + "“Open rules” in Who goes where › Buckets.";
 
 function readout(describe: string, source: ReadOnlyBinding["source"] = "computed"): ReadOnlyBinding {
   return { kind: "readonly", owner: "offer", source, describe };
@@ -138,11 +146,11 @@ export const part: EntrySpecPart = {
     // The current editor chooses a share via its Open rules links (?share=...), or
     // opens the all-visitors rules at the same URL when the split has no buckets.
     [rules("Rules for")]: { kind: "link", to: "?tab=rules" },
-    ...block("#lg-a-rules-list", [], rules("Waterfalls"), rules("Show or hide rules")),
+    ...stateBlock("#lg-a-rules-list", perShare, [], rules("Waterfalls"), rules("Show or hide rules")),
     // Keep the builder intact. Edit/Cancel show and hide it as a unit. saveRule
     // sends tiers for a waterfall, tier_offer_ids for a group and target_offer_id
     // for one offer. The current share supplies share_id only on creation.
-    ...block("#lg-a-rule-builder", [
+    ...stateBlock("#lg-a-rule-builder", perShare, [
       "rule_level", "action", "priority", "traffic_share_pct", "target_offer_id", "tier_offer_ids",
       "tiers", "carrier_match_json", "conditions_json", "strictly_override", "enabled",
     ], rule("Applies to"), ...[
@@ -159,7 +167,9 @@ export const part: EntrySpecPart = {
     ...block("#lg-sim-funnel", [], visitor("Funnel")),
     ...block("#lg-sim-answer-picker", [], visitor("Answers")),
     ...block("[data-sim-buckets]", [], visitor("Bucket"), visitor("Share")),
-    ...block("#lg-sim-waterfall", [], visitor("Waterfall path")),
+    // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
+    ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: this split has none, or its buckets pick the share’s waterfall.",
+      [], visitor("Waterfall path")),
     ...block("#lg-sim-answers", [], raw("Answers as raw data")),
     ...block("#lg-sim-context", [], raw("Visitor as raw data")),
     [visitor("Try")]: { kind: "action", action: "lg-a-simulate" },

@@ -128,6 +128,8 @@ const shared = String.raw`
   // in view: their versions' traffic split, its first lead offer, the product split and its first product offer.
   var p17ViewLoad = null;
   function p17ViewIds() {
+    // FULL-FN (C-27): on its own CMS page (inspector/native-host.ts) a screen edits that page's record.
+    if (inspector.nativePage) return Promise.resolve(inspector.nativePage.ids);
     if (p17ViewLoad) return p17ViewLoad;
     p17ViewLoad = p17Overview().then(function (o) {
       var lead = o.selected.filter(function (s) { return s.kind !== 'product'; })[0];
@@ -151,6 +153,8 @@ const shared = String.raw`
     p17ViewLoad.catch(function () { p17ViewLoad = null; });
     return p17ViewLoad;
   }
+  // FULL-FN: the Studio's links to the offer screens' own pages (screen-host.ts offerPageLinksScript) open these records.
+  inspector.offerViewIds = p17ViewIds;
   // The first checkout source among the sections of the funnels in view (GET /quotes/:id/structure, GET /sections/:id).
   function p17CheckoutSource(quotes) {
     return Promise.all(quotes.map(function (quote) {
@@ -523,6 +527,19 @@ const shared = String.raw`
     return '';
   }
   inspector.readonly(P.productTestLink, p17LinkProvider);
+  // FULL-FN: Checkout › Payment methods › From the offer and Layout read the product offer the Checkout's split or offer
+  // picks (owner "product-offer", its settings.wallets: l8/model.ts OfferWallets; the PayPro row follows its provider).
+  inspector.readonly('Payment methods from the offer', function (record) {
+    var wallets = record && record.settings && record.settings.wallets;
+    if (!wallets) return { rows: [] };
+    return { rows: [['Card', 'always'], ['Apple Pay', wallets.apple_pay ? 'on' : 'off'], ['Google Pay', wallets.google_pay ? 'on' : 'off'],
+      ['PayPal', wallets.paypal ? 'on (needs PayPal on in Stripe)' : 'off'],
+      ['PayPro', record.provider === 'paypro' ? 'its own checkout opens in the page' : 'not this offer (' + (record.name || 'Stripe') + ')']] };
+  });
+  inspector.readonly('Payment methods layout', function (record) {
+    var wallets = record && record.settings && record.settings.wallets;
+    return wallets ? (wallets.layout === 'choice' ? 'As a choice' : 'Shown together') : '';
+  });
   inspector.action(A.productForce, function (ctx) {
     return p17Id(p17ProductOfferId(ctx.record), 'productOffer').then(function (id) { return p17Force(ctx, id); });
   });
@@ -875,7 +892,10 @@ const applePayScript = tableHelper + String.raw`
 // document, and its store writes nothing it did not change: l8/store.ts saveProductOffer).
 const hostRecordsScript = String.raw`
   (function p17HostRecords() {
-    if (!inspector || !inspector.records || !document.querySelector('[data-insp-screen="scr-traffic-split"]')) return;
+    // FULL-FN (C-27): the offer screens moved to their own pages (native-host.ts), where these owners edit the page's
+    // record; in the Studio the Checkout's payment-method readouts read the product offer. Nothing is read before a
+    // field of the owner is shown.
+    if (!inspector || !inspector.records || !document.querySelector('[data-insp-screens]')) return;
     function own(object, key) { return object != null && Object.prototype.hasOwnProperty.call(object, key); }
     // Top-level keys of the changed paths, each with its value in the edited record (null when the edit removed it).
     function changedKeys(record, paths) {
@@ -910,7 +930,11 @@ const hostRecordsScript = String.raw`
           if (!id) throw new Error(why);
           var body = def.body(record, paths);
           if (!body || !Object.keys(body).length) return;
-          return p17Get(def.url(id), def.method, body);
+          return p17Get(def.url(id), def.method, body).then(function (reply) {
+            // FULL-FN: the page's own (hidden) inputs for the written keys now show the saved value.
+            if (inspector.afterRecordWrite) inspector.afterRecordWrite(owner, record, paths);
+            return reply;
+          });
         }
       };
       Object.defineProperty(provider, 'why', { get: function () { return why; } });

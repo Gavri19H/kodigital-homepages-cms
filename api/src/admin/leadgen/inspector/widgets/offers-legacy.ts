@@ -171,10 +171,14 @@ registerInspectorWidget({
       // searches its own group for rates and labels (ui-offer-script.ts:313-326).
       var form = block && block.closest('form');
       var slotForm = slot.closest('form');
-      var keepsForm = !form || (form === block ? !slotForm : slotForm === form);
+      // FULL-FN (C-27): on an offer screen's own page the panel sits inside that page's form (native-host.ts), which
+      // never submits as a page load; a block that is itself a form (the list's search) keeps its own submit there.
+      var keepsForm = !form || (form === block ? !slotForm || !!slot.closest('[data-insp-native]') : slotForm === form);
       var settings = block && block.closest('[data-l8-settings]');
       var keepsSettings = !settings || settings === block || slot.closest('[data-l8-settings]') === settings;
       if (block && keepsSettings && keepsForm) {
+        // FULL-FN: the form whose own save reads this block, so a native page knows which moved blocks it saves.
+        if (form && form !== block && form.id) slot.setAttribute('data-offers-legacy-form', form.id);
         if (block.parentNode !== slot) slot.appendChild(block);
         if (area && config.field === 'plan') {
           watchPlan(area, slot, ctx);
@@ -190,6 +194,16 @@ registerInspectorWidget({
           }, true);
           block.addEventListener('close', function () { view.querySelector('[data-insp-tab-btn="Grid"]').click(); });
         }
+        return;
+      }
+      // FULL-FN: a block the page draws only in some states (e.g. a split's flat rules list, which a split with
+      // buckets keeps per share) says why it is not here, in the words of its binding (config.absent).
+      if (typeof config.absent === 'string' && config.absent) {
+        var reason = document.createElement('p');
+        reason.className = 'form-help';
+        reason.setAttribute('data-offers-legacy-absent', '');
+        reason.textContent = config.absent;
+        slot.appendChild(reason);
         return;
       }
       var link = document.createElement('a');

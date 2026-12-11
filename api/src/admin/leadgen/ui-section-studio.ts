@@ -91,7 +91,7 @@ import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
-import { renderScreenNav, screenHostScript } from "./inspector/screen-host";
+import { offerPageLinksScript, renderOfferPageLinks, renderScreenNav, screenHostScript } from "./inspector/screen-host";
 // INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
 import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
@@ -3948,7 +3948,7 @@ export function renderSectionStudio(
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES)}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks())}${renderInspectorV2(inspector, { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   function modulesIn(region: StudioModule["region"]): string {
     if (!inspector) return "";
     return studioModules.filter(mod => mod.region === region).map(mod =>
@@ -5118,6 +5118,7 @@ function studioInspectorClient(live: boolean, themeId?: string): string {
   }
   ${studioRecordsScript()}
   ${screenHostScript(true)}
+  ${offerPageLinksScript()}
   function pendingSectionEdit() {
     return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
   }

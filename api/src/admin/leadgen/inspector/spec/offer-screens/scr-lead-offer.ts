@@ -209,7 +209,10 @@ export const part: EntrySpecPart = {
 
     // These two blocks contain the Fix links for the server's exact reasons.
     // A readonly text provider cannot render the focusable links (ui-offers.ts:2661–2689).
-    ...block("[data-test-eligibility]", [], test("Blocked from the live auction")),
+    // FULL-FN: the test panel draws this note only for an offer the live auction blocks (ui-payload-builder.ts).
+    [test("Blocked from the live auction")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
+      covers: [test("Blocked from the live auction")],
+      config: { selector: "[data-test-eligibility]", absent: "Nothing blocks this offer from the live auction." } },
     ...block("[data-eligibility-banner]", [], who("Ready for the live auction")),
     ...block('[data-lg-tab-panel="region"] .card', ["region_rules"], who("Region rules")),
     // The catalogue supplies no select options here. Keep the existing time zone
