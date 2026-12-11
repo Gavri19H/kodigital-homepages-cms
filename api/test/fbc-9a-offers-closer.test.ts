@@ -82,10 +82,12 @@ it("accounts for every catalogue control once and gives each remaining prerequis
   expect([...covered, ...spec.pending].sort()).toEqual(allControlsOf(spec.entries).slice().sort());
   expect(Object.keys(spec.pendingReasons!).sort()).toEqual([...spec.pending].sort());
   for (const id of spec.pending) expect(spec.pendingReasons![id], id).toMatch(/^NEEDS: \S/);
+  // Slice P13 binds the Exit offer's paywall price rows and "Decline as" through its widgets (r6-p13-2 on the
+  // paywall Checkout, r6-p13 on the pop-up section), so these keys' controls are covered, never pending.
   for (const id of ["K9a-24", "K9a-26", "K9a-27"]) {
     const [control] = KEYS_9A.find(key => key.id === id)!.backs;
-    expect(spec.pendingReasons![control!]).toContain(id);
-    expect(spec.bindings).not.toHaveProperty(control!);
+    expect(covered, id).toContain(control!);
+    expect(spec.pending, id).not.toContain(control!);
   }
 });
 

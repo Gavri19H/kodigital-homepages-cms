@@ -123,7 +123,8 @@ describe("Big stat · The number", () => {
 describe("Picture · Width", () => {
   const id = "part-picture/style/width";
   const pictures = fixture.parts.map(part => part.node).filter(node => node.type === "ImageBlock" && entryForNode(node) === "part-picture");
-  it("offers every catalogue width; only Custom (drag the edge) waits for the drag editor", () => {
+  // Slice M05 (+ FG canvas drag handles) makes "Custom (drag the edge)" a working choice on Picture.
+  it("offers every catalogue width, Custom (drag the edge) included", () => {
     expect(pictures.length).toBeGreaterThan(20);
     expect(allPending.has(id)).toBe(false);
     const labels = CATALOGUE.find(entry => entry.id === "part-picture")!.controls.find(control => control.id === id)!.options!
@@ -131,7 +132,8 @@ describe("Picture · Width", () => {
     expect(labels).toEqual(["Small", "Medium", "Large", "Full", "Edge to edge", "Custom (drag the edge)"]);
     open(pictures[0]!, "part-picture");
     const options = field(id).querySelectorAll("[data-insp-option]");
-    expect(options.filter(el => el.hasAttribute("disabled")).map(el => el.getAttribute("data-insp-option"))).toEqual(["Custom (drag the edge)"]);
+    expect(options.map(el => el.getAttribute("data-insp-option"))).toEqual(labels);
+    expect(options.filter(el => el.hasAttribute("disabled")).map(el => el.getAttribute("data-insp-option"))).toEqual([]);
   });
   it.each([0, 1, 2])("stores Edge to edge, then a preset, on real production picture %i", index => {
     const node = pictures[index * 7]!;
@@ -150,10 +152,13 @@ describe("Picture · Width", () => {
     expect((medium.props.dyn as { picture: object }).picture).toEqual({});
     valid(medium);
   });
-  it("shows a custom pixel width as Custom (kept) and leaves it untouched", () => {
+  it("shows a custom pixel width as Custom (drag the edge) and leaves it untouched", () => {
     const node = { ...pictures[0]!, design_overrides: { size: { width: { custom_px: 240 } } } } as Part;
+    const before = JSON.stringify(node);
     open(node, "part-picture");
-    expect(pressed(id)).toBeUndefined();
+    expect(pressed(id)).toBe("Custom (drag the edge)");
+    expect(client.changes()).toEqual([]);
+    expect(JSON.stringify(client.collect(node).record)).toBe(before);
   });
 });
 

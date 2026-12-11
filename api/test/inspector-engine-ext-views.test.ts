@@ -251,6 +251,11 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C2 
       // contract part-car, L3-17/L3-06 (L1-INT3-1)
       if (VEHICLE_SOURCE_TYPES.has(node.type) && node.props?.choice_source === "vehicle") return "part-car";
       if (section === 4 && node.question_id === marked.question_id) return labelled;
+      // P04 H4 (integration brief step 20): a plain Stack holding Contact's three boxes (any order) reopens as Contact.
+      const dyn = (node.props as { dyn?: Record<string, unknown> } | undefined)?.dyn;
+      const boxes = [0, 1, 2].map(i => node.children?.[i]?.type).sort().join();
+      if (node.type === "Stack" && !dyn?.show_as && !dyn?.stick && !dyn?.scratch &&
+          boxes === ["EmailInputQuestion", "NameFieldsGroup", "PhoneInputQuestion"].join()) return "part-contact";
       const predicate = predicates.find(({ type, path, value }) => {
         if (type !== node.type) return false;
         const stored = path.split(".").reduce<unknown>((parent, key) =>

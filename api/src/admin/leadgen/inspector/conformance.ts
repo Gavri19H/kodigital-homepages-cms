@@ -209,7 +209,10 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
   const path = binding.path;
   if (binding.presence) return [{ input: true, stored: binding.presence.on, path }];
   if (binding.valueMap) {
-    return binding.valueMap.filter(item => item.option !== binding.absentOption)
+    // A repeated option is a read alias (P08: every saved Scratch cover reads as "Scratch to reveal"); picking the
+    // option writes its first entry, as the binder does (binder.ts valueMap.find).
+    return binding.valueMap.filter((item, index, all) => item.option !== binding.absentOption &&
+        all.findIndex(other => other.option === item.option) === index)
       .map(item => ({ input: item.option, stored: item.stored, path: item.path ?? path }));
   }
   if (binding.colour) return LEADGEN_THEME_ROLES.map(role => ({ input: role, stored: role, path }));

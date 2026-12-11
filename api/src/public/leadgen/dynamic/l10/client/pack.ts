@@ -162,9 +162,18 @@ function preloadStripe(): void {
   document.head.appendChild(link);
 }
 window.addEventListener(PAYWALL_SEEN, preloadStripe, { once: true });
+// Plain JSON data only (the published config); a stored load_on_open false anywhere in it.
+function loadsPaymentAtStart(value: unknown, seen: Set<object>): boolean {
+  if (value === null || typeof value !== "object" || seen.has(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  seen.add(value);
+  if ((value as Record<string, unknown>).load_on_open === false) return true;
+  return Object.values(value).some(child => loadsPaymentAtStart(child, seen));
+}
 runtime.register("l10", { boot(engine) {
   // P13 (R6): a Checkout with "Load the payment form only when this screen opens" off loads it when the page starts.
-  if (JSON.stringify(engine.config.sections).includes('"load_on_open":false')) preloadStripe();
+  if (loadsPaymentAtStart(engine.config.sections, new Set())) preloadStripe();
   const quote = engine.config.quote_id;
   setRefreshRejected(async (response, account, signal) => {
     try {
