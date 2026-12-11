@@ -103,7 +103,10 @@ const script = String.raw`
     return row;
   }
   function p09Request(path, options) {
-    return fetch('/api/admin/leadgen' + path, Object.assign({ credentials: 'same-origin' }, options || {})).then(function (reply) {
+    // A page without fetch reports a failed read (the row's own message), never a broken panel.
+    return new Promise(function (resolve) {
+      resolve(fetch('/api/admin/leadgen' + path, Object.assign({ credentials: 'same-origin' }, options || {})));
+    }).then(function (reply) {
       return reply.text().then(function (text) {
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (_) {}
