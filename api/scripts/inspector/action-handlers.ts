@@ -21,6 +21,7 @@ import { P17_ACTIONS } from "../../src/admin/leadgen/inspector/widgets/r6/p17-id
 import { ACCOUNT_MESSAGES_OWNER } from "../../src/admin/leadgen/inspector/widgets/checkout-ids";
 import { POPUP_RULE_OWNER } from "../../src/admin/leadgen/inspector/widgets/r6/p09-ids";
 import { PAYWALL_OWNER } from "../../src/admin/leadgen/inspector/widgets/r6/p13";
+import { SCREEN_HOST_OWNER } from "../../src/admin/leadgen/inspector/screen-host";
 
 /** `<file relative to src>|<argument text>` → action id, for registrations whose name is a constant. */
 const RESOLVED: Readonly<Record<string, string>> = {
@@ -111,12 +112,19 @@ const OWNER_RESOLVED: Readonly<Record<string, string>> = {
   "admin/leadgen/inspector/widgets/checkout.ts|${jsonForScriptTag(ACCOUNT_MESSAGES_OWNER)}": ACCOUNT_MESSAGES_OWNER,
   "admin/leadgen/inspector/widgets/r6/p13.ts|${JSON.stringify(PAYWALL_OWNER)}": PAYWALL_OWNER,
   "admin/leadgen/inspector/widgets/r6/p09.ts|P09.owner": POPUP_RULE_OWNER,
+  // The populate pattern stops at the interpolation's closing brace.
+  "admin/leadgen/inspector/screen-host.ts|'${SCREEN_HOST_OWNER": SCREEN_HOST_OWNER,
 };
 const OWNER_SITES: readonly [RegExp, (file: string) => boolean][] = [
   // Editor scripts only (admin/leadgen, public/leadgen/dynamic); the argument may hold a ${...(CONST)} interpolation.
   [/(?:^|[^\w$])records\(\s*([^,\n)][^,\n]*?)\s*,/g,
     file => file !== ENGINE && (file.startsWith("admin/leadgen/") || file.startsWith("public/leadgen/dynamic/"))],
-  [/\bregister\(\s*([^,]+?)\s*,/g, file => file === "admin/leadgen/inspector/studio-records.ts"],
+  // FULL-FJ (C-22): the offer screens' own record providers (p17.ts register(owner, def) -> records(owner, provider)).
+  [/\bregister\(\s*([^,]+?)\s*,/g, file => file === "admin/leadgen/inspector/studio-records.ts" || file === "admin/leadgen/inspector/widgets/r6/p17.ts"],
+  // FULL-FN (C-27): a screen host populates its screens with its own record ({ owner: "screen" }, screen-host.ts;
+  // quote-offer-screens.ts on the quote editor), which provides that owner on the host's page.
+  [/\bpopulate\([^\n]*?\{\s*owner:\s*([^,}\n]+?)\s*[,}]/g,
+    file => file === "admin/leadgen/inspector/screen-host.ts" || file === "admin/leadgen/inspector/quote-offer-screens.ts"],
   [/\brecordProvider\(\s*([^,]+?)\s*,/g, file => file === "public/leadgen/dynamic/r6-p15/board-ab-editor.ts"],
 ];
 
