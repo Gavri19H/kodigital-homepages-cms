@@ -1,11 +1,13 @@
 import { escapeHtml } from "../../templates/layout";
 import { dynComponents } from "../../../public/leadgen/dynamic/registry";
-import { dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
+import { dynGroupScript, dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
 import type { DynLibraryTile } from "./slots";
 import { ADD_PART_TYPES, searchParts } from "../studio/add-part";
 
-export function studioDynLibraryGroups() {
-  const tiles = dynLibraryTiles();
+// classic = the flag-off Studio palette (slots.ts classicDefaultProps).
+export function studioDynLibraryGroups(classic = false) {
+  const tiles = dynLibraryTiles().map(tile => classic && tile.classicDefaultProps !== undefined
+    ? { ...tile, defaultProps: tile.classicDefaultProps } : tile);
   return tiles.length ? [{
     key: "dynamic", label: "Dynamic", defaultOpen: false,
     subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles,
@@ -105,8 +107,14 @@ function hasMotionGroup(groups: readonly DynInspectorGroup[]): boolean {
   return groups.some(({ tab, target }) => tab === "motion" && (target.kind === "section" || target.forTypes.length > 0));
 }
 
-export function studioDynInspectorPanels() {
-  const groups = dynInspectorGroups();
+// The groups one Studio draws: v2 = the full editor (?inspector=2); the classic Studio draws only its own
+// groups (slots.ts v2Only).
+export function dynInspectorGroupsFor(v2: boolean): DynInspectorGroup[] {
+  return dynInspectorGroups().filter(group => v2 || !group.v2Only);
+}
+
+export function studioDynInspectorPanels(v2 = false) {
+  const groups = dynInspectorGroupsFor(v2);
   function blocks(tab: DynInspectorGroup["tab"]): string {
     return groups.filter(group => group.tab === tab).map(group => {
       const { target } = group;
@@ -125,14 +133,14 @@ export function studioDynInspectorPanels() {
 // Inserted inside the Studio island, after it reads the section and before its
 // first selection. Only registered lane code goes into this script.
 export function studioDynClient(inspectorEnabled = false) {
-  const groups = dynInspectorGroups();
+  const groups = dynInspectorGroupsFor(inspectorEnabled);
   if (!groups.length) return undefined;
   const scripts = groups.map(group => {
     const key = JSON.stringify(group.key).replace(/</g, "\\u003c");
     return `
   (function () {
     try {
-${group.script.replace(/<\/script/gi, "<\\/script")}
+${dynGroupScript(group, inspectorEnabled).replace(/<\/script/gi, "<\\/script")}
     } catch (error) { console.error('Studio group registration', ${key}, error); }
   }());`;
   }).join("");

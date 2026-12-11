@@ -3,7 +3,7 @@ import { CATALOGUE } from "../../catalogue.generated";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { IDS } from "./p16-ids";
 
-const names = ["scr-funnel-offer-rules", "scr-answer-offer-map", "scr-connections", "scr-build-path"].map(id => {
+const toolNames = ["scr-funnel-offer-rules", "scr-answer-offer-map", "scr-connections", "scr-build-path"].map(id => {
   const entry = CATALOGUE.find(item => item.id === id)!;
   return { id, name: entry.name };
 });
@@ -11,7 +11,7 @@ const names = ["scr-funnel-offer-rules", "scr-answer-offer-map", "scr-connection
 registerInspectorWidget({
   id: IDS[0]!, lane: "9b", owns: [],
   source: { kind: "script", html: () => "", script: `
-  var tools = ${jsonForScriptTag(names)};
+  var tools = ${jsonForScriptTag(toolNames)};
   var inspector = window.__LG_INSPECTOR__;
   inspector.readonly('Build path steps', function () { return {rows:${jsonForScriptTag((CATALOGUE.find(e => e.id === "scr-build-path")!.controls.find(c => c.label === "The order")!.drawn as { rows: string[][] }).rows)}}; });
   // FULL-FN (C-27): on the traffic split's own page the funnel offer rules follow its rules panel's Quote / Funnel /

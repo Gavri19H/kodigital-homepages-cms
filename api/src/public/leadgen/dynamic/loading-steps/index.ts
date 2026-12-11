@@ -32,6 +32,8 @@ export function register(): void {
     // RULING C-16: a newly added part gets the design's Animation › Speed "Slows at the end" written at creation;
     // parts saved without it keep today's steady fill (absent = today).
     defaultProps: { steps: ["Step one", "Step two"], fill: { curve: "slows_end" } },
+    // X5: the flag-off Studio palette keeps inserting what it did before.
+    classicDefaultProps: { steps: ["Step one", "Step two"] },
     svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m2 6 2 2 4-4m3 3h10m-10 9h10"/><circle cx="5" cy="16" r="2.5"/></svg>',
   });
 }

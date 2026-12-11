@@ -470,9 +470,19 @@ const picturePreviewCss =
   `${cropBox} :is(img,video):not([hidden]){grid-area:1/1;display:block;width:100%!important;height:var(--lg-picture-height,100%);max-width:100%;max-height:none!important;object-fit:cover!important}` +
   ".lg-image-block[data-lg-picture-focus] :is(img,video){object-position:var(--lg-picture-focus)}" + handFocusCss;
 
-// Only append a part's rules when the script-free canvas renders its settings.
-export function answerMediaPreviewCss(nodes: unknown): string {
+// X5 (M5 red line): the flag-off Studio canvas keeps the choice rules it drew before the full editor (without the
+// later Circle side rule and picture-tile <style> label rule). Cut here, server-side, so the visitor pack's own
+// choiceLookCss stays as it is.
+function classicChoiceLookCss(): string {
+  return choiceLookCss()
+    .replace(".lg-label:has(+style+[data-l2-label=hidden]),", "")
+    .replace(/\n\[data-component-type\]\[data-l2-circle="right"\][^\n]*/, "");
+}
+
+// Only append a part's rules when the script-free canvas renders its settings. classic = the flag-off Studio canvas.
+export function answerMediaPreviewCss(nodes: unknown, classic = false): string {
   const tiles = usesAnswerMedia(nodes, true);
-  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") + (usesLook(nodes) ? choiceLookCss() : "") +
+  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") +
+    (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
     (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes);
 }

@@ -21,28 +21,9 @@ function select(key: string, label: string, choices: ReadonlyArray<readonly [str
     <select class="form-input" id="${id}-${key}">${options}</select></div>`;
 }
 
-export const ratingInspector: DynInspectorGroup = {
-  lane: "l6", key: "l6_rating", target: { kind: "component", forTypes: ["Rating"] }, tab: "content", title: "Rating",
-  html() {
-    return `${select("stars", "Stars", RATING_STARS.map(n => [String(n), String(n)] as const))}
-    ${select("colour", "Colour", [["success", "Theme success colour"], ["accent", "Theme accent colour"]])}
-    ${select("show", "Show", [["stars", "Stars"], ["stars_avatar", "Avatar and stars"], ["avatar", "Avatar only"]])}
-    <div class="form-group" hidden>
-      <div data-l6-rating-avatar>
-        <label class="form-label" for="${id}-letter">Avatar letter</label>
-        <input type="text" class="form-input" id="${id}-letter" maxlength="2" autocomplete="off">
-        <label class="form-help" for="${id}-var">or the first letter of a variable</label>
-        <div class="lg-l6-actions">
-          <input type="text" class="lg-l6-pick" id="${id}-var" readonly data-dyn-pick-only tabindex="-1">
-          ${renderVarPickerButton(id + "-var")}
-          <button type="button" class="studio-link-btn" data-l6-rating-clear hidden>Clear variable</button>
-        </div>
-      </div>
-      <span class="form-help" data-l6-rating-help role="status"></span>
-    </div>
-    <style>[data-insp-covers="part-rating/content/value"] [data-dyn-var-clear]{display:none!important}</style>`;
-  },
-  script: `(function () {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+function ratingScript(v2: boolean): string {
+  return `(function () {
   'use strict';
   var token = /^\\{\\{v:(s[0-9]+)\\}\\}$/;
   var selectKeys = ['stars', 'colour', 'show'];
@@ -136,7 +117,7 @@ export const ratingInspector: DynInspectorGroup = {
       picked.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
-  // R5-REV-B: Look "Store badges" draws the badges from Content › Store badges; with no badge row the stars show
+${v2 ? `  // R5-REV-B: Look "Store badges" draws the badges from Content › Store badges; with no badge row the stars show
   // (l6/rating.ts renderRating). The V2 inspector says so under Look while Look reads Store badges.
   var STORE_BADGES_HINT = 'Store badges show the rows in Content \u203a Store badges. With no badge row, the stars show.';
   // The rows as the inspector holds them (a row added or removed and not saved yet counts).
@@ -179,9 +160,8 @@ export const ratingInspector: DynInspectorGroup = {
       if (event.target && event.target.closest && event.target.closest('[data-insp-control="part-rating/style/look"]')) storeBadgesHint();
     });
   }
-  function populate(node, root) {
-    listenForLook();
-    var props = node.props || {};
+` : ""}  function populate(node, root) {
+${v2 ? "    listenForLook();\n" : ""}    var props = node.props || {};
     var avatar = props.avatar || {};
     if (valueOnly(root)) {
       if (stars) fillSelect(stars, props.stars, defaults.stars);
@@ -265,6 +245,30 @@ export const ratingInspector: DynInspectorGroup = {
     stars.value = selected || String(defaults.stars);
   }
   window.__LG_STUDIO_DYN__.group('l6_rating', { populate: populate, collect: collect });
-  listenForLook();
-}());`,
+${v2 ? "  listenForLook();\n" : ""}}());`;
+}
+
+export const ratingInspector: DynInspectorGroup = {
+  lane: "l6", key: "l6_rating", target: { kind: "component", forTypes: ["Rating"] }, tab: "content", title: "Rating",
+  html() {
+    return `${select("stars", "Stars", RATING_STARS.map(n => [String(n), String(n)] as const))}
+    ${select("colour", "Colour", [["success", "Theme success colour"], ["accent", "Theme accent colour"]])}
+    ${select("show", "Show", [["stars", "Stars"], ["stars_avatar", "Avatar and stars"], ["avatar", "Avatar only"]])}
+    <div class="form-group" hidden>
+      <div data-l6-rating-avatar>
+        <label class="form-label" for="${id}-letter">Avatar letter</label>
+        <input type="text" class="form-input" id="${id}-letter" maxlength="2" autocomplete="off">
+        <label class="form-help" for="${id}-var">or the first letter of a variable</label>
+        <div class="lg-l6-actions">
+          <input type="text" class="lg-l6-pick" id="${id}-var" readonly data-dyn-pick-only tabindex="-1">
+          ${renderVarPickerButton(id + "-var")}
+          <button type="button" class="studio-link-btn" data-l6-rating-clear hidden>Clear variable</button>
+        </div>
+      </div>
+      <span class="form-help" data-l6-rating-help role="status"></span>
+    </div>
+    <style>[data-insp-covers="part-rating/content/value"] [data-dyn-var-clear]{display:none!important}</style>`;
+  },
+  script: ratingScript(false),
+  v2Script: ratingScript(true),
 };

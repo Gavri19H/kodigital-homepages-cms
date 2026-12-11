@@ -64,10 +64,13 @@ export function control(screen: Screen, tab: string, label: string): CatalogueCo
   return c;
 }
 
-export function field(c: CatalogueControl, body: string, hidden = false): string {
+// X5: declared under its own name (exported as field) so the Worker bundle's top-level names leave the classic
+// pages' embedded functions as they were (test/dyn-x5-flag-off-bytes.test.ts).
+function catalogueField(c: CatalogueControl, body: string, hidden = false): string {
   return `<div class="form-group" data-insp-control="${h(c.id)}"${hidden ? " hidden" : ""}>`
     + (c.label ? `<div class="form-label">${h(c.label)}</div>` : "") + body + "</div>";
 }
+export { catalogueField as field };
 
 export function select(label: string, name: string, options: readonly (readonly [string, string])[], value: string, empty: string): string {
   return `<select class="form-select" name="${h(name)}" aria-label="${h(label)}" data-picker="${h(name)}"${options.length ? "" : " disabled"}>`
@@ -82,7 +85,7 @@ export function choices(scope: Scope, screen: Screen) {
     select(labels[1]!, "funnel", scope.funnels.map(f => [f.public_id, f.funnel_name]), scope.funnel?.public_id ?? "", "No funnel"),
     select(labels[2]!, "variant", (scope.funnel?.variants ?? []).map(v => [v.public_id, v.variant_label]), scope.variant?.public_id ?? "", "No version"),
   ];
-  return '<div class="p16-choices">' + values.map((input, i) => screen === screens[0] ? field(control(screen, "Rules", labels[i]!), input)
+  return '<div class="p16-choices">' + values.map((input, i) => screen === screens[0] ? catalogueField(control(screen, "Rules", labels[i]!), input)
     : `<label class="form-group"><span class="form-label">${h(labels[i]!)}</span>${input}</label>`).join("") + "</div>";
 }
 

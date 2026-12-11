@@ -2,7 +2,7 @@ import type { KeyDef } from "./index";
 
 // These optional leaves are introduced by an edit. The catalogue's drawn
 // examples must never seed a new part or replace a legacy stored choice.
-const fields = [
+const p02Fields = [
   ["01", "binary_look.yes_fill", "enum: filled / outline / soft / link", "part-yes-no/style/yes-button/look"],
   ["02", "binary_look.no_fill", "enum: filled / outline / soft / link", "part-yes-no/style/no-button/look"],
   ["03", "binary_look.picked", "enum: outline", "part-yes-no/style/picked-answer-looks"],
@@ -19,7 +19,7 @@ const fields = [
   ["30", "hidden_answer_media.rows", "array of answer identities", "part-answers-table/content/answer-details-open-a-row/picture-or-icon"],
 ] as const;
 
-export const KEYS_R6_P02: readonly KeyDef[] = fields.map(([number, path, type, control]) => ({
+export const KEYS_R6_P02: readonly KeyDef[] = p02Fields.map(([number, path, type, control]) => ({
   id: `KR6-P02-${number}`, record: "part", path: `props.dyn.${path}`, type,
   owner: "3", status: "new", backs: [control],
 }));

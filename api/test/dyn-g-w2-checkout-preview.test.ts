@@ -37,7 +37,8 @@ function studio(props: Record<string, unknown>) {
   document.getElementById = id => id === "lg-studio-canvas-frame" ? frame as never : byId(id);
   const observers: (() => void)[] = [];
   const fetch = vi.fn(async () => Response.json(catalogue));
-  runInNewContext("(function () {\n" + group.script + "\n}());", {
+  // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+  runInNewContext("(function () {\n" + (group.v2Script ?? group.script) + "\n}());", {
     window: { __LG_STUDIO_DYN__: { group: vi.fn() }, location: new URL("https://studio.example/") }, document, URLSearchParams,
     state: { content: { components: [{ type: "Stack", question_id: "box", children: [node] }] } },
     walkTree(list: { children?: unknown[] }[], depth: number, visit: (node: unknown) => void) {

@@ -4,7 +4,7 @@ import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export interface ChartOptions extends BarChartOptions, VisualChartOptions {}
 type Field = { kinds: readonly string[]; valid(value: unknown): boolean };
-const fields: Readonly<Record<string, Field>> = { ...barFields, ...visualFields };
+const p10Fields: Readonly<Record<string, Field>> = { ...barFields, ...visualFields };
 
 function read(value: unknown, node: Record<string, unknown>, issues?: DynIssue[]): ChartOptions | undefined {
   const fail = (path: string, message: string) => issues?.push({ path, code: "invalid_chart_setting", message });
@@ -15,7 +15,7 @@ function read(value: unknown, node: Record<string, unknown>, issues?: DynIssue[]
   const kind = (node.props as { kind?: string } | undefined)?.kind;
   const out: Record<string, unknown> = {};
   for (const [name, setting] of Object.entries(value)) {
-    const field = Object.hasOwn(fields, name) && fields[name];
+    const field = Object.hasOwn(p10Fields, name) && p10Fields[name];
     if (!field || !kind || !field.kinds.includes(kind)) fail(name, "This setting does not apply to this chart.");
     else if (!field.valid(setting)) fail(name, "Choose a valid value for this chart setting.");
     else out[name] = setting;

@@ -175,7 +175,8 @@ function textInput({ id, label, placeholder, help, mode }: TextField): string {
     ${help ? `<p class="form-help" id="${id}-help">${escapeHtml(help)}</p>` : ""}</div>`;
 }
 
-const script = `(function () {
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => `(function () {
   var defaults = ${JSON.stringify(CHECKOUT_DEFAULTS)};
   var parts = ${JSON.stringify(parts.map(([key]) => key))};
   var textFields = ${JSON.stringify([...textFields, ...paymentFields].map(({ key, id }) => ({ key, id })))};
@@ -282,11 +283,12 @@ const script = `(function () {
     var source = props.source || {};
     var products = sourceProducts(source.auction ? 'auction:' + source.auction : 'offer:' + source.offer, props.mode || 'buy');
     if (!products) return;
-    // The stored list is also the order the visitor sees ("Order: as listed above").
+${v2 ? `    // The stored list is also the order the visitor sees ("Order: as listed above").
     var shown = !props.products ? products : props.products.map(function (key) {
       return products.find(function (product) { return product.key === key; });
     }).filter(function (product, index, list) { return product && list.indexOf(product) === index; });
-    if (!shown.length) return;
+` : `    var shown = products.filter(function (product) { return !props.products || props.products.indexOf(product.key) !== -1; });
+`}    if (!shown.length) return;
     var keys = shown.map(function (product) { return product.key; });
     var picked = keys.indexOf(props.picked_first) !== -1 ? props.picked_first : keys[0];
     var rows = part.querySelectorAll('[data-l9-preview-plan]');
@@ -302,7 +304,7 @@ const script = `(function () {
     var item = props.items && Object.prototype.hasOwnProperty.call(props.items, picked) ? props.items[picked] : {};
     if (summary) summary.textContent = item.summary_name || item.name || shown[keys.indexOf(picked)].name;
   }
-  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of the section as visitors get it) has no
+${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of the section as visitors get it) has no
   // .studio-canvas-render ancestor, so the server's preview stays hidden there: show it as the classic canvas does.
   var v2PreviewCss = '[data-lg-dyn="Checkout"] [data-l9-spacer]{display:none}' +
     '[data-lg-dyn="Checkout"] [data-l9-preview][hidden]{display:grid;gap:var(--lg-space-md);overflow-wrap:anywhere}';
@@ -339,7 +341,15 @@ const script = `(function () {
     var frame = event.target;
     if (frame && frame.tagName === 'IFRAME' && frame.classList && frame.classList.contains('studio-preview-canvas')) paintPreviews();
   }, true);
-  var previewRoot;
+` : `  function paintPreviews() {
+    var doc = canvasFrame && canvasFrame.contentDocument;
+    var root = doc && doc.getElementById('lg-studio-canvas-render');
+    var previews = root ? Array.prototype.slice.call(root.querySelectorAll('[data-l9-preview]')) : [];
+    if (!previews.length) return;
+    if (sourceOptions === undefined) { loadSources(); return; }
+    previews.forEach(function (preview) { paintPreview(doc, preview); });
+  }
+`}  var previewRoot;
   function bindPreviews() {
     var doc = canvasFrame.contentDocument;
     var root = doc && doc.getElementById('lg-studio-canvas-render');
@@ -573,7 +583,8 @@ export const checkoutInspector: DynInspectorGroup = {
         <p class="form-help">Every text the visitor can read, grouped by situation. Each field shows today’s text; clear it to go back to the default. Values in { } are picked with the + button.</p>
         ${messageGroups()}</fieldset>`;
   },
-  script,
+  script: scriptFor(false),
+  v2Script: scriptFor(true),
 };
 
 export const CHECKOUT_THEME_INSPECTOR_SCRIPT = `(function () {

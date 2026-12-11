@@ -163,8 +163,9 @@ describe("unit link: a failed questions request says so (MINOR 7)", () => {
     try {
       const inspector = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: "lgs_walk15" });
       return { html: `<div id="lg-section-editor" data-section-public-id="lgs_walk15" data-lg-quote-id="${quote}"><main id="lg-studio-inspector">` +
-        `<div data-insp-legacy hidden>${studioDynInspectorPanels().content}</div>${inspector}</main></div>`,
-      script: `${studioDynClient()!.script}\n${inspectorClientScript()}` };
+        // X5: the full editor's page draws its groups and island script with v2 = true (renderSectionStudio).
+        `<div data-insp-legacy hidden>${studioDynInspectorPanels(true).content}</div>${inspector}</main></div>`,
+      script: `${studioDynClient(true)!.script}\n${inspectorClientScript()}` };
     } finally {
       vi.restoreAllMocks();
     }

@@ -828,6 +828,8 @@ const iconList: DynInspectorGroup = {
 const textBox: DynInspectorGroup = {
   lane: "l3", key: "text_look", target: { kind: "component", forTypes: ["TextBlock"] },
   tab: "style", title: "Background",
+  // X5: the full editor's control; the classic Studio keeps its bytes (slots.ts v2Only).
+  v2Only: true,
   html: () => `
     <div class="form-group lg-inspector-field" role="radiogroup" aria-label="Background">
       <label><input type="radio" name="lg-l3-text-box" data-l3-text-box value="none" /> None</label>

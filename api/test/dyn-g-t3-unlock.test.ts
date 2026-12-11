@@ -238,12 +238,13 @@ const legacyWriter = new Script(SECTION_STUDIO_SCRIPT.match(/  function setConti
   + "\nsetContinueMode");
 
 function studio(state: Section) {
-  const document = miniDocument(`<body><aside id="lg-studio-inspector">${studioDynInspectorPanels().content}</aside></body>`);
+  // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+  const document = miniDocument(`<body><aside id="lg-studio-inspector">${studioDynInspectorPanels(true).content}</aside></body>`);
   const markDirty = vi.fn();
   const writer = legacyWriter.runInNewContext({
     document, state, markDirty, sectionAutoAdvanceEligibility: () => ({ eligible: true }), updateCanvasToolbar: vi.fn(),
   }) as (mode: string) => void;
-  const controls = new Script([studioDynClient()!.script, "({ populateDynGroups, collectDynGroups })"].join("\n"))
+  const controls = new Script([studioDynClient(true)!.script, "({ populateDynGroups, collectDynGroups })"].join("\n"))
     .runInNewContext({
       document, window: {}, state, setContinueMode: writer, markDirty, cloneJson: structuredClone,
       selectedNode: () => null, currentInspectorTab: "content", populateInspector: () => undefined,

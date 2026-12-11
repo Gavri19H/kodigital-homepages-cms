@@ -56,7 +56,8 @@ function html(): string {
 
 // The studio scopes each group's script inside its island. Only read the
 // palette when populating, after the island has initialized it.
-const script = String.raw`
+// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+const scriptFor = (v2: boolean) => String.raw`
   function control(root, name) {
     return root.querySelector('[data-l2="media-' + name + '"]');
   }
@@ -234,7 +235,7 @@ const script = String.raw`
     return previous && kind === (previous.kind || '') && kind !== 'emoji' && kind !== 'icon' ? previous : null;
   }
 
-  // W2-I: the new editor does not repopulate this group when the Answers table
+${v2 ? String.raw`  // W2-I: the new editor does not repopulate this group when the Answers table
   // renames a saved value, so its rows can still carry the values drawn at
   // selection (e.g. option_1 after the answer became "yes"). Re-key a stale row
   // to the answer now at its position, add rows for new answers, and drop the
@@ -272,9 +273,8 @@ const script = String.raw`
     next.forEach(function (row) { rows.appendChild(row); });
   }
 
-  function collectItems(node, root, media) {
-    syncRows(node, root);
-    var items = media.items || Object.create(null);
+` : ""}  function collectItems(node, root, media) {
+${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.create(null);
     var kept = Object.create(null);
     // The Answers editor can remove an answer before this block repopulates.
     var values = (node.choices || []).map(function (choice) { return String(choice.value); });
@@ -354,5 +354,6 @@ export const groups: DynInspectorGroup[] = [{
   tab: "content",
   title: "Answer media",
   html,
-  script,
+  script: scriptFor(false),
+  v2Script: scriptFor(true),
 }];

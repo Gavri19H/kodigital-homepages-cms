@@ -9,7 +9,7 @@ const entry = "part-in-page-progress";
 const componentType = "InPageProgress";
 const steps = `${entry}/content/steps`;
 const stepText = `${entry}/content/text-under-each-step-steps-down-the-page/step-text`;
-const source = entry + "/content/current-step";
+const sourceId = entry + "/content/current-step";
 const fixed = entry + "/content/step";
 const reveal = entry + "/animation/steps-down-the-page-appear";
 const progress = (path: string, settings?: Parameters<typeof partScalar>[2]) => partScalar(componentType, path, settings);
@@ -42,7 +42,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standardBindings,
-    [source]: partWidget(source, "r6-p12", "source", ["props.current_step_from", "props.current_step_value"]),
+    [sourceId]: partWidget(sourceId, "r6-p12", "source", ["props.current_step_from", "props.current_step_value"]),
     [fixed]: partWidget(fixed, "r6-p12", "step", ["props.current"]),
     [entry + "/style/current-step"]: progress("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Brand" }),
     [entry + "/style/labels"]: progress("props.labels", choices("Under the steps", { "Under the steps": "under", Hidden: "hidden" })),

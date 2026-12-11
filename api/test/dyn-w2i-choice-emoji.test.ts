@@ -21,7 +21,8 @@ describe("W2-I 1: Choice answer emoji after the answers were renamed (walk-fit 2
     const group = dynInspectorGroups().find(g => g.key === "answer_media")!;
     const root = miniDocument(group.html()).root;
     const register = vi.fn<(key: string, impl: Inspector) => void>();
-    runInNewContext(group.script, {
+    // X5: the full editor (?inspector=2) draws this group with its v2 script; the flag-off Studio keeps its bytes.
+    runInNewContext(group.v2Script ?? group.script, {
       CHOICE_EMOJI_PALETTE: ["✅", "❌"], openMediaPicker: vi.fn(), Event,
       window: { __LG_STUDIO_DYN__: { group: register } },
     });
