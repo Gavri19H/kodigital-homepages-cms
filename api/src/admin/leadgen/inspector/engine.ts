@@ -1108,10 +1108,13 @@ export function inspectorClientScript(): string {
     // subscriber or Save can request the same draft during the event.
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
       Promise.resolve().then(function () {
-        if (sessions[session.owner.name] === session) afterTouch(session);
+        if (sessions[session.owner.name] !== session) return;
+        afterTouch(session);
+        repaintSharedRows(id, session);
       });
     } else {
       afterTouch(session);
+      repaintSharedRows(id, session);
       refreshHiddenPart(id, session);
       var binding = session.bindings[id];
       if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
@@ -1119,6 +1122,28 @@ export function inspectorClientScript(): string {
           fields[id].querySelector('[data-insp-input]'));
       }
     }
+  }
+  // Brief step 26 (C-15): two catalogue rows that edit the same stored field draw it in two widgets (an Exit offer's
+  // "Only when" in the Opens when widget and "Show when" in the pop-up rule widget: rules.$row.show_when). After an
+  // edit in one, the other redraws from the draft, so both always show the value Save writes.
+  var SHARED_ROW_PATHS = ['rules.$row.show_when'];
+  function repaintSharedRows(id, session) {
+    // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
+    var binding = data.bindings[id];
+    if (!binding || binding.kind !== 'widget' || !binding.owns) return;
+    var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
+    if (!shared.length) return;
+    var draft = null;
+    Object.keys(inputSessions).forEach(function (other) {
+      var twin = data.bindings[other];
+      if (other === id || inputSessions[other] !== session || !fields[other] || !twin || twin.kind !== 'widget' || !twin.owns) return;
+      if (!twin.owns.some(function (path) { return shared.indexOf(path) !== -1; })) return;
+      if (!draft) draft = draftRecord(session);
+      // The twin keeps its own other edits: its slot is told this is a redraw of the same row (inspectorRepaint).
+      var twinSlot = fields[other].querySelector('[data-insp-widget-slot]');
+      if (twinSlot) twinSlot.inspectorRepaint = shared;
+      try { showField(other, session, draft); } finally { if (twinSlot) twinSlot.inspectorRepaint = null; }
+    });
   }
   // The choice_look validator requires at least one field. Only an edit to
   // Look or to the question label (W3) can clear this group here, and a

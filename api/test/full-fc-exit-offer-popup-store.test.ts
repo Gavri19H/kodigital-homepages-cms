@@ -76,6 +76,8 @@ function page(search: string, quoteId: number | null, content: object) {
     if (url === settingsUrl(15)) return Response.json({ rules: [{ id: "x", popup: "lgs_other", trigger: { kind: "manual" } }] });
     if (url === settingsUrl(17)) return new Response(rules);
     if (url === "/api/admin/leadgen/quotes/17/funnels") return Response.json({ items: [{ public_id: "lgf_example", quote_id: 17 }] });
+    if (url === "/api/admin/leadgen/dyn/screens?quote_id=17") return Response.json({ screens: [{ id: "lgs_paywall", name: "Paywall" }] });
+    if (url === "/api/admin/leadgen/dyn/screens?quote_id=15") return Response.json({ screens: [{ id: "lgs_other_funnel", name: "Other funnel" }] });
     throw new Error("Unexpected request " + url);
   });
   const document = miniDocument('<button id="lg-section-save"></button>' + markup);
@@ -92,7 +94,7 @@ function page(search: string, quoteId: number | null, content: object) {
     .map(panel => panel.getAttribute("data-insp-entry"));
   const notFound = () => document.querySelectorAll("[data-insp-root] p")
     .some(line => /This pop-up rule was not found/.test(line.textContent ?? "") && !line.closest("[hidden]"));
-  return { client, populated, fetch, panels, notFound };
+  return { client, populated, fetch, panels, notFound, document };
 }
 
 it("opens the Exit offer view on the Sections-list path through the funnel that holds the requested rule", async () => {
@@ -127,4 +129,17 @@ it("opens a pop-up without a price-list claim in the Pop-up view, never the Exit
     expect(ui.panels()).toEqual(["part-popup"]);
     expect(ui.populated).not.toHaveBeenCalledWith("part-exit-offer", expect.anything(), expect.anything());
   }
+});
+
+// Integration brief step 26: on the Sections list the older Exit offer rows (Claim / Decline does) list the screens of
+// the funnel whose rule the view opened (the pop-up provider's funnel), not every funnel that uses the pop-up.
+it("lists the open rule's funnel screens in Decline does on the Sections-list path", async () => {
+  const ui = page("?inspector=2&popup_rule=second", null, offerContent);
+  await settle();
+  expect(ui.panels()).toEqual(["part-exit-offer"]);
+  const select = ui.document.querySelector('[data-insp-control="part-exit-offer/action/decline-does"] select')!;
+  await settle();
+  const labels = select.querySelectorAll("option").map(option => option.textContent);
+  expect(labels).toContain("Go to: Paywall");
+  expect(labels).not.toContain("Go to: Other funnel");
 });

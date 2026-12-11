@@ -84,6 +84,9 @@ const shared = String.raw`
   var p13ScreenCache = Object.create(null);
   function p13Screens(quoteId) {
     var section = p13Section();
+    // Brief step 26: on the Sections list the Exit offer view knows the funnel whose rule it opened (studio-records.ts
+    // popupsQuote, C-9); its screens are the ones the claim / decline can go to.
+    if (!quoteId && window.__LG_INSPECTOR__.popupsQuote) quoteId = window.__LG_INSPECTOR__.popupsQuote;
     var key = quoteId ? 'q' + quoteId : 's' + (section && section.public_id);
     if (p13ScreenCache[key]) return p13ScreenCache[key];
     var quotes = quoteId ? Promise.resolve([quoteId]) : !section || !section.public_id ? Promise.resolve([])
@@ -585,6 +588,9 @@ ${shared}
     var popups = providers['quote-area:popups'];
     var record = popups && popups.record;
     if (!section || !record || !Array.isArray(record.rules)) return null;
+    // Brief step 26: the OPEN rule row (the Exit offer view's row), then the first rule of this pop-up.
+    var open = typeof activeRow === 'number' ? record.rules[activeRow] : null;
+    if (open && open.popup === section.public_id) return open;
     return record.rules.find(function (rule) { return rule && rule.popup === section.public_id; }) || null;
   }
   function p13FindCheckouts(content) {

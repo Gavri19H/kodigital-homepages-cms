@@ -107,7 +107,11 @@ function popupRuleFieldsScript(): string {
       slot.textContent = '';
       only.textContent = '';
       if (!saved) { slot.popupView = null; return; }
-      var rule = cloneRecord(saved), view = { rule: rule, edited: new Set() };
+      var rule = cloneRecord(saved), view = { rule: rule, edited: new Set(), row: ctx.row };
+      // A redraw after the pop-up rule widget's Show when edit (engine repaintSharedRows): keep this row's other edits
+      // (the draft already holds them); Show when is now that widget's edit.
+      var prior = slot.inspectorRepaint && slot.popupView && slot.popupView.row === ctx.row ? slot.popupView.edited : null;
+      if (prior) prior.forEach(function (key) { if (key !== 'show_when') view.edited.add(key); });
       slot.popupView = view;
       var group = slot.appendChild(document.createElement('div'));
       group.className = 'studio-segmented lg-insp-chips';
