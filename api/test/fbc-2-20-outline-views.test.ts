@@ -9,6 +9,7 @@ import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/
 import { groups } from "../src/public/leadgen/dynamic/l2/after-answer";
 import { L2_KEYS } from "../src/public/leadgen/dynamic/l2/shared/types";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
@@ -42,6 +43,8 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
     const keys = Object.keys(stored);
     db.prepare(`INSERT INTO leadgen_sections (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...Object.values(stored));
     const rendered = miniDocument(await page(db, "/admin/leadgen/sections/" + row.public_id + "/edit?inspector=2"));
+    // FULL-X11: the page's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+    const chunk = await servedWidgetChunk(rendered, env(db));
     const document = miniDocument("<html><body></body></html>");
     // Keep the served panels this section can open. Mini-dom walks its entire tree for each query.
     const content: LeadgenSectionContent = JSON.parse(row.content_json);
@@ -81,7 +84,7 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
       if (!save.disabled && capture.dispatchEvent(new Event("click", { cancelable: true }))) save.click();
     }
     const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, env(db)));
-    const client: Client = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__", {
+    const client: Client = runInNewContext(chunk + "\n;" + SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__", {
       document, fetch, URLSearchParams, setTimeout() {}, clearTimeout() {},
       window: { document, location: { search: "?inspector=2" }, addEventListener() {} },
     });

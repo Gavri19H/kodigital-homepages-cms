@@ -14,6 +14,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import type { ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -440,8 +441,10 @@ describe("Build checklist", () => {
     // the shipped Studio selection, bridge, tab handler, inspector and widget.
     const painters = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping",
       "renderScopeHeader", "updateCanvasToolbar", "emitStudioEvent", "deleteSelectedWithUndo", "afterModelChange", "computeIssues"];
+    // FULL-X11: the page's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
+    const chunk = await servedWidgetChunk(document, env(db));
     const studio = runInNewContext([
-      inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
+      chunk + "\n;", inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
       // The Studio's event registry (studioInspectorClient) that inspectorApi.studio.on writes to; emits stay idle.
       "var studioListeners = Object.create(null);",
       // Include the shipped input bindings, withSectionInputs and STUDIO_SECTION_RECORD used by studio.state().

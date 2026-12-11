@@ -17,7 +17,8 @@ import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { dynInspectorGroups } from "../dynamic/slots";
+import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
@@ -160,13 +161,48 @@ function markValueBoxes(entryId: string, html: string, bindings: Readonly<Record
   return marked.replace(/<\/section>/, slot + "</section>");
 }
 
+// X11 (R13 speed): the panel markup depends only on the catalogue, the spec bindings and the registered widgets and
+// inspector groups (never on the record or the request), so the served page builds it once per set of registrations.
+let servedPanelsMemo: { key: string; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string } | undefined;
+function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
 export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
+  const requested = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
+  let filled: string;
+  if (options.served) {
+    const key = JSON.stringify(requested ?? null), widgets = registeredWidgets(), groups = dynInspectorGroups();
+    if (!servedPanelsMemo || servedPanelsMemo.key !== key || !sameItems(servedPanelsMemo.widgets, widgets)
+      || !sameItems(servedPanelsMemo.groups, groups)) {
+      servedPanelsMemo = { key, widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested) };
+    }
+    filled = servedPanelsMemo.html;
+  } else filled = renderPanels(requested);
+  const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
+  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
+    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
+    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Change it everywhere</button> `
+    + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
+    + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
+    + `<p data-insp-save-status role="status" hidden></p>`;
+  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
+    + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
+    + `<output data-insp-save-label>Save 0 changes</output>`
+    + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
+  // X11: the served page's bootstrap JSON rides in the cached widget chunk file, which fills this element before the
+  // inline script reads it (lazyBootstrapFill).
+  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
+    + `<script type="application/json" id="lg-inspector-bootstrap">${options.served ? "" : inspectorBootstrapJson()}</script>`;
+}
+
+function renderPanels(requestedEntries: readonly string[] | undefined): string {
+  // X7 (ruling C-30): the value anchors join the spec bindings for the widget slots; rows render from the spec.
   const specBindings = mergedBindings();
   const anchors = valueAnchorBindings(specBindings);
   const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), specBindings, anchors);
   const renderControl = createControlRenderer(specBindings);
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
-  const requestedEntries = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   const panels = entries.map((entry, index) => {
@@ -180,24 +216,11 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
   const widgetServerHtml: (def: InspectorWidgetDef, config?: WidgetBinding["config"]) => string = renderWidgetHtml;
-  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
+  return panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
     const def = widgets.get(id);
     const binding = bindings[control];
     return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
   });
-  const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
-  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
-    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
-    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Change it everywhere</button> `
-    + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
-    + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
-    + `<p data-insp-save-status role="status" hidden></p>`;
-  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
-    + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
-    + `<output data-insp-save-label>Save 0 changes</output>`
-    + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
-  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
-    + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
 }
 
 export function inspectorClientScript(): string {
@@ -247,7 +270,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
 (function () {
   var root = document.querySelector('[data-insp-root]');
   var boot = document.getElementById('lg-inspector-bootstrap');
-  if (!root || !boot) return;
+  if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
   var data = JSON.parse(boot.textContent);
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
@@ -1816,7 +1839,7 @@ function lazyWidgetsLoader(url: string | undefined): string {
   }
   function loadLazyWidgets() {
     if (lazyWidgetsLoad || !lazyWidgetIds.length || typeof fetch !== 'function') return lazyWidgetsLoad;
-    lazyWidgetsLoad = fetch(${jsonForScriptTag(url)}, { credentials: 'same-origin' }).then(function (reply) {
+    lazyWidgetsLoad = fetch(lgUrl, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('HTTP ' + reply.status);
       return reply.text();
     }).then(function (file) {
@@ -1838,6 +1861,27 @@ function lazyWidgetsLoader(url: string | undefined): string {
   } else loadLazyWidgets();
   lazyWidgetCode = null;`;
 }
+
+// X11 (R13 speed): the served page's #lg-inspector-bootstrap is empty; the widget chunk file (run just before this
+// script) fills it with the same JSON text (adapter.ts chunkBuild). Only if that file did not run (a failed request)
+// is the same file read once, synchronously, and run as the page would have; its widgets then run from it too
+// (lazyWidgetsLoader), so nothing is fetched twice.
+function lazyBootstrapFill(url: string | undefined): string {
+  return url ? `
+  var lgUrl = ${jsonForScriptTag(url)}, lgX;
+  if (!boot.textContent) lgX = new XMLHttpRequest(), lgX.open('GET', lgUrl, false), lgX.send(), new Function(lgX.responseText)();` : "";
+}
+
+// One bootstrap per set of registered widgets for the chunk file (the catalogue, spec bindings and type maps are static).
+let servedBootstrapMemo: { widgets: readonly InspectorWidgetDef[]; json: string } | undefined;
+function servedBootstrapJson(): string {
+  const widgets = registeredWidgets();
+  if (!servedBootstrapMemo || !sameItems(servedBootstrapMemo.widgets, widgets)) {
+    servedBootstrapMemo = { widgets: widgets.slice(), json: inspectorBootstrapJson() };
+  }
+  return servedBootstrapMemo.json;
+}
+provideChunkBootstrap(servedBootstrapJson);
 
 export function inspectorBootstrapJson(): string {
   const specBindings = mergedBindings();
