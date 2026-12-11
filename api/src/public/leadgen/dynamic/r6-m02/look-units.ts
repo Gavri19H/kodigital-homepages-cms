@@ -52,3 +52,64 @@ export function lookPaths(units: readonly LookUnit[]): string[] {
     return !all.some(function (other) { return other !== path && path.indexOf(other + ".") === 0; });
   });
 }
+
+// FULL-U1 (sweep B1): "Back to the funnel default" clears only look settings, never content the part needs.
+// Each kind's needed paths stay as they are; a path listed with item fields is a content list whose items keep
+// everything but those look fields (a bars chart keeps its bars, each bar loses only its own colour). The section
+// validator requires these: Bars › direction and items (l6/visual-model.ts readBars), Scratch › cover
+// (l3/options.ts scratchOption), Line chart › shape, fill and colour change (readLine), Stuck to the screen › edge
+// (props.dyn.stick.to).
+export const LOOK_RESET_KEEPS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  "part-bars-chart": { "props.bars.direction": [], "props.bars.items": ["colour"] },
+  "part-line-chart": { "props.line.shape": [], "props.line.area": [], "props.line.gradient": [] },
+  "part-scratch": { "props.dyn.scratch.cover": [] },
+  "part-sticky": { "props.dyn.stick.to": [] },
+};
+
+// The paths that make a part this kind (its type-map terms, e.g. "TextBlock?props.dyn.icon_list" → props.dyn.icon_list)
+// plus the content LOOK_RESET_KEEPS names: a reset never removes them, not even as an emptied parent.
+export function lookResetKeeps(entryId: string, typeMap: Readonly<Record<string, string>>): string[] {
+  var keeps: string[] = [];
+  function add(path: string) { if (path && keeps.indexOf(path) === -1) keeps.push(path); }
+  Object.keys(typeMap).forEach(function (key) {
+    var at = key.indexOf("?");
+    if (typeMap[key] !== entryId || at === -1) return;
+    key.slice(at + 1).split("&").forEach(function (term) {
+      if (term.charAt(0) === "!") return;
+      var equals = term.indexOf("=");
+      add(equals === -1 ? term : term.slice(0, equals));
+    });
+  });
+  Object.keys(LOOK_RESET_KEEPS[entryId] || {}).forEach(add);
+  return keeps;
+}
+
+// What a reset clears on this record: every look path except the kept ones and their ancestors; a kept list's
+// items lose only their look fields. Written in ES5: embedded in the editor (widgets/r6/m02.ts).
+export function lookResetPaths(
+  paths: readonly string[], keeps: readonly string[], itemFields: Readonly<Record<string, readonly string[]>>,
+  record: unknown,
+): string[] {
+  function read(path: string): unknown {
+    return path.split(".").reduce(function (parent: unknown, key) {
+      return parent !== null && typeof parent === "object" && Object.prototype.hasOwnProperty.call(parent, key)
+        ? (parent as Record<string, unknown>)[key] : undefined;
+    }, record);
+  }
+  var out: string[] = [];
+  paths.forEach(function (path) {
+    var kept = keeps.some(function (keep) { return keep === path || keep.indexOf(path + ".") === 0; });
+    if (!kept) { out.push(path); return; }
+    var fields = itemFields[path];
+    var list = fields && fields.length ? read(path) : undefined;
+    if (!Array.isArray(list)) return;
+    list.forEach(function (item, index) {
+      fields!.forEach(function (field) {
+        if (item !== null && typeof item === "object" && Object.prototype.hasOwnProperty.call(item, field)) {
+          out.push(path + "." + index + "." + field);
+        }
+      });
+    });
+  });
+  return out;
+}

@@ -223,7 +223,10 @@ export const part: EntrySpecPart = {
     ...block('[data-lg-tab-panel="region"] .card', ["region_rules"], who("Region rules")),
     // The catalogue supplies no select options here. Keep the existing time zone
     // picker and the fallback offer search (the submitted ID is a hidden input).
-    ...block("#lg-edit-cap-timezone", ["cap_timezone"], who("Day ends at")),
+    // FULL-U1 (sweep SB-1): "Day ends at" belongs to the lead offer row with Daily cap / Cap / Count (owner
+    // "lead-offer", one PATCH): the moved picker's own value is that row's cap_timezone, never the old form's.
+    [who("Day ends at")]: { kind: "widget", widget: "offers-legacy", owner: "lead-offer",
+      config: { selector: "#lg-edit-cap-timezone", value: "cap_timezone" }, owns: ["cap_timezone"], covers: [who("Day ends at")] },
     ...block("#lg-cap-conditional fieldset", ["cap_fallback_offer_id", "cap_fallback_url"],
       who("When capped, show instead"), who("Or send to this link")),
 

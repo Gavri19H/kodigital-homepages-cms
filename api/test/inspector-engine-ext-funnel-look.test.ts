@@ -249,19 +249,18 @@ describe("Look for the whole funnel", () => {
     expect(ui.feedback()).toContain(saved);
   });
 
-  it("shows the theme validator's specific reason for a part-only Text link look", async () => {
+  // FULL-U1 (sweep B2 ii): a part-only Text link look is never sent (the theme gate refuses it); the reason is shown.
+  it("never sends a part-only Text link look; says which looks the funnel default can store", async () => {
     const ui = page(withLook("Button"));
     const original = structuredClone(ui.part);
     ui.field("style/look").querySelectorAll("[data-insp-option]")
       .find(option => option.getAttribute("data-insp-option") === "Text link")!.click();
     ui.button(useLook)!.click();
     await nextTurn();
-    expect(ui.puts()).toHaveLength(1);
-    const { theme_json } = ui.puts()[0]!.body as { theme_json: ThemeJson };
-    expect(theme_json.button_defaults?.fill).toBe("text_link");
-    const error = validateTheme(theme_json).problems.find(problem => problem.severity === "error" && problem.path.endsWith("button_defaults.fill"));
-    expect(error?.message).toContain("Outline");
-    expect(ui.feedback()).toContain(error!.message);
+    expect(ui.puts()).toHaveLength(0);
+    expect(ui.confirm).not.toHaveBeenCalled();
+    expect(validateTheme({ button_defaults: { fill: "text_link" } } as unknown as ThemeJson).theme).toBeNull();
+    expect(ui.feedback()).toContain("the funnel default is Filled, Outline or Soft");
     expect(ui.feedback()).not.toContain(saved);
     expect(await ui.provider.read()).toEqual(ui.theme);
     expect(ui.stored()).toEqual(ui.theme);

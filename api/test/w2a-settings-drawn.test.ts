@@ -2,6 +2,7 @@
 // never drew (evidence B/R4/B2-1b gaps.md): the hidden progress row beside
 // Back, text Alignment Centre, and Picture corners Rounded. Node shapes are the
 // stored ones (public /lg/walk HTML and prod-snapshot-3 leadgen_sections).
+import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderComponent } from "../src/public/leadgen/components/presets";
@@ -54,8 +55,11 @@ type El = { hidden: boolean; classList: { contains(name: string): boolean }; get
 declare const document: { querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El> };
 declare function getComputedStyle(el: El): { textAlign: string; borderTopLeftRadius: string; visibility: string };
 
+// Chromium runs only where its browser is installed (the local gate); the CI runner installs none, so the
+// Chromium checks skip there, as every other resource-gated test here does (describe/it.skipIf on existsSync).
+const hasBrowser = existsSync(chromium.executablePath());
 let browser: Browser;
-beforeAll(async () => { browser = await chromium.launch(); });
+beforeAll(async () => { if (hasBrowser) browser = await chromium.launch(); });
 afterAll(async () => { await browser?.close(); });
 
 async function measure<T>(width: number, html: string, probe: () => T): Promise<T> {
@@ -82,7 +86,7 @@ describe("text Alignment draws on a themed funnel", () => {
     }
   });
 
-  it.each([390, 1280])("Chromium %ipx: each line computes text-align center", async width => {
+  it.skipIf(!hasBrowser).each([390, 1280])("Chromium %ipx: each line computes text-align center", async width => {
     const html = `<div style="width:100%">${TEXTS.map(node => renderComponent(node, themed())).join("")}</div>`;
     const aligns = await measure(width, html, () =>
       Array.from(document.querySelectorAll("[data-question-id]")).map(el => getComputedStyle(el).textAlign));
@@ -100,7 +104,7 @@ describe("Picture corners draw on a themed funnel with no Shapes corner", () => 
     expect(renderComponent(strip(PICTURE, "design_overrides"), themed())).not.toContain("border-radius");
   });
 
-  it.each([390, 1280])("Chromium %ipx: the picture computes an 8px radius", async width => {
+  it.skipIf(!hasBrowser).each([390, 1280])("Chromium %ipx: the picture computes an 8px radius", async width => {
     const html = renderComponent(PICTURE, themed()).replace(/ src="[^"]*"| srcset="[^"]*"/g, "")
       .replace("<img ", '<img width="300" height="200" ');
     const radius = await measure(width, html, () => getComputedStyle(document.querySelector("img")!).borderTopLeftRadius);
@@ -158,18 +162,18 @@ describe("a hidden progress row beside Back", () => {
     }
   }
 
-  it.each([390, 1280])("Chromium %ipx: with Back showing, only Back stays; the bars take no space", async width => {
+  it.skipIf(!hasBrowser).each([390, 1280])("Chromium %ipx: with Back showing, only Back stays; the bars take no space", async width => {
     const row = await boot(width, true);
     expect(row).toMatchObject({ withBack: true, hidden: true, barsHeight: 0, backVisible: true });
   });
 
-  it.each([390, 1280])("Chromium %ipx: with Back hidden too, the whole row takes no space", async width => {
+  it.skipIf(!hasBrowser).each([390, 1280])("Chromium %ipx: with Back hidden too, the whole row takes no space", async width => {
     const row = await boot(width, false);
     expect(row).toMatchObject({ withBack: true, hidden: true, regionHeight: 0 });
   });
 
   // R6-INT: W2-J's per-screen Back hide on the same screen counts as Back hidden: the row takes no space.
-  it.each([390, 1280])("Chromium %ipx: with Back hidden on this screen (Screen settings), the whole row takes no space", async width => {
+  it.skipIf(!hasBrowser).each([390, 1280])("Chromium %ipx: with Back hidden on this screen (Screen settings), the whole row takes no space", async width => {
     const row = await boot(width, true, true);
     expect(row).toMatchObject({ withBack: true, hidden: true, regionHeight: 0, backVisible: false });
   });

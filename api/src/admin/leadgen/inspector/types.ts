@@ -128,6 +128,8 @@ export interface WidgetBinding extends BindingTarget {
   widget: WidgetId;
   covers: readonly ControlId[];
   owns: readonly string[];
+  /** FULL-U1: paths a removal never prunes as an emptied parent (the funnel-look reset, engine clearPaths). */
+  keeps?: readonly string[];
   config?: Readonly<Record<string, unknown>> & {
     /** For legacy-dom, map each covered sibling id to a Studio control or editor subtree inside this use's roots.
      *  A segmented group exposes its choices in catalogue order. The binding's own row hosts the original roots. */

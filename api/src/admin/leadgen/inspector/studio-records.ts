@@ -1,7 +1,8 @@
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
-import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
+import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { embedFn } from "../embed-fn";
 import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
@@ -70,11 +71,32 @@ export const STUDIO_SECTION_RECORD = `
     state.section_settings_loaded = true;
   }`;
 
+// FULL-U1 (sweep SB-2): the progress PUT body. The first named step creates the steps group, which the progress
+// gate reads whole (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens): those two start as
+// their defaults (No, no screens); a stored value is kept and a record without steps is sent as it is. ES5: embedded.
+export function progressWriteBody(record: Record<string, any>): Record<string, any> {
+  var sections = record && record.sections;
+  if (!sections || typeof sections !== "object" || !Array.isArray(sections.segments) || !sections.segments.length) return record;
+  if (typeof sections.hide_unmapped === "boolean" && sections.hide_on !== undefined) return record;
+  var body = JSON.parse(JSON.stringify(record));
+  if (typeof body.sections.hide_unmapped !== "boolean") body.sections.hide_unmapped = false;
+  if (body.sections.hide_on === undefined) body.sections.hide_on = [];
+  return body;
+}
+
 /** V2 section Studio controls and lazy remote owner records. */
 export function studioRecordsScript(): string {
   const looks = Object.fromEntries(CATALOGUE.filter(entry => Object.hasOwn(FUNNEL_DEFAULT_TARGETS, entry.id)).map(entry => [
     entry.id, { name: entry.name.toLowerCase(),
-      targets: FUNNEL_DEFAULT_TARGETS[entry.id]!.map(({ from, path, clears }) => ({ from, path, clears })) },
+      targets: FUNNEL_DEFAULT_TARGETS[entry.id]!.map(({ from, path, clears }) => ({
+        from, path, clears,
+        // FULL-U1 (sweep B2, ruling C-34): on a funnel that uses a saved theme the default is written to that theme;
+        // its button fill lives in button_style (ThemeRecord), every other key under the same path.
+        saved: path === "button_defaults.fill" ? "button_style.fill" : path,
+        // The values the funnel-wide default can store (theme.ts THEME_BUTTON_STYLES); a part look outside them
+        // (Text link) is never sent.
+        ...(path === "button_defaults.fill" ? { values: [...THEME_BUTTON_STYLES] } : {}),
+      })) },
   ]));
   return String.raw`
 (function () {
@@ -685,8 +707,9 @@ export function studioRecordsScript(): string {
     return copy;
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
+  var savedThemeRecord = null;
   function registerSavedTheme() {
-    register('theme', {
+    savedThemeRecord = register('theme', {
       label: 'Saved theme',
       method: function (row) { return funnelOwnTheme(row) ? 'PUT' : 'PATCH'; },
       url: function (row) { return funnelOwnTheme(row) ? funnelUrl(row, 'theme') : savedThemeUrl(row); },
@@ -801,13 +824,49 @@ export function studioRecordsScript(): string {
       Object.keys(body.fields || {}).forEach(function (key) { reasons.push(body.fields[key]); });
       lookMessage(reasons.length ? reasons.join(' ') : error.message || String(error));
     }
+    function promoteToSavedTheme(look, values, reference) {
+      return Promise.resolve(savedThemeRecord.read()).then(function (theme) {
+        if (!theme) throw new Error(savedThemeRecord.why);
+        var paths = [];
+        if (!own(theme, 'id')) {
+          // The saved theme is gone: the funnel's own theme replaces the dangling reference (as its own style rows do).
+          var inline = JSON.parse(JSON.stringify(reference));
+          delete inline.theme_id;
+          paths.push('theme_id');
+          look.targets.forEach(function (target) {
+            if (copyPath(inline, values, target.path.split('.'), 0)) paths.push(target.path);
+          });
+          return Promise.resolve(funnelTheme.write(inline, paths)).then(function () {
+            inspector.records('funnel-theme', funnelTheme);
+          });
+        }
+        var next = JSON.parse(JSON.stringify(theme));
+        look.targets.forEach(function (target) {
+          var keys = target.path.split('.');
+          var value = own(values, keys[0]) ? values[keys[0]][keys[1]] : undefined;
+          // A part with no value of its own already draws the theme's default: that key stays as it is.
+          if (value === undefined) return;
+          var saved = target.saved.split('.');
+          var edited = {};
+          edited[saved[0]] = {};
+          edited[saved[0]][saved[1]] = value;
+          if (copyPath(next, edited, saved, 0)) paths.push(target.saved);
+        });
+        if (!paths.length) return;
+        return Promise.resolve(savedThemeRecord.write(next, paths)).then(function () {
+          inspector.records('theme', savedThemeRecord);
+        });
+      });
+    }
     inspector.action('look-funnel-reset', resetLook);
     inspector.action('look-funnel-default', function (ctx) {
       // Both captions belong to one catalogue control. C5 dispatch includes the clicked caption.
       if (ctx.caption === 'Back to the funnel default') return resetLook(ctx);
       var look = partLook(ctx);
-      if (!look || !window.confirm('Use this look for every ' + look.name + ' in this funnel? Parts that set their own look keep it.')) return;
+      if (!look) return;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-look-funnel-note]'), function (note) { note.parentNode.removeChild(note); });
       var values = {};
+      var unstorable = false;
       try {
         // Studio Save can install a collected clone before the open panel receives it.
         var selected = ctx.studio && typeof ctx.studio.selected === 'function' && ctx.studio.selected();
@@ -820,11 +879,37 @@ export function studioRecordsScript(): string {
           values[group][keys[1]] = target.from.split('.').reduce(function (record, key) {
             return own(record, key) ? record[key] : undefined;
           }, part);
+          if (target.values && values[group][keys[1]] !== undefined && target.values.indexOf(values[group][keys[1]]) === -1) {
+            unstorable = true;
+          }
         });
       } catch (error) { lookFailure(error); return; }
+      // FULL-U1 (sweep B2 ii): only a look the funnel default can store is offered for every part (never a refused write).
+      if (unstorable) {
+        var why = 'A text link can\'t be the look for every ' + look.name + ': the funnel default is Filled, Outline or Soft. Pick one of those looks, then use it for every ' + look.name + '.';
+        lookMessage(why);
+        // Shown under the buttons too, where the person pressed.
+        Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control="' + ctx.controlId + '"]'), function (field) {
+          if (field.closest('[hidden]') || (field.getClientRects && !field.getClientRects().length)) return;
+          var note = field.querySelector('[data-look-funnel-note]');
+          if (!note) {
+            note = document.createElement('p');
+            note.className = 'form-help';
+            note.setAttribute('role', 'status');
+            note.setAttribute('data-look-funnel-note', '');
+            field.appendChild(note);
+          }
+          note.textContent = why;
+        });
+        return;
+      }
+      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? Parts that set their own look keep it.')) return;
       // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
       promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
         if (!record) throw new Error(funnelTheme.why);
+        // FULL-U1 (sweep B2 i, ruling C-34): a funnel that uses a saved theme ({theme_id} alone) takes the default on
+        // that theme (the theme's own shared-change question first); a saved theme deleted since is no saved theme.
+        if (own(record, 'theme_id')) return promoteToSavedTheme(look, values, record);
         var next = JSON.parse(JSON.stringify(record));
         var paths = [];
         look.targets.forEach(function (target) {
@@ -957,6 +1042,10 @@ export function studioRecordsScript(): string {
     label: 'Progress settings',
     url: function (row) { return quoteUrl(row, 'l6/progress'); },
     read: function (body) { return body.settings || {}; },
+    // FULL-U1 (sweep SB-2): the first named step creates the steps group, which the progress gate reads whole
+    // (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens). Those two start as their
+    // defaults (No, no screens); a stored value is kept.
+    body: ${embedFn(progressWriteBody)},
     saved: function (body) { return body; }
   });
   register('quote-area:flow', {

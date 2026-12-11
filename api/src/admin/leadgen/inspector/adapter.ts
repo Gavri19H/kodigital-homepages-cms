@@ -161,12 +161,21 @@ export function widgetClientTable(lazy = false): string {
     slot.inspectorBlockedSave = moved && save;
     var message = showError(slot, title, 'save', document.getElementById('lg-section-error'),
       reason + (moved ? ' Reselect the part to try again.' : ''));
+    // FULL-U4 (sweep B3b): the page alert names this field until the field reads again (collectedField).
+    slot.inspectorPageError = message;
     var failure = new Error(message);
     failure.name = 'InspectorSaveError';
     return failure;
   }
   function collectedField(slot) {
     clearFieldError(slot);
+    // FULL-U4 (sweep B3b): once the half-filled field reads (e.g. Show when's condition gets its field), its reason
+    // leaves the page alert — never a stale red message over a valid field. Other messages stay.
+    if (slot.inspectorPageError) {
+      var pageAlert = document.getElementById('lg-section-error');
+      if (pageAlert && pageAlert.textContent === slot.inspectorPageError) { pageAlert.textContent = ''; pageAlert.hidden = true; }
+      slot.inspectorPageError = null;
+    }
     if (slot.inspectorBlockedSave) {
       slot.inspectorBlockedSave.disabled = false;
       slot.inspectorBlockedSave = null;
@@ -837,6 +846,9 @@ export function widgetClientTable(lazy = false): string {
         Object.defineProperty(ctx, 'changed', { value: slot.inspectorChanged, configurable: true });
         try { impl.collect(record, slot, ctx); }
         catch (error) {
+          // FULL-U4 (sweep B3b): a nested widget (Create account's Show when draws the funnel-screen rule editor) has
+          // already named its field and reason; keep that one message ("Could not save “X”. <reason>"), not twice.
+          if (error && error.name === 'InspectorSaveError') { slot.inspectorPageError = error.message; throw error; }
           throw saveError(slot, impl.title || ctx.controlId,
             failureReason(error, 'The edited settings could not be read. Check this control and try again.'));
         }

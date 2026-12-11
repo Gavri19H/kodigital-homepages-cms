@@ -557,7 +557,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function scalarValue(binding, record, path) {
     var stored = readPath(record, path);
-    var value = stored === undefined ? binding.absentOption : stored;
+    // FULL-U1 (sweep SB-3): a number column stored as null (a row's "none", e.g. the split's Fill from offer) shows
+    // its absent choice, as an absent key does, so picking that choice is no change.
+    var value = stored === undefined || (stored === null && binding.number && binding.absentOption !== undefined && !binding.valueMap)
+      ? binding.absentOption : stored;
     var custom = false;
     if (binding.valueMap && !binding.presence) {
       var base = stored;
@@ -1494,7 +1497,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     Object.keys(providers).forEach(function (name) {
       var owner = providers[name];
       if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) {
-        var result = collectOwner(owner);
+        // FULL-U3 (SB-7): a half-filled edit (Back to a chosen screen before the screen is picked, a new condition
+        // before its field) is shown on its field (adapter.ts saveError) and reported by Save (saveOwner); a reader
+        // asking what changed (the Studio's Save state, the canvas draft) skips it instead of throwing out of the page.
+        var result;
+        try { result = collectOwner(owner); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
         if (result) changed.push(result);
       }
     });
@@ -1672,7 +1682,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
     historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
   }
-  function clearPaths(paths) {
+  // FULL-U1: keeps — paths the clear never removes as an emptied parent (what makes the part its kind).
+  function clearPaths(paths, keeps) {
     if (!primary || primaryOwner !== 'part' || !paths.length) return;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var current = draftRecord(primary);
@@ -1683,6 +1694,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var id = 'clear:' + JSON.stringify(paths);
     if (!primary.clears) primary.clears = Object.create(null);
     primary.clears[id] = { kind: 'widget', widget: id, covers: [id], owns: paths.slice() };
+    if (keeps && keeps.length) primary.clears[id].keeps = keeps.slice();
     touch(state, id);
     if (lastCollected) lastCollected.touched.add(id);
     primary.draft = null;

@@ -429,10 +429,16 @@ registerInspectorWidget({
               delete dyn.answer_motion.lookup_fills_boxes;
               cleanupEmpty(dyn, 'answer_motion');
             }
-            if (dyn.input_look && next.format !== 'street_address') {
-              delete dyn.input_look.layout_boxes;
+            // FULL-U4 (sweep B6): the box settings that only one kind allows (l1/inputs.ts: layout of the boxes =
+            // Address, Clear (×) button = Date, thousands separators = Amount; Show the town = ZIP) leave with that kind,
+            // so switching kind never saves a setting the new kind refuses and has no control for.
+            if (dyn.input_look) {
+              if (next.format !== 'street_address') delete dyn.input_look.layout_boxes;
+              if (next.type !== 'DateQuestion') delete dyn.input_look.clear_button_box;
+              if (next.type !== 'CurrencyInputQuestion') delete dyn.input_look.format;
               cleanupEmpty(dyn, 'input_look');
             }
+            if (dyn.zip_town && next.type !== 'ZIPInputQuestion') delete dyn.zip_town;
             cleanupEmpty(selected.props, 'dyn');
           }
           api.studio.swapType(selected, next);

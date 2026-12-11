@@ -242,6 +242,33 @@ function nativeOwnersScript(page: NativePage): string {
         select.appendChild(copy);
       });
     });
+    // FULL-U1 (sweep SB-3): Fill from offer — the page keeps an offer id in a number box, so its choices are this
+    // split's offers (GET /auctions/:id/offers, as the page's own offers table reads them), and it opens on the stored
+    // offer, or on "All remaining" when none is stored. Nothing is written until a different choice is picked.
+    var fillControl = host.querySelector('[data-insp-control$="/fill-from-offer"]');
+    var fillSelect = fillControl && fillControl.querySelector('select[data-insp-input]');
+    if (fillSelect && ids.auction) {
+      var fillPicked = false;
+      fillSelect.addEventListener('change', function () { fillPicked = true; });
+      Promise.all([
+        request(api + '/auctions/' + encodeURIComponent(ids.auction) + '/offers'),
+        request(api + '/auctions/' + encodeURIComponent(ids.auction))
+      ]).then(function (replies) {
+        var seen = {};
+        ((replies[0] && replies[0].items) || []).forEach(function (item) {
+          if (!item || item.offer_id == null || seen[item.offer_id]) return;
+          seen[item.offer_id] = true;
+          if (Array.prototype.some.call(fillSelect.options, function (o) { return o.value === String(item.offer_id); })) return;
+          var option = document.createElement('option');
+          option.value = String(item.offer_id);
+          option.textContent = item.offer_name || ('Offer ' + item.offer_id);
+          fillSelect.appendChild(option);
+        });
+        // The stored offer was drawn before its option existed: show it now (a null shows "All remaining", engine.ts).
+        var stored = replies[1] && replies[1].backfill_source_offer_id;
+        if (!fillPicked && stored != null && stored !== 0) fillSelect.value = String(stored);
+      }, function () {});
+    }
   }
 
   // One cached readout per describe: the provider returns what it has and re-registers itself when a load finishes.
@@ -464,6 +491,9 @@ function nativeAfterHostScript(page: NativePage): string {
     Array.prototype.forEach.call(form.querySelectorAll(scope ? scope + 'input, ' + scope + 'select, ' + scope + 'textarea' : 'input, select, textarea'), function (el) {
       var slot = el.closest('[data-insp-widget-slot="offers-legacy"]');
       if (!slot || el.type === 'file' || el.closest('dialog, [role="dialog"]')) return;
+      // FULL-U1 (sweep SB-1): a moved picker that is a column of an inspector record (Day ends at → the lead offer
+      // row) saves with that record, never as an edit of the page's own form.
+      if (slot.hasAttribute('data-offers-legacy-record')) return;
       fields.push({ el: el, text: (el.name || el.id || '') + '=' + (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value) });
     });
     return fields;

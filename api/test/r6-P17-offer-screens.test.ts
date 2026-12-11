@@ -23,7 +23,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
 
 const P17 = JSON.parse(readFileSync(
-  "/Users/guyhaikov/a2z-workspaces/kodigital-homepages-cms-dynfunnel-evidence/B/R6/full-editor-plan/briefs/slice-ids.json", "utf8",
+  new URL("./fixtures/r6-slice-ids.json", import.meta.url), "utf8",
 )).P17 as string[];
 const ENTRIES = ["scr-traffic-split", "scr-lead-offer", "scr-lead-offers-split", "scr-product-offer", "scr-product-offer-split"];
 

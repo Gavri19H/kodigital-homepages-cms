@@ -22,7 +22,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
 
 const SNAP = new URL("./fixtures/prod-config-fixture/", import.meta.url);
-const PLAN = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/B/R6/full-editor-plan/briefs/slice-ids.json", import.meta.url);
+const PLAN = new URL("./fixtures/r6-slice-ids.json", import.meta.url);
 const haveSnapshot = existsSync(new URL("leadgen_sections.json", SNAP));
 type Row = { id: number; public_id: string; content_json: string };
 const sections: Row[] = haveSnapshot ? JSON.parse(readFileSync(new URL("leadgen_sections.json", SNAP), "utf8")) : [];

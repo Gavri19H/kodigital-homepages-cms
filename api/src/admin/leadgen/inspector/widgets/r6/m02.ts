@@ -8,7 +8,10 @@
 // From a funnel (quote_id) the funnel is that one; from the Sections list (ruling C-9) it is the funnel that uses the
 // section, or the one the person picks when several do. The widget never writes on its own: open + Save writes nothing.
 import { embedFn } from "../../../embed-fn";
-import { lookPaths, lookUnitsFor } from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
+import {
+  LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
+} from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
+import { M02_LOOK_ENTRIES, M02_TYPE_MAP } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../../public/leadgen/designs/theme";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../../adapter";
@@ -16,6 +19,13 @@ import { registerInspectorWidget } from "../../adapter";
 export const WIDGET_ID = "r6-m02";
 export const USE_CAPTION = "Use this look for every part of this kind";
 export const RESET_CAPTION = "Back to the funnel default";
+
+// FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
+// only their look fields (LOOK_RESET_KEEPS).
+const RESET_KEEPS = Object.fromEntries(M02_LOOK_ENTRIES.map(entry => [entry, {
+  keeps: lookResetKeeps(entry, M02_TYPE_MAP),
+  items: Object.fromEntries(Object.entries(LOOK_RESET_KEEPS[entry] ?? {}).filter(([, fields]) => fields.length)),
+}]));
 
 const html = () => `<div class="lg-insp-m02">`
   + `<p class="form-help" data-m02-default role="status">Loading the funnel…</p>`
@@ -36,6 +46,8 @@ registerInspectorWidget({
     script: `
   var m02UnitsFor = ${embedFn(lookUnitsFor)};
   var m02PathsOf = ${embedFn(lookPaths)};
+  var m02ResetPathsOf = ${embedFn(lookResetPaths)};
+  var m02Keeps = ${jsonForScriptTag(RESET_KEEPS)};
   var m02Lists = new Map();
   var m02RoleLabels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
   function m02Own(record, key) { return record != null && Object.prototype.hasOwnProperty.call(record, key); }
@@ -137,7 +149,7 @@ registerInspectorWidget({
         ? 'Funnel default in ' + target.name + ': ' + (said || 'set') + '.'
         : target.name + ' has no funnel default for ' + kind + ' yet: each ' + kind + ' uses its own look.';
     }
-    var own = view.record && view.paths.some(function (path) { return m02Read(view.record, path) !== undefined; });
+    var own = view.record && m02Resets(view, view.record).some(function (path) { return m02Read(view.record, path) !== undefined; });
     view.part.textContent = !view.paths.length ? 'This part has no look settings yet.'
       : own ? 'This part sets its own look.' : 'This part follows the funnel default.';
     m02Enable(view.use, !!target, view.funnels && !view.funnels.length ? 'No funnel uses this section yet.' : 'Pick a funnel first.');
@@ -225,13 +237,26 @@ registerInspectorWidget({
       m02Show(slot);
     }, function (error) { m02Note(view, 'Could not save the funnel default. ' + error.message); });
   }
+  // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
+  // or content it needs (a bars chart's bars and direction, a scratch card's cover).
+  function m02Resets(view, record) {
+    var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
+    return m02ResetPathsOf(view.paths, plan.keeps, plan.items, record);
+  }
   function m02Reset(slot) {
     var view = slot.m02;
     var current = view.record && m02CurrentPart(view);
-    var own = current && view.paths.some(function (path) { return m02Read(current, path) !== undefined; });
+    var paths = current ? m02Resets(view, current) : [];
+    var own = paths.some(function (path) { return m02Read(current, path) !== undefined; });
     if (!own) { m02Note(view, 'This part already follows the funnel default.'); return; }
-    window.__LG_INSPECTOR__.clearPaths(view.paths.slice());
-    m02Note(view, 'This part now follows the funnel default. Save to keep it.');
+    var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
+    window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
+    var kept = view.units.filter(function (unit) {
+      return !m02ResetPathsOf(unit.paths, plan.keeps, {}, current).length &&
+        unit.paths.some(function (path) { return m02Read(current, path) !== undefined; });
+    }).map(function (unit) { return unit.label.toLowerCase(); });
+    m02Note(view, 'This part now follows the funnel default' + (kept.length
+      ? ' (it keeps its own ' + kept.join(' and ') + ': every ' + view.name.toLowerCase() + ' needs one)' : '') + '. Save to keep it.');
     view.record = m02CurrentPart(view);
     m02Show(slot);
   }

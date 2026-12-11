@@ -2,6 +2,7 @@
 // stretched them to 1280 px, so "09 / minutes" were drawn at the page's left edge outside the 430 px card.
 // R6-INT: the reset is served on dynamic pages only (serve.ts, after the chrome), so the classic stylesheet
 // keeps its pinned bytes (fbc-8a-* saved-theme pins).
+import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { DEFAULT_FUNNEL_SCOPE, funnelChromeCss, stuckLayoutResetCss } from "../src/public/leadgen/designs/default-funnel/styles";
@@ -15,8 +16,11 @@ declare const document: { querySelector(selector: string): { getBoundingClientRe
 const tokens = theme.resolveTokens(getFunnelDesign(), { palette: { page_background: "#1C1F2F" } });
 const chrome = funnelChromeCss(tokens.design, DEFAULT_FUNNEL_SCOPE, { frameRegions: true });
 
+// Chromium runs only where its browser is installed (the local gate); the CI runner installs none, so the
+// Chromium checks skip there, as every other resource-gated test here does (describe/it.skipIf on existsSync).
+const hasBrowser = existsSync(chromium.executablePath());
 let browser: Browser;
-beforeAll(async () => { browser = await chromium.launch(); });
+beforeAll(async () => { if (hasBrowser) browser = await chromium.launch(); });
 afterAll(async () => { await browser?.close(); });
 
 it("keeps the classic stylesheet free of the dynamic-only stuck-part rule", () => {
@@ -25,7 +29,7 @@ it("keeps the classic stylesheet free of the dynamic-only stuck-part rule", () =
   expect(stuckLayoutResetCss(getFunnelDesign().breakpoints)).toContain("[data-lg-stick]");
 });
 
-it("Chromium 1280px: Columns inside a part stuck to the screen keep the card's width; top-level Columns take the page", async () => {
+it.skipIf(!hasBrowser)("Chromium 1280px: Columns inside a part stuck to the screen keep the card's width; top-level Columns take the page", async () => {
   const cols = (id: string) => `<div class="lg-columns" id="${id}" style="grid-template-columns:1fr 1fr"><div>09</div><div>minutes</div></div>`;
   // Walk 38: the stuck Group is a stretched vertical stack, which the page-width rule otherwise reaches through.
   const body =

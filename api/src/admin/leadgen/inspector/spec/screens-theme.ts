@@ -1880,8 +1880,7 @@ function pageFrameClientScript(): string {
     });
     ${frameListClientScript(personas)}
     Object.keys(lists).forEach(wireList);
-    inspector.on('populate', function () {
-      endMediaPick();
+    function paintStored() {
       if (panel.hidden || !slot(imageId).frameState) return;
       paintDefaults(false);
       var align = read(effective(), 'section_slot.align') || 'center';
@@ -1894,6 +1893,18 @@ function pageFrameClientScript(): string {
       paintChoices(whereChips, back, positions, true);
       refreshLists.forEach(function (refresh) { refresh(); });
       preview.hidden = true;
+    }
+    inspector.on('populate', function () {
+      endMediaPick();
+      paintStored();
+    });
+    // FULL-U3 (SB-6): the frame record arrives after the panel's populate (a secondary owner). Repaint once its
+    // inputs hold the stored values, so Back button › Where shows the stored position.
+    var storedQueued = false;
+    panel.addEventListener('lg:frame-populated', function () {
+      if (storedQueued) return;
+      storedQueued = true;
+      Promise.resolve().then(function () { storedQueued = false; paintStored(); });
     });
   }());`;
 }
@@ -2200,6 +2211,13 @@ function frameListClientScript(personas: Record<string, string>): string {
       function decorateRows() { selectRow(selectedRow && selectedRow.parentNode === box ? selectedRow : null); }
       inspector.on('populate', decorateRows);
       if (window.MutationObserver) new window.MutationObserver(decorateRows).observe(box, { childList: true });
+      // FULL-U1 (sweep SB-4): the logos strip's own settings live on the strip, not on a row: with no logo row the
+      // list never redraws after the frame record loads, so they are read again whenever their tab is opened.
+      if (strip) document.addEventListener('click', function (event) {
+        var tab = event.target.closest && event.target.closest('[data-insp-tab-btn]');
+        var view = tab && field(id).closest('[data-insp-entry]');
+        if (view && view.contains(tab)) setTimeout(decorateRows, 0);
+      });
 
       Object.keys(list.details).forEach(function (detailId) {
         var detail = list.details[detailId], view = field(detailId);

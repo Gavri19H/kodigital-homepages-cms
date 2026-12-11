@@ -5954,15 +5954,31 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
     fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', fields: collectFunnelSettings(), saved: s };
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
-    if (save) { save.disabled = false; }
+    if (save) { save.disabled = false; }${inspectorHost ? `
+    // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
+    var fsTitle = fsById('lg-funnel-settings-title');
+    if (fsTitle && fsettingsInline()) { fsTitle.textContent = 'Funnel settings · ' + (f.name || ''); }` : ""}
     show(fsettingsEl);
-  }
+  }${inspectorHost ? `
+  function fsettingsInline() { return !!(fsettingsEl && fsettingsEl.closest && fsettingsEl.closest('[data-insp-widget-slot]')); }
+  // FULL-U2 (SA-1): the settings panel shows the dialog in place, open on the default funnel (the board's card menu
+  // "Funnel settings" opens it for another funnel and brings its tab forward).
+  window.__lgFunnelSettingsInline = function (el) {
+    if (el !== fsettingsEl || fsettings) { return; }
+    var fs = orderedFunnels(); var pick = null; var i;
+    for (i = 0; i < fs.length; i++) { if (fs[i].is_default) { pick = fs[i]; break; } }
+    pick = pick || fs[0];
+    if (pick) { openFunnelSettings(pick.public_id); }
+  };` : ""}
   function closeFunnelSettings() {
     if (fsettings && fsettings.writing) { return; }
     var px = fsById('lg-funnel-meta-pixel');
-    if (fsettings && px) { px.value = fsettings.pixel; }
+    if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
+    // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
+    var inlinePub = fsettingsInline() && fsettings && fsettings.funnel;` : ""}
     fsettings = null;
-    hide(fsettingsEl);
+    hide(fsettingsEl);${inspectorHost ? `
+    if (inlinePub) { openFunnelSettings(inlinePub); }` : ""}
   }
   function collectFunnelSettings() {
     var payload = {};
@@ -7389,7 +7405,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (action === 'move-left') { moveFunnel(ctx.funnelPub, 'left'); return; }
     if (action === 'move-right') { moveFunnel(ctx.funnelPub, 'right'); return; }
     if (action === 'delete') { deleteFunnel(ctx.funnelPub); return; }
-    if (action === 'funnel-settings') { openFunnelSettings(ctx.funnelPub); return; }
+${inspectorHost ? `    if (action === 'funnel-settings') {
+      openFunnelSettings(ctx.funnelPub);
+      // FULL-U2 (SA-1): in the settings panel the dialog is drawn on its own tab; bring that tab forward.
+      var fsTab = fsettingsInline() && fsettingsEl.closest('[data-insp-tab]');
+      var fsEntry = fsTab && fsTab.closest('[data-insp-entry]');
+      var fsBtn = fsEntry && fsEntry.querySelector('[data-insp-tab-btn="' + fsTab.getAttribute('data-insp-tab') + '"]');
+      if (fsBtn) { fsBtn.click(); }
+      return;
+    }` : `    if (action === 'funnel-settings') { openFunnelSettings(ctx.funnelPub); return; }`}
     if (action === 'remove') {
       if (ctx.chip && ctx.chip.getAttribute('data-chip-scope') === 'shared') { removeSharedChip(ctx.chip); }
       else if (ctx.chip) { removeFunnelChip(ctx.chip); }

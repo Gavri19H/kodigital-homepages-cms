@@ -729,7 +729,9 @@ const script = String.raw`
       if (!view || !view.edited) return;
       if (view.use === 'buttons') p09SetField(record, 'buttons', view.value);
       else if (view.use === 'after') {
-        if (view.value === null) throw saveError(slot, 'After an answer', 'Choose the screen to go to.');
+        // FULL-U1 (sweep B3): "Go to a screen" before a screen is chosen is a step, not a failure: the reason is shown
+        // on the row (and Save is held, as for any reason) and nothing is written — never thrown at the page.
+        if (view.value === null) { saveError(slot, 'After an answer', 'Choose the screen to go to.'); return; }
         p09SetField(record, 'go_to', view.value);
       } else if (view.use === 'raw' && view.raw) {
         if (!p09Own(record, 'dyn') || !record.dyn || typeof record.dyn !== 'object') record.dyn = {};

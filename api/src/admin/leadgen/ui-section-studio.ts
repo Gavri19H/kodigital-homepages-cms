@@ -3993,7 +3993,10 @@ export function renderSectionStudio(
   // wrapper spans top bar + strip + editor grid + drawer + pickers so
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
-  return `<div class="studio-root">${renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content))}${modulesIn("top")}
+  // FULL-U4 (sweep L): with the full editor on, "Back to Sections" keeps it (the list's Edit links then reopen it).
+  // Flag-off: the same bytes.
+  const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
+  return `<div class="studio-root">${inspector ? topBar.replace('<a href="/admin/leadgen/sections" class="studio-back"', '<a href="/admin/leadgen/sections?inspector=2" class="studio-back"') : topBar}${modulesIn("top")}
 ${renderStudioSettings(view, mapsKeyConfigured)}
 ${mapsBanner}
 ${mapsJobRiskBanner}
@@ -5139,7 +5142,14 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   ${screenHostScript(true)}
   ${offerPageLinksScript()}
   function pendingSectionEdit() {
-    return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
+    // FULL-U4 (sweep B3b): a half-filled edit elsewhere (Show when before its field) refuses with its reason, already
+    // shown on that field; a drawing that asks for the section's pending edit draws the saved one, never a page error.
+    try {
+      return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
+    } catch (error) {
+      if (error && error.name === 'InspectorSaveError') { return undefined; }
+      throw error;
+    }
   }
   function inspectorSectionColumns(edit) {
     if (hasSectionLoader) { return collectDynGroups(selectedNode()); }
@@ -21948,10 +21958,20 @@ ${inspector ? "" : `
     });
   }
   var saveOffUnchanged = false;
+  // FULL-U4 (sweep B3b): an edit still half-filled (Create account › Show when › "+ Add condition" before its field)
+  // makes collectOwners refuse with its reason, which the field already shows. Asking whether Save has something
+  // to write never throws that at the page: nothing is ready to save until the field is picked (or the row removed).
+  function ownersChanged() {
+    if (!inspectorApi.collectOwners) { return false; }
+    try { return inspectorApi.collectOwners().length > 0; } catch (error) {
+      if (error && error.name === 'InspectorSaveError') { return false; }
+      throw error;
+    }
+  }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
-      (inspectorApi.collectOwners && inspectorApi.collectOwners().length > 0) || sectionLooksChanged());
+      ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     // INT-M18b ruling: an untouched Save is disabled and sends nothing; the guard's
     // "No changes to save" is the status line shown while it is. Other messages stay.

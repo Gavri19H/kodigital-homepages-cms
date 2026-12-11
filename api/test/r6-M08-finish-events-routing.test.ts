@@ -37,7 +37,7 @@ function sectionOf(id: number): { section: Section; parts: LeadgenComponentNode[
 }
 
 const ids = JSON.parse(readFileSync(new URL(
-  "../../../kodigital-homepages-cms-dynfunnel-evidence/B/R6/full-editor-plan/briefs/slice-ids.json", import.meta.url), "utf8")).M08 as string[];
+  "./fixtures/r6-slice-ids.json", import.meta.url), "utf8")).M08 as string[];
 const bindings: Record<string, Binding> = Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
 const FINISH = (entry: string) => entry + "/action/when-it-finishes";
 const EVENTS = (entry: string) => entry + "/action/events-it-sends";

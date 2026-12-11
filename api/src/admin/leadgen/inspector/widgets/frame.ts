@@ -874,6 +874,9 @@ const script = String.raw`
       }
     }
     describe(record || {}, '');
+    // FULL-U3 (SB-6): the frame record loads after the panel's populate; a panel drawing rows from these inputs
+    // (Back button › Where) repaints when they hold the stored values.
+    if (slot.dispatchEvent && typeof Event === 'function') slot.dispatchEvent(new Event('lg:frame-populated', { bubbles: true }));
   }
   function collect(scratch, slot) {
     var state = slot.frameState;

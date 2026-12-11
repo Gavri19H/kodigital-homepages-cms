@@ -15,7 +15,7 @@ import { __resetDynamicRegistryForTests, dynSectionFields, packsFor } from "../s
 import { popupLookCss, popupLookSelector, projectPopupPart, validatePopupPart } from "../src/public/leadgen/dynamic/r6-p09/model";
 
 const ids: string[] = JSON.parse(readFileSync(new URL(
-  "../../../kodigital-homepages-cms-dynfunnel-evidence/B/R6/full-editor-plan/briefs/slice-ids.json", import.meta.url), "utf8")).P09;
+  "./fixtures/r6-slice-ids.json", import.meta.url), "utf8")).P09;
 const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 type Row = { id: number; public_id: string; section_name: string; activity: string; vertical: string; headline_text: string;
   subheadline_text: string | null; continue_mode: string; display_mode: string | null; dyn_json: string | null; content_json: string };

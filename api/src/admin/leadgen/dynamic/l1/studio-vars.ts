@@ -272,8 +272,14 @@ ${v2 ? `      for (var n = 2, base = id; document.getElementById(id); n++) id = 
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
 ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
-    else if (section) valueLabel(button, function () { return showFormat(field); });
-` : ``}    if (section) button.addEventListener('click', function (event) {
+    else if (section) valueLabel(button, function () { return showFormat(field) || sectionPanelPair(field, 'format'); });
+    // FULL-U2 (SA-7): the new editor never shows the old Content group the classic strip waited for, so its click
+    // was stopped for good. The strip's pair runs the headline part's own "Values from answers" pair instead (one
+    // control: that pair saves the value and its span with the section, dyn.vars_section).
+    if (section) button.addEventListener('click', function (event) {
+      if (sectionPanelPair(field, 'add')) event.stopPropagation();
+    });
+` : `    if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
       // The headline strip is editable even when the Studio opens on a part.
       // Open its Content group so the picker uses the saved section spans.
@@ -286,11 +292,38 @@ ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]'
         document.addEventListener('click', function () { pendingHeadline = null; }, { once: true });
       }
     });
-    if (queryQuote) {
+`}    if (queryQuote) {
       quoteFor(button);
       button.addEventListener('click', function () { quoteFor(button); });
     }
 ${v2 ? `  }
+
+  // FULL-U2 (SA-7): select the part that shows this strip's text (bind section_headline / section_subheadline) and
+  // press its panel's own "+ Value" or "Format of a value…".
+  function sectionPanelPair(field, which) {
+    var engine = window.__LG_INSPECTOR__;
+    var studio = engine && engine.studio;
+    if (!studio || typeof studio.select !== 'function' || typeof studio.state !== 'function') return false;
+    var sub = field.id === 'lg-section-subheadline';
+    var open = studio.state();
+    var part = (open && open.content && open.content.components || []).filter(function (node) {
+      return node && node.bind === (sub ? 'section_subheadline' : 'section_headline');
+    })[0];
+    if (!part || !part.question_id) return false;
+    function press() {
+      var row = document.querySelector('[data-insp-entry="' + (sub ? 'part-subheadline' : 'part-headline') + '"] '
+        + '[data-insp-control$="/content/values-from-answers/btns-1"]');
+      var target = row && Array.prototype.filter.call(row.querySelectorAll('button'), function (el) {
+        var words = el.textContent.trim();
+        return !el.disabled && (which === 'format' ? words.indexOf('Format of a value') === 0 : words === '+ Value');
+      })[0];
+      if (target) target.click();
+      return !!target;
+    }
+    if (studio.selected() !== part) studio.select(part.question_id);
+    if (!press()) setTimeout(press, 0);
+    return true;
+  }
 
   // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.

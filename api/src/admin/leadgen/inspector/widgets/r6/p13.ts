@@ -316,9 +316,13 @@ ${shared}
           if (!node) return;
           var screen = select.value;
           if (ctx.config.target === 'claim') {
+            // FULL-U4 (sweep B5): the claim goes on to ONE next step — a screen or a pop-up (l4/button-action.ts
+            // then_popup: "Choose either a screen to go to or a pop-up to open next."). Picking a screen replaces the
+            // saved next pop-up; picking the saved pop-up's row keeps it; "stay" drops both.
             var action = p13Action(node);
-            if (screen) action.then_screen = screen;
-            else delete action.then_screen;
+            if (screen.indexOf('popup:') === 0) { action.then_popup = screen.slice(6); delete action.then_screen; }
+            else if (screen) { action.then_screen = screen; delete action.then_popup; }
+            else { delete action.then_screen; delete action.then_popup; }
           } else {
             p13Ensure(node, ['props', 'dyn']).button_action = screen ? { do: 'go_to', screen: screen } : { do: 'popup_close' };
           }
@@ -330,7 +334,10 @@ ${shared}
         var node = p13Buttons()[ctx.config.target], action = p13Action(node) || {};
         var listName = claim && typeof action.list === 'string' ? action.list : '';
         var stay = claim ? 'Apply "' + listName + '" prices, close, stay on the paywall' : 'Close, keep today’s prices';
-        var current = claim ? (action.then_screen || '') : (action.do === 'go_to' ? action.screen || '' : '');
+        // FULL-U4 (sweep B5): a claim that opens a pop-up next (WF P3: then_popup = the checkout sheet) shows that as its
+        // choice, not as "stay on the paywall".
+        var nextPopup = claim && typeof action.then_popup === 'string' && action.then_popup ? action.then_popup : '';
+        var current = claim ? (action.then_screen || (nextPopup ? 'popup:' + nextPopup : '')) : (action.do === 'go_to' ? action.screen || '' : '');
         var names = {};
         function label(text) { return names[listName] ? text.split('"' + listName + '"').join('"' + names[listName] + '"') : text; }
         var screensShown = [];
@@ -338,6 +345,7 @@ ${shared}
           screensShown = screens;
           view.select.textContent = '';
           p13Option(view.select, '', label(stay));
+          if (nextPopup) p13Option(view.select, 'popup:' + nextPopup, label('Apply "' + listName + '" prices, close, open the next pop-up'));
           screens.forEach(function (screen) {
             p13Option(view.select, screen.id, label(claim ? 'Apply "' + listName + '" prices, close, go to: ' : 'Go to: ') + p13ScreenLabel(screen));
           });

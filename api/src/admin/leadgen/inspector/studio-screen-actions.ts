@@ -533,7 +533,15 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     (document.head || oldAddPart.parentNode).appendChild(twins);
   }
   ['studio:add-part:found', 'studio:add-part:recent', 'studio:add-part:starters', 'studio:library-box:sections',
-    'studio:library-box:popups'].forEach(decorate);
+    'studio:library-box:popups'].forEach(function (describe) {
+    decorate(describe);
+    // FULL-U2 (SA-3): the panel draws a list's rows when its screen populates, after this boot pass. Decorate the
+    // rows each time the panel (re)draws them, so a starter row (never redrawn by a Studio module) is a button too.
+    if (typeof MutationObserver !== 'function') return;
+    fieldsOf(describe).forEach(function (row) {
+      new MutationObserver(function () { decorate(describe); }).observe(row, { childList: true, subtree: true });
+    });
+  });
 
   // ---- FULL-FO (C-28): Funnel connections and Test links are plain links to the quote editor that hosts them ----
   // (quote-offer-screens.ts): the funnel being edited, or on the Sections list path each funnel that uses the section.

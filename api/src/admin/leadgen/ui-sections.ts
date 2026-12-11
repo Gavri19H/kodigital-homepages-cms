@@ -250,7 +250,7 @@ function completenessBadge(c: SectionListItem["completeness"]): string {
   return `<span class="${chosen.cls}" data-completeness="${escapeHtml(c)}">${escapeHtml(chosen.label)}</span>`;
 }
 
-function renderSectionListRow(s: SectionListItem): string {
+function renderSectionListRow(s: SectionListItem, editQuery = ""): string {
   const name = escapeHtml(s.section_name);
   // R4a E3-NEW-9: the server supports reactivating via the same general
   // PATCH {status} the editor's Advanced surfaces already use
@@ -293,7 +293,7 @@ function renderSectionListRow(s: SectionListItem): string {
   <td class="lg-num" data-metric="continue_rate"><span class="skel" aria-hidden="true"></span></td>
   <td class="lg-num" data-metric="validation_error_rate"><span class="skel" aria-hidden="true"></span></td>
   <td><div class="table-actions">
-    <a href="/admin/leadgen/sections/${escapeHtml(s.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
+    <a href="/admin/leadgen/sections/${escapeHtml(s.public_id)}/edit${editQuery}" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-section-place="${escapeHtml(s.public_id)}" data-entity-name="${name}" aria-haspopup="dialog">Copy into a funnel…</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-section-duplicate="${escapeHtml(s.public_id)}" data-entity-name="${name}">Duplicate</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-section-usage="${escapeHtml(s.public_id)}" aria-expanded="false">Usage</button>
@@ -312,6 +312,7 @@ function renderSectionsToolbar(
   activities: string[],
   dateWindow: DateWindow,
   currentQuery: URLSearchParams,
+  editQuery = "",
 ): string {
   const options = (values: string[], selected: string): string =>
     values
@@ -326,7 +327,7 @@ function renderSectionsToolbar(
     return `<a href="?${escapeHtml(next.toString())}" class="btn btn-sm ${active ? "btn-primary" : "btn-outline"}"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
   }
   return `<div class="toolbar">
-  <a href="/admin/leadgen/sections/new" class="btn btn-primary" data-create-section>+ Create a Section</a>
+  <a href="/admin/leadgen/sections/new${editQuery}" class="btn btn-primary" data-create-section>+ Create a Section</a>
   <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search sections…" value="${escapeHtml(filters.search)}" aria-label="Search sections" /></div>
   <div class="toolbar-filters lg-section-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option>${options(activities, filters.activity)}</select>
@@ -354,6 +355,10 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   const used = c.req.query("used") ?? "";
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
   const currentQuery = new URL(c.req.url).searchParams;
+  // FULL-U4 (sweep L): opened with the full editor on (?inspector=2), the list's Edit / Create links and its pages keep
+  // it. Flag-off: the same bytes.
+  const inspectorOn = c.req.query("inspector") === "2";
+  const editQuery = inspectorOn ? "?inspector=2" : "";
 
   const qs = new URLSearchParams();
   if (page !== "") qs.set("page", page);
@@ -376,7 +381,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   const rows =
     items.length === 0
       ? `<tr><td colspan="${SECTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No sections yet.</p><p class="form-help">Create a Section to build a reusable question unit.</p></div></td></tr>`
-      : items.map(renderSectionListRow).join("");
+      : items.map((item) => renderSectionListRow(item, editQuery)).join("");
 
   const headerCells = SECTION_LIST_COLUMNS.map((col) => {
     const cls = col.numeric === true ? ' class="lg-num"' : "";
@@ -389,7 +394,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
 
   const content = `${renderLeadgenTabs("sections", dateWindowSuffix(timeframe))}
 ${loadErrorHtml}
-${renderSectionsToolbar({ search, activity, vertical, status, used }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
+${renderSectionsToolbar({ search, activity, vertical, status, used }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery, editQuery)}
 <div class="card">
   <div class="table-wrapper">
     <table class="table table--sticky-edges leadgen-sections-list" aria-label="Sections list" data-lg-analytics data-analytics-url-prefix="/api/admin/leadgen/sections/" data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
@@ -399,7 +404,7 @@ ${renderSectionsToolbar({ search, activity, vertical, status, used }, verticalsR
   </div>
 </div>
 ${renderSectionPlacementDialog(funnels)}
-${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, used, ...dateWindowParams(timeframe) })}`;
+${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, used, ...dateWindowParams(timeframe), ...(inspectorOn && { inspector: "2" }) })}`;
 
   return c.html(
     leadgenPageShell({

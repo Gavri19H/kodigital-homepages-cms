@@ -197,6 +197,14 @@ registerInspectorWidget({
           });
         }
         if (block.parentNode !== slot) slot.appendChild(block);
+        // FULL-U1 (sweep SB-5): the moved block is the editor of every row it covers (its own fields and Save); the
+        // catalogue's inert drawings of those rows (shown empty, never turning Save on) are hidden.
+        var ownRow = slot.closest('[data-insp-control]');
+        Object.keys(ctx.covered || {}).forEach(function (id) {
+          if (ctx.covered[id] && ctx.covered[id] !== ownRow) ctx.covered[id].hidden = true;
+        });
+        // FULL-U1 (sweep SB-1): a picker that is one column of the binding's record (config.value) saves with it.
+        if (config.value) slot.setAttribute('data-offers-legacy-record', '');
         // FIX-X2: a moved block that carries its own <label for> (config.ownLabel) is the row's one label: the row's
         // catalogue label is hidden, so the label shows once ("Quote", never "Quote / Quote").
         if (config.ownLabel) {
@@ -250,12 +258,19 @@ registerInspectorWidget({
       slot.appendChild(line);
     },
     populate: function (record, slot, ctx) {
+      // FULL-U1 (sweep SB-1): a moved picker that is one column of the record (config.value) shows that column.
+      var valuePath = ctx && ctx.config && ctx.config.value;
+      var picker = valuePath && slot.querySelector(ctx.config.selector);
+      if (picker && record) picker.value = record[valuePath] == null ? '' : String(record[valuePath]);
       if (slot.offersConnectors) {
         if (!slot.offersSaved) slot.offersSaved = record.connectors;
         connectorButtons(record, slot, ctx);
       }
     },
     collect: function (record, slot, ctx) {
+      var valuePath = ctx && ctx.config && ctx.config.value;
+      var picker = valuePath && slot.querySelector(ctx.config.selector);
+      if (picker) record[valuePath] = picker.value === '' ? null : picker.value;
       if (slot.offersPlan) {
         if (planEdits.replacement) record.plan = planEdits.replacement;
         else record.plan.forEach(function (row) {

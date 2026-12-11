@@ -1,6 +1,64 @@
 import { QUOTE_RULES_SCRIPT } from "../../ui-rules-builder";
 import { registerInspectorWidget } from "../adapter";
 
+// Shared by the funnel blocks and the offer editor blocks (offers-legacy): one control per catalogue row (C-15).
+export const COVER_ROWS_SCRIPT = `
+  // FULL-U2 (C-15: one control per catalogue row, every row works). The moved block draws and saves the rows it
+  // covers itself, so the catalogue's own drawings of those rows (never wired) are not shown. On a tab that holds
+  // covered rows, the block's row follows the operator there (placed where the first covered row sits), so each
+  // tab's rows are the block's working controls; on the block's own tab it goes back to its place.
+  function coverRows(slot, ctx) {
+    var home = slot.closest('[data-insp-control]');
+    var entry = home && home.closest('[data-insp-entry]');
+    if (!home || !entry) return null;
+    var state = { home: home, entry: entry, mark: document.createElement('span'), first: {}, hid: [] };
+    state.mark.hidden = true;
+    state.mark.setAttribute('data-funnel-home', '');
+    home.parentNode.insertBefore(state.mark, home);
+    var homeTab = home.closest('[data-insp-tab]');
+    Object.keys(ctx.covered || {}).forEach(function (id) {
+      var row = ctx.covered[id];
+      if (!row || row === home) return;
+      if (!row.hidden) { row.hidden = true; state.hid.push(row); }
+      var tab = row.closest('[data-insp-tab]');
+      var name = tab && tab.getAttribute('data-insp-tab');
+      if (!tab || tab === homeTab || !name) return;
+      var seen = state.first[name];
+      if (!seen || (seen.compareDocumentPosition && (seen.compareDocumentPosition(row) & 2))) state.first[name] = row;
+    });
+    var at = null;
+    // A group whose every row is now drawn by the block is not shown empty.
+    Object.keys(ctx.covered || {}).forEach(function (id) {
+      var row = ctx.covered[id];
+      var group = row && row !== home && row.closest('[data-insp-group]');
+      if (!group || group.hidden || group.contains(home)) return;
+      var shown = Array.prototype.some.call(group.querySelectorAll('[data-insp-control]'), function (other) { return !other.hidden; });
+      if (!shown) { group.hidden = true; state.hid.push(group); }
+    });
+    function follow(name) {
+      var before = (name && state.first[name] && state.first[name].parentNode) ? state.first[name] : null;
+      if (before === at) return;
+      if (before) before.parentNode.insertBefore(home, before);
+      else if (state.mark.parentNode) state.mark.parentNode.insertBefore(home, state.mark);
+      at = before;
+    }
+    state.onClick = function (event) {
+      var button = event.target.closest && event.target.closest('[data-insp-tab-btn]');
+      if (button && button.closest('[data-insp-entry]') === entry) follow(button.getAttribute('data-insp-tab-btn'));
+    };
+    entry.addEventListener('click', state.onClick);
+    var open = Array.prototype.filter.call(entry.querySelectorAll('[data-insp-tab]'), function (tab) { return !tab.hidden; })[0];
+    follow(open && open.getAttribute('data-insp-tab'));
+    state.restore = function () {
+      entry.removeEventListener('click', state.onClick);
+      follow(null);
+      if (state.mark.parentNode) state.mark.parentNode.removeChild(state.mark);
+      state.hid.forEach(function (row) { row.hidden = false; });
+    };
+    return state;
+  }
+`;
+
 export const WIDGET_IDS = ["funnel-board", "funnel-routing", "funnel-ab"] as const;
 
 // All three registrations use the same mover. Emit the rail's existing
@@ -159,6 +217,28 @@ const funnelWidgetScript = `
     return box;
   }
 
+${COVER_ROWS_SCRIPT}
+  // FULL-U2 (SA-1): the funnel-settings dialog is drawn in place on its tab, open, with its own Save.
+  var inlineStyle;
+  function showInline(node, slot) {
+    if (!node || !node.hasAttribute('data-funnel-settings')) return;
+    if (!inlineStyle) {
+      inlineStyle = document.createElement('style');
+      inlineStyle.textContent = '[data-insp-widget-slot] > .lg-board-guard[data-funnel-settings]:not(.lg-hidden)'
+        + '{position:static;inset:auto;z-index:auto;display:block;background:none;padding:0}'
+        + '[data-insp-widget-slot] > [data-funnel-settings] .lg-board-guard-panel{width:auto;box-shadow:none;border:1px solid #EEF1F6}'
+        // Lander picture is its own row on this tab (one control per row).
+        + '[data-insp-widget-slot] > [data-funnel-settings] .form-group:has(#lg-lander-hero){display:none}';
+      var styleHost = document.head || document.body || document.documentElement;
+      if (styleHost) styleHost.appendChild(inlineStyle);
+    }
+    var field = slot.closest('[data-insp-control]');
+    Array.prototype.forEach.call(field ? field.children : [], function (child) {
+      if ((' ' + child.className + ' ').indexOf(' form-label ') !== -1) child.hidden = true;
+    });
+    if (typeof window.__lgFunnelSettingsInline === 'function') window.__lgFunnelSettingsInline(node);
+  }
+
   function mount(slot, ctx, followBuilder) {
     var selector = ctx.config && ctx.config.selector;
     var target = selector && document.querySelector(selector);
@@ -170,6 +250,7 @@ const funnelWidgetScript = `
     }
     var panel = followBuilder ? (target ? target.closest(builderSelector) : document.querySelector(builderSelector)) : null;
     var node, observer, watchedParent, notice;
+    var tabs = coverRows(slot, ctx);
     var origin = anchor(function () {
       // replaceChild immediately calls rebindBoardRefs. Retire the old
       // dialog before its document.querySelector can see it in an earlier
@@ -199,6 +280,7 @@ const funnelWidgetScript = `
         node.parentNode.insertBefore(origin, node);
         slot.insertBefore(node, slotAnchor);
       }
+      showInline(node, slot);
     }
     function unmount() {
       if (observer) observer.disconnect();
@@ -207,6 +289,7 @@ const funnelWidgetScript = `
       else remove(origin);
       remove(slotAnchor);
       remove(notice);
+      if (tabs) tabs.restore();
       slot.unmountFunnelBlock = slot.refreshFunnelBlock = null;
       slot.inspectorMounted = null;
     }
