@@ -275,6 +275,18 @@ registerInspectorWidget({
         }
         var maps = offerFeeds(detail, node, field, value);
         var result = { count: body.live_funnels, feeds: maps };
+        // FULL-V2: a Scratch card records its Saved as name as a visitor answer (l3/client/scratch.ts reveal():
+        // recordAnswer(saved_as, true)), so routing rules and buckets read that name, never the answer key.
+        if (field === 'saved_as') {
+          var scratch = node.props && node.props.dyn && node.props.dyn.scratch;
+          var savedName = scratch && typeof scratch.saved_as === 'string' ? scratch.saved_as : '';
+          if (!savedName) return result;
+          var readsSavedName = function (name) { return name === savedName; };
+          return Promise.all([routingFeeds(body.usage, readsSavedName), bucketFeeds(quoteId, readsSavedName)]).then(function (lists) {
+            result.feeds = maps.concat(lists[0], lists[1]);
+            return result;
+          });
+        }
         // runtime/engine.ts:1524-1529 emits analytics_id as the event's answer_id.
         // Standard routing and auction predicates use internal_field.
         if (field === 'analytics_id' || field === 'question_key') return result;

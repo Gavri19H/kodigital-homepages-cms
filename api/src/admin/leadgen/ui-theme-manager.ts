@@ -856,13 +856,18 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { r
 // that shape the link stays a PLAIN, working navigation instead of an inert
 // preventDefault-then-nothing dead click. Zero change to the existing
 // Section Studio path (from is never empty there).
-function renderTopBar(from: string, embed: boolean): string {
+// FULL-V2: the new editor's Themes page (?inspector=2) keeps "New theme" inside the bar on a phone: the bar wraps
+// and, below 640px, the title takes its own row under Back and New theme. The classic page keeps its bytes.
+const TM_TOPBAR_V2_STYLE = `<style>.tm-topbar-v2{flex-wrap:wrap;row-gap:8px}`
+  + `@media (max-width:640px){.tm-topbar-v2 .tm-topbar-title{order:3;flex:1 1 100%;flex-wrap:wrap;row-gap:2px;min-width:0}`
+  + `.tm-topbar-v2 .tm-topbar-divider{display:none}}</style>`;
+function renderTopBar(from: string, embed: boolean, v2 = false): string {
   const backHref = from !== "" ? `/admin/leadgen/sections/${encodeURIComponent(from)}/edit` : "/admin/leadgen/sections";
   const backAttr = embed && from !== "" ? " data-tm-embed-close" : "";
-  return `<div style="flex:0 0 auto;height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;background:${TM_COLOR.topbarBg};border-bottom:1px solid ${TM_COLOR.topbarBorder}">
+  return `${v2 ? TM_TOPBAR_V2_STYLE : ""}<div${v2 ? ' class="tm-topbar-v2"' : ""} style="flex:0 0 auto;${v2 ? "min-height:56px;box-sizing:border-box" : "height:56px"};display:flex;align-items:center;gap:14px;padding:${v2 ? "8px" : "0"} 18px;background:${TM_COLOR.topbarBg};border-bottom:1px solid ${TM_COLOR.topbarBorder}">
   <a href="${escapeHtml(backHref)}" class="tm-back"${backAttr} style="display:flex;align-items:center;gap:7px;padding:7px 12px 7px 9px;border:1px solid ${TM_COLOR.lineControl};border-radius:8px;cursor:pointer;color:${TM_COLOR.back};font-weight:600;font-size:13px;text-decoration:none"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M14 6l-6 6 6 6" stroke="${TM_COLOR.backIcon}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back to section</a>
-  <div style="width:1px;height:24px;background:${TM_COLOR.divider}"></div>
-  <div style="display:flex;align-items:baseline;gap:9px"><span style="font-size:17px;font-weight:800;color:${TM_COLOR.title}">Themes</span><span style="font-size:12.5px;color:${TM_COLOR.subtitle}">one look &amp; feel per funnel · A/B-testable in a quote</span></div>
+  <div${v2 ? ' class="tm-topbar-divider"' : ""} style="width:1px;height:24px;background:${TM_COLOR.divider}"></div>
+  <div${v2 ? ' class="tm-topbar-title"' : ""} style="display:flex;align-items:baseline;gap:9px"><span style="font-size:17px;font-weight:800;color:${TM_COLOR.title}">Themes</span><span style="font-size:12.5px;color:${TM_COLOR.subtitle}">one look &amp; feel per funnel · A/B-testable in a quote</span></div>
   <button type="button" id="tm-new-theme" class="tm-new-theme" data-from="${escapeHtml(from)}" style="margin-left:auto;display:inline-flex;align-items:center;gap:7px;padding:9px 15px;background:${TM_COLOR.navy};color:#fff;font-weight:700;font-size:13px;border-radius:8px;cursor:pointer;box-shadow:0 1px 2px rgba(27,58,92,.28);border:0"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/></svg>New theme</button>
 </div>
 <div id="tm-error" role="alert" style="display:none;padding:8px 18px;background:#FBEEEC;color:${TM_COLOR.errText};font-size:12.5px" hidden></div>`;
@@ -3057,7 +3062,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   </div>`;
   };
   const content = `<div class="tm-shell">
-  ${renderTopBar(from, embed)}
+  ${renderTopBar(from, embed, inspectorV2)}
   ${renderLibraryNav(context, tab)}
   ${tab === "library" ? libraryBody() : renderLibraryFunnelTab(tab, context, funnels, target, themesById, canvasHtml)}
 </div>${selected && tab === "library" ? colourBaseData() : ""}`;

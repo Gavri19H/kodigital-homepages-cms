@@ -335,6 +335,7 @@ export function studioRecordsScript(): string {
     ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
+  var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -552,14 +553,23 @@ export function studioRecordsScript(): string {
           cached = null;
           return null;
         }
-        return sharedRead(url).then(function (reply) {
+        function loaded(reply) {
           etag = reply.etag;
           renewTag = progress && !etag;
           return remember(def.read(reply.body));
+        }
+        return sharedRead(url).then(loaded, function (error) {
+          // FULL-V2 (ruling C-34): a record that no longer exists (a saved theme deleted after it was assigned) reads
+          // as its stand-in (def.gone: the funnel's own look), so nothing is disabled because of it.
+          if (!def.gone || !error || error.status !== 404) throw error;
+          funnel = def.gone(row);
+          url = def.url(funnel);
+          return sharedRead(url).then(loaded);
         });
       }).catch(function (error) {
         pending = null;
-        why = error.message;
+        // FULL-V2: a disabled control never shows raw server text as its reason.
+        why = error && error.status ? couldNotLoad : error.message;
         throw error;
       });
       return pending;
@@ -664,7 +674,15 @@ export function studioRecordsScript(): string {
   // settings' dyn group; its edits write only the edited groups there (PUT /funnels/:id/theme {dyn}).
   function funnelOwnTheme(row) {
     var theme = row && row.theme_json;
-    return !!row && !(theme && typeof theme === 'object' && own(theme, 'theme_id'));
+    return !!row && (row.savedThemeGone === true || !(theme && typeof theme === 'object' && own(theme, 'theme_id')));
+  }
+  // FULL-V2 (ruling C-34): a saved theme deleted after it was assigned is treated as no saved theme: the rows open on
+  // the funnel's own look (PUT /funnels/:id/theme {dyn}); an untouched editor writes nothing.
+  function savedThemeGone(row) {
+    var copy = {};
+    Object.keys(row).forEach(function (key) { copy[key] = row[key]; });
+    copy.savedThemeGone = true;
+    return copy;
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
   function registerSavedTheme() {
@@ -672,6 +690,7 @@ export function studioRecordsScript(): string {
       label: 'Saved theme',
       method: function (row) { return funnelOwnTheme(row) ? 'PUT' : 'PATCH'; },
       url: function (row) { return funnelOwnTheme(row) ? funnelUrl(row, 'theme') : savedThemeUrl(row); },
+      gone: savedThemeGone,
       // A saved theme's GET/PATCH answer {item}; the funnel's own answers {theme} and shows its dyn group only.
       read: function (body) {
         if (body && own(body, 'item')) return body.item;
@@ -719,7 +738,7 @@ export function studioRecordsScript(): string {
   // whole-funnel look does before it changes every part of a kind.
   var sharedAnswer = {};
   function askSharedTheme(row) {
-    var id = row && row.theme_json && row.theme_json.theme_id;
+    var id = row && !row.savedThemeGone && row.theme_json && row.theme_json.theme_id;
     if (!id) return Promise.resolve();
     if (!sharedAnswer[id]) sharedAnswer[id] = request('/themes/' + encodeURIComponent(id) + '/funnels').then(function (reply) {
       var items = (reply.body && reply.body.items) || [];

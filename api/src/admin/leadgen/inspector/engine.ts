@@ -311,6 +311,22 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
   var data = JSON.parse(boot.textContent);
+  // FULL-V2 (ruling C-30): the new editor's value picker is "Insert a value". The picker (dynamic/var-picker.ts) is
+  // shared with the classic editor, whose bytes stay as they are, so its words change here, just before it opens.
+  (function valuePickerTitle() {
+    function retitle() {
+      var picker = document.getElementById('lg-dyn-var-picker');
+      if (!picker) return;
+      picker.setAttribute('aria-label', 'Insert a value');
+      var title = picker.querySelector('h2');
+      if (title && title.textContent !== 'Insert a value') title.textContent = 'Insert a value';
+    }
+    retitle();
+    document.addEventListener('click', function (event) {
+      var target = event.target;
+      if (target && target.closest && target.closest('[data-dyn-var-target]')) retitle();
+    }, true);
+  })();
   var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
   var motionSeeds = ${jsonForScriptTag(motionSeeds)};

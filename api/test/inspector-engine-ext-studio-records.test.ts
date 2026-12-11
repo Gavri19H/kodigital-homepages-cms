@@ -279,6 +279,44 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
       .not.toHaveProperty("dyn");
   });
 
+  it("treats a saved theme deleted after it was assigned as no saved theme: nothing disabled, own look edits (FULL-V2, C-34)", async () => {
+    const row = funnel(13);
+    // thm_new-theme-2 on the review's snapshot: the funnel still names it, the themes store no longer has it.
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(JSON.stringify({ theme_id: "thm_deleted" }), row.id);
+    const ui = await page(11, "", { [savedField]: scalar("theme", "dyn.toast.style") });
+    expect(ui.field(savedField).getAttribute("data-insp-unavailable")).toBeNull();
+    expect(ui.input(savedField).disabled).not.toBe(true);
+    expect(ui.providers.get("theme")!.why ?? "").not.toMatch(/Not Found/);
+    expect(ui.providers.get("theme")!.read()).toEqual({});
+    await ui.expectUntouched();
+    ui.edit(savedField, "solid");
+    expect(await ui.client.saveOwners()).toEqual({ saved: ["theme"], failed: [] });
+    expect(ui.confirm).not.toHaveBeenCalled();
+    expect(writes().map(call => [call.method, call.url.replace(api, ""), call.status, call.body])).toEqual([
+      ["PUT", "/funnels/" + row.public_id + "/theme", 200, { dyn: { toast: { style: "solid" } } }],
+    ]);
+    // The dangling reference gives way to the funnel's own look (every render already drew it as no theme).
+    expect(db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id))
+      .toEqual({ theme_json: JSON.stringify({ dyn: { toast: { style: "solid" } } }) });
+    expect(ui.providers.get("theme")!.read()).toEqual({ dyn: { toast: { style: "solid" } } });
+  });
+
+  it("still refuses a funnel-own setting while the funnel's saved theme exists (FULL-V2)", async () => {
+    const row = funnel(13);
+    const saved = { id: "thm_kept", name: "Kept",
+      roles: { brand_primary: "#123456", accent: "#abcdef", page_bg: "#ffffff", card: "#ffffff", text: "#111111",
+        success: "#008800", error: "#880000" },
+      typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
+      controls: { field_height: "medium", button_size: "m", corners: "rounded" } };
+    await environment.CACHE.put("lg-funnel-themes", JSON.stringify({ [saved.id]: saved }));
+    const ref = JSON.stringify({ theme_id: saved.id });
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(ref, row.id);
+    const reply = await fetch(api + "/funnels/" + row.public_id + "/theme", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dyn: { toast: { style: "solid" } } }) });
+    expect(reply.status).toBe(409);
+    expect(db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(row.id)).toEqual({ theme_json: ref });
+  });
+
   it("PATCHes the assigned saved theme and PUTs only the stored frame configuration", async () => {
     const row = funnel(13);
     const saved = {

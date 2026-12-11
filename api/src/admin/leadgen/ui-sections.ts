@@ -82,7 +82,7 @@ import { sectionRevision } from "./section-revision";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector, parseJsonColumn } from "./offers-handlers";
 import { resolveTokens, winningThemeId } from "../../public/leadgen/designs/theme";
-import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
+import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { picturePreviewBranding } from "./picture-preview-branding";
 import { flattenComponents } from "../../public/leadgen/components/content-schema";
@@ -530,7 +530,9 @@ async function studioRuleQuoteId(c: UiContext): Promise<number> {
 // R5-B3: the theme the Studio's "Preview theme" starts at when it is opened from a quote — the one saved theme
 // every non-archived funnel variant of that quote uses (variant override over funnel). None or several → none.
 // Preview only: the Studio never saves it.
-async function studioPreviewThemeId(db: D1Database, quoteId: number): Promise<string | undefined> {
+// FULL-V2 (C-34): a saved theme deleted after it was assigned is no saved theme: the preview starts on the funnel's
+// own look instead of asking for a theme that no longer exists.
+async function studioPreviewThemeId(db: D1Database, cache: KVNamespace, quoteId: number): Promise<string | undefined> {
   if (quoteId <= 0) return undefined;
   const { results } = await db.prepare(
     `SELECT f.theme_json AS funnel_theme_json, v.frame_overrides_json AS frame_overrides_json
@@ -540,7 +542,7 @@ async function studioPreviewThemeId(db: D1Database, quoteId: number): Promise<st
   const ids = new Set((results ?? []).map(row =>
     winningThemeId(parseJsonColumn(row.funnel_theme_json), parseJsonColumn(row.frame_overrides_json)) ?? ""));
   const [only] = ids;
-  return ids.size === 1 && only ? only : undefined;
+  return ids.size === 1 && only && await themeRecordExists(cache, only) ? only : undefined;
 }
 
 // R5-REV-D: the design and colour roles POST /sections/preview resolves for theme_id (sections-handlers.ts), for the
@@ -600,7 +602,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     }
   }
   // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
-  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, ruleQuoteId).catch(() => undefined) : undefined;
+  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,

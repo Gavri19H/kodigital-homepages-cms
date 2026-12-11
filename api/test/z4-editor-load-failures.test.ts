@@ -194,6 +194,8 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     return { row, notes, console, engineCalls };
   }
   const classicNote = "This funnel runs on the classic page engine, which doesn't draw these settings.";
+  // FULL-W2: a failed check says so, so the operator knows the rows were hidden without an answer.
+  const uncheckedNote = classicNote + " (couldn't check the engine — reload to retry)";
 
   it.each([
     ["a refused check (500)", () => Promise.resolve(Response.json({ error: "boom" }, { status: 500 }))],
@@ -203,7 +205,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const ui = await open(answer);
     expect(ui.row(dynOnlyField).hasAttribute("data-insp-engine-only")).toBe(true);
     expect(ui.row(themeField).hasAttribute("data-insp-engine-only")).toBe(false);
-    expect(ui.notes()).toEqual([classicNote]);
+    expect(ui.notes()).toEqual([uncheckedNote]);
     expect(ui.console.error).toHaveBeenCalledWith(expect.stringContaining("editing it as classic"), expect.anything());
     expect(ui.engineCalls).toHaveLength(1);
   });

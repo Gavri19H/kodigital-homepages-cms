@@ -348,9 +348,16 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
 // C-34: PUT /funnels/:id/theme {dyn} — the funnel's own saved-theme style settings (message look, picture tiles…) for
 // a funnel with no saved theme. Only the named groups change; the rest of theme_json is kept as stored. Empty → NULL.
 async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, patch: unknown): Promise<Response> {
-  const stored = parsedJsonRecord(funnel.theme_json);
+  let stored = parsedJsonRecord(funnel.theme_json);
   if (stored !== null && "theme_id" in stored) {
-    return c.json({ error: "This funnel uses a saved theme. Change this setting on that theme." }, 409);
+    // FULL-V2 (C-34): a saved theme deleted after it was assigned is no saved theme. Every render already draws such
+    // a funnel as one with no theme (resolveTokens: an absent record degrades to the base design), so the first own
+    // setting replaces the dangling reference and the look changes only by that setting.
+    const ref = stored["theme_id"];
+    if (typeof ref !== "string" || await themeRecordExists(c.env.CACHE, ref)) {
+      return c.json({ error: "This funnel uses a saved theme. Change this setting on that theme." }, 409);
+    }
+    stored = null;
   }
   const errors: Record<string, string> = {};
   const current = { dyn: isRecord(stored?.["dyn"]) ? stored["dyn"] : undefined };

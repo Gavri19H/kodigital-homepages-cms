@@ -141,3 +141,21 @@ run("no quote, no theme, or several themes keep Navy (default) and send no theme
   funnel(3, null);
   expect(await startTheme(await studio("&quote_id=" + QUOTE))).toEqual(navy);
 });
+
+// FULL-V2 (C-34): a saved theme deleted after it was assigned is no saved theme. The canvas's first paint and the
+// Preview theme start at the funnel's own look; no preview asks for the missing theme (that reply is a 400 that the
+// Studio showed as "Preview failed to update").
+run("a saved theme deleted since it was assigned starts the preview at the funnel's own look (FULL-V2)", async () => {
+  funnel(1, { theme_id: "thm_deleted" });
+  const document = await studio("&quote_id=" + QUOTE);
+  expect(document.querySelector("script[data-preview-theme-start]")).toBeNull();
+  const scripts = document.querySelectorAll("script").map(s => s.textContent).join("\n");
+  expect(scripts).toContain('var canvasStartTheme = "";');
+  expect(scripts).not.toContain("thm_deleted");
+  expect(await startTheme(document)).toEqual(navy);
+  // The theme a still-present funnel names keeps starting the preview.
+  const walk = await theme(WALK);
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 1").run(JSON.stringify({ theme_id: walk }));
+  const kept = await studio("&quote_id=" + QUOTE);
+  expect(kept.querySelectorAll("script").map(s => s.textContent).join("\n")).toContain(`var canvasStartTheme = "${walk}";`);
+});

@@ -339,7 +339,36 @@ ${v2 ? `  }
     el.hidden = button.hidden;
     placeAfter(button, el);
     button.l1Format = el;
-    el.addEventListener('click', function () { if (!format()) button.click(); });
+    mirrorState(button);
+    pairStyle();
+    el.addEventListener('click', function () { if (!el.disabled && !button.disabled && !format()) button.click(); });
+  }
+
+  // FULL-V1 (review A4): the second button is off whenever "+ Value" is (Choice › Action › Message per answer while
+  // its row is off) and gives the same reason.
+  function mirrorState(button) {
+    var format = button.l1Format;
+    if (!format) return;
+    var off = !!button.disabled;
+    if (format.disabled !== off) format.disabled = off;
+    var reason = button.getAttribute('title');
+    if (reason === null) { if (format.hasAttribute('title')) format.removeAttribute('title'); }
+    else if (format.getAttribute('title') !== reason) format.setAttribute('title', reason);
+  }
+
+  // FULL-V1 (review A4): an answer's cell in the Choice answers table stacks its children in a column; the pair sits
+  // side by side under the answer's box, as it does everywhere else.
+  var pairStyled = false;
+  function pairStyle() {
+    var host = document.head || document.body;
+    if (pairStyled || !host) return;
+    pairStyled = true;
+    var style = document.createElement('style');
+    style.setAttribute('data-l1-pair-style', '');
+    style.textContent = '.lg-choice-cell:has(> [data-l1-format-button]){flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:4px}'
+      + '.lg-choice-cell:has(> [data-l1-format-button]) > :not([data-l1-value-button]):not([data-l1-format-button]){flex:1 1 100%}'
+      + '.lg-choice-cell > [data-l1-value-button],.lg-choice-cell > [data-l1-format-button]{flex:0 1 auto;width:auto;max-width:100%;min-width:0;white-space:normal}';
+    host.appendChild(style);
   }
 
   // A part's own picker writes the same value tokens: open this part's format row for the token when there is one,
@@ -369,6 +398,7 @@ ${v2 ? `  }
       if (format.hidden !== button.hidden) format.hidden = button.hidden;
       if (button.parentNode && button.nextElementSibling !== format && typeof button.insertAdjacentElement === 'function') placeAfter(button, format);
     });
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-l1-value-button]'), mirrorState);
   }
   var relabelRoot = document.body || document.documentElement;
   if (!section && relabelRoot && typeof MutationObserver === 'function') {
@@ -378,7 +408,7 @@ ${v2 ? `  }
       if (relabelQueued) return;
       relabelQueued = true;
       Promise.resolve().then(function () { relabelQueued = false; relabelPickers(); });
-    }).observe(relabelRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    }).observe(relabelRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'disabled', 'title'] });
   }
 
   function paintBox(field) {

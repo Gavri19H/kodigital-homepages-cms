@@ -181,7 +181,9 @@ export const module: StudioModule = {
     // code ({{v:s1}}). The names are the funnel's (the "+ Value" picker's list), then the section's own funnels
     // (ruling C-9); "Value" stands in until they load or when a name cannot be found.
     var valueToken = /\{\{v:([a-z0-9_]{1,32})\}\}/g;
-    var valueNames = null, valueNamesFor = null, valueRows = [];
+    // The names are read once per funnel + section, and only when a drawn row holds a value; a later read happens
+    // only for a value whose name the last read did not have (a value added since).
+    var valueNames = null, valueNamesFor = null, valueNamesAsked = null, valueNamesLoading = false, valueRows = [];
     function valueName(span) {
       var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
       return ref && valueNames && own(valueNames, ref) ? valueNames[ref] : 'Value';
@@ -203,10 +205,35 @@ export const module: StudioModule = {
       if (end < text.length) label.appendChild(document.createTextNode(text.slice(end)));
       label.setAttribute('title', label.textContent);
     }
+    function valueRefs() {
+      var refs = [];
+      valueRows.forEach(function (row) {
+        var dyn = row.node.props && row.node.props.dyn;
+        var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
+        row.text.replace(valueToken, function (token, id) {
+          var span = own(spans, id) ? spans[id] : null;
+          var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
+          if (ref && refs.indexOf(ref) === -1) refs.push(ref);
+          return token;
+        });
+      });
+      return refs;
+    }
     function loadValueNames(sectionId) {
+      var refs = valueRefs();
+      if (!refs.length) return;
       var key = (quoteId || '') + '|' + (sectionId || '');
-      if (valueNamesFor === key) return;
-      valueNamesFor = key;
+      if (valueNamesFor !== key) {
+        valueNamesFor = key;
+        valueNames = null;
+        valueNamesAsked = Object.create(null);
+        valueNamesLoading = false;
+      }
+      if (valueNamesLoading) return;
+      var missing = refs.filter(function (ref) { return !(valueNames && own(valueNames, ref)) && !valueNamesAsked[ref]; });
+      if (!missing.length) return;
+      refs.forEach(function (ref) { valueNamesAsked[ref] = true; });
+      valueNamesLoading = true;
       var urls = [];
       if (quoteId) urls.push('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId));
       if (sectionId) urls.push('/api/admin/leadgen/dyn/variables?section_id=' + encodeURIComponent(sectionId));
@@ -216,6 +243,7 @@ export const module: StudioModule = {
         }).catch(function () { return null; });
       })).then(function (lists) {
         if (valueNamesFor !== key) return;
+        valueNamesLoading = false;
         var names = Object.create(null);
         lists.forEach(function (data) {
           (data && Array.isArray(data.groups) ? data.groups : []).forEach(function (group) {
@@ -226,6 +254,8 @@ export const module: StudioModule = {
         });
         valueNames = names;
         valueRows.forEach(function (row) { paintValueWords(row.label, row.text, row.node); });
+        // A value added while this read was in flight is read next.
+        loadValueNames(sectionId);
       });
     }
     function rowLabel(text, interactive) {
@@ -327,7 +357,6 @@ export const module: StudioModule = {
       rowsByPath = Object.create(null);
       namesById = Object.create(null);
       valueRows = [];
-      loadValueNames(state && state.public_id);
       parts.textContent = '';
       var foundCurrent = false;
       var currentName = (sectionName && sectionName.value) || state.section_name;
@@ -396,6 +425,7 @@ export const module: StudioModule = {
       }
       // A library section can be open in a quote before it has a placement.
       if (!foundCurrent) section(parts, state.public_id, state.public_id ? 'Current section' : 'New section', true);
+      loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
     }
