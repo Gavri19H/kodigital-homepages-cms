@@ -475,7 +475,7 @@ registerInspectorWidget({
     var state = studioState();
     var sectionId = record.section_public_id || ctx.sectionPublicId || (state && state.public_id);
     var qid = record.question_id;
-    // FIX-X2: on the section record (the Studio's screen switcher) the part is the Studio's selected question, else
+    // FIX-X2 + X3: on the section record (the Studio's screen switcher) the part is the Studio's selected question, else
     // the section's first mapped question (the order the mapping view lists them).
     if (!qid) {
       var picked = currentSelection();

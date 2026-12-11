@@ -81,6 +81,7 @@ import {
   deleteComponentPresetHandler,
   deleteSectionHandler,
   duplicateSectionHandler,
+  funnelEngineHandler,
   getSectionHandler,
   listComponentPresetsHandler,
   listSectionsHandler,
@@ -96,6 +97,7 @@ import {
   createThemeHandler,
   deleteThemeHandler,
   getThemeHandler,
+  themeFunnelsHandler,
   listThemesHandler,
   updateThemeHandler,
 } from "./themes-handlers";
@@ -296,6 +298,7 @@ routes.get("/:file{inspector-widgets\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHa
 // referencing-funnel listing) by themes-handlers.ts's deleteThemeHandler.
 routes.get("/themes", listThemesHandler);
 routes.post("/themes", createThemeHandler);
+routes.get("/themes/:id/funnels", themeFunnelsHandler);
 routes.get("/themes/:id", getThemeHandler);
 routes.patch("/themes/:id", updateThemeHandler);
 routes.delete("/themes/:id", deleteThemeHandler);
@@ -434,6 +437,7 @@ routes.get("/funnels/:id/frame", getFunnelFrameHandler);
 routes.put("/funnels/:id/frame", putFunnelFrameHandler);
 routes.get("/funnels/:id/theme", getFunnelThemeHandler);
 routes.put("/funnels/:id/theme", putFunnelThemeHandler);
+routes.get("/funnels/:id/engine", funnelEngineHandler); // C-37: dyn or classic page engine
 // Rework M5 (§8.2/§11D "Apply to funnel…") + funnel duplicate (§8.2 kebab).
 routes.post("/funnels/:id/duplicate", duplicateFunnelHandler);
 routes.post("/funnels/:id/place-section", placeFunnelSectionHandler);

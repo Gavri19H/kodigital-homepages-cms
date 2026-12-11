@@ -34,8 +34,9 @@ export const part: EntrySpecPart = {
       kind: "readonly", owner: "section", source: "computed", describe: "default_value", path: "answer_maps.$row.default_value",
     },
     // Both buttons open this question's Action tab, including the live-value review.
-    // FIX-X2: the screen opens on the section (no part record in the Studio's screen switcher), so the row reads the
-    // section and the lock widget picks the selected part, else the section's first mapped question.
+    // FIX-X2 + X3: the open section owns the row (the Studio's screen switcher opens it on the section), so the screen
+    // works with or without a selected question: the lock widget picks the selected part, else the section's first
+    // mapped question.
     [edit]: { kind: "widget", widget: "lock", owner: "section", covers: [edit], owns: [], config: { view: "offer-map" } },
     // showPayloadPreview updates the pre from POST /sections/:id/validate-payload.
     // Only the output moves. The sample inputs and buttons stay with their handler.

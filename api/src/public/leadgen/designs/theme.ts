@@ -731,6 +731,8 @@ export interface ThemeScales {
 // and because an answer button and an input field already SHARE their box
 // tokens in this design, one component axis moves both, so their look cannot
 // drift apart into two half-configured controls.
+export type ThemeRecordButtonDefaults = Omit<ThemeButtonDefaults, "fill" | "layout" | "selected">;
+
 export interface ThemeButtonDefaults {
   background_role?: FunnelTokenRole;
   text_role?: FunnelTokenRole;
@@ -794,6 +796,9 @@ export interface ThemeJson {
   button_defaults?: ThemeButtonDefaults;
   card_defaults?: ThemeCardDefaults;
   field_defaults?: ThemeFieldDefaults;
+  // C-34: a funnel with no saved theme keeps its saved-theme style settings (message look, picture tiles…) here,
+  // in the saved theme's own dyn vocabulary. A saved theme's value wins over these; absent = today.
+  dyn?: Record<string, Record<string, unknown>> & { shape?: FunnelShape };
 }
 
 // Layer 3 (§9.2): the `theme` sub-object of a Variant's frame_overrides_json.
@@ -1494,6 +1499,9 @@ export interface ThemeRecord {
   // that reproduce v1).
   extra_roles?: ThemeRecordExtraRoles;
   button_style?: ThemeRecordButtonStyle;
+  // X3 (ruling 3b): a saved theme's own Part defaults › Buttons — the same keys and vocabulary as the inline
+  // theme_json.button_defaults (minus fill/layout/selected, which live in button_style). Absent ⇒ byte-identical.
+  button_defaults?: ThemeRecordButtonDefaults;
 }
 
 // PURE precedence rule (§10.1 "A funnel variant overrides it for A/B via
@@ -1931,7 +1939,7 @@ export function resolveTokens(
 
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
   // step reads the effective radius scale and role picks read resolved roles.
-  const bd = theme.button_defaults ?? {};
+  const bd = theme.button_defaults ?? safeRecordButtonDefaults(record) ?? {};
   if (bd.background_role !== undefined) design.primaryButton.background = roles[bd.background_role];
   if (bd.text_role !== undefined) design.primaryButton.color = roles[bd.text_role];
   if (bd.radius !== undefined) design.primaryButton.borderRadius = design.radius[bd.radius];
@@ -2187,8 +2195,11 @@ export function resolveTokens(
   if (followTheme(result)) {
     // Inline part styles need to distinguish an inherited corner from a fixed
     // step. Keep that decision off the public design_tokens JSON.
-    if (record?.dyn?.shape) {
-      const shape = themeShapeLengths(record.dyn.shape, baseDesign);
+    // C-34: the saved theme's shape fields over the funnel's own (theme_json.dyn.shape).
+    const ownShape = theme.dyn?.shape;
+    const shapeSetting = ownShape && record?.dyn?.shape ? { ...ownShape, ...record.dyn.shape } : record?.dyn?.shape ?? ownShape;
+    if (shapeSetting) {
+      const shape = themeShapeLengths(shapeSetting, baseDesign);
       if (shape.radius !== undefined || shape.borderWidth !== undefined) {
         Object.defineProperty(design, "funnelShape", { value: shape });
       }
@@ -2953,6 +2964,8 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   // preset->inline fork had nowhere to put the operator's Field height and
   // discarded it.
   "field_defaults",
+  // C-34: the funnel's own dyn group (groups are checked by the admin PUT; here only its shape).
+  "dyn",
 ]);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -3273,6 +3286,10 @@ export function validateTheme(raw: unknown): ThemeValidation {
     look: "field_look",
     label: "field_label",
   } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
+  const dyn = raw["dyn"];
+  if (dyn !== undefined && (!isRecord(dyn) || Object.values(dyn).some((group) => !isRecord(group)))) {
+    push("error", "theme.dyn", "Theme style settings must be grouped by name.");
+  }
 
   const hasErrors = problems.some((p) => p.severity === "error");
   return { theme: hasErrors ? null : (raw as ThemeJson), problems };
@@ -3291,6 +3308,25 @@ type DefaultsFieldKind =
   | "btn_layout"
   | "btn_selected"
   | ThemePxFieldKind;
+
+// X3 (ruling 3b): the saved-theme button defaults reuse the inline validator (one vocabulary, one gate).
+// Built inside the function (no module-level statement) so the runtime packs that bundle theme.ts keep their bytes.
+export function validateRecordButtonDefaults(raw: unknown): { path: string; message: string }[] {
+  const RECORD_BUTTON_DEFAULT_FIELDS: Record<string, DefaultsFieldKind> = Object.fromEntries(
+    Object.entries(THEME_BUTTON_DEFAULT_FIELDS).filter(([key]) => key !== "fill" && key !== "layout" && key !== "selected"),
+  );
+  const problems: { path: string; message: string }[] = [];
+  validateComponentDefaults(raw, "button_defaults", "button", (severity, path, message) => {
+    if (severity === "error") problems.push({ path, message });
+  }, RECORD_BUTTON_DEFAULT_FIELDS);
+  return problems;
+}
+// Defense in depth (as safeRecordCorners): a stored group that fails the write-time gate is ignored whole.
+function safeRecordButtonDefaults(record: ThemeRecord | null): ThemeButtonDefaults | undefined {
+  const raw: unknown = record?.button_defaults;
+  if (raw === undefined || !isRecord(raw) || validateRecordButtonDefaults(raw).length) return undefined;
+  return raw as ThemeButtonDefaults;
+}
 
 function validateComponentDefaults(
   raw: unknown,

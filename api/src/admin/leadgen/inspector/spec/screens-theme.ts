@@ -187,6 +187,19 @@ for (const [tab, prefix, fields] of [
   }
 }
 
+// X3 (ruling 3b): Part defaults › Buttons rows. A funnel's own theme stores them inline; a saved theme stores the
+// same keys in its button_defaults group (theme.ts ThemeRecordButtonDefaults), so a saved-theme page binds them there.
+const buttonDefaultRows: Record<string, ScalarBinding> = {
+  [buttonDefaults + "background"]: inlineField("button_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Button" }),
+  [buttonDefaults + "text"]: inlineField("button_defaults.text_role", { colour: "theme-role", absentOption: "Theme: Button text" }),
+  [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
+  [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
+  ...Object.fromEntries(Object.entries(exactSizes).filter(([id]) => id.startsWith(buttonDefaults))) as Record<string, ScalarBinding>,
+};
+export const SAVED_BUTTON_DEFAULT_ROWS: Record<string, ScalarBinding> = Object.fromEntries(
+  Object.entries(buttonDefaultRows).map(([id, binding]) => [id, { ...binding, owner: "theme" }]),
+);
+
 const inheritedSwitches = [
   { id: popupTab + "tap-outside-closes-the-pop-up", path: themeKey("K7b-28").path },
   { id: motion + "respect-reduce-motion-on-phones", path: "dyn.motion.reduce" },
@@ -230,11 +243,8 @@ const themeDetailBindings: Record<string, Binding> = {
   [preview + "saved-funnels"]: readout("Saved funnels for preview"),
   [preview + "show-on"]: act("theme-preview-device"),
   [preview + "btns-5"]: act("use-preview-theme"),
-  [buttonDefaults + "background"]: inlineField("button_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Button" }),
-  [buttonDefaults + "text"]: inlineField("button_defaults.text_role", { colour: "theme-role", absentOption: "Theme: Button text" }),
-  [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
+  ...buttonDefaultRows,
   [buttonDefaults + "size"]: savedField("controls.button_size", { valueMap: sizes }),
-  [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
   ...exactSizes,
   [answerDefaults]: readout("Answer part defaults"),
   [cardDefaults + "background"]: inlineField("card_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Cards and pop-ups" }),
@@ -561,7 +571,9 @@ function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Bi
 export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string {
   const inlineBindings = owner === "funnel-theme" ? `
     Object.assign(data.bindings, ${jsonForScriptTag(themeFormatBindings(owner))});
-    updated = true;` : "";
+    updated = true;` : `
+    Object.assign(data.bindings, ${jsonForScriptTag(SAVED_BUTTON_DEFAULT_ROWS)});
+    updated = true;`;
   // Use the existing frame widget with just its media field on this page. Rendering
   // its full Templates form into a single row would also mount unrelated quote editors.
   const mediaFields = {

@@ -80,7 +80,9 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
-import { DYN_ANSWER_PAGE_CSS, dynThemeCss, touchSafeAnswerHover, type ThemeRecordDyn } from "./designs/theme-dyn";
+import {
+  DYN_ANSWER_PAGE_CSS, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
+} from "./designs/theme-dyn";
 import { dynFrameCss } from "./designs/dyn-frame";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
@@ -1144,15 +1146,18 @@ export function dynamicPageCss(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
   framePacks: readonly string[] = [],
   frameCss = "",
+  // C-34: the funnel's own theme_json.dyn (a funnel with no saved theme); the saved theme's values win.
+  funnelDyn?: ThemeDyn,
 ): string {
-  const first = [...new Set([...packsFor(config, themeRecord?.dyn).first, ...framePacks])];
+  const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
+  const first = [...new Set([...packsFor(config, dyn).first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
-  const themeCss = dynThemeCss(themeRecord, roles);
+  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
-    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "") +
+    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     frameCss + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
 }
 
@@ -1160,10 +1165,11 @@ function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
   framePacks: readonly string[] = [],
   frameCss = "",
+  funnelDyn?: ThemeDyn,
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const packs = packsFor(config, themeRecord?.dyn);
+  const packs = packsFor(config, effectiveThemeDyn(themeRecord, funnelDyn));
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
@@ -1171,7 +1177,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
@@ -1244,7 +1250,11 @@ function renderFunnelShell(
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
   const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
-  const pictureEnabled = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
+  // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
+  const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
+  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
@@ -1300,9 +1310,9 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
+    (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints)) :
+        dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints), funnelDyn) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1324,10 +1334,10 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
-    `<style>${usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0 ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
+    `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
-    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0
+    ((composition !== null && followTheme(composition.effectiveTokens)) || dynamicPage
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
     rootHtml +

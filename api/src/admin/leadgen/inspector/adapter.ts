@@ -437,14 +437,17 @@ export function widgetClientTable(lazy = false): string {
       }
       function paint(id) {
         var field = ctx.covered[id];
-        var matches = sourcesFor(id);
-        var source = matches[0];
-        availability(field, source ? null : 'The Studio control for this row is unavailable.');
-        if (!source) return;
-        field.hidden = matches.every(function (el) {
+        // X3: a row mirrors the Studio controls Studio shows. Studio draws some only while their rule is in force
+        // (a box's custom check message; a make's "Send as" beside its offer mapping), so the row shows exactly
+        // when Studio does — never a disabled row with an excuse.
+        var matches = sourcesFor(id).filter(function (el) {
           var hidden = el.closest('[hidden]');
-          return hidden && hidden.closest('[data-insp-widget-slot]') === slot;
+          return !(hidden && hidden.closest('[data-insp-widget-slot]') === slot);
         });
+        var source = matches[0];
+        availability(field, null);
+        field.hidden = !source;
+        if (!source) return;
         var input = field.querySelector('[data-insp-input]');
         if (input && matches.length === 1 && /^(INPUT|SELECT|TEXTAREA)$/.test(source.tagName)) {
           // Some catalogue lookups have a text drawing but Studio supplies a
@@ -485,6 +488,39 @@ export function widgetClientTable(lazy = false): string {
           if (drawn) drawn.parentNode.replaceChild(body, drawn);
           else field.appendChild(body);
           field.inspectorLegacyBody = body;
+        }
+        // X3: several Studio controls for one row (e.g. "Send as" beside each mapped offer) are drawn one group per
+        // owner, captioned with the owner's name (config.captions[id] = { from: owner selector, name: its name node }).
+        var caption = ctx.config.captions && ctx.config.captions[id];
+        if (caption) {
+          var groups = [];
+          matches.forEach(function (el) {
+            var owner = el.closest(caption.from);
+            var group = groups.filter(function (item) { return item.owner === owner; })[0];
+            if (!group) groups.push(group = { owner: owner, nodes: [] });
+            group.nodes.push(el);
+          });
+          if (groups.length > 1) {
+            while (body.childNodes.length > groups.length) body.removeChild(body.lastChild);
+            groups.forEach(function (item, index) {
+              var host = body.childNodes[index];
+              if (!host || !host.inspectorCaptionGroup) {
+                host = document.createElement('div');
+                host.inspectorCaptionGroup = true;
+                host.className = 'lg-insp-caption-group';
+                host.appendChild(document.createElement('span')).className = 'form-help';
+                var choices = host.appendChild(document.createElement('div'));
+                choices.className = 'studio-segmented lg-insp-chips';
+                choices.setAttribute('role', 'group');
+                if (body.childNodes[index]) body.replaceChild(host, body.childNodes[index]);
+                else body.appendChild(host);
+              }
+              var name = item.owner && item.owner.querySelector(caption.name);
+              host.firstChild.textContent = name ? name.textContent : '';
+              mirrorNodes(item.nodes, host.lastChild);
+            });
+            return;
+          }
         }
         mirrorNodes(matches, body);
       }

@@ -177,7 +177,8 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C4 
     ui.client.populate(button, node);
     const arrow = ui.field(nudge).querySelector("button")!;
     const unavailable = ui.field(looks).querySelector("button")!;
-    expect(unavailable.getAttribute("title")).toBe("Not available yet");
+    // X3: no excuse title is served or set on an action button; an unhandled action stays inert.
+    expect(unavailable.getAttribute("title")).toBeNull();
     const handler = vi.fn();
     ui.client.action("nudge", handler);
     expect(arrow.getAttribute("title")).toBeNull();

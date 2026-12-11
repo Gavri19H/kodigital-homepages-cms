@@ -206,14 +206,16 @@ it("offers all 14 chart colours, preserves unmatched literals, and retains edits
   expect(record.dyn.visuals.line).toBe("error");
 });
 
-it("uses separate owners for inline exact sizes and saved field defaults on the same panel", () => {
+// X3 (ruling 3b): on a saved-theme page Part defaults › Buttons edit the saved theme itself (its button_defaults
+// group), never the funnel's inline theme behind it.
+it("edits the saved theme's own button defaults on a saved-theme panel and leaves the inline theme alone", () => {
   const panel = ui("part-defaults", "theme"), saved = structuredClone(sample), inline = { button_defaults: { padding_px: 10 } };
   panel.client.records("funnel-theme", { read: () => inline, save: vi.fn() });
   panel.open(saved); unchanged(panel.client, saved);
   panel.edit(parts + "buttons/exact-sizes/padding", "19");
-  expect(panel.client.collect(saved)).toEqual({ changed: false, record: saved });
-  expect(panel.client.collectOwners()).toEqual([{ owner: "funnel-theme", record: { button_defaults: { padding_px: 19 } }, changed: true, paths: ["button_defaults.padding_px"] }]);
-  expect(validateTheme(panel.client.collectOwners()[0]!.record).problems).toEqual([]);
+  expect(panel.client.collect(saved)).toEqual({ changed: true, record: { ...saved, button_defaults: { padding_px: 19 } } });
+  expect(panel.client.collectOwners()).toEqual([]);
+  expect(validateThemeBody({ button_defaults: { padding_px: 19 } }, saved).value?.button_defaults).toEqual({ padding_px: 19 });
   expect(inline.button_defaults.padding_px).toBe(10);
 });
 

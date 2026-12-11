@@ -11,6 +11,41 @@ import {
 } from "./theme";
 
 export type ThemeRecordDyn = Pick<ThemeRecord, "dyn">;
+export type ThemeDyn = NonNullable<ThemeRecord["dyn"]>;
+
+const isGroupBag = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// C-34: a funnel with no saved theme keeps its saved-theme style settings in its own theme_json.dyn. Read from the
+// stored column (JSON text) or a parsed value; a {theme_id} reference or a malformed group carries none.
+export function funnelOwnDyn(themeJson: unknown): ThemeDyn | undefined {
+  let value = themeJson;
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { return undefined; }
+  }
+  if (!isGroupBag(value) || "theme_id" in value) return undefined;
+  const dyn = value["dyn"];
+  if (!isGroupBag(dyn) || Object.keys(dyn).length === 0 || !Object.values(dyn).every(isGroupBag)) return undefined;
+  return dyn as ThemeDyn;
+}
+
+// C-34 precedence, per setting: saved theme value > the funnel's own value > the group default (applied by the
+// reader). No funnel value: the saved theme's own dyn object, unchanged (byte-identical for every other funnel).
+export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, funnelDyn?: ThemeDyn): ThemeRecord["dyn"] {
+  if (!funnelDyn) return record?.dyn;
+  const merged: Record<string, Record<string, unknown>> = {};
+  for (const [key, group] of Object.entries(funnelDyn)) merged[key] = { ...group };
+  for (const [key, group] of Object.entries(record?.dyn ?? {})) {
+    merged[key] = isGroupBag(group) && merged[key] ? { ...merged[key], ...group } : group as Record<string, unknown>;
+  }
+  return merged as ThemeDyn;
+}
+
+// The record the dyn readers below look at: the saved theme with the funnel's own settings under it.
+function dynView(record: ThemeRecord | null, funnelDyn?: ThemeDyn): ThemeRecord | null {
+  if (!funnelDyn) return record;
+  return { ...(record ?? {}), dyn: effectiveThemeDyn(record, funnelDyn) } as ThemeRecord;
+}
 
 // A saved theme applies only to a composed frame. The scope also outranks
 // the linked-words pack's later colour rule on both anchors and pop-up buttons.
@@ -238,8 +273,12 @@ export function dynRoleVarsCss(roles: EffectiveTokens["roles"]): string {
   return cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
 }
 
-export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
-  const vars = dynThemeCssVars(record);
+export function dynThemeCss(
+  record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"], funnelDyn?: ThemeDyn,
+): string {
+  // C-34: `record` stays the saved theme (its presence picks the ink block and roles); `styles` adds the funnel's own.
+  const styles = dynView(record, funnelDyn);
+  const vars = dynThemeCssVars(styles);
   const groups = dynThemeGroups();
   if (groups.length === 0 && record === null) return "";
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
@@ -247,7 +286,7 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   if (record !== null || isDarkPage(roles.page_background)) {
     const setChartDefault = (token: keyof typeof themedChartDefaults) => {
       const key = `--lg-dyn-visuals-${token}`;
-      if (Object.hasOwn(vars, key) && !Object.hasOwn(record?.dyn?.visuals ?? {}, token)) {
+      if (Object.hasOwn(vars, key) && !Object.hasOwn(styles?.dyn?.visuals ?? {}, token)) {
         vars[key] = themedChartDefaults[token];
       }
     };
@@ -261,9 +300,9 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
     )) setChartDefault("line");
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
-  const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
+  const rules = groups.map(group => group.css?.(groupValue(group, styles)) ?? "").join("");
   return declarations + rules + dynRoleVarsCss(roles) + inkBlock +
-    partShapeCss(vars, record) + pageLinkCss(record);
+    partShapeCss(vars, styles) + pageLinkCss(styles);
 }
 
 // A button does not inherit the page font. Every answer button takes the
