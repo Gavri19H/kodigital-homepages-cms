@@ -130,7 +130,10 @@ async function productEditor() {
     label_settings: { static: { origin: "movetogether-payment" } },
   });
   const path = productRoute + "/" + saved.id;
-  const editor = await open(path + "?quote_id=q1&inspector=2");
+  // FULL-FN (ruling C-27): with ?inspector=2 these pages now host the new inspector, which moves these blocks itself
+  // (driven in Chromium, B/R6/FN). This test mounts the blocks into its own slots, so it opens the page it has always
+  // tested: the old editor (before C-27 the switch changed nothing on these pages).
+  const editor = await open(path + "?quote_id=q1");
   const script = editor.document.querySelectorAll("script").find(el => el.textContent.includes("function readOffer()"))!;
   runInContext(observeCollector(script.textContent, "function readOffer()", "window.offerBody = readOffer;"), editor.context);
   const form = find(editor.document, "#l8-offer");
@@ -154,7 +157,8 @@ async function seedLeadOffer(callsProvider: boolean) {
 
 async function leadEditor(callsProvider: boolean) {
   const { path, saved } = await seedLeadOffer(callsProvider);
-  const editor = await open(path + "/edit?inspector=2");
+  // FULL-FN (ruling C-27): the old editor, as above.
+  const editor = await open(path + "/edit");
   const form = find(editor.document, "#lg-editor-form");
   // The lead editor reads its radio groups with the browser's :checked selector.
   const query = form.querySelector.bind(form);

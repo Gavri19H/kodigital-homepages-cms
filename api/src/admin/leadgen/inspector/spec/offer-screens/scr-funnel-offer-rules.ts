@@ -75,13 +75,15 @@ export const part: EntrySpecPart = {
       kind: "widget", widget: "offers-legacy", owner: "offer", config: { selector: "#lg-frr-root" },
       covers: [table], owns: [],
     },
+    // FULL-FN (ruling C-27): the two P16 views read no record (their own page reads the rules), so they bind to the
+    // screen host's own record on the split editor that hosts this screen (native-host.ts).
     [split]: {
-      kind: "widget", widget: "r6-p16", owner: "section", owns: [], config: { screen: entry, tab: "Rules" },
+      kind: "widget", widget: "r6-p16", owner: "screen", owns: [], config: { screen: entry, tab: "Rules" },
       covers: [split, rules("Also opens from the funnel (same rules)")],
     },
     // Save rule writes a sparse variant PATCH through the existing rule API. The section draft owns none of its columns.
     [name]: {
-      kind: "widget", widget: "r6-p16", owner: "section", owns: [], config: { screen: entry, tab: "Rule" },
+      kind: "widget", widget: "r6-p16", owner: "screen", owns: [], config: { screen: entry, tab: "Rule" },
       covers: [...Object.keys(funnelRuleFields), rule("When to redirect"), rule("Conditions"), ...conditions.map(c => c.id),
         rule("In plain words"), rule("Rule window buttons")],
     },

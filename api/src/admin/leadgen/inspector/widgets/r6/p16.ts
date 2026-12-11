@@ -14,9 +14,28 @@ registerInspectorWidget({
   var tools = ${jsonForScriptTag(names)};
   var inspector = window.__LG_INSPECTOR__;
   inspector.readonly('Build path steps', function () { return {rows:${jsonForScriptTag((CATALOGUE.find(e => e.id === "scr-build-path")!.controls.find(c => c.label === "The order")!.drawn as { rows: string[][] }).rows)}}; });
-  function toolUrl(id, embedded) {
+  // FULL-FN (C-27): on the traffic split's own page the funnel offer rules follow its rules panel's Quote / Funnel /
+  // Version pickers (ui-rules-builder.ts renderRelocatedRulesEditor).
+  function rulesPanelUrl(id, embedded, part) {
+    var picked = ['quote', 'funnel', 'variant'].map(function (name) {
+      var select = document.getElementById('lg-frr-' + name);
+      return select && select.value ? select.value : '';
+    });
+    if (!picked[0] || typeof URLSearchParams !== 'function') return null;
+    var params = new URLSearchParams();
+    params.set('quote_id', picked[0]);
+    if (picked[1]) params.set('funnel', picked[1]);
+    if (picked[2]) params.set('variant', picked[2]);
+    if (embedded) params.set('embedded', '1');
+    // The rules panel above already picks and lists: each view draws only its own part (r6-p16/page.ts "only").
+    if (embedded && part) params.set('only', part === 'Rule' ? 'rule' : 'intro');
+    return '/admin/leadgen/dyn/r6-p16/' + encodeURIComponent(id) + '?' + params;
+  }
+  var rulesSlots = [];
+  function toolUrl(id, embedded, part) {
     var section = document.getElementById('lg-section-editor');
     var quote = document.getElementById('lg-quote-editor');
+    if (!section && !quote && document.getElementById('lg-frr-root')) return rulesPanelUrl(id, embedded, part);
     if ((!section && !quote) || !window.location || typeof URLSearchParams !== 'function') return null;
     var params = new URLSearchParams();
     if (section && section.getAttribute('data-section-public-id')) {
@@ -38,7 +57,7 @@ registerInspectorWidget({
     var el = document.createElement('iframe');
     el.title = tool.name;
     el.setAttribute('src', url);
-    el.style.cssText = 'display:block;width:100%;height:70vh;border:0';
+    el.style.cssText = 'display:block;width:100%;height:' + (/[?&]only=intro/.test(url) ? '13rem' : '70vh') + ';border:0';
     return el;
   }
   // The rules page's "Funnel settings" link (r6-p16/rules.ts) opens the quote editor with ?p16-settings=<funnel>:
@@ -63,8 +82,17 @@ registerInspectorWidget({
       var config = ctx.config || {};
       var tool = tools.find(function (item) { return item.id === config.screen; });
       if (!tool) return;
-      var url = toolUrl(tool.id, true);
+      var url = toolUrl(tool.id, true, config.tab);
+      if (!url && document.getElementById('lg-frr-root')) {
+        if (!rulesSlots.some(function (item) { return item.slot === slot; })) rulesSlots.push({ slot: slot, tool: tool, config: config, covered: ctx.covered });
+        Object.keys(ctx.covered).forEach(function (id) { ctx.covered[id].hidden = true; });
+        slot.textContent = 'Pick a quote on the Rules tab to see its funnel rules here.';
+        return;
+      }
       if (!url) return;
+      if (document.getElementById('lg-frr-root') && !rulesSlots.some(function (item) { return item.slot === slot; })) {
+        rulesSlots.push({ slot: slot, tool: tool, config: config, covered: ctx.covered });
+      }
       if (config.tab) url += '&tab=' + encodeURIComponent(config.tab);
       Object.keys(ctx.covered).forEach(function (id) { ctx.covered[id].hidden = true; });
       if (slot.firstChild && slot.firstChild.getAttribute('src') === url) return;
@@ -72,6 +100,18 @@ registerInspectorWidget({
       slot.appendChild(frame(tool, url));
     },
     collect: function () {}
+  });
+  // A new pick in the rules panel shows the same funnel version's rules here.
+  document.addEventListener('change', function (event) {
+    if (!event.target || !event.target.closest || !event.target.closest('#lg-frr-root .lg-frr-picker')) return;
+    rulesSlots.forEach(function (item) {
+      var url = toolUrl(item.tool.id, true, item.config.tab);
+      if (!url) return;
+      if (item.config.tab) url += '&tab=' + encodeURIComponent(item.config.tab);
+      if (item.slot.firstChild && item.slot.firstChild.getAttribute && item.slot.firstChild.getAttribute('src') === url) return;
+      item.slot.textContent = '';
+      item.slot.appendChild(frame(item.tool, url));
+    });
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openFunnelSettings, {once:true});
   else openFunnelSettings();

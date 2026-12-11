@@ -54,8 +54,12 @@ export interface CatalogueEntry {
 // /offers/:id), "traffic-split" = the split's settings (GET/PATCH /auctions/:id), "offer-banner" = the split's card
 // look (GET/PUT /auctions/:id/banner), "product-offer" = the product offer document (GET/PUT /dyn/l8/offers/:id).
 // "offer" stays for the controls that act through the old editors' own forms.
+// FULL-FN (ruling C-27): "screen" = a screen host's own empty record (screen-host.ts SCREEN_HOST_OWNER), for controls
+// that read and write no record (the build checklist, the build path steps, the funnel offer rules' own pages), so they
+// work on any page that hosts their screen.
 export type OfferOwner = "lead-offer" | "traffic-split" | "offer-banner" | "product-offer";
-export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | OfferOwner | "site";
+export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | OfferOwner | "site"
+  | "screen";
 
 export interface ValueMapEntry {
   option: string;

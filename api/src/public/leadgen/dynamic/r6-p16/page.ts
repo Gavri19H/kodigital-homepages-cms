@@ -37,8 +37,12 @@ export async function editorPage(c: UiContext): Promise<Response> {
       const { rows } = order.drawn as { rows: string[][] };
       body = { html: field(order, table(order.cols!, rows)) };
     } else {
-      navigation = choices(scope, screen);
-      if (screen === "scr-funnel-offer-rules") body = await rulesPage(c, scope);
+      // FULL-FN (C-27): on the traffic split's own page the rules panel already picks the quote, funnel and version and
+      // lists the rules, so each embedded view draws only its own part ("intro" = the split and where else it opens,
+      // "rule" = the rule window).
+      const only = c.req.query("embedded") && screen === "scr-funnel-offer-rules" ? c.req.query("only") : undefined;
+      navigation = only === "intro" || only === "rule" ? "" : choices(scope, screen);
+      if (screen === "scr-funnel-offer-rules") body = await rulesPage(c, scope, only);
       else if (screen === "scr-answer-offer-map") body = await mappingPage(c, scope);
       else body = await connectionsPage(c, scope);
     }

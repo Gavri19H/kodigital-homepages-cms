@@ -361,6 +361,28 @@ function renderAuctionDeleteModal(): string {
 }
 
 export async function leadgenAuctionsListPage(c: UiContext): Promise<Response> {
+  const parts = await auctionsListParts(c);
+  const content = `${renderLeadgenTabs("auction", dateWindowSuffix(parts.timeframe))}
+${parts.loadErrorHtml}
+${parts.toolbar}
+${parts.card}
+${parts.pager}
+${parts.modal}`;
+
+  return c.html(
+    leadgenPageShell({
+      activePath: "/admin/leadgen/auction",
+      userEmail: branding(c).userEmail,
+      conversionsUiEnabled: branding(c).conversionsUiEnabled,
+      content,
+      styles: LG_AUCTIONS_STYLES + LG_DATE_WINDOW_STYLES,
+      scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+    }),
+  );
+}
+
+// The split list page's pieces (filters from the address): also drawn on a split's own page with ?inspector=2 (FULL-FN).
+async function auctionsListParts(c: UiContext) {
   const page = pageParam(c);
   const search = c.req.query("search")?.trim() ?? "";
   const type = c.req.query("type")?.trim() ?? "";
@@ -412,30 +434,21 @@ export async function leadgenAuctionsListPage(c: UiContext): Promise<Response> {
     ? ""
     : `<p class="alert alert-error" role="alert">${escapeHtml(listed.error)}</p>`;
 
-  const content = `${renderLeadgenTabs("auction", dateWindowSuffix(timeframe))}
-${loadErrorHtml}
-${renderAuctionsToolbar({ search, type, status }, timeframe, currentQuery)}
-<div class="card">
+  return {
+    timeframe,
+    loadErrorHtml,
+    toolbar: renderAuctionsToolbar({ search, type, status }, timeframe, currentQuery),
+    card: `<div class="card">
   <div class="table-wrapper">
     <table class="table table--sticky-edges leadgen-auctions-list" aria-label="Auctions list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </div>
-</div>
-${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, type, status, ...dateWindowParams(timeframe) })}
-${renderAuctionDeleteModal()}`;
-
-  return c.html(
-    leadgenPageShell({
-      activePath: "/admin/leadgen/auction",
-      userEmail: branding(c).userEmail,
-      conversionsUiEnabled: branding(c).conversionsUiEnabled,
-      content,
-      styles: LG_AUCTIONS_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
-    }),
-  );
+</div>`,
+    pager: renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, type, status, ...dateWindowParams(timeframe) }),
+    modal: renderAuctionDeleteModal(),
+  };
 }
 
 const AUCTION_LIST_SCRIPT = `
@@ -1947,6 +1960,8 @@ function auctionEditorHtml(
     defaultVersionPublicId?: string;
     backPath?: string;
     canPickCappedOffer?: boolean;
+    // FULL-FN (C-27): ?inspector=2, the screens' host plus the split list's own pieces.
+    native?: { host: string; list: string; styles: string; scripts: string };
   } = {},
 ): string {
   const bucketsView = extra.buckets ?? null;
@@ -1988,26 +2003,26 @@ function auctionEditorHtml(
   );
   const content = `${renderLeadgenTabs("auction")}
 <div id="lg-auction-editor" data-auction-id="${a.id}" data-auction-public-id="${escapeHtml(a.public_id)}" data-auction-type="${escapeHtml(a.auction_type)}"${sharePublicId !== "" ? ` data-share-id="${escapeHtml(sharePublicId)}"` : ""}>
-  ${head}
+  ${extra.native ? extra.native.host : ""}${head}
   <p id="lg-auction-error" class="alert alert-error" hidden role="alert"></p>
   <p id="lg-auction-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
   ${panels}
   <script type="application/json" id="lg-auction-data">${auctionDataBlob(a)}</script>
   ${simBuckets.length > 0 ? `<script type="application/json" id="lg-bk-data">${bucketsDataBlob(simBuckets)}</script>` : ""}
-</div>`;
+</div>${extra.native ? extra.native.list : ""}`;
 
   return leadgenPageShell({
     activePath: "/admin/leadgen/auction",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_AUCTIONS_STYLES,
+    styles: LG_AUCTIONS_STYLES + (extra.native ? extra.native.styles : ""),
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
     scripts: auctionEditorScript(!!extra.canPickCappedOffer) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
-      (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
+      (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT) + (extra.native ? extra.native.scripts : ""),
   });
 }
 
@@ -2125,9 +2140,53 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
         defaultVersionPublicId: c.req.query("version") || undefined,
         backPath: funnelBackPath(c.req.query("back"), c.req.url),
         canPickCappedOffer,
+        native: c.req.query("inspector") === "2" ? await nativeSplitHost(c, a) : undefined,
       },
     ),
   );
+}
+
+// FULL-FN (ruling C-27): with ?inspector=2 the Auction / traffic split editor and the funnel eligibility and redirect
+// rules screens are drawn on this page. Their List tab, Used by › Delete window and List › New split are the split
+// list's and New page's own: the list (filters, rows, Delete window, scripts) is on the page too, and New split keeps
+// its page head and Create button while its three fields are the screen's own New split fields (no field drawn twice).
+async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
+  const native = await import("./inspector/native-host");
+  const parts = await auctionsListParts(c);
+  const name = escapeHtml(a.auction_name);
+  const id = escapeHtml(a.public_id);
+  const newSplit = `<div data-native-new-split><div class="lg-editor-head">
+  <a href="/admin/leadgen/auction" class="btn btn-outline">&#8592; Back</a>
+  <h2 class="lg-editor-title">New split</h2>
+</div>
+<div class="card">
+  <form id="lg-auction-new-form" novalidate>
+    <p class="form-help">Fill in the New split fields above (name, quote, type), then create it.</p>
+    <button type="submit" id="lg-auction-new-save" class="btn btn-primary">Create and open</button>
+    <p class="form-help" role="status" data-native-new-split-status hidden></p>
+  </form>
+</div></div>`;
+  const createScript = `
+(function () {
+  var form = document.getElementById('lg-auction-new-form');
+  if (!form) return;
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var inspector = window.__LG_INSPECTOR__;
+    if (inspector && inspector.nativeCreateSplit) inspector.nativeCreateSplit();
+  });
+}());`;
+  return {
+    host: native.renderNativeHost("traffic-split"),
+    // The list's filters reload this page (with the new inspector) on the filtered list.
+    list: `<div data-insp-native-hidden><div data-native-split-list>${parts.toolbar.replace('<form class="toolbar-filters" data-list-filter method="get">',
+      '<form class="toolbar-filters" data-list-filter method="get"><input type="hidden" name="inspector" value="2">')}${parts.card}`
+      + `<button type="button" hidden data-native-auction-delete data-auction-delete="${id}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button></div>`
+      + `${parts.modal}${newSplit}</div>`,
+    styles: LG_DATE_WINDOW_STYLES,
+    scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT + createScript
+      + native.nativeHostScripts("traffic-split"),
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -163,7 +163,7 @@ function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], varia
 }());` };
 }
 
-export async function rulesPage(c: UiContext, scope: Scope): Promise<PageBody> {
+export async function rulesPage(c: UiContext, scope: Scope, only?: string): Promise<PageBody> {
   const { quote, variant } = scope;
   if (!variant || !quote) return { html: '<p>No funnel version uses this section.</p>' };
   const path = "variants/" + enc(variant.public_id);
@@ -187,7 +187,8 @@ export async function rulesPage(c: UiContext, scope: Scope): Promise<PageBody> {
   const listHtml = field(table, '<div class="table-wrapper"><table class="table"><thead><tr>' + table.cols!.map(col => "<th>" + h(col) + "</th>").join("")
     + "</tr></thead><tbody>" + rows + "</tbody></table></div>" + (!rows ? "<p>This version has no rules.</p>" : "")
     + '<a href="' + h(linkHere(c,{rule:"new"})) + '">+ New rule</a>');
-  const requested = c.req.query("rule");
+  if (only === "intro") return { html: intro };
+  const requested = c.req.query("rule") ?? (only === "rule" ? "new" : undefined);
   if (!requested) return { html:intro + listHtml };
   const selected = requested === "new" ? newRule : ruleList.items.find(r => r.public_id === requested);
   if (!selected) return { html:intro + listHtml + "<p role=\"alert\">This rule does not belong to this version.</p>" };
@@ -196,5 +197,5 @@ export async function rulesPage(c: UiContext, scope: Scope): Promise<PageBody> {
   const offers = allOffers.body.items.map(({ id, offer_name, has_own_click_url, send_only }) =>
     ({ id, offer_name, has_own_click_url, send_only }));
   const editor = form(selected,offers,fields,variant.public_id,linkHere(c,{rule:null}));
-  return { html:intro + '<h2>Rule · ' + h(scope.funnel?.funnel_name) + ' · ' + h(variant.variant_label) + '</h2>' + editor.html, script:editor.script };
+  return { html:(only === "rule" ? "" : intro) + '<h2>Rule · ' + h(scope.funnel?.funnel_name) + ' · ' + h(variant.variant_label) + '</h2>' + editor.html, script:editor.script };
 }

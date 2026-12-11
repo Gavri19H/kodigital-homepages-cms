@@ -95,8 +95,9 @@ it("changes exactly the touched summary line and the show-save tick", () => {
 });
 
 it("binds the offer wallets as readonly facts and the offer link, with no stored key", () => {
-  expect(spec.bindings[methods + "from-the-offer"]).toMatchObject({ kind: "readonly", owner: "offer" });
-  expect(spec.bindings[methods + "layout"]).toMatchObject({ kind: "readonly", owner: "offer" });
+  // FULL-FN: both read the product offer's own record (owner "product-offer", ruling C-22), still readonly and keyless.
+  expect(spec.bindings[methods + "from-the-offer"]).toMatchObject({ kind: "readonly", owner: "product-offer" });
+  expect(spec.bindings[methods + "layout"]).toMatchObject({ kind: "readonly", owner: "product-offer" });
   expect(spec.bindings[methods + "btns-6"]).toMatchObject({ kind: "link" });
   expect(spec.bindings[legal + "guarantee-line"]).toMatchObject({ key: "existing:props.texts.guarantee" });
 });

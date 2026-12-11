@@ -250,5 +250,14 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   const [payment, keys] = await Promise.all([
     renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
   ]);
-  return c.html(shell(c, editor(doc, payment, keys), OFFER_EDITOR_SCRIPT));
+  const page = editor(doc, payment, keys);
+  // FULL-FN (C-27): with ?inspector=2 a saved offer's page draws the Product offer screen inside its own form (the
+  // moved blocks stay in the form its save reads).
+  if (id && c.req.query("inspector") === "2") {
+    const native = await import("../../inspector/native-host");
+    const end = page.indexOf("</form>");
+    return c.html(shell(c, page.slice(0, end) + native.renderNativeHost("product-offer") + page.slice(end),
+      OFFER_EDITOR_SCRIPT + native.nativeHostScripts("product-offer")));
+  }
+  return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
 }

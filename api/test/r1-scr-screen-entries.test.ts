@@ -211,7 +211,8 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
         const v2 = await page(db, path + "?inspector=2");
         const host = v2.slice(v2.indexOf("data-insp-templates-host"));
         expect(v2).toContain('<div class="lg-qpanel" data-panel="templates" data-insp-templates-host>');
-        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES]);
+        // FULL-FN (ruling C-27): the build path is the funnel editor's own screen, hosted after the theme screens.
+        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES, "scr-build-path"]);
         // theme_json is {"theme_id": …} only, so the screens edit that saved theme (owner "theme"), not an inline copy.
         // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings with Object.assign(data.bindings, …).)
         expect(v2).not.toContain("Object.assign(data.bindings,");

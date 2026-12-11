@@ -917,7 +917,8 @@ function quoteEditorHtml(
   ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}${inspectorV2 ? `
   <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
-    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, THEME_SCREEN_ENTRIES,
+    // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
+    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, [...THEME_SCREEN_ENTRIES, "scr-build-path"],
   )}</div>` : ""}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}

@@ -151,12 +151,14 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   runInNewContext(source.script, context);
   const record = { untouched: { text: "keep" } };
   let inspector: {
-    populate(entry: string, loaded: typeof record): void;
+    populate(entry: string, loaded: typeof record, target?: { owner: string }): void;
     collect(loaded: typeof record): { record: unknown; changed: boolean };
   } | undefined;
   if (host === "inspector") {
     inspector = runInNewContext("window.__LG_INSPECTOR__", context) as NonNullable<typeof inspector>;
-    inspector.populate("scr-build-path", record);
+    // FULL-FN (ruling C-27): the checklist binds to the screen host's own record, as every host opens a screen
+    // (screen-host.ts open: owner "screen"); bound to "part" it showed "Not available on this page" on the hosts.
+    inspector.populate("scr-build-path", record, { owner: "screen" });
     document.querySelector('[data-insp-tab-btn="Checklist"]')!.click();
   }
   const get = (selector: string) => document.querySelector(selector)!;
