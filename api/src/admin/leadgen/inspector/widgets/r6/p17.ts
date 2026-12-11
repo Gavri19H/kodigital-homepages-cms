@@ -946,11 +946,16 @@ const hostRecordsScript = String.raw`
       Promise.resolve().then(function () { inspector.records(owner, provider); });
     }
     // Lead offer › the offer row: GET /offers/:id, PATCH /offers/:id with the changed columns only.
+    // Brief step 31: a cleared text box stores null, as the offer's own form sends a cleared field (never "").
     register('lead-offer', {
       label: 'Lead offer', noun: 'lead offer', kind: 'offer', method: 'PATCH',
       url: function (id) { return api + '/offers/' + encodeURIComponent(id); },
       read: function (body) { return body; },
-      body: changedKeys
+      body: function (record, paths) {
+        var body = changedKeys(record, paths);
+        Object.keys(body).forEach(function (key) { if (body[key] === '') body[key] = null; });
+        return body;
+      }
     });
     // Traffic split › Settings: GET /auctions/:id, PATCH /auctions/:id with the changed settings only.
     register('traffic-split', {
