@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-layout";
 import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
@@ -110,7 +110,6 @@ for (const row of [
   ["animation/pause-while-touched", { ...slide, pause_while_touched: true }, "chips", "Yes", "No", "show_as.pause_while_touched", undefined, "no"],
 ] as Case[]) cases.push(["slides", row[0], { show_as: row[1] }, ...row.slice(2)] as unknown as [Entry, ...Case]);
 cases.push(
-  ["slides", "action/when-the-slides-finish", { show_as: slide, display_details: { finish: "next" } }, "chips", "Move on to the next screen", "Turn on Continue", "display_details.finish", "unlock", "done"],
   ["foldout", "style/title-size", { show_as: { mode: "collapsible" }, display_details: { title_size: "small", line_colour: "accent" } }, "chips", "Small", "Large", "display_details.title_size", "large", "huge"],
   ["foldout", "style/line-colour", { show_as: { mode: "collapsible" }, display_details: { title_size: "large", line_colour: "accent" } }, "select", "accent", "success", "display_details.line_colour", "success", "purple"],
   ["sticky", "style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge", { stick: { to: "top", leave_room: false } }, "toggle", false, true, "stick.leave_room", undefined, "yes"],
@@ -190,3 +189,43 @@ it("prunes a reveal-only limit and leaves new parts without P07 settings", () =>
     expect(props.dyn?.display_details).toBeUndefined();
   }
 });
+
+// C-20: "When the slides finish" is the section's l4 continue_timing (test/c20-slides-finish.test.ts), never a part key.
+it("no longer stores When the slides finish on the part and refuses the retired display_details.finish", () => {
+  const node = sample("slides", { show_as: slide });
+  const ui = open("slides", node);
+  const row = ui.field("action/when-the-slides-finish");
+  expect(row.querySelector("[data-insp-option-unavailable]")).toBeNull();
+  expect(ui.api.collect(node).changed).toBe(false);
+  const retired = sample("slides", { show_as: slide, display_details: { finish: "next" } });
+  expect(validateSectionContent({ components: [retired] }).errors.length).toBeGreaterThan(0);
+});
+
+// P07 H1: a saved Columns / Grid "Scratch to reveal" reopens as Columns / Grid (its Show the parts as and Scratch ·
+// settings live there, catalogue 20-content.js:498-513), while a Stack / Card Scratch card keeps the Scratch card part.
+it.each([
+  ["columns", "part-columns"], ["grid", "part-grid"],
+] as const)("reopens a saved %s Scratch to reveal as %s, on the server and in the Studio client", (entry, expected) => {
+  const node = sample(entry, { scratch });
+  expect(entryForNode(node)).toBe(expected);
+  const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: sectionId }, { entries: [expected, "part-scratch"] });
+  const document = miniDocument('<div id="lg-section-editor" data-section-public-id="' + sectionId + '"></div>' + html);
+  const fetch = vi.fn(async () => Response.json({ usage: { variants: [], rules: [] }, answers: [], screens: [] }));
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, fetch, URLSearchParams });
+  api.select(node);
+  const shown = document.querySelectorAll("[data-insp-entry]").filter(panel => !panel.hidden).map(panel => panel.getAttribute("data-insp-entry"));
+  expect(shown).toEqual([expected]);
+  const row = document.querySelector('[data-insp-control="' + expected + '/content/show-the-parts-as"]')!;
+  expect(row.querySelector('[data-insp-option][aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe("Scratch to reveal");
+  expect(api.collect(node).changed).toBe(false);
+});
+it("keeps the Scratch card part for Stack and Card scratch, and other show-as routes for Columns / Grid", () => {
+  const container = (type: string, dyn: Fields) => ({ ...sample("columns", {}), type, props: { dyn } }) as unknown as Part;
+  expect(entryForNode(container("Stack", { scratch }))).toBe("part-scratch");
+  expect(entryForNode(container("Stack", { scratch: { cover: "brand_primary" } }))).toBe("part-scratch");
+  expect(entryForNode(container("CardPanel", { scratch }))).toBe("part-scratch");
+  expect(entryForNode(container("Columns", { scratch, show_as: { mode: "collapsible" } }))).toBe("part-foldout");
+  expect(entryForNode(container("GridContainer", { scratch, show_as: { mode: "slides" } }))).toBe("part-slides");
+  expect(entryForNode(container("Columns", {}))).toBe("part-columns");
+});
+

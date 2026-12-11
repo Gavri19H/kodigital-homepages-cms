@@ -237,6 +237,59 @@ const sampleTable = `
       });
     });`;
 
+// Play › Use sample answers: the server draws each screen with the samples (rules), but the visitor runtime
+// starts with no answers, so parts that read answers (line chart, scale, bars…) stayed empty until real taps.
+// Runs inside the played document: once the first screen enters, record each sample answer whose question is
+// NOT on a played screen (those the person answers while playing; recording them would fire their After an
+// answer moves) through the engine's own recordAnswer, so every pack gets the normal answer hook.
+// The runtime names an answer ref ("answer:<key>", calculations) only from the played screens' questions
+// (l1/client/resolve.ts indexQuestions), so a question on an unplayed screen of the funnel (`others`, from the
+// funnel preview) is also recorded under each of its ref names (l1/answer-key.ts answerRefNames).
+export type PlayRefQuestion = { question_key?: string; question_id?: string; internal_field: string };
+export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = []): void {
+  type Node = { internal_field?: string; question_id?: string; children?: Node[] };
+  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
+    recordAnswer?(field: string, value: unknown, questionId: string, host: Element): void };
+  // The played document runs this source: its global object is the window.
+  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void;
+    answerRefNames?(question: PlayRefQuestion): string[] } }).__LG_DYN__;
+  if (!runtime) return;
+  let api: Api | undefined;
+  let seeded = false;
+  runtime.register("play-samples", {
+    boot(engine: Api) { api = engine; seeded = false; },
+    screenEnter(_index: number, _section: unknown, el: Element) {
+      if (seeded || !api || typeof api.recordAnswer !== "function") return;
+      seeded = true;
+      const played: Record<string, true> = Object.create(null);
+      const walk = (nodes: Node[] | undefined) => (nodes || []).forEach(node => {
+        if (!node) return;
+        if (node.internal_field) played[node.internal_field] = true;
+        walk(node.children);
+      });
+      api.config.sections.forEach(section => walk(section.components));
+      const have = api.answers();
+      const record = (name: string, value: unknown) => {
+        if (!name || played[name] || Object.prototype.hasOwnProperty.call(have, name)) return;
+        played[name] = true;
+        api!.recordAnswer!(name, value, "", el);
+      };
+      Object.keys(answers).forEach(field => {
+        if (played[field] || Object.prototype.hasOwnProperty.call(have, field)) return;
+        record(field, answers[field]);
+        others.forEach(question => {
+          if (question.internal_field !== field) return;
+          // Without the account pack's answerRefNames, a plain question id still has its "q_<id>" name
+          // (answer-key.ts answerRefNames: only an id with other characters needs the hashed suffix).
+          const names = runtime.answerRefNames ? runtime.answerRefNames(question)
+            : [question.question_key || "", question.question_id && /^[A-Za-z0-9_-]+$/.test(question.question_id) ? "q_" + question.question_id : ""];
+          names.forEach(name => record(name, answers[field]));
+        });
+      });
+    },
+  });
+}
+
 // There is no engine-wide pause. Capture the painted state in the opaque
 // runtime document. Its parent replaces the frame, destroying its timers.
 const freezeScreen = `window.addEventListener('message', function (event) {
@@ -428,6 +481,11 @@ export const module: StudioModule = {
       host.appendChild(surface);
       surface.appendChild(frame);
       fit();
+      // On a narrow Studio the canvas cell sits far below these buttons. Chrome pauses animation frames in an
+      // off-screen cross-origin frame, so the played screen's frame-timed parts (ranked list numbers, reveals)
+      // never drew. Bring the played screen into view when it is out of sight.
+      var box = surface.getBoundingClientRect();
+      if (surface.scrollIntoView && (box.bottom <= 0 || box.top >= (window.innerHeight || 0))) surface.scrollIntoView({ block: 'start' });
     }
 
     function read(path, signal, body) {
@@ -580,7 +638,7 @@ export const module: StudioModule = {
       if (legacySamples) legacySamples.value = JSON.stringify(applied);
       simulate(false);
     });
-    function assemble(units, quote, openPopup) {
+    function assemble(units, quote, openPopup, answers, others) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       var banners = mount.querySelector('[data-lg-banners]');
       var dynamicEngine, packs = new Map(), styles = new Set();
@@ -634,6 +692,10 @@ export const module: StudioModule = {
         bridge.textContent += '\\ndocument.addEventListener("DOMContentLoaded", function () { window.__LG_DYN__.actions.' +
           ${JSON.stringify(ACTION_OPEN_POPUP)} + '({section:' + JSON.stringify(openPopup).replace(/</g, '\\\\u003c') + ',via:"preview"}); });';
       }
+      if (answers && dynamicEngine) {
+        bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
+          JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
+      }
       doc.body.appendChild(bridge);
       return '<!doctype html>' + doc.documentElement.outerHTML;
     }
@@ -679,7 +741,7 @@ export const module: StudioModule = {
       var result;
       if (!funnel) {
         result = unit(editedId).then(function (current) {
-          return assemble([current], {}, draft.display_mode === 'popup' && current.section.section_public_id);
+          return assemble([current], {}, draft.display_mode === 'popup' && current.section.section_public_id, answers);
         });
       } else {
         result = selectedVariant(funnel, editedId, signal).then(function (variant) {
@@ -716,6 +778,15 @@ export const module: StudioModule = {
             rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
             ids.forEach(function (id) { popups.delete(id); });
             ids = ids.concat(Array.from(popups));
+            // Questions on the funnel's screens that are not played: sample answers stand in for them.
+            var others = [];
+            (function walk(nodes) {
+              (nodes || []).forEach(function (node) {
+                if (node && node.internal_field) others.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
+                if (node && node.children) walk(node.children);
+              });
+            })([].concat.apply([], sections.filter(function (s) { return ids.indexOf(s.section_public_id) === -1; })
+              .map(function (s) { return s.components || []; })));
             var units = [], cursor = 0;
             function loadNext() {
               if (signal.aborted || cursor === ids.length) return;
@@ -724,7 +795,7 @@ export const module: StudioModule = {
             }
             return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
               if (signal.aborted) return;
-              return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id);
+              return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others);
             });
           });
         });

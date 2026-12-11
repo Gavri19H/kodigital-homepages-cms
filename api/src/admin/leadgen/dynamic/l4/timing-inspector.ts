@@ -53,7 +53,8 @@ const script = `(function () {
     var keys = Reflect.ownKeys(value);
     if (keys.indexOf('mode') < 0) return null;
     var mode = value.mode;
-    if (mode === 'visual' && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };
+    // C-20: the slides part's "Turn on Continue" is the same setting ({ mode: 'slides', after: 'unlock' }).
+    if ((mode === 'visual' || mode === 'slides') && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };
     if (mode === 'visual' || mode === 'slides') return keys.length === 1 ? { mode: mode } : null;
     if (mode !== 'timer' || keys.some(function (key) { return key !== 'mode' && key !== 'seconds' && key !== 'fill'; })) return null;
     var seconds = value.seconds;
@@ -105,7 +106,11 @@ const script = `(function () {
       afters.forEach(function (radio) { radio.checked = radio.value === lastAfter; });
       select(timing ? timing.mode : section.continue_mode === 'auto_advance' ? 'last_answer' : 'tap');
       showError(false);
-      showNote('');
+      showNote(slidesUnlock(timing));
+    }
+    function slidesUnlock(timing) {
+      return timing && timing.mode === 'slides' && timing.after === 'unlock'
+        ? 'Continue turns on when the slides finish (set on the slides part or the Continue button).' : '';
     }
     function collect(section) {
       if (behaviorChosen) { populate(section); return; }

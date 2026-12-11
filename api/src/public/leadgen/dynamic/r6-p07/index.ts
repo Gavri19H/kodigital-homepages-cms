@@ -2,7 +2,8 @@ import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { extendDynOptionGroupTypes, registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { L3_CONTAINER_TYPES } from "../l3/options";
 
-type Details = { title_size?: "small" | "medium" | "large"; line_colour?: FunnelTokenRole; finish?: "next" | "unlock" };
+// C-20: "When the slides finish" lives in the section's l4 continue_timing, never here.
+type Details = { title_size?: "small" | "medium" | "large"; line_colour?: FunnelTokenRole };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -18,10 +19,7 @@ function read(value: unknown, node: Record<string, unknown>, issues?: DynIssue[]
   const show = isRecord(dyn.show_as) ? dyn.show_as : {};
   const result: Details = {};
   for (const [key, picked] of Object.entries(value)) {
-    if (key === "finish") {
-      if (show.mode === "slides" && show.scroll_s === undefined && (picked === "next" || picked === "unlock")) result.finish = picked;
-      else reject(key, "Choose a finish action on slides that move one at a time.");
-    } else if (key === "title_size") {
+    if (key === "title_size") {
       if (show.mode === "collapsible" && (picked === "small" || picked === "medium" || picked === "large")) result.title_size = picked;
       else reject(key, "Choose Small, Medium or Large for the fold-out title.");
     } else if (key === "line_colour") {
@@ -48,7 +46,6 @@ const displayDetails: DynOptionGroupDef = {
       attrs["data-lg-fold-line"] = details.line_colour;
       attrs.style = `--lg-fold-line:var(--lg-dyn-role-${details.line_colour})`;
     }
-    if (details?.finish) attrs["data-lg-deck-finish"] = details.finish;
     return attrs;
   },
 };

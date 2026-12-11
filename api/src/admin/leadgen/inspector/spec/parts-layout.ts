@@ -34,6 +34,10 @@ export const typeMap: Readonly<Record<string, string>> = {
     [type + "?props.dyn.show_as.mode=collapsible", "part-foldout"],
     [type + "?props.dyn.stick", "part-sticky"],
   ])),
+  // P07 H1: a saved Columns / Grid "Scratch to reveal" reopens as Columns / Grid. The longer presence path
+  // outranks part-scratch's "<type>?props.dyn.scratch" (engine.ts resolveEntry); Stack keeps its Scratch card route.
+  "Columns?props.dyn.scratch.cover": "part-columns",
+  "GridContainer?props.dyn.scratch.cover": "part-grid",
   CardPanel: "part-card",
   Stack: "part-group",
   Columns: "part-columns",

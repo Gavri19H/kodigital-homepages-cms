@@ -197,7 +197,6 @@ const modeScript = String.raw`
       if (show.scroll_s) return;
       incompatible.forEach(function (key) { delete show[key]; });
       show.scroll_s = 30;
-      if (dyn.display_details) { delete dyn.display_details.finish; clean(record, 'display_details'); }
     }
   });
 `;

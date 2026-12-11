@@ -257,6 +257,7 @@ const eventsScript = `
 //  - Visual / LoadingSteps: continue_timing { mode: "visual", part, after? } (l4 picks these hosts, l4/client/timing.ts
 //    pickedHost) — "Turn on the Continue button" = after "unlock", "Move on to the next screen" = no after.
 //  - Story: continue_timing { mode: "slides" } moves on after its deck; "Turn on the Continue button" uses finish_then.
+//    C-20: a stored { mode: "slides", after: "unlock" } (the slides part's Turn on Continue) also reads as Turn on.
 //  - Highlight (BigNumber) / Plan stages: finish_then { then: "next" | "unlock" } (the r6-m08 pack detects the finish).
 //  - "Go to a chosen screen" / "Open a pop-up" (all): dyn.finish_then { part, then: "screen" | "popup", screen | popup }.
 const finishHtml = () => `<div data-m08-finish><div class="studio-segmented lg-insp-chips" role="group" data-m08-finish-chips></div>`
@@ -292,6 +293,7 @@ const finishScript = `
     var timing = m08Own(section, 'continue_timing') ? section.continue_timing : null;
     if (!timing || typeof timing !== 'object') return false;
     if (kind === 'l4') return timing.mode === 'visual' && (timing.part === undefined || timing.part === node.question_id);
+    // C-20: the screen's one slides setting; { mode: 'slides', after: 'unlock' } also holds Continue for the Story's deck.
     if (kind === 'story') return timing.mode === 'slides';
     return false;
   }
@@ -303,7 +305,7 @@ const finishScript = `
       if (label && options.indexOf(label) !== -1) return { label: label, dest: finish.screen || finish.popup || '' };
     }
     if (m08TimingIsMine(section, node, kind)) {
-      if (kind === 'story') return { label: M08_NEXT, dest: '' };
+      if (kind === 'story') return { label: section.continue_timing.after === 'unlock' && options.indexOf(M08_UNLOCK) !== -1 ? M08_UNLOCK : M08_NEXT, dest: '' };
       return { label: section.continue_timing.after === 'unlock' ? M08_UNLOCK : M08_NEXT, dest: '' };
     }
     return { label: options[0], dest: '' };

@@ -30,10 +30,15 @@ export const bindings: Record<ControlId, Binding> = {
   [entry + "/animation/pause-while-touched"]: {
     ...layoutKey("K6a-24"), absentOption: "No", valueMap: choices({ No: false, Yes: true }), showIf: stepped,
   },
+  // C-20: one setting shown in three places (this, Section settings › When to move on, the Continue button's
+  // Can be tapped): the section's l4 continue_timing. A timer or visual timing reads as Custom (kept).
   [finish]: {
-    ...displayField("props.dyn.display_details.finish", {
-      absentOption: "Nothing", valueMap: choices({ "Move on to the next screen": "next", "Turn on Continue": "unlock" }),
-    }), key: "KR6-P07-02", showIf: stepped,
+    kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
+    absentOption: "Nothing", showIf: stepped,
+    valueMap: [
+      { option: "Move on to the next screen", stored: { mode: "slides" } },
+      { option: "Turn on Continue", stored: { mode: "slides", after: "unlock" } },
+    ],
   },
   "part-slides/content/slides": {
     kind: "widget", widget: "list", covers: ["part-slides/content/slides"], owns: [], config: { mode: "children" },

@@ -228,6 +228,16 @@ it("counts advancing section timing and after-answer actions, including nested q
   expect(await check(deadEnds)).toMatchObject([{ section: unlock.public_id, message: "Screen 7 has no way forward" }]);
 });
 
+// C-20: "When the slides finish › Turn on Continue" ({ mode: "slides", after: "unlock" }) waits for a tap like the visual
+// unlock, so a screen with it and no Continue has no way forward; slides Move on still advances by itself.
+it("treats Turn on Continue after the slides as needing a forward control", async () => {
+  const moves = await section("Slides move on", [textNode], { continue_timing: { mode: "slides" } });
+  const waits = await section("Slides unlock", [textNode], { continue_timing: { mode: "slides", after: "unlock" } });
+  const tapped = await section("Slides unlock with Continue", [textNode, next], { continue_timing: { mode: "slides", after: "unlock" } });
+  await flat([moves, tapped, waits]);
+  expect(await check(deadEnds)).toMatchObject([{ section: waits.public_id, message: "Screen 3 has no way forward" }]);
+});
+
 const opened = "dyn:l12:opened_with_back";
 const yes = { when: opened, op: "eq", value: "yes" } as const;
 const no = { when: opened, op: "eq", value: "no" } as const;
