@@ -35,7 +35,9 @@ describe("settings engine contract", () => {
 
   it("exports the binding variants and spec file shape", () => {
     // contract ENGINE-EXT, L1-X01
-    expectTypeOf<Owner>().toEqualTypeOf<"part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | "site">();
+    // FULL-FJ (ruling C-22, approved extension of L1-X01): the offer screens' four record owners.
+    expectTypeOf<Owner>().toEqualTypeOf<"part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer"
+      | "lead-offer" | "traffic-split" | "offer-banner" | "product-offer" | "site">();
     expectTypeOf<ValueMapEntry>().toEqualTypeOf<{ option: string; stored: unknown; path?: string }>();
     expectTypeOf<LockRule>().toEqualTypeOf<{ fields: readonly string[]; when: "live" }>();
     expectTypeOf<ScalarBinding["owner"]>().toEqualTypeOf<Owner>();

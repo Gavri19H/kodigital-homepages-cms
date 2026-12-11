@@ -10,6 +10,8 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
+import { STUDIO_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/screen-entries";
+import { renderScreenNav } from "../src/admin/leadgen/inspector/screen-host";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
 import { WIDGET_IDS } from "../src/admin/leadgen/inspector/widgets";
 import { IDS } from "../src/admin/leadgen/inspector/widgets/r6/p17-ids";
@@ -63,7 +65,8 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
   let db: SqliteDb;
   let environment: ReturnType<typeof env>;
   let doc: MiniDocument;
-  let client: { populate(entry: string, record: unknown, options: { owner: string }): void; collect(record: unknown): unknown };
+  let client: { populate(entry: string, record: unknown, options: { owner: string }): void; collect(record: unknown): unknown;
+    saveOwners(): Promise<{ saved: string[]; failed: { owner: string; message: string }[] }> };
   let location: { pathname: string; href: string; search: string; assign: ReturnType<typeof vi.fn> };
   let fetchLog: { url: string; method: string; body?: string }[];
   let clipboard: string[];
@@ -132,7 +135,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     await api("PUT", split + "/banner", { mode: "manual", banner_config_json: { headline: "Compare lenders", legal: "Rates vary", cta: "SEE RATES" } });
     const banner = await api<Record<string, unknown>>("GET", split + "/banner");
     open(13);
-    client.populate("scr-traffic-split", banner, { owner: "offer" });
+    client.populate("scr-traffic-split", banner, { owner: "offer-banner" });
     const input = (suffix: string) => field("scr-traffic-split/card-look/" + suffix).querySelector("input")!;
     expect(["headline", "subheadline", "logo-link", "small-print", "button-text", "top-card-badge"].map(s => input(s).value))
       .toEqual(["Compare lenders", "", "", "Rates vary", "SEE RATES", ""]);
@@ -161,7 +164,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const auction = await api<Record<string, unknown>>("GET", "/auctions/lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q");
     const offers = await api<{ items: { offer_name: string }[] }>("GET", "/auctions/lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q/offers");
     open(13, '<textarea id="lg-sim-context">{"state":"NY","utm_source":"facebook"}</textarea>');
-    client.populate("scr-traffic-split", auction, { owner: "offer" });
+    client.populate("scr-traffic-split", auction, { owner: "traffic-split" });
     await settle();
     const glance = rows("scr-traffic-split/offers/shares-and-caps-at-a-glance");
     expect(glance.length, glance.join("\n")).toBe(new Set(offers.items.map(o => o.offer_name)).size);
@@ -186,7 +189,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       '<pre id="lg-schema-preview" hidden></pre><p data-pb-test-chip data-test-status="failed"></p>' +
       '<p data-lg-clickout-meta-status="token_missing"></p>');
     const before = rowBytes();
-    client.populate("scr-lead-offer", offer, { owner: "offer" });
+    client.populate("scr-lead-offer", offer, { owner: "lead-offer" });
     await settle();
     expect(rows("scr-lead-offer/who-can-get-it/today")[0]).toMatch(/^Counter for \d{4}-\d{2}-\d{2} \(.+\) · \d+ clicks · \d+ conversions$/);
     expect(rows("scr-lead-offer/used-by/used-by").length).toBeGreaterThan(0);
@@ -266,7 +269,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const offer = await api<Record<string, unknown>>("GET", "/dyn/l8/offers/" + id);
     open(16, '<form id="l8-try-form"><input id="l8-country" value="US"><input id="l8-state" value="CA"><input id="l8-visitor" value=""></form>');
     const before = rowBytes();
-    client.populate("scr-product-offer", offer, { owner: "offer" });
+    client.populate("scr-product-offer", offer, { owner: "product-offer" });
     await settle();
     expect(rows("scr-product-offer/prices/other-offers-in-the-same-traffic-split").length).toBeGreaterThan(0);
     const ready = rows("scr-product-offer/keys-and-test/ready-to-go-live");
@@ -327,5 +330,133 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     const why = rows("scr-product-offer-split/try-a-visitor/why-this-offer-step-by-step");
     expect(why.map(r => r.slice(0, 1)), why.join("\n")).toEqual(["1", "2", "3"]);
     expect(why[2]).toMatch(/^3 · Picked · /);
+  });
+
+  // FULL-FJ (ruling C-22): in the Studio screen host (primary record = the empty host record), every offer screen's
+  // record has its own owner and records() provider, resolved from the funnels in view (C-9 on the Sections list).
+  const idOf = (entry: string, owner: string, path: string) => Object.entries(spec.bindings).find(([id, b]) => id.startsWith(entry + "/") &&
+    (b.kind === "scalar" || b.kind === "widget") && b.owner === owner && (b.kind === "scalar" ? b.path === path : (b.config as { path?: string })?.path === path))![0];
+  const inputOf = (id: string) => field(id).querySelector("input")!;
+  const writes = () => fetchLog.filter(f => f.method !== "GET").map(f => [f.method, f.url.replace(/^.*\/api\/admin\/leadgen/, ""), JSON.parse(f.body ?? "null")]);
+  const nav = renderScreenNav(STUDIO_SCREEN_ENTRIES);
+  // Every column of one row, minus updated_at (a save stamps it).
+  const row = (table: string, where: string) => { const r = db.prepare(`SELECT * FROM ${table} WHERE ${where}`).get() as Record<string, unknown>;
+    delete r.updated_at; return r; };
+  const changedColumns = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(b).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  async function studio(quote: number | null) {
+    open(quote, (quote ? "" : '<div id="lg-section-editor" data-section-public-id="lgs_01KY25WJYW6PWJHKEWYN6Y5BZP"></div>') + nav);
+    await settle();
+  }
+
+  for (const path of ["funnel", "sections"] as const) {
+    it(`FULL-FJ Studio host (${path} path): traffic split settings + card look show the stored record; untouched save writes nothing; an edit writes only its own key`, async () => {
+      const split = "lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q";
+      await api("PUT", `/auctions/${split}/banner`, { mode: "manual", banner_config_json: { headline: "Compare lenders", cta: "SEE RATES" } });
+      const auction = await api<Record<string, unknown>>("GET", "/auctions/" + split);
+      await studio(path === "funnel" ? 13 : null);
+      client.populate("scr-traffic-split", {}, { owner: "screen" });
+      await settle();
+      const name = idOf("scr-traffic-split", "traffic-split", "auction_name");
+      const headline = idOf("scr-traffic-split", "offer-banner", "banner_config_json.headline");
+      expect(field(name).getAttribute("data-insp-unavailable")).toBeNull();
+      expect(inputOf(name).value).toBe(auction.auction_name);
+      expect(inputOf(headline).value).toBe("Compare lenders");
+      expect(field(idOf("scr-traffic-split", "offer-banner", "mode")).querySelector('[aria-pressed="true"]')?.textContent).toBe("By hand");
+      expect(doc.querySelectorAll("[data-insp-entry=\"scr-traffic-split\"] [data-insp-unavailable]")
+        .filter(n => /traffic-split|offer-banner/.test(String((spec.bindings[n.getAttribute("data-insp-control")!] as { owner?: string })?.owner)))).toEqual([]);
+
+      const bytes = rowBytes();
+      fetchLog.length = 0;
+      expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
+      expect(writes()).toEqual([]);
+      expect(rowBytes()).toEqual(bytes);
+
+      const before = row("leadgen_auctions", `public_id = '${split}'`);
+      inputOf(name).value = "Renamed split";
+      inputOf(name).fire("input");
+      inputOf(headline).value = "Compare lenders today";
+      inputOf(headline).fire("input");
+      const report = await client.saveOwners();
+      expect(report.failed).toEqual([]);
+      expect(report.saved.sort()).toEqual(["offer-banner", "traffic-split"]);
+      expect(writes()).toEqual([
+        ["PATCH", "/auctions/" + split, { auction_name: "Renamed split" }],
+        ["PUT", `/auctions/${split}/banner`, { banner_config_json: { headline: "Compare lenders today", cta: "SEE RATES" } }],
+      ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      // The settings PATCH changed auction_name; the banner PUT changed only the headline of the split's card copy.
+      const after = row("leadgen_auctions", `public_id = '${split}'`);
+      expect(changedColumns(before, after)).toEqual(["auction_name", "banner_config_json"]);
+      expect(JSON.parse(String(after.banner_config_json))).toEqual({ ...JSON.parse(String(before.banner_config_json)), headline: "Compare lenders today" });
+      expect(await api("GET", `/auctions/${split}/banner`)).toMatchObject({ mode: "manual",
+        banner_config_json: { headline: "Compare lenders today", cta: "SEE RATES" } });
+    });
+
+    it(`FULL-FJ Studio host (${path} path): lead offer columns show the stored row; untouched save writes nothing; an edit writes only its own column`, async () => {
+      await studio(path === "funnel" ? 13 : null);
+      client.populate("scr-lead-offer", {}, { owner: "screen" });
+      await settle();
+      const nameId = idOf("scr-lead-offer", "lead-offer", "offer_name");
+      const shown = inputOf(nameId).value;
+      const offer = db.prepare("SELECT public_id, offer_name, tag FROM leadgen_offers WHERE offer_name = ?").get(shown) as Record<string, string>;
+      expect(offer, shown).toBeTruthy();
+      expect(field(nameId).getAttribute("data-insp-unavailable")).toBeNull();
+      expect(inputOf(idOf("scr-lead-offer", "lead-offer", "tag")).value).toBe(offer.tag ?? "");
+      const bytes = rowBytes();
+      fetchLog.length = 0;
+      expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
+      expect(writes()).toEqual([]);
+      expect(rowBytes()).toEqual(bytes);
+
+      const before = row("leadgen_offers", `public_id = '${offer.public_id}'`);
+      const tag = inputOf(idOf("scr-lead-offer", "lead-offer", "tag"));
+      tag.value = "fj-tag";
+      tag.fire("input");
+      expect(await client.saveOwners()).toEqual({ saved: ["lead-offer"], failed: [] });
+      expect(writes()).toEqual([["PATCH", "/offers/" + offer.public_id, { tag: "fj-tag" }]]);
+      expect(changedColumns(before, row("leadgen_offers", `public_id = '${offer.public_id}'`))).toEqual(["tag"]);
+    });
+  }
+
+  it("FULL-FJ Studio host (funnel path, product funnel): product offer fields, Keys for and Apple Pay show the stored offer; untouched save writes nothing; an edit writes only its own key", async () => {
+    await studio(16);
+    client.populate("scr-product-offer", {}, { owner: "screen" });
+    await settle();
+    const nameId = idOf("scr-product-offer", "product-offer", "name");
+    const shown = inputOf(nameId).value;
+    const offer = db.prepare("SELECT public_id, name, mode FROM leadgen_dyn_product_offers WHERE name = ?").get(shown) as Record<string, string>;
+    expect(offer, shown).toBeTruthy();
+    for (const id of [nameId, idOf("scr-product-offer", "product-offer", "mode"), "scr-product-offer/keys-and-test/keys-for",
+      "scr-product-offer/payment/apple-pay-domain-file-per-site/sites"]) expect(field(id).getAttribute("data-insp-unavailable"), id).toBeNull();
+    expect(field(idOf("scr-product-offer", "product-offer", "mode")).querySelector('[aria-pressed="true"]')?.textContent)
+      .toBe(offer.mode === "live" ? "Live" : "Test");
+    expect(field("scr-product-offer/keys-and-test/keys-for").querySelector('[aria-pressed="true"]')?.textContent)
+      .toBe(offer.mode === "live" ? "Live" : "Test");
+    const bytes = rowBytes();
+    // The store re-inserts price list items on every offer write (same values, new row order), as the offer's own editor does.
+    const children = () => ["leadgen_dyn_products", "leadgen_dyn_price_lists", "leadgen_dyn_price_list_items", "leadgen_dyn_codes"]
+      .map(t => db.prepare(`SELECT * FROM ${t}`).all().map(r => JSON.stringify(r)).sort());
+    const kids = children();
+    fetchLog.length = 0;
+    expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
+    expect(writes()).toEqual([]);
+    expect(rowBytes()).toEqual(bytes);
+
+    const before = row("leadgen_dyn_product_offers", `public_id = '${offer.public_id}'`);
+    inputOf(nameId).value = offer.name + " (FJ)";
+    inputOf(nameId).fire("input");
+    expect(await client.saveOwners()).toEqual({ saved: ["product-offer"], failed: [] });
+    const sent = writes();
+    expect(sent.map(w => [w[0], w[1]])).toEqual([["PUT", "/dyn/l8/offers/" + offer.public_id]]);
+    expect((sent[0]![2] as { name: string }).name).toBe(offer.name + " (FJ)");
+    expect(changedColumns(before, row("leadgen_dyn_product_offers", `public_id = '${offer.public_id}'`))).toEqual(["name"]);
+    expect(children()).toEqual(kids);
+  });
+
+  it("FULL-FJ Studio host: a funnel with no lead offer explains it instead of \"Not available on this page\"", async () => {
+    await studio(16);
+    client.populate("scr-lead-offer", {}, { owner: "screen" });
+    await settle();
+    const reason = field(idOf("scr-lead-offer", "lead-offer", "offer_name")).getAttribute("data-insp-unavailable");
+    expect(reason).toBe("The funnels here use no lead offer.");
   });
 });

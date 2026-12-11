@@ -462,7 +462,8 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
-  if (owner === "offer") {
+  // FULL-FJ (C-22): the offer screens' own record owners are checked exactly as the shared "offer" owner was.
+  if (owner === "offer" || owner === "lead-offer" || owner === "traffic-split" || owner === "product-offer") {
     const split = binding.key.startsWith("existing:leadgen_auctions.") ||
       (entry === "scr-traffic-split" && canonicalPath(binding.key) === canonicalPath("existing:" + binding.path));
     if (entry === "scr-product-offer") {

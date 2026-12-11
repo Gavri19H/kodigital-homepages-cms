@@ -2,8 +2,9 @@
 // Register only the ids listed in ./p17-ids.ts, in that order.
 //
 // Offer screens (traffic split, lead offer, product offer, the splits overview, product-offer split). Everything here
-// reads the existing admin routes or drives the page's existing buttons; the only binder writes are the traffic split's
-// banner fields (r6-p17 with config.path), each collected only when the person changed it.
+// reads the existing admin routes or drives the page's existing buttons. In the Studio, each offer screen's record has
+// its own owner and records() provider (FULL-FJ, ruling C-22): "lead-offer", "traffic-split", "offer-banner" and
+// "product-offer" (hostRecordsScript below); a field is collected only when the person changed it.
 import { registerInspectorWidget } from "../../adapter";
 import { IDS, P17_ACTIONS, P17_APPLE_PAY_WIDGET, P17_FIELD_WIDGET, P17_PROVIDERS, P17_VISITOR_WIDGET } from "./p17-ids";
 
@@ -870,12 +871,106 @@ const applePayScript = tableHelper + String.raw`
   });
 `;
 
+// FULL-FJ (ruling C-22). The Studio screen host's offer records: one records() provider per owner, each reading the
+// record of the funnels in view (the open funnel, or per C-9 on the Sections list the funnels that use the section;
+// p17ViewIds) through the same route that record's own editor saves. Nothing is read before an offer screen opens; an
+// unchanged record is never written; a save sends only the changed keys (the product offer PUT takes the whole
+// document, and its store writes nothing it did not change: l8/store.ts saveProductOffer).
+const hostRecordsScript = String.raw`
+  (function p17HostRecords() {
+    if (!inspector || !inspector.records || !document.querySelector('[data-insp-screen="scr-traffic-split"]')) return;
+    function own(object, key) { return object != null && Object.prototype.hasOwnProperty.call(object, key); }
+    // Top-level keys of the changed paths, each with its value in the edited record (null when the edit removed it).
+    function changedKeys(record, paths) {
+      var body = {};
+      paths.forEach(function (path) {
+        var key = String(path).split('.')[0];
+        body[key] = own(record, key) ? record[key] : null;
+      });
+      return body;
+    }
+    function register(owner, def) {
+      var id = null;
+      var why = 'Loading ' + def.noun + '…';
+      var loading = null;
+      function read() {
+        if (loading) return loading;
+        loading = p17ViewIds().then(function (ids) {
+          id = ids && ids[def.kind] || null;
+          if (!id) { why = 'The funnels here use no ' + def.noun + '.'; return null; }
+          return p17Get(def.url(id)).then(def.read);
+        }).catch(function (error) {
+          loading = null;
+          why = 'Could not load the ' + def.noun + ': ' + (error && error.message || 'the request failed.');
+          return null;
+        });
+        return loading;
+      }
+      var provider = {
+        label: def.label, read: read,
+        write: function (record, paths) {
+          if (!paths.length) return;
+          if (!id) throw new Error(why);
+          var body = def.body(record, paths);
+          if (!body || !Object.keys(body).length) return;
+          return p17Get(def.url(id), def.method, body);
+        }
+      };
+      Object.defineProperty(provider, 'why', { get: function () { return why; } });
+      // After the Studio wraps records() to track its owners (as widgets/checkout.ts does).
+      Promise.resolve().then(function () { inspector.records(owner, provider); });
+    }
+    // Lead offer › the offer row: GET /offers/:id, PATCH /offers/:id with the changed columns only.
+    register('lead-offer', {
+      label: 'Lead offer', noun: 'lead offer', kind: 'offer', method: 'PATCH',
+      url: function (id) { return api + '/offers/' + encodeURIComponent(id); },
+      read: function (body) { return body; },
+      body: changedKeys
+    });
+    // Traffic split › Settings: GET /auctions/:id, PATCH /auctions/:id with the changed settings only.
+    register('traffic-split', {
+      label: 'Traffic split settings', noun: 'traffic split', kind: 'auction', method: 'PATCH',
+      url: function (id) { return api + '/auctions/' + encodeURIComponent(id); },
+      read: function (body) { return body; },
+      body: changedKeys
+    });
+    // Traffic split › Card look: GET/PUT /auctions/:id/banner (the record the split's own banner form saves).
+    register('offer-banner', {
+      label: 'Traffic split card look', noun: 'traffic split', kind: 'auction', method: 'PUT',
+      url: function (id) { return api + '/auctions/' + encodeURIComponent(id) + '/banner'; },
+      read: function (body) {
+        return { mode: body.mode, banner_config_json: body.banner_config_json === undefined ? null : body.banner_config_json };
+      },
+      body: function (record, paths) {
+        var body = {};
+        paths.forEach(function (path) {
+          var key = String(path).split('.')[0];
+          if (key === 'mode') body.mode = record.mode;
+          if (key === 'banner_config_json') body.banner_config_json = record.banner_config_json || null;
+        });
+        return body;
+      }
+    });
+    // Product offer: GET /dyn/l8/offers/:id (the document plus its read-only split peers), PUT the edited document.
+    register('product-offer', {
+      label: 'Product offer', noun: 'product offer', kind: 'productOffer', method: 'PUT',
+      url: function (id) { return api + '/dyn/l8/offers/' + encodeURIComponent(id); },
+      read: function (body) {
+        var doc = {};
+        Object.keys(body || {}).forEach(function (key) { if (key !== 'split') doc[key] = body[key]; });
+        return doc;
+      },
+      body: function (record) { return record; }
+    });
+  }());
+`;
+
 registerInspectorWidget({
   id: P17_FIELD_WIDGET,
   lane: "9b",
   // Each use declares its one path (config.path); switches and mirrors own none.
   owns: [],
-  source: { kind: "script", html: () => "", script: shared + fieldScript },
+  source: { kind: "script", html: () => "", script: shared + hostRecordsScript + fieldScript },
 });
 registerInspectorWidget({ id: P17_VISITOR_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: visitorScript } });
 registerInspectorWidget({ id: P17_APPLE_PAY_WIDGET, lane: "9b", owns: [], source: { kind: "script", html: () => "", script: applePayScript } });

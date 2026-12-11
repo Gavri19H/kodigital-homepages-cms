@@ -49,7 +49,13 @@ export interface CatalogueEntry {
 
 // "theme" = the saved theme record (KEYS rule 9, unchanged). "funnel-theme" = the inline theme_json of the funnel
 // being edited (existing fields only; KEYS rule 9 still forbids new keys there). Closes the G8b-2 ruling request.
-export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | "site";
+// FULL-FJ (ruling C-22): the offer screens edit four different records, so each names its own owner and the Studio
+// registers one records() provider per owner (widgets/r6/p17.ts): "lead-offer" = the lead offer row (GET/PATCH
+// /offers/:id), "traffic-split" = the split's settings (GET/PATCH /auctions/:id), "offer-banner" = the split's card
+// look (GET/PUT /auctions/:id/banner), "product-offer" = the product offer document (GET/PUT /dyn/l8/offers/:id).
+// "offer" stays for the controls that act through the old editors' own forms.
+export type OfferOwner = "lead-offer" | "traffic-split" | "offer-banner" | "product-offer";
+export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | OfferOwner | "site";
 
 export interface ValueMapEntry {
   option: string;

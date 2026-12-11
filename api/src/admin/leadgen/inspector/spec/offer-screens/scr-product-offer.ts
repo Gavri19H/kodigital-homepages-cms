@@ -26,7 +26,8 @@ const forecast = group(payment("Value forecast and labels"));
 const provider = plans("Provider");
 
 function field(path: string, choices: Pick<ScalarBinding, "absentOption" | "valueMap"> = {}): ScalarBinding {
-  return { kind: "scalar", owner: "offer", key: "existing:" + path, path, ...choices };
+  // FULL-FJ (C-22): the product offer document is its own record (GET/PUT /dyn/l8/offers/:id, owner "product-offer").
+  return { kind: "scalar", owner: "product-offer", key: "existing:" + path, path, ...choices };
 }
 
 // Paths are relative to OfferDoc (public/leadgen/dynamic/l8/model.ts:108–117).
@@ -111,12 +112,12 @@ export const part: EntrySpecPart = {
       describe: P17_PROVIDERS.productPeers },
     // The Apple Pay page's own form, embedded: GET/PUT /dyn/l10/site-files (l10/apple-pay.ts). It saves itself
     // (Save file), like the key vault above; the offer record is never written.
-    [domain("Sites")]: { kind: "widget", widget: P17_APPLE_PAY_WIDGET, owner: "offer", owns: [],
+    [domain("Sites")]: { kind: "widget", widget: P17_APPLE_PAY_WIDGET, owner: "product-offer", owns: [],
       covers: [domain("Sites"), domain("Serve on this site"), domain("File text from Stripe"), domain("")] },
     // RULING C-14 (adjusted): the offer keeps ONE key set (productOfferKeyName ignores the mode), so "Keys for" only
     // shows the offer's current mode (follows Plans › Mode on screen) and never writes; Plans › Mode is the one control
     // that changes it.
-    [keys("Keys for")]: { kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [], covers: [keys("Keys for")],
+    [keys("Keys for")]: { kind: "widget", widget: P17_FIELD_WIDGET, owner: "product-offer", owns: [], covers: [keys("Keys for")],
       config: { path: "mode", options: ["Test", "Live"], stored: ["test", "live"], display: true, follows: plans("Mode") } },
     // GET /dyn/l8/offers/:id/ready rows (check, ok, detail). Read only.
     [keys("Ready to go live?")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.productReady },

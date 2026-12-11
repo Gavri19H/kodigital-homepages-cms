@@ -58,7 +58,8 @@ function block(selector: string, owns: readonly string[], first: string, ...othe
 const children = ["schema_json.root.children"];
 
 function offerColumn(path: keyof LeadgenOfferRow, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "seed"> = {}): ScalarBinding {
-  return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_offers." + path, ...options };
+  // FULL-FJ (C-22): the lead offer row is its own record (GET/PATCH /offers/:id, owner "lead-offer").
+  return { kind: "scalar", owner: "lead-offer", path, key: "existing:leadgen_offers." + path, ...options };
 }
 
 // Blank URL controls and the illustrated, abbreviated dataset ID need valid
@@ -137,7 +138,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...offerFields,
-    [partner("Offer id")]: { kind: "readonly", source: "computed", owner: "offer", path: "public_id", describe: "Offer public ID" },
+    [partner("Offer id")]: { kind: "readonly", source: "computed", owner: "lead-offer", path: "public_id", describe: "Offer public ID" },
     // Basics: Placements (provider placement/feed id). collectPlacements preserves the public IDs (ui-offers.ts:2835).
     ...block("#lg-placements-rows", ["placements"], partner("Placements (the partner’s feed ids)")),
 
@@ -232,7 +233,7 @@ export const part: EntrySpecPart = {
     [usage("Used by")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.offerUsage },
     // A screen-only switch: shows #lg-schema-preview (the whole list, chosen field highlighted). It writes nothing.
     [sends("Show the whole list as it will be sent, chosen field highlighted")]: {
-      kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [],
+      kind: "widget", widget: P17_FIELD_WIDGET, owner: "lead-offer", owns: [],
       covers: [sends("Show the whole list as it will be sent, chosen field highlighted")],
       config: { view: "#lg-schema-preview" },
     },
