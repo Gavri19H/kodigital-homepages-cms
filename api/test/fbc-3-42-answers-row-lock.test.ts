@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const qid = "q_plan";
@@ -44,8 +45,10 @@ async function open(section = live) {
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const firstPaint = script.indexOf("  // --- first paint");
   expect(firstPaint).toBeGreaterThan(0);
+  // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+  const chunk = await servedWidgetChunk(document, env(db));
   // Run the served event wiring and select the part. First paint also starts the preview iframe.
-  const studio = runInNewContext(script.slice(0, firstPaint) + `
+  const studio = runInNewContext(chunk + "\n" + script.slice(0, firstPaint) + `
     return { select: selectComponent, collect: collectSection, changes: inspectorApi.changes,
       state: inspectorApi.studio.state, lock: inspectorApi.lock }; }());`, {
     document, window, location, fetch, URL, URLSearchParams, setTimeout() {}, clearTimeout() {},

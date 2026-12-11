@@ -26,10 +26,11 @@ type Draft = Pick<LeadgenSectionApi, "headline_text" | "subheadline_text" | "con
 
 // Mount the actual serialized module. The same request built here paints the
 // canvas and passes through the admin router in the public-page comparisons.
-function mount(draft: Draft, fetch: FetchPreview) {
+function mount(draft: Draft, fetch: FetchPreview, opened: { quoteId?: string; saved?: unknown } = {}) {
   const ctx = { sectionPublicId: draft.public_id, quoteId: null, live: false };
   const document = miniDocument('<div data-module>' + preview.html(ctx) +
-    '</div><div class="studio-cell-canvas"><div data-studio-canvas></div></div>');
+    '</div><div class="studio-cell-canvas"><div data-studio-canvas></div></div>' +
+    (opened.quoteId ? `<div data-insp-root data-insp-quote-id="${opened.quoteId}"></div>` : ""));
   const root = document.querySelector("[data-module]")!;
   const listeners = new Map<string, () => void>();
   const studio = {
@@ -44,7 +45,9 @@ function mount(draft: Draft, fetch: FetchPreview) {
   };
   const requests = vi.fn(fetch);
   runInNewContext(preview.script, {
-    document, window: { __LG_INSPECTOR__: { module: register }, fetch: requests }, setTimeout, clearTimeout,
+    document, window: { __LG_INSPECTOR__: { module: register }, fetch: requests,
+      ...(opened.saved !== undefined && { localStorage: { getItem: () => JSON.stringify(opened.saved), setItem() {} } }) },
+    setTimeout, clearTimeout,
   });
   const canvas = document.querySelector(".studio-cell-canvas .studio-preview-canvas")!;
   const picker = root.querySelector("[data-preview-in]")!;
@@ -109,6 +112,58 @@ it("skips unowned usage rows, keeps the operator's pick on save, and discards a 
   } finally {
     vi.useRealTimers();
   }
+});
+
+// FULL-FK: Preview in starts on the funnel the editor was opened from (quote_id) or, opened from the Sections list, on
+// the section's only funnel — over a remembered pick of another funnel. Otherwise the remembered pick, as before.
+describe("FULL-FK Preview in starts on the opened funnel", () => {
+  const draft: Draft = { public_id: "section", content: { components: [] }, headline_text: "Start", subheadline_text: null, continue_mode: "button" };
+  const quotes = [{ id: 16, public_id: "q16", quote_name: "Walk" }, { id: 17, public_id: "q17", quote_name: "Run" }];
+  const funnels: Record<string, { public_id: string; funnel_name: string; variants: { public_id: string; status: string }[] }[]> = {
+    q16: [{ public_id: "first", funnel_name: "A", variants: [{ public_id: "a", status: "active" }] }],
+    q17: [{ public_id: "second", funnel_name: "B", variants: [{ public_id: "b", status: "active" }] },
+      { public_id: "third", funnel_name: "C", variants: [{ public_id: "c", status: "active" }] }],
+  };
+  const row = (quote: { id: number; public_id: string }, funnel: string | null, variant: string | null) =>
+    ({ quote_id: quote.id, quote_public_id: quote.public_id, funnel_public_id: funnel, variant_public_id: variant });
+  async function start(usage: unknown[], opened: { quoteId?: string; saved?: unknown } = {}) {
+    vi.useFakeTimers();
+    try {
+      const view = mount(draft, async url => {
+        if (url.startsWith(api + "/quotes?")) return Response.json({ items: quotes, paging: { has_next: false } });
+        const own = /\/quotes\/(q\d+)\/funnels$/.exec(url);
+        if (own) return Response.json({ items: funnels[own[1]!] });
+        if (url.endsWith("/usage")) return Response.json({ usage: { variants: usage, rules: [] } });
+        if (url.endsWith("/activation")) return Response.json({ sites: [] });
+        if (url.endsWith("/structure")) return Response.json({ funnels: [], shared_page: null });
+        return Response.json({ preview: { css: "", html: "" } });
+      }, opened);
+      await vi.runAllTimersAsync();
+      return { picker: view.picker.value, frame: view.bodies().at(-1)?.frame_context };
+    } finally { vi.useRealTimers(); }
+  }
+  const shared = [row(quotes[0]!, "first", "a"), row(quotes[1]!, "third", "c")];
+
+  it("opened from a funnel (quote_id): that funnel, its placement first, over a remembered pick", async () => {
+    expect(await start(shared, { quoteId: "17", saved: { funnel: "first" } }))
+      .toEqual({ picker: "third", frame: { funnel_public_id: "third", variant_public_id: "c" } });
+    // A quote the section is not placed in still opens on that quote's funnel.
+    expect((await start([row(quotes[0]!, "first", "a")], { quoteId: "17" })).picker).toBe("second");
+  });
+
+  it("opened from the Sections list: the section's only funnel, over a remembered pick of another funnel", async () => {
+    expect(await start([row(quotes[1]!, "third", "c"), row(quotes[1]!, "third", "c")], { saved: { funnel: "first" } }))
+      .toEqual({ picker: "third", frame: { funnel_public_id: "third", variant_public_id: "c" } });
+    // A quote-wide use (a pop-up rule) reaches the quote's one funnel.
+    expect((await start([row(quotes[0]!, null, null)], { saved: { funnel: "second" } })).picker).toBe("first");
+  });
+
+  it("a section of several funnels keeps the remembered pick, else its first placement, as before", async () => {
+    expect((await start(shared, { saved: { funnel: "second" } })).picker).toBe("second");
+    expect((await start(shared)).picker).toBe("first");
+    // A quote-wide use of a quote with two funnels names no single funnel: the list's first, as before.
+    expect((await start([row(quotes[1]!, null, null)])).picker).toBe("second");
+  });
 });
 
 describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {

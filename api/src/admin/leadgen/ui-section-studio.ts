@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, inspectorClientScriptLazy, renderInspectorV2 } from "./inspector/engine";
+import { lazyWidgetChunkUrl } from "./inspector/adapter";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
@@ -3926,12 +3927,14 @@ export function renderSectionStudio(
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
   ruleFields: readonly RuleBuilderField[] = [],
-  // FULL-FD: lazyWidgetsUrl (the served page only) loads the full-editor widgets after the Studio opens.
-  inspector?: InspectorContext & { lazyWidgetsUrl?: string },
+  // FULL-FD / FULL-FK (ruling C-25): lazyWidgets (the served page only) loads the full-editor widgets from their
+  // content-hashed chunk file (<script src> just before the page's inline script).
+  inspector?: InspectorContext & { lazyWidgets?: boolean },
   // R5-REV-D: the Preview theme the inspector starts on (inspector.themeId), drawn by the canvas's first paint.
   canvasTheme?: CanvasTheme,
 ): string {
   ensureDynamicRegistered();
+  const lazyWidgetsUrl = inspector?.lazyWidgets ? lazyWidgetChunkUrl() : undefined;
   const dyn = studioDynClient(!!inspector);
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
@@ -3942,7 +3945,8 @@ export function renderSectionStudio(
   // Saved Phone and Address parts need their lossless collectors in the classic Studio, too.
   const parts = flattenComponents(view.content.components);
   if (inspector || dyn || hasPartTiles || hasRuleFields || parts.some(node => node?.type === "PhoneInputQuestion")) {
-    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons, inspector, true);
+    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons,
+      inspector && lazyWidgetsUrl ? { ...inspector, lazyWidgetsUrl } : inspector, true);
   } else {
     studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
   }
@@ -3995,7 +3999,7 @@ ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields)}
-${renderThemesOverlay()}${moduleStyles}</div>`;
+${renderThemesOverlay()}${moduleStyles}</div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`;
 }
 
 // R5 D6 (register S4-A11, golden :627-721): the Themes manager opens as an

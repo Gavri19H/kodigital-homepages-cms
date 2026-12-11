@@ -11,6 +11,7 @@ import {
 } from "../src/public/leadgen/dynamic/registry";
 import { checkoutRuleEvaluator, checkoutRuleFields } from "../src/public/leadgen/dynamic/l9/rules";
 import { miniDocument } from "./helpers/mini-dom";
+import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const walk38 = String.raw`{"components": [{"type": "CardPanel", "question_id": "q_mxeg38zy_angi", "children": [{"type": "TextBlock", "question_id": "q_mxeg39mw_bkxo", "props": {"role": "body", "text": "🔒 Your 69% discount is reserved"}, "design_overrides": {"featureColor": "text_primary"}}, {"type": "TextBlock", "question_id": "q_mxeg3bhs_igab", "props": {"role": "body", "text": "{{v:s1}}: {{v:s2}} {{v:s3}}", "dyn": {"vars": {"spans": {"s1": {"var": "ready:chosen_plan"}, "s2": {"var": "ready:price"}, "s3": {"var": "ready:regular_price"}}}, "highlight": {"struck": ["{{v:s3}}"]}}}, "design_overrides": {"featureColor": "text_primary"}}, {"type": "TextBlock", "question_id": "q_mxeg3hzs_3kh0", "props": {"role": "helper", "text": "Expires when the timer hits 0"}, "design_overrides": {"featureColor": "text_muted"}}], "conditional": {"when": "dyn:l9:exit_claimed", "op": "eq", "value": "yes"}}, {"type": "CardPanel", "question_id": "q_mxeg3mc3_5dbz", "children": [{"type": "TextBlock", "question_id": "q_mxeg3mzg_2yv8", "props": {"role": "body", "text": "🏷️ {{v:s1}} — {{v:s2}}% off applied", "dyn": {"vars": {"spans": {"s1": {"var": "ready:link_code"}, "s2": {"var": "ready:discount_pct"}}}}}, "design_overrides": {"featureColor": "text_primary"}}, {"type": "TextBlock", "question_id": "q_mxeg3req_66pk", "props": {"role": "helper", "text": "Discount applied automatically at checkout"}, "design_overrides": {"featureColor": "text_muted"}}], "conditional": {"when": "dyn:l9:coupon_applied", "op": "eq", "value": "yes"}}, {"type": "Checkout", "question_id": "q_mxdxc7fw_ckdf", "props": {"mode": "buy", "show": {"plans": true, "summary": false, "payment": false, "guarantee": false}, "plans_look": "theme", "price_shown": "per_day", "source": {"auction": "lga_01M99E4Z152QH9MCMA25KBGB7C"}, "show_save_line": false, "picked_first": "4_week", "most_popular": "12_week", "items": {"4_week": {"note_when": {"versions": ["B"], "other_than": "12_week"}, "note_hide": ["exit", "code"], "note": "Balanced commitment"}}, "picked_first_by_variant": [{"label": "B", "product": "12_week"}]}}]}`;
@@ -93,14 +94,15 @@ it("a quote's own shared page names its quote", async () => {
 });
 
 // Run the served island's own condition editor (same bootstrap as dyn-f-rule-fields-studio.test.ts).
-function picker(html: string) {
+function picker(html: string, chunk: string) {
   const document = miniDocument(html);
   const served = document.querySelectorAll("script").map(script => script.textContent)
     .find(text => text.includes("(function () {\n  var dataEl = document.getElementById('lg-section-data')"))!;
   const script = served.slice(served.indexOf("(function () {\n  var dataEl = document.getElementById('lg-section-data')"));
   const marker = "  var ROLE_VALUES =";
   expect(script).toContain(marker);
-  const controls = runInNewContext(script.replace(marker, `
+  // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
+  const controls = runInNewContext(chunk + "\n" + script.replace(marker, `
     afterModelChange = function () {};
     return {
       select: function (node) { selectedQuestionId = node.question_id; populateConditional(node); renderConditionSentences(node); },
@@ -112,7 +114,8 @@ function picker(html: string) {
 
 it.each([["q_mxeg38zy_angi", "dyn:l9:exit_claimed", "Exit discount claimed"], ["q_mxeg3mc3_5dbz", "dyn:l9:coupon_applied", "Coupon applied"]])(
   "Walk 38 card %s shows its stored rule by name and opening it rewrites nothing", async (id, field, label) => {
-    const ui = picker((await editor("?inspector=2")).html);
+    const opened = await editor("?inspector=2");
+    const ui = picker(opened.html, await servedWidgetChunk(opened.document, env(db)));
     const node = ui.nodes.find(part => part.question_id === id)!;
     const stored = JSON.stringify(nodes().find(part => part.question_id === id)!.conditional);
     expect(JSON.stringify(node.conditional)).toBe(stored);

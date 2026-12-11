@@ -3959,16 +3959,21 @@ export async function deleteComponentPresetHandler(c: AdminContext): Promise<Res
   return c.json({ ok: true, items });
 }
 
-// FULL-FD (ruling C-18 size watch): GET /inspector-widgets.js?v=<version> — the full-editor inspector widgets, fetched
-// by the served Studio page once it has opened (inspector/engine.ts lazyWidgetsLoader). The URL carries the chunk's
-// version (a new deploy never reuses an old chunk); the admin router keeps its private, no-store header on it.
-// Imported lazily, so this module's line layout is unchanged.
-let inspectorWidgetsChunk: { body: string } | undefined;
+// FULL-FD / FULL-FK (ruling C-25): GET /inspector-widgets.<hash>.js — the full-editor inspector widgets, loaded by the
+// served Studio page with a <script src> just before its inline script (inspector/engine.ts lazyWidgetsLoader). The
+// hash is the chunk's content hash (adapter.ts lazyWidgetChunkVersion), so the file never changes at its URL: it is
+// cached for a year (router.ts lets this route's 200 keep its header). Any other hash (an older deploy's page) is a
+// plain 404 that is never cached. Imported lazily, so this module's line layout is unchanged.
 export async function inspectorWidgetsChunkHandler(c: AdminContext): Promise<Response> {
-  if (!inspectorWidgetsChunk) {
-    await import("./inspector/engine");
-    const { lazyWidgetChunk } = await import("./inspector/adapter");
-    inspectorWidgetsChunk = { body: lazyWidgetChunk() };
-  }
-  return new Response(inspectorWidgetsChunk.body, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
+  await import("./inspector/engine");
+  const { ensureDynamicRegistered } = await import("../../public/leadgen/dynamic");
+  ensureDynamicRegistered();
+  const { lazyWidgetChunkFile, lazyWidgetChunkVersion } = await import("./inspector/adapter");
+  const match = /^inspector-widgets\.([0-9a-f]{8})\.js$/.exec(c.req.param("file") ?? "");
+  if (!match || match[1] !== lazyWidgetChunkVersion()) return c.json({ error: "Not Found" }, 404);
+  return new Response(lazyWidgetChunkFile(), { headers: {
+    "Content-Type": "text/javascript; charset=utf-8",
+    "Cache-Control": INSPECTOR_WIDGETS_CACHE_CONTROL,
+  } });
 }
+export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immutable";

@@ -76,7 +76,7 @@ import {
   patchMediaPlatformHandler,
 } from "./media-platforms-handlers";
 import {
-  createComponentPresetHandler, inspectorWidgetsChunkHandler,
+  createComponentPresetHandler, inspectorWidgetsChunkHandler, INSPECTOR_WIDGETS_CACHE_CONTROL,
   createSectionHandler,
   deleteComponentPresetHandler,
   deleteSectionHandler,
@@ -181,10 +181,17 @@ import {
 export type { Paging } from "./offers-handlers";
 
 const routes = new Hono<{ Bindings: Env }>();
+const INSPECTOR_WIDGETS_PATH = /\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js$/;
 
 // 03 §8.1: the leadgen admin API surface is `private, no-store` (+ nosniff).
 routes.use("*", async (c, next) => {
   await next();
+  // FULL-FK (ruling C-25): the one exception is the content-hashed inspector widget chunk's 200 (immutable).
+  if (c.res.status === 200 && c.res.headers.get("Cache-Control") === INSPECTOR_WIDGETS_CACHE_CONTROL
+    && INSPECTOR_WIDGETS_PATH.test(new URL(c.req.url).pathname)) {
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    return;
+  }
   c.res.headers.set("Cache-Control", "private, no-store");
   c.res.headers.set("X-Content-Type-Options", "nosniff");
 });
@@ -278,8 +285,8 @@ routes.put("/offers/:id/payload/sample-answers", putSampleAnswersDraftHandler);
 routes.get("/component-presets", listComponentPresetsHandler);
 routes.post("/component-presets", createComponentPresetHandler);
 routes.delete("/component-presets/:name", deleteComponentPresetHandler);
-// FULL-FD: the full-editor inspector widgets, loaded by the Studio after it opens.
-routes.get("/inspector-widgets.js", inspectorWidgetsChunkHandler);
+// FULL-FD / FULL-FK: the full-editor inspector widgets (content-hashed file), loaded by the served Studio page.
+routes.get("/:file{inspector-widgets\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHandler);
 
 // --- Themes (v3.1 §10 — KV `lg-funnel-themes`, mirrors component-presets) ----
 // Own top-level prefix; static list/create BEFORE the /:id get/update/delete
