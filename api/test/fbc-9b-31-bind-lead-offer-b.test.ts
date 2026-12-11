@@ -162,7 +162,7 @@ describe("scr-lead-offer request, testing, eligibility, usage, reports and list"
     const { offer, route } = await configuredOffer();
     const rows = childRows(offer.id);
     const before = JSON.stringify(offer);
-    expect(spec.bindings[count]).toMatchObject({ kind: "scalar", owner: "offer", path: "cap_count_by", key: "existing:leadgen_offers.cap_count_by" });
+    expect(spec.bindings[count]).toMatchObject({ kind: "scalar", owner: "lead-offer", path: "cap_count_by", key: "existing:leadgen_offers.cap_count_by" });
     const result = collectChoice(offer, count, "Conversions");
     expect(result).toEqual({ changed: true, paths: ["cap_count_by"], record: { ...offer, cap_count_by: "conversions" } });
     expect(JSON.stringify(offer)).toBe(before);
@@ -195,7 +195,7 @@ describe("scr-lead-offer request, testing, eligibility, usage, reports and list"
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
       window: { location }, document, URL,
     });
-    client.populate(entry, record, { owner: "offer" });
+    client.populate(entry, record, { owner: "lead-offer" });
     const method = document.querySelector(`[data-insp-control="${id("Request", "Method")}"]`)!;
     const placement = document.querySelector(`[data-insp-control="${id("Request", "API token goes in")}"]`)!;
     expect(method.querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe("Default (POST)");
@@ -203,7 +203,7 @@ describe("scr-lead-offer request, testing, eligibility, usage, reports and list"
     expect(client.collect(record)).toEqual({ record, changed: false });
 
     const historical = { ...record, request_method: "older-method" };
-    client.populate(entry, historical, { owner: "offer" });
+    client.populate(entry, historical, { owner: "lead-offer" });
     expect(method.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
     expect(client.collect(historical)).toEqual({ record: historical, changed: false });
   });

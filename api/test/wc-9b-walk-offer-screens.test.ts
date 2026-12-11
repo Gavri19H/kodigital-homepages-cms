@@ -244,7 +244,7 @@ describe("Product offers of the walk funnels", () => {
     expect(stored).toMatchObject({ mode: "test", payment_settings: { plan_source: "offer", identity: "app_account" } });
     const ui = open<Fields>("scr-product-offer");
     const record = clone(stored);
-    ui.client.populate("scr-product-offer", record, { owner: "offer" });
+    ui.client.populate("scr-product-offer", record, { owner: "product-offer" });
     const nameInput = ui.field(offerControls.name).querySelector("input[data-insp-input]")! as unknown as { value: string };
     expect(nameInput.value).toBe(stored.name);
     const pressed = (control: string) => ui.field(control).querySelectorAll('[data-insp-option][aria-pressed="true"]')
@@ -263,7 +263,7 @@ describe("Product offers of the walk funnels", () => {
       const stored = await get(id);
       const ui = open<Fields>("scr-product-offer");
       const record = clone(stored);
-      ui.client.populate("scr-product-offer", record, { owner: "offer" });
+      ui.client.populate("scr-product-offer", record, { owner: "product-offer" });
       edit(ui);
       const result = ui.client.collect(record);
       const expected = clone(stored);
@@ -310,7 +310,7 @@ describe("Product offers of the walk funnels", () => {
     expect(bare.payment_settings).toBeUndefined();
     const ui = open<Fields>("scr-product-offer");
     const live = clone(bare);
-    ui.client.populate("scr-product-offer", live, { owner: "offer" });
+    ui.client.populate("scr-product-offer", live, { owner: "product-offer" });
     expect(ui.field(control).querySelectorAll('[data-insp-option][aria-pressed="true"]').map(b => b.textContent)).toEqual([option]);
     ui.pick(control, option);
     const result = ui.client.collect(live);

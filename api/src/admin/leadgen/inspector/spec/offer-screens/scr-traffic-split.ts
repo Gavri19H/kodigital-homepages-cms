@@ -47,13 +47,16 @@ function readout(describe: string, source: ReadOnlyBinding["source"] = "computed
   return { kind: "readonly", owner: "offer", source, describe };
 }
 
+// FULL-FJ (C-22): the split's settings are their own record (GET/PATCH /auctions/:id, owner "traffic-split"), and the
+// card look is the banner record (GET/PUT /auctions/:id/banner, owner "offer-banner"); the Studio registers a provider
+// for each (widgets/r6/p17.ts), so neither save ever writes the other's fields.
 function auctionField(path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number"> = {}): ScalarBinding {
-  return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_auctions." + path, ...options };
+  return { kind: "scalar", owner: "traffic-split", path, key: "existing:leadgen_auctions." + path, ...options };
 }
 function cardCopy(label: string, path: string, map?: Record<string, string>): Record<string, WidgetBinding> {
   const id = card(label);
   return { [id]: {
-    kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [path], covers: [id],
+    kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer-banner", owns: [path], covers: [id],
     config: map ? { path, options: Object.keys(map), stored: Object.values(map) } : { path },
   } };
 }
@@ -108,9 +111,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...settingsFields,
-    [newSplit("Name")]: settingsFields[settings("Name")]!,
-    [newSplit("Quote it belongs to")]: settingsFields[settings("Quote it belongs to")]!,
-    [newSplit("Type")]: settingsFields[settings("Type")]!,
+    // The New split form creates a split: it never edits the split in view, so it keeps the shared "offer" owner.
+    [newSplit("Name")]: { ...settingsFields[settings("Name")]!, owner: "offer" },
+    [newSplit("Quote it belongs to")]: { ...settingsFields[settings("Quote it belongs to")]!, owner: "offer" },
+    [newSplit("Type")]: { ...settingsFields[settings("Type")]!, owner: "offer" },
     ...block("#lg-a-offer-search", [], offers("Find offers to add")),
     ...block("#lg-a-offer-vertical", [], offers("Vertical")),
     [offers("Search")]: { kind: "action", action: "lg-a-offer-search-btn" },
@@ -191,7 +195,7 @@ export const part: EntrySpecPart = {
     // reads the open record (the split on its own page; on the Studio host, the funnels' split).
     [offers("Shares and caps at a glance")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.splitSharesCaps },
     // The fact table edits only the transient POST /simulate context (#lg-sim-context), never the split.
-    [visitor("Visitor")]: { kind: "widget", widget: P17_VISITOR_WIDGET, owner: "offer", owns: [], covers: [visitor("Visitor")] },
+    [visitor("Visitor")]: { kind: "widget", widget: P17_VISITOR_WIDGET, owner: "traffic-split", owns: [], covers: [visitor("Visitor")] },
 
     // The widget moves one element. The toolbar (including Dates) and the table
     // card share a parent on the list page (ui-auctions.ts:322,417–425).
