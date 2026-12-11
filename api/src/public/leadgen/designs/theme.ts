@@ -731,6 +731,8 @@ export interface ThemeScales {
 // and because an answer button and an input field already SHARE their box
 // tokens in this design, one component axis moves both, so their look cannot
 // drift apart into two half-configured controls.
+export type ThemeRecordButtonDefaults = Omit<ThemeButtonDefaults, "fill" | "layout" | "selected">;
+
 export interface ThemeButtonDefaults {
   background_role?: FunnelTokenRole;
   text_role?: FunnelTokenRole;
@@ -1494,6 +1496,9 @@ export interface ThemeRecord {
   // that reproduce v1).
   extra_roles?: ThemeRecordExtraRoles;
   button_style?: ThemeRecordButtonStyle;
+  // X3 (ruling 3b): a saved theme's own Part defaults › Buttons — the same keys and vocabulary as the inline
+  // theme_json.button_defaults (minus fill/layout/selected, which live in button_style). Absent ⇒ byte-identical.
+  button_defaults?: ThemeRecordButtonDefaults;
 }
 
 // PURE precedence rule (§10.1 "A funnel variant overrides it for A/B via
@@ -1931,7 +1936,7 @@ export function resolveTokens(
 
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
   // step reads the effective radius scale and role picks read resolved roles.
-  const bd = theme.button_defaults ?? {};
+  const bd = theme.button_defaults ?? safeRecordButtonDefaults(record) ?? {};
   if (bd.background_role !== undefined) design.primaryButton.background = roles[bd.background_role];
   if (bd.text_role !== undefined) design.primaryButton.color = roles[bd.text_role];
   if (bd.radius !== undefined) design.primaryButton.borderRadius = design.radius[bd.radius];
@@ -3291,6 +3296,25 @@ type DefaultsFieldKind =
   | "btn_layout"
   | "btn_selected"
   | ThemePxFieldKind;
+
+// X3 (ruling 3b): the saved-theme button defaults reuse the inline validator (one vocabulary, one gate).
+// Built inside the function (no module-level statement) so the runtime packs that bundle theme.ts keep their bytes.
+export function validateRecordButtonDefaults(raw: unknown): { path: string; message: string }[] {
+  const RECORD_BUTTON_DEFAULT_FIELDS: Record<string, DefaultsFieldKind> = Object.fromEntries(
+    Object.entries(THEME_BUTTON_DEFAULT_FIELDS).filter(([key]) => key !== "fill" && key !== "layout" && key !== "selected"),
+  );
+  const problems: { path: string; message: string }[] = [];
+  validateComponentDefaults(raw, "button_defaults", "button", (severity, path, message) => {
+    if (severity === "error") problems.push({ path, message });
+  }, RECORD_BUTTON_DEFAULT_FIELDS);
+  return problems;
+}
+// Defense in depth (as safeRecordCorners): a stored group that fails the write-time gate is ignored whole.
+function safeRecordButtonDefaults(record: ThemeRecord | null): ThemeButtonDefaults | undefined {
+  const raw: unknown = record?.button_defaults;
+  if (raw === undefined || !isRecord(raw) || validateRecordButtonDefaults(raw).length) return undefined;
+  return raw as ThemeButtonDefaults;
+}
 
 function validateComponentDefaults(
   raw: unknown,

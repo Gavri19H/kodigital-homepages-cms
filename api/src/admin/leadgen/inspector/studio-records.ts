@@ -329,7 +329,10 @@ export function studioRecordsScript(): string {
   if (!root || !inspector.records) return;
   var quote = root.getAttribute('data-insp-quote-id');
   // X3 / ruling C-9: the funnel is resolved (funnelContext below); this is said only when no funnel uses the section.
-  var openFromFunnel = 'No funnel uses this section yet. Add it to a funnel to change this.';
+  var themeFunnels = window.__LG_THEME_FUNNELS__;
+  var openFromFunnel = Array.isArray(themeFunnels)
+    ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
+    : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
   var contextRequest;
 
@@ -401,6 +404,12 @@ export function studioRecordsScript(): string {
     if (requested.length) {
       if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(null);
       return funnelRow(requested[0]);
+    }
+    // X3 (ruling 3c): the Themes page edits the funnels that show the selected theme (ui-theme-manager.ts).
+    if (!quote && Array.isArray(themeFunnels)) {
+      return Promise.all(themeFunnels.map(function (id) {
+        return funnelRow(id).catch(function () { return null; });
+      })).then(function (rows) { return pickFunnel(rows.filter(Boolean)); });
     }
     var editor = document.getElementById('lg-quote-editor');
     var hash = editor && window.location && String(window.location.hash || '').match(/[#&]funnel=([^&]*)/);
@@ -492,6 +501,9 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       return Promise.resolve(read()).then(function (loaded) {
         if (!loaded) throw new Error(provider.why);
+        // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
+        return creating || !def.shared ? loaded : def.shared(funnel).then(function () { return loaded; });
+      }).then(function (loaded) {
         if (def.url(funnel) !== url || (owner === 'theme' && record.id !== loaded.id)) throw new Error(assignmentChanged);
         var next = JSON.parse(snapshot);
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
@@ -594,8 +606,25 @@ export function studioRecordsScript(): string {
       url: savedThemeUrl,
       read: function (body) { return body.item; },
       body: savedThemeBody,
-      create: createOwnTheme
+      create: createOwnTheme,
+      shared: askSharedTheme
     });
+  }
+  // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
+  // whole-funnel look does before it changes every part of a kind.
+  var sharedAnswer = {};
+  function askSharedTheme(row) {
+    var id = row && row.theme_json && row.theme_json.theme_id;
+    if (!id) return Promise.resolve();
+    if (!sharedAnswer[id]) sharedAnswer[id] = request('/themes/' + encodeURIComponent(id) + '/funnels').then(function (reply) {
+      var items = (reply.body && reply.body.items) || [];
+      if (items.length < 2) return;
+      var names = items.map(function (item) { return item.funnel_name || item.public_id; });
+      if (!window.confirm('This theme is used by ' + items.length + ' funnels — change it for all?\n\n' + names.join('\n'))) {
+        throw new Error('Not saved. The theme is unchanged.');
+      }
+    });
+    return sharedAnswer[id].catch(function (error) { delete sharedAnswer[id]; throw error; });
   }
   ${THEME_LIBRARY_ACTIONS}
   // X3: a funnel with no saved theme shows the theme defaults (absent = today). Its first real edit of a saved-theme
@@ -612,8 +641,11 @@ export function studioRecordsScript(): string {
       if (data.theme && data.theme.theme_id) throw new Error(assignmentChanged);
       if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
       var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
-      if (notes.length && !window.confirm('To keep this setting, this funnel gets its own saved theme. These look settings change:\n\n'
-        + notes.join('\n') + '\n\nContinue?')) throw new Error('Not saved. The funnel keeps its current look.');
+      // A saved theme cannot hold every value a funnel's base design shows (measured on quote 3: fonts, text colours,
+      // button height, progress colour), so the change is always confirmed with what is known to differ.
+      if (!window.confirm('To keep this setting, this funnel gets its own saved theme. A saved theme cannot hold everything '
+        + 'this funnel shows today: its fonts, some text colours, button height and the progress bar may look different.'
+        + (notes.length ? '\n\n' + notes.join('\n') : '') + '\n\nContinue?')) throw new Error('Not saved. The funnel keeps its current look.');
       var body = JSON.parse(JSON.stringify(record));
       delete body.id;
       Object.keys(draft).forEach(function (key) { if (!own(body, key)) body[key] = draft[key]; });

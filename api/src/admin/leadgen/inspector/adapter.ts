@@ -489,6 +489,39 @@ export function widgetClientTable(lazy = false): string {
           else field.appendChild(body);
           field.inspectorLegacyBody = body;
         }
+        // X3: several Studio controls for one row (e.g. "Send as" beside each mapped offer) are drawn one group per
+        // owner, captioned with the owner's name (config.captions[id] = { from: owner selector, name: its name node }).
+        var caption = ctx.config.captions && ctx.config.captions[id];
+        if (caption) {
+          var groups = [];
+          matches.forEach(function (el) {
+            var owner = el.closest(caption.from);
+            var group = groups.filter(function (item) { return item.owner === owner; })[0];
+            if (!group) groups.push(group = { owner: owner, nodes: [] });
+            group.nodes.push(el);
+          });
+          if (groups.length > 1) {
+            while (body.childNodes.length > groups.length) body.removeChild(body.lastChild);
+            groups.forEach(function (item, index) {
+              var host = body.childNodes[index];
+              if (!host || !host.inspectorCaptionGroup) {
+                host = document.createElement('div');
+                host.inspectorCaptionGroup = true;
+                host.className = 'lg-insp-caption-group';
+                host.appendChild(document.createElement('span')).className = 'form-help';
+                var choices = host.appendChild(document.createElement('div'));
+                choices.className = 'studio-segmented lg-insp-chips';
+                choices.setAttribute('role', 'group');
+                if (body.childNodes[index]) body.replaceChild(host, body.childNodes[index]);
+                else body.appendChild(host);
+              }
+              var name = item.owner && item.owner.querySelector(caption.name);
+              host.firstChild.textContent = name ? name.textContent : '';
+              mirrorNodes(item.nodes, host.lastChild);
+            });
+            return;
+          }
+        }
         mirrorNodes(matches, body);
       }
       function refresh() {

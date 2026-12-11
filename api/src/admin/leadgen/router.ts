@@ -96,6 +96,7 @@ import {
   createThemeHandler,
   deleteThemeHandler,
   getThemeHandler,
+  themeFunnelsHandler,
   listThemesHandler,
   updateThemeHandler,
 } from "./themes-handlers";
@@ -296,6 +297,7 @@ routes.get("/:file{inspector-widgets\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHa
 // referencing-funnel listing) by themes-handlers.ts's deleteThemeHandler.
 routes.get("/themes", listThemesHandler);
 routes.post("/themes", createThemeHandler);
+routes.get("/themes/:id/funnels", themeFunnelsHandler);
 routes.get("/themes/:id", getThemeHandler);
 routes.patch("/themes/:id", updateThemeHandler);
 routes.delete("/themes/:id", deleteThemeHandler);

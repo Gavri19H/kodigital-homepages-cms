@@ -120,7 +120,9 @@ const bindings: Record<ControlId, Binding> = {
   [mapping]: {
     kind: "widget", widget: offerMap, owner: "section", owns: ["answer_maps"], covers: [mapping, sendAs],
     // Each button already identifies its offer, field and answer key (ui-section-studio.ts:12193–12196).
-    config: { use: offerMap, rows: { [sendAs]: "[data-quickmap-sendas]" } },
+    // X3: with several mapped offers each Name/ID pair is captioned with its offer (ui-section-studio.ts:20740).
+    config: { use: offerMap, rows: { [sendAs]: "[data-quickmap-sendas]" },
+      captions: { [sendAs]: { from: "[data-inspector-map-offer]", name: ":scope > span" } } },
   },
   [after]: { kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [after], owns: ["props.dyn.after_answer"] },
   [control("message-look")]: existing("dyn.toast.style", "dynamic/l5/looks.ts:32", {
