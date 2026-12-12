@@ -15,7 +15,7 @@ function control(name: string): string {
 }
 
 function existing(path: string, source: string,
-  options: Partial<Pick<ScalarBinding, "owner" | "valueMap" | "absentOption" | "number" | "lock">> = {}): ScalarBinding {
+  options: Partial<Pick<ScalarBinding, "owner" | "valueMap" | "absentOption" | "number" | "lock" | "colour">> = {}): ScalarBinding {
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
@@ -55,6 +55,15 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     },
     [control("answers-come-from")]: vehicleSource(entry),
     [control("help-line")]: existing("props.helper", "ui-section-studio.ts:488", { absentOption: "" }),
+    [control("box-fill")]: existing("props.dyn.field_appearance.box_fill", "r6-p04", { colour: "theme-role", absentOption: "Theme" }),
+    [control("box-text-size")]: existing("props.dyn.field_appearance.text_size", "r6-p04", {
+      number: { min: 16, max: 64, step: 1 }, absentOption: "",
+    }),
+    [control("box-text-weight")]: existing("props.dyn.field_appearance.text_weight", "r6-p04", {
+      absentOption: "Funnel default", valueMap: [
+        { option: "Regular", stored: 400 }, { option: "Medium", stored: 500 }, { option: "Bold", stored: 700 },
+      ],
+    }),
     [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
       valueMap: valueMap({ Small: "small", Medium: "medium", Large: "large" }),
     }),

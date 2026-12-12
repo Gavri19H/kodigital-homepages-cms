@@ -4,12 +4,13 @@ import type { ScopedVars } from "../../l1/client/fill";
 import { isChoiceType } from "../../l2/shared/answer-label";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_PART_ENTER } from "../../shared/actions";
 import { RANK_COUNT_REF, RANK_POSITION_REF } from "./rank-refs";
+import { rankBarCss, rankBarWidth } from "../rank-bar";
 
 declare const window: Window & { __LG_DYN__?: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
 
 type LimitOptions = {
   max?: number; min?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
-  tap_order?: string; tap_rows?: Record<string, string>;
+  bar_behind_label?: true; tap_order?: string; tap_rows?: Record<string, string>;
 };
 type LimitComponent = LgComponentConfig & { dyn?: { limit?: LimitOptions } };
 
@@ -157,7 +158,14 @@ function listItems(el: HTMLElement): Item[] {
 }
 
 function displayed(el: Element): boolean {
-  return !el.hasAttribute("hidden") && getComputedStyle(el).display !== "none";
+  if (el.hasAttribute("hidden")) return false;
+  // A centred screen collapses the waiting items. Measure their underlying
+  // visibility without advancing the reveal queue or disturbing show-when.
+  const waiting = el.getAttribute(REVEAL) === "wait" && el.closest?.('[data-lg-vertical="center"]');
+  if (waiting) el.removeAttribute(REVEAL);
+  const visible = getComputedStyle(el).display !== "none";
+  if (waiting) el.setAttribute(REVEAL, "wait");
+  return visible;
 }
 
 // A filler keeps the hidden attribute its show-when owns. Measure the display
@@ -400,6 +408,33 @@ function createList(el: HTMLElement, options: LimitOptions) {
   const authored = new Map(listItems(el).map((item, index) => [item.target, index]));
   // Caps, fillers and ranks apply before the screen is entered so nothing flashes.
   const early = options.max !== undefined || options.min !== undefined || options.ranked === true;
+  const bars = options.ranked && options.bar_behind_label;
+  let barRows: Element[] = [];
+  function paintBars(): void {
+    for (const row of barRows) {
+      const width = rankBarWidth(row.textContent ?? "");
+      const style = (row as HTMLElement).style;
+      if (width && row.hasAttribute(RANK)) {
+        style.setProperty("--lg-rank-bar", width);
+        row.setAttribute("data-lg-rank-bar", "");
+      } else {
+        row.removeAttribute("data-lg-rank-bar");
+        style.removeProperty("--lg-rank-bar");
+      }
+    }
+  }
+  if (bars) {
+    el.setAttribute("data-lg-rank-bars", "");
+    if (!document.getElementById("lg-l3-rank-bars")) {
+      const sheet = document.createElement("style");
+      sheet.setAttribute("id", "lg-l3-rank-bars");
+      sheet.textContent = rankBarCss;
+      document.head.appendChild(sheet);
+    }
+    // The value pack may replace a formatted span after the visibility pass.
+    // Watching text only avoids feeding our own style changes back into layout.
+    new MutationObserver(paintBars).observe(el, { subtree: true, childList: true, characterData: true });
+  }
 
   function cancelTimer(): void {
     if (timer !== undefined) clearTimeout(timer);
@@ -409,6 +444,11 @@ function createList(el: HTMLElement, options: LimitOptions) {
   function refresh(): void {
     if (!early && !entered) return;
     const eligible = new Set(eligibleItems(el, options, authored));
+    if (bars) {
+      barRows = [...new Set([...barRows, ...eligible])];
+      paintBars();
+      barRows = [...eligible];
+    }
     // A filler's display is measured by lifting its hidden attribute for one read.
     observer.takeRecords?.();
     if (!entered || options.reveal !== "one_by_one") return;

@@ -1,7 +1,7 @@
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED, EVENT_VISUAL_FINISHED } from "../../shared/actions";
-import { parseTiming } from "../shared/timing-plan";
+import { sectionTiming } from "../shared/timing-plan";
 import { L4_KEYS, type ContinueTiming, type VisualTiming } from "../shared/types";
 
 type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown; dyn?: { [L4_KEYS.timing]?: unknown } };
@@ -61,21 +61,9 @@ function hold(buttons: HTMLElement[], on: boolean, token = "visual"): void {
   }
 }
 
-function sectionTiming(section: TimedSection): ContinueTiming | null {
-  // An authored Button edit lives in the timing column, including on a screen with an older nested answer gate.
-  const direct = parseTiming(section[L4_KEYS.timing]);
-  if (direct?.mode === "visual" && (direct.part !== undefined || direct.until !== undefined)) return direct;
-  const nested = section.dyn?.[L4_KEYS.timing];
-  if (nested) {
-    const timing = parseTiming(nested);
-    if (timing?.mode === "valid_answers") return timing;
-  }
-  return direct;
-}
-
 // A page enters one section at a time. Its Continue can belong to a sibling of the setting.
 class AnswerGate {
-  readonly sections = new Map<number, { el: HTMLElement; gated: boolean }>();
+  readonly sections = new Map<number, { el: HTMLElement; gated: boolean; hide: boolean }>();
   private readonly held = new Map<HTMLElement, boolean>();
   private observer?: MutationObserver;
 
@@ -94,6 +82,7 @@ class AnswerGate {
       this.observer = undefined;
     }
     const blocked = active && !this.pageValid();
+    const hide = blocked && [...this.sections.values()].some(section => section.hide);
     const buttons = new Set<HTMLElement>();
     if (blocked) {
       for (const { el } of this.sections.values()) {
@@ -103,10 +92,13 @@ class AnswerGate {
     for (const [button, wasDisabled] of this.held) {
       if (buttons.has(button)) continue;
       if (!wasDisabled) button.removeAttribute("disabled");
+      button.removeAttribute("data-l4-answer-hidden");
       hold([button], false, "valid_answers");
       this.held.delete(button);
     }
     for (const button of buttons) {
+      if (hide) button.setAttribute("data-l4-answer-hidden", "");
+      else button.removeAttribute("data-l4-answer-hidden");
       if (this.held.has(button)) continue;
       this.held.set(button, button.hasAttribute("disabled"));
       button.setAttribute("disabled", "");
@@ -170,27 +162,38 @@ function growFills(fills: Iterable<HTMLElement>, elapsedMs = 0): void {
 
 function reconcileFills(entry: Entry, seconds: number, startedAt?: number): void {
   const visible = new Set(Array.from(entry.el.querySelectorAll<HTMLElement>("[data-lg-continue]")).filter(button =>
-    !button.closest("[hidden]") && button.getClientRects().length > 0 && getComputedStyle(button).visibility === "visible"));
+    button.getAttribute("data-l4-look") !== "text_link" &&
+    !button.closest('[hidden],[data-lg-motion="pending"],[data-lg-reveal="wait"]') &&
+    button.getClientRects().length > 0 && getComputedStyle(button).visibility === "visible"));
   for (const [button, fill] of entry.fills) {
     if (visible.has(button)) continue;
     fill.parentNode?.removeChild(fill);
     entry.fills.delete(button);
   }
   const added: HTMLElement[] = [];
+  const revealed: HTMLElement[] = [];
+  const elapsed = startedAt === undefined ? 0 : performance.now() - startedAt;
   for (const button of visible) {
     if (entry.fills.has(button)) continue;
     const fill = document.createElement("span");
     fill.setAttribute("data-l4-fill", "");
     fill.setAttribute("aria-hidden", "true");
-    fill.style.setProperty("--lg-l4-fill-time", `${seconds}s`);
+    // A scheduled entrance (including one on a containing Stack) starts empty.
+    // A rule alone still tracks elapsed screen time when it re-shows a button.
+    const scheduled = button.closest("[data-lg-motion],[data-lg-reveal]");
+    const duration = scheduled ? Math.max(0, seconds - elapsed / 1000) : seconds;
+    fill.style.setProperty("--lg-l4-fill-time", `${duration}s`);
     button.appendChild(fill);
     entry.fills.set(button, fill);
-    added.push(fill);
+    (scheduled ? revealed : added).push(fill);
   }
-  if (!added.length) return;
-  // Resolve new fills at zero width once, then catch them up to the same clock.
+  if (!added.length && !revealed.length) return;
+  // Measure once for all buttons before starting their transitions.
   void entry.el.offsetWidth;
-  if (startedAt !== undefined) growFills(added, performance.now() - startedAt);
+  if (startedAt !== undefined) {
+    growFills(revealed);
+    growFills(added, elapsed);
+  }
 }
 
 async function startTimer(entry: Entry, timing: Extract<ContinueTiming, { mode: "timer" }>): Promise<void> {
@@ -203,7 +206,8 @@ async function startTimer(entry: Entry, timing: Extract<ContinueTiming, { mode: 
     if (typeof MutationObserver !== "undefined") {
       // Both Continue conditions and conditional ancestors use the hidden attribute.
       entry.visibility = new MutationObserver(reconcile);
-      entry.visibility.observe(entry.el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+      entry.visibility.observe(entry.el, { attributes: true, subtree: true,
+        attributeFilter: ["hidden", "data-lg-motion", "data-lg-reveal", "data-lg-stick-wait", "data-l4-answer-hidden"] });
     }
     reconcile();
   }
@@ -306,7 +310,7 @@ export const hooks: Partial<LgDynHooks> = {
     }
     engine = api;
     const validity = api as LgDynEngineApi & { pageValid?(): boolean; onRecheck?(cb: () => void): void };
-    if (typeof validity.pageValid === "function" && api.config.sections.some(section => sectionTiming(section)?.mode === "valid_answers")) {
+    if (typeof validity.pageValid === "function" && api.config.sections.some((section: TimedSection) => sectionTiming(section)?.mode === "valid_answers")) {
       const gate = new AnswerGate(validity.pageValid.bind(validity));
       answerGate = gate;
       validity.onRecheck?.(() => gate.sync());
@@ -316,7 +320,8 @@ export const hooks: Partial<LgDynHooks> = {
     stop(index);
     const timing = sectionTiming(section);
     if (answerGate) {
-      answerGate.sections.set(index, { el, gated: timing?.mode === "valid_answers" });
+      answerGate.sections.set(index, { el, gated: timing?.mode === "valid_answers",
+        hide: timing?.mode === "valid_answers" && timing.wait === "hidden" });
       answerGate.sync();
     }
     if (!timing || timing.mode === "valid_answers") return;
@@ -325,7 +330,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (timing.mode === "visual") {
       if (timing.part !== undefined) entry.target = pickedHost(section, el, timing.part);
       entry.until = timing.until;
-    }
+    } else if (timing.mode === "slides") entry.until = timing.wait;
     entries.set(index, entry);
     // Lock only when a shown visual on this screen will finish; otherwise Continue works as today.
     // The engine applies the screen's rules after this hook and again on each answer.
@@ -365,7 +370,7 @@ export const hooks: Partial<LgDynHooks> = {
 // A stuck Continue (L3 Stick: fixed or sticky) already anchors its fill; forcing
 // relative there would shift it by the stick offset and widen the page.
 export const css = typeof document !== "undefined" && typeof document.head?.append === "function" ? `
-[data-l4-wait-hidden]{display:none!important}
+[data-l4-wait-hidden],[data-l4-answer-hidden]{display:none!important}
 [data-lg-continue]:has(> [data-l4-fill]){overflow:hidden!important}
 [data-lg-continue]:not([data-lg-stick-active]):has(> [data-l4-fill]){position:relative!important}
 [data-l4-fill]{position:absolute;inset-block:0;inset-inline-start:0;width:0;opacity:0;background:currentColor;pointer-events:none;transition:width var(--lg-l4-fill-time) linear,opacity var(--lg-dyn-motion-ms,300ms) linear}

@@ -89,10 +89,15 @@ function openStudio(copy = copiedGrid()) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 87 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 93 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(87);
+  expect(ids).toHaveLength(93); // R7 X3 adds Corner radius.
+  expect(ids).toContain("part-picture-answers/style/corner-radius");
+  expect(ids).toContain("part-picture-answers/style/card-shadow");
+  for (const row of ["place", "size", "picture-reaches-the-card-edge"]) {
+    expect(ids).toContain("part-picture-answers/style/pictures-and-icons-on-the-answers/" + row);
+  }
   const claims = Object.entries(part.bindings).flatMap(([id, binding]) => {
     expect(spec.bindings[id]).toEqual(binding);
     if (binding.kind !== "widget") return [id];
@@ -130,6 +135,7 @@ it("uses registered part keys at their exact paths and assigns cross-record edit
     // R6 P01 answer looks (keys/r6-p01.ts).
     "KR6-P01-10": "props.dyn.answer_style.search", "KR6-P01-11": "props.dyn.answer_style.picked_colour",
     "KR6-P01-12": "props.dyn.answer_style.band_colour",
+    "KR7-K2-04": "props.choice_text.size_px",
   };
   for (const [id, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });

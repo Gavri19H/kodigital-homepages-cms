@@ -14,7 +14,8 @@ import {
   FRAME_SIZES,
   type FrameRedirectConfig,
 } from "../designs/frames";
-import { baseTokenForRole, isFunnelTokenRole, ROLE_TO_BASE_TOKEN, type EffectiveFunnelDesign, type FunnelTokenRole } from "../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../designs/colour";
+import { baseTokenForRole, ROLE_TO_BASE_TOKEN, type EffectiveFunnelDesign, type FunnelTokenRole } from "../designs/theme";
 import type { FunnelDesign } from "../designs/registry";
 import type { CountdownAnimationSize, CountdownAnimationStyle } from "./animations";
 
@@ -105,7 +106,7 @@ export interface RedirectLook {
   /** The banner's size (the animation-only screen shows one size larger). */
   animation_size: CountdownAnimationSize;
   texts: Record<TextKey, string>;
-  roles: Record<RoleSlot, FunnelTokenRole>;
+  roles: Record<RoleSlot, FunnelColour>;
   /** Resolved CSS values (colours from the Theme roles, the Theme's radius, shadow and fonts). */
   css: Record<RoleSlot, string> & {
     radius: string;
@@ -168,10 +169,10 @@ function read(design: FunnelDesign | EffectiveFunnelDesign, group: string, key: 
 export function resolveRedirectLook(stored: unknown, design: FunnelDesign | EffectiveFunnelDesign): RedirectLook {
   const s = isRecord(stored) ? stored : {};
   const d = REDIRECT_LOOK_DEFAULTS;
-  const roles = {} as Record<RoleSlot, FunnelTokenRole>;
+  const roles = {} as Record<RoleSlot, FunnelColour>;
   for (const [slot, key] of ROLE_SLOTS) {
     const v = s[key];
-    roles[slot] = isFunnelTokenRole(v) ? v : (d[key] as FunnelTokenRole);
+    roles[slot] = isFunnelColour(v) ? v : (d[key] as FunnelTokenRole);
   }
   const texts = {} as Record<TextKey, string>;
   for (const key of TEXT_KEYS) texts[key] = pickText(s, key);

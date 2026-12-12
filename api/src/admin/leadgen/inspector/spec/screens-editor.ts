@@ -1,3 +1,4 @@
+import { buttonGate } from "./button-gate";
 import { CATALOGUE } from "../catalogue.generated";
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS, type FunnelTokenRole } from "../../../../public/leadgen/designs/theme";
 import { OUTLINE_NAME_MAX_LENGTH } from "../../../../public/leadgen/dynamic/keys/2";
@@ -70,6 +71,13 @@ const bindings: Record<ControlId, Binding> = {
     absentOption: "A screen", valueMap: [{ option: "A pop-up", stored: "popup" }],
   },
 
+  [timing("Vertical position")]: {
+    kind: "scalar", owner: "section", path: "design_overrides.verticalAlign", key: "KR7-K2-05",
+    absentOption: "Top", valueMap: [{ option: "Centre", stored: "center" }],
+  },
+  [timing("Can be tapped")]: buttonGate.canBeTapped,
+  [timing("Which part")]: buttonGate.whichPart,
+  [timing("Until then")]: buttonGate.untilThen,
   [timing("Parts, in order (drag here or in the outline)")]: studio("outline:arrange"),
   // The existing section timing editor switches the whole discriminated object and uses
   // Studio's guarded writer for last-answer auto-advance (dynamic/l4/timing-inspector.ts:123).
@@ -178,6 +186,8 @@ function progressSteps(id: ControlId, field: string) {
 
 flowScreen(look("Header"), "header");
 flowScreen(look("Logo"), "logo");
+flowScreen(look("Logo alignment"), "logo_align");
+flowScreen(look("Counter number"), "counter_number");
 flowScreen(look("Back button"), "back_button");
 flowScreen(look("Background"), "background");
 flowScreen(look('Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")'), "keep_on_top");
@@ -207,7 +217,7 @@ const mainRoles: Partial<Record<FunnelTokenRole, string>> = {
 function paletteTable(roles: readonly FunnelTokenRole[]) {
   const rows = roles.map(role => {
     const label = escapeHtml(mainRoles[role] ?? FUNNEL_TOKEN_ROLE_LABELS[role]);
-    return `<tr><th scope="row">${label}</th><td><select class="form-select" aria-label="${label}" data-screen-role="${role}">
+    return `<tr><th scope="row">${label}</th><td><select class="form-select" aria-label="${label}" data-screen-role="${role}" data-insp-colour-pick>
       <option value="">Follows the theme</option>${roleOptions}</select></td></tr>`;
   });
   return '<table><thead><tr><th scope="col">Colour</th><th scope="col">Uses</th></tr></thead><tbody>' + rows.join("") + '</tbody></table>';
@@ -403,7 +413,11 @@ export const screensEditorFieldsScript = `
   }
   function displayScreenTiming(id, section) {
     var value = section.continue_timing;
-    if (id !== '${whenToMove}' || !value || value.mode !== 'visual' || (!value.part && !value.until)) return section;
+    if (id !== '${whenToMove}' || !value) return section;
+    if (value.mode === 'slides' && value.wait) {
+      return Object.assign({}, section, { continue_timing: { mode: 'slides', after: 'unlock' } });
+    }
+    if (value.mode !== 'visual' || (!value.part && !value.until)) return section;
     // The Button panel owns part and until. The original L4 group reads just its mode and after.
     return Object.assign({}, section, { continue_timing: value.after === 'unlock' ?
       { mode: 'visual', after: 'unlock' } : { mode: 'visual' } });
@@ -492,6 +506,7 @@ export const screensEditorFieldsScript = `
         if (before.part !== undefined) next.part = before.part;
         if (before.until !== undefined) next.until = before.until;
       }
+      if (next.mode === 'slides' && next.after === 'unlock' && before.wait !== undefined) next.wait = before.wait;
       if (next.mode === 'timer' && before.fill === undefined && next.fill === true) delete next.fill;
     }
     if (slot.screenTimingRows) slot.screenTimingRows();

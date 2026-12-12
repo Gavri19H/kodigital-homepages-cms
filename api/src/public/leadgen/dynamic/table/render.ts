@@ -1,9 +1,9 @@
 import { escapeHtml } from "../../../../editor/sanitize";
-import type { FunnelTokenRole } from "../../designs/theme";
+import { ownColourHex, type FunnelColour } from "../../designs/colour";
 import type { TableProps } from "./model";
 
-function role(name: FunnelTokenRole): string {
-  return `var(--lg-dyn-role-${name},var(--lg-role-${name}))`;
+function role(name: FunnelColour): string {
+  return ownColourHex(name) ?? `var(--lg-dyn-role-${name},var(--lg-role-${name}))`;
 }
 
 // The sheet travels with the Table so its full layout also works without the pack.

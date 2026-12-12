@@ -31,6 +31,7 @@ export function previewThemeChoices(
 
 export function previewRequestBody(opts: {
   content: unknown;
+  designOverrides?: unknown;
   funnelPublicId: string | null;
   variantPublicId?: string | null;
   siteId?: string | null;
@@ -41,7 +42,11 @@ export function previewRequestBody(opts: {
     content_json: typeof opts.content === "string" ? opts.content : JSON.stringify(opts.content),
     viewport: opts.viewport,
   };
-  if (typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"/.test(body.content_json)) {
+  // The preview handler uses picture_editor to select the V2 renderer for
+  // placement, pinning and motion too, even on screens without an image.
+  var overrides = typeof opts.designOverrides === "string" ? opts.designOverrides : JSON.stringify(opts.designOverrides);
+  if ((typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"|"mobile"\s*:\s*"keep"|"(stick|button_look)"\s*:/.test(body.content_json))
+    || (overrides && /"verticalAlign"\s*:\s*"center"/.test(overrides))) {
     body.picture_editor = true;
     if (opts.siteId) body.picture_site = opts.siteId;
   }
@@ -105,6 +110,7 @@ export const module: StudioModule = {
     var retry = root.querySelector('[data-preview-retry]');
     var surface = root.querySelector('.studio-preview-surface');
     var canvas = surface.querySelector('iframe');
+    if (window.__LG_INSPECTOR__.bindPreviewCharts) window.__LG_INSPECTOR__.bindPreviewCharts(canvas);
     var editor = document.querySelector('[data-studio-canvas]');
     var editorFrame = document.getElementById('lg-studio-canvas-frame');
     var edit = root.querySelector('.studio-preview-edit');
@@ -209,6 +215,17 @@ export const module: StudioModule = {
       var doc = canvas.contentDocument;
       if (!doc) return;
       var docVersion = drawnVersion;
+      var inspector = document.querySelector('[data-insp-root]');
+      var design = doc.querySelector('[data-funnel-design]');
+      if (inspector && design && doc.defaultView) {
+        var style = doc.defaultView.getComputedStyle(design);
+        var colour = ['--lg-dyn-role-button_primary_bg', '--lg-role-button_primary_bg', '--lg-primary']
+          .map(function (key) { return style.getPropertyValue(key).trim(); }).find(Boolean);
+        if (colour) {
+          inspector.style.setProperty('--insp-theme-button', colour);
+          inspector.setAttribute('data-insp-theme-button', '');
+        }
+      }
       fitCanvas();
       doc.addEventListener('load', fitCanvas, true);
       doc.addEventListener('error', fitCanvas, true);
@@ -280,14 +297,39 @@ export const module: StudioModule = {
       model.then(function (section) {
         if (version !== renderVersion) return;
         var body = buildBody({ content: visiting ? section.content_json : section.content, viewport: viewport,
+          designOverrides: visiting ? section.design_overrides_json : section.design_overrides,
           funnelPublicId: frameToggle.checked ? picker.value : null, variantPublicId: variant.value, siteId: site.value });
+        var timing = section.continue_timing;
+        var dyn = section.dyn;
+        if (section.display_mode === 'popup' || timing || (dyn && dyn.continue_timing) ||
+            /"(conditional|button_look|button_action|stick|answer_toast|hidden_typing|Checkout|Visual|Rating|InPageProgress)"/.test(body.content_json)) {
+          body.studio_preview = true;
+          if (timing) body.continue_timing = timing;
+          if (dyn) body.dyn = dyn;
+          if (!body.frame_context && picker.value) {
+            body.studio_funnel = picker.value;
+            body.studio_variant = variant.value;
+          }
+          var samples = document.getElementById('lg-dependency-answers');
+          if (samples && samples.value) {
+            try { body.studio_answers = JSON.parse(samples.value); } catch (_) {}
+          }
+        }
         if (id) body.section_public_id = id;
         body.headline = section.headline_text;
         body.subheadline = section.subheadline_text;
         body.continue_mode = section.continue_mode;
         body.design_overrides = visiting ? section.design_overrides_json : section.design_overrides;
         if (section.display_mode === 'popup') body.display_mode = 'popup';
-        return read('/sections/preview', body);
+        return read('/sections/preview', body).then(function (reply) {
+          if (version !== renderVersion) return;
+          // Charts need the projected parts for this exact draft or visited screen.
+          canvas.chartAnswers = reply.preview.chart_answers || {};
+          canvas.chartRequest = { runtime: true, section_public_id: id, content_json: body.content_json,
+            viewport: viewport, headline: body.headline, subheadline: body.subheadline,
+            studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
+          return reply;
+        });
       }).then(function (reply) {
         if (version !== renderVersion) return;
         var html = '<!doctype html><html><head><meta charset="utf-8">' +
@@ -476,6 +518,7 @@ export const module: StudioModule = {
         return { value: v.public_id, label: v.variant_label || v.public_id };
       }), preferredVersion && preferredVersion.public_id, versions.length ? '' : 'No version');
       if (!waitingForPick) pick.variant = variant.value;
+      if (studio.previewContextChanged) studio.previewContextChanged();
       setChoices(site, [], '', 'No site branding');
       setChoices(screen, [], '', 'Section being edited');
       frameToggle.disabled = !funnel;
@@ -531,6 +574,7 @@ export const module: StudioModule = {
     });
     variant.addEventListener('change', function () {
       pick.variant = variant.value;
+      if (studio.previewContextChanged) studio.previewContextChanged();
       titleChoice(variant);
       remember();
       returnToPreview();
@@ -582,7 +626,9 @@ export const module: StudioModule = {
       var frame = doc.createElement('iframe');
       frame.setAttribute('title', canvas.getAttribute('title'));
       frame.setAttribute('sandbox', canvas.getAttribute('sandbox'));
-      frame.setAttribute('srcdoc', canvas.getAttribute('srcdoc'));
+      var currentDoc = canvas.contentDocument;
+      frame.setAttribute('srcdoc', currentDoc && currentDoc.querySelector('[data-p10-painted]')
+        ? '<!doctype html>' + currentDoc.documentElement.outerHTML : canvas.getAttribute('srcdoc'));
       var width = viewport === 'mobile' ? 390 : 1280;
       frame.style.cssText = 'position:absolute;top:0;left:50%;border:0;transform-origin:top center;width:' + width + 'px';
       function fit() {
@@ -598,6 +644,16 @@ export const module: StudioModule = {
     function refreshDraft() {
       if (!screen.value || screen.value === studio.state().public_id) refresh(200);
     }
+    var sampleField = document.getElementById('lg-dependency-answers');
+    if (sampleField) sampleField.addEventListener('change', function () { refresh(0); });
+    // A widget can finish its own event after it has published a change. Read
+    // the settled draft on the same debounce as a normal inspector change.
+    function changedControl(event) {
+      if (event.target && event.target.closest && event.target.closest('[data-insp-control]')) refreshDraft();
+    }
+    document.addEventListener('input', changedControl, true);
+    document.addEventListener('change', changedControl, true);
+    document.addEventListener('click', changedControl, true);
     studio.on('change', refreshDraft);
     if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', refreshDraft);
     studio.on('saved', loadChoices);

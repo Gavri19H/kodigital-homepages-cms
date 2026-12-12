@@ -94,6 +94,7 @@ const SECTION_LEVEL_OVERRIDE_KEYS: ReadonlySet<string> = new Set([
   "palette",
   "columnsDefault",
   "gapDefault",
+  "verticalAlign",
 ]);
 const THEME_ROLE_SET: ReadonlySet<string> = new Set(LEADGEN_THEME_ROLES);
 // P8-6 Q6 (M5 jargon sweep): the palette messages below used to dump the raw
@@ -186,6 +187,10 @@ function validateSectionLevelOverride(key: string, value: unknown, errors: Field
       errors["design_overrides.columnsDefault"] =
         `Columns must be between ${SECTION_COLUMNS_MIN} and ${SECTION_COLUMNS_MAX}`;
     }
+    return;
+  }
+  if (key === "verticalAlign") {
+    if (value !== "center") errors["design_overrides.verticalAlign"] = "Choose Top or Centre for Vertical position.";
     return;
   }
   // gapDefault — a fixed spacing token (the design spacing scale values), the

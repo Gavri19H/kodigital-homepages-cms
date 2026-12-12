@@ -47,6 +47,7 @@ registerInspectorWidget({
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === shown));
     });
     var px = m05Custom(view.width);
+    if (slot.picturePixels) slot.picturePixels.value = px === null ? '' : String(px);
     view.note.textContent = px !== null
       ? '≈ ' + px + ' px. Drag the side edge of the part on the canvas to change it.'
       : shown === null ? 'Saved width kept until you pick one.' : '';
@@ -156,12 +157,21 @@ registerInspectorWidget({
       slot.appendChild(group);
       slot.appendChild(note);
       slot.r6m05 = { group: group, note: note, path: config.path, edgePath: config.edge || null, controlId: ctx.controlId };
+      slot.setPicturePixels = function (value) {
+        var view = slot.r6m05;
+        if (m05Same(value, view.width) && !view.edge) return;
+        view.width = value;
+        view.edge = undefined;
+        m05Draw(slot);
+        window.__LG_INSPECTOR__.onInput(view.controlId);
+      };
       slot.addEventListener('click', function (event) {
         var button = event.target && event.target.closest ? event.target.closest('[data-insp-option]') : null;
         if (!button || button.disabled || !slot.r6m05.loadedOnce) return;
         var view = slot.r6m05;
         var label = button.getAttribute('data-insp-option');
-        if (label === m05Shown(view)) return;
+        if (label === M05_CUSTOM && slot.picturePixels) { slot.picturePixels.focus(); return; }
+        if (label === m05Shown(view) && !(view.edgePath && label === 'Full' && view.width === undefined)) return;
         if (label === M05_EDGE) {
           view.edge = true;
           view.width = undefined;

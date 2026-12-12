@@ -113,7 +113,7 @@ export const highlightWidget: InspectorWidgetDef = {
 
   function choiceSetting(slot, view) {
     var ctx = view.ctx, cfg = ctx.config;
-    var speed = ctx.controlId === prefix + 'animation/speed';
+    var speed = cfg.path === 'props.dyn.count_up.speed';
     var count = readPath(view.record, 'props.dyn.count_up');
     var enabled = !speed || !!count;
     var current = readPath(view.record, cfg.path);
@@ -132,7 +132,7 @@ export const highlightWidget: InspectorWidgetDef = {
     show(label, enabled);
     if (!speed) return;
     var panel = slot.closest('[data-insp-entry]');
-    var toggle = panel.querySelector('[data-insp-control="part-highlight/animation/count-up-when-shown"]');
+    var toggle = panel.querySelector('[data-insp-control="' + ctx.controlId.split('/')[0] + '/animation/count-up-when-shown"]');
     function countChanged() {
       if (slot.p05 !== view) return;
       var input = toggle.querySelector('input[type="checkbox"]');

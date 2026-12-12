@@ -99,9 +99,9 @@ registerInspectorWidget({
       }
       return { blank: ['', ''], keys: [0, 1], labels: ['First value', 'Second value'] };
     }
-    // The progress area's Steps control edits segment labels (l6/progress-area.ts:52–65).
+    // A progress step owns its label and the public ids of its screens.
     if (parent === 'sections' && field === 'segments') {
-      return { blank: { label: '', screens: [] }, keys: ['label'], labels: ['Step'] };
+      return { blank: { label: '', screens: [] }, keys: ['label'], labels: ['Step'], progress: true };
     }
     return { blank: '', keys: [null], labels: ['Text'] };
   }
@@ -858,6 +858,44 @@ registerInspectorWidget({
     });
   }
 
+  function drawStepScreens(row, draft, item) {
+    if (!Array.isArray(item.screens) || !api.progressScreens || !api.progressScreens.length) return;
+    var details = document.createElement('details');
+    var summary = document.createElement('summary');
+    summary.textContent = 'Screens in this step';
+    details.appendChild(summary);
+    var hint = document.createElement('p');
+    hint.textContent = 'Choosing a screen moves it from its previous step.';
+    details.appendChild(hint);
+    api.progressScreens.forEach(function (screen) {
+      var id = screen.section_public_id;
+      var label = document.createElement('label');
+      label.style.display = 'block';
+      var box = document.createElement('input');
+      box.setAttribute('type', 'checkbox');
+      box.setAttribute('data-progress-screen', id);
+      box.checked = item.screens.indexOf(id) !== -1;
+      box.addEventListener('change', function () {
+        draft.edited = true;
+        draft.rows.forEach(function (step) {
+          if (!step || !Array.isArray(step.screens)) return;
+          var index = step.screens.indexOf(id);
+          if (step === item && box.checked) {
+            if (index === -1) step.screens.push(id);
+          } else if (index !== -1) step.screens.splice(index, 1);
+        });
+        // Keep the open list and keyboard focus while updating the previous step.
+        if (box.checked) Array.prototype.forEach.call(draft.list.querySelectorAll('[data-progress-screen]'), function (other) {
+          if (other !== box && other.getAttribute('data-progress-screen') === id) other.checked = false;
+        });
+      });
+      label.appendChild(box);
+      label.appendChild(document.createTextNode(' ' + screen.name));
+      details.appendChild(label);
+    });
+    row.appendChild(details);
+  }
+
   function drawValues(draft, focusIndex) {
     var rows = draft.rows;
     var shape = draft.shape;
@@ -876,6 +914,7 @@ registerInspectorWidget({
         return key === null || item[key] === undefined || typeof item[key] === 'string';
       })) {
         shape.keys.forEach(function (key, col) { inputField(fields, draft, index, key, shape.labels[col]); });
+        if (shape.progress) drawStepScreens(row, draft, item);
       } else {
         fields.textContent = 'Custom (kept)';
       }
@@ -952,7 +991,7 @@ registerInspectorWidget({
     if (draft.shape.fields) draft.inlineEdits = new Map();
     slot.listDraft = draft;
     host.appendChild(draft.list);
-    var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
+    var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', step_names: 'step name', segments: 'step', reviews: 'review' };
     var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word', 'props.scale.zones': 'zone', 'props.store_badges': 'badge' };
     var noun = (shape.fields && typedNouns[path]) || nouns[config.path.split('.').pop()] || 'item';
     if (shape.cells) noun = 'row';
@@ -1154,6 +1193,18 @@ registerInspectorWidget({
       (right ? rightList : list).appendChild(row);
     });
     if (!list.children.length && !(rightList && rightList.children.length)) open(host, record, '');
+    if ((record.type === 'CardPanel' || record.type === 'Stack') && studio) {
+      var inside = document.querySelector('[data-part-where="inside"]');
+      var search = document.querySelector('[data-part-search]');
+      if (inside && search) button(host, 'Add a part inside', 'Add a part inside', function () {
+        if (studio.selected() !== record && record.question_id) studio.select(record.question_id);
+        document.getElementById('lg-add-parts-tab').click();
+        inside.click();
+        search.value = '';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        search.focus();
+      });
+    }
   }
 
   api.widget('${WIDGET_ID}', {
@@ -1198,8 +1249,9 @@ registerInspectorWidget({
       var original = draft.original;
       // Studio can install collect().record without repopulating the slot
       // (engine.ts:317–328). A subsequent edit can then undo the saved edit.
-      if (activeRecord !== draft.owner) {
-        var saved = readPath(activeRecord, path);
+      // Step names belong to the progress record even when the active panel edits a theme.
+      if (draft.engineOwner.record !== draft.owner) {
+        var saved = readPath(draft.engineOwner.record, path);
         original = JSON.stringify(saved === undefined ? [] : saved);
       }
       var rows = draft.rows;

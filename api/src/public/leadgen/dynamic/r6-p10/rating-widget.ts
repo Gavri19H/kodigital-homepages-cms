@@ -31,7 +31,7 @@ const markup = {
     <div data-mode-fields="picture"><label>Picture<input type="text" class="form-input" data-p10-rating-picture readonly></label>
     <button type="button" class="btn btn-sm btn-outline" data-p10-rating-pick-picture>Choose a picture</button></div>`,
   colour: chipGroup("style/star-colour", ["success", "accent", "custom"]) +
-    `<label data-mode-fields="custom">Theme colour<select class="form-select" data-p10-rating-colour>
+    `<label data-mode-fields="custom">Theme colour<select class="form-select" data-p10-rating-colour data-insp-colour-pick>
     <option value="">Choose a theme colour</option>${roles}</select></label>`,
   action: chipGroup("action/on-tap", ["nothing", "popup_open", "link"]) +
     `<div data-mode-fields="popup_open">${selector("popup", "Pop-up", "Choose a pop-up")}</div>
@@ -248,7 +248,7 @@ export function registerRatingWidget(): void {
         fillChoices(field(slot, 'variable'), [], stored && stored.var);
       } else if (kind === 'colour') {
         view.mode = !stored || stored === 'success' ? 'success' : stored === 'accent' ? 'accent' : 'custom';
-        field(slot, 'colour').value = view.mode === 'custom' ? stored : '';
+        widget.setColour(field(slot, 'colour'), view.mode === 'custom' ? stored : '');
       } else {
         view.mode = stored && stored.do || 'nothing';
         var links = stored && stored.links || {};

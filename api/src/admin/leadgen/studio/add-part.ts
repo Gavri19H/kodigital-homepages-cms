@@ -313,6 +313,11 @@ function renderParts(ctx: InspectorContext): string {
       <p data-part-recent-empty>No recent parts yet.</p>
     </div>
     <div role="tabpanel" id="lg-add-library-panel" aria-labelledby="lg-add-library-tab" hidden></div>
+    <dialog data-part-card-confirm aria-labelledby="lg-add-card-notice">
+      <p id="lg-add-card-notice"></p>
+      <button type="button" class="btn btn-outline" data-part-card-cancel>Cancel</button>
+      <button type="button" class="btn btn-primary" data-part-card-accept>Add card</button>
+    </dialog>
     <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
   </section>`;
 }
@@ -322,6 +327,8 @@ export const module: StudioModule = {
   region: "left",
   html: renderParts,
   css: `.studio-add-tabs{display:flex;gap:2px;margin-bottom:8px}
+    .studio-parts dialog{max-width:min(24rem,90vw);padding:20px;border:1px solid var(--c-border,#ccc);border-radius:12px}
+    .studio-parts dialog::backdrop{background:rgb(0 0 0 / .35)}
     .studio-add-tabs button{flex:1;min-width:0;font:inherit;cursor:pointer;padding:6px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     .studio-add-tabs [aria-selected="true"]{border-color:var(--c-primary);font-weight:600}
     .studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
@@ -585,6 +592,7 @@ export const module: StudioModule = {
       if (spec.ref) target.ref = spec.ref;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
       if (node) { studio.select(node.question_id); remember(id); }
+      if (node && node.type === 'CardPanel') count.textContent = 'Card added. Choose Inside to add parts to this card.';
     }
     function pickRightPicture(use) {
       var picture = document.createElement('input');
@@ -612,11 +620,33 @@ export const module: StudioModule = {
       });
       return check;
     }
-    function approveCard(check) {
+    var dialog = root.querySelector('[data-part-card-confirm]');
+    var pendingCard;
+    function finishCard(accept) {
+      var pending = pendingCard;
+      pendingCard = null;
+      dialog.close();
+      if (accept && pending && pending.section === currentSection()) pending.add();
+    }
+    if (dialog) {
+      dialog.querySelector('[data-part-card-accept]').addEventListener('click', function () { finishCard(true); });
+      dialog.querySelector('[data-part-card-cancel]').addEventListener('click', function () { finishCard(false); });
+      dialog.addEventListener('cancel', function () { pendingCard = null; });
+    }
+    function approveCard(check, add, drag) {
       if (cardUsage === check) cardUsage = null;
-      if (check.section !== currentSection() || check.count === null) return false;
-      return check.count === 0 || window.confirm('This screen is live in ' + check.count +
-        (check.count === 1 ? ' funnel.' : ' funnels.') + ' A card brings in shared fixes. Add it?');
+      if (check.section !== currentSection() || check.count === null || pendingCard) return;
+      if (check.count === 0) { add(); return; }
+      var message = 'This screen is live in ' + check.count +
+        (check.count === 1 ? ' funnel.' : ' funnels.') + ' A card brings in shared fixes. Add it?';
+      if (!dialog || typeof dialog.showModal !== 'function') {
+        if (window.confirm(message)) add();
+        return;
+      }
+      pendingCard = { section: check.section, add: add };
+      dialog.querySelector('#lg-add-card-notice').textContent = message;
+      dialog.querySelector('[data-part-card-accept]').textContent = drag ? 'Allow drag' : 'Add card';
+      dialog.showModal();
     }
     function addCard(add) {
       if (cardUsage && !cardUsage.adding && cardUsage.count !== null) cardUsage = null;
@@ -624,19 +654,28 @@ export const module: StudioModule = {
       if (!check) { add(); return; }
       if (check.adding) return;
       check.adding = true;
-      check.ready.then(function () { if (approveCard(check)) add(); });
+      check.ready.then(function () { approveCard(check, add, false); });
     }
     function allowCardDrag(event) {
       var check = readCardUsage();
       if (!check) return true;
+      if (check.allowed) { cardUsage = null; return true; }
+      function permitDrag() {
+        check.allowed = check.retryDrag = true;
+        cardUsage = check;
+        count.textContent = 'Drag the card to place it.';
+      }
       if (check.count !== null) {
-        if (approveCard(check)) return true;
+        approveCard(check, permitDrag, true);
+        if (check.allowed) { cardUsage = null; return true; }
       } else {
         // The canvas can read only what was put on the native transfer during
         // dragstart. A cold or slow lookup must finish before releasing a Card.
         check.retryDrag = true;
         check.ready.then(function () {
-          if (cardUsage === check && check.count !== null) count.textContent = 'Drag the card to place it.';
+          if (cardUsage !== check || check.count === null) return;
+          if (dialog && typeof dialog.showModal === 'function') approveCard(check, permitDrag, true);
+          else count.textContent = 'Drag the card to place it.';
         });
       }
       event.preventDefault();
@@ -697,7 +736,15 @@ export const module: StudioModule = {
     });
     var dragged = null;
     var dropChip = null;
+    var dropHint = null;
+    function clearHint() {
+      if (!dropHint) return;
+      if (dropHint.outline) dropHint.el.removeAttribute('data-outline-drop');
+      else dropHint.el.classList.remove(dropHint.mark);
+      dropHint = null;
+    }
     function finishDrag() {
+      clearHint();
       if (dropChip) dropChip.removeAttribute('data-part-drop-ready');
       dragged = null;
       dropChip = null;
@@ -705,7 +752,80 @@ export const module: StudioModule = {
     function partCount(nodes) {
       return nodes.reduce(function (count, node) { return count + 1 + partCount(node.children || []); }, 0);
     }
-    // The canvas handles its own drop. A refused or cancelled drag never grows the model.
+    function commitDrop() {
+      var part = dragged;
+      finishDrag();
+      function add() {
+        if (part.section === currentSection()) insertSpec(part.spec, part.id);
+      }
+      if (part.confirm) addCard(add);
+      else add();
+    }
+    function findPart(nodes, id) {
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        if (node.question_id === id) return node;
+        var child = node.children && findPart(node.children, id);
+        if (child) return child;
+      }
+    }
+    // Transfers between the palette and an iframe can have an empty text/plain
+    // payload. Only handle a drag started by this palette, once per document.
+    var bound = new WeakSet();
+    function bindDrop(surface, outline, preview) {
+      if (!surface || bound.has(surface)) return;
+      bound.add(surface);
+      function onDrag(event) {
+        if (!dragged) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        clearHint();
+        var screen = preview && document.querySelector('[data-preview-screen]');
+        if (screen && screen.value && screen.value !== currentSection()) return;
+        var attr = outline ? 'data-outline-qid' : 'data-question-id';
+        var el = event.target.closest && event.target.closest('[' + attr + ']');
+        var ref = el && el.getAttribute(attr);
+        var where = 'end';
+        if (el) {
+          var node = findPart(studio.state().content.components, ref);
+          if (!node) return;
+          var type = groupType(node);
+          var box = el.getBoundingClientRect();
+          var y = (event.clientY - box.top) / box.height;
+          where = (type.container || type.question_group) && y > 0.25 && y < 0.75 ? 'inside' : y < 0.5 ? 'before' : 'after';
+        }
+        if (event.type === 'drop') {
+          dragged.spec.where = where;
+          dragged.spec.ref = ref;
+          delete dragged.spec.starter;
+          commitDrop();
+        } else if (el) {
+          var mark = 'studio-drop-' + (where === 'inside' ? 'into' : where);
+          dropHint = { el: el, outline: outline, mark: mark };
+          if (outline) el.setAttribute('data-outline-drop', where);
+          else el.classList.add(mark);
+        }
+      }
+      surface.addEventListener('dragover', onDrag, true);
+      surface.addEventListener('drop', onDrag, true);
+      surface.addEventListener('dragleave', clearHint);
+    }
+    function bindSurfaces() {
+      bindDrop(document.querySelector('[data-outline-parts]'), true, false);
+      bindDrop(document.querySelector('[data-studio-canvas]'), false, false);
+      bindDrop(document.querySelector('.studio-preview-surface'), false, true);
+      Array.prototype.forEach.call(document.querySelectorAll('#lg-studio-canvas-frame,.studio-preview-canvas'), function (frame) {
+        var preview = frame.classList.contains('studio-preview-canvas');
+        function bindFrame() { bindDrop(frame.contentDocument, false, preview); }
+        if (!bound.has(frame)) {
+          bound.add(frame);
+          frame.addEventListener('load', bindFrame);
+        }
+        bindFrame();
+      });
+    }
+    bindSurfaces();
+    // An older canvas drop target can still consume an ordinary tile's native transfer.
     if (studio.on) studio.on('change', function () {
       if (dragged && partCount(studio.state().content.components) > dragged.count) {
         remember(dragged.id);
@@ -716,7 +836,9 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-part-seed]');
       if (!button || !event.dataTransfer) return;
       var spec = specFor(button);
-      if (spec.type === 'CardPanel' && !allowCardDrag(event)) return;
+      var confirm = spec.type === 'CardPanel' && dialog && typeof dialog.showModal === 'function';
+      if (spec.type === 'CardPanel' && !confirm && !allowCardDrag(event)) return;
+      bindSurfaces();
       if (button.getAttribute('data-part-id') === 'part-beforeafter') {
         // A native transfer is writable only during dragstart. Get the required
         // media key before handing the comparison to the canvas.
@@ -731,9 +853,10 @@ export const module: StudioModule = {
         spec.defaultProps.dyn.compare = { right: dragPicture };
         dragPicture = '';
       }
-      dragged = { spec: spec, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
+      dragged = { spec: spec, section: currentSection(), confirm: confirm, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
       event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
+      if (confirm) event.dataTransfer.setData('application/x-lg-part', 'card');
+      else event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
       dropChip = root.querySelector('[data-part-where][aria-pressed="true"]');
       dropChip.setAttribute('data-part-drop-ready', '');
     });
@@ -744,9 +867,7 @@ export const module: StudioModule = {
     root.addEventListener('drop', function (event) {
       if (!dragged || event.target.closest('[data-part-drop-ready]') !== dropChip) return;
       event.preventDefault();
-      var part = dragged;
-      finishDrag();
-      insertSpec(part.spec, part.id);
+      commitDrop();
     });
     root.addEventListener('keydown', function (event) {
       var fromSearch = event.target === search;

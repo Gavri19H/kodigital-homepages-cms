@@ -3,6 +3,7 @@ import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { groupBackground, gapChoices, alignChoices, choices, existing, containerBindings } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
+import { cardColourBinding } from "./part-card";
 
 export const entry = "part-group";
 
@@ -21,6 +22,12 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "Side by side", stored: "horizontal" },
     ],
   },
+  "part-group/style/on-phones": {
+    ...existing("Stack", "props.mobile", {
+      absentOption: "Stack", valueMap: choices({ Stack: "stack", "Keep side by side": "keep" }),
+    }),
+    showIf: { control: "part-group/style/direction", equals: ["Side by side"] },
+  },
   // content-schema.ts:1998 and presets.ts:5281–5289. Absent and explicit m draw the same gap.
   "part-group/style/space-between-parts": existing("Stack", "props.gap", {
     absentOption: "Medium", valueMap: gapChoices,
@@ -34,6 +41,7 @@ export const bindings: Record<ControlId, Binding> = {
     forTypes: [groupBackground.record.slice("part-type:".length)], absentOption: "None",
     valueMap: choices({ Card: "card", "Soft wash": "wash" }),
   },
+  "part-group/style/card-colour": cardColourBinding(entry),
 };
 
 // Reasons of this entry's pending controls. Binding a control deletes its row here in the same commit.

@@ -25,6 +25,7 @@ export const KEYS_R6_P12: readonly KeyDef[] = [
   stepField("13", "LoadingSteps", "props.fill.counts", "enum: with_bar / off", "animation/the-counts"),
   stepField("14", "LoadingSteps", "props.label_size", "enum: small / medium", "style/more-style/label-size"),
   stepField("15", "LoadingSteps", "props.align", "enum: left / center", "style/more-style/alignment"),
-  stepField("16", "InPageProgress", "props.labels", "enum: under / hidden", "style/labels"),
+  stepField("16", "InPageProgress", "props.labels", "enum: under / above / hidden", "style/labels"),
   stepField("17", "InPageProgress", "props.size", "enum: small / medium", "style/size"),
+  stepField("18", "InPageProgress", "props.step_names", "up to 8 labels", "content/step-names-for-this-part"),
 ];

@@ -108,6 +108,7 @@ async function runVisitor(document: ReturnType<typeof miniDocument>) {
     Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode, Event, CustomEvent,
     addEventListener: window.addEventListener.bind(window), dispatchEvent: window.dispatchEvent.bind(window),
     getComputedStyle: () => ({ getPropertyValue: () => "", visibility: "visible" }),
+    matchMedia: () => ({ matches: true }),
     Date, performance: { now: Date.now }, setTimeout, clearTimeout, setInterval, clearInterval,
     requestAnimationFrame: (frame: (time: number) => void) => setTimeout(() => frame(Date.now()), 10),
     cancelAnimationFrame: clearTimeout,
@@ -148,6 +149,64 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     return save("/sections", { section_name: name, activity: "quote_funnel", vertical: "finance",
       headline_text: name, content_json: content, ...extra });
   }
+
+  it.each(["in_header", "beside_progress", "in_card", "below_card", "footer"])(
+    "K5 plays Back %s and keeps the selected version's header counter on a later screen", async position => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Play header", activity: "quote_funnel", verticals: ["finance"] });
+    const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    const first = await saveSection("Welcome"), current = await saveSection("Goals");
+    await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
+    const frame = { version: 1, template: "centered", header: { logo_source: "manual", logo_media_id: "brand.png",
+      brand_name: "Duplicate", brand_name_mode: "none", logo_align: "left", row_height_px: 48 },
+      back: { style: "arrow_only", position }, progress: { style: "dyn_counter", position: "under_header" } };
+    await save("/funnels/" + funnel.public_id + "/frame", { frame_config_json: frame }, "PUT");
+    const counter = { place: "header", format: "number", total: 52, start_offset: 3, hide_on: [first.public_id] };
+    await save("/dyn/l6/progress?quote=" + quote.public_id, { counter }, "PUT");
+    await save("/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1,
+      screens: [{ section: current.public_id, logo_align: "center" }] }, "PUT");
+    const view = mountPlay(current.public_id, { content, headline_text: "Goals" }, fetch, funnel.public_id);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    expect(runtime.querySelector(".lg-frame-header .lg-logo-img")?.getAttribute("src")).toContain("brand.png");
+    expect(runtime.querySelector(".lg-frame-brand-name")).toBeNull();
+    expect(runtime.querySelectorAll("[data-lg-back]")).toHaveLength(1);
+    const back = runtime.querySelector(".lg-frame-back--pos-" + position)!;
+    expect(back.querySelector("[data-lg-back] svg")).not.toBeNull();
+    if (position === "in_card") expect(runtime.querySelector(".lg-frame-slot .lg-frame-back")).toBe(back);
+    if (position === "below_card") {
+      const shell = runtime.querySelector("#lg-funnel-root")!.innerHTML;
+      expect(shell.indexOf("data-lg-mount")).toBeLessThan(shell.indexOf("data-lg-back"));
+    }
+    expect(runtime.querySelectorAll('[data-lg-dyn-pack="l6-progress"]')).toHaveLength(1);
+    vi.useFakeTimers();
+    const visitor = await runVisitor(runtime);
+    expect(runtime.querySelector(".lg-frame-header")?.getAttribute("data-lg-logo-align")).toBe("center");
+    expect(runtime.querySelector(".lg-frame-header-counter")?.getAttribute("aria-valuetext")).toBe("Step 5 of 52");
+    expect(visitor.fetch).not.toHaveBeenCalled();
+  });
+
+  it("X4 A19 Play this screen shows the selected arrow without a previous screen in its history", async () => {
+    const fixtures = (await import("./fixtures/prod-config-fixture/leadgen_funnels.json")).default;
+    const frame = JSON.parse(fixtures.find(f => f.quote_id === 16)!.frame_config_json!);
+    const quote = await save<Quote>("/quotes", { quote_name: "Walk Back", activity: "quote_funnel", verticals: ["finance"] });
+    const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    const first = await saveSection("Before"), current = await saveSection("Plan");
+    await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
+    await save("/funnels/" + funnel.public_id + "/frame", { frame_config_json: frame }, "PUT");
+    await save("/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1,
+      screens: [{ section: current.public_id, back_button: "arrow_only" }] }, "PUT");
+    const view = mountPlay(current.public_id, { content, headline_text: "Plan" }, fetch, funnel.public_id);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    vi.useFakeTimers();
+    await runVisitor(runtime);
+    const arrow = runtime.querySelector(".lg-frame-back--arrow_only [data-lg-back]")!;
+    expect(arrow?.querySelector("svg")).toBeTruthy();
+    expect(runtime.querySelectorAll("[data-lg-back]")).toHaveLength(1);
+    expect(arrow.hidden).toBe(true);
+    expect(runtime.querySelector('.lg-frame-back--arrow_only [data-play-back-preview][aria-hidden="true"] svg')).toBeTruthy();
+    expect(runtime.head!.textContent).toContain("[data-lg-back][hidden]+[data-play-back-preview]{display:inline-flex!important}");
+  });
 
   it("serves Play only in the new Studio and leaves the editor frames in place", async () => {
     const section = await saveSection("Studio controls");
@@ -213,6 +272,32 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(visitor.fetch).not.toHaveBeenCalled();
     expect(visitor.navigator.sendBeacon).not.toHaveBeenCalled();
     expect(visitor.parent.postMessage.mock.calls.some(([m]) => m.type === "lg-preview-event")).toBe(true);
+  });
+
+  it("A21 Play keeps the named steps and their authored colours when starting at a later screen", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Step colours", activity: "quote_funnel", verticals: ["finance"] });
+    const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    const first = await saveSection("Start"), current = await saveSection("Details"), last = await saveSection("Next");
+    await save("/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: first.id }] });
+    await save("/variants/" + version.public_id, { sections: [{ section_id: current.id }, { section_id: last.id }] }, "PUT");
+    await save("/funnels/" + funnel.public_id + "/frame", { frame_config_json: {
+      version: 1, template: "header-footer", progress: { style: "dyn_sections", color_role: "own_dde9f5",
+        label_active: "own_0f1f3d", label_upcoming: "own_7a90ab" },
+    } }, "PUT");
+    const segments = [first, current, last].map((s, i) => ({ label: ["About you", "Your body", "Your plan"][i], screens: [s.public_id] }));
+    await save("/dyn/l6/progress?quote=" + quote.public_id, { sections: { segments, hide_on: [], hide_unmapped: true } }, "PUT");
+    const draft = { content, headline_text: "Details", continue_mode: "button", display_mode: "screen" };
+    const view = mountPlay(current.public_id, draft, fetch, funnel.public_id);
+    view.click("screen");
+    const { runtime } = await view.receiveFrame();
+    expect(runtime.querySelectorAll('[data-lg-dyn-progress="dyn_sections"]')).toHaveLength(1);
+    expect(runtime.querySelectorAll('[data-lg-dyn-pack="l6-progress"]')).toHaveLength(1);
+    vi.useFakeTimers();
+    await runVisitor(runtime);
+    const labels = runtime.querySelectorAll("[data-lg-dyn-seg]").map(s => s.children[0]!);
+    expect(labels.map(node => [node.textContent, node.style.color, node.style.opacity, node.style.fontWeight])).toEqual([
+      ["About you", "#0f1f3d", "1", "600"], ["Your body", "#0f1f3d", "1", "700"], ["Your plan", "#7a90ab", "1", "500"],
+    ]);
   });
 
   it("starts at the picked funnel's shared first screen, keeps the later draft and includes its real timed pop-up", async () => {

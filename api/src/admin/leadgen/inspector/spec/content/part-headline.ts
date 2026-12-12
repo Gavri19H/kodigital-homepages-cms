@@ -1,3 +1,4 @@
+import { exactTextSize, weightOptions } from "../typography";
 import type { Binding, ControlId } from "../../types";
 import { headlineBindings, partKey } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
@@ -50,12 +51,10 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "With a line under", stored: true, path: "props.dyn.title_appearance.line" },
     ],
   },
+  "part-headline/style/exact-size": exactTextSize("props.dyn.title_appearance.size_px", ["QuestionHeadline"]),
   "part-headline/style/weight": {
     ...partKey("K6a-03", "QuestionHeadline"), absentOption: "Theme",
-    valueMap: [
-      { option: "Theme", stored: "theme" }, { option: "Regular", stored: "regular" },
-      { option: "Bold", stored: "bold" }, { option: "Extra bold", stored: "extra_bold" },
-    ],
+    valueMap: [{ option: "Theme", stored: "theme" }, ...weightOptions],
   },
 };
 

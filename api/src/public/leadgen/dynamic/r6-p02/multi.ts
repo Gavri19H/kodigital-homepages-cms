@@ -1,4 +1,4 @@
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 import { multiCss } from "./multi-css";
 import { markerRowId } from "./multi-markers";
@@ -6,8 +6,8 @@ import { markerRowId } from "./multi-markers";
 interface MultiStyle {
   buttons?: true;
   picked_look?: "outline";
-  picked_colour?: FunnelTokenRole;
-  icon_colour?: FunnelTokenRole;
+  picked_colour?: FunnelColour;
+  icon_colour?: FunnelColour;
   subtitles?: boolean;
 }
 function bag(value: unknown): value is Record<string, unknown> {
@@ -32,7 +32,7 @@ function validStyle(raw: unknown, issues: DynIssue[]): MultiStyle | undefined {
         break;
       case "picked_colour":
       case "icon_colour":
-        if (isFunnelTokenRole(value)) style[key] = value;
+        if (isFunnelColour(value)) style[key] = value;
         else invalid(key, "Choose a theme colour.");
         break;
       case "subtitles":
@@ -45,8 +45,8 @@ function validStyle(raw: unknown, issues: DynIssue[]): MultiStyle | undefined {
   }
   return !issues.length && Object.keys(style).length ? style : undefined;
 }
-function roleVar(role: FunnelTokenRole) {
-  return `var(--lg-dyn-role-${role},var(--lg-role-${role},currentColor))`;
+function roleVar(role: FunnelColour) {
+  return funnelColourCss(role, `var(--lg-role-${role},currentColor)`);
 }
 function markerChoices(node: Record<string, unknown>) {
   const seen = new Map<string, number>();

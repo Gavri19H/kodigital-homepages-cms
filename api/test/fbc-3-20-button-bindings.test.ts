@@ -67,9 +67,9 @@ function open(node: LeadgenComponentNode) {
   return { client, field: (label: string) => panel.querySelector(`[data-insp-control="${id(label)}"]`)! };
 }
 
-it("accounts for all 49 catalogue controls exactly once, including every shared widget cover", () => {
+it("accounts for all 55 catalogue controls exactly once, including every shared widget cover", () => {
   const ids = allControlsOf(spec.entries);
-  expect(ids).toHaveLength(49);
+  expect(ids).toHaveLength(55);
   expect(ids).toEqual(drawn.map(control => control.id));
   const claims = Object.entries(spec.bindings).flatMap(([bound, binding]) => {
     if (binding.kind !== "widget") return [bound];

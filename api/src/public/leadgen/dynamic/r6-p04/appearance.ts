@@ -1,3 +1,5 @@
+import type { FunnelColour } from "../../designs/colour";
+
 // Shared by the visitor pack and the Studio's script-free preview.
 export const fieldTypes = ["AddressAutocompleteQuestion", "CurrencyInputQuestion", "DropdownQuestion", "SearchableDropdownQuestion",
   "NameFieldsGroup", "ZIPInputQuestion", "ButtonAnswerGroup", "ImageCardAnswerGrid", "IconCardAnswerGrid"] as const;
@@ -5,8 +7,11 @@ export const fieldTypes = ["AddressAutocompleteQuestion", "CurrencyInputQuestion
 export interface FieldAppearance {
   look?: "above" | "inside" | "box" | "underline" | "closed" | "arrow" | "sign";
   icon?: string;
-  icon_colour?: string;
-  text_colour?: string;
+  icon_colour?: FunnelColour;
+  text_colour?: FunnelColour;
+  box_fill?: FunnelColour;
+  text_size?: number;
+  text_weight?: number;
   label?: "show" | "hide";
   boxes?: "first";
   marker?: "outline" | "filled" | "tick";
@@ -17,6 +22,24 @@ export interface ProjectedAppearance extends FieldAppearance {
 }
 
 export const fieldCss = `
+select.lg-dropdown:is([data-lg-box],[data-lg-box] *) {
+  box-sizing:border-box;min-width:0;max-width:100%;
+}
+select.lg-dropdown:is([data-lg-box-size],[data-lg-box-size] *) {font-size:var(--lg-box-text)}
+select.lg-dropdown:is([data-lg-box-weight],[data-lg-box-weight] *) {font-weight:var(--lg-box-weight)}
+select.lg-dropdown:is([data-lg-box][data-l1-align="centre"],[data-lg-box][data-l1-align="centre"] *) {text-align:center;text-align-last:center}
+select.lg-dropdown:is([data-lg-box-fill],[data-lg-box-fill] *) {
+  background-color:var(--lg-box-fill)!important
+}
+select.lg-dropdown:is([data-lg-box-fill],[data-lg-box-fill] *):not([data-lg-box-corners],[data-lg-box-corners] *) {
+  border-radius:16px!important
+}
+select.lg-dropdown:is([data-lg-box-fill],[data-lg-box-fill] *):not([aria-invalid="true"],[style*="--lg-field-border"],[data-lg-keyboard] :focus-visible) {
+  border-color:transparent!important
+}
+select.lg-dropdown:is([data-lg-box][data-lg-field-look="arrow"],[data-lg-box][data-lg-field-look="arrow"] *) {
+  padding-inline:2rem
+}
 .lg-name-group[data-lg-name-boxes="first"] > .lg-field:has([data-name-field="last"]) {display:none}
 .lg-name-group[data-lg-name-boxes="first"] {grid-template-columns:minmax(0,1fr)}
 .lg-name-group[data-lg-name-label="hide"] .lg-label,

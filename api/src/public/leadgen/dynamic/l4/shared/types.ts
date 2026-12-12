@@ -5,6 +5,12 @@ export interface ButtonLook {
   sub_line?: string;
   letters?: "as_typed" | "caps_spaced";
   width?: "fit" | "full";
+  label_px?: number;
+  label_weight?: 400 | 600 | 700;
+  inset_px?: number;
+  bottom_px?: number;
+  max_width_px?: number;
+  fade?: boolean;
 }
 export const BUTTON_DOS = ["continue", "go_to", "skip", "link", "copy", "popup_open", "popup_close", "price_list", "scroll"] as const;
 export type ButtonDo = (typeof BUTTON_DOS)[number];
@@ -40,9 +46,10 @@ export interface VisualTiming {
 export interface SlidesTiming {
   mode: "slides";
   after?: "unlock";
+  wait?: "dimmed" | "hidden";
 }
 export type ContinueTiming =
   | { mode: "timer"; seconds: number; fill: boolean }
   | VisualTiming
   | SlidesTiming
-  | { mode: "valid_answers" };
+  | { mode: "valid_answers"; wait?: "dimmed" | "hidden" };

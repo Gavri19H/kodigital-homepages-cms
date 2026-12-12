@@ -1,19 +1,19 @@
 import type { LeadgenComponentNode } from "../../components/content-schema";
 import { escAttr } from "../../../templates/esc";
 import { mediaUrl } from "../../../view-models/media-url";
+import { pictureHeights, picturePixels, pictureWidths } from "./picture-size";
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function heightStyle(tag: string, height: string): string {
-  const rule = "height:" + height + ";max-height:" + height;
+function appendStyle(tag: string, rule: string): string {
   return tag.includes(' style="')
     ? tag.replace(/ style="([^"]*)"/, (_, prior) => ' style="' + prior + ";" + rule + '"')
     : tag.slice(0, -1) + ' style="' + rule + '">';
 }
 
 /** SSR supplies the same media to the visitor, script-free canvas and Play. */
-export function renderAuthoredPicture(node: LeadgenComponentNode, html: string, height?: string): string {
+export function renderAuthoredPicture(node: LeadgenComponentNode, html: string): string {
   const dyn = node.props?.dyn;
   const media = object(dyn) && object(dyn.media) ? dyn.media : undefined;
   if (node.props?.source !== "auto_logo" && media?.kind === "video" && typeof media.video === "string") {
@@ -33,6 +33,29 @@ export function renderAuthoredPicture(node: LeadgenComponentNode, html: string, 
     if (src) html = html.replace(/<img\b[^<>]*>/, tag => tag.replace(/ (?:srcset|sizes)="[^"]*"/g, "")
       .replace(/ src="[^"]*"/, ' data-lg-media="moving" src="' + escAttr(src) + '"'));
   }
-  if (height) html = html.replace(/^<div\b[^<>]*>|<(?:img|video)\b[^<>]*>/g, tag => heightStyle(tag, height));
-  return html;
+  const size = node.design_overrides?.size;
+  const edge = object(dyn) && object(dyn.picture) && dyn.picture.edge_to_edge === true;
+  const width = edge ? undefined : picturePixels(size?.width, pictureWidths);
+  const height = picturePixels(size?.height, pictureHeights);
+  if (!height && !width && !edge && size?.width !== "full") {
+    // R7 K3: the placement wrapper aligns the slot. A smaller image must align inside it too.
+    if (node.layout?.align) {
+      const margin = node.layout.align === "center" ? "auto" : node.layout.align === "end" ? "auto 0" : "0 auto";
+      html = html.replace(/<(?:img|video)\b[^<>]*>/, tag => appendStyle(tag, "display:block;margin-inline:" + margin));
+    }
+    return html;
+  }
+
+  const align = node.layout?.align;
+  const margin = align === "start" ? "0 auto" : align === "end" ? "auto 0" : "auto";
+  const box = width ? `width:${width}px;max-width:100%;margin-inline:${margin}` : "width:100%";
+  const fixedHeight = height ? `;height:${height}px;max-height:${height}px` : "";
+  const fit = node.props?.image_fit === "contain" || node.props?.source === "auto_logo" ? "contain" : "cover";
+  return html.replace(/^<div\b[^<>]*>|<(?:img|video)\b[^<>]*>/g, tag => {
+    if (tag.startsWith("<div")) return appendStyle(tag, box + ";box-sizing:border-box" + fixedHeight);
+    // A fixed height without a width used to shrink the media to a thin strip.
+    // Size the media as well as its box. Respect an explicit fit on the image.
+    const mediaSize = "display:block;width:100%;max-width:100%;box-sizing:border-box" + fixedHeight;
+    return appendStyle(tag, height && !tag.includes("object-fit:") ? mediaSize + ";object-fit:" + fit : mediaSize);
+  });
 }

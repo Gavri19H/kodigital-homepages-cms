@@ -45,8 +45,14 @@ it.each(limits)("gives one issue at %s for a wrong type or an extra character", 
 it("reports independent errors and publishes the valid siblings", () => {
   const node = stat({ before: " − ", after: false, label: "x".repeat(121), small_line: " Source ", suffix: "kg" });
   expect(part.validate(node).map(issue => issue.path).sort()).toEqual(["after", "label", "suffix"]);
-  expect(part.project(node)).toEqual({ props: { number, before: "−", small_line: "Source" } });
+  expect(part.project(node)).toEqual({ props: { number, before: "− ", small_line: "Source" } });
   expect(part.validate(stat({ number: {}, before: 0 })).map(issue => issue.path).sort()).toEqual(["before", "number"]);
+});
+
+it("keeps a typed separator next to a unit at its eight-character limit", () => {
+  const node = stat({ before: "At least ", after: " thousand" });
+  expect(part.validate(node)).toEqual([]);
+  expect(part.project(node)).toEqual({ props: { number, before: "At least ", after: " thousand" } });
 });
 
 it("keeps the number-only projection byte-identical and omits blank fields", () => {
@@ -62,22 +68,26 @@ it("keeps the number-only projection byte-identical and omits blank fields", () 
   expect(renderSectionComponents(section(blank), design)).toBe(renderSectionComponents(section(original), design));
 });
 
-it.each([["−", "kg"], ["<em>", "&<i>"]])("renders %s, the number and %s together above the escaped caption", (before, after) => {
-  const label = "<b>fewer calories</b> burned per day after 35";
-  const smallLine = "Published in <cite>Journal of Sports Medicine</cite> & reviewed";
-  const node = stat({ before: ` ${before} `, after: ` ${after} `, label: ` ${label} `, small_line: ` ${smallLine} ` });
-  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
-  const saved = section(node);
-  const [published] = projectSectionComponents(saved);
-  expect(published?.props).toEqual({ number, before, after, label, small_line: smallLine });
-  for (const nodes of [saved, section(published)]) {
-    const html = renderSectionComponents(nodes, getFunnelDesign());
-    const figure = parseHtml(html).querySelector('[data-lg-dyn="BigNumber"] figure');
-    expect(figure?.children.map(child => child.tagName)).toEqual(["STRONG", "FIGCAPTION"]);
-    expect(figure?.querySelector("strong")?.textContent).toBe(before + "15" + after);
-    expect(figure?.querySelector("strong [data-hl-value]")?.textContent).toBe("15");
-    expect(figure?.querySelector("figcaption div")?.textContent).toBe(label);
-    expect(figure?.querySelector("figcaption small")?.textContent).toBe(smallLine);
-    expect(figure?.querySelector("em, i, b, cite")).toBeNull();
-  }
-});
+it.each([["−", "kg", ""], ["<em>", "&<i>", ""], ["−", "kg", " "], ["<em>", "&<i>", " "]])(
+  "renders %s, the number and %s with the authored separator %j above the escaped caption", (prefix, suffix, space) => {
+    const before = prefix + space;
+    const after = space + suffix;
+    const label = "<b>fewer calories</b> burned per day after 35";
+    const smallLine = "Published in <cite>Journal of Sports Medicine</cite> & reviewed";
+    const node = stat({ before: ` ${before}`, after: `${after} `, label: ` ${label} `, small_line: ` ${smallLine} ` });
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    const saved = section(node);
+    const [published] = projectSectionComponents(saved);
+    expect(published?.props).toEqual({ number, before, after, label, small_line: smallLine });
+    for (const nodes of [saved, section(published)]) {
+      const html = renderSectionComponents(nodes, getFunnelDesign());
+      const figure = parseHtml(html).querySelector('[data-lg-dyn="BigNumber"] figure');
+      expect(figure?.children.map(child => child.tagName)).toEqual(["STRONG", "FIGCAPTION"]);
+      expect(figure?.querySelector("strong")?.textContent).toBe(before + "15" + after);
+      expect(figure?.querySelector("strong [data-hl-value]")?.textContent).toBe("15");
+      expect(figure?.querySelector("figcaption div")?.textContent).toBe(label);
+      expect(figure?.querySelector("figcaption small")?.textContent).toBe(smallLine);
+      expect(figure?.querySelector("em, i, b, cite")).toBeNull();
+    }
+  },
+);

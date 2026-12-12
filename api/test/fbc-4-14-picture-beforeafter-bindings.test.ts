@@ -112,7 +112,8 @@ function press(field: MiniNode, label: string) {
   choice!.click();
 }
 
-describe.each([[picture, 40], [comparison, 36]] as const)("%s", (entry, count) => {
+// R7 K6 (A5): Picture gains Exact width and Exact height (40 -> 42).
+describe.each([[picture, 42], [comparison, 36]] as const)("%s", (entry, count) => {
   it("accounts for the catalogue once, including widget coverage, standard bindings and pending reasons", () => {
     const drawn = leaves(CATALOGUE.find(part => part.id === entry)!.controls);
     const claims: string[] = [];

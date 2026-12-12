@@ -1,7 +1,7 @@
 /// <reference lib="es2022.object" />
 // The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
@@ -54,7 +54,7 @@ type Line = {
 type ItemConditional = LgConditional | LgConditionGroup;
 type Bar = {
   label: string; value: ValueRef; icon?: string; conditional?: ItemConditional;
-  colour?: FunnelTokenRole; tap_value?: string;
+  colour?: FunnelColour; tap_value?: string;
 };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
@@ -379,7 +379,7 @@ export const readItemConditional: Reader<ItemConditional> = (value, path, issues
 const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
   label: text("The bar label", 60), value: valueRef("the bar value"),
   icon: optional(readBarIcon), conditional: readItemConditional,
-  colour: optional((value, path, issues) => isFunnelTokenRole(value) ? value : invalid(path, "Choose a theme colour for the bar.", issues)),
+  colour: optional((value, path, issues) => isFunnelColour(value) ? value : invalid(path, "Choose a theme colour for the bar.", issues)),
   tap_value: optional((value, path, issues) => typeof value === "string" && value.trim() && value.length <= 120
     ? value : invalid(path, "Choose an answer option for the bar.", issues)),
 }));

@@ -158,6 +158,24 @@ describe("copied live frames in the real screen binder", () => {
   });
 });
 
+it("K5 keeps an empty Back label and Arrow only when Page frame is reopened", () => {
+  const frame = { version: 1, template: "centered", back: { position: "in_header", style: "icon_text" } };
+  const ui = inspector();
+  const look = bg + "back-button/look", label = bg + "back-button/label";
+  ui.open(frame);
+  expect(ui.input(label).value).toBe("Back");
+  unchanged(ui.client, frame);
+  ui.edit(label, "");
+  ui.press(look, "Arrow only");
+  const saved = ui.client.collect(frame).record;
+  expect(saved.back).toEqual({ position: "in_header", style: "arrow_only", label: "" });
+  const reload = inspector();
+  reload.open(saved);
+  expect(reload.input(label).value).toBe("");
+  expect(reload.field(look).querySelector('[aria-pressed="true"]')!.textContent).toBe("Arrow only");
+  unchanged(reload.client, saved);
+});
+
 it("shows stored custom choices, the fixed alignment and every supported Back position", () => {
   const ui = inspector();
   const record = { back: { style: "old-style", position: "in_card" }, section_slot: { align: "center" }, header: { logo_source: "cms_fallback" } };

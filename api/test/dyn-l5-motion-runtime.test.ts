@@ -186,6 +186,8 @@ it("plays and replays the four-part schedule, dispatching one non-bubbling event
   const rows = scheduleParts(specs, enterMs);
   for (const [i, host] of hosts.entries()) {
     expect(host.hasAttribute("data-lg-motion-armed")).toBe(true);
+    // The centred layout may collapse scheduled parts. A scroll target still needs its box.
+    expect(host.getAttribute("data-lg-motion-armed")).toBe(specs[i]!.start === "scroll" ? "scroll" : "");
     const enter = specs[i]!.enter;
     const from = {
       theme: "", fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",

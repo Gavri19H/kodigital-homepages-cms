@@ -639,6 +639,11 @@ export const module: StudioModule = {
         var option = document.createElement('option');
         option.value = group.node.question_id;
         option.textContent = name + ' ' + counts[name];
+        if (group.node.type === 'CardPanel') {
+          var first = group.node.children && group.node.children[0];
+          var hint = first ? partName(first, entryName(first)).replace(valueToken, 'Value') : 'Empty';
+          option.textContent += ' — ' + hint.slice(0, 60);
+        }
         moveInto.appendChild(option);
       });
       moveInto.value = '';
@@ -651,6 +656,7 @@ export const module: StudioModule = {
       // A lone row ID is valid. The outline preserves every stored field on a kept part.
       if (!node.layout || node.layout.row === undefined || !entryName(node)) return;
       delete node.layout.row;
+      delete node.layout.mobile;
       if (!Object.keys(node.layout).length) delete node.layout;
     }
     function leaveSiblingRow(ref) {

@@ -1,4 +1,6 @@
 // Kept free of the registry import: the visitor pack (client/pack.ts) bundles this file.
+import { funnelColourCss, isFunnelColour, ownColourInk, type FunnelColour } from "../../designs/colour";
+
 type DynIssue = { path: string; code: string; message: string };
 
 // R6-P11: the answer toast's own settings (keys/r6-p11.ts KR6-P11-05..20). The toast is not a part: it is the message a
@@ -16,12 +18,16 @@ export const TOAST_APPEARS = ["none", "fade_up", "rise_bottom", "pop"] as const;
 export const TOAST_LEAVES = ["fade_out", "drop_down", "stays"] as const;
 export const TOAST_NUDGE_MAX = 48;
 export const TOAST_HEIGHT_PX = { min: 24, max: 240 } as const;
+export const TOAST_TEXT_PX = { min: 8, max: 96 } as const;
 export const TOAST_STAYS = { min: 0.5, max: 10 } as const;
 export const TOAST_EVENTS_MAX = 5;
 
 export interface ToastEvent { name: string; label?: string }
 export interface AnswerToast {
   look?: (typeof TOAST_LOOKS)[number];
+  bar_colour?: FunnelColour;
+  icon_colour?: FunnelColour;
+  text_size_px?: number;
   corners?: (typeof TOAST_CORNERS)[number];
   position?: (typeof TOAST_POSITIONS)[number];
   width?: (typeof TOAST_WIDTHS)[number];
@@ -96,7 +102,8 @@ export function isToastRule(value: unknown): value is Record<string, unknown> {
   }
 }
 
-const KEYS = ["look", "corners", "position", "width", "height", "height_px", "beside_next", "nudge", "pull_up", "space", "appear",
+const KEYS = ["look", "bar_colour", "icon_colour", "text_size_px", "corners", "position", "width", "height", "height_px",
+  "beside_next", "nudge", "pull_up", "space", "appear",
   "stays_s", "leave", "events", "show_when", "name"];
 
 export function readAnswerToast(value: unknown, issue: Issue = () => {}): AnswerToast | undefined {
@@ -108,6 +115,18 @@ export function readAnswerToast(value: unknown, issue: Issue = () => {}): Answer
   const toast: AnswerToast = {};
   const look = pick(value, "look", TOAST_LOOKS, "Choose Soft, Solid or Outline for the look.", issue);
   if (look) toast.look = look;
+  for (const key of ["bar_colour", "icon_colour"] as const) {
+    if (!Object.hasOwn(value, key)) continue;
+    const colour = value[key];
+    if (isFunnelColour(colour)) toast[key] = colour;
+    else issue(key, "Choose a theme colour or a colour of your own.");
+  }
+  if (Object.hasOwn(value, "text_size_px")) {
+    const px = value.text_size_px;
+    if (typeof px === "number" && Number.isInteger(px) && px >= TOAST_TEXT_PX.min && px <= TOAST_TEXT_PX.max) {
+      toast.text_size_px = px;
+    } else issue("text_size_px", `Enter a whole text size from ${TOAST_TEXT_PX.min} to ${TOAST_TEXT_PX.max} px.`);
+  }
   const corners = pick(value, "corners", TOAST_CORNERS, "Choose Funnel default, Rounded, Pill or Square for the corners.", issue);
   if (corners) toast.corners = corners;
   const position = pick(value, "position", TOAST_POSITIONS,
@@ -181,16 +200,40 @@ export function validateAnswerToast(value: unknown): DynIssue[] {
   return issues;
 }
 
+// The L2 tick is a pseudo-element. Studio's script-free preview uses the same rules on a decorative span.
+export const TOAST_TICK_STYLE = "display:grid;place-items:center;flex:none;width:max(20px,1.5em);height:max(20px,1.5em);" +
+  "border-radius:50%;line-height:1;font-weight:700;background:var(--lg-dyn-toast-icon);color:var(--lg-dyn-role-button_primary_text,#fff)";
+
+export function hasToastAppearance(toast: AnswerToast): boolean {
+  return !!(toast.bar_colour || toast.icon_colour || toast.text_size_px);
+}
+
+export function isFullToastBar(toast: AnswerToast): boolean {
+  return toast.width === "full" && (toast.position === "bottom" || toast.position === "top");
+}
+
 // Inline style of a drawn toast (visitor pack and Studio preview). Placement extras apply only under the answers.
-export function toastStyle(toast: AnswerToast, inline: boolean): string {
+export function toastStyle(toast: AnswerToast, inline = toast.position === "inline"): string {
   const css: string[] = [];
   if (toast.look) {
     const look = TOAST_LOOK_VARS[toast.look];
-    css.push(`--lg-dyn-toast-bg:${look.bg}`, `--lg-dyn-toast-fg:${look.fg}`, `--lg-dyn-toast-border:${look.border}`,
-      `--lg-dyn-toast-shadow:${look.shadow}`);
+    if (!toast.bar_colour) css.push(`--lg-dyn-toast-bg:${look.bg}`, `--lg-dyn-toast-fg:${look.fg}`);
+    css.push(`--lg-dyn-toast-border:${look.border}`, `--lg-dyn-toast-shadow:${look.shadow}`);
   }
+  if (toast.bar_colour) {
+    const fallback = TOAST_LOOK_VARS[toast.look ?? "soft"];
+    const fg = ownColourInk(toast.bar_colour) ?? `var(--lg-dyn-ink-on-${toast.bar_colour},${fallback.fg})`;
+    css.push(`--lg-dyn-toast-bg:${funnelColourCss(toast.bar_colour, fallback.bg)}`, `--lg-dyn-toast-fg:${fg}`);
+  }
+  if (toast.icon_colour) css.push(`--lg-dyn-toast-icon:${funnelColourCss(toast.icon_colour, brand)}`, "gap:.75rem");
+  if (toast.text_size_px) css.push(`font-size:${toast.text_size_px}px`);
   if (toast.corners) css.push(`--lg-dyn-toast-radius:${TOAST_RADIUS[toast.corners]}`);
-  if (toast.width) css.push(`width:${TOAST_WIDTH_CSS[toast.width]}`, "max-width:100%", "box-sizing:border-box");
+  if (toast.width) {
+    // A pinned bar's containing block is the viewport. Keep both gutters even with the default colours.
+    const pinnedBar = !inline && isFullToastBar(toast);
+    css.push(`width:${TOAST_WIDTH_CSS[toast.width]}`, pinnedBar ? "max-width:min(28rem,calc(100% - 40px))" : "max-width:100%",
+      "box-sizing:border-box");
+  }
   if (toast.height === "custom" && toast.height_px) css.push(`min-height:${toast.height_px}px`);
   else if (toast.height && toast.height !== "custom") css.push(`min-height:${TOAST_HEIGHT_CSS[toast.height]}`);
   if (toast.nudge) css.push(`translate:${toast.nudge.x}px ${toast.nudge.y}px`);

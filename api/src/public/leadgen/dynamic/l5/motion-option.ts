@@ -69,8 +69,11 @@ export const motionOptionGroup: DynOptionGroupDef = {
   packs: ["l5"],
   validate: validatePartMotion,
   project: projectPartMotion,
-  serverAttrs(value, node): Record<string, string> {
+  serverAttrs(value, node, classicStudio): Record<string, string> {
     const motion = projectPartMotion(value, node);
+    if (!classicStudio && node.type === "ImageBlock" && motion?.enter === "pop") {
+      return { "data-lg-motion": "pending", "data-lg-picture-pop": "" };
+    }
     return motion && Object.keys(motion).some(key => key !== "turns" && key !== "hidden_question_appears")
       ? { "data-lg-motion": "pending" } : {};
   },

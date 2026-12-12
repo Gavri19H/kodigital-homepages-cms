@@ -1,6 +1,8 @@
+import type { FunnelColour } from "../../designs/colour";
+
 export type TimerFace = {
   before?: string; under?: string; format?: string; separator?: "colon" | "words";
-  colour?: string; background?: string; size?: "small" | "medium" | "large";
+  colour?: FunnelColour; background?: FunnelColour; size?: "small" | "medium" | "large";
 };
 export type TimerEnd = { action?: "go_screen" | "hide" | "message" | "restart"; message?: string; screen?: string };
 export type LoadingFill = {

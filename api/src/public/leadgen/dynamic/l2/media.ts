@@ -4,9 +4,12 @@ import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { handFocusCss, isCropTo, pictureCropOptions, picturePosition, type CropTo, type PictureFocus } from "../../shared/cf-transform";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
 import { L3_IMAGE_TYPES } from "../l3/options";
+import { layoutFitCss, usesLayoutFit } from "../l3/layout-css";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
 import { trustPreviewCss } from "../trust/preview-css";
+import { signalSvg } from "./shared/signal";
+import { answerCardCss } from "./answer-cards";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
 import {
   MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, mediaHtml, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
@@ -51,6 +54,8 @@ function readItem(
       if (!hasText(emoji) || [...emoji].length > 16) return invalid("emoji", "enter an emoji of up to 16 characters.");
       return { kind, emoji };
     case "icon": {
+      const signal = signalSvg(icon, MEDIA_SIZE_PX[size]);
+      if (signal) return { kind, svg: signal };
       if (typeof icon !== "string" || !Object.hasOwn(LEADGEN_ICONS, icon)) return invalid("icon", "choose an icon from the library.");
       const svg = leadgenIconSvg(icon, MEDIA_SIZE_PX[size]);
       return svg ? { kind, svg } : undefined;
@@ -104,7 +109,6 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   const grid = node.type === "IconCardAnswerGrid" || node.type === "ImageCardAnswerGrid";
   // FIX-W1 (M1): media settings with no answer media are "None", as on Yes / No. Walk 01, 05, 08, 19, 20, 22, 23 and
   // 32 store place + size with no items on a card grid; a Look change to Buttons keeps those stored bytes and must save.
-  if (!yesNo && !grid && !entries.length) return undefined;
   if (entries.length > 50) return issue(issues, "items", "Choose media for up to 50 answers.");
 
   // renderTwoButtonYesNo uses the fixed boolean pair, even when its labels are renamed.
@@ -129,11 +133,27 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
     const result = readItem(item, size ?? "m", path, label, issues);
     if (result) projected[key] = result;
   }
+  // Changing Icon cards to a button look keeps the authored glyphs in choices.
+  // Explicit media items win, and no layout or glyph is written back on open.
+  if (node.type === "ButtonAnswerGroup") {
+    for (const choice of choices) {
+      const key = String(choice.value);
+      const glyph = hasText(choice.emoji) ? choice.emoji : choice.icon;
+      if (Object.hasOwn(projected, key) || !hasText(glyph) || glyph === "none") continue;
+      const px = MEDIA_SIZE_PX[size ?? "m"];
+      const svg = Object.hasOwn(LEADGEN_ICONS, glyph) ? leadgenIconSvg(glyph, px) : signalSvg(glyph, px);
+      if (svg) projected[key] = { kind: "icon", svg };
+      else if ([...glyph].length <= 16) projected[key] = { kind: "emoji", emoji: glyph };
+    }
+  }
+  // Keep a stored tile size for switching back, without forcing a photo band on side rows.
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
+  const side = isRecord(dyn.choice_look) && dyn.choice_look.look === "picture_right";
   const layout = {
     ...(place && { place }),
     ...(size && { size }),
     ...(bleed === true && { bleed }),
-    ...(tile_size && { tile_size }),
+    ...(!side && tile_size && { tile_size }),
   } satisfies PublicAnswerMedia;
   if (Object.keys(projected).length) return { ...layout, items: projected };
   if (grid && choices.some(choice => hasNativeMedia(node.type, choice))) return layout;
@@ -476,7 +496,7 @@ const picturePreviewCss =
 // later Circle side rule and picture-tile <style> label rule). Cut here, server-side, so the visitor pack's own
 // choiceLookCss stays as it is.
 function classicChoiceLookCss(): string {
-  return choiceLookCss()
+  return choiceLookCss(true)
     .replace(".lg-label:has(+style+[data-l2-label=hidden]),", "")
     .replace(/\n\[data-component-type\]\[data-l2-circle="right"\][^\n]*/, "");
 }
@@ -484,7 +504,8 @@ function classicChoiceLookCss(): string {
 // Only append a part's rules when the script-free canvas renders its settings. classic = the flag-off Studio canvas.
 export function answerMediaPreviewCss(nodes: unknown, classic = false): string {
   const tiles = usesAnswerMedia(nodes, true);
-  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") +
+  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles, classic) : "") +
+    (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes);
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes));
 }

@@ -3,10 +3,10 @@ import { applyComponentVisibility } from "../../../runtime/render";
 import type { LgComponentConfig, LgConditional, LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../cond";
+import { numberBounds, VALUE_RULE } from "../bounds";
+export { numberBounds } from "../bounds";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
-// Calculation and timer values change without an answer: a date picked, a timer tick.
-const VALUE_RULE = /^dyn:l1:(calc|timer)_/;
 const checked = new WeakMap<object, string>();
 type PopupRules = { lgPopupOpened?: boolean; lgPopupConditions?: Map<string, LgConditional | undefined> };
 
@@ -29,24 +29,6 @@ export function changedAnswerKey(event: Event): string | undefined {
 function fieldsOf(condition: LgConditional | LgConditionGroup): string[] {
   if (isConditionGroup(condition)) return condition.conditions.flatMap(fieldsOf);
   return [typeof condition?.when === "string" ? condition.when : ""];
-}
-
-// The Studio stores a comparison number typed for a calculation or timer as text ("5.5"),
-// which the page's comparison never matches. Read such a number as the number it is.
-// "is", "is not", "one of" and "not one of" too (W2-H: Walk 12 "calc_c17 is 1" stayed hidden
-// at 1): a calculation reads every numeric-looking value as a number (l1/calc.ts normalizeLeaf).
-const numericText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && isFinite(+value);
-export function numberBounds(node: unknown): void {
-  if (node && typeof node === "object") {
-    const rule = node as { when?: unknown; op?: unknown; value?: unknown; values?: unknown };
-    if (typeof rule.when === "string" && VALUE_RULE.test(rule.when)) {
-      if (/^([gl]te?|n?eq)$/.test(rule.op as string) && numericText(rule.value)) rule.value = +rule.value;
-      if (/^(not_)?in$/.test(rule.op as string) && Array.isArray(rule.values)) {
-        rule.values = rule.values.map(value => numericText(value) ? +value : value);
-      }
-    }
-    Object.values(node).forEach(numberBounds);
-  }
 }
 
 // Clock events concern calculated/timer rules. Answer edits also concern rules

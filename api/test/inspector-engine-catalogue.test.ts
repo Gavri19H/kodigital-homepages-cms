@@ -11,7 +11,10 @@ import { ENTRY_OWNER } from "../src/admin/leadgen/inspector/spec/index";
 import type { CatalogueControl, CatalogueEntry } from "../src/admin/leadgen/inspector/types";
 
 const apiDir = fileURLToPath(new URL("../", import.meta.url));
-const specsDir = resolve(apiDir, "../../funnel-cms-plan/lanes/FINAL/catalogue/specs");
+const approvedDir = resolve(apiDir, "../../funnel-cms-plan/lanes/FINAL/catalogue/specs");
+// A worktree can stage approved additions in its own copy before catalogue integration.
+const stagedSpecs = process.env.LEADGEN_CATALOGUE_SPECS;
+const specsDir = stagedSpecs ?? approvedDir;
 const shipped = join(apiDir, "src/admin/leadgen/inspector/catalogue.generated.ts");
 
 function readable(dir: string): boolean {
@@ -34,14 +37,34 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   expect(new Set(nodes.map(c => c.id)).size).toBe(nodes.length);
   const notes = nodes.filter(c => c.t === "note");
   // R5-A4: owner-approved "Circle side" row + its note on Choice and Multi-select (2026-12-10): +2 notes, +2 new controls.
-  expect(notes).toHaveLength(879);
+  // R7-K4 adds a relative date hint and the answer media group on Picture answers.
+  // R7-K6 turns two layout notes into controls (Card colour on Group, On phones on Columns): -2 notes.
+  expect(notes).toHaveLength(878);
+  expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
-  expect(nodes.filter(c => c.t === "group")).toHaveLength(248);
+  const groups = nodes.filter(c => c.t === "group");
+  expect(groups).toHaveLength(249);
+  expect(groups.map(c => c.id)).toContain("part-picture-answers/style/pictures-and-icons-on-the-answers");
   const controls = nodes.filter(c => c.t !== "group" && c.t !== "note");
   // W2-G: Ring loader "Ring" + Line chart "A dot travels along the line" / "Running value label": +3 new controls.
   // W2-J (C-8): Screen settings "Back button" (Theme / Hide on this screen): +1 new control (approved specs regenerated in R6-INT).
-  expect(controls).toHaveLength(3389);
-  expect(controls.filter(c => c.isNew)).toHaveLength(436);
+  // R7 K1 adds three text box, three answer toast, two progress and one button control.
+  // R7 K2: seven exact sizes, Text speed and section vertical position.
+  // R7 K3: six Button style settings and three Continue settings on the section.
+  // R7-K4 adds 14 new controls and reuses the three existing media controls.
+  // R7 K5 adds four header and two screen settings. Arrow only extends the Back look.
+  // R7 K6: seven layout, card and picture controls.
+  // R7-K7: four Cycle styles, four ranked-list bar toggles and the step names list.
+  // R7-INT: the slices together add 66 controls (63 new-marked) to the approved catalogue.
+  // R7 X2 adds two text settings, thirteen shared badge settings and one end marker colour.
+  // R7-X3 adds Corner radius on three answer parts and Compare-at price on Add-on offer.
+  expect(controls).toHaveLength(3475);
+  const added = controls.filter(c => c.isNew);
+  expect(added).toHaveLength(514);
+  expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
+    "part-choice/style/corner-radius", "part-picture-answers/style/corner-radius",
+    "part-multi-select/style/corner-radius", "part-addon-offer/content/compare-at-price",
+  ]));
   expect(controls.filter(c => c.label === "")).toHaveLength(58);
 }
 
@@ -109,10 +132,16 @@ function changeLabel(file: string, before: string, after: string): void {
   writeFileSync(file, updated);
 }
 
-describe.skipIf(!readable(specsDir))("approved catalogue sources", () => {
+describe.skipIf(stagedSpecs === undefined && !readable(specsDir))("approved catalogue sources", () => {
   it("reproduces the shipped bytes and hashes all nine chapters in load order", () => {
     const { entries, sha, text } = generateCatalogue(specsDir);
     assertCatalogue(entries);
+    if (specsDir !== approvedDir && readable(approvedDir)) {
+      // The pending additions must preserve every approved row in its original order.
+      const approved = generateCatalogue(approvedDir).entries;
+      const ids = new Set(approved.flatMap(entry => entry.controls.map(control => control.id)));
+      expect(entries.map(entry => ({ ...entry, controls: entry.controls.filter(control => ids.has(control.id)) }))).toEqual(approved);
+    }
     const chapters = readdirSync(specsDir).filter(f => f.endsWith(".js")).sort();
     expect(chapters).toHaveLength(9);
     const hash = createHash("sha256");

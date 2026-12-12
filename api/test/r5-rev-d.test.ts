@@ -46,12 +46,15 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
   const script = (inspector?: Ctx) => buildSectionStudioScript(true, undefined, false, false, true, inspector, true);
   it("sends the inspector's draft and the Preview theme; the classic Studio keeps its request", () => {
     const v2 = script({ live: true, sectionPublicId: null, quoteId: null, themeId: "thm_walk" });
-    expect(v2).toContain("previewBody.content_json = canvasDraftJson()");
+    expect(v2).toContain("var draft = canvasDraftSection()");
+    expect(v2).toContain("previewBody.content_json = JSON.stringify(draft.content)");
+    expect(v2).toContain("previewBody.design_overrides = draft.design_overrides || null");
     expect(v2).toContain("previewBody.theme_id = previewTheme");
     expect(v2).toContain('var canvasStartTheme = "thm_walk"');
     expect(v2).toContain("inspectorApi.on('changes', redrawCanvasDraft)");
     const classicScript = script();
     expect(classicScript).not.toContain("canvasDraftJson");
+    expect(classicScript).not.toContain("canvasDraftSection");
     expect(classicScript).toContain("previewBody.studio_hidden_buttons = true");
   });
   it("the wrapper rewrites only the canvas request", () => {
@@ -60,7 +63,8 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
     const end = v2.indexOf("\n  }", start) + 4;
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const run = runInNewContext(v2.slice(start, end) + "\nfetch", {
-      canvasDraftJson: () => JSON.stringify({ components: ["draft"] }), canvasThemeId: () => "thm_walk",
+      canvasDraftSection: () => ({ content: { components: ["draft"] }, design_overrides: { verticalAlign: "center" } }),
+      canvasThemeId: () => "thm_walk",
       // FULL-FI (P05 branding): the canvas request also names the section and asks for the picture editor's branding.
       state: { public_id: "lgs_walk_multi" },
       globalThis: { fetch: (url: string, init: { body: string }) => calls.push({ url, body: JSON.parse(init.body) }) },
@@ -69,7 +73,8 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", viewport: "desktop" }) });
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", runtime: true }) });
     expect(calls[0]!.body).toEqual({ content_json: JSON.stringify({ components: ["draft"] }), viewport: "desktop",
-      studio_hidden_buttons: true, theme_id: "thm_walk", picture_editor: true, picture_quote: expect.any(Number),
+      design_overrides: { verticalAlign: "center" }, studio_hidden_buttons: true, theme_id: "thm_walk",
+      picture_editor: true, picture_quote: expect.any(Number),
       section_public_id: "lgs_walk_multi" });
     expect(calls[1]!.body).toEqual({ content_json: "{}", runtime: true });
   });

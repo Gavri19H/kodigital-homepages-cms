@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../../../editor/sanitize";
-import type { FunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, ownColourInk, type FunnelColour } from "../../designs/colour";
 import { tileRevealRow } from "../r6-p05/highlight";
 import { HIGHLIGHT_LOOKS, HIGHLIGHT_TILES_PER_ROW, projectHighlightProps, type BigNumberProps, type HighlightTile } from "./model";
 
@@ -7,12 +7,12 @@ import { HIGHLIGHT_LOOKS, HIGHLIGHT_TILES_PER_ROW, projectHighlightProps, type B
 // text takes the theme's pairing, as a Solid card does (l3/options.ts
 // LIGHT_CARD_ROLES): a light surface keeps the main text, a strong colour takes
 // the button text colour.
-const LIGHT_PANEL_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>([
+const LIGHT_PANEL_ROLES: ReadonlySet<FunnelColour> = new Set<FunnelColour>([
   "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
 ]);
-function panelColour(role: FunnelTokenRole): string {
+function panelColour(role: FunnelColour): string {
   const text = LIGHT_PANEL_ROLES.has(role) ? "text_primary" : "button_primary_text";
-  return `;background-color:var(--lg-dyn-role-${role});color:var(--lg-dyn-role-${text})`;
+  return `;background-color:${funnelColourCss(role)};color:${ownColourInk(role) ?? funnelColourCss(text)}`;
 }
 
 function text(value: unknown): string {

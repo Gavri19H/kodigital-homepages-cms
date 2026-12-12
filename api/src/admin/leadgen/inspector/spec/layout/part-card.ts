@@ -6,6 +6,27 @@ import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-card";
 
+// Both containers use the Card picker. Its Strength and text fields live in the
+// same option group, so changing back to Theme card removes them together.
+export function cardColourBinding(part: "part-card" | "part-group"): Binding {
+  const colour = part + "/style/card-colour";
+  const strength = part + "/style/strength";
+  const text = part + "/style/text-colour-on-the-card";
+  return {
+    kind: "widget", owner: "part", widget: "dyn-group",
+    covers: [colour, strength, text], owns: ["props.dyn.card_colour"],
+    config: {
+      groupKey: "card_colour",
+      rows: {
+        [colour]: "#lg-l3-card_colour",
+        [strength]: "#lg-l3-card_colour_strength",
+        [text]: "#lg-l3-card_colour_text",
+      },
+      rowNeeds: { [strength]: "#lg-l3-card_colour" },
+    },
+  };
+}
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-card"),
   ...layoutScratchBindings(entry, "CardPanel", containerBindings(entry, "CardPanel")),
@@ -26,6 +47,9 @@ export const bindings: Record<ControlId, Binding> = {
   "part-card/style/corners": existing("CardPanel", "props.radius", {
     absentOption: "Funnel default", valueMap: choices(cardSizes),
   }),
+  "part-card/style/round-corners": existing("CardPanel", "props.round_corners", {
+    absentOption: "All", valueMap: choices({ "Top only": "top" }),
+  }),
   // content-schema.ts:2022 and presets.ts:5349–5355
   "part-card/style/inner-space": existing("CardPanel", "props.padding", {
     absentOption: "Medium", valueMap: choices(spaces),
@@ -38,25 +62,7 @@ export const bindings: Record<ControlId, Binding> = {
   "part-card/style/more-placement/alignment": existing("CardPanel", "layout.align", {
     valueMap: choices({ Left: "start", Centre: "center", Right: "end" }),
   }),
-  // dynamic/l3/container.ts:982–1010 (the Studio's Card colour group) and options.ts:91. Theme card removes
-  // the whole group; Light tint drops strength and any solid text colour.
-  "part-card/style/card-colour": {
-    kind: "widget", owner: "part", widget: "dyn-group",
-    covers: ["part-card/style/card-colour", "part-card/style/strength", "part-card/style/text-colour-on-the-card"],
-    owns: ["props.dyn.card_colour"],
-    // Z1 (review A2 M1, ruling C-15): the Strength and Text colour rows are the one control for the group's own
-    // fields (adapter.ts dynGroupWidget config.rows); Strength shows once a colour is picked, the text colour on a
-    // Solid card only (as the Studio group shows it).
-    config: {
-      groupKey: "card_colour",
-      rows: {
-        "part-card/style/card-colour": "#lg-l3-card_colour",
-        "part-card/style/strength": "#lg-l3-card_colour_strength",
-        "part-card/style/text-colour-on-the-card": "#lg-l3-card_colour_text",
-      },
-      rowNeeds: { "part-card/style/strength": "#lg-l3-card_colour" },
-    },
-  },
+  "part-card/style/card-colour": cardColourBinding(entry),
   // screens-theme.ts:16–20 supplies the Card's funnel-default paths.
   "part-card/style/look-for-the-whole-funnel": { kind: "action", action: "look-funnel-default" },
 };

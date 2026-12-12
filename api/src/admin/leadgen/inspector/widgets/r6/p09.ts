@@ -360,7 +360,9 @@ const script = String.raw`
         var select = p09El(slot, 'select', undefined, 'form-select');
         select.setAttribute('aria-label', 'Panel colour');
         panels.forEach(function (item) { p09El(select, 'option', item[1]).value = item[0]; });
-        select.value = rule.panel || '';
+        select.setAttribute('data-insp-colour-pick', '');
+        setColour(select, rule.panel || '');
+        colourTools(select);
         select.addEventListener('change', function () {
           if (select.value) rule.panel = select.value; else delete rule.panel;
           changed();

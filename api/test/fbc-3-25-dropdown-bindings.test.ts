@@ -46,9 +46,12 @@ function example(type: typeof types[number] = "DropdownQuestion") {
 }
 function unexpected(id: string): never { throw new Error("Unexpected binder read of " + id); }
 
-it("accounts for the 54 drawn controls exactly once, including widget covers, and maps each catalogue choice", () => {
+it("accounts for the 57 drawn controls exactly once, including widget covers, and maps each catalogue choice", () => {
   const ids = engine.allControlsOf([entry.id]);
-  expect(ids).toHaveLength(54);
+  expect(ids).toHaveLength(57);
+  for (const row of ["box-fill", "box-text-size", "box-text-weight"]) {
+    expect(ids).toContain("part-dropdown/style/" + row);
+  }
   expect(ids).toEqual(drawn.map(c => c.id));
   const claims: string[] = [];
   for (const [id, binding] of Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/"))) {

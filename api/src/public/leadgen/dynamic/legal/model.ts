@@ -1,4 +1,4 @@
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { isSafeLinkUrl } from "../l2/shared/linked-words";
 
 export type LegalLink = { label: string } & (
@@ -10,7 +10,7 @@ export type LegalLink = { label: string } & (
 
 export interface LegalSettings {
   links?: LegalLink[];
-  link_colour?: FunnelTokenRole;
+  link_colour?: FunnelColour;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,7 +116,7 @@ export function readLegal(
   }
   const settings: LegalSettings = {};
   if ("link_colour" in value) {
-    if (!isFunnelTokenRole(value.link_colour)) return invalid("link_colour", "Choose a theme colour for the links.");
+    if (!isFunnelColour(value.link_colour)) return invalid("link_colour", "Choose a theme colour for the links.");
     settings.link_colour = value.link_colour;
   }
   if ("links" in value) {

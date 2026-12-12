@@ -15,7 +15,7 @@ const icon = look("small_icon");
 const tall = look("tall_cards");
 const picked = 'button[data-lg-choice]:is([aria-checked="true"],[data-selected="true"],.lg-selected)';
 const brand = "var(--lg-dyn-role-brand_primary,var(--lg-primary,#1b3a5c))";
-const ink = "var(--lg-dyn-role-button_primary_text,var(--lg-card,#fff))";
+const ink = "var(--lg-r6-band-ink,var(--lg-dyn-role-button_primary_text,var(--lg-card,#fff)))";
 const bandColour = `var(--lg-r6-band,${brand})`;
 const pickedColour = `var(--lg-r6-picked,${brand})`;
 
@@ -33,9 +33,9 @@ ${band}>${photo},${over}>${photo},${under}>${photo}{display:block;grid-row:1;gri
 ${band}>.lg-card-title,${over}>.lg-card-title,${round}>.lg-card-title{box-sizing:border-box;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;font-weight:700}
 ${band}>.lg-card-title{display:block;grid-row:2;grid-column:1;align-self:stretch;justify-self:stretch;width:100%;margin:0;padding:.5rem .75rem;border-radius:0;background:${bandColour};color:${ink};text-align:center}
 ${round}{overflow:visible;align-content:end;background:none;border-color:transparent;box-shadow:none}
-${round}::before{content:"";grid-area:1/1;align-self:end;justify-self:center;width:100%;aspect-ratio:1;border-radius:50%;background:var(--lg-dyn-role-surface_wash,#eef1f5);pointer-events:none}
-${round}>${photo}{display:block;grid-area:1/1;align-self:end;justify-self:center;position:relative;width:100%;height:auto;max-height:none;aspect-ratio:1/1.1;object-fit:contain!important;object-position:center bottom;margin:0}
-${round}>.lg-card-title{grid-area:2/1;justify-self:center;position:relative;z-index:1;max-width:94%;margin:0;padding:.35em .75em;border-radius:999px;transform:translateY(-30%);background:${bandColour};color:${ink}}
+${round}::before{content:none}
+${round}>${photo}{display:block;grid-area:1/1;align-self:end;justify-self:center;position:relative;width:100%;max-width:100%;height:auto;max-height:none;aspect-ratio:1;border-radius:50%;overflow:hidden;object-fit:cover;object-position:center;margin:0}
+${round}>.lg-card-title{grid-area:2/1;justify-self:center;position:relative;z-index:1;width:100%;margin:0;padding:.5em .75em;border-radius:999px;transform:translateY(-50%);background:${bandColour};color:${ink}}
 ${over}{align-content:start}
 ${over}>.lg-card-title{grid-area:1/1;align-self:end;justify-self:stretch;position:relative;z-index:1;margin:.35rem;padding:.4rem;border-radius:.25rem;background:var(--lg-dyn-role-card_background,#fff);color:var(--lg-dyn-role-text_primary,#1f2937);text-align:center}
 ${under}>.lg-card-title{grid-row:2;grid-column:1;margin:0;padding:.4rem;background:transparent;color:inherit;text-align:center}
@@ -49,7 +49,7 @@ ${root} > ${card} > :is(.lg-card-desc,.lg-card-badge,.lg-card-check){grid-column
 [data-component-type][data-r6-picked-colour] > ${picked}{border-color:${pickedColour}!important}
 [data-component-type][data-r6-picked-colour]:not([data-r6-answer-picked]) > ${picked}:not(:has(>.lg-card-check,>.lg-check-badge)){background:${pickedColour}!important;color:var(--lg-r6-picked-ink,inherit)}
 [data-component-type][data-r6-picked-colour] > ${picked} > :is(.lg-card-check,.lg-check-badge){background:${pickedColour};color:var(--lg-r6-picked-ink,inherit)}
-[data-component-type][data-r6-answer-picked="outline"] > ${picked}:not([data-r6-own-marker]){background:var(--lg-answer-bg,var(--lg-dyn-role-card_background,var(--lg-card,#fff)));color:var(--lg-dyn-role-text_primary,inherit);border-color:${pickedColour};box-shadow:inset 0 0 0 2px ${pickedColour}}
+[data-component-type][data-r6-answer-picked="outline"] > ${picked}:not([data-r6-own-marker]){background:var(--lg-answer-bg,var(--lg-dyn-role-card_background,var(--lg-card,#fff)));color:var(--lg-dyn-role-text_primary,inherit);border:2px solid ${pickedColour}!important;box-shadow:none!important}
 [data-component-type][data-r6-answer-picked="outline"] > button[data-lg-choice]:not([data-r6-own-marker]) > :is(.lg-card-check,.lg-check-badge){display:none!important}
 [data-component-type][data-r6-band] > button[data-lg-choice] > .lg-card-img + .lg-card-title{--lg-dyn-role-brand_primary:var(--lg-r6-band)}
 [data-r6-search] > .lg-r6-picture-search{grid-column:1/-1;display:block;min-width:0;width:100%;box-sizing:border-box}

@@ -17,9 +17,15 @@ export const REVIEWS_DECK_COVERS = [
 export const REVIEWS_ROWS = R + "content/reviews";
 export const REVIEWS_RULES = R + "action/show-a-review-only-when";
 export const TOAST_ROW = T + "style/look";
+export const TOAST_COLOUR_ROWS = {
+  bar_colour: T + "style/bar-colour",
+  icon_colour: T + "style/icon-colour",
+} as const;
+export const TOAST_TEXT_SIZE_ROW = T + "style/text-size";
 export const TOAST_COVERS = [
   T + "content/after-an-answer-to", T + "content/values-from-answers", T + "content/advanced/raw-part-data", T + "content/advanced/saved-looks",
-  T + "style/corners", T + "style/position", T + "style/more-placement/width-in-its-row", T + "style/more-placement/height",
+  ...Object.values(TOAST_COLOUR_ROWS), TOAST_TEXT_SIZE_ROW,
+  T + "style/corners", T + "style/position", T + "style/width-in-its-row", T + "style/more-placement/height",
   T + "style/more-placement/side-by-side-with-the-next-part",
   T + "style/more-placement/fine-tune-position-up-to-48-px-each-way", T + "style/more-placement/pull-up-over-the-part-above",
   T + "style/more-placement/space-above-and-below-overrides-the-section-gap", T + "style/look-for-the-whole-funnel",

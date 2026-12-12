@@ -1,3 +1,4 @@
+import { exactTextSize } from "../typography";
 import { iconColour, questionField } from "../../widgets/r6/p04-ids";
 import { VEHICLE_SOURCE_TYPES } from "../../../../../leadgen/vehicles/props";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
@@ -94,8 +95,9 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ Left: "left", Centre: "center", Right: "right" }), forTypes: answerTextTypes,
   }),
   [control("answer-text-weight")]: existing("props.choice_text.emphasis", "components/content-schema.ts:830", {
-    valueMap: choices({ Regular: "normal", Bold: "strong" }), forTypes: answerTextTypes,
+    valueMap: choices({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }), forTypes: answerTextTypes,
   }),
+  [control("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px", answerTextTypes),
   [control("answer-text-size")]: existing("props.choice_text.size", "components/content-schema.ts:846", {
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }), forTypes: answerTextTypes,
   }),

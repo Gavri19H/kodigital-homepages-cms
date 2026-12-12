@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { env, createDb } from "./helpers/x06-a2-sqlite";
+import { loadSellSnapshot } from "./helpers/sell-snapshot";
+import { studioOffer } from "../src/public/leadgen/dynamic/l8/resolve";
+import { projectCheckout } from "../src/public/leadgen/dynamic/l9/model";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaymentHost } from "../src/public/leadgen/dynamic/client/hooks";
@@ -117,7 +121,7 @@ class Element extends MiniNode {
 }
 
 type Callbacks = Parameters<PaymentHost["mount"]>[2];
-async function visit(props = settings, withGuards = true, primary?: Receipt) {
+async function visit(props = settings, withGuards = true, primary?: Receipt, answer = walk) {
   vi.resetModules();
   const doc = miniDocument("<html><head></head><body></body></html>");
   doc.createElement = tag => new Element(tag);
@@ -155,7 +159,7 @@ async function visit(props = settings, withGuards = true, primary?: Receipt) {
     setItem: (key: string, value: string) => storage.set(key, value),
   };
   vi.stubGlobal("sessionStorage", session);
-  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(walk)));
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(answer)));
   await vi.importActual("../src/public/leadgen/dynamic/client/registry");
   if (withGuards) await vi.importActual(client + "pack-guards");
   await vi.importActual(client + "pack-payment");
@@ -328,6 +332,7 @@ describe("one-tap Checkout", () => {
     v.hooks.screenEnter(1);
     v.find("[data-l9-add]").onclick!();
     const first = v.mount.mock.results[0]!.value;
+    expect(v.host.querySelectorAll('input[type="radio"]').map(radio => radio.disabled)).toEqual([true, true, true]);
     v.applyExtraList("extra");
     v.find('[data-l9-plan="sleep_reset"]').onclick!();
     expect(v.find('[data-l9-plan="reset_bundle"]').getAttribute("aria-checked")).toBe("true");
@@ -335,6 +340,7 @@ describe("one-tap Checkout", () => {
     expect(first.el.isConnected).toBe(true);
     expect(v.mount).toHaveBeenCalledTimes(1);
     first.cb.fail("declined");
+    expect(v.host.querySelectorAll('input[type="radio"]').map(radio => radio.disabled)).toEqual([false, false, false]);
     v.applyExtraList("extra");
     v.find('[data-l9-plan="sleep_reset"]').onclick!();
     v.find("[data-l9-add]").onclick!();
@@ -387,4 +393,42 @@ describe("one-tap Checkout", () => {
     }
     expect(v.next).not.toHaveBeenCalled();
   });
+});
+
+it.each([undefined, 4800])("A38 Walk 42 Play radios pick the charged product independently of comparison %s", async compare => {
+  const db = createDb();
+  try {
+    loadSellSnapshot(db);
+    const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE id=102").get() as { content_json: string };
+    const node = JSON.parse(row.content_json).components.find((n: { type: string }) => n.type === "Checkout");
+    if (compare) node.props.items.reset_bundle.compare_at_cents = compare;
+    const answer = (await studioOffer(env(db).DB, node.props.source, 16, Date.now()))!;
+    const { props } = projectCheckout(node);
+    const v = await visit(props as CheckoutProps, true, undefined, answer);
+    const card = v.find('[data-l9-plan="reset_bundle"]');
+    if (compare) {
+      expect(card.querySelector("s")?.textContent).toBe("$48");
+      expect(card.querySelector("[data-l9-badge]")?.textContent).toBe("38% OFF");
+      expect(card.querySelector("[data-l9-popular]")?.textContent).toBe("BEST VALUE");
+    } else {
+      expect(card.querySelector("s")).toBeNull();
+      expect(card.querySelector("[data-l9-badge]")?.textContent).toBe("BEST VALUE");
+    }
+    const radios = () => v.host.querySelectorAll('input[type="radio"]');
+    expect(radios()).toHaveLength(3);
+    expect(radios()[0]!.getAttribute("name")).toBeTruthy();
+    expect(new Set(radios().map(el => el.getAttribute("name"))).size).toBe(1);
+    expect(radios().map(el => el.checked)).toEqual([true, false, false]);
+    v.hooks.screenEnter(1);
+    const second = radios()[1]!;
+    expect(second.value).toBe("sleep_reset_protocol");
+    second.checked = true;
+    (second as typeof second & { onchange(): void }).onchange();
+    expect(radios().map(el => el.checked)).toEqual([false, true, false]);
+    expect(v.emit).toHaveBeenCalledWith("addon_viewed", expect.objectContaining({ price_cents: 3000 }));
+    v.find("[data-l9-skip]").onclick!();
+    expect(v.emit).toHaveBeenCalledWith("addon_declined", expect.objectContaining({ price_cents: 2400 }));
+  } finally {
+    db.close();
+  }
 });

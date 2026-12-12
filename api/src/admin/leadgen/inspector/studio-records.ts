@@ -73,10 +73,15 @@ export const STUDIO_SECTION_RECORD = `
 
 // FULL-U1 (sweep SB-2): the progress PUT body. The first named step creates the steps group, which the progress
 // gate reads whole (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens): those two start as
-// their defaults (No, no screens); a stored value is kept and a record without steps is sent as it is. ES5: embedded.
+// their defaults (No, no screens). With the last step removed the whole optional group must be absent. ES5: embedded.
 export function progressWriteBody(record: Record<string, any>): Record<string, any> {
   var sections = record && record.sections;
-  if (!sections || typeof sections !== "object" || !Array.isArray(sections.segments) || !sections.segments.length) return record;
+  if (!sections || typeof sections !== "object" || !Array.isArray(sections.segments)) return record;
+  if (!sections.segments.length) {
+    var remaining = Object.assign({}, record);
+    delete remaining.sections;
+    return remaining;
+  }
   if (typeof sections.hide_unmapped === "boolean" && sections.hide_on !== undefined) return record;
   var body = JSON.parse(JSON.stringify(record));
   if (typeof body.sections.hide_unmapped !== "boolean") body.sections.hide_unmapped = false;
@@ -425,6 +430,12 @@ export function studioRecordsScript(): string {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
+        if (body && Array.isArray(body.problems)) {
+          var reasons = body.problems.filter(function (problem) {
+            return problem && problem.severity === 'error' && typeof problem.message === 'string';
+          }).map(function (problem) { return problem.message; });
+          if (reasons.length) message = reasons.join(' ');
+        }
         var error = new Error(message || reply.statusText || ('HTTP ' + reply.status));
         error.status = reply.status;
         error.body = body;
@@ -504,15 +515,18 @@ export function studioRecordsScript(): string {
       if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
       if (!pid) return null;
       return request('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
-        var ids = [], quotes = [];
+        var ids = [], quotes = [], shared = new Set();
         ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
           var id = variant && variant.funnel_public_id;
           var owner = variant && variant.quote_id != null ? String(variant.quote_id) : null;
-          if (!id || !owner || (quote && owner !== quote) || ids.indexOf(id) !== -1) return;
-          ids.push(id);
+          if (!owner || (quote && owner !== quote)) return;
+          // A shared first page or a triggered popup belongs to the quote, without a variant.
+          if (id === null) shared.add(owner);
+          else if (id) ids.push(id);
+          else return;
           if (quotes.indexOf(owner) === -1) quotes.push(owner);
         });
-        function using(list) { return list.filter(function (row) { return ids.indexOf(row.public_id) !== -1; }); }
+        function using(list) { return list.filter(function (row) { return ids.indexOf(row.public_id) !== -1 || shared.has(String(row.quote_id)); }); }
         if (rows) return pickFunnel(using(rows).length ? using(rows) : rows);
         return Promise.all(quotes.map(quoteFunnels)).then(function (lists) {
           return pickFunnel(using([].concat.apply([], lists)));
@@ -559,9 +573,19 @@ export function studioRecordsScript(): string {
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    function remember(record) {
+    var confirmedProgress;
+    function remember(record, saved, paths) {
       snapshot = JSON.stringify(record);
       cached = JSON.parse(snapshot);
+      if (progress) {
+        // The first step's PUT adds hide defaults. Compare later edits with the server's
+        // projection of the groups we saved. Keep the original baseline for all other groups.
+        if (!saved) confirmedProgress = JSON.parse(snapshot);
+        else paths.forEach(function (path) {
+          var group = path.split('.')[0];
+          confirmedProgress[group] = saved[group];
+        });
+      }
       if (def.assigned) def.assigned(funnel, record);
       return cached;
     }
@@ -615,10 +639,10 @@ export function studioRecordsScript(): string {
           var body = def.body ? def.body(next, JSON.parse(snapshot)) : next;
           var method = typeof def.method === 'function' ? def.method(funnel) : def.method || 'PUT';
           return request(url, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
-            var saved = def.saved ? def.saved(reply.body, next) : def.read(reply.body);
+            var saved = def.saved ? def.saved(reply.body, next, funnel) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
-            remember(flow || progress ? submitted : saved);
+            remember(flow || progress ? submitted : saved, saved, paths);
           }, function (error) {
             if (etag && error.status === 412) renewTag = true;
             throw error;
@@ -632,7 +656,7 @@ export function studioRecordsScript(): string {
         return request(url).then(function (reply) {
           if (!flow && !reply.etag) throw new Error('Could not confirm the latest settings. Try again.');
           var fresh = def.read(reply.body);
-          var before = JSON.parse(snapshot);
+          var before = progress ? confirmedProgress : JSON.parse(snapshot);
           var freshText = JSON.stringify(fresh);
           if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
             inspector.mergeFlowScreenEdits(fresh, before, submitted);
@@ -650,7 +674,7 @@ export function studioRecordsScript(): string {
           etag = reply.etag;
           if (JSON.stringify(next) === freshText) {
             renewTag = progress && JSON.stringify(submitted) !== freshText;
-            remember(flow || progress ? submitted : next);
+            remember(flow || progress ? submitted : next, next, paths);
             return;
           }
           return send();
@@ -983,12 +1007,25 @@ export function studioRecordsScript(): string {
       row.parentNode.insertBefore(note, row);
     });
   }
-  register('frame', {
+  var frameEditor = document.getElementById('lg-quote-editor');
+  var pageFrame = register('frame', {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },
     read: function (body) { return body.frame_config || {}; },
-    body: function (record) { return { frame_config_json: record }; }
+    body: function (record) { return { frame_config_json: record }; },
+    saved: function (body, submitted, row) {
+      if (frameEditor && frameEditor.acceptPageFrame) frameEditor.acceptPageFrame(row.public_id, body);
+      return body.frame_config || {};
+    }
   });
+  if (frameEditor) frameEditor.refreshPageFrame = function (id, saved) {
+    if (!contextRequest) return;
+    contextRequest.then(function (row) {
+      if (!row || row.public_id !== id) return;
+      pageFrame.forget();
+      inspector.records('frame', pageFrame, saved);
+    });
+  };
   // C-9 / C-17b: a pop-up section opened from the Sections list (no funnel in view) edits the pop-up rules of a funnel
   // that uses it: the one holding the requested rule (?popup_rule=), else the first whose rules open this section.
   function popupFunnel() {
@@ -1041,7 +1078,11 @@ export function studioRecordsScript(): string {
   register('quote-area:progress', {
     label: 'Progress settings',
     url: function (row) { return quoteUrl(row, 'l6/progress'); },
-    read: function (body) { return body.settings || {}; },
+    read: function (body) {
+      // Keep the quote's eligible screen list out of the editable settings and the PUT body.
+      inspector.progressScreens = Array.isArray(body.screens) ? body.screens : [];
+      return body.settings || {};
+    },
     // FULL-U1 (sweep SB-2): the first named step creates the steps group, which the progress gate reads whole
     // (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens). Those two start as their
     // defaults (No, no screens); a stored value is kept.

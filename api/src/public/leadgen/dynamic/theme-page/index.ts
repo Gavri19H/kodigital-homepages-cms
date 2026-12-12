@@ -10,6 +10,16 @@ export function themeLinkColour(value: unknown): string | undefined {
 }
 
 export function register(): void {
+  // Only the editor reads saved swatches. Adding one never repoints a semantic role.
+  registerDynThemeGroup({
+    lane: "theme-page", key: "swatches", editorOnly: true, defaults: {}, cssVars: () => ({}),
+    validate(value) {
+      if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 1 &&
+          "colours" in value && Array.isArray(value.colours) && value.colours.length > 0 &&
+          value.colours.every(item => typeof item === "string" && /^#[a-f0-9]{6}$/i.test(item))) return [];
+      return [{ path: "colours", code: "invalid_colour", message: "Use six-digit hex colours, for example #005CAB." }];
+    },
+  });
   registerDynThemeGroup({
     lane: "theme-page", key: "shape", defaults: {}, validate: validateThemeShape,
     cssVars(value) {

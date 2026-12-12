@@ -24,18 +24,24 @@ export interface DynComponentDef {
   packs: string[];
 }
 
+export interface DynPreviewContext {
+  runtime: boolean;
+  studio?: boolean;
+  theme?: Record<string, Record<string, unknown>>;
+}
+
 export interface DynOptionGroupDef {
   lane: DynLane;
   key: string;
   forTypes: readonly string[] | "*";
   validate(value: unknown, node: Record<string, unknown>): DynIssue[];
   project(value: unknown, node: Record<string, unknown>): unknown;
-  serverAttrs?(value: unknown, node: Record<string, unknown>): Record<string, string>;
+  serverAttrs?(value: unknown, node: Record<string, unknown>, classicStudio?: boolean): Record<string, string>;
   // Script-free admin previews only (Studio canvas, preview pane): draw what the
   // visitor pack adds after boot. The visitor page markup never runs this.
-  previewMarkup?(value: unknown, node: Record<string, unknown>, html: string): string;
+  previewMarkup?(value: unknown, node: Record<string, unknown>, html: string, preview?: DynPreviewContext): string;
   // Every render (visitor page, Play, Studio canvas): redraw the part's own markup, before any previewMarkup.
-  markup?(value: unknown, node: Record<string, unknown>, html: string): string;
+  markup?(value: unknown, node: Record<string, unknown>, html: string, classicStudio?: boolean): string;
   // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15); node = the part,
   // for a group shared by several slices that serves each part type its own slice's pack (field_appearance).
   valuePacks?(value: unknown, node?: Record<string, unknown>): readonly string[];
@@ -65,6 +71,8 @@ export interface DynQuoteAreaDef {
 }
 
 export interface DynThemeGroupDef {
+  /** Stored with the theme but never requires visitor scripts or styles. */
+  editorOnly?: true;
   lane: DynLane;
   key: "motion" | "popups" | "visuals" | "checkout" | "card_look" | string;
   defaults: Record<string, unknown>;
@@ -315,7 +323,7 @@ function carriesDynamicKey(value: unknown): boolean {
 }
 
 export function usesDynamic(config: LeadgenPublicConfig, themeDyn?: Record<string, unknown> | null): boolean {
-  if (themeDyn && dynThemeGroups().some(group => Object.hasOwn(themeDyn, group.key))) return true;
+  if (themeDyn && dynThemeGroups().some(group => !group.editorOnly && Object.hasOwn(themeDyn, group.key))) return true;
   if (carriesDynamicKey(config)) return true;
   const definitions = dynComponents();
   if (definitions.length === 0) return false;

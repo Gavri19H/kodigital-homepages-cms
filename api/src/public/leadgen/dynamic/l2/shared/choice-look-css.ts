@@ -1,3 +1,4 @@
+import { sidePicturePixels } from "./media-markup";
 import type { ChoiceLook as BaseChoiceLook } from "./types";
 
 // The answer-layout option key. Kept out of L2_KEYS (types.ts) so the packs
@@ -22,6 +23,10 @@ export type ChoiceLook = BaseChoiceLook & {
   dropdown_look?: "scroll_wheel";
   // R5-A3: List with circles only. Absent = Left (the catalogue drawing).
   circle_side?: "right";
+  no_border?: true;
+  shadow?: "soft" | "none";
+  corner_radius?: number;
+  circle_size?: number;
 };
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
@@ -71,7 +76,7 @@ export function dropdownWheelCss(): string {
 
 // Layout rules for the answer-layout settings. The attributes come from the
 // server markup, so these rules also serve a script-free preview.
-export function choiceLookCss(): string {
+export function choiceLookCss(classic = false): string {
   const group = ":is(.lg-answer-group,.lg-card-grid)";
   const cols = `${group}[data-l2-phone-cols][data-l2-phone-cols]`;
   const sub = "[data-l2-subtitles]>[data-lg-choice]";
@@ -91,6 +96,9 @@ export function choiceLookCss(): string {
   // the label column. The same grid accommodates card titles and subtitles.
   const picture = `${group}[data-component-type][data-l2-look="picture_right"]`;
   const pictureRow = `${picture} > button:is(.lg-btn-answer,.lg-card)[data-lg-choice]:not([hidden])`;
+  // Look alone decorates the existing buttons. Keep their source markup
+  // unchanged until the editor saves a media size.
+  const defaultPhoto = classic ? "" : `\n${picture}:not([data-l2-size]) > button[data-lg-choice] > .lg-card-img{--lg-l2-size:${sidePicturePixels("l")}px}`;
   const markedPicture = `${pictureRow}:has(> .lg-check-hollow,> .lg-card-check)`;
   const media = ":is(.lg-card-img,.lg-card-img-placeholder,.lg-card-icon,.lg-l2-media)";
   const subtitle = ":is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub)";
@@ -129,7 +137,7 @@ ${pictureRow} > ${media}{
   grid-column:media;grid-row:1 / -1;justify-self:right;position:relative;inset:auto;z-index:auto;opacity:initial;
   box-sizing:border-box;width:var(--lg-l2-size,2rem);height:var(--lg-l2-size,2rem);max-width:100%;max-height:none;margin:0;padding:0
 }
-${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}
+${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}${defaultPhoto}
 .lg-yesno[data-l2-look="stacked"] > button[data-lg-choice]{grid-column:1 / -1;width:100%}
 .lg-yesno[data-l2-order="no_first"] > button[data-lg-choice="false"]{order:-1}
 .lg-answer-group.lg-yesno[data-l2-look="big_cards"] > button[data-lg-choice]{display:flex;align-items:center;justify-content:center;min-height:8.75rem;text-align:center}

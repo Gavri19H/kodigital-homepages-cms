@@ -36,6 +36,8 @@ import { KEYS_R6_P14 } from "../src/public/leadgen/dynamic/keys/r6-p14";
 import { KEYS_R6_P15 } from "../src/public/leadgen/dynamic/keys/r6-p15";
 import { KEYS_R6_P16 } from "../src/public/leadgen/dynamic/keys/r6-p16";
 import { KEYS_R6_P17 } from "../src/public/leadgen/dynamic/keys/r6-p17";
+import { KEYS_R7_K2 } from "../src/public/leadgen/dynamic/keys/r7-k2";
+import { KEYS_R7_K5 } from "../src/public/leadgen/dynamic/keys/r7-k5";
 
 // contract fn-outline "Hidden on this screen", L2-41: lane 2's keys file joins the registry first.
 const lanes = [
@@ -56,10 +58,11 @@ const buttonSubLine: KeyDef = {
 // index appends them after the eleven lane arrays in slice order (M01–M08, P01–P17). FULL-INT: the pin follows the
 // regenerated registry (merged slices add keys; unmerged slices export empty arrays).
 const r6 = [KEYS_R6_M01, KEYS_R6_M02, KEYS_R6_M03, KEYS_R6_M04, KEYS_R6_M05, KEYS_R6_M06, KEYS_R6_M07, KEYS_R6_M08, KEYS_R6_P01, KEYS_R6_P02, KEYS_R6_P03, KEYS_R6_P04, KEYS_R6_P05, KEYS_R6_P06, KEYS_R6_P07, KEYS_R6_P08, KEYS_R6_P09, KEYS_R6_P10, KEYS_R6_P11, KEYS_R6_P12, KEYS_R6_P13, KEYS_R6_P14, KEYS_R6_P15, KEYS_R6_P16, KEYS_R6_P17] as const;
-it("concatenates all eleven lane arrays in lane order, then the R6 slice arrays in slice order", () => {
+it("concatenates all eleven lane arrays in lane order, then the R6 and R7 slice arrays in slice order", () => {
   for (const [owner, keys] of lanes) expect(Array.isArray(keys), owner).toBe(true);
   for (const keys of r6) expect(Array.isArray(keys)).toBe(true);
-  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat()]);
+  expect(KEYS_R7_K5.map(key => key.id)).toEqual(["KR7-K5-01", "KR7-K5-02", "KR7-K5-03", "KR7-K5-04"]);
+  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat(), ...KEYS_R7_K2, ...KEYS_R7_K5]);
 });
 
 it("assigns each key to the lane that exports it", () => {

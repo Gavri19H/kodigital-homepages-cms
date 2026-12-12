@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../../../editor/sanitize";
-import { isFunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, funnelColourCss } from "../../designs/colour";
 import type { DynComponentDef } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { projectVisualProps, validateVisualProps } from "./visual-model";
@@ -31,7 +31,7 @@ export const visualDef: DynComponentDef = {
     const label = props.title?.trim() && !props.title.includes("{{v:") ? props.title : props.kind;
     const featureColor = (node.design_overrides as { featureColor?: unknown } | undefined)?.featureColor;
     let line = "";
-    if (isFunnelTokenRole(featureColor)) line = `var(--lg-dyn-role-${featureColor})`;
+    if (isFunnelColour(featureColor)) line = funnelColourCss(featureColor);
     else if (typeof featureColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(featureColor)) line = featureColor;
     const style = (line ? `--lg-dyn-visual-line:${line};` : "") + `min-height:${height}px`;
     return `<div class="lg-dyn-visual lg-dyn-visual--${props.kind}" role="img" aria-label="${escapeHtml(label)}" style="${escapeHtml(style)}"></div>`;

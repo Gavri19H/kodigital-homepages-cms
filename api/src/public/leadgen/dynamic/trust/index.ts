@@ -1,6 +1,13 @@
 import { registerDynOptionGroup, type DynIssue } from "../registry";
+import { ownColourHex } from "../../designs/colour";
 import { trustDisplayMarkup } from "../r6-p06/trust-display";
 import { projectTrustLook, readTrustLook, type TrustLook } from "./model";
+
+function badgeColour(node: Record<string, unknown>): string | undefined {
+  if (node.type !== "LogoStrip") return;
+  const colour = (node.design_overrides as { iconColor?: unknown } | undefined)?.iconColor;
+  return typeof colour === "string" && ownColourHex(colour) ? colour : undefined;
+}
 
 function packNames(value: unknown): string[] {
   const look = value as TrustLook | undefined;
@@ -22,12 +29,14 @@ export function register(): void {
     project: projectTrustLook,
     previewMarkup(value, node, html) {
       const look = projectTrustLook(value, node);
-      const extra = look && trustDisplayMarkup(look, String(node.type));
+      const extra = look && trustDisplayMarkup(look, String(node.type), badgeColour(node));
       return extra ? html.replace(/(<\/[^>]+>)$/, (_end, close: string) => extra + close) : html;
     },
     serverAttrs(value, node) {
       const look = readTrustLook(value, node.type);
       const attrs: Record<string, string> = {};
+      const colour = badgeColour(node);
+      if (colour) attrs["data-lg-trust-icon"] = colour;
       if (look?.logo_colour) attrs["data-lg-trust-logo-colour"] = look.logo_colour;
       if (look?.logos_motion) attrs["data-lg-trust-logos-motion"] = look.logos_motion;
       if (look?.badges_look) attrs["data-lg-trust-badges-look"] = look.badges_look;

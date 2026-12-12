@@ -1,3 +1,5 @@
+import { ownColourHex, type OwnColour } from "../../designs/colour";
+
 export type PopupTrigger =
   | { kind: "after_answer"; question?: string; value?: string | number | boolean }
   | { kind: "leave" }
@@ -13,9 +15,8 @@ export type PopupTrigger =
 export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full"] as const;
 export type PopupShape = typeof popupShapes[number];
 
-// Panel colour: a theme colour for the pop-up's panel. Its text takes the colour the
-// theme pairs with it, the way a button's text pairs with the button colour (or the
-// reverse pair). Absent = the theme's card colour, as before.
+// The four paired theme panels keep their matching text role. Custom panels
+// choose a contrasting ink. Absent = the theme's card colour, as before.
 export const POPUP_PANEL_TEXT = {
   page_background: "text_primary",
   text_primary: "page_background",
@@ -38,7 +39,7 @@ export interface PopupRule {
   // Absent = the theme's pop-up shape.
   shape?: PopupShape;
   // Absent = the theme's card colour.
-  panel?: PopupPanel;
+  panel?: PopupPanel | OwnColour;
   // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
   show_when?: unknown;
   // Existing rules skip a trigger that fires while a pop-up is open.
@@ -181,7 +182,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (rule.shape !== undefined && !isPopupShape(rule.shape)) {
     report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.");
   }
-  if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel)) {
+  if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel) && !ownColourHex(rule.panel)) {
     report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {

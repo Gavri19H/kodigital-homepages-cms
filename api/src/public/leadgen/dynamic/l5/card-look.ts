@@ -1,4 +1,4 @@
-import { FUNNEL_TOKEN_ROLES, isFunnelTokenRole } from "../../designs/theme";
+import { FUNNEL_TOKEN_ROLES, funnelColourCss, isFunnelColour, ownColourInk } from "../../designs/colour";
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 
 export const CARD_LOOK_OPTIONS = {
@@ -8,7 +8,7 @@ export const CARD_LOOK_OPTIONS = {
 
 export const CARD_LOOK_DEFAULTS = { picture: "square", label: "plain" } as const;
 
-// The selected card: "same" keeps the band colour, otherwise a picked theme colour paints
+// The selected card: "same" keeps the band colour, otherwise the picked colour paints
 // the Pill or Band label. The tick follows the selected label. Both are off for every saved theme.
 export const CARD_SELECTED_BAND_OPTIONS = ["same", ...FUNNEL_TOKEN_ROLES] as const;
 export const CARD_SELECTED_DEFAULTS = { selected_band: "same", selected_tick: false } as const;
@@ -22,7 +22,7 @@ const settingMessages: Record<string, string> = {
 
 function validSetting(path: string, setting: unknown): boolean {
   if (path === "picture" || path === "label") return CARD_LOOK_OPTIONS[path].some(option => option === setting);
-  if (path === "selected_band") return setting === "same" || isFunnelTokenRole(setting);
+  if (path === "selected_band") return setting === "same" || isFunnelColour(setting);
   return typeof setting === "boolean";
 }
 
@@ -94,7 +94,11 @@ function selectedCss(value: Record<string, unknown>): string {
   const pill = value.label === "pill";
   const strip = value.label === "band";
   const band = value.selected_band;
-  let css = (pill || strip) && band !== "same" && isFunnelTokenRole(band) ? `${selectedLabel}{background:var(--lg-dyn-role-${band})}` : "";
+  let css = "";
+  if ((pill || strip) && isFunnelColour(band)) {
+    const ink = ownColourInk(band);
+    css = `${selectedLabel}{background:${funnelColourCss(band)}${ink ? ";color:" + ink : ""}}`;
+  }
   if (value.selected_tick !== true) return css;
   // Band: the tick sits after the label inside the full-width strip, so the strip keeps its width.
   if (strip) return css + `${selectedLabel}::after{content:"\\2713";flex:none}`;

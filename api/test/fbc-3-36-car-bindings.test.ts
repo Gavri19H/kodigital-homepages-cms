@@ -55,8 +55,8 @@ function unexpected(id: string): never {
   throw new Error(`Untouched control or widget was read: ${id}`);
 }
 
-it(`accounts for all 64 catalogue rows (${ids.length - pending.length} bound, ${pending.length} pending) and keeps all shared bindings`, () => {
-  expect(ids).toHaveLength(64);
+it(`accounts for all 65 catalogue rows (${ids.length - pending.length} bound, ${pending.length} pending) and keeps all shared bindings`, () => {
+  expect(ids).toHaveLength(65); // R7 K2 adds Exact answer text size.
   expect(drawn.map(c => c.id)).toEqual(ids);
   const claims = Object.entries(bindings).flatMap(([id, binding]) =>
     binding.kind === "widget" ? [id, ...binding.covers.filter(covered => covered !== id)] : [id]);

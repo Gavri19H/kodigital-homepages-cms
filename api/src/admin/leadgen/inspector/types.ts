@@ -90,6 +90,8 @@ export interface ScalarBinding extends BindingTarget {
   valueMap?: readonly ValueMapEntry[];
   /** The option represented by an absent path in the stored record. */
   absentOption?: string;
+  /** Clearing inherited text is an explicit override when the displayed default is nonempty. */
+  storeEmpty?: true;
   number?: { min?: number; max?: number; step?: number; scale?: number };
   colour?: "theme-role" | "theme-role-or-off-theme";
   forTypes?: readonly string[];

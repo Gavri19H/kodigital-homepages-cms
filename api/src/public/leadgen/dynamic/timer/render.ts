@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../../../editor/sanitize";
+import { funnelColourCss } from "../../designs/colour";
 import { clockUnits, type TimerFace } from "../r6-p12/types";
 import { formatValue } from "../l1/formats";
 import { readTimerProps, type TimerLook } from "./model";
@@ -53,8 +54,8 @@ export function renderTimer(node: { props?: unknown }, definitions?: readonly Ti
     ? `<div style="height:.3rem;margin-top:.25rem;background:${border};overflow:hidden;border-radius:1rem"><div data-lg-timer-fill style="height:100%;width:${known && seconds > 0 ? 100 : 0}%;background:${brand}"></div></div>`
     : "";
   const size = face?.size === "small" ? "1rem" : face?.size === "medium" ? "1.25rem" : "1.5rem";
-  const ink = face?.colour ? `var(--lg-dyn-role-${face.colour})` : text;
-  const background = face?.background ? `;background:var(--lg-dyn-role-${face.background})` : "";
+  const ink = face?.colour ? funnelColourCss(face.colour) : text;
+  const background = face?.background ? ";background:" + funnelColourCss(face.background) : "";
   const copy = (field: "before" | "under") => face?.[field] ? `<span data-lg-timer-${field} style="font-size:.8125rem;line-height:1.3">${escapeHtml(face[field]!)}</span>` : "";
   return `<div data-lg-timer="${look}" role="timer"${clock ? ` aria-label="${clock}"` : ' aria-hidden="true"'} style="display:grid;align-content:center;width:100%;${face?.before || face?.under ? "min-height" : "height"}:${height};color:${ink};font-size:${size};line-height:1;font-variant-numeric:tabular-nums${background}">` +
     copy("before") + `<div data-lg-timer-face aria-hidden="true"${clock ? "" : " hidden"}><div data-lg-timer-digits dir="ltr" style="${faceStyle}">${renderTimerDigits(look, clock)}</div>${bar}</div>` + copy("under") + "</div>";

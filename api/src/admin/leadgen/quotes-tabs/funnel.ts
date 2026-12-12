@@ -1823,7 +1823,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
         }
-        if (res1.body !== null) { frameDirty = false; }
+        if (res1.body !== null) { frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""} }${inspectorHost ? `
+        var target = saveTargetFunnelPublicId();
+        if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(target)) {
+          root.acceptPageFrame(target, res1.body);
+          if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
+        }` : ""}
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
           ? normalizedThemePut(funnelBase)
@@ -1943,7 +1948,24 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var workingFrame = deepClone(frameState.frame_config || {});
   var workingTheme = deepClone(themeState.theme || {});
   var workingOverrides = deepClone(lgData.overrides || {});
-  var frameDirty = false;
+  var frameDirty = false;${inspectorHost ? `
+  // Both panels PUT the entire frame. Replay only unsaved Templates edits
+  // over the Page frame response so a later Save keeps its width and margins.
+  var frameDirtyPaths = new Set();
+  root.acceptPageFrame = function (id, saved) {
+    if (id !== saveTargetFunnelPublicId() || !saved.effective_frame) return;
+    var pending = frameDirtyPaths.has('section_slot.card');
+    var card = root.querySelector('[data-panel="templates"] [data-frame-key="section_slot.card"]');
+    var next = deepClone(saved.frame_config);
+    frameDirtyPaths.forEach(function (path) {
+      var value = getPath(workingFrame, path);
+      if (value === undefined) clearPath(next, path);
+      else setPath(next, path, value);
+    });
+    workingFrame = next;
+    frameState = saved;
+    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
+  };` : ""}
   var themeDirty = false;
   // P8-1 F6 (F5's defect-D neighbour): WHICH theme paths this session still
   // owes a write for. quotes-tabs/themes.ts's rail autosaves the very controls
@@ -2069,7 +2091,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     } else {
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
-      frameDirty = true;
+      frameDirty = true;${inspectorHost ? " frameDirtyPaths.add(path);" : ""}
     }
     markDirty();
   }
@@ -2860,7 +2882,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
-    frameDirty = false;
+    frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""}
     themeDirty = false;
     themeDirtyPaths = {};
     dirty = variantDirty || allocDirty || overridesDirty;

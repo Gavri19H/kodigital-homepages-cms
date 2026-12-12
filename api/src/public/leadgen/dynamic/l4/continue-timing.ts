@@ -19,7 +19,10 @@ export const field: DynSectionFieldDef = {
   packs: ["l4-timing"],
   validate(value) {
     const result = checkTiming(value);
-    return typeof result === "string" ? [{ ...problems[result], code: "invalid_continue_timing" }] : [];
+    if (typeof result !== "string") return [];
+    const problem = problems[result];
+    const path = result === "until" && value && typeof value === "object" && "wait" in value ? "wait" : problem.path;
+    return [{ ...problem, path, code: "invalid_continue_timing" }];
   },
   project: value => parseTiming(value) ?? undefined,
 };

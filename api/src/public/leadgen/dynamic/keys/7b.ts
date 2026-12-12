@@ -172,7 +172,7 @@ export const KEYS_7B: readonly KeyDef[] = [
     id: "K7b-19",
     record: "part-type:InPageProgress",
     path: "props.look",
-    type: "enum: numbered / dots / bar / segments / down_page",
+    type: "enum: numbered / filled_circles / dots / bar / segments / down_page",
     owner: "7b",
     status: "new",
     drawnStart: "Numbered",

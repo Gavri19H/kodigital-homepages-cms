@@ -58,6 +58,21 @@ export const part: EntrySpecPart = {
     [control("values-from-answers")]: {
       kind: "widget", widget: "r6-p03-3", covers: [control("values-from-answers")], owns: ["props.dyn.vars"], config: { groupKey: "vars" },
     },
+    [control("underline-weight")]: existing("props.dyn.field_appearance.underline_weight", "r6-p03", {
+      number: { min: 1, max: 8, step: 1 }, absentOption: "",
+    }),
+    [control("underline-colour")]: existing("props.dyn.field_appearance.underline_colour", "r6-p03", {
+      colour: "theme-role", absentOption: "Theme",
+    }),
+    [control("unit-label-position")]: existing("props.dyn.field_appearance.unit_position", "r6-p03", {
+      absentOption: "Funnel default", valueMap: choices({ Beside: "beside", Below: "below" }),
+    }),
+    [control("unit-label-size")]: existing("props.dyn.field_appearance.unit_size", "r6-p03", {
+      number: { min: 10, max: 48, step: 1 }, absentOption: "",
+    }),
+    [control("unit-label-colour")]: existing("props.dyn.field_appearance.unit_colour", "r6-p03", {
+      colour: "theme-role", absentOption: "Theme",
+    }),
     [control("unit-switch")]: {
       kind: "scalar", owner: "part", path: "props.dyn.units.switch_look", key: "K5a-04", absentOption: "Segmented",
       valueMap: choices({ Segmented: "segmented", "Text links": "text_links", Hidden: "hidden" }),
@@ -103,11 +118,12 @@ export const part: EntrySpecPart = {
       kind: "scalar", owner: "part", path: "props.dyn.number_look.look", key: "K5b-09",
       valueMap: [
         { option: "Big number", stored: "big" }, { option: "Stepper − 3 +", stored: "stepper" },
+        { option: "Underline", stored: "underline", path: "props.dyn.field_appearance.look" },
         { option: "Box", stored: "box", path: "props.dyn.field_appearance.look" },
         { option: "Label above", stored: "label_above", path: "props.dyn.field_appearance.look" },
       ],
       // number_look has only one valid member. Clear its empty group when changing to a boxed field.
-      clears: { Box: ["props.dyn.number_look"], "Label above": ["props.dyn.number_look"] },
+      clears: { Underline: ["props.dyn.number_look"], Box: ["props.dyn.number_look"], "Label above": ["props.dyn.number_look"] },
     },
     [control("live-line-look")]: {
       kind: "scalar", owner: "part", key: "K5b-07", path: "props.dyn.live_line.live_line_look",

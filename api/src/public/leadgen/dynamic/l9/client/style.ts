@@ -1,9 +1,9 @@
-import type { FunnelTokenRole } from "../../../designs/theme";
+import { funnelColourCss, ownColourHex, ownColourInk, type FunnelColour } from "../../../designs/colour";
 import type { SummaryAmount } from "./summary";
 
 // Frame roles can be overridden locally. Unframed quotes get the same
 // palette from the dynamic shell.
-export const role = (name: FunnelTokenRole) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
+export const role = (name: FunnelColour) => ownColourHex(name) ?? `var(--lg-role-${name},${funnelColourCss(name)})`;
 
 export function installStyle(): string {
   const root = document.documentElement;
@@ -75,9 +75,9 @@ export function installCheckoutLayout(): void {
 `;
 }
 
-// A Checkout's own discount and save colour: one of the 14 theme roles, scoped to that part.
+// A Checkout's own discount and save colour is scoped to that part.
 // Without it the part keeps the theme rule in installCheckoutLayout.
-export function installDiscountColour(host: HTMLElement, colour: FunnelTokenRole | undefined): void {
+export function installDiscountColour(host: HTMLElement, colour: FunnelColour | undefined): void {
   if (!colour) return;
   host.setAttribute("data-l9-discount-colour", colour);
   const id = "lg-l9-discount-" + colour;
@@ -154,9 +154,9 @@ ${circle} [aria-checked=true]{border-color:${role("accent")}}
 const OWN_ATTRS = { selected: "data-l9-own-selected", crossed: "data-l9-own-crossed", plans_in: "data-l9-own-plans-in" } as const;
 export function installPlanOverrideStyle(
   host: HTMLElement,
-  look: { selected?: string; crossed?: string; crossed_colour?: FunnelTokenRole; badge_colour?: FunnelTokenRole; plans_in?: string } | undefined,
+  look: { selected?: string; crossed?: string; crossed_colour?: FunnelColour; badge_colour?: FunnelColour; plans_in?: string } | undefined,
 ): string | undefined {
-  const colours: [string, FunnelTokenRole | undefined][] = [
+  const colours: [string, FunnelColour | undefined][] = [
     ["--lg-dyn-checkout-crossed-colour", look?.crossed_colour], ["--lg-dyn-checkout-badge", look?.badge_colour]];
   let any = false;
   for (const [key, name] of Object.entries(OWN_ATTRS)) {
@@ -166,10 +166,10 @@ export function installPlanOverrideStyle(
   }
   // The theme's contrast inks were worked out for the theme colours: fall back to the plain colour instead.
   const vars: [string, string | undefined][] = [
-    ...colours.map(([name, colour]): [string, string | undefined] => [name, colour && "var(--lg-dyn-role-" + colour + ")"]),
+    ...colours.map(([name, colour]): [string, string | undefined] => [name, colour && funnelColourCss(colour)]),
     ["--lg-dyn-ink-checkout-card-crossed", look?.crossed_colour && "initial"],
     ["--lg-dyn-ink-checkout-filled-crossed", look?.crossed_colour && "initial"],
-    ["--lg-dyn-ink-checkout-badge", look?.badge_colour && "initial"],
+    ["--lg-dyn-ink-checkout-badge", look?.badge_colour && (ownColourInk(look.badge_colour) ?? "initial")],
   ];
   for (const [name, value] of vars) {
     if (value) { host.style.setProperty(name, value); any = true; }
@@ -262,6 +262,16 @@ export function installOneTapStyle(): void {
 .l9-ribbons > *{position:relative;top:-.5em}
 [data-l9-add],[data-l9-skip]{display:block;width:100%;margin-top:var(--lg-space-md)}
 [data-l9-skip]{border:0;background:none;font:inherit;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")});text-decoration:underline;cursor:pointer}
+`;
+}
+
+export function installAddonRadioStyle(): void {
+  if (document.getElementById("lg-l9-addon-radio")) return;
+  const style = appendElement(document.head, "style");
+  style.setAttribute("id", "lg-l9-addon-radio");
+  style.textContent = `
+[data-l9-mode=one_tap] label[data-l9-plan]{flex:auto;padding:0;text-align:start;overflow:visible}
+[data-l9-mode=one_tap] input.l9-dot{appearance:none;margin:0;font:inherit;cursor:pointer}
 `;
 }
 

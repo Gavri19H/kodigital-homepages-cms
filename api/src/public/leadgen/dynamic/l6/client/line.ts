@@ -89,8 +89,15 @@ function monthAxis(ctx: VisualCtx, startX: number, endX: number, y: number, labe
   const { from_date, to_date } = ctx.props.line ?? {};
   const from = calendarDate(ctx.value(from_date));
   const to = calendarDate(ctx.value(to_date));
-  if (!from || !to) return;
   const ticks = ctx.props.axis_ticks;
+  // Explicit endpoint captions need no calendar. A configured but unresolved
+  // date range still waits for its answers before showing the axis.
+  if (!from_date && !to_date && ticks) {
+    if (ticks.start_label) label(startX, y, ctx.text(ticks.start_label), "start");
+    if (ticks.goal_label) label(endX, y, ctx.text(ticks.goal_label), "end");
+    return;
+  }
+  if (!from || !to) return;
   const monthly = ticks?.every_month ?? true;
   const span = endX - startX;
   const elapsed = to.getTime() - from.getTime();
@@ -125,7 +132,7 @@ registerDrawer("line", ctx => {
   const { svg, color } = ctx;
   const {
     shape = "ease_out", area, gradient, labels = "ends", zone, callout, start_word, end_word,
-    point_labels, point_markers, middle_points, side_label,
+    point_labels, point_markers, middle_points, side_label, travelling_dot, running_value,
   } = ctx.props.line ?? {};
   const sideText = side_label ? ctx.text(side_label) : "";
   const hasSideLabel = !!sideText.trim();
@@ -164,7 +171,7 @@ registerDrawer("line", ctx => {
   if (ctx.props.height === "short") root.style.minHeight = `${height}px`;
   // The numeric endpoint already labels the last dot. Keep a separate count when it supplies other information.
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
-  if (count) count.hidden = ctx.props.fill.show === "number" && (labels === "ends" || labels === "every");
+  if (count) count.hidden = ctx.props.fill.show === "number" && (!!running_value || labels === "ends" || labels === "every");
   // The callout's containing block ends with the chart, above shared captions.
   let frame = root;
   if (calloutIndex >= 0 || hasSideLabel) {
@@ -244,6 +251,7 @@ registerDrawer("line", ctx => {
   const gradientX = (x: number) => point_labels === "bubble" ? `${100 * x / width}%` : x;
   const startColour = ctx.effects?.lineColour(ctx.chart?.line_start_colour);
   const endColour = ctx.effects?.lineColour(ctx.chart?.line_end_colour);
+  const endMarker = ctx.effects?.lineColour(ctx.chart?.line_end_marker_colour) ?? endColour;
   const stroke = gradient ? paint("stroke", {
     gradientUnits: "userSpaceOnUse", x1: gradientX(first.x), x2: gradientX(last.x), y1: 0, y2: 0,
   }, startColour ?? color("bad"), endColour ?? color("good")) : startColour ?? color("line");
@@ -258,18 +266,24 @@ registerDrawer("line", ctx => {
       d: `${d} V${baseline} H${first.x} Z`, fill: areaPaint, "clip-path": localUrl(id),
     }));
   }
+  const goal = travelling_dot && endColour ? plot.appendChild(svg("line", {
+    x1: first.x, x2: last.x, y1: last.y, y2: last.y, stroke: endColour, "stroke-width": 1,
+  })) : undefined;
   // SVG maps one author unit to the entire measured path, including step risers.
   const path = plot.appendChild(svg("path", {
     d, fill: "none", stroke, "stroke-width": 3, "stroke-linejoin": "round",
     pathLength: 1, "stroke-dasharray": 1,
   }));
   const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
-  // W2-G (walk 18 source): a dot rides the drawing edge and a label under the chart counts the value there.
-  // Both are absent unless set; the dot sits in the unstretched text layer so it stays round.
-  const { travelling_dot, running_value } = ctx.props.line ?? {};
+  // The rider sits above the point markers. Paint its final state in the end colour too.
   const track = travelling_dot || running_value ? lineTrack(shape, points) : undefined;
+  const riderColour = startColour ?? color("line");
+  const halo = travelling_dot && endMarker ? words.appendChild(svg("circle", {
+    r: 10, fill: riderColour, "fill-opacity": .15,
+  })) : undefined;
   const rider = travelling_dot ? words.appendChild(svg("circle", {
-    "data-lg-dyn-line-dot": "", r: 5, fill: color("line"), stroke: color("card_background"), "stroke-width": 2,
+    "data-lg-dyn-line-dot": "", r: halo ? 5.5 : 5, fill: riderColour,
+    stroke: halo ? riderColour : color("card_background"), "stroke-width": halo ? 1 : 2,
   })) : undefined;
   const runningFrom = ctx.value(ctx.props.start) ?? 0;
   const runningTo = ctx.value(ctx.props.end) ?? 0;
@@ -278,21 +292,33 @@ registerDrawer("line", ctx => {
   const runningWhole = Number.isInteger(runningFrom) && Number.isInteger(runningTo);
   let running: HTMLElement | undefined;
   if (running_value) {
-    running = root.appendChild(document.createElement("div"));
+    running = (rider ? frame : root).appendChild(document.createElement("div"));
     running.setAttribute("data-lg-dyn-line-running", "");
     running.setAttribute("aria-hidden", "true");
     Object.assign(running.style, {
-      color: color("labels"), fontSize: "1.5em", fontWeight: "700", lineHeight: "1.2", textAlign: "center",
-      marginTop: "var(--lg-space-xs)", fontVariantNumeric: "tabular-nums",
+      color: riderColour, fontWeight: "700", lineHeight: "1.2", textAlign: "center", fontVariantNumeric: "tabular-nums",
+      ...(rider ? { position: "absolute", pointerEvents: "none", fontSize: "1em", width: "min(8em,100%)",
+        transform: "translate(-50%,-100%)", textShadow: "0 0 3px " + color("card_background") }
+        : { marginTop: "var(--lg-space-xs)", fontSize: "1.75em" }),
     });
   }
   let runningShown: number | undefined;
   function ride(progress: number) {
     if (!track) return;
     const at = pointAlong(track, progress);
-    rider?.setAttribute("cx", `${100 * at.x / width}%`);
+    const x = `${100 * at.x / width}%`;
+    rider?.setAttribute("cx", x);
     rider?.setAttribute("cy", String(at.y));
+    halo?.setAttribute("cx", x);
+    halo?.setAttribute("cy", String(at.y));
+    if (rider && endMarker) rider.setAttribute("fill", progress >= 1 ? endMarker : riderColour);
+    goal?.setAttribute("visibility", progress >= 1 ? "visible" : "hidden");
     if (!running) return;
+    running.hidden = progress >= 1;
+    if (rider) {
+      running.style.left = `clamp(min(4em,50%),${x},max(50%,100% - 4em))`;
+      running.style.top = `${Math.max(20, at.y - 10)}px`;
+    }
     const raw = progress >= 1 || last.y === first.y ? (progress >= 1 ? runningTo : runningFrom)
       : runningFrom + (runningTo - runningFrom) * (at.y - first.y) / (last.y - first.y);
     const value = runningWhole ? Math.round(raw) : Number(raw.toFixed(1));
@@ -316,9 +342,10 @@ registerDrawer("line", ctx => {
     const ends = i === 0 || i === points.length - 1;
     const endpointColour = i === 0 ? startColour : i === points.length - 1 ? endColour : undefined;
     const pointPaint = endpointColour ?? (!ends && middle_points === "grey" ? color("track") : stroke);
+    const markerPaint = i === points.length - 1 ? endMarker ?? pointPaint : pointPaint;
     const dot = point_markers === "none" ? undefined : plot.appendChild(svg("circle", {
       cx: x, cy: y, r: 3.5, ...(point_markers === "ring"
-        ? { fill: color("card_background"), stroke: pointPaint, "stroke-width": 1.5 } : { fill: pointPaint }),
+        ? { fill: color("card_background"), stroke: markerPaint, "stroke-width": 1.5 } : { fill: markerPaint }),
     }));
     const labelled = labels === "every" || ((labels === "ends" || labels === "words") && ends);
     const anchor = i === 0 ? "start" : i === points.length - 1 ? "end" : "middle";

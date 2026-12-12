@@ -209,6 +209,12 @@ function writeDefault(node: Record<string, unknown>, path: string, value: unknow
   at[keys[keys.length - 1]!] = structuredClone(value);
 }
 
+// Single badges and ordinary text share one Background setting, including an explicit None.
+const textBox = [
+  "props.dyn.text_look.background", "props.dyn.text_look.box_shape", "props.dyn.text_look.box_colour",
+  "props.dyn.text_look.box_strength", "props.dyn.text_look.box_width",
+] as const;
+
 // Paths one control stores in more than one place (valueMap.path / clears), per entry. A part holding any of them
 // keeps its own choice for that control. test/r6-M02-looks.test.ts derives these from the bindings and compares.
 // FULL-INT: regenerated from the merged bindings (P06 headline/text, P10 bars, P11 reviews, P12 loading steps joined).
@@ -220,8 +226,8 @@ export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[]
   "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"]],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
   "part-story": [["props.story_bars", "props.dyn.show_as"]],
-  "part-text": [["props.dyn.text_look.background", "props.dyn.text_look.box_shape"]],
-  "part-trust": [["props.layout", "props.dyn.trust_look.badges_look"]],
+  "part-text": [textBox],
+  "part-trust": [textBox, ["props.layout", "props.dyn.trust_look.badges_look"]],
 };
 
 function unitOf(entry: string, path: string): readonly string[] {
@@ -242,6 +248,7 @@ export function applyPartLooksToNode(
   if (!look) return out;
   let copied = false;
   for (const [path, value] of Object.entries(look)) {
+    if (entry === "part-trust" && node.type !== "TextBlock" && path.startsWith("props.dyn.text_look.")) continue;
     if (unitOf(entry!, path).some(unit => holdsValue(node, unit))) continue;
     if (!copied) {
       const { children: kept, ...rest } = out;

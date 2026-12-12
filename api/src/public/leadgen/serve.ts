@@ -49,6 +49,7 @@
 
 import type { Context } from "hono";
 import type { Env } from "../../env";
+import { answerCardCss, photoCardCss } from "./dynamic/l2/answer-cards";
 import { parseNumber } from "../../env";
 import { VITALS_BEACON } from "../../edge/vitals";
 import type { PublicSiteVariables } from "../middleware";
@@ -95,7 +96,7 @@ import { flattenComponents } from "./components/content-schema";
 // warning (frame_scope_component) already reads.
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
-import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
+import { dynamicPartCss, dynamicControlCss, funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
 import { LEADGEN_FONT_FACE_CSS } from "./designs/fonts.generated";
 // 03 §3.2a / 09 §9.1: the ONE shared renderer — the same presets that power
 // admin preview, quote preview, and persisted content_html render the live
@@ -122,8 +123,8 @@ import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 // fork"). Cache keys / sentinels / config blob mechanics are UNCHANGED — a
 // frame/theme edit reaches visitors via the 03 §3.1 content_version bump.
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
-import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig } from "./designs/frames";
-import type { EffectiveFrameConfig, FrameOverrides, StoredFrameConfig } from "./designs/frames";
+import { headerScreenFor } from "./dynamic/l6/progress-types";
+import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
 import { followTheme, resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
@@ -1150,15 +1151,19 @@ export function dynamicPageCss(
   funnelDyn?: ThemeDyn,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
-  const first = [...new Set([...packsFor(config, dyn).first, ...framePacks])];
+  const packs = packsFor(config, dyn);
+  const first = [...new Set([...packs.first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
+    photoCardCss(dyn?.card_look) + answerCardCss(config.sections.flatMap(section => section.components)) +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
-    frameCss + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+    // Only suppress automatic focus when the keyboard listener is present to restore the ring.
+    frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
+    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
 }
 
 function dynamicRuntimeTags(
@@ -1294,6 +1299,7 @@ function renderFunnelShell(
           bannersMountHtml: LG_BANNERS_MOUNT_HTML,
           // 11 §11.1: progress totals = the Funnel Variant's section order.
           sectionCount: resolved.sections.length,
+          headerScreen: headerScreenFor(config),
           progressCounter: (config.dyn?.quote?.progress as import("./dynamic/l6/progress-types").ProgressSettings | undefined)?.counter,
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });

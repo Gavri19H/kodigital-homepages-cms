@@ -232,7 +232,7 @@ export const hooks: Partial<LgDynHooks> = {
     const action = comp.dyn?.[L4_KEYS.action];
     if (!action) return;
     const label = el.querySelector(".lg-btn-label");
-    if (action.icon_svg) {
+    if (action.icon_svg && !el.querySelector(".lg-l4-icon")) {
       // The worker resolves every glyph from its icon catalog.
       const icon = `<span class="lg-l4-icon" aria-hidden="true">${action.icon_svg}</span>`;
       const right = action.icon_place === "right";

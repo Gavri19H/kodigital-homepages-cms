@@ -8,6 +8,8 @@ export type OfferSource = { auction: string } | { offer: string };
 export type OfferState = {
   key: string;
   views: Map<HTMLElement, () => void>;
+  /** Only an add-on picker owns a native radio group. */
+  radioGroup?: string;
   onPick?: (key: string) => void;
   request?: Promise<OfferAnswer>;
   // Undefined while loading, null after a failed request.

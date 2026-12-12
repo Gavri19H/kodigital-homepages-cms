@@ -111,9 +111,10 @@ interface Options {
   width?: number;
   theme?: Record<string, string>;
   rules?: PopupRule[];
+  flow?: { screens: { section: string; background: string; background_role: string }[] };
 }
 
-function page({ late = false, fallback = false, reduced = false, width = 390, theme = {}, rules }: Options = {}) {
+function page({ late = false, fallback = false, reduced = false, width = 390, theme = {}, rules, flow }: Options = {}) {
   const config = sections();
   const document = popupDocument(config, fallback);
   const root = document.querySelector("main")!;
@@ -150,7 +151,7 @@ function page({ late = false, fallback = false, reduced = false, width = 390, th
     if (to !== undefined) show(to);
   });
   const api = {
-    config: { sections: config, quote_id: "popup-test", dyn: rules && { quote: { popups: { rules } } } },
+    config: { sections: config, quote_id: "popup-test", dyn: (rules || flow) && { quote: { popups: rules && { rules }, flow } } },
     current: () => current, sectionEl: el, answers: () => answers, next, goTo: show,
   };
   const boot = () => runtime.c("boot", api as unknown as LgDynEngineApi);
@@ -747,6 +748,18 @@ describe("T12 pop-up panel colour chosen on the rule", () => {
     { id: "pay", popup: "notice", where: [], once: false, trigger: { kind: "manual" }, panel: "text_primary" },
     { id: "plain", popup: "empty", where: [], once: false, trigger: { kind: "manual" } },
   ] as PopupRule[];
+
+  it("A43 uses the screen background when the pop-up has no rule colour and restores it on close", () => {
+    const flow = { screens: ["notice", "empty"].map(section => ({ section, background: "role", background_role: "page_background" })) };
+    const h = visit({ reduced: true, rules, flow });
+    Object.assign(h.el(3).style, { backgroundColor: "white" });
+    h.open("empty");
+    expect(h.el(3).style.backgroundColor).toBe("var(--lg-dyn-role-page_background,var(--lg-card))");
+    h.close();
+    expect(h.el(3).style.backgroundColor).toBe("white");
+    h.open("notice");
+    expect(h.el(1).style.backgroundColor).toBe("var(--lg-dyn-role-text_primary,var(--lg-card))");
+  });
 
   it("paints a picked panel colour with its paired text colour and restores the section on close", () => {
     const h = visit({ reduced: true, rules });

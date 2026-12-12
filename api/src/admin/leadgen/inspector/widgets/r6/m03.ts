@@ -12,7 +12,7 @@
 // nothing. A part with no next part, a next part that cannot sit in a row, or a full row shows "Yes" disabled with
 // the reason under the chips.
 import { registerInspectorWidget } from "../../adapter";
-import { SIDE_BY_SIDE_ACTION, SIDE_BY_SIDE_NO, SIDE_BY_SIDE_YES } from "../../spec/std/M03";
+import { SIDE_BY_SIDE_KEEP, SIDE_BY_SIDE_ACTION, SIDE_BY_SIDE_NO, SIDE_BY_SIDE_YES } from "../../spec/std/M03";
 import { NUDGE_ACTION, NUDGE_LIMIT_PX, NUDGE_STEPS, REMOVE_FROM_ROW_ACTION } from "../../spec/std/M03";
 import { IDS } from "./m03-ids";
 
@@ -46,6 +46,7 @@ export const PLACEMENT_TEXT = {
 const script = `
   var api = window.__LG_INSPECTOR__;
   if (!api || typeof api.action !== 'function' || typeof api.on !== 'function') return;
+  var KEEP = ${JSON.stringify(SIDE_BY_SIDE_KEEP)};
   var ACTION = ${JSON.stringify(SIDE_BY_SIDE_ACTION)};
   var YES = ${JSON.stringify(SIDE_BY_SIDE_YES)};
   var NO = ${JSON.stringify(SIDE_BY_SIDE_NO)};
@@ -122,15 +123,21 @@ const script = `
     }
     return el;
   }
+  function keptOnPhones(info) {
+    return info && info.together && info.ref.list.some(function (node) {
+      return nodeRowId(node) === info.row && node.layout.mobile === 'keep';
+    });
+  }
   function refresh() {
     var info = placement(current());
+    var keep = keptOnPhones(info);
     var reason = info ? info.reason : TEXT.canvas;
     fields().forEach(function (field) {
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + ACTION + '"]'), function (button) {
         var caption = button.getAttribute('data-insp-option');
         var together = !!(info && info.together);
-        button.setAttribute('aria-pressed', String(caption === YES ? together : !together));
-        if (caption !== YES) return;
+        button.setAttribute('aria-pressed', String(caption === (together ? (keep ? KEEP : YES) : NO)));
+        if (caption === NO) return;
         button.disabled = !!reason;
         if (reason) button.setAttribute('title', reason);
         else button.removeAttribute('title');
@@ -142,10 +149,19 @@ const script = `
   }
   api.action(ACTION, function (ctx) {
     var node = ctx.record;
-    var want = ctx.caption === YES ? true : ctx.caption === NO ? false : null;
+    var keep = ctx.caption === KEEP;
+    var want = keep || ctx.caption === YES ? true : ctx.caption === NO ? false : null;
     if (!node || node !== current() || want === null) return;
     var info = placement(node);
-    if (!info || info.together === want) { refresh(); return; }
+    if (!info || (!info.together && !want)) { refresh(); return; }
+    if (info.together && want) {
+      if (keptOnPhones(info) === keep) return;
+      keepDraft(node);
+      setRowPhones(info.ref.list, info.row, keep);
+      api.studio.afterModelChange();
+      refresh();
+      return;
+    }
     if (want && info.reason) {
       if (typeof showRefusal === 'function') showRefusal(info.reason);
       refresh();
@@ -161,11 +177,11 @@ const script = `
       if (studio && typeof studio.afterModelChange === 'function') studio.afterModelChange();
     } else if (info.row) {
       // The next part joins this part's row.
-      withButtonRows(function () { joinRowBeside(info.next.question_id, node.question_id, 'right'); });
+      withButtonRows(function () { joinRowBeside(info.next.question_id, node.question_id, 'right', keep); });
       if (current() !== node && studio && typeof studio.select === 'function') studio.select(node.question_id);
     } else {
       // This part joins the next part's row, or the two start a new row.
-      withButtonRows(function () { joinRowBeside(node.question_id, info.next.question_id, 'left'); });
+      withButtonRows(function () { joinRowBeside(node.question_id, info.next.question_id, 'left', keep); });
     }
     refresh();
   });

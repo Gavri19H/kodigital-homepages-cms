@@ -13,7 +13,7 @@ const picture = "part-type:ImageBlock";
 
 export const KEYS_R6_P05: readonly KeyDef[] = [
   partKey("01", highlight, "props.dyn.highlight_style.number_size", "enum: large / extra_large / huge", "part-highlight/style/number-size"),
-  partKey("02", highlight, "props.dyn.highlight_style.number_weight", "enum: regular / bold", "part-highlight/style/number-weight"),
+  partKey("02", highlight, "props.dyn.highlight_style.number_weight", "enum: regular / semi_bold / bold / extra_bold / black", "part-highlight/style/number-weight"),
   partKey("03", highlight, "props.dyn.highlight_style.label_position", "enum: under / above / beside", "part-highlight/style/label-position"),
   partKey("04", highlight, "props.dyn.highlight_style.tile_labels", "enum: normal / caps_spaced", "part-highlight/style/tile-labels"),
   partKey("05", highlight, "props.dyn.highlight_style.number_colour", "theme colour role", "part-highlight/style/number-colour"),

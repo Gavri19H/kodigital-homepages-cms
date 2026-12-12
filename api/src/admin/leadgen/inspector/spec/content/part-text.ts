@@ -1,3 +1,5 @@
+import { TEXT_LINE_HEIGHT_PCT } from "../../../../../public/leadgen/components/typography";
+import { exactTextSize, weightOptions } from "../typography";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { textLookField, textAlign, groupFields, countUpControls, partKey } from "./shared";
@@ -9,6 +11,11 @@ export const entry = "part-text";
 const badgeFields = ["props.icon", "props.dyn.trust_look"];
 const legalFields = ["props.dyn.legal"];
 const roleFields = [...badgeFields, ...legalFields];
+const boxFields = ["box_shape", "box_colour", "box_strength", "box_width"].map(field => "props.dyn.text_look." + field);
+const boxOnly = {
+  forTypes: ["TextBlock"], showIf: { control: "part-text/style/background", equals: ["Soft box in a theme colour"] },
+  parent: { path: "props.dyn.text_look", value: { background: "soft_box_theme_colour" } },
+};
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-text"),
@@ -46,9 +53,17 @@ export const bindings: Record<ControlId, Binding> = {
     forTypes: ["TextBlock"], absentOption: "Role",
     valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" }],
   }),
+  "part-text/style/exact-size": exactTextSize("props.dyn.text_look.size_px", ["TextBlock"]),
+  "part-text/style/line-height": {
+    ...partKey("KR7-K2-06", "TextBlock"), number: { ...TEXT_LINE_HEIGHT_PCT, step: 1 }, absentOption: "",
+  },
+  "part-text/style/font": {
+    ...partKey("KR7-K2-07", "TextBlock"), absentOption: "Theme",
+    valueMap: [{ option: "System sans", stored: "system_sans" }],
+  },
   "part-text/style/weight": textLookField("weight", {
     forTypes: ["TextBlock"], absentOption: "Role",
-    valueMap: [{ option: "Regular", stored: "regular" }, { option: "Bold", stored: "bold" }],
+    valueMap: weightOptions,
   }),
   // content-schema.ts:215–217,2390 and presets.ts:5062. Keep a legacy hex until the operator picks a theme role.
   "part-text/style/text-colour": {
@@ -56,22 +71,34 @@ export const bindings: Record<ControlId, Binding> = {
     colour: "theme-role", absentOption: "Role colour (theme)",
   },
   ...groupFields("part-text", "count_up", countUpControls),
+  "part-text/animation/speed": {
+    kind: "widget", owner: "part", widget: "r6-p05", forTypes: ["TextBlock"],
+    covers: ["part-text/animation/speed"], owns: ["props.dyn.count_up.speed"],
+    config: { path: "props.dyn.count_up.speed", choices: { Steady: "steady", "Slows at the end": "slows_end" }, fallback: "Slows at the end" },
+  },
   // dynamic/l3/options.ts:905–910. An absent setting draws all the words at once.
   "part-text/animation/words-appear": {
     ...partKey("K6a-07", "TextBlock"), absentOption: "All at once",
     valueMap: [{ option: "All at once", stored: "all_once" }, { option: "Typed out", stored: "typed_out" }],
   },
-  // C-11: catalogue soft box model (20-content.js:139-141). Background and Box shape are two rows. None removes the
-  // shape too, since dynamic/l3/options.ts accepts box_shape only beside the soft box. Absent = None / Box (today).
+  // Only badge roles draw a box when the setting is absent. The engine maps absence to None on all other roles.
   "part-text/style/background": {
-    ...partKey("K6a-05", "TextBlock"), forTypes: ["TextBlock"], seed: undefined, absentOption: "None",
-    valueMap: [{ option: "Soft box in a theme colour", stored: "soft_box_theme_colour" }],
-    clears: { None: ["props.dyn.text_look.box_shape"] },
+    ...partKey("K6a-05", "TextBlock"), forTypes: ["TextBlock"], seed: undefined, absentOption: "Role",
+    valueMap: [{ option: "None", stored: "none" }, { option: "Soft box in a theme colour", stored: "soft_box_theme_colour" }],
+    clears: { None: boxFields, Role: boxFields },
   },
+  "part-text/style/box-colour": textLookField("box_colour", {
+    ...boxOnly, colour: "theme-role", absentOption: "Automatic",
+  }),
+  "part-text/style/box-strength": textLookField("box_strength", {
+    ...boxOnly, absentOption: "Light tint", valueMap: [{ option: "Solid", stored: "solid" }],
+  }),
+  "part-text/style/box-width": textLookField("box_width", {
+    ...boxOnly, absentOption: "Part width", valueMap: [{ option: "Hug the words", stored: "fit_content" }],
+  }),
   "part-text/style/box-shape": {
-    ...partKey("K6a-06", "TextBlock"), forTypes: ["TextBlock"], seed: undefined, absentOption: "Box",
+    ...partKey("K6a-06", "TextBlock"), ...boxOnly, seed: undefined, absentOption: "Box",
     valueMap: [{ option: "Pill", stored: "pill" }],
-    showIf: { control: "part-text/style/background", equals: ["Soft box in a theme colour"] },
   },
 };
 

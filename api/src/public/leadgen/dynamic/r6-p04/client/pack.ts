@@ -1,3 +1,4 @@
+import { funnelColourCss } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime, LgDynHooks } from "../../client/hooks";
 import { fieldCss, fieldTypes, type ProjectedAppearance } from "../appearance";
@@ -36,7 +37,7 @@ const hooks: Partial<LgDynHooks> = {
     }
     if (look.icon_colour && part.type === "ZIPInputQuestion") {
       const icon = el.closest(".lg-field-box")?.querySelector<HTMLElement>(".lg-field-icon");
-      if (icon) icon.style.color = `var(--lg-dyn-role-${look.icon_colour},var(--lg-role-${look.icon_colour},currentColor))`;
+      if (icon) icon.style.color = funnelColourCss(look.icon_colour, `var(--lg-role-${look.icon_colour},currentColor)`);
     }
     if (look.subtitles === true) {
       const lines = new Map((part.choices ?? []).map(choice => [String(choice.value), "subtitle" in choice ? choice.subtitle : undefined]));

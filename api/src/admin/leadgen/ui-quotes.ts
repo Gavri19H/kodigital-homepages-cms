@@ -724,7 +724,7 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
 
 const DYN_QUOTE_TAB_ORDER = new Map([["variables", 0], ["popups", 1], ["connectors", 2], ["flow", 3]]);
 
-async function renderDynQuoteTabs(db: D1Database, quoteId: number) {
+async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: boolean) {
   ensureDynamicRegistered();
   const tabs = [...dynQuoteTabs()].sort((a, b) =>
     (DYN_QUOTE_TAB_ORDER.get(a.key) ?? DYN_QUOTE_TAB_ORDER.size) -
@@ -746,9 +746,9 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number) {
   function lgDynTabsStart() {
     if (lgDynTabsStarted) { return; }
     lgDynTabsStarted = true;${scripts}}
-  function lgDynTabShown() { return document.querySelector('.lg-qpanel.active[data-panel^="dyn-"]') !== null; }
+  function lgDynTabShown() { return document.querySelector('.lg-qpanel.active[data-panel^="dyn-"]${inspectorV2 ? ',.lg-qpanel.active[data-panel="ab"]' : ''}') !== null; }
   function lgDynTabsWatch() {
-    var lgDynPanels = document.querySelectorAll('.lg-qpanel[data-panel^="dyn-"]');
+    var lgDynPanels = document.querySelectorAll('.lg-qpanel[data-panel^="dyn-"]${inspectorV2 ? ',.lg-qpanel[data-panel="ab"]' : ''}');
     if (lgDynTabShown() || lgDynPanels.length === 0 || typeof MutationObserver === 'undefined') { lgDynTabsStart(); return; }
     var lgDynObserver = new MutationObserver(function () {
       if (lgDynTabShown()) { lgDynObserver.disconnect(); lgDynTabsStart(); }
@@ -916,7 +916,7 @@ function quoteEditorHtml(
   <p id="lg-quote-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
   ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
-  ${renderTemplatesTabPanel(selectedIsControl, answerFields)}${inspectorV2 ? `
+  ${renderTemplatesTabPanel(selectedIsControl, answerFields, inspectorV2)}${inspectorV2 ? `
   <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
     // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
@@ -1083,7 +1083,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     timed("activation", () => apiJson<ActivationBody>(c.env, `/api/admin/leadgen/quotes/${encodedQuote}/activation?preflight=stored&variant=${encodeURIComponent(selected.public_id)}`)),
     timed("frame", () => apiJson<FrameGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/frame`)),
     timed("theme", () => apiJson<ThemeGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/theme`)),
-    renderDynQuoteTabs(c.env.DB, structure.quote.id),
+    renderDynQuoteTabs(c.env.DB, structure.quote.id, c.req.query("inspector") === "2"),
     originalActivationJson(c.env.DB, structure.quote.id),
   ]);
   selected.pages = buildPageNodes(variantPages);

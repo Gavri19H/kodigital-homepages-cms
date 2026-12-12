@@ -1,4 +1,4 @@
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { varsOption } from "../l1/vars-option";
 import type { SpanText } from "../l2/shared/types";
 import type { DynIssue } from "../registry";
@@ -8,7 +8,7 @@ export interface TableProps {
   rows?: SpanText[][];
   heading_row?: boolean;
   look?: "lines" | "striped" | "card";
-  last_column?: "bold" | FunnelTokenRole;
+  last_column?: "bold" | FunnelColour;
   text_size?: "small" | "medium";
   alignment?: "left" | "centre";
   rows_appear?: "one_by_one";
@@ -121,7 +121,7 @@ export function readTableProps(props: unknown, issues?: DynIssue[]): TableProps 
         else issue(issues, path, "Choose Lines, Striped or Card.");
         break;
       case "last_column":
-        if (value === "bold" || isFunnelTokenRole(value)) result.last_column = value;
+        if (value === "bold" || isFunnelColour(value)) result.last_column = value;
         else issue(issues, path, "Choose Bold or pick a theme colour for the bold last column.");
         break;
       case "text_size":

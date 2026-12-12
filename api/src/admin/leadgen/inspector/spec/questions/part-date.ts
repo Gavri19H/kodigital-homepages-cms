@@ -44,6 +44,10 @@ export const part: EntrySpecPart = {
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:514", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:514", { absentOption: "" }),
+    [control("default-date-from-today")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.date_look.default_weeks", key: "existing:props.dyn.date_look (dynamic/l1/inputs.ts)",
+      number: { min: 0, max: 9999, step: 1 }, absentOption: "",
+    },
     [earliest]: dateBound(earliest, "min"),
     [latest]: dateBound(latest, "max"),
     [control("if-the-date-is-outside-the-limits-say")]: existing("props.error_text", "ui-section-studio.ts:10706", { absentOption: "" }),

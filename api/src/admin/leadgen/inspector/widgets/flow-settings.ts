@@ -10,6 +10,8 @@ export const WIDGET_IDS = ["flow-screen", "progress-steps"] as const;
 const flowControls = {
   header: "look/header",
   logo: "look/logo",
+  logo_align: "look/logo-alignment",
+  counter_number: "look/counter-number",
   back_button: "look/back-button",
   background: "look/background",
   keep_on_top: "look/keep-on-top-while-scrolling-this-screen-overrides-the-funnel",
@@ -442,7 +444,9 @@ const flowScript = `
     var image = details.querySelector('[name="background_media"]');
     var picked = details.querySelector('[data-flow-picked]');
     var button = details.querySelector('[data-flow-pick]');
+    role.setAttribute('data-insp-colour-pick', '');
     selectSaved(role, row.background_role || '');
+    if (inspector.colourTools) inspector.colourTools(role);
     image.value = row.background_media || '';
     picked.textContent = image.value;
     view.role = role;
@@ -517,8 +521,18 @@ const flowScript = `
         break;
       case 'header':
       case 'logo':
-      case 'back_button':
         chips(view, row[view.key], ['', 'hide']);
+        break;
+      case 'back_button':
+        chips(view, row.back_button, ['', 'hide', 'arrow_only']);
+        break;
+      case 'logo_align':
+        chips(view, row.logo_align, ['', 'left', 'center', 'right']);
+        break;
+      case 'counter_number':
+        view.input.min = '1';
+        view.input.step = '1';
+        view.input.value = row.counter_number === undefined ? '' : String(row.counter_number);
         break;
       case 'keep_on_top':
         chips(view, row.keep_on_top, ['', 'none', 'progress', 'timer_bar']);
@@ -563,6 +577,9 @@ const flowScript = `
       case 'report_name':
       case 'address':
         optional(row, view.key, view.input.value.trim());
+        break;
+      case 'counter_number':
+        optional(row, view.key, view.input.value === '' ? undefined : Number(view.input.value));
         break;
       case 'quiz_end':
         optional(row, 'quiz_end', view.input.checked);

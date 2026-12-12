@@ -1,3 +1,4 @@
+import { funnelColourCss, type FunnelColour } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { finiteNumber } from "../../l1/calc";
@@ -136,17 +137,19 @@ function playMotion(
   return stop;
 }
 
-type Options = { steps?: { colour?: string }; limit?: { reveal?: string; gap_s?: number } };
+type Options = { steps?: { colour?: FunnelColour }; limit?: { reveal?: string; gap_s?: number } };
 function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressProps, items: ProgressSegment[],
   options: Options, currentColour: string): ProgressView {
-  const trackColour = options.steps?.colour ? `var(--lg-dyn-role-${options.steps.colour})` : line;
+  const trackColour = options.steps?.colour ? funnelColourCss(options.steps.colour) : line;
   const small = props.size === "small";
   const reveal = look === "down_page" && options.limit?.reveal === "one_by_one";
   let reveals: Animation[] = [];
   const fromValue = props?.current_step_from === "value";
   if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
-  const numbered = look === "numbered" || vertical;
+  const solid = look === "filled_circles";
+  const above = props.labels === "above" && !vertical && look !== "bar";
+  const numbered = look === "numbered" || solid || vertical;
   const doneSteps = props.done_steps ?? "tick";
   const fill = look === "bar" ? barFill(root, trackColour, currentColour, small) : undefined;
   const list = append(root, "ol", {
@@ -156,11 +159,14 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
   });
   list.setAttribute("role", "list");
   list.setAttribute("aria-label", "Progress");
+  if (solid) Object.assign(list.style, {
+    backgroundColor: "var(--lg-dyn-role-surface_wash)", fontSize: ".625rem", paddingBlock: ".5625rem",
+  });
 
   const cells = items.map((segment, index) => {
     const item = append(list, "li", {
       position: "relative", flex: vertical ? "none" : "1 1 0", minWidth: "0", display: "flex",
-      flexDirection: vertical ? "row" : "column", alignItems: "center", gap: vertical ? ".625rem" : ".375rem",
+      flexDirection: vertical ? "row" : above ? "column-reverse" : "column", alignItems: "center", gap: vertical ? ".625rem" : ".375rem",
       textAlign: vertical ? "start" : "center",
     });
     const marker = stepMarker(item, look, small);
@@ -185,11 +191,13 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
         height: small ? "calc(100% - .75rem)" : "calc(100% - 1.125rem)", width: "2px", backgroundColor: trackColour,
       });
       connector.setAttribute("aria-hidden", "true");
-    } else if (look === "numbered" && index < items.length - 1) {
+    } else if (!vertical && numbered && index < items.length - 1) {
+      const offset = small ? "calc(.625rem - 1px)" : "calc(.8125rem - 1px)";
       connector = append(item, "span", {
-        position: "absolute", top: small ? "calc(.625rem - 1px)" : "calc(.8125rem - 1px)", insetInlineStart: small ? "calc(50% + .625rem)" : "calc(50% + .8125rem)",
+        position: "absolute", [above ? "bottom" : "top"]: offset, insetInlineStart: small ? "calc(50% + .625rem)" : "calc(50% + .8125rem)",
         width: `calc(100% - ${small ? "1.25rem" : badgeSize})`, height: "2px", backgroundColor: trackColour,
       });
+      if (solid) Object.assign(connector.style, { insetInlineStart: "72%", width: "56%" });
       connector.setAttribute("aria-hidden", "true");
     }
     return { segment, item, marker, label, connector };
@@ -202,19 +210,23 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       return;
     }
     cells.forEach(({ marker, connector }, index) => {
-      if (connector) paintTrack(connector, active * fraction - index, direction, trackColour, options.steps?.colour ? trackColour : brand);
+      if (connector) paintTrack(connector, active * fraction - index, direction, trackColour,
+        solid ? currentColour : options.steps?.colour ? trackColour : brand);
       if (!marker) return;
       const amount = Math.max(0, Math.min(1, filled - index));
       if (look === "segments") {
         paintTrack(marker, amount, direction, trackColour, index === active ? currentColour : brand);
         return;
       }
-      const markerColour = index === active ? currentColour : brand;
+      const markerColour = solid || index === active ? currentColour : brand;
       const ink = amount === 0 ? line : amount === 1 ? markerColour : `color-mix(in srgb, ${markerColour} ${amount * 100}%, ${line})`;
       if (numbered) {
         const done = index < active && amount === 1;
         marker.style.borderColor = ink;
-        if (done && doneSteps === "filled") {
+        if (solid) {
+          marker.style.backgroundColor = ink;
+          marker.style.color = amount ? "var(--lg-dyn-role-button_primary_text)" : "var(--lg-dyn-role-text_muted)";
+        } else if (done && doneSteps === "filled") {
           marker.style.backgroundColor = brand;
           marker.style.color = "var(--lg-dyn-role-button_primary_text)";
         } else {
@@ -247,7 +259,8 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       }
       const current = fromValue ? stepFromValue(props.current_step_value, items.length)
         : props.current_step_from === "fixed" ? Math.min(items.length, props.current ?? 1) - 1
-        : screenStep === null ? null : items === screenSegments ? items.findIndex(item => item.screens.includes(engine.config.sections[engine.current()]!.section_public_id)) : screenStep;
+        : screenStep === null ? null : items === screenSegments || props.step_names?.length
+          ? items.findIndex(item => item.screens.includes(engine.config.sections[engine.current()]!.section_public_id)) : screenStep;
       const changed = previous !== current;
       previous = current;
       root.hidden = current === null;
@@ -262,6 +275,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
         if (here) item.setAttribute("aria-current", "step");
         else item.removeAttribute("aria-current");
         label.style.fontWeight = here ? "700" : "400";
+        if (solid) label.style.color = here ? text : "var(--lg-dyn-role-text_muted)";
       });
       if (!changed && !(entering && (onOpen || pulses))) return;
       stopMotion?.();
@@ -325,9 +339,12 @@ function renderPart(comp: LgComponentConfig, host: HTMLElement): boolean {
   root.textContent = "";
   const authored = comp as typeof comp & { dyn?: Options; progress_colour?: string; progress_gap_s?: number };
   const settings: InPageProgressProps = comp.props ?? {};
-  const hasSettings = settings.current_step_from !== undefined || settings.current !== undefined || settings.labels !== undefined ||
+  const hasSettings = look === "filled_circles" || settings.current_step_from !== undefined || settings.current !== undefined || settings.labels !== undefined ||
     settings.size !== undefined || authored.progress_colour || authored.dyn?.steps || authored.dyn?.limit;
-  const items = segments.length || !hasSettings ? segments : screenSegments;
+  // A short list on the part can label a fixed step independently of the funnel's progress map.
+  const items = settings.step_names?.length ? settings.step_names.map((label, index) => ({
+    label, screens: (segments.length ? segments : screenSegments)[index]?.screens ?? [],
+  })) : segments.length || !hasSettings ? segments : screenSegments;
   if (!items.length) {
     host.hidden = true;
     root.hidden = true;

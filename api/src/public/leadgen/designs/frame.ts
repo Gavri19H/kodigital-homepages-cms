@@ -59,7 +59,8 @@ import {
 } from "../components/presets";
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
-import type { ProgressSettings } from "../dynamic/l6/progress-types";
+import { headerCount, type HeaderScreen, type ProgressSettings } from "../dynamic/l6/progress-types";
+import { isVisualColour } from "../dynamic/l6/theme-visuals";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
 import { FUNNEL_DESIGN_SCOPE_ATTR, frameBackExtrasRules, frameProgressStickyRules } from "./default-funnel/styles";
 import type { FunnelDesign } from "./registry";
@@ -68,7 +69,8 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { baseTokenForRole, followTheme, isFunnelTokenRole, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
+import { isFunnelColour, ownColourHex, ownColourInk } from "./colour";
+import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
   FrameBackgroundConfig,
@@ -93,7 +95,7 @@ import type {
 // R2 P3 (element J, contract R2 minor-6) — the ONE SAFE_HREF_RE instance
 // (frames.ts's STORE-time gate); every footer href THIS module renders
 // re-checks it too (defense in depth), never a re-declared copy.
-import { FRAME_FOOTER_BLOCK_GAPS, isFramePixelCount, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
+import { FRAME_FOOTER_BLOCK_GAPS, HEADER_ROW_MIN_PX, isFramePixelCount, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
 import type { FunnelSiteBranding as SiteBranding } from "../resolver";
 
 // ---------------------------------------------------------------------------
@@ -187,6 +189,7 @@ export interface RenderQuoteFrameInput {
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
   progressCounter?: ProgressSettings["counter"];
+  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean };
   root: FrameRootIdentity;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
@@ -357,9 +360,9 @@ function logoNodeProps(
 // ---------------------------------------------------------------------------
 
 function renderHeaderBackgroundStyle(header: FrameHeaderConfig): string {
-  if (!header.enabled || !isFunnelTokenRole(header.background_role)) return "";
+  if (!header.enabled || !isFunnelColour(header.background_role)) return "";
   const band = "#lg-funnel-root .lg-frame-header";
-  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:var(--lg-role-${header.background_role})}</style>`;
+  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:${ownColourHex(header.background_role) ?? `var(--lg-role-${header.background_role})`}}</style>`;
 }
 
 function renderHeaderBrandName(
@@ -425,28 +428,38 @@ function disclosureNode(d: FrameDisclosureConfig, design: DefaultFunnelDesign): 
   );
 }
 
-function renderHeaderCounter({ frame, progressCounter, sectionCount }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
+// Reuse the theme's grid when a screen overrides alignment. The logo needs
+// matching side tracks to stay centred with a counter or a Back button.
+type CounterSide = "left" | "right" | undefined;
+function headerGrid(back: boolean, side: CounterSide, centered: boolean): string {
+  const equal = "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)";
+  if (back && side === "left") return '"back counter logo" / auto auto minmax(0,1fr)';
+  if (back) return `"back logo ${side ? "counter" : "."}" / ${centered ? equal : "auto minmax(0,1fr) auto"}`;
+  const otherEdge = centered ? "." : "";
+  const areas = (side === "left" ? `counter logo ${otherEdge}` : `${otherEdge} logo counter`).trim();
+  const tracks = centered ? equal : side === "left" ? "auto minmax(0,1fr)" : "minmax(0,1fr) auto";
+  return `"${areas}" / ${tracks}`;
+}
+
+function renderHeaderCounter({ frame, progressCounter, sectionCount, headerScreen }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
   if (progressCounter?.place !== "header" || !progressCounter.format ||
       frame.progress.style === "numbered" || frame.progress.show_label) return;
 
-  const total = Math.max(1, Math.round(sectionCount));
-  const stepText = `Step 1 of ${total}`;
+  const count = Math.max(1, Math.round(sectionCount));
+  const authored = headerCount(progressCounter, headerScreen?.step ?? 1, count, headerScreen?.counter_number);
+  const { current, total } = authored ?? { current: 1, total: count };
+  const stepText = `Step ${current} of ${total}`;
   const numeric = progressCounter.format === "number";
   const side = progressCounter.side === "left" ? "left" : "right";
   const bandClass = `lg-frame-header--counter-${side}`;
   const band = `.${bandClass}`;
   const counter = ".lg-frame-header-counter";
-  const centered = frame.header.logo_align === "center";
-  const otherEdge = centered ? "." : "";
-  const areas = (side === "left" ? `counter logo ${otherEdge}` : `${otherEdge} logo counter`).trim();
-  // Equal side tracks keep a centered logo in the middle of the header when space permits.
-  const tracks = centered ? "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)"
-    : side === "left" ? "auto minmax(0,1fr)" : "minmax(0,1fr) auto";
+  const grid = headerGrid(false, side, frame.header.logo_align === "center");
   // render.ts updateProgress stamps both attributes and sends its step wording to the label if present.
   const label = numeric ? '<span data-lg-progress-label hidden></span>' : stepText;
   const html = `<span class="lg-frame-header-counter lg-progress-text" data-lg-progress data-mode="step"` +
-    ` data-lg-progress-current="1" data-lg-progress-total="${total}" role="progressbar" aria-label="Progress"` +
-    ` aria-valuemin="0" aria-valuenow="1" aria-valuemax="${total}" aria-valuetext="${stepText}">${label}</span>`;
+    ` data-lg-progress-current="${current}" data-lg-progress-total="${total}" role="progressbar" aria-label="Progress"` +
+    ` aria-valuemin="0" aria-valuenow="${current}" aria-valuemax="${total}" aria-valuetext="${stepText}">${label}</span>`;
 
   // Screen ids come from the quote. Escape them for a CSS string in inline HTML (l5/theme-motion.ts:93).
   const hiddenScreens = progressCounter.hide_on.map(id => {
@@ -458,30 +471,77 @@ function renderHeaderCounter({ frame, progressCounter, sectionCount }: RenderQuo
     ? `#lg-funnel-root:not(:has(.lg-frame-progress--dyn_counter [data-lg-dyn-counter])):has(${hiddenScreens.join(",")}) ${counter},` +
       `#lg-funnel-root:has(.lg-frame-progress--dyn_counter[hidden]) ${counter}{display:none}`
     : "";
-  const style = `<style>${band}{display:grid;grid-template:"${areas}" / ${tracks};background-color:${design.header.backgroundColor}}` +
+  const width = frame.section_slot.max_width_px;
+  const maxWidth = isFramePixelCount(width, 1) ? width + "px" : design.content.maxWidth;
+  const style = `<style>${band}{display:grid;grid-template:${grid};background-color:${design.header.backgroundColor};` +
+    `max-width:${maxWidth};width:100%;margin-inline:auto;box-sizing:border-box}` +
     `${band}>*{grid-column:1/-1}${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
-    `${band}>${counter}{grid-area:counter;align-self:center;margin:0;padding:0 ${design.header.paddingX};white-space:nowrap}` +
+    `${band}>${counter}{grid-area:counter;align-self:center;justify-self:${side === "left" ? "start" : "end"};margin:0;padding:0 1rem;white-space:nowrap}` +
     (numeric ? `${band}>${counter}::before{content:attr(data-lg-progress-current) " / " attr(data-lg-progress-total)}` : "") +
     // The Counter + bar pack draws its number inside this child (l6/client/progress.ts:101). Keep the bar.
     `#lg-funnel-root .lg-frame-progress--dyn_counter [data-lg-dyn-counter]{display:none}` +
     hiddenCounter + "</style>";
-  return { bandClass, style, html };
+  return { bandClass, style, html, side: progressCounter.side ?? "right" };
 }
 
 // W3: back.position "in_header" puts the back region first in the header row, in its own grid column at the
 // start; the logo keeps its place and a header counter keeps the far side. Emitted only for that position.
-function headerBackStyle(counterSide: "left" | "right" | undefined, centered: boolean): string {
+function headerBackStyle(counterSide: CounterSide, centered: boolean): string {
   const band = ".lg-frame-header.lg-frame-header--back";
-  const areas = counterSide === "left" ? "back counter logo" : `back logo ${counterSide === "right" ? "counter" : "."}`;
-  const tracks = centered && counterSide !== "left"
-    ? "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)"
-    : counterSide === "left" ? "auto auto minmax(0,1fr)" : "auto minmax(0,1fr) auto";
-  return `<style>${band}{display:grid;grid-template:"${areas}" / ${tracks};align-items:center}` +
+  return `<style>${band}{display:grid;grid-template:${headerGrid(true, counterSide, centered)};align-items:center}` +
     `${band}>*{grid-column:1/-1}${band}>.lg-frame-back{grid-area:back;justify-self:start;margin:0;max-width:none}` +
     `${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
     `${band}>.lg-frame-header-counter{grid-area:counter}` +
     // The engine hides Back on the first screen; the logo stays where it is.
     `${band}>.lg-frame-back .lg-back[hidden]{display:inline-flex;visibility:hidden}</style>`;
+}
+
+// Only frames opting in get the compact row. Extras keep their own space below the logo.
+function headerRowStyle(
+  { frame, headerScreen }: RenderQuoteFrameInput, design: DefaultFunnelDesign, back: boolean, side: CounterSide,
+): string {
+  const band = "#lg-funnel-root .lg-frame-header";
+  const height = frame.header.row_height_px;
+  let css = "";
+  if (isFramePixelCount(height, HEADER_ROW_MIN_PX)) {
+    const width = frame.section_slot.max_width_px;
+    const maxWidth = isFramePixelCount(width, 1) ? width + "px" : design.content.maxWidth;
+    css += `${band}{min-height:${height}px;max-width:${maxWidth};width:100%;margin-inline:auto;box-sizing:border-box}` +
+      `${band}>.lg-header{min-height:${height}px;padding-block:0;box-shadow:none;box-sizing:border-box}` +
+      `${band}>.lg-header,${band}>.lg-frame-back,${band}>.lg-frame-header-counter{padding-inline:1rem}` +
+      `${band} .lg-logo-img{max-width:100%}` +
+      `${band}+.lg-frame-progress{margin-top:0;padding-top:0}`;
+    if (height < 44) {
+      // The large logo and Back button can each be 44px tall, even while Back is invisible.
+      css += `${band} .lg-logo-img{max-height:${height}px!important}`;
+      if (back) {
+        const round = frame.back.style === "round_icon";
+        const size = round ? Math.min(height, 36) : height;
+        css += `:where(${band})>.lg-frame-back{display:flex;align-items:center}` +
+          `${band}>.lg-frame-back .lg-back{min-height:${size}px;max-height:${size}px;box-sizing:border-box}`;
+        if (round) css += `${band}>.lg-frame-back--round_icon .lg-back{max-width:${size}px}`;
+      }
+    }
+    if (frame.progress.width === "content") css += `${band}+.lg-frame-progress{padding-inline:1rem}`;
+  }
+  if (headerScreen?.hasAlignment || headerScreen?.logo_align) {
+    // The pack changes the attribute on entry, including Back. No attribute
+    // means the theme applies again, even on an unconfigured screen.
+    for (const align of ["left", "center", "right"]) {
+      const selector = `${band}[data-lg-logo-align="${align}"]`;
+      const justify = align === "center" ? "center" : align === "left" ? "flex-start" : "flex-end";
+      css += `${selector} .lg-header-inner{justify-content:${justify}}`;
+      if (back || side) css += `${selector}{grid-template:${headerGrid(back, side, align === "center")}}`;
+    }
+    css += `${band}:is(.lg-frame-header--left,[data-lg-logo-align="left"])>.lg-frame-back:has(.lg-back[hidden]){display:none}`;
+  }
+  // The script-free Studio canvas never receives screenEnter or setBackVisible.
+  if (headerScreen?.staticPreview && (css || frame.back.style === "arrow_only" || frame.header.brand_name_mode)) {
+    if (headerScreen.header === "hide") css += `${band}{display:none}`;
+    else if (headerScreen.logo === "hide") css += `${band}>:is(.lg-header,.lg-frame-logo-fallback){display:none}`;
+    if (headerScreen.step === 1 || headerScreen.back_button === "hide") css += "#lg-funnel-root .lg-frame-back{display:none}";
+  }
+  return css ? `<style>${css}</style>` : "";
 }
 
 function renderHeaderRegion(
@@ -502,7 +562,8 @@ function renderHeaderRegion(
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
       : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
-  const brandName = renderHeaderBrandName(h.brand_name, branding, logoProps);
+  const brandName = h.brand_name_mode === "none" ? "" :
+    renderHeaderBrandName(h.brand_name ?? (h.brand_name_mode === "show" ? "" : undefined), branding, logoProps);
   if (brandName !== "") {
     // Insert into HeaderLogo's flex row after its complete image or picture.
     // The fallback has no header shell. Keep its chip and settings link together.
@@ -558,10 +619,12 @@ function renderHeaderRegion(
     (h.sticky ? " lg-frame-header--sticky" : " lg-frame-header--static");
   const brandStyle = brandName !== "" ? renderHeaderBrandNameStyle(h, design) : "";
   const backStyle = backHtml !== ""
-    ? headerBackStyle(counter ? (counter.bandClass.endsWith("left") ? "left" : "right") : undefined, h.logo_align === "center")
+    ? headerBackStyle(counter?.side, h.logo_align === "center")
     : "";
-  return brandStyle + (counter?.style ?? "") + backStyle +
-    region(TEMPLATE_HEADER_REGION[frame.template], classes, backHtml + logo + (counter?.html ?? "") + extrasHtml + headerRightHtml);
+  const align = input.headerScreen?.logo_align;
+  return brandStyle + (counter?.style ?? "") + backStyle + headerRowStyle(input, design, !!backHtml, counter?.side) +
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, backHtml + logo + (counter?.html ?? "") + extrasHtml + headerRightHtml,
+      align ? ` data-lg-logo-align="${escapeHtml(align)}"` : "");
 }
 
 // 11 §11.1 progress — rendered ONCE at frame_config.progress.position; style
@@ -591,6 +654,7 @@ function renderProgressRegion(
   // the progress row. "" (every other position) leaves this region's markup
   // byte-identical.
   leadBackHtml = "",
+  track?: string,
 ): string {
   const p = frame.progress;
   if (p.style === "hidden") return "";
@@ -600,6 +664,8 @@ function renderProgressRegion(
     `lg-frame-progress lg-frame-progress--${styleKey} lg-frame-progress--w-${p.width}` +
     ` lg-frame-progress--th-${p.thickness} lg-frame-progress--role-${p.color_role}`;
   // Round-4 P5a (10D): optional alignment of the unit within its width band.
+  if (isFunnelColour(p.label_active)) classes += ` lg-frame-progress--active-${p.label_active}`;
+  if (isFunnelColour(p.label_upcoming)) classes += ` lg-frame-progress--upcoming-${p.label_upcoming}`;
   if (p.align !== undefined) classes += ` lg-frame-progress--align-${p.align}`;
   let inner: string;
   let hookAttrs = "";
@@ -705,6 +771,19 @@ function renderProgressRegion(
   // Gap-fix G2 row 2: "Stick progress row". Absent/false adds nothing, so
   // every stored config keeps its bytes (rule: renderProgressStickyStyle).
   if (p.sticky === true) classes += " lg-frame-progress--sticky";
+  // Thin bar has no progress pack. Use the same palette names, current text colour and literal hex.
+  if (p.style === "bar" && isVisualColour(track)) {
+    const paint = track === "text" ? "currentColor" : track.startsWith("#") ? track : `var(--lg-${track})`;
+    inner += `<style>#lg-funnel-root .lg-frame-progress--bar .lg-progress-track{background-color:${paint}}</style>`;
+  }
+  const fill = ownColourHex(p.color_role);
+  if (fill && !registeredFrameProgressStyle(p.style)) {
+    const scope = "#lg-funnel-root .lg-frame-progress";
+    const marker = p.style === "icon_on_track" && !/lg-frame-progress--icon-(site_logo|custom)\b/.test(classes)
+      ? `,${scope} .lg-progress-fill::after` : "";
+    inner += `<style>${scope} .lg-progress-fill${marker}{background-color:${fill}!important}` +
+      `${scope} .lg-step[data-active]{background:${fill};border-color:${fill};color:${ownColourInk(p.color_role)}}</style>`;
+  }
   return region("progress", classes, inner, hookAttrs);
 }
 
@@ -750,7 +829,8 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
     }
     surface = { backgrounds, roles: tokens.roles, cardFilled: back.style === "button" || back.style === "round_icon" };
   }
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface);
+  const arrowOnly = back.style === "arrow_only" || (back.style === "icon_text" && !back.label.trim());
+  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, arrowOnly);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
@@ -766,8 +846,10 @@ function renderBackExtrasStyle(frame: EffectiveFrameConfig, design: DefaultFunne
     roundIcon: back.style === "round_icon",
     besideProgress: back.position === "beside_progress" && frame.progress.style !== "hidden",
   };
-  if (!use.roundIcon && !use.besideProgress) return "";
-  return `<style>${frameBackExtrasRules("#lg-funnel-root", design, use).join("")}</style>`;
+  const arrow = back.style === "arrow_only"
+    ? "#lg-funnel-root .lg-frame-back--arrow_only .lg-back{min-width:44px;line-height:1}" : "";
+  if (!use.roundIcon && !use.besideProgress && !arrow) return "";
+  return `<style>${frameBackExtrasRules("#lg-funnel-root", design, use).join("")}${arrow}</style>`;
 }
 
 // Gap-fix G2 row 2 - the "Stick progress row" rule, emitted once per frame
@@ -921,6 +1003,7 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
   }
   return (
     `<div class="lg-frame-background lg-frame-bg-role-${bg.role} lg-frame-bg-style-${bg.style}"` +
+    (bg.style === "flat" && ownColourHex(bg.role) ? ` style="background:${ownColourHex(bg.role)}"` : "") +
     ` data-frame-region="background" aria-hidden="true">${img}</div>`
   );
 }
@@ -1058,11 +1141,12 @@ function renderFreeTextEntry(entry: FrameFreeTextEntry): string {
   if (inner === "") return "";
   const gating = pageTargetGating(entry.pages);
   const classes = elementClasses("lg-frame-freetext", entry.align, entry.typography);
+  const ink = ownColourHex(entry.typography?.color);
   return region(
     "free_text",
     classes,
     inner,
-    `${attrKV("data-free-text-id", entry.id)}${gating.attrs}${gating.hidden ? " hidden" : ""}`,
+    `${attrKV("data-free-text-id", entry.id)}${ink ? ` style="color:${ink}"` : ""}${gating.attrs}${gating.hidden ? " hidden" : ""}`,
   );
 }
 
@@ -1251,9 +1335,9 @@ function renderDisclosureEntriesAt(d: FrameDisclosureConfig, location: "top" | "
 // the legacy FooterBar composition (renderFooterRegion) is untouched otherwise.
 function footerScopeStyle(f: FrameFooterConfig, ps = f.palette_scope): string {
   const pairs: string[] = [];
-  if (ps?.background !== undefined) pairs.push(`--lg-footer-bg:var(--lg-role-${ps.background})`);
-  if (ps?.text !== undefined) pairs.push(`--lg-footer-fg:var(--lg-role-${ps.text})`);
-  if (ps?.link !== undefined) pairs.push(`--lg-footer-link:var(--lg-role-${ps.link})`);
+  if (ps?.background !== undefined) pairs.push(`--lg-footer-bg:${ownColourHex(ps.background) ?? `var(--lg-role-${ps.background})`}`);
+  if (ps?.text !== undefined) pairs.push(`--lg-footer-fg:${ownColourHex(ps.text) ?? `var(--lg-role-${ps.text})`}`);
+  if (ps?.link !== undefined) pairs.push(`--lg-footer-link:${ownColourHex(ps.link) ?? `var(--lg-role-${ps.link})`}`);
   const size = f.typography_scope?.size;
   if (size !== undefined) pairs.push(`--lg-footer-size:var(--lg-footer-size-${size})`);
   // R2 P3 (element J) — the owner's "different color, font and sizes than
@@ -1635,7 +1719,10 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     beside_progress: "",
     in_header: "",
   };
-  const backHtml = renderBackRegion(frame, effectiveTokens);
+  const backFrame: EffectiveFrameConfig = input.headerScreen?.staticPreview &&
+    input.headerScreen.back_button === "arrow_only" && frame.back.style !== "hidden"
+    ? { ...frame, back: { ...frame.back, style: "arrow_only" } } : frame;
+  const backHtml = renderBackRegion(backFrame, effectiveTokens);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.
@@ -1645,7 +1732,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   else if (frame.back.position === "in_header" && !frame.header.enabled) backAt.under_header_left = backHtml;
   else backAt[frame.back.position] = backHtml;
   progressAt[frame.progress.position] = renderProgressRegion(
-    frame, design, sectionCount, branding, besideProgress ? backHtml : "",
+    frame, design, sectionCount, branding, besideProgress ? backHtml : "", effectiveTokens.progressTrack,
   );
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {
@@ -1704,7 +1791,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
     renderHeaderBackgroundStyle(frame.header) +
-    renderBackExtrasStyle(frame, design) +
+    renderBackExtrasStyle(backFrame, design) +
     renderProgressStickyStyle(frame, design) +
     renderSlotPaddingStyle(frame) +
     renderSlotSizeStyle(frame, design) +

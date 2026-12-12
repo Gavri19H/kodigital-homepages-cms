@@ -1,4 +1,4 @@
-import type { FunnelTokenRole } from "../../../designs/theme";
+import { funnelColourCss as roleColour } from "../../../designs/colour";
 import type { LgDynRuntime } from "../../client/hooks";
 import type { VisualCtx } from "../../l6/client/core";
 import type { BarChartOptions } from "../bars";
@@ -55,9 +55,6 @@ function selectBars<T extends Candidate>(rows: T[], ctx: VisualCtx, opts: BarCha
   return chosen;
 }
 
-function roleColour(role: FunnelTokenRole): string {
-  return `var(--lg-dyn-role-${role})`;
-}
 function barColour(opts: BarChartOptions, item: Bar, rank: number, count: number): string | undefined {
   if (!opts.bar_colour && !opts.bar_ends) return;
   if (opts.bar_colour === "per_bar") {

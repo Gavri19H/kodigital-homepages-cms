@@ -54,6 +54,7 @@ export function verdicts() {
   const equal: string[] = [];
   const different: string[] = [];
   const unverifiable: string[] = [];
+  const htmlAndData = new Set<string>();
   // Same html on every sample, but the public part data the visitor runtime reads differs (reported, not applied).
   const htmlOnly: string[] = [];
   for (const candidate of engine.catalogueDefaultCandidates()) {
@@ -76,6 +77,7 @@ export function verdicts() {
         try { va = visitor(absent); vb = visitor(written); } catch { continue; }
         compared++;
         if (va[0] !== vb[0]) htmlSame = false;
+        if (va[0] !== vb[0] && va[1] !== vb[1]) htmlAndData.add(candidate.id);
         const a = va.join("\n"), b = vb.join("\n");
         if (a !== b) {
           same = false;
@@ -90,7 +92,7 @@ export function verdicts() {
     (compared === 0 ? unverifiable : same ? equal : different).push(candidate.id);
     if (compared && !same && htmlSame) htmlOnly.push(candidate.id);
   }
-  return { equal, different, unverifiable, htmlOnly };
+  return { equal, different, unverifiable, htmlOnly, htmlAndData };
 }
 
 // X9 (conductor item 2): the rows whose html is equal but whose public part data differs. For each, the visitor
@@ -136,8 +138,6 @@ const PART_DATA_ROWS: PartDataRow[] = [
   ["part-get-app/content/buttons-shown", "equal", "dynamic/get-app/client/pack.ts", 'part.props.buttons_shown === "visitor_store"'],
 
   // Absent takes another branch than the default value:
-  ["part-button/style/width", "differs", "dynamic/l4/client/pack.ts", 'if (settings.width) el.setAttribute("data-l4-width"'],
-  ["part-button/style/letters", "differs", "dynamic/l4/client/pack.ts", 'if (settings.letters) el.setAttribute("data-l4-letters"'],
   // Absent falls back to the section gap (design_overrides.gapDefault) before the design's 0.5rem.
   ["part-picture-answers/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx)'],
   ["part-multi-select/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx)'],
@@ -156,6 +156,11 @@ const PART_DATA_ROWS: PartDataRow[] = [
   ["part-checkout/animation/while-paying", "differs", "dynamic/l10/client/ui.ts", "if (look?.while_paying) whilePaying("],
   ["part-addon-offer/style/steps-on-top", "differs", "dynamic/l9/client/onetap.ts", 'if (props.addon_look?.steps_shown === "shown") renderAddonSteps(host);'],
 ];
+// These styles now have to differ on the first paint as well as in the hydrated button.
+const BUTTON_STYLE_ROWS: PartDataRow[] = [
+  ["part-button/style/width", "differs", "dynamic/l4/client/pack.ts", 'if (settings.width) el.setAttribute("data-l4-width"'],
+  ["part-button/style/letters", "differs", "dynamic/l4/client/pack.ts", 'if (settings.letters) el.setAttribute("data-l4-letters"'],
+];
 const runtimeEqual = PART_DATA_ROWS.filter(row => row[1] === "equal").map(row => row[0]);
 const result = verdicts();
 
@@ -170,11 +175,12 @@ it("the catalogue-default rows that apply are exactly the rows whose absent key 
   expect([...ABSENT_IS_DEFAULT].sort()).toEqual([...equal, ...runtimeEqual].sort());
 });
 
-for (const [id, verdict, file, code] of PART_DATA_ROWS) {
+for (const [id, verdict, file, code] of [...PART_DATA_ROWS, ...BUTTON_STYLE_ROWS]) {
   it(`${id}: absent ${verdict === "differs" ? "≠" : "="} default — ${file}: ${code}`, () => {
     const source = readFileSync(new URL("../src/public/leadgen/" + file, import.meta.url), "utf8");
     expect(source.includes(code), `${file} no longer has: ${code}`).toBe(true);
-    expect(result.htmlOnly).toContain(id);
+    if (BUTTON_STYLE_ROWS.some(row => row[0] === id)) expect(result.htmlAndData.has(id)).toBe(true);
+    else expect(result.htmlOnly).toContain(id);
     expect(ABSENT_IS_DEFAULT.has(id as never)).toBe(verdict === "equal");
   });
 }

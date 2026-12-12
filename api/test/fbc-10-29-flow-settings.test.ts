@@ -32,6 +32,8 @@ const progress = {
 };
 const entry = CATALOGUE.find(item => item.id === "screen-settings")!;
 const labels = {
+  back_button: "Back button",
+  logo_align: "Logo alignment", counter_number: "Counter number",
   header: "Header", logo: "Logo", background: "Background", back: "Back",
   keep_on_top: 'Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")',
   report_name: "Name in reports", address: "Address name", quiz_end: "The quiz ends after this screen",
@@ -171,6 +173,36 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     for (const [id, area] of [["flow-screen", "flow"], ["progress-steps", "progress"]] as const) {
       expect(inspectorWidgets().find(widget => widget.id === id)).toMatchObject({ id, lane: "10", owns: owns[area] });
     }
+  });
+
+  it("X4 A19 saves an arrow for just this screen and can restore Theme", async () => {
+    const ui = await open();
+    expect(ui.client.collectOwners()).toEqual([]);
+    ui.option("back_button", "Arrow only").click();
+    await ui.save("flow");
+    expect(JSON.parse(stored("flow")).screens).toEqual([{ ...savedScreen, back_button: "arrow_only" }]);
+    const again = await open();
+    expect(again.option("back_button", "Arrow only").getAttribute("aria-pressed")).toBe("true");
+    expect(again.client.collectOwners()).toEqual([]);
+    again.option("back_button", "Theme").click();
+    await again.save("flow");
+    expect(JSON.parse(stored("flow"))).toEqual(flow);
+  });
+
+  it("K5 saves a screen's logo alignment and number, reloads, and restores the exact inherited row", async () => {
+    const ui = await open();
+    ui.option("logo_align", "Centre").click();
+    change(ui.input("counter_number"), "21");
+    await ui.save("flow");
+    expect(JSON.parse(stored("flow"))).toEqual({ ...flow, screens: [{ ...savedScreen, logo_align: "center", counter_number: 21 }] });
+    const reloaded = await open();
+    expect(reloaded.option("logo_align", "Centre").getAttribute("aria-pressed")).toBe("true");
+    expect(reloaded.input("counter_number").value).toBe("21");
+    expect(reloaded.client.collectOwners()).toEqual([]);
+    reloaded.option("logo_align", "Theme").click();
+    change(reloaded.input("counter_number"), "");
+    await reloaded.save("flow");
+    expect(JSON.parse(stored("flow"))).toEqual(flow);
   });
 
   it("loads Back and rule choices from the selected funnel when the Studio has no quote id", async () => {

@@ -1,5 +1,5 @@
 import { LEADGEN_ICON_NAMES, leadgenIconSvg } from "../../components/icons.generated";
-import { isFunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance } from "./appearance";
 import { fieldAppearanceGroup, type FieldAppearancePart } from "../shared/field-appearance";
@@ -23,13 +23,19 @@ function readField(value: unknown, node: Record<string, unknown>, errors: DynIss
         || type === "CurrencyInputQuestion" && (val === "above" || val === "sign")
         || dropdowns.has(type) && !car && (val === "closed" || val === "arrow")) && typeof val === "string") {
       result.look = val as FieldAppearance["look"];
+    } else if (key === "box_fill" && dropdowns.has(type) && !car && isFunnelColour(val)) {
+      result.box_fill = val;
+    } else if (key === "text_size" && dropdowns.has(type) && !car && typeof val === "number" && Number.isInteger(val) && val >= 16 && val <= 64) {
+      result.text_size = val;
+    } else if (key === "text_weight" && dropdowns.has(type) && !car && (val === 400 || val === 500 || val === 700)) {
+      result.text_weight = val;
     } else if (key === "icon" && type === "CurrencyInputQuestion" && typeof val === "string" && icons.has(val)) {
       result.icon = val;
       if (val !== "none") result.icon_svg = leadgenIconSvg(val, 20);
     } else if (key === "icon_colour" && (car || type === "ZIPInputQuestion" || type === "CurrencyInputQuestion" || dropdowns.has(type))
-        && isFunnelTokenRole(val)) {
+        && isFunnelColour(val)) {
       result.icon_colour = val;
-    } else if (key === "text_colour" && car && dropdowns.has(type) && isFunnelTokenRole(val)) {
+    } else if (key === "text_colour" && car && dropdowns.has(type) && isFunnelColour(val)) {
       result.text_colour = val;
     } else if (key === "label" && type === "NameFieldsGroup" && (val === "hide" || val === "show")) result.label = val;
     else if (key === "boxes" && type === "NameFieldsGroup" && val === "first") result.boxes = val;
@@ -49,11 +55,28 @@ function attrs(look: ProjectedAppearance): Record<string, string> {
   if (look.subtitles !== undefined) out["data-lg-car-subtitles"] = look.subtitles ? "show" : "hide";
   if (look.icon_colour) {
     out["data-lg-field-ink"] = look.icon_colour;
-    out.style = `--lg-p04-ink:var(--lg-dyn-role-${look.icon_colour},var(--lg-role-${look.icon_colour},currentColor))`;
+    out.style = "--lg-p04-ink:" + funnelColourCss(look.icon_colour, `var(--lg-role-${look.icon_colour},currentColor)`);
+  }
+  if (look.box_fill || look.text_size || look.text_weight) {
+    out["data-lg-box"] = "";
+    const vars = [out.style];
+    if (look.box_fill) {
+      out["data-lg-box-fill"] = "";
+      vars.push("--lg-box-fill:" + funnelColourCss(look.box_fill, `var(--lg-role-${look.box_fill})`));
+    }
+    if (look.text_size) {
+      out["data-lg-box-size"] = "";
+      vars.push(`--lg-box-text:${look.text_size}px`);
+    }
+    if (look.text_weight) {
+      out["data-lg-box-weight"] = "";
+      vars.push(`--lg-box-weight:${look.text_weight}`);
+    }
+    out.style = vars.filter(Boolean).join(";");
   }
   if (look.text_colour) {
     out["data-lg-car-text"] = look.text_colour;
-    out.style = [out.style, `--lg-p04-text:var(--lg-dyn-role-${look.text_colour},currentColor)`].filter(Boolean).join(";");
+    out.style = [out.style, "--lg-p04-text:" + funnelColourCss(look.text_colour, "currentColor")].filter(Boolean).join(";");
   }
   return out;
 }
@@ -62,7 +85,13 @@ const fieldPart: FieldAppearancePart = {
   lane: "r6-p04", types: fieldTypes, packs: ["r6-p04"],
   validate(value, node) { const errors: DynIssue[] = []; readField(value, node, errors); return errors; },
   project: (value, node) => readField(value, node, []),
-  serverAttrs: (value, node) => attrs(readField(value, node, []) ?? {}),
+  serverAttrs(value, node) {
+    const look = readField(value, node, []);
+    const out = attrs(look ?? {});
+    const corners = record(node.design_overrides) && node.design_overrides.corners;
+    if (look?.box_fill && (corners === "sharp" || corners === "pill")) out["data-lg-box-corners"] = corners;
+    return out;
+  },
   previewMarkup(value, node, html) {
     const look = readField(value, node, []);
     if (!look) return html;

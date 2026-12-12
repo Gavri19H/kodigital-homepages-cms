@@ -34,6 +34,8 @@ import { KEYS_R6_P14 } from "./r6-p14";
 import { KEYS_R6_P15 } from "./r6-p15";
 import { KEYS_R6_P16 } from "./r6-p16";
 import { KEYS_R6_P17 } from "./r6-p17";
+import { KEYS_R7_K2 } from "./r7-k2";
+import { KEYS_R7_K5 } from "./r7-k5";
 
 export type ExecLane = "1"|"2"|"3"|"4"|"5a"|"5b"|"6a"|"6b"|"7a"|"7b"|"8a"|"8b"|"9a"|"9b"|"10";
 
@@ -66,4 +68,6 @@ export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_2, KEYS_5A, KEYS_5B,
   KEYS_R6_M01, KEYS_R6_M02, KEYS_R6_M03, KEYS_R6_M04, KEYS_R6_M05, KEYS_R6_M06, KEYS_R6_M07, KEYS_R6_M08,
   KEYS_R6_P01, KEYS_R6_P02, KEYS_R6_P03, KEYS_R6_P04, KEYS_R6_P05, KEYS_R6_P06, KEYS_R6_P07, KEYS_R6_P08, KEYS_R6_P09,
   KEYS_R6_P10, KEYS_R6_P11, KEYS_R6_P12, KEYS_R6_P13, KEYS_R6_P14, KEYS_R6_P15, KEYS_R6_P16, KEYS_R6_P17,
+  KEYS_R7_K2,
+  KEYS_R7_K5,
 ]);

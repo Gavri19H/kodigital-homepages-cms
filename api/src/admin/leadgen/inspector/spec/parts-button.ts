@@ -1,3 +1,5 @@
+import { buttonGate } from "./button-gate";
+import { buttonPixelLimits } from "../../../../public/leadgen/dynamic/l4/button-action";
 import { questionField } from "../widgets/r6/p04-ids";
 import { embedFn } from "../../embed-fn";
 import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
@@ -28,7 +30,29 @@ const actionRows = [
   "label-after-copying", "hide-the-button-when-there-is-nothing-to-copy", "then-go-to", "icon", "icon-position",
 ];
 
+function pixels(key: keyof typeof buttonPixelLimits): ScalarBinding {
+  const [min, max] = buttonPixelLimits[key];
+  const path = "props.dyn.button_look." + key;
+  return { kind: "scalar", owner: "part", path, key: "existing:" + path + " (l4/button-action.ts)",
+    absentOption: "", number: { min, max, step: 1 } };
+}
+
+const pinned = { control: control("position"), equals: [
+  "Stuck to the bottom", "Stuck to the bottom after the first part scrolls away",
+] };
 const bindings: Record<ControlId, Binding> = {
+  [control("label-size")]: pixels("label_px"),
+  [control("label-weight")]: { ...existing("props.dyn.button_look.label_weight", "l4/button-action.ts", {
+    absentOption: "Theme", valueMap: [
+      { option: "Regular", stored: 400 }, { option: "Semi-bold", stored: 600 }, { option: "Bold", stored: 700 },
+    ],
+  }) },
+  [control("side-inset-when-pinned")]: { ...pixels("inset_px"), showIf: pinned },
+  [control("bottom-inset-when-pinned")]: { ...pixels("bottom_px"), showIf: pinned },
+  [control("maximum-pinned-width")]: { ...pixels("max_width_px"), showIf: pinned },
+  [control("white-fade-behind-the-button")]: {
+    ...existing("props.dyn.button_look.fade", "l4/button-action.ts", {}), showIf: pinned,
+  },
   [control("shadow")]: questionField(control("shadow"), "button-shadow", "props.dyn.button_style.shadow"),
   [control("alignment")]: { kind: "scalar", owner: "part", path: "props.dyn.button_style.align", key: "KR6-P04-10", absentOption: "Centre",
     valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" }] },
@@ -104,32 +128,9 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Glow", stored: "glow" },
     ],
   },
-  // W2-E: the whole timing object is one setting (catalogue FINISH_NOTE), so a pick replaces it and
-  // "Always" removes it; no stale fields survive a switch. Timer and Button-authored part/until
-  // timings match no option and read as Custom (kept) until the operator picks.
-  // l4/shared/timing-plan.ts:31 accepts { mode: "valid_answers" }; l4/client/timing.ts:68–110 greys
-  // (aria-disabled) and disables Continue until the screen's answers are valid.
-  // C-20: "When a part finishes" also reads the slides part's Turn on Continue ({ mode: "slides", after: "unlock" });
-  // prepareButtonTimingField points the option at the screen's form (stored slides, or a deck and no visual outside
-  // every deck — C-23: a Visual inside a deck finishes with the deck).
-  [control("can-be-tapped")]: {
-    kind: "scalar", owner: "section", path: "continue_timing", key: "existing:continue_timing (l4/continue-timing.ts:15)",
-    absentOption: "Always",
-    valueMap: [
-      { option: "When the answers on this screen are valid", stored: { mode: "valid_answers" } },
-      { option: "When a part finishes", stored: { mode: "visual", after: "unlock" } },
-    ],
-  },
-  [control("which-part")]: {
-    kind: "scalar", owner: "section", path: "continue_timing.part", key: "K5b-43", absentOption: "",
-  },
-  [control("until-then")]: {
-    kind: "scalar", owner: "section", path: "continue_timing.until", key: "K5b-44",
-    valueMap: [
-      { option: "Dimmed", stored: "dimmed" },
-      { option: "Hidden", stored: "hidden" },
-    ],
-  },
+  [control("can-be-tapped")]: buttonGate.canBeTapped,
+  [control("which-part")]: buttonGate.whichPart,
+  [control("until-then")]: buttonGate.untilThen,
 };
 
 const pendingReasons: Record<ControlId, string> = {
@@ -176,15 +177,36 @@ export const buttonTimingFieldsScript = `
       slides = deck && !visualOutside;
     }
     entry.stored = slides ? { mode: 'slides', after: 'unlock' } : { mode: 'visual', after: 'unlock' };
+    var valid = binding.valueMap.filter(function (item) { return item.option === 'When the answers on this screen are valid'; })[0];
+    valid.stored = mode === 'valid_answers' ? timing : { mode: 'valid_answers' };
+    if ((mode === 'visual' || mode === 'slides') && timing.after === 'unlock') entry.stored = timing;
   }
   function prepareButtonTimingField(binding, field, section) {
     if (binding.kind === 'scalar' && binding.path === 'continue_timing') partFinishesForm(binding, section);
     if (binding.key !== 'K5b-43' && binding.key !== 'K5b-44') return true;
-    if (!section.continue_timing || section.continue_timing.mode !== 'visual') return false;
-    if (binding.key === 'K5b-44') return true;
-    var select = field.querySelector('select');
+    var timing = section.continue_timing;
+    if (!timing) return false;
     var studio = window.__LG_INSPECTOR__.studio;
-    var content = studio && studio.state && studio.state().content;
+    var content = section.content || (studio && studio.state && studio.state().content);
+    if (binding.key === 'K5b-44') {
+      // The visual timing's existing "until" belongs to the visual producer.
+      // A validation or slide hold uses "wait" and dims by default.
+      if (timing.mode === 'visual') {
+        binding.path = 'continue_timing.until';
+        return true;
+      }
+      if (timing.mode !== 'valid_answers' && !(timing.mode === 'slides' && timing.after === 'unlock')) return false;
+      if (timing.mode === 'valid_answers' && content && Array.isArray(content.components)) {
+        function hasAnswer(part) {
+          return !!(part && (part.internal_field || part.required || (Array.isArray(part.children) && part.children.some(hasAnswer))));
+        }
+        if (!content.components.some(hasAnswer)) return false;
+      }
+      binding.path = 'continue_timing.wait';
+      return true;
+    }
+    if (timing.mode !== 'visual') return false;
+    var select = field.querySelector('select');
     var validPartId = ${embedFn(isButtonPartId)};
     function addOption(id, label) {
       var option = document.createElement('option');

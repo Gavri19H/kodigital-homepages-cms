@@ -62,11 +62,15 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "Neutral", stored: "neutral" }, { option: "Brand", stored: "brand" }, { option: "Accent", stored: "accent" },
     ],
   }),
-  [picture + "/style/alignment"]: alignment,
+  // An unsized image uses its natural position. Centre must survive a save as an explicit alignment.
+  [picture + "/style/alignment"]: { ...alignment, absentOption: "Auto" },
   // W2-B: the width preset is design_overrides.size.width (content-schema.ts:589 s/m/l/full); Edge to edge is K6b-13
   // props.dyn.picture.edge_to_edge (l2/media.ts:234, drawn by l3/client/picture.ts:117). Picking one clears the other.
   // R6 M05: the width widget (widgets/r6/m05.ts) also stores Custom (drag the edge) as the measured custom_px.
   [picture + "/style/width"]: pictureWidthBinding(),
+  // The corresponding size widget owns the value for both the chips and number.
+  [picture + "/style/exact-width"]: pictureControl("width", "style/exact-width", []),
+  [picture + "/style/exact-height"]: pictureControl("height", "style/exact-height", []),
   [picture + "/animation/picture-motion"]: {
     ...imageKey("K7b-03"), absentOption: "None",
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],

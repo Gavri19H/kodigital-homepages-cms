@@ -1,8 +1,10 @@
 import { ensureDynamicRegistered } from "../dynamic";
+import { layoutFitCss } from "../dynamic/l3/layout-css";
 import { RATING_COLOURS } from "../dynamic/l6/rating";
 import { themedChartDefaults, VISUAL_PALETTE } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { themeLinkColour } from "../dynamic/theme-page";
+import { ownColourInk, resolveFunnelColour, type FunnelColour } from "./colour";
 import { getFunnelDesign } from "./registry";
 import {
   contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens,
@@ -231,20 +233,25 @@ function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>
 
   const checkout: Record<string, string> = {};
   // Read the checkout group's validated choices, including its defaults.
-  const checkoutRole = (field: string) => FUNNEL_TOKEN_ROLES.find(role =>
-    vars[`--lg-dyn-checkout-${field}`] === `var(--lg-dyn-role-${role})`);
+  const checkoutRole = (field: string): FunnelColour | undefined => {
+    const value = vars[`--lg-dyn-checkout-${field}`];
+    if (value && /^#[a-f0-9]{6}$/i.test(value)) return `own_${value.slice(1)}`;
+    return FUNNEL_TOKEN_ROLES.find(role => value === `var(--lg-dyn-role-${role})`);
+  };
   const badge = checkoutRole("badge");
   const crossed = checkoutRole("crossed-colour");
   if (badge && crossed) {
-    function onSurface(surface: FunnelTokenRole): string {
-      const fill = roles[surface];
+    function onSurface(surface: FunnelColour): string {
+      const ink = ownColourInk(surface);
+      if (ink) return ink;
+      const fill = resolveFunnelColour(roles, surface);
       if (contrastRatioAA(inks[`on-${surface}`]!, fill)?.passes) return `var(--lg-dyn-ink-on-${surface})`;
       // A1 Dark's best palette ink on its green accent reaches only 4.15:1.
       if (contrastRatioAA(inks.backdrop!, fill)?.passes) return "var(--lg-dyn-ink-backdrop)";
       return contrastRatioAA("#000", fill)?.passes ? "#000" : "#fff";
     }
-    function keepOrReplace(name: string, preferred: FunnelTokenRole, surface: FunnelTokenRole) {
-      if (contrastRatioAA(roles[preferred], roles[surface])?.passes === false) {
+    function keepOrReplace(name: string, preferred: FunnelColour, surface: FunnelColour) {
+      if (contrastRatioAA(resolveFunnelColour(roles, preferred), resolveFunnelColour(roles, surface))?.passes === false) {
         checkout[name] = onSurface(surface);
       }
     }
@@ -328,7 +335,7 @@ const cardNoneCss = '#lg-funnel-root .lg-card-panel[style*="background:transpare
 
 // Served after the theme sheet on a dynamic page only. The theme sheet keeps
 // the bytes pinned for the classic live funnels' themes.
-export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + columnsFitCss + cardNoneCss + answerFontCss;
+export const DYN_ANSWER_PAGE_CSS = cardSlotLayoutCss + columnsFitCss + cardNoneCss + answerFontCss + layoutFitCss;
 
 // On a phone a tap leaves :hover on the spot touched, so the answer under the
 // finger on the next screen looked picked (W2-D). A dyn page keeps the answer

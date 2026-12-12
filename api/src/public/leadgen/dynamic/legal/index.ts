@@ -4,6 +4,7 @@ import type { Env } from "../../../../env";
 import { resolvePickedLegalPageLinks } from "../../../../leadgen/branding";
 import type { PublicSiteVariables } from "../../../middleware";
 import { SAFE_HREF_RE } from "../../designs/frames";
+import { ownColourHex } from "../../designs/colour";
 import { escapeHtml } from "../../../../editor/sanitize";
 import { sanitizeFrameInlineHtml } from "../../../../lib/inline-sanitizer";
 import { isSafeLinkUrl, splitLinked } from "../l2/shared/linked-words";
@@ -78,7 +79,14 @@ export function register(): void {
     // never as literal tags. Plain copy keeps today's escaped text byte for byte.
     markup(value, node, html) {
       const raw = legalRaw(node);
-      if (node.type !== "LegalNote" || !hasLegalMarkup(raw) || "code" in settings(value, node)) return html;
+      const result = settings(value, node);
+      if ("code" in result) return html;
+      // Legal notes can have inline links, linked words from an older TextBlock,
+      // or disclosures. The script-free canvas does not load the links pack.
+      if (ownColourHex(result.link_colour)) {
+        html += '<style>.lg-legal[data-legal-link-colour^="own_"] :is(a,.lg-legal-link,[data-l2-link]){color:var(--lg-legal-link-colour)}</style>';
+      }
+      if (node.type !== "LegalNote" || !hasLegalMarkup(raw)) return html;
       const inner = noteInner(html);
       if (!inner || html.slice(inner.start, inner.end) !== escapeHtml(raw)) return html;
       return html.slice(0, inner.start) + sanitizeFrameInlineHtml(raw) + html.slice(inner.end);
@@ -112,6 +120,8 @@ export function register(): void {
       const attrs: Record<string, string> = {};
       if ("code" in result) return attrs;
       if (result.link_colour) attrs["data-legal-link-colour"] = result.link_colour;
+      const hex = ownColourHex(result.link_colour);
+      if (hex) attrs.style = "--lg-legal-link-colour:" + hex;
       if (result.links?.some(row => "url" in row)) {
         // frames.ts also imports the Worker registry. Send its canonical expression
         // with URL-bearing notes so the pack can run the same check in the browser.

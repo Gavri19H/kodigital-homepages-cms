@@ -64,6 +64,7 @@ registerInspectorWidget({
     var note = slot.querySelector('[data-m04-height-note]');
     if (!note) return;
     var value = slot.m04Value;
+    if (slot.picturePixels) slot.picturePixels.value = caption === M04_CUSTOM ? String(value.custom_px) : '';
     var text = '';
     if (caption === M04_CUSTOM) text = value.custom_px + ' px. Drag the bottom edge of the part on the canvas to change it.';
     else if (slot.m04Hint) text = 'Drag the bottom edge of the part on the canvas.';
@@ -240,6 +241,7 @@ registerInspectorWidget({
   window.__LG_INSPECTOR__.widget(M04_ID, {
     mount: function (slot, ctx) {
       slot.m04ControlId = ctx.controlId;
+      slot.setPicturePixels = function (value) { m04Edit(slot, value); };
       slot.addEventListener('click', function (event) {
         var button = event.target.closest('[data-insp-option]');
         if (!button || button.disabled || populating) return;
@@ -247,6 +249,7 @@ registerInspectorWidget({
         m04Last = slot;
         if (m04Active && m04Active.slot !== slot) m04Active = { slot: slot, qid: m04Active.qid, type: m04Active.type };
         if (caption === M04_CUSTOM) {
+          if (slot.picturePixels) { slot.picturePixels.focus(); return; }
           // Custom has no fixed value: the canvas drag supplies the pixels.
           if (m04Caption(slot.m04Value) !== M04_CUSTOM) { slot.m04Hint = true; m04Paint(slot); }
           m04Queue();

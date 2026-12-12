@@ -1,12 +1,29 @@
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { alignment, trust, partKey } from "./shared";
+import { bindings as textBindings } from "./part-text";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-trust";
 
+// The single-badge view is a TextBlock. Use the Text controls and their clearing rules here too.
+// Native TrustBar and LogoStrip parts have their own fields and never acquire TextBlock settings.
+const badgeText: Record<ControlId, Binding> = {};
+for (const suffix of [
+  "content/role", "content/text", "style/size", "style/exact-size", "style/weight", "style/line-height", "style/font",
+  "style/background", "style/box-colour", "style/box-strength", "style/box-width", "style/box-shape", "style/text-colour",
+]) {
+  const binding = textBindings["part-text/" + suffix];
+  if (binding?.kind !== "scalar") throw new Error("Expected a Text control for " + suffix);
+  badgeText[trust + "/" + suffix] = {
+    ...binding, forTypes: ["TextBlock"],
+    ...(binding.showIf && { showIf: { ...binding.showIf, control: trust + "/style/background" } }),
+  };
+}
+
 export const bindings: Record<ControlId, Binding> = {
   ...std(trust),
+  ...badgeText,
   [trust + "/content/show"]: {
     kind: "widget", widget: "r6-p06-3", config: { mode: "show" },
     covers: [trust + "/content/show"], owns: ["props.dyn.trust_look.show"],

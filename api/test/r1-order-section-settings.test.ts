@@ -8,15 +8,20 @@ import { Script } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
+import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-editor";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
-import { STUDIO_INSPECTOR_ENTRIES } from "../src/admin/leadgen/ui-section-studio";
+import { studioCanvasDocument, STUDIO_INSPECTOR_ENTRIES } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
+import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { parseSectionComponents, parseSectionDesignOverrides } from "../src/public/leadgen/config-dto";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/leadgen/dynamic/registry";
+import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import { miniDocument } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
@@ -107,6 +112,8 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
   }
   async function open(publicId: string) {
     const section = await request<Section>("/sections/" + publicId);
+    // ui-sections maps the parsed API field to the Studio model.
+    if (section.design_overrides_json) section.design_overrides = section.design_overrides_json;
     const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: publicId, live: true }, { entries: STUDIO_INSPECTOR_ENTRIES }));
     const groups: Record<string, unknown> = {};
     const window = { location: { search: "" }, __LG_STUDIO_DYN__: {
@@ -150,6 +157,69 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
       expect(JSON.stringify(ui.section)).toBe(json);
     }
     expect(writes.get()).toEqual(before);
+  });
+
+  it("R7 K2 · Walk 06 saves the centred position, reopens it and restores Top without touching timing", async () => {
+    const ui = await open(WALK_TIMER);
+    const row = "Vertical position";
+    const button = (panel: typeof ui, label: string) => panel.field(row).querySelector(`[data-insp-option="${label}"]`)!;
+    expect(button(ui, "Top").getAttribute("aria-pressed")).toBe("true");
+    expect(ui.client.collect(ui.section).changed).toBe(false);
+    button(ui, "Centre").click();
+    const changed = ui.client.collect(ui.section).record;
+    expect(changed.design_overrides).toEqual({ verticalAlign: "center" });
+    const saved = await save(WALK_TIMER, { design_overrides: changed.design_overrides });
+    expect(saved.design_overrides_json).toEqual(changed.design_overrides);
+    expect(saved.continue_timing).toEqual(ui.section.continue_timing);
+    const again = await open(WALK_TIMER);
+    expect(button(again, "Centre").getAttribute("aria-pressed")).toBe("true");
+    expect(again.client.collect(again.section).changed).toBe(false);
+    button(again, "Top").click();
+    expect(again.client.collect(again.section).record.design_overrides).not.toHaveProperty("verticalAlign");
+  });
+
+  it.each([
+    [WALK_TIMER, ['data-lg-vertical="center"', "font-size:60px", "font-weight:700"]],
+    ["lgs_01M99DNSEEDA13P9X3YTBNG9EN", ["font-size:26px", "font-weight:900", "font-size:14.5px", "font-weight:600"]],
+    ["lgs_01M9B0AAP38RV7EQFKS6RXQFDM", ["--lg-dyn-number-size:72px", "--lg-dyn-number-weight:800", "36</span> million"]],
+  ] as const)("R7 K2 · saved %s reaches the visitor, initial canvas, mobile and desktop preview and Play", async (id, expected) => {
+    const original = await request<Section>("/sections/" + id);
+    const content = original.content_json as LeadgenSectionContent;
+    const parts = content.components;
+    if (id === WALK_TIMER) {
+      parts[1]!.props!.dyn = {
+        count_up: { seconds: 2, in_turn: true, speed: "steady" }, text_look: { size_px: 60, weight: "bold" },
+      };
+    } else if (parts[0]!.type === "QuestionHeadline") {
+      parts[0]!.props = { ...parts[0]!.props, dyn: { title_appearance: { size_px: 26 }, text_look: { weight: "black" } } };
+      parts[2]!.props!.choice_text = { size_px: 14.5, emphasis: "semi_bold" };
+    } else {
+      parts[3] = parseSectionComponents(JSON.stringify({ components: [{ type: "BigNumber", question_id: "stat", props: {
+        number: { num: 36 }, after: " million", look: "plain", label: "users have chosen us",
+        dyn: { highlight_style: { number_size_px: 72, number_weight: "extra_bold" } },
+      } }] }))[0]!;
+    }
+    const saved = await save(id, { content, ...(id === WALK_TIMER && { design_overrides: { verticalAlign: "center" } }) });
+    expect(saved.content_json).toEqual(content);
+    const section = db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(id) as LeadgenSectionRow;
+    const design = getFunnelDesign();
+    const ctx = { headline_text: section.headline_text, subheadline_text: section.subheadline_text,
+      design_overrides: parseSectionDesignOverrides(section.design_overrides_json) ?? undefined };
+    const documents = [
+      renderVariantSectionsHtml([{ section, position: 0 }], design, null),
+      studioCanvasDocument(saved.content_json as LeadgenSectionContent, design, ctx),
+    ];
+    for (const viewport of ["mobile", "desktop"]) {
+      const response = await dispatch(api + "/sections/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...ctx, content_json: saved.content_json, viewport, runtime: true, section_public_id: id }),
+      });
+      expect(response.status).toBe(200);
+      const { preview } = await response.json() as { preview: { html: string; events_html: string } };
+      documents.push(preview.html, preview.events_html);
+      if (id === WALK_TIMER) expect(preview.events_html.includes('"speed":"steady"')).toBe(true);
+    }
+    for (const html of documents) for (const fragment of expected) expect(html.includes(fragment), fragment).toBe(true);
   });
 
   it("Parts appear: One after another writes only dyn.reveal, the gap is kept, and All at once removes it", async () => {

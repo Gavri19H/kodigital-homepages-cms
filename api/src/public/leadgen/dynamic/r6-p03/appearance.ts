@@ -1,10 +1,23 @@
-import { FUNNEL_TOKEN_ROLES } from "../../designs/theme";
+import { FUNNEL_TOKEN_ROLES, ownColourHex, type FunnelColour } from "../../designs/colour";
 
 export const fieldLooks = ["label_above", "label_inside", "box", "underline"] as const;
 // The part types whose props.dyn.field_appearance P03 validates and draws (P04 owns the group's other types).
 export const textInputs = ["EmailInputQuestion", "PhoneInputQuestion", "FreeTextQuestion"] as const;
 export const p03FieldTypes: readonly string[] = [...textInputs, "NumberInputQuestion", "NumberRangeQuestion"];
-export type Appearance = { look?: typeof fieldLooks[number]; icon_colour?: string; live_line_icon?: string };
+export type Appearance = {
+  look?: typeof fieldLooks[number]; icon_colour?: string; live_line_icon?: string;
+  underline_weight?: number; underline_colour?: FunnelColour;
+  unit_position?: "beside" | "below"; unit_size?: number; unit_colour?: FunnelColour;
+};
+
+// Restores the sides and top when the theme uses an underline. Applies to bare fields too.
+export const boxedFieldCss = `
+:is(input,textarea).lg-input[data-p03-look="box"]:not([data-component-type="NumberInputQuestion"]) {
+  border-style:solid; border-width:max(1px,var(--lg-dyn-shape-border-width,2px));
+  border-radius:var(--lg-dyn-shape-radius,var(--lg-radius-md,12px))!important;
+  background-color:var(--lg-dyn-role-card_background,var(--lg-role-card_background,#fff))
+}
+`;
 
 // The hydrated element of a text question is its input. The label and leading icon are siblings.
 // Use the same selectors in the script-free canvas and in the visitor's lazy stylesheet.
@@ -21,12 +34,52 @@ ${label("label_inside")}:has(> .lg-label) :is(input.lg-input,textarea.lg-input) 
 :is([data-p03-look="box"],[data-p03-look="label_above"]) + .l2-number .lg-input { font-size:max(16px,1em); font-weight:inherit; text-align:start }
 [data-p03-line-icon] { display:inline-flex; align-items:center; margin-inline-end:.4em; vertical-align:middle }
 [data-p03-line-icon] svg { width:1.15em; height:1.15em }
-` + FUNNEL_TOKEN_ROLES.map(role => {
+` + FUNNEL_TOKEN_ROLES.map(role => iconCss(role, `var(--lg-dyn-role-${role})`)).join("");
+
+// R7 K4 number field looks (underline, unit label). Kept apart so fields without them keep their drawn bytes
+// (R7-INT: the classic Studio canvas of a text field is unchanged); only number fields add these rules.
+export const numberAppearanceCss = `
+input.lg-input[data-component-type="NumberInputQuestion"][data-p03-look="underline"],
+.l2-number[data-p03-look="underline"] .l2-digits input.lg-input {
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-bottom:var(--lg-line-weight,2px) solid var(--lg-line-colour,var(--lg-field-border,currentColor))!important;
+  padding-inline:0;text-align:center;font-size:var(--lg-dyn-number-size,2.5rem);font-weight:700;min-width:0;max-width:100%
+}
+input.lg-input[data-p03-look="underline"][aria-invalid=true],
+.lg-input[aria-invalid=true] + .l2-number[data-p03-look="underline"] .lg-input {
+  --lg-line-colour:var(--lg-dyn-role-error,var(--lg-error))
+}
+.l2-number[data-p03-look="underline"] [data-l2-units]:not([data-l2-units=text_links]) {
+  background:var(--lg-dyn-role-surface_wash,#f0f4f8);font-size:13px;font-weight:700;padding:4px;border-radius:999px
+}
+.l2-number[data-p03-look="underline"] [data-l2-unit] { min-width:5rem;min-height:36px }
+.l2-number[data-p03-look="underline"] .l2-digits { margin-block-start:2rem }
+.l2-number .l2-digits .l2-unit-label { font-size:var(--lg-unit-size,inherit);color:var(--lg-unit-colour,inherit);font-weight:600 }
+.l2-number[data-unit-position] .l2-digits { align-items:center }
+.l2-number[data-unit-position=beside] .l2-digits { flex-wrap:nowrap;justify-content:var(--lg-unit-align,flex-start) }
+.l2-number[data-unit-position=beside] .l2-digits input.lg-input { flex:0 1 140px;width:140px;max-width:100%;margin:0 }
+.l2-number[data-unit-position=beside] .l2-digits input:is([data-l2-proxy=ft],[data-l2-proxy=in]) { flex-basis:80px;width:80px }
+.l2-number[data-unit-position=beside] .l2-digits [data-l2-proxy=in] { margin-inline-start:.75rem }
+.l2-number[data-unit-position=below] .l2-digits { display:grid;grid-auto-columns:minmax(0,1fr);grid-template-rows:auto auto;grid-auto-flow:column }
+.l2-number[data-unit-position=below] .l2-digits input { grid-row:1;width:100% }
+.l2-number[data-unit-position=below] .l2-unit-label { grid-row:2 }
+.l2-number[data-l2-look=big][data-unit-position=beside] .l2-digits input {
+  background:transparent;border:0;text-align:end;padding-inline:0;width:3ch;flex-basis:3ch
+}
+`;
+
+// An input cannot pass a variable to a sibling icon. Use the same scoped
+// selector for a saved custom colour in the pack and the script-free canvas.
+export function ownIconCss(colour?: string): string {
+  const hex = ownColourHex(colour);
+  return colour && hex ? iconCss(colour, hex) : "";
+}
+
+function iconCss(role: string, ink: string): string {
   const marker = `[data-p03-ink="${role}"]`;
-  const ink = `var(--lg-dyn-role-${role})`;
   return `
 .lg-field-box:has(${marker}) > .lg-field-icon { color:${ink} }
 ${marker} :is(.lg-range-handle,.lg-range-radial-handle) { background:${ink} !important }
 ${marker} :is(.lg-range-stepper-btn,.lg-range-currency,.lg-range-handle svg) { color:${ink} }
 `;
-}).join("");
+}

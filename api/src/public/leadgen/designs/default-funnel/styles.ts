@@ -20,6 +20,8 @@
 // leak into the surrounding admin/page CSS.
 
 import type { DefaultFunnelDesign } from "./tokens";
+import { boxedFieldCss } from "../../dynamic/r6-p03/appearance";
+import { lookCss } from "../../dynamic/l4/shared/button-css";
 import { mediaUrl } from "../../../view-models/media-url";
 // v2.5 (13 §13.1): the theme module's widened design (EffectiveFunnelDesign =
 // the SAME FunnelDesign structure with resolved/scaled leaf values) + the role
@@ -791,6 +793,42 @@ export function stuckLayoutResetCss(breakpoints: { desktopMin: string }): string
   return `@container lg-page (min-width: ${breakpoints.desktopMin}){` +
     "#lg-funnel-root .lg-frame-slot .lg-question-card [data-lg-stick] :is(.lg-columns,.lg-grid-container)" +
     "{width:auto;margin-inline:0}}";
+}
+
+// Dynamic pages only. Keyboard interaction restores the normal :focus-visible
+// rules, including when the first choice was focused by the engine on entry.
+export const dynamicControlCss = `
+#lg-funnel-root :is(.lg-btn,.lg-card,[data-lg-choice],button,[data-l2-link],.lg-legal a){-webkit-tap-highlight-color:transparent}
+#lg-funnel-root:not([data-lg-keyboard]) [data-lg-choice]:focus-visible{outline:none}
+`;
+
+// A transform animation makes the screen a containing block for fixed children.
+// Keep its fade while the button is pinned. The fade lives outside the button so
+// a timer's overflow clip and a disabled button's opacity never affect it.
+const bottomButton = ':is([data-lg-pin="bottom"],[data-lg-pin][data-lg-stick-fixed="bottom"])';
+const pinnedButtonCss = `
+:is(#lg-funnel-root,.lg-preview) [data-lg-pin="bottom"]:not([data-lg-stick-fixed]){position:fixed!important;z-index:20;left:var(--lg-stick-left,0px);width:var(--lg-stick-width,100%);max-width:none;margin:0;bottom:calc(var(--lg-space-sm,.5rem) + env(safe-area-inset-bottom,0px))}
+:is(#lg-funnel-root,.lg-preview) [data-lg-pin="bottom"][data-l4-width="fit"]:not([data-lg-stick-fixed]){right:0;margin-inline:auto;width:fit-content;max-width:var(--lg-stick-width,100%)}
+[data-lg-pin="bottom_after_first"]:not([data-lg-stick-fixed]){display:none!important}
+@keyframes lg-pin-screen{from{opacity:var(--lg-dyn-motion-screen-opacity,0)}to{opacity:1}}
+@keyframes lg-pin-part{from{opacity:var(--lg-dyn-motion-from-opacity,0)}to{opacity:1}}
+[data-lg-screen-in]:has(${bottomButton}){transform:none!important;animation-name:lg-pin-screen}
+[data-lg-motion="in"]:has(${bottomButton}){transform:none!important;animation-name:lg-pin-part}
+:is(#lg-funnel-root,.lg-preview) ${bottomButton}[data-lg-pin-sizing="inset"]{--lg-pin-max:448px}
+:is(#lg-funnel-root,.lg-preview) ${bottomButton}[data-lg-pin-sizing]{
+  --lg-pin-width:min(var(--lg-pin-max,var(--lg-stick-width,100%)),max(0px,calc(100% - 2 * var(--lg-pin-inset,0px))));
+  left:0!important;right:0!important;margin-inline:auto!important;width:var(--lg-pin-width)!important;max-width:none!important;
+  bottom:calc(var(--lg-stick-offset,0px) + var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + env(safe-area-inset-bottom,0px))!important}
+:is(#lg-funnel-root,.lg-preview) ${bottomButton}[data-lg-pin-sizing][data-l4-width="fit"]{width:fit-content!important;max-width:var(--lg-pin-width)!important}
+:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"]))::before{
+  content:"";position:fixed;z-index:19;pointer-events:none;inset:auto 0 0;height:calc(var(--lg-fade-height,80px) + 32px);background:linear-gradient(transparent,#fff 32px)}
+`;
+
+// The script-free Studio canvas needs the same rules as a visitor's first paint.
+export function dynamicPartCss(packs: readonly string[]): string {
+  return (packs.includes("l4") ? lookCss : "") + (packs.includes("l3-stick") ? pinnedButtonCss : "") +
+    (packs.includes("l5") ? '[data-lg-picture-pop][data-lg-motion="in"]{--lg-dyn-motion-from:scale(0)!important}' : "") +
+    (packs.includes("r6-p03") ? boxedFieldCss : "");
 }
 
 // tokens → the full scoped chrome stylesheet for one funnel design. `scope`
@@ -1803,7 +1841,14 @@ export function funnelChromeCss(
   };
   out.push(
     rule(`${scope} .lg-btn`, btnBase),
-    rule(`${scope} .lg-btn:hover`, { background: primaryButton.hoverBackground }),
+    // Explicitly follow the button's own background, including a part-level override.
+    // Keep the old selector and value byte-for-byte on unedited funnels.
+    "buttonHover" in design && design.buttonHover
+      ? rule(`${scope} .lg-btn:is(:hover,:active)`, {
+          background: design.buttonHover === "same" ? `var(--lg-btn-bg, ${primaryButton.background})`
+            : `color-mix(in srgb,var(--lg-btn-bg, ${primaryButton.background}) 88%,black)`,
+        })
+      : rule(`${scope} .lg-btn:hover`, { background: primaryButton.hoverBackground }),
     rule(`${scope} .lg-btn:active`, { transform: "scale(0.98)" }),
     rule(`${scope} .lg-btn:disabled, ${scope} .lg-btn[aria-disabled="true"]`, {
       opacity: primaryButton.disabledOpacity,

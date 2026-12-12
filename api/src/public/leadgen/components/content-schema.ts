@@ -13,12 +13,15 @@
 // against Offers (answer→payload mapping) are a Stage-B/handler concern —
 // this validator is content-internal only.
 
+import { isFunnelColour, type FunnelColour } from "../designs/colour";
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
 import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
 import { validateTypedQuestionProps } from "../dynamic/r6-p03/question-props";
+import { PICTURE_PX_MAX } from "../dynamic/r6-p05/picture-size";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
+import { isTextSizePx } from "./typography";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
 import type { LeadgenConditionOp, LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // P1b (register PC-11): the leading-icon enum's name vocabulary is sourced
@@ -183,8 +186,6 @@ export const LEADGEN_THEME_ROLES = FUNNEL_TOKEN_ROLES;
 
 export type LeadgenThemeRole = (typeof LEADGEN_THEME_ROLES)[number];
 
-const THEME_ROLE_SET: ReadonlySet<string> = new Set(LEADGEN_THEME_ROLES);
-
 // The curated override keys whose VALUE is a color (per how presets.ts
 // consumes them: featureColor → categoryLabel color, rangeColor → range fill
 // background-color, iconColor → card icon color, buttonBackground →
@@ -215,7 +216,7 @@ const COLOR_TYPED_KEY_SET: ReadonlySet<string> = new Set(COLOR_TYPED_OVERRIDE_KE
 const LEGACY_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 
 function isValidColorOverrideValue(value: unknown): boolean {
-  return typeof value === "string" && (THEME_ROLE_SET.has(value) || LEGACY_HEX_RE.test(value));
+  return typeof value === "string" && (isFunnelColour(value) || LEGACY_HEX_RE.test(value));
 }
 
 // ---------------------------------------------------------------------------
@@ -536,6 +537,16 @@ export function resolveDateBound(raw: unknown, todayIso: string): string | null 
   return base.toISOString().slice(0, 10);
 }
 
+// The author stores a relative week count. Resolve it against the same UTC day as the two date limits.
+export function defaultDate(props: Record<string, unknown>, todayIso: string): string | undefined {
+  const weeks = (props.dyn as { date_look?: { default_weeks?: unknown } } | undefined)?.date_look?.default_weeks;
+  if (typeof weeks !== "number" || !Number.isInteger(weeks) || weeks < 0 || weeks > 9999) return;
+  const date = resolveDateBound("+" + weeks + "w", todayIso);
+  const min = resolveDateBound(props.min, todayIso);
+  const max = resolveDateBound(props.max, todayIso);
+  if (date && (!min || date >= min) && (!max || date <= max)) return date;
+}
+
 // §5.3/§8.5b — the TextBlock `role` enum (TextBlock only).
 export const LEADGEN_TEXT_BLOCK_ROLES = [
   "heading",
@@ -595,9 +606,11 @@ export const LEADGEN_SIZE_HEIGHT_PRESETS = ["small", "medium", "large"] as const
 export type LeadgenSizeHeightPreset = (typeof LEADGEN_SIZE_HEIGHT_PRESETS)[number];
 const SIZE_HEIGHT_PRESET_SET: ReadonlySet<string> = new Set(LEADGEN_SIZE_HEIGHT_PRESETS);
 
+// Only an ImageBlock may opt into whole pixels. Existing canvas drags and
+// field sizes still have their original minimums and 4 px grid.
 export interface LeadgenSizeOverride {
-  width?: LeadgenSizeWidthPreset | { custom_px: number };
-  height?: LeadgenSizeHeightPreset | { custom_px: number };
+  width?: LeadgenSizeWidthPreset | { custom_px: number; exact?: true };
+  height?: LeadgenSizeHeightPreset | { custom_px: number; exact?: true };
 }
 
 // §7.1 bullet 3 (binding): "stored value = the drag's measured content-box
@@ -789,6 +802,7 @@ const PLACEMENT_EXCLUDED_TYPE_SET: ReadonlySet<string> = new Set(LEADGEN_PLACEME
 // field is the EXACT `LeadgenSizeOverride["width"]` union (s/m/l/full or
 // {custom_px}) — one width vocabulary, one resolver (resolveSizeAxis).
 export interface LeadgenPlacementLayout {
+  mobile?: "keep";
   row?: string;
   align?: LeadgenPlacementAlign;
   width?: LeadgenSizeWidthPreset | { custom_px: number };
@@ -796,7 +810,7 @@ export interface LeadgenPlacementLayout {
   nudge_y?: number;
 }
 
-const PLACEMENT_LAYOUT_KEYS = ["row", "align", "width", "nudge_x", "nudge_y"] as const;
+const PLACEMENT_LAYOUT_KEYS = ["row", "mobile", "align", "width", "nudge_x", "nudge_y"] as const;
 const PLACEMENT_LAYOUT_KEY_SET: ReadonlySet<string> = new Set(PLACEMENT_LAYOUT_KEYS);
 
 // ---------------------------------------------------------------------------
@@ -853,19 +867,20 @@ const CHOICE_TEXT_SIZE_SET: ReadonlySet<string> = new Set(LEADGEN_CHOICE_TEXT_SI
 // families (Buttons, Icon / Image cards, Yes / No, Multi-select — the types the
 // §6.2 matrix gives a selected-state marker). Closed values only, the SAME
 // rules the per-choice style uses for the shared keys (text color role OR
-// off-theme #hex, never both; emphasis normal|strong). Every key optional; an
+// off-theme #hex, never both). Answer text also offers Semi-bold and an exact size. An
 // absent bag (every Section saved before X07) validates and renders exactly as
 // before. Precedence at render: a choice's own style (align, text color,
 // emphasis) > this bag > the theme.
 export interface LeadgenChoiceText {
   align?: LeadgenChoiceTextAlign;
-  text_color_role?: LeadgenThemeRole;
+  text_color_role?: FunnelColour;
   text_color_hex?: string;
-  emphasis?: LeadgenChoiceEmphasis;
+  emphasis?: LeadgenChoiceEmphasis | "semi_bold";
   size?: LeadgenChoiceTextSize;
+  size_px?: number;
 }
 
-const CHOICE_TEXT_KEYS = ["align", "text_color_role", "text_color_hex", "emphasis", "size"] as const;
+const CHOICE_TEXT_KEYS = ["align", "text_color_role", "text_color_hex", "emphasis", "size", "size_px"] as const;
 const CHOICE_TEXT_KEY_SET: ReadonlySet<string> = new Set(CHOICE_TEXT_KEYS);
 
 // The operator's own control names for the "Answer text" keys (the Studio's
@@ -876,6 +891,7 @@ const CHOICE_TEXT_KEY_LABELS: Readonly<Record<(typeof CHOICE_TEXT_KEYS)[number],
   text_color_hex: "Custom text color",
   emphasis: "Text weight",
   size: "Text size",
+  size_px: "Exact answer text size",
 };
 
 export interface LeadgenChoiceStyle {
@@ -885,11 +901,11 @@ export interface LeadgenChoiceStyle {
   size?: LeadgenChoiceSizePreset | { custom_px: number };
   // RESTING background — a theme color role (the 14-role funnel vocabulary,
   // §9.1) …
-  color_role?: LeadgenThemeRole;
+  color_role?: FunnelColour;
   // … OR a deliberate OFF-THEME #hex escape (mutually exclusive with color_role).
   color_hex?: string;
   // Label color (legibility against a custom background) — role or off-theme #hex.
-  text_color_role?: LeadgenThemeRole;
+  text_color_role?: FunnelColour;
   text_color_hex?: string;
   // Font-weight step.
   emphasis?: LeadgenChoiceEmphasis;
@@ -2045,6 +2061,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   },
   Stack: {
     direction: enumSpec(LEADGEN_STACK_DIRECTIONS),
+    mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
     background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
@@ -2069,6 +2086,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     background: enumSpec(LEADGEN_CARD_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
     radius: enumSpec(LEADGEN_PANEL_RADII),
+    round_corners: enumSpec(["top"]),
     padding: enumSpec(LEADGEN_PANEL_PADDINGS),
   },
   BackgroundPanel: {
@@ -2332,6 +2350,7 @@ function validateSizeOverride(
   value: unknown,
   path: string,
   push: (code: SectionContentErrorCode, path: string, message: string) => void,
+  picture = false,
 ): void {
   if (!isRecord(value)) {
     push("invalid_size_override", path, "Size is a Width and a Height. Set one of those, or clear the size.");
@@ -2346,7 +2365,16 @@ function validateSizeOverride(
       );
     }
   }
-  if (value["width"] !== undefined) {
+  const exactPixels = (axis: "width" | "height"): boolean => {
+    const size = value[axis];
+    if (!picture || !isRecord(size) || size.exact !== true) return false;
+    const px = size.custom_px;
+    if (Object.keys(size).length !== 2 || typeof px !== "number" || !Number.isInteger(px) || px < 1 || px > PICTURE_PX_MAX) {
+      push("invalid_size_override", `${path}.${axis}`, `Enter a whole picture ${axis} between 1 and ${PICTURE_PX_MAX} pixels.`);
+    }
+    return true;
+  };
+  if (value["width"] !== undefined && !exactPixels("width")) {
     validateSizeAxis(
       value["width"],
       `${path}.width`,
@@ -2358,7 +2386,7 @@ function validateSizeOverride(
       push,
     );
   }
-  if (value["height"] !== undefined) {
+  if (value["height"] !== undefined && !exactPixels("height")) {
     validateSizeAxis(
       value["height"],
       `${path}.height`,
@@ -2382,6 +2410,7 @@ function validateDesignOverridesBag(
   overrides: unknown,
   base: string,
   push: (code: SectionContentErrorCode, path: string, message: string) => void,
+  picture = false,
 ): void {
   if (!isRecord(overrides)) {
     push(
@@ -2402,7 +2431,7 @@ function validateDesignOverridesBag(
       // v3.1 §7.2 — the one object-shaped curated key; never CSS/color
       // typed, so it takes its own dedicated branch ahead of the
       // scalar-only checks below.
-      validateSizeOverride(value, `${base}.design_overrides.size`, push);
+      validateSizeOverride(value, `${base}.design_overrides.size`, push, picture);
     } else if (key === "corners") {
       if (typeof value !== "string" || !NODE_CORNERS_SET.has(value)) {
         push(
@@ -2504,7 +2533,7 @@ function validatePlacementLayout(
   // The Button's "Width in its row" and "Side by side with the next part" (R6 C-13) and its "Fine-tune position"
   // (R6 C-26: nudge_x / nudge_y, drawn by the Continue slot too) go through the shared checks below.
   const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length >= 1
-    && layoutKeys.every(key => (key === "width" || key === "row" || key === "nudge_x" || key === "nudge_y")
+    && layoutKeys.every(key => (key === "width" || key === "row" || key === "mobile" || key === "nudge_x" || key === "nudge_y")
       && value[key] !== undefined);
   if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
@@ -2521,6 +2550,9 @@ function validatePlacementLayout(
         `'${key}' is not a placement setting. Remove it — placement is ${orList(PLACEMENT_LAYOUT_KEYS.map(leadgenControlLabel))}.`,
       );
     }
+  }
+  if (value["mobile"] !== undefined && (value["mobile"] !== "keep" || value["row"] === undefined)) {
+    push("invalid_placement", `${path}.mobile`, "Keep side by side on phones is only available for parts in a row.");
   }
   if (value["row"] !== undefined) {
     const row = value["row"];
@@ -2734,14 +2766,13 @@ function validateChoiceText(
     }
   }
   validateChoiceColorPair(value["text_color_role"], value["text_color_hex"], path, "text_color", push);
-  if (value["emphasis"] !== undefined) {
+  if (value["emphasis"] !== undefined && value["emphasis"] !== "semi_bold") {
     if (typeof value["emphasis"] !== "string" || !CHOICE_EMPHASIS_SET.has(value["emphasis"])) {
-      push(
-        "invalid_choice_style",
-        `${path}.emphasis`,
-        `Answer text 'Text weight' must be one of: ${orList(LEADGEN_CHOICE_EMPHASES)}. Pick one of those.`,
-      );
+      push("invalid_choice_style", `${path}.emphasis`, "Choose Regular, Semi-bold or Bold for Answer text weight.");
     }
+  }
+  if (value["size_px"] !== undefined && !isTextSizePx(value["size_px"])) {
+    push("invalid_choice_style", `${path}.size_px`, "Choose an exact answer text size from 8 to 144 px.");
   }
   if (value["size"] !== undefined) {
     if (typeof value["size"] !== "string" || !CHOICE_TEXT_SIZE_SET.has(value["size"])) {
@@ -2830,7 +2861,7 @@ function validateChoiceColorPair(
       `'${roleLabel}' and '${hexLabel}' are mutually exclusive — set exactly one. Clear the other.`,
     );
   }
-  if (role !== undefined && (typeof role !== "string" || !THEME_ROLE_SET.has(role))) {
+  if (role !== undefined && !isFunnelColour(role)) {
     // P8-6 Q7 (M5 jargon sweep): labelled the same way as the
     // design_overrides color-role message above (funnelTokenRoleLabel).
     push(
@@ -4871,7 +4902,7 @@ export function validateSectionContent(
 
     // design_overrides: curated keys only; token/scalar values, never CSS.
     if (raw["design_overrides"] !== undefined) {
-      validateDesignOverridesBag(raw["design_overrides"], base, push);
+      validateDesignOverridesBag(raw["design_overrides"], base, push, type === "ImageBlock");
     }
 
     // v3.1 §8.3 top-level `required` (the repo's REAL mechanism — see the

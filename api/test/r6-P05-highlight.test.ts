@@ -88,6 +88,8 @@ function open(node: Part, options: { sectionsList?: boolean; fetch?: (url: strin
 const styleCases = [
   ["number-size", "number_size", "extra_large", "Extra large", "Large", "large"],
   ["number-weight", "number_weight", "regular", "Regular", "Bold", "bold"],
+  ["number-weight", "number_weight", "semi_bold", "Semi-bold", "Black", "black"],
+  ["number-weight", "number_weight", "black", "Black", "Extra bold", "extra_bold"],
   ["label-position", "label_position", "above", "Above the number", "Beside it", "beside"],
   ["tile-labels", "tile_labels", "caps_spaced", "CAPITALS, spaced", "Aa", "normal"],
   ["number-colour", "number_colour", "accent", "accent", "success", "success"],

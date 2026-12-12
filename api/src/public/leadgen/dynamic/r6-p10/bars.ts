@@ -1,4 +1,4 @@
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { parseVarRef } from "../shared/variables";
 
 export interface BarChartOptions {
@@ -9,9 +9,9 @@ export interface BarChartOptions {
   bar_max?: number;
   bar_min?: number;
   bar_colour?: "one" | "position" | "per_bar";
-  bar_ends?: { first?: FunnelTokenRole; last?: FunnelTokenRole };
+  bar_ends?: { first?: FunnelColour; last?: FunnelColour };
   bar_thickness?: "thin" | "medium" | "thick";
-  lit_colour?: FunnelTokenRole;
+  lit_colour?: FunnelColour;
 }
 
 function between(value: unknown, minimum: number, maximum: number): value is number {
@@ -23,7 +23,7 @@ function barCount(value: unknown): boolean {
 function colourEnds(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = Object.entries(value);
-  return entries.length > 0 && entries.every(([key, role]) => (key === "first" || key === "last") && isFunnelTokenRole(role));
+  return entries.length > 0 && entries.every(([key, role]) => (key === "first" || key === "last") && isFunnelColour(role));
 }
 const bars = ["bars"] as const;
 export const barFields = {
@@ -36,5 +36,5 @@ export const barFields = {
   bar_colour: { kinds: bars, valid: (v: unknown) => v === "one" || v === "position" || v === "per_bar" },
   bar_ends: { kinds: bars, valid: colourEnds },
   bar_thickness: { kinds: bars, valid: (v: unknown) => v === "thin" || v === "medium" || v === "thick" },
-  lit_colour: { kinds: ["cycle"] as const, valid: isFunnelTokenRole },
+  lit_colour: { kinds: ["cycle"] as const, valid: isFunnelColour },
 };

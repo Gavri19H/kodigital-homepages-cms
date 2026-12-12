@@ -2,6 +2,7 @@
 // part-text Size / Weight / Alignment, part-legal Size / Alignment and part-highlight Panel colour.
 // Nodes are the walk funnel's stored shapes (live /lg/walk screen 06 body and heading TextBlocks, a
 // legal TextBlock line, a Solid panel stat). Absent settings keep today's bytes; untouched save writes nothing.
+import { escapeHtml } from "../src/editor/sanitize";
 import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -73,7 +74,7 @@ describe("Text part Size, Weight and Alignment on the text itself", () => {
     expect(errors(body({ align }))).toEqual([]);
     expect(rootStyle(body({ align }))).toBe(`color:#7A90AB;text-align:${align}`);
     expect(rootStyle(heading({ align, size: "large", weight: "bold" })))
-      .toMatch(new RegExp(`;font-weight:700;font-size:1.25rem;text-align:${align}$`));
+      .toBe(`font-family:${escapeHtml(design.headline.fontFamily)};color:#0F1F3D;font-weight:700;font-size:max(1.25rem,1.5em);text-align:${align}`);
   });
 
   it("absent, Role and an empty look keep today's bytes and publish nothing", () => {
@@ -89,7 +90,9 @@ describe("Text part Size, Weight and Alignment on the text itself", () => {
   it("refuses values the catalogue does not offer, on the saved field", () => {
     expect(errors(body({ size: "huge" }))).toEqual(["dyn.text_look.size"]);
     expect(errors(body({ size: "extra_small" }))).toEqual(["dyn.text_look.size"]);
-    expect(errors(body({ weight: "extra_bold" }))).toEqual(["dyn.text_look.weight"]);
+    expect(errors(body({ weight: "extra_bold" }))).toEqual([]);
+    expect(rootStyle(body({ weight: "extra_bold" }))).toBe("color:#7A90AB;font-weight:800");
+    expect(errors(body({ weight: "bolder" }))).toEqual(["dyn.text_look.weight"]);
     expect(errors(body({ align: "justify" }))).toEqual(["dyn.text_look.align"]);
     expect(html(body({ size: "huge", align: "justify" }))).toBe(html(body()));
     const sub = { type: "Subheadline", question_id: "q_bound_subheadline", props: { text: "x", dyn: { text_look: { size: "small", align: "center" } } } };

@@ -1,15 +1,16 @@
 import { parseVarRef, type VarRef } from "../shared/variables";
 
-const looks = ["numbered", "dots", "bar", "segments", "down_page"] as const;
+const looks = ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"] as const;
 const maxStepTextLength = 120;
 export type ProgressLook = (typeof looks)[number];
 export type InPageProgressProps = {
   look?: ProgressLook;
   current?: number;
   size?: "small" | "medium";
-  labels?: "under" | "hidden";
+  labels?: "under" | "above" | "hidden";
   done_steps?: "tick" | "filled" | "number";
   step_texts?: string[];
+  step_names?: string[];
   current_step_from?: "screens" | "value" | "fixed";
   current_step_value?: VarRef;
   fills_current_step?: "on_open" | "at_once";
@@ -44,7 +45,7 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
       if (look) result.look = look;
       else issues.push({
         path: "props.look", code: "invalid_progress_look",
-        message: "Choose Numbered, Dots, Bar, Segments or Down the page.",
+        message: "Choose Numbered, Filled circles, Dots, Bar, Segments or Down the page.",
       });
     } else if (key === "done_steps") {
       if (value === "tick" || value === "filled" || value === "number") result.done_steps = value;
@@ -52,6 +53,12 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
         path: "props.done_steps", code: "invalid_progress_done_steps",
         message: "Choose Tick, Filled or Number stays for done steps.",
       });
+    } else if (key === "step_names") {
+      if (Array.isArray(value) && value.length <= 8 && [...value].every(name =>
+        typeof name === "string" && name.trim() && name.length <= maxStepTextLength)) {
+        result.step_names = [...value];
+      } else issues.push({ path: "props.step_names", code: "invalid_progress_names",
+        message: "Enter up to 8 step names, each between 1 and 120 characters." });
     } else if (key === "step_texts") {
       const texts: unknown[] | undefined = Array.isArray(value) && value.length <= 8 ? [...value] : undefined;
       if (!texts || !texts.every(text => typeof text === "string")) {
@@ -74,8 +81,8 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
       if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 8) result.current = value;
       else issues.push({ path: "props.current", code: "invalid_progress_step", message: "Pick one of the eight steps." });
     } else if (key === "labels") {
-      if (value === "under" || value === "hidden") result.labels = value;
-      else issues.push({ path: "props.labels", code: "invalid_progress_labels", message: "Choose Under the steps or Hidden." });
+      if (value === "under" || value === "above" || value === "hidden") result.labels = value;
+      else issues.push({ path: "props.labels", code: "invalid_progress_labels", message: "Choose Under the steps, Above the steps or Hidden." });
     } else if (key === "size") {
       if (value === "small" || value === "medium") result.size = value;
       else issues.push({ path: "props.size", code: "invalid_progress_size", message: "Choose Small or Medium." });

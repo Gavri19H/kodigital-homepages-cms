@@ -1,7 +1,8 @@
+import { exactTextSize } from "../typography";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
-import type { EntrySpecPart } from "./shared";
+import { answerEdges, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-multi-select";
@@ -111,15 +112,14 @@ const bindings: Record<ControlId, Binding> = {
   [control("style/gap-between-answers")]: existing("design_overrides.gridGap", "ui-section-studio.ts:1849", {
     valueMap: options({ "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
   }),
-  [control("style/border")]: existing("design_overrides.border_color", "components/content-schema.ts:565", {
-    absentOption: "Theme", valueMap: options({ Neutral: "neutral", Brand: "brand", Accent: "accent" }),
-  }),
+  ...answerEdges(control, true),
   [control("answer-text")]: existing("props.choice_text.align", "components/content-schema.ts:839", {
     valueMap: options({ Left: "left", Centre: "center", Right: "right" }),
   }),
   [control("answer-text-weight")]: existing("props.choice_text.emphasis", "components/content-schema.ts:831", {
-    valueMap: options({ Regular: "normal", Bold: "strong" }),
+    valueMap: options({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
+  [control("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
   [control("answer-text-size")]: existing("props.choice_text.size", "components/content-schema.ts:846", {
     valueMap: options({ Small: "s", Medium: "m", Large: "l" }),
   }),

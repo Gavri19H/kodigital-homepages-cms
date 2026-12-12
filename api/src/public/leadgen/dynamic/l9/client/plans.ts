@@ -1,9 +1,11 @@
-import type { FunnelTokenRole } from "../../../designs/theme";
+import { ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
-import { formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
+import { addonComparison, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
+import { pickedProduct, shownPlans } from "../product-picks";
+export { pickedProduct, shownPlans } from "../product-picks";
 
 // Browser projection of the Checkout settings used by the plan picker.
 export type CheckoutProps = {
@@ -18,15 +20,15 @@ export type CheckoutProps = {
     plan_picked?: "none" | "pop" | "glow";
     price_look?: "plain" | "price_tag" | "big_digits_small_cents";
     ribbon_look?: "band_above_card" | "corner_tag";
-    ribbon_colour?: FunnelTokenRole;
+    ribbon_colour?: FunnelColour;
     most_popular_ribbon?: "still" | "gentle_pulse";
     size?: "compact" | "regular" | "large";
     line_under_button?: string;
     tap_action?: "picks" | "picks_opens_checkout";
     selected?: string;
     crossed?: string;
-    crossed_colour?: FunnelTokenRole;
-    badge_colour?: FunnelTokenRole;
+    crossed_colour?: FunnelColour;
+    badge_colour?: FunnelColour;
     plans_in?: "together" | "one_by_one";
   };
   products?: string[];
@@ -40,30 +42,11 @@ export type CheckoutProps = {
   texts?: { unit?: string; plans_label?: string; load_error?: string; retry?: string; no_offer?: string };
   items?: Record<string, {
     name?: string; note?: string; badge?: string; media?: string; media_alt?: string; ribbon?: string; heading?: string;
+    compare_at_cents?: number;
     note_when?: { versions?: string[]; other_than?: string };
     note_hide?: ("exit" | "code")[];
   }>;
 };
-
-// Plans to draw, in the order the Checkout stores them ("Order: as listed above").
-// Without a stored list every buyable plan shows in the offer's own order.
-export function shownPlans(products: OfferProduct[], props: Pick<CheckoutProps, "products">): OfferProduct[] {
-  const plans = products.filter(product => !product.addon);
-  if (!props.products) return plans;
-  const byKey = new Map(plans.map(product => [product.key, product]));
-  return [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []);
-}
-
-export function pickedProduct(
-  products: OfferProduct[], props: CheckoutProps, variantLabel: string, chosen: string | undefined,
-): OfferProduct | undefined {
-  const variant = props.picked_first_by_variant?.find(row => row.label === variantLabel);
-  for (const key of [chosen, variant?.product, props.picked_first]) {
-    const match = products.find(product => product.key === key);
-    if (match) return match;
-  }
-  return products[0];
-}
 
 let tabGroupCount = 0;
 // Plans the visitor tapped on this page, for "after the visitor picks another plan".
@@ -150,6 +133,9 @@ export function renderPlans(
   };
   const tabs = look === "tabs";
   const addon = props.mode === "one_tap";
+  // A single add-on has no choice to make. Its existing payment button
+  // and the shared plan layouts keep their original markup.
+  const radioGroup = addon && !tabs && products.length > 1 ? state.radioGroup : undefined;
   const buyCards = look === "cards" && !addon;
   // P13: a part's own Picked plan / Old price / colours / reveal win over the theme's checkout look (style.ts).
   const own = installPlanOverrideStyle(host, cardLook);
@@ -197,7 +183,7 @@ export function renderPlans(
     choosePlan(state, product.key);
     // All views redraw together. Keep focus in the picker the visitor used.
     const button = host.querySelector<HTMLElement>("[" + selectedAttr + "=true]");
-    button?.focus();
+    (button?.querySelector("input") ?? button)?.focus();
     if (fromTap && animatePick && product !== picked && button?.dataset.l9Plan === product.key &&
         !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       button.setAttribute("data-l9-pick-motion", motion);
@@ -239,7 +225,7 @@ export function renderPlans(
     const item = items[key] || {};
     const name = item.name ?? product.name;
     const selected = product === picked;
-    const oldButton = buttons.get(key) as HTMLButtonElement | undefined;
+    const oldButton = buttons.get(key);
     // The plan's heading sits above its card; with tabs, at the top of the picked plan's panel.
     if (!panel || selected) {
       const heading = part(panel ?? group, "heading", item.heading);
@@ -247,14 +233,16 @@ export function renderPlans(
       if (heading && sideBySide && !panel) heading.setAttribute("style", "--l9-plan-column:" + (index + 1));
       if (heading && oldButton && !panel) group.insertBefore(heading, oldButton);
     }
-    const button = oldButton ?? appendElement(group, "button");
+    const button = oldButton ?? appendElement(group, radioGroup ? "label" : "button");
     if (oldButton) oldButton.textContent = "";
-    button.type = "button";
+    if (!radioGroup) (button as HTMLButtonElement).type = "button";
     button.dataset.l9Plan = key;
-    button.setAttribute("role", tabs ? "tab" : "radio");
+    if (!radioGroup) button.setAttribute("role", tabs ? "tab" : "radio");
     button.setAttribute(selectedAttr, String(selected));
-    button.tabIndex = selected ? 0 : -1;
-    button.onclick = () => select(product, true);
+    if (!radioGroup) {
+      button.tabIndex = selected ? 0 : -1;
+      button.onclick = () => select(product, true);
+    }
     button.onkeydown = event => {
       // Native buttons activate through click on Enter and Space.
       if (activate && event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
@@ -277,17 +265,39 @@ export function renderPlans(
     }
     const details = panel ?? button;
     const price = productPrice(answer, product, extra);
-    const badge = addon ? item.badge || price.badge : price.badge || item.badge;
+    const comparison = addon && addonComparison(item.compare_at_cents, price.cents, answer.currency);
+    const badge = comparison ? comparison.badge : addon ? item.badge || price.badge : price.badge || item.badge;
     // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
-    const popular = item.ribbon ?? (props.most_popular === key ? props.popular_text ?? "Most popular" : undefined);
+    const popular = item.ribbon ?? (comparison && item.badge || (props.most_popular === key ? props.popular_text ?? "Most popular" : undefined));
     const ribbons = addon && (popular || badge) ? span(details, "l9-ribbons") : details;
     const ribbon = part(ribbons, "popular", popular, buyCards ? "span" : "b");
     if (buyCards) ribbon?.classList.add("lg-badge");
-    if (ribbon && cardLook?.ribbon_colour) ribbon.style.setProperty("--l9-ribbon-bg", role(cardLook.ribbon_colour));
+    if (ribbon && cardLook?.ribbon_colour) {
+      ribbon.style.setProperty("--l9-ribbon-bg", role(cardLook.ribbon_colour));
+      const ink = ownColourInk(cardLook.ribbon_colour);
+      if (ink) ribbon.style.color = ink;
+    }
     if (addon) part(ribbons, "badge", badge);
 
     const row = span(details, "l9-row");
-    if (!tabs && (look === "list" || addon || circleLeft)) span(row, "l9-dot").setAttribute("aria-hidden", "true");
+    if (radioGroup) {
+      // The whole card is the label. Only the native input is a focusable
+      // radio, and its checked state is rebuilt from the shared selection.
+      const radio = appendElement(row, "input");
+      radio.className = "l9-dot";
+      radio.setAttribute("type", "radio");
+      radio.setAttribute("name", radioGroup);
+      radio.value = key;
+      radio.checked = selected;
+      radio.disabled = paymentInFlight(host);
+      radio.onchange = () => { if (radio.checked) select(product, true); };
+      button.onclick = event => {
+        if (paymentInFlight()) { event?.preventDefault(); return; }
+        if (event?.target === radio) return;
+        event?.preventDefault();
+        select(product, true);
+      };
+    } else if (!tabs && (look === "list" || addon || circleLeft)) span(row, "l9-dot").setAttribute("aria-hidden", "true");
     if (item.media) {
       const image = appendElement(row, "img");
       image.loading = "lazy";
@@ -312,7 +322,9 @@ export function renderPlans(
     const prices = span(hasUnit && !addon ? info : amount, "l9-prices");
     const today = money(price.cents);
     const addonPrice = addon ? part(prices, "price", today) : undefined;
-    if (price.crossed !== undefined) {
+    if (comparison) {
+      part(prices, "crossed", comparison.crossed, "s");
+    } else if (price.crossed !== undefined) {
       part(prices, "crossed", money(price.crossed), "s");
       if (!addon) {
         const arrow = span(prices, "l9-arrow");

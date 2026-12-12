@@ -90,9 +90,19 @@ function installImageFit(): void {
   (document.head ?? document.documentElement).appendChild(style);
 }
 
+// This pack boots on every dynamic page. Keep focus itself for accessible
+// navigation, but distinguish keyboard use from the engine's automatic focus.
+function markKeyboard(event: Event): void {
+  const root = document.getElementById("lg-funnel-root");
+  if (event.type === "keydown") root?.setAttribute("data-lg-keyboard", "");
+  else root?.removeAttribute("data-lg-keyboard");
+}
+
 export const prefetchHooks: Partial<LgDynHooks> = {
   boot() {
     installImageFit();
+    document.addEventListener?.("keydown", markKeyboard, true);
+    document.addEventListener?.("pointerdown", markKeyboard, true);
   },
   screenEnter(current) {
     // The media pack can add video posters later in the same synchronous boot.

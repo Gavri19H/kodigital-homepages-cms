@@ -52,6 +52,18 @@ export function formatMoney(cents: number, { display, rate, decimals }: OfferCur
   return formatter.format(cents * rate / 100);
 }
 
+// Display copy only. Use the resolved charge, including any promotion, without
+// changing the price list, payment request or offer's regular price.
+export function addonComparison(compare: number | undefined, cents: number, currency: OfferCurrency) {
+  if (!compare || compare <= cents) return;
+  const pct = Math.round((compare - cents) * 100 / compare);
+  if (!pct) return;
+  return {
+    crossed: formatMoney(compare, compare * currency.rate % 100 === 0 ? { ...currency, decimals: 0 } : currency),
+    badge: pct + "% OFF",
+  };
+}
+
 export function fillPattern(pattern: string, values: { list: string; pct: number; amount: string }): string {
   return pattern.replace(/\{(list|%|amount)\}/g, (_, key: "list" | "%" | "amount") =>
     key === "%" ? values.pct + "%" : values[key]);

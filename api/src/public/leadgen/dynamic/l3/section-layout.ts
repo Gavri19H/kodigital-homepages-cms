@@ -1,0 +1,51 @@
+// The visitor and framed canvas have a section inside a slot. Play may have
+// the section alone, and the standalone canvas puts the card directly in main.
+function activeRoot(...paths: string[]): string {
+  const host = ':is(.lg-content>[data-lg-section]:not([hidden]),.lg-preview>.lg-content)';
+  return `:is(#lg-funnel-root,.lg-preview):has(${paths.map(path => host + ">" + path).join(",")})`;
+}
+
+const plainFrame = ':not(:has(>[data-frame-region]:not([hidden],[data-lg-screen-hidden],.lg-frame-background,.lg-frame-progress,.lg-frame-slot)))';
+const center = '.lg-question-card[data-lg-vertical="center"]';
+const centeredRoot = activeRoot(center);
+const grid = centeredRoot + plainFrame;
+const schedule = ':is([data-lg-motion="pending"][data-lg-motion-armed=""],[data-lg-reveal="wait"])';
+const pin = '[data-lg-pin="bottom"]:not([hidden],[data-lg-stick-fixed],[data-lg-motion-armed][data-lg-motion="pending"])';
+
+// Stick already pads the live section by the measured button + bottom inset.
+// Equal free tracks above and below that padded section keep the progress row
+// at the top. Its minimum height still pushes long content below the bar.
+export const centerSectionCss =
+  `${centeredRoot}{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}` +
+  `${centeredRoot}>:is(.lg-frame-slot,.lg-content){width:100%;margin-block:auto}` +
+  `${grid}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto 1fr}` +
+  `${grid}>.lg-frame-progress{grid-row:1;align-self:start;width:100%}` +
+  `${grid}>:is(.lg-frame-slot,.lg-content){grid-row:2;margin-block:0}` +
+  `${grid}::after{display:none!important}` +
+  `${grid} .lg-content>.lg-frame-progress{position:absolute;inset:0 0 auto;width:100%}` +
+  // A script-free preview has no stick measurements. Reserve one button until hydration.
+  `${center}:has(${pin},+.lg-continue-slot ${pin})::after{content:"";display:block;height:var(--lg-preview-pin-room,0px)}` +
+  `${center}+.lg-continue-slot:has([data-lg-pin="bottom"]){margin-top:0}` +
+  `${center}>:is(.lg-headline,.lg-subheadline):empty{display:none}` +
+  `${center}>:is(.lg-headline,.lg-subheadline):empty:first-child+*{margin-top:0}` +
+  `${center} ${schedule},${center}+.lg-continue-slot ${schedule}{display:none!important}` +
+  `${center}>.lg-el:has(>${schedule}:only-child){display:none!important}`;
+
+const edge = '.lg-image-block[data-lg-picture-edge]';
+const empty = ':is(.lg-headline,.lg-subheadline):empty';
+const first = `:nth-child(1 of :not(${empty},[hidden],style))`;
+const top = activeRoot(`.lg-question-card>${edge}${first}`, `.lg-question-card>.lg-el${first}>${edge}`) + plainFrame;
+const edgeRoot = activeRoot(`.lg-question-card>${edge}`, `.lg-question-card>.lg-el>${edge}`);
+
+// Measure the column, including the padding cancelled by the question card.
+// Nested pictures in a group or a multi-part row stay inside their own box.
+export const edgePictureCss =
+  `${edgeRoot}>.lg-frame-slot,${edgeRoot}:not(:has(>.lg-frame-slot)){container-type:inline-size}` +
+  // The default medium slot is 420px. An explicit frame width (an ID rule) takes precedence.
+  `@media(min-width:640px){:where(${edgeRoot})>.lg-frame-slot.lg-frame-slot--w-m[data-frame-region]{max-width:430px}}` +
+  `.lg-question-card>${edge},.lg-question-card>.lg-el>${edge}{width:100cqi!important;max-width:none!important;margin-inline:calc(50% - 50cqi)!important}` +
+  `${top} :is(.lg-frame-slot,.lg-content,.lg-question-card){margin-top:0;padding-top:0;border-top-width:0}` +
+  `${top} .lg-question-card>${empty}{display:none}` +
+  `${top} .lg-question-card>${first}{margin-top:0}` +
+  `${top} .lg-frame-progress{position:absolute;inset:0 0 auto;width:100%;z-index:30;background:transparent}` +
+  `${top} .lg-frame-progress--sticky{position:fixed}`;

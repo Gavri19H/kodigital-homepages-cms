@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isVehicleSource } from "../../../../leadgen/vehicles/props";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour, ownColourInk, type FunnelColour } from "../../designs/colour";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { answerStyleCss, PICTURE_LOOKS, type PictureLook } from "./answer-style-css";
 
@@ -18,8 +18,8 @@ export interface AnswerStyle {
   fit?: "cover" | "contain";
   subtitles?: false;
   search?: true;
-  picked_colour?: FunnelTokenRole;
-  band_colour?: FunnelTokenRole;
+  picked_colour?: FunnelColour;
+  band_colour?: FunnelColour;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -80,7 +80,7 @@ export function readAnswerStyle(raw: unknown, node: Record<string, unknown>, iss
       case "picked_colour":
       case "band_colour":
         if (!picture) bad(key, "This colour is for picture answers.");
-        else if (isFunnelTokenRole(value)) style[key] = value;
+        else if (isFunnelColour(value)) style[key] = value;
         else bad(key, "Choose a theme colour.");
         break;
       default:
@@ -90,8 +90,8 @@ export function readAnswerStyle(raw: unknown, node: Record<string, unknown>, iss
   return Object.keys(style).length ? style : undefined;
 }
 
-function role(name: FunnelTokenRole): string {
-  return `var(--lg-dyn-role-${name},var(--lg-primary,#1b3a5c))`;
+function role(name: FunnelColour): string {
+  return funnelColourCss(name, "var(--lg-primary,#1b3a5c)");
 }
 
 export function answerStyleAttrs(style: AnswerStyle | undefined): Record<string, string> {
@@ -105,11 +105,14 @@ export function answerStyleAttrs(style: AnswerStyle | undefined): Record<string,
   const vars: string[] = [];
   if (style.picked_colour) {
     attrs["data-r6-picked-colour"] = style.picked_colour;
-    vars.push(`--lg-r6-picked:${role(style.picked_colour)}`, `--lg-r6-picked-ink:var(--lg-dyn-ink-on-${style.picked_colour},inherit)`);
+    const ink = ownColourInk(style.picked_colour) ?? `var(--lg-dyn-ink-on-${style.picked_colour},inherit)`;
+    vars.push(`--lg-r6-picked:${role(style.picked_colour)}`, `--lg-r6-picked-ink:${ink}`);
   }
   if (style.band_colour) {
     attrs["data-r6-band"] = style.band_colour;
     vars.push(`--lg-r6-band:${role(style.band_colour)}`);
+    const ink = ownColourInk(style.band_colour);
+    if (ink) vars.push(`--lg-r6-band-ink:${ink}`);
   }
   if (vars.length) attrs.style = vars.join(";");
   return attrs;

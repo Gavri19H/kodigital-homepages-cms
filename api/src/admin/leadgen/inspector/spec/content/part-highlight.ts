@@ -1,3 +1,4 @@
+import { exactTextSize, textWeights } from "../typography";
 import { std } from "../../engine";
 import type { Binding, ControlId, WidgetBinding } from "../../types";
 import { alignment, groupFields, countUpControls, statField, partKey } from "./shared";
@@ -26,8 +27,8 @@ export const bindings: Record<ControlId, Binding> = {
     ["action/show-a-tile-only-when"]),
   "part-highlight/style/number-size": appearance("style/number-size", "KR6-P05-01",
     { Large: "large", "Extra large": "extra_large", Huge: "huge" }, "Huge"),
-  "part-highlight/style/number-weight": appearance("style/number-weight", "KR6-P05-02",
-    { Regular: "regular", Bold: "bold" }, "Bold"),
+  "part-highlight/style/exact-number-size": exactTextSize("props.dyn.highlight_style.number_size_px", ["BigNumber"]),
+  "part-highlight/style/number-weight": appearance("style/number-weight", "KR6-P05-02", textWeights, "Bold"),
   "part-highlight/style/label-position": appearance("style/label-position", "KR6-P05-03",
     { "Under the number": "under", "Above the number": "above", "Beside it": "beside" }, "Under the number"),
   "part-highlight/style/tile-labels": appearance("style/tile-labels", "KR6-P05-04",

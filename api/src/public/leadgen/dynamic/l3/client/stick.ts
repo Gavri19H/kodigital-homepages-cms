@@ -1,3 +1,4 @@
+import { ownColourHex } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 
@@ -66,7 +67,7 @@ function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
   const rules: string[] = [];
   let background: string | undefined;
   if (screen.background === "role" && screen.background_role) {
-    background = `var(--lg-dyn-role-${CSS.escape(screen.background_role)})`;
+    background = ownColourHex(screen.background_role) ?? `var(--lg-dyn-role-${CSS.escape(screen.background_role)})`;
   } else if (screen.background === "image" && screen.background_url) {
     background = `url("${CSS.escape(screen.background_url)}") center/cover no-repeat`;
   }
@@ -207,13 +208,19 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       let height = 0;
       // L6a-28: an overlaying part (Leave room off) or one hidden at the end reserves no room.
       let room = 0;
+      let fadeHeight = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
         const size = el.getBoundingClientRect().height;
         height += size;
+        if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
+          fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);
+        }
         if (!el.hasAttribute("data-lg-stick-overlay") && !el.hasAttribute("data-lg-stick-hidden")) room += size;
       }
       if (edge === "bottom") {
+        if (fadeHeight) root.style.setProperty("--lg-fade-height", fadeHeight + "px");
+        else root.style.removeProperty("--lg-fade-height");
         // The outermost part's resolved inset includes the safe area once
         // for the whole stack, independently of the part's own padding.
         if (room) room += parseFloat(getComputedStyle(fixed.bottom[0]!).bottom) || 0;
@@ -353,6 +360,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     timerStyle?.remove();
     root.style.removeProperty("--lg-stick-left");
     root.style.removeProperty("--lg-stick-width");
+    root.style.removeProperty("--lg-fade-height");
   };
 }
 

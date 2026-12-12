@@ -1,3 +1,4 @@
+import { ownColourHex, ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { mediaUrl } from "../../../../view-models/media-url";
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
@@ -25,7 +26,7 @@ type CompareOptions = {
   spans?: Record<string, VarSpan>;
   rows_under_pictures?: { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" }[];
   shape?: "square" | "4_3" | "tall_3_4";
-  handle_colour?: FunnelTokenRole;
+  handle_colour?: FunnelColour;
   handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
 };
 type CompareComponent = LgComponentConfig & { dyn?: { compare?: CompareOptions } };
@@ -186,12 +187,14 @@ function addRows(host: HTMLElement, rows: NonNullable<CompareOptions["rows_under
   host.appendChild(list);
 }
 
-function knobInk(role: FunnelTokenRole): string {
+function knobInk(role: FunnelColour): string {
+  const custom = ownColourInk(role);
+  if (custom) return custom;
   const theme = getComputedStyle(document.documentElement);
   const ink = "--lg-dyn-ink-on-" + role;
   if (theme.getPropertyValue(ink).trim()) return `var(${ink})`;
   // Light funnels without a saved theme expose their roles without precomputed inks.
-  const colour = (name: FunnelTokenRole) => theme.getPropertyValue("--lg-dyn-role-" + name).trim();
+  const colour = (name: FunnelColour) => theme.getPropertyValue("--lg-dyn-role-" + name).trim();
   const background = colour(role);
   let best: FunnelTokenRole = "text_primary";
   let bestRatio = 0;
@@ -248,7 +251,7 @@ function addHandle(box: HTMLElement, right: HTMLImageElement, options: CompareOp
   knob.setAttribute("aria-hidden", "true");
   knob.textContent = "\u2039 \u203a";
   if (options.handle_colour) {
-    const fill = `var(--lg-dyn-role-${options.handle_colour})`;
+    const fill = ownColourHex(options.handle_colour) ?? `var(--lg-dyn-role-${options.handle_colour})`;
     handle.style.backgroundColor = knob.style.backgroundColor = fill;
     knob.style.color = knobInk(options.handle_colour);
   }

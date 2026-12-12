@@ -1,7 +1,9 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_DYN_VARS } from "../../shared/actions";
-import type { ProgressSettings } from "../progress-types";
+import { BACK_ARROW_SVG } from "../back-arrow";
+import { headerCount, type HeaderScreen, type ProgressSettings } from "../progress-types";
+import { progressColours, stepLabelColours } from "../progress-colours";
 import { themeColor } from "./core";
 import type { VisualFormatters } from "./pack-text";
 
@@ -10,10 +12,11 @@ declare const window: Window & {
 };
 
 type Screen = { section_public_id: string; display_mode?: "popup" };
-type ScreenHeader = { section: string; header?: "hide"; logo?: "hide"; back_button?: "hide" };
 type ProgressConfig = {
   sections: Screen[];
-  dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: ScreenHeader[] } } };
+  // Play can start mid-funnel. Include earlier screens for progress only, without replaying their questions.
+  preview_progress_before?: string[];
+  dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } };
 };
 type Draw = (position: number, screenId: string, reduced: boolean) => void;
 
@@ -24,11 +27,9 @@ function append(parent: HTMLElement, tag: "div" | "span" = "div"): HTMLElement {
 // Theme › Progress › Colour is stored as the frame's progress.color_role (frame.ts renders it as
 // lg-frame-progress--role-<role>). Its classic rule paints .lg-progress-fill, which these bars do not
 // use, so the pick never reached them. The frame default (brand_primary) keeps today's Visuals line colour.
-const FRAME_DEFAULT_ROLE = "brand_primary";
 export function progressFillColour(region: Element): string {
-  const role = /(?:^|\s)lg-frame-progress--role-([a-z_]+)(?:\s|$)/.exec(region.className)?.[1];
   const line = themeColor("line");
-  return role && role !== FRAME_DEFAULT_ROLE ? `var(--lg-dyn-role-${role}, ${line})` : line;
+  return progressColours(region.className || "", line).line ?? line;
 }
 
 function bar(parent: HTMLElement, height: string, fillColour = themeColor("line")) {
@@ -73,6 +74,9 @@ function sectionsProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: NonNullable<ProgressSettings["sections"]>,
   config: LgPublicConfig, bySteps: boolean,
 ): Draw {
+  const line = themeColor("line");
+  const colours = progressColours(region.className || "", line);
+  const labels = themeColor("labels");
   const row = append(host);
   Object.assign(row.style, { display: "flex", gap: "8px" });
   const segments = settings.segments.map(segment => {
@@ -82,10 +86,10 @@ function sectionsProgress(
     const label = append(cell);
     Object.assign(label.style, {
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
-      letterSpacing: ".5px", color: themeColor("labels"),
+      letterSpacing: ".5px", color: labels,
     });
     const positions = screenPositions(screens, segment.screens);
-    return { positions, segment, label, fill: bar(cell, "5px", progressFillColour(region)) };
+    return { positions, segment, label, fill: bar(cell, "5px", colours.line ?? line) };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
@@ -108,7 +112,7 @@ function sectionsProgress(
       done += filled;
       const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
-      label.style.opacity = i === active || earlier ? "1" : "0.6";
+      Object.assign(label.style, stepLabelColours(i === active || earlier, labels, colours));
       fill(filled, bySteps ? 1 : positions.length, reduced);
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
@@ -118,6 +122,7 @@ function sectionsProgress(
 
 function counterProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], hideOn: string[], stepSettings: ProgressSettings["sections"],
+  numbering: (position: number) => ReturnType<typeof headerCount>,
 ): Draw {
   const steps = stepSettings?.segments.map(segment => screenPositions(screens, segment.screens)) ?? [];
   const total = steps.length || screens.length;
@@ -138,18 +143,43 @@ function counterProgress(
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
       : position + 1;
-    current.textContent = String(n);
-    host.setAttribute("aria-valuenow", String(n));
-    fill(n, total, reduced);
+    const value = numbering(position) ?? { current: n, total };
+    current.textContent = String(value.current);
+    suffix.textContent = ` / ${value.total}`;
+    host.setAttribute("aria-valuemax", String(value.total));
+    host.setAttribute("aria-valuenow", String(value.current));
+    fill(value.current, value.total, reduced);
   };
 }
 
-function screenHeaderVisibility(header: HTMLElement | null, rows: ScreenHeader[]): Draw {
+function screenHeaderVisibility(header: HTMLElement | null, rows: HeaderScreen[]): Draw {
   // Both frame band names use this wrapper. Its logo and header extras are siblings.
   const logo = header?.querySelector<HTMLElement>("header.lg-header, .lg-frame-logo-fallback");
   // W2-J: the theme's Back button, wherever Page frame › Back button › Where puts it
   // (in the header, beside the progress, inside or below the card, in the footer).
   const backs = Array.from(document.querySelectorAll<HTMLElement>('[data-frame-region="back"]'));
+  // Keep the engine's button (focus, history handler and hidden state) across screen changes.
+  const arrow = rows.some(row => row.back_button === "arrow_only");
+  const looks = arrow ? backs.flatMap(region => {
+    const button = region.querySelector<HTMLElement>("[data-lg-back]");
+    if (!button || region.classList.contains("lg-frame-back--arrow_only")) return [];
+    const original = region.className;
+    const children = Array.from(button.childNodes);
+    const label = button.getAttribute("aria-label");
+    return [(plain: boolean) => {
+      region.className = plain ? original.replace(/lg-frame-back--[a-z_]+(?= |$)/, "lg-frame-back--arrow_only") : original;
+      if (plain) {
+        button.innerHTML = BACK_ARROW_SVG;
+        if (!label?.trim()) button.setAttribute("aria-label", "Back");
+      } else {
+        button.textContent = "";
+        children.forEach(child => button.appendChild(child));
+        if (label === null) button.removeAttribute("aria-label");
+        else button.setAttribute("aria-label", label);
+      }
+    }];
+  }) : [];
+  let plain = false;
   const targets = new Map<string, HTMLElement[]>();
   for (const row of rows) {
     const hide: HTMLElement[] = [];
@@ -160,10 +190,19 @@ function screenHeaderVisibility(header: HTMLElement | null, rows: ScreenHeader[]
   }
   const attribute = "data-lg-screen-hidden";
   const style = document.createElement("style");
-  style.textContent = `[${attribute}]{display:none!important}`;
+  style.textContent = `[${attribute}]{display:none!important}` +
+    (arrow ? "#lg-funnel-root .lg-frame-back--arrow_only .lg-back{min-width:44px;line-height:1}" : "");
   document.head.appendChild(style);
   let hidden: HTMLElement[] | undefined;
   return (_position, screenId) => {
+    const row = rows.find(row => row.section === screenId);
+    const align = row?.logo_align;
+    if (plain !== (row?.back_button === "arrow_only")) {
+      plain = !plain;
+      looks.forEach(update => update(plain));
+    }
+    if (align) header?.setAttribute("data-lg-logo-align", align);
+    else header?.removeAttribute("data-lg-logo-align");
     const target = targets.get(screenId);
     if (hidden === target) return;
     for (const el of hidden ?? []) el.removeAttribute(attribute);
@@ -179,8 +218,9 @@ export const HIDDEN_PROGRESS_ROW_CSS =
   '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
   '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
 
-export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
+export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "progress"> {
   let draw: (() => void) | undefined;
+  let stamp: ((el: HTMLElement) => boolean | undefined) | undefined;
   const refresh = () => draw?.();
   // L1 publishes answers, timer changes and newly resolved ready values here.
   window.addEventListener?.(EVENT_DYN_VARS, refresh);
@@ -190,13 +230,44 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       const settings = config.dyn?.quote?.progress;
       const bySteps = settings?.fill?.fills === "steps_passed";
       const screens = config.sections.filter(section => section.display_mode !== "popup");
+      if (config.preview_progress_before) {
+        screens.unshift(...config.preview_progress_before.map(section_public_id => ({ section_public_id })));
+      }
       const updates: Draw[] = [];
-      const headerRows = config.dyn?.quote?.flow?.screens?.filter(row =>
-        row.header === "hide" || row.logo === "hide" || row.back_button === "hide");
+      const rows = config.dyn?.quote?.flow?.screens;
+      const headerRows = rows?.filter(row =>
+        row.header === "hide" || row.logo === "hide" || row.logo_align || row.back_button);
       if (headerRows?.length) {
         const header = document.querySelector<HTMLElement>(".lg-frame-header");
         // A Back hide still applies on a frame with no header band.
-        if (header || headerRows.some(row => row.back_button === "hide")) updates.push(screenHeaderVisibility(header, headerRows));
+        if (header || headerRows.some(row => row.back_button)) updates.push(screenHeaderVisibility(header, headerRows));
+      }
+      const counter = settings?.counter;
+      const numbering = (position: number) => headerCount(counter, position + 1, screens.length,
+        rows?.find(row => row.section === screens[position]?.section_public_id)?.counter_number);
+      // The engine stamps its visible total first. Only intercept the header mount
+      // when the author supplied different numbers. The classic runtime stays intact.
+      stamp = undefined;
+      if (counter?.place === "header" && (counter.total || counter.start_offset !== undefined || rows?.some(r => r.counter_number))) {
+        const label = document.querySelector<HTMLElement>(".lg-frame-header-counter");
+        if (label) {
+          stamp = el => {
+            if (el !== label) return;
+            const current = config.sections[engine.current()];
+            const position = current ? screens.indexOf(current) : -1;
+            const value = position < 0 ? undefined : numbering(position);
+            if (!value) return;
+            const words = `Step ${value.current} of ${value.total}`;
+            el.setAttribute("data-lg-progress-current", String(value.current));
+            el.setAttribute("data-lg-progress-total", String(value.total));
+            el.setAttribute("aria-valuenow", String(value.current));
+            el.setAttribute("aria-valuemax", String(value.total));
+            el.setAttribute("aria-valuetext", words);
+            (el.querySelector("[data-lg-progress-label]") ?? el).textContent = words;
+            return true;
+          };
+          updates.push(() => stamp?.(label));
+        }
       }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
       const hosts = document.querySelectorAll<HTMLElement>(selector);
@@ -221,7 +292,7 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
           updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
         } else {
           const stepSettings = bySteps ? settings?.sections : undefined;
-          updates.push(counterProgress(host, region, screens, settings?.counter?.hide_on ?? [], stepSettings));
+          updates.push(counterProgress(host, region, screens, counter?.hide_on ?? [], stepSettings, numbering));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
         region.style.width = "100%";
@@ -239,5 +310,6 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       draw();
     },
     screenEnter: refresh,
+    progress(_index, _total, el) { return stamp?.(el); },
   };
 }

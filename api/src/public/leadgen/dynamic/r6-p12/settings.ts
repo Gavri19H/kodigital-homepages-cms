@@ -1,5 +1,5 @@
 import { timerFormats, type LoadingBars, type LoadingFill, type TimerEnd, type TimerFace } from "./types";
-import { isFunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import type { DynIssue } from "../registry";
 
 type Predicate = (value: unknown) => boolean;
@@ -23,7 +23,7 @@ export function readFields<T extends object>(value: unknown, rules: Record<keyof
 export function timerFace(value: unknown, issues?: DynIssue[]) {
   return readFields<TimerFace>(value, {
     before: shortText(240), under: shortText(240), format: oneOf(...timerFormats), separator: oneOf("colon", "words"),
-    colour: isFunnelTokenRole, background: isFunnelTokenRole, size: oneOf("small", "medium", "large"),
+    colour: isFunnelColour, background: isFunnelColour, size: oneOf("small", "medium", "large"),
   }, "", issues);
 }
 export function timerEnd(value: unknown, issues?: DynIssue[]) {
@@ -45,7 +45,7 @@ export function featureColour(node: { design_overrides?: unknown }, issues?: Dyn
   if (!isObject(node.design_overrides)) return;
   const stored = node.design_overrides.featureColor;
   if (stored === undefined) return;
-  if (isFunnelTokenRole(stored)) return `var(--lg-dyn-role-${stored})`;
+  if (isFunnelColour(stored)) return funnelColourCss(stored);
   if (typeof stored === "string" && /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(stored)) return stored;
   issues?.push({ path: "design_overrides.featureColor", code: "invalid_colour", message: "Choose a theme colour or a hex colour." });
 }

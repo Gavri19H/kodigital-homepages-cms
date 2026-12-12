@@ -25,3 +25,30 @@ export function vehicleSource(entry: string): WidgetBinding {
     ],
   };
 }
+
+// The classic border enum has no "None". Keep its three colours at their original path.
+export function answerEdges(id: (name: string) => string, circles: boolean): Record<string, ScalarBinding> {
+  const key = "existing:props.dyn.choice_look (dynamic/l2/choice-look.ts)";
+  const bindings: Record<string, ScalarBinding> = {
+    [id("style/border")]: {
+      kind: "scalar", owner: "part", path: "design_overrides.border_color", key, absentOption: "Theme",
+      valueMap: [
+        { option: "Neutral", stored: "neutral" }, { option: "Brand", stored: "brand" }, { option: "Accent", stored: "accent" },
+        { option: "None", stored: true, path: "props.dyn.choice_look.no_border" },
+      ],
+    },
+    [id("card-shadow")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.choice_look.shadow", key, absentOption: "Funnel default",
+      valueMap: [{ option: "None", stored: "none" }, { option: "Soft", stored: "soft" }],
+    },
+    [id("corner-radius")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.choice_look.corner_radius", key, absentOption: "",
+      number: { min: 0, max: 48, step: 1 },
+    },
+  };
+  if (circles) bindings[id("circle-size")] = {
+    kind: "scalar", owner: "part", path: "props.dyn.choice_look.circle_size", key, absentOption: "",
+    number: { min: 12, max: 48, step: 1 }, showIf: { control: id("style/look"), equals: ["List with circles"] },
+  };
+  return bindings;
+}

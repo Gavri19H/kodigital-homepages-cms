@@ -1,9 +1,9 @@
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { extendDynOptionGroupTypes, registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { L3_CONTAINER_TYPES } from "../l3/options";
 
 // C-20: "When the slides finish" lives in the section's l4 continue_timing, never here.
-type Details = { title_size?: "small" | "medium" | "large"; line_colour?: FunnelTokenRole };
+type Details = { title_size?: "small" | "medium" | "large"; line_colour?: FunnelColour };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -23,7 +23,7 @@ function read(value: unknown, node: Record<string, unknown>, issues?: DynIssue[]
       if (show.mode === "collapsible" && (picked === "small" || picked === "medium" || picked === "large")) result.title_size = picked;
       else reject(key, "Choose Small, Medium or Large for the fold-out title.");
     } else if (key === "line_colour") {
-      if (show.mode === "collapsible" && isFunnelTokenRole(picked)) result.line_colour = picked;
+      if (show.mode === "collapsible" && isFunnelColour(picked)) result.line_colour = picked;
       else reject(key, "Pick a theme colour for the fold-out line.");
     } else reject(key, "Unknown container display setting.");
   }
@@ -44,7 +44,7 @@ const displayDetails: DynOptionGroupDef = {
     if (details?.title_size) attrs["data-lg-fold-size"] = details.title_size;
     if (details?.line_colour) {
       attrs["data-lg-fold-line"] = details.line_colour;
-      attrs.style = `--lg-fold-line:var(--lg-dyn-role-${details.line_colour})`;
+      attrs.style = "--lg-fold-line:" + funnelColourCss(details.line_colour);
     }
     return attrs;
   },

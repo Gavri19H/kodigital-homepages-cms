@@ -180,6 +180,13 @@ export const group: DynOptionGroupDef = {
   forTypes: ["ContinueButton", "GetApp", ...PART_TAP_TYPES],
   packs: ["l4"],
   validate,
+  markup(value, node, html, classicStudio) {
+    if (classicStudio || node.type !== "ContinueButton" || !isRecord(value) || !value.icon || validate(value, node).length) return html;
+    const icon = (value as unknown as ButtonAction).icon!;
+    const glyph = `<span class="lg-l4-icon" aria-hidden="true">${buttonIconSvg(icon.name)}</span>`;
+    return html.replace(/<span class="lg-btn-label">[^<]*<\/span>/, label =>
+      icon.place === "left" ? glyph + label : label + glyph);
+  },
   project(value, node) {
     if (validate(value, node).length > 0) return undefined;
     const { icon, ...action } = value as ButtonAction;
@@ -189,6 +196,9 @@ export const group: DynOptionGroupDef = {
 };
 
 const buttonLooks = [...THEME_BUTTON_STYLES, "text_link"] as const;
+export const buttonPixelLimits = {
+  inset_px: [0, 160], bottom_px: [0, 160], max_width_px: [44, 1600], label_px: [8, 96],
+} as const;
 
 function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefined {
   const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_button_look", message });
@@ -198,9 +208,25 @@ function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefi
     return undefined;
   }
   for (const key of Object.keys(value)) {
-    if (!["look", "sub_line", "letters", "width"].includes(key)) invalid(key, "This setting is unavailable for the button look.");
+    if (!["look", "sub_line", "letters", "width", "label_weight", "fade"].includes(key) &&
+      !Object.hasOwn(buttonPixelLimits, key)) invalid(key, "This setting is unavailable for the button look.");
   }
   const result: ButtonLook = {};
+  for (const key of Object.keys(buttonPixelLimits) as (keyof typeof buttonPixelLimits)[]) {
+    const pixels = value[key];
+    if (pixels === undefined) continue;
+    const [min, max] = buttonPixelLimits[key];
+    if (typeof pixels === "number" && Number.isInteger(pixels) && pixels >= min && pixels <= max) result[key] = pixels;
+    else invalid(key, `Enter a whole number from ${min} to ${max} px.`);
+  }
+  if (value.label_weight !== undefined) {
+    if (value.label_weight === 400 || value.label_weight === 600 || value.label_weight === 700) result.label_weight = value.label_weight;
+    else invalid("label_weight", "Choose a label weight.");
+  }
+  if (value.fade !== undefined) {
+    if (typeof value.fade === "boolean") result.fade = value.fade;
+    else invalid("fade", "Turn the white fade on or off.");
+  }
   if (value.look !== undefined) {
     const look = buttonLooks.find(choice => choice === value.look);
     if (look) result.look = look;
@@ -235,8 +261,23 @@ export const buttonLookGroup: DynOptionGroupDef = {
     return issues;
   },
   project: value => readButtonLook(value, []),
-  serverAttrs(value): Record<string, string> {
-    const look = readButtonLook(value, [])?.look;
-    return look ? { "data-l4-look": look } : {};
+  serverAttrs(value, _node, classicStudio): Record<string, string> {
+    const settings = readButtonLook(value, []);
+    if (!settings) return {};
+    const attrs: Record<string, string> = {};
+    if (settings.look) attrs["data-l4-look"] = settings.look;
+    if (classicStudio) return attrs;
+    if (settings.width) attrs["data-l4-width"] = settings.width;
+    if (settings.letters) attrs["data-l4-letters"] = settings.letters;
+    if (settings.fade) attrs["data-lg-pin-fade"] = "";
+    const style = [];
+    if (settings.inset_px !== undefined) style.push(`--lg-pin-inset:${settings.inset_px}px`);
+    if (settings.bottom_px !== undefined) style.push(`--lg-pin-bottom:${settings.bottom_px}px`);
+    if (settings.max_width_px) style.push(`--lg-pin-max:${settings.max_width_px}px`);
+    if (style.length) attrs["data-lg-pin-sizing"] = settings.inset_px !== undefined ? "inset" : "";
+    if (settings.label_px) style.push(`font-size:${settings.label_px}px`);
+    if (settings.label_weight) style.push(`font-weight:${settings.label_weight}`);
+    if (style.length) attrs.style = style.join(";");
+    return attrs;
   },
 };

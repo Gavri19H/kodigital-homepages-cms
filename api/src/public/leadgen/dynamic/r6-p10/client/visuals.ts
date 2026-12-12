@@ -1,8 +1,9 @@
+import { funnelColourCss } from "../../../designs/colour";
 import type { VisualCtx } from "../../l6/client/core";
 import type { VisualChartOptions } from "../visuals";
 
 function roleColour(role: VisualChartOptions["line_start_colour"]): string | undefined {
-  return role && `var(--lg-dyn-role-${role})`;
+  return role && funnelColourCss(role);
 }
 
 export const visualEffects = {

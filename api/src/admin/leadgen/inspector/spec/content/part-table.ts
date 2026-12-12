@@ -146,7 +146,8 @@ export const tableValueScript = String.raw`
     var names = ['Same as the others', 'Bold', 'Bold, in a theme colour'];
     var colour = element(slot, 'select', 'Last column colour');
     Object.keys(roles).forEach(function (role) { option(colour, role, roles[role]); });
-    colour.value = value && value !== 'bold' ? value : 'brand_primary';
+    colour.setAttribute('data-insp-colour-pick', '');
+    setColour(colour, value && value !== 'bold' ? value : 'brand_primary');
     function draw() {
       var index = value === undefined ? 0 : value === 'bold' ? 1 : 2;
       Array.from(buttons.children).forEach(function (button, i) { button.setAttribute('aria-pressed', String(i === index)); });

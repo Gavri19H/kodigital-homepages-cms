@@ -23,7 +23,10 @@ registerInspectorWidget({
     var select = element('select', parent, { 'class': 'form-select', 'aria-label': caption });
     select.setAttribute(key, '');
     Object.keys(labels).forEach(function (item) { element('option', select, { value: item }, labels[item]); });
-    select.value = value;
+    if (labels === colourNames) {
+      setColour(select, value);
+      colourTools(select);
+    } else select.value = value;
     return select;
   }
   function dynOf(record) { return record.props && record.props.dyn || {}; }

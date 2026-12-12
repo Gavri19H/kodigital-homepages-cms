@@ -133,22 +133,23 @@ import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type Leadge
 // resolver.ts is not in this slice's file ownership, so this module keeps its
 // own drift-pinned copy of the algorithm rather than widening that file.
 import { parseSectionComponents, expandPublicComponents } from "../../public/leadgen/config-dto";
+import { headerScreenFor, type HeaderScreen, type ProgressSettings } from "../../public/leadgen/dynamic/l6/progress-types";
+import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 // v2.5 A7 (13 §13.1/§13.3 + 14 §14.1): the composed-variant preview renders
 // through the SAME serve-owned pieces as the live /lg frame path
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
 import {
-  renderVariantSectionsHtml,
-  resolveFrameComposition,
+  renderVariantSectionsHtml, resolveFrameComposition,
 } from "../../public/leadgen/serve";
 import {
   renderLegacyShell,
   renderQuoteFrame,
   LG_BANNERS_MOUNT_HTML,
 } from "../../public/leadgen/designs/frame";
-import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks, registeredFrameProgressStyle } from "../../public/leadgen/designs/frames";
-import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
+import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks, registeredFrameProgressStyle, hasQuestionCardChoice, type EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
+import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import {
   contrastRatioAA,
   resolveTokens,
@@ -181,7 +182,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { dynRoleVarsCss, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -5804,7 +5805,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
     preview: {
       // The board's Preview tab runs no client script: answer-layout and
       // answer-media rules ride here ("" when no part uses them).
-      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat()),
+      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), !usesDynamic(config)),
       desktop: wrap("desktop", design.header.contentMaxWidth),
       mobile: wrap("mobile", design.breakpoints.mobileMax),
       section_count: resolved.sections.length,
@@ -5984,12 +5985,14 @@ export interface ComposedVariantPreviewInput {
 }
 
 export interface ComposedVariantPreview {
+  playHeader?: { progress?: ProgressSettings; flow?: { screens: HeaderScreen[] } };
   css: string; // the SAME resolveTokens+funnelChromeCss string the runtime shell embeds
   html?: string; // modes "frame"/"section" (+ the Phase-A default): one composed body
   pages?: string[]; // mode "all" without `page`: one composed document per Section
   page?: number; // mode "all" with `page`: the clamped 1-based step `html` composes
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
+  playFrame?: true; // Play needs the authored slot around the runtime draft.
 }
 
 // Advance the baked step-1 frame progress markup to `step` (§13.4 "correct
@@ -6149,7 +6152,12 @@ export function renderComposedVariantPreview(
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
   const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
-  const css = dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss;
+  // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
+  const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
+  const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
+    (frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints) : "") +
+    // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
+    (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage) : "");
 
   // ONE body renderer for every mode: renderQuoteFrame when a frame resolves,
   // the byte-pinned legacy shell otherwise (the same §13.1 serve fork).
@@ -6170,6 +6178,7 @@ export function renderComposedVariantPreview(
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
       progressCounter: input.progressCounter,
+      headerScreen: headerScreenFor(liveConfig, input.mode === "frame" ? undefined : input.sections[step - 1]?.public_id),
       // Round-4 P5b (10B admin leg, conductor-granted): the no-logo hint
       // (frame.ts renderNoLogoHint, [data-admin-preview-hint="1"]) is gated
       // behind adminPreview — PASSED THROUGH from the caller (see
@@ -6197,12 +6206,28 @@ export function renderComposedVariantPreview(
   };
 
   if (input.mode === "frame") {
+    // Play already asks for this composition. Pass only its header settings, never
+    // the rest of the quote (connectors, reporting rules, etc.) into that sandbox.
+    const frame = composition?.frame;
+    const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
+    const counter = quote?.progress?.counter;
+    const screens = quote?.flow?.screens ?? [];
+    const customHeader = frame && (frame.header.brand_name_mode || frame.header.row_height_px ||
+      counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
+      frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
+      counter?.total || counter?.start_offset !== undefined || screens.some(s => s.logo_align || s.counter_number || s.back_button === "arrow_only"));
     // Slot placeholder instead of the section list — the frame-only canvas.
     return {
+      ...(customHeader && { playHeader: {
+        progress: quote?.progress,
+        flow: { screens: screens.map(({ section, header, logo, logo_align, back_button, counter_number }) =>
+          ({ section, header, logo, logo_align, back_button, counter_number })) },
+      } }),
       css,
       html: renderBody(LG_SLOT_PLACEHOLDER_HTML, 1),
       section_count: input.sections.length,
       config,
+      ...(frameLayout ? { playFrame: true } : {}),
     };
   }
 
@@ -6596,8 +6621,7 @@ async function composedVariantPreviewResponse(
   // With `mode` set the renderer never yields null (legacy funnels compose
   // through the pinned legacy shell) — this guard is type narrowing only.
   if (preview === null) return c.json({ error: "preview render failed" }, 500);
-  // The preview runs no client script: answer-media placement needs its rules here.
-  const css = preview.css + answerMediaPreviewCss(sections.flatMap((s) => componentsOfContentJson(s.content_json)));
+  const { css } = preview;
 
   const payload: Record<string, unknown> = {
     preview:
@@ -6614,11 +6638,21 @@ async function composedVariantPreviewResponse(
           : { css, pages: preview.pages ?? [], section_count: preview.section_count }
         : { css, html: preview.html ?? "", section_count: preview.section_count },
     config: preview.config,
+    ...(body["play_header"] === true && preview.playHeader && { play_header: preview.playHeader }),
   };
+  // Play can open an off-board pop-up, even with the frame toggle off.
+  // Carry only its paint settings, never the rest of the Flow records.
+  if (mode === "frame" && typeof body.play_header === "boolean") {
+    const flow = (quoteDyn?.quote as { flow?: L12PublicSettings } | undefined)?.flow;
+    const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
+      background === "role" && background_role ? [{ section, background, background_role }] : []);
+    if (backgrounds?.length) payload.play_backgrounds = backgrounds;
+  }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
   // label it without guessing from section_count.
   if (usingSample) payload["sample_section"] = true;
+  if (preview.playFrame) payload["play_frame"] = true;
   if (problems.length > 0) payload["problems"] = problems; // §3.6 additive warnings
   return c.json(payload);
 }
