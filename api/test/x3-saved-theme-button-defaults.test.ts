@@ -56,10 +56,10 @@ describe("saved-theme button defaults", () => {
     expect(validateThemeBody({ name: "Renamed" }, navy).value).not.toHaveProperty("button_defaults");
   });
 
-  it("binds the nine Part defaults › Buttons rows to the saved theme on a saved-theme page", () => {
+  it("binds the ten Part defaults › Buttons rows to the saved theme on a saved-theme page", () => {
     expect(Object.keys(SAVED_BUTTON_DEFAULT_ROWS).sort()).toEqual([
       "background", "exact-sizes/border-thickness", "exact-sizes/corner-radius", "exact-sizes/height",
-      "exact-sizes/padding", "exact-sizes/space-between", "height", "letters", "text",
+      "exact-sizes/padding", "exact-sizes/space-between", "height", "hover-and-pressed-colour", "letters", "text",
     ].map(id => "part-defaults/buttons/" + id));
     for (const binding of Object.values(SAVED_BUTTON_DEFAULT_ROWS)) {
       expect(binding.owner).toBe("theme");

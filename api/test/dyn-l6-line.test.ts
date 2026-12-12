@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatValue } from "../src/public/leadgen/dynamic/l1/formats";
@@ -380,6 +381,17 @@ describe("the Line in the visitor's L6 pack", () => {
     expect(texts(laterToday)).toEqual(["Now", month(2026, 11)]);
     const backwards = p.add("backwards", { labels: "none", from_date: { num: Date.UTC(2027, 2, 1) }, to_date });
     expect(texts(backwards)).toEqual([month(2027, 2), month(2027, 1), month(2027, 0), month(2026, 11)]);
+  });
+
+  it("A39 draws Walk P1's stored endpoint captions even without a date range", () => {
+    const rows = JSON.parse(readFileSync(new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));
+    const popup = JSON.parse(rows.find((row: { id: number }) => row.id === 103).content_json);
+    const props: VisualProps = popup.components.find((part: { type: string }) => part.type === "Visual").props;
+    const p = page();
+    p.values.set("answer:q_q_mxdwpvs3_d4dk", 80);
+    p.values.set("answer:q_q_mxdwpvrh_6db9", 65);
+    const host = p.add("exit", props.line, { start: props.start, end: props.end, axis_ticks: props.axis_ticks });
+    expect(texts(host)).toEqual(["80", "65", "Today", "Your target date"]);
   });
 
   it("omits the axis when either date is unavailable and accepts epoch zero", () => {

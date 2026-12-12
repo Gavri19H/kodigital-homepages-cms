@@ -53,6 +53,37 @@ const checkoutInputs = String.raw`(function () {
     function edited(event) { slot.checkoutInputs.add(event.target); }
     slot.addEventListener('input', edited);
     slot.addEventListener('change', edited);
+    // Refresh the comparison fields when the offer loads or the editor
+    // changes which add-ons are included.
+    var compare = ctx.covered && ctx.covered['part-addon-offer/content/compare-at-price'];
+    if (compare) {
+      var sample = compare.querySelector('[data-insp-input]');
+      if (sample) sample.parentNode.removeChild(sample);
+      var fields = compare.appendChild(document.createElement('div'));
+      slot.checkoutCompare = function (products) {
+        fields.textContent = '';
+        products.forEach(function (product) {
+          var label = fields.appendChild(document.createElement('label'));
+          label.textContent = product.name;
+          var input = label.appendChild(document.createElement('input'));
+          input.className = 'form-input';
+          input.setAttribute('type', 'number');
+          input.setAttribute('min', '0.01');
+          input.setAttribute('max', '999999.99');
+          input.setAttribute('step', '0.01');
+          input.setAttribute('data-l9-compare-at', product.key);
+          var cents = readPath(slot.checkoutDraft, 'props.items.' + product.key + '.compare_at_cents');
+          input.value = cents == null ? '' : String(cents / 100);
+          function change(event) {
+            event.stopPropagation();
+            slot.checkoutInputs.add(input);
+            window.__LG_INSPECTOR__.onInput(ctx.controlId);
+          }
+          input.addEventListener('input', change);
+          input.addEventListener('change', change);
+        });
+      };
+    }
     var select = slot.querySelector('#l9-source');
     if (typeof MutationObserver === 'function') {
       // The offer list can replace its options after populate.
@@ -89,6 +120,12 @@ const checkoutInputs = String.raw`(function () {
     return true;
   }
   function inputPaths(input, loaded, before, after, add) {
+    if (input.hasAttribute('data-l9-compare-at')) {
+      var compare = 'props.items.' + input.getAttribute('data-l9-compare-at') + '.compare_at_cents';
+      writePath(after, compare, input.value === '' ? undefined : Math.round(Number(input.value) * 100));
+      add(compare);
+      return;
+    }
     var id = input.id.replace(/^l9-/, '').replace(/-/g, '_');
     var item = input.closest('[data-l9-item]');
     function direct(path) {

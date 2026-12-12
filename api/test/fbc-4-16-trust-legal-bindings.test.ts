@@ -135,6 +135,17 @@ it.each([trust, legal])("accounts for every %s control and uses the registered k
     if (binding.kind === "widget") claims.push(...binding.covers.filter(covered => covered !== id));
     if (binding.kind !== "scalar" || binding.key.startsWith("existing:")) continue;
     const key = ALL_KEYS.find(def => def.id === binding.key);
+    if (entry === trust && ["KR7-K2-01", "KR7-K2-06", "KR7-K2-07", "K6a-05", "K6a-06"].includes(binding.key)) {
+      const textId = id.replace("part-trust/", "part-text/");
+      const source = spec.bindings[textId];
+      expect(binding, id).toMatchObject({ kind: "scalar", owner: "part", forTypes: ["TextBlock"] });
+      expect(source, textId).toMatchObject({ kind: "scalar", key: binding.key, path: binding.path });
+      expect(binding.seed).toBe(source?.kind === "scalar" && source.seed);
+      expect(key, id).toMatchObject({
+        record: binding.key.startsWith("KR7-") ? "part-type:TextBlock" : "part", path: binding.path, backs: [textId, id],
+      });
+      continue;
+    }
     expect(key, id).toMatchObject({ record: binding.owner, path: binding.path });
     if (!Object.hasOwn(standard, id)) expect(binding.seed).toBe(key!.drawnStart === undefined ? undefined : "drawn");
   }

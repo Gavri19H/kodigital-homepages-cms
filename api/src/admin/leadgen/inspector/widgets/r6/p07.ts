@@ -1,6 +1,7 @@
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../../public/leadgen/designs/theme";
 import { SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_TIMES } from "../../../../../public/leadgen/dynamic/l3/options";
 import { paintLayoutCanvas } from "../../../../../public/leadgen/dynamic/r6-p07/canvas";
+import { rankBarCss, rankBarWidth } from "../../../../../public/leadgen/dynamic/l3/rank-bar";
 import { embedFn } from "../../../embed-fn";
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
@@ -91,7 +92,7 @@ const modeScript = String.raw`
     if (choice !== 'Scratch to reveal') delete dyn.scratch;
     if (choice !== 'Steps') delete dyn.steps;
     if (choice !== 'Ranked list' && dyn.limit) {
-      ['ranked', 'colour_by_position', 'tap_order', 'tap_rows'].forEach(function (key) { delete dyn.limit[key]; });
+      ['ranked', 'colour_by_position', 'bar_behind_label', 'tap_order', 'tap_rows'].forEach(function (key) { delete dyn.limit[key]; });
       clean(record, 'limit');
     }
     if (choice === 'Ranked list') group(record, 'limit').ranked = true;
@@ -136,9 +137,13 @@ const modeScript = String.raw`
   }
   var canvasUpdate;
   function layoutSelected() {
-    return panel && ['part-grid', 'part-columns', 'part-slides', 'part-foldout', 'part-sticky'].indexOf(panel.getAttribute('data-insp-entry')) !== -1;
+    return panel && ['part-grid', 'part-columns', 'part-card', 'part-group', 'part-slides', 'part-foldout', 'part-sticky'].indexOf(panel.getAttribute('data-insp-entry')) !== -1;
   }
   function layoutEdited(event) {
+    if (event.target.closest('[data-insp-control^="screen-settings/look/keep-on-top-while-scrolling"]')) {
+      if (canvasUpdate) canvasUpdate();
+      return;
+    }
     if (!layoutSelected() || event.target.closest('[data-insp-entry]') !== panel || !event.target.closest('[data-insp-control]')) return;
     relevantRows();
     if (canvasUpdate) canvasUpdate();
@@ -163,7 +168,8 @@ const modeScript = String.raw`
       if (setting === 'cover') {
         var roles = selectBox('Cover colour');
         roleOptions.forEach(function (pair) { option(roles, pair[0], pair[1]); });
-        roles.value = cover === 'picture' ? 'brand_primary' : cover;
+        roles.setAttribute('data-insp-colour-pick', '');
+        setColour(roles, cover === 'picture' ? 'brand_primary' : cover);
         roles.hidden = cover === 'picture';
         slot.appendChild(roles);
         if (!firstPicture(record)) {
@@ -441,7 +447,18 @@ const stepFields = ["nav", "peek", "autoplay_s", "labels", "continue_through", "
 const canvasScript = `
   var editFrame = document.getElementById('lg-studio-canvas-frame');
   if (editFrame && typeof window.requestAnimationFrame === 'function') {
-    var paint = ${embedFn(paintLayoutCanvas)};
+    var drawLayout = ${embedFn(paintLayoutCanvas)};
+    var barWidth = ${embedFn(rankBarWidth)};
+    function paint(doc, parts, samples) {
+      var layout = inspector.layoutPreview && inspector.layoutPreview(parts, inspector.studio.state().public_id, false);
+      var release, cancelled;
+      function apply(preview) {
+        if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview);
+      }
+      if (layout) layout.then(apply);
+      else apply();
+      return function () { cancelled = true; if (release) release(); };
+    }
     var observer, observed, queued, undo = [];
     function draw() {
       queued = false;
@@ -480,6 +497,9 @@ const canvasScript = `
       if (!queued) { queued = true; window.requestAnimationFrame(draw); }
     }
     editFrame.addEventListener('load', scheduleDraw);
+    document.addEventListener('change', function (e) {
+      if (e.target && e.target.matches && e.target.matches('[data-frame-pick-quote],[data-preview-in]')) scheduleDraw();
+    });
     canvasUpdate = scheduleDraw;
     inspector.on('populate', scheduleDraw);
     scheduleDraw();

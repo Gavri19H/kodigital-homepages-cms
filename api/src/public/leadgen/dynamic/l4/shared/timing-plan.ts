@@ -28,11 +28,17 @@ export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
     }
     return timing;
   }
-  if (mode === "slides") {
-    if (keys.length === 1) return { mode };
-    return keys.length === 2 && keys.includes("after") && settings.after === "unlock" ? { mode, after: "unlock" } : "fields";
+  if (mode === "slides" || mode === "valid_answers") {
+    const unlock = mode === "slides" && settings.after === "unlock" && keys.includes("after");
+    if (keys.some(key => key !== "mode" && !(unlock && key === "after") &&
+      !((unlock || mode === "valid_answers") && key === "wait"))) return "fields";
+    const timing: ContinueTiming = mode === "slides" ? (unlock ? { mode, after: "unlock" } : { mode }) : { mode };
+    if (keys.includes("wait")) {
+      if (settings.wait !== "dimmed" && settings.wait !== "hidden") return "until";
+      timing.wait = settings.wait;
+    }
+    return timing;
   }
-  if (mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
   if (mode !== "timer") return "mode";
   if (keys.some(key => key !== "mode" && key !== "seconds" && key !== "fill")) return "fields";
 
@@ -48,4 +54,17 @@ export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
 export function parseTiming(value: unknown): ContinueTiming | null {
   const timing = checkTiming(value);
   return typeof timing === "string" ? null : timing;
+}
+
+export function sectionTiming(section: { continue_timing?: unknown; dyn?: { continue_timing?: unknown } | null }): ContinueTiming | null {
+  // An authored Button edit lives in the timing column, including on a screen with an older nested answer gate.
+  const direct = parseTiming(section.continue_timing);
+  if (direct?.mode === "valid_answers" || (direct?.mode === "slides" && direct.wait !== undefined)) return direct;
+  if (direct?.mode === "visual" && (direct.part !== undefined || direct.until !== undefined)) return direct;
+  const nested = section.dyn?.continue_timing;
+  if (nested) {
+    const timing = parseTiming(nested);
+    if (timing?.mode === "valid_answers") return timing;
+  }
+  return direct;
 }

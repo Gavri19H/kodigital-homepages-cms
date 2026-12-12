@@ -1,4 +1,5 @@
 import type { InspectorWidgetDef } from "../../types";
+import { SIGNAL_ICONS } from "../../../../../public/leadgen/dynamic/l2/shared/signal";
 import { LEADGEN_ICONS } from "../../../../../public/leadgen/components/icons.generated";
 import { splitLinked, isSafeLinkUrl } from "../../../../../public/leadgen/dynamic/l2/shared/linked-words";
 import { embedFn } from "../../../embed-fn";
@@ -763,7 +764,7 @@ const answersWidget: InspectorWidgetDef = {
       chooser.appendChild(select);
       option(select, '', kind === 'Emoji' ? 'Choose emoji' : 'Choose icon');
       if (kind === 'Icon') {
-        (typeof CHOICE_ICON_OPTIONS === 'undefined' ? [] : CHOICE_ICON_OPTIONS).forEach(function (icon) {
+        (typeof CHOICE_ICON_OPTIONS === 'undefined' ? [] : CHOICE_ICON_OPTIONS).concat(${jsonForScriptTag(SIGNAL_ICONS)}).forEach(function (icon) {
           if (icon.value !== 'none') option(select, icon.value, icon.label);
         });
       } else {
@@ -779,13 +780,13 @@ const answersWidget: InspectorWidgetDef = {
     }
     var pressKind = chipGroup(slot, ['None','Emoji','Icon','Picture'], choose);
     function nativeItem(node, choice) {
-      if (node.type !== 'ImageCardAnswerGrid' && node.type !== 'IconCardAnswerGrid') return { kind: 'none' };
+      if (node.type !== 'ImageCardAnswerGrid' && node.type !== 'IconCardAnswerGrid' && !(node.type === 'ButtonAnswerGroup' && dyn(node).answer_media)) return { kind: 'none' };
       if (node.type === 'ImageCardAnswerGrid' && choice.imageMediaId && choice.imageMediaId !== '__pending__') {
         return { kind: 'picture', media: choice.imageMediaId, alt: choice.image_alt };
       }
       if (choice.emoji) return { kind: 'emoji', emoji: choice.emoji };
       if (choice.icon && choice.icon !== 'none') {
-        var known = (typeof CHOICE_ICON_OPTIONS === 'undefined' ? [] : CHOICE_ICON_OPTIONS).some(function (icon) { return icon.value === choice.icon; });
+        var known = (typeof CHOICE_ICON_OPTIONS === 'undefined' ? [] : CHOICE_ICON_OPTIONS).concat(${jsonForScriptTag(SIGNAL_ICONS)}).some(function (icon) { return icon.value === choice.icon; });
         return known ? { kind: 'icon', icon: choice.icon } : { kind: 'emoji', emoji: choice.icon };
       }
       return { kind: 'none' };
@@ -839,6 +840,9 @@ const answersWidget: InspectorWidgetDef = {
       } else if (nativeGlyph) {
         choice.icon = edit.icon || edit.emoji; delete choice.emoji;
       }
+      if (edit.kind === 'none' && node.type === 'ButtonAnswerGroup' && options.answer_media) {
+        delete choice.emoji; delete choice.icon;
+      }
       if (nativePicture || nativeGlyph || edit.kind === 'none') {
         if (!checked.call(items, k)) return;
         delete items[k];
@@ -847,7 +851,8 @@ const answersWidget: InspectorWidgetDef = {
         items[k] = Object.assign({}, edit);
       }
       if (Object.keys(items).length) group.items = items; else delete group.items;
-      var keep = Object.keys(group).length && (grid || !!group.items);
+      var keep = Object.keys(group).length && (grid || !!group.items ||
+        node.type === 'ButtonAnswerGroup' && node.choices.some(function (c) { return c.icon || c.emoji; }));
       editGroup(node, 'answer_media', keep ? group : undefined);
     };
   }
@@ -1255,7 +1260,7 @@ ${sectionContextReaders}
 };
 registerInspectorWidget(answersWidget);
 
-const binaryIcons = Object.keys(LEADGEN_ICONS).filter(name => name !== "none");
+const binaryIcons = Object.keys(LEADGEN_ICONS).filter(name => name !== "none").concat(SIGNAL_ICONS.map(icon => icon.value));
 const binaryWidget: InspectorWidgetDef = {
   id: "r6-p02-3", lane: "3",
   owns: ["props.dyn.answer_media", "props.dyn.binary_look", "props.selected_marker",

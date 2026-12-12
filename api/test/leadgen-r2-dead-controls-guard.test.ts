@@ -114,6 +114,9 @@ import type { LeadgenComponentNode } from "../src/public/leadgen/components/cont
 import { DEFAULT_FUNNEL_SCOPE, funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { withDynProgressPreview } from "../src/public/leadgen/dynamic/l6/progress-preview";
+import * as colourModule from "../src/public/leadgen/designs/colour";
 import * as framesModule from "../src/public/leadgen/designs/frames";
 import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import type { FrameConfig } from "../src/public/leadgen/designs/frames";
@@ -816,6 +819,7 @@ describe("R2 F-2 dead-control guard — the guard itself fails on a NEW dead con
 const THEME_FILE = path.join(SRC, "theme.ts");
 const FRAMES_FILE = path.join(SRC, "frames.ts");
 const VOCAB_SOURCES = [
+  { path: path.join(SRC, "colour.ts"), mod: colourModule as unknown as Record<string, unknown> },
   { path: THEME_FILE, mod: themeModule as unknown as Record<string, unknown> },
   { path: FRAMES_FILE, mod: framesModule as unknown as Record<string, unknown> },
 ];
@@ -854,6 +858,10 @@ function interfaceFieldsOrNull(file: string, name: string): DeclaredField[] | nu
 }
 
 function vocabularyFor(field: DeclaredField, owner: string, allowFreeText: boolean): readonly unknown[] {
+  // Role picks keep the complete closed vocabulary. Drive two literals on the open colour axis too.
+  if (field.typeText === "FunnelColour" || field.typeText === "FunnelColour | null") {
+    return [...colourModule.FUNNEL_TOKEN_ROLES, ...PROBE_COLOURS.map(hex => "own_" + hex.slice(1))];
+  }
   const vocab = vocabularyOf(field.typeText, VOCAB_SOURCES);
   if (vocab !== null) return vocab;
   // A UNION of closed vocabularies (FULL-FB P15 H2 "No logo":
@@ -1158,6 +1166,7 @@ function sweepPage(opts: {
   /** A section containing the surface under test, such as a labelled field. */
   nodes?: LeadgenComponentNode[];
   focusedInput?: boolean;
+  hoveredButton?: boolean;
 }): SweepPage {
   const tokens = resolveTokens(
     defaultFunnelDesign,
@@ -1167,6 +1176,8 @@ function sweepPage(opts: {
   );
   let css = funnelChromeCss(tokens.design, DEFAULT_FUNNEL_SCOPE, { frameRegions: true });
   // Resolve the real field's focus rule at its original specificity in the static harness.
+  // Give the Continue button the authored hover state at the same specificity as the interactive rule.
+  if (opts.hoveredButton) css = css.replaceAll(".lg-btn:is(:hover,:active){", ".lg-btn.lg-continue{");
   if (opts.focusedInput) css = css.replaceAll(".lg-input:focus{", ".lg-input[data-lg-input]{");
   const { frame, problems } = effectiveFrame(
     (opts.template ?? "centered") as never,
@@ -1316,6 +1327,11 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
   values?: readonly unknown[];
 }> = [
   {
+    key: "header.row_height_px",
+    values: [48, 72],
+    reason: "Header row height is a whole pixel count. Probe the compact walk-fit row and a taller row to measure the change in minimum height independently of the logo size.",
+  },
+  {
     key: "template",
     omit: [
       "header",
@@ -1338,6 +1354,10 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
     reason:
       "A SIBLING control that out-ranks it in the cascade, the same precedence shape as LOGO_PROBE_OMITS' media_id-over-url. This key emits `.lg-frame-trust--{wrap|scroll}` (frame.ts:600) and its only rule is `.lg-frame-trust--scroll .lg-logo-strip` (specificity 0,2,0) inside the sole @media block; styles.ts ALSO ships `.lg-frame--m-trust-{wrap|scroll} .lg-frame-trust .lg-logo-strip` (0,3,0, later in source), emitted by frame.ts:252 whenever mobile.trust_strip_mobile is set — which FRAME_PROBE_BASE pins. Measured with the sibling pinned: 0 coordinates; with it omitted (the state of any funnel whose operator has not opened the Mobile panel): 4 coordinates — @mobile .lg-logo-strip flex-wrap wrap->nowrap, overflow-x visible->auto, justify-content center->flex-start. The SHADOWING is a real defect in a file this slice does not own and is REPORTED as one, not exempted here: two offered controls for one surface, the Mobile one silently winning.",
   },
+  ...["progress.label_active", "progress.label_upcoming"].map(key => ({
+    key, patch: { progress: { style: "dyn_sections" } },
+    reason: "Step labels are present on the named sections style. Draw three steps on the second screen so that a completed, active and upcoming label are all visible in the probe.",
+  })),
   {
     key: "progress.icon",
     patch: { progress: { style: "icon_on_track" } },
@@ -1599,6 +1619,7 @@ function paintedForInlineKey(spec: KeySpec, value: unknown): SweepPage {
     theme: setDotted({}, spec.key, value) as ThemeJson,
     frame: roleInUseFrame(spec.key),
     nodes: spec.key === "field_defaults.label" ? PROBE_NODES : undefined,
+    hoveredButton: spec.key === "button_defaults.hover",
     focusedInput: spec.key === "field_defaults.focus_role",
   });
 }
@@ -1614,6 +1635,7 @@ function paintedForRecordKey(spec: KeySpec, value: unknown): SweepPage {
     record: record as unknown as ThemeRecord,
     frame: roleInUseFrame(spec.key),
     nodes,
+    hoveredButton: spec.key === "button_defaults.hover",
     focusedInput: spec.key === "controls.field_focus_role",
   });
 }
@@ -1647,6 +1669,19 @@ function paintedForFrameKey(spec: KeySpec, value: unknown): SweepPage {
   for (const path of ctx?.omit ?? []) deleteDotted(base, path);
   if (ctx?.patch !== undefined) base = deepMerge(base, structuredClone(ctx.patch));
   if (spec.key === "template") return sweepPage({ template: value as string, frame: base });
+  if (spec.key === "progress.label_active" || spec.key === "progress.label_upcoming") {
+    enableThemeGroups();
+    try {
+      const page = sweepPage({ frame: setDotted(base, spec.key, value) });
+      const screens = ["start", "details", "plan"];
+      const segments = screens.map(id => ({ label: id, screens: [id] }));
+      const html = withDynProgressPreview(page.html, { sections: { segments, hide_on: [], hide_unmapped: true } }, screens, "details");
+      expect(html).toContain("data-lg-dyn-seg");
+      return { ...page, html };
+    } finally {
+      restoreLanes();
+    }
+  }
   return sweepPage({ frame: setDotted(base, spec.key, value) });
 }
 
@@ -1699,7 +1734,9 @@ const probeOffer: OfferAnswer = {
 // Inputs and surfaces for the groups discovered by dynamicRecordKeys. A new
 // registration without a fixture gets its own failing test. Every pair changes
 // a single setting and must reach the indicated property on a visible element.
+// The saved editor palette has a separate byte-identity check on the visitor page.
 const DYN_THEME_PROBES: Readonly<Record<string, DynThemeProbe>> = {
+  swatches: { values: PROBE_COLOURS.map(hex => ({ colours: [hex] })), target: "[data-insp-saved-colours]", property: "background-color", parts: [answerPair] },
   button_defaults: {
     values: [{ radius: "sm" }, { radius: "full" }], target: ".lg-btn-answer", property: "border-radius", parts: [answerPair],
   },
@@ -1909,19 +1946,19 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       // OWNER 2026-08-23: button_defaults 8 -> 13 and card_defaults 4 -> 8, the
       // nine px axes ("Margins (in px) / Padding (in px) / Borders (Size &
       // Radius) / Component's Height" on the component and layout scopes).
-      button_defaults: 13,
+      button_defaults: 14, // K1 hover and press
       card_defaults: 8,
       // FULL-Y3 (C-34): the funnel's own dyn group — one key per registered theme
       // group (10, incl. P15 button_defaults + answer_messages) plus the declared
       // `shape`; the same 11 keys as the ThemeRecord twin (dyn 9 + the 2 P15 keys).
-      dyn: 11,
+      dyn: 12, // K1 editor swatches
       field_defaults: 4, // contract dead-controls guard, L8a-INT6-1
       palette: 14,
       scales: 3,
       typography: 4,
     });
     // FULL-Y3: 46 -> 57 with the 11 C-34 inline dyn keys.
-    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(57); // contract dead-controls guard, L8a-INT6-1
+    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(59); // contract dead-controls guard, L8a-INT6-1
     // The one member deliberately not a key is still DECLARED and still has
     // exactly one legal value — if `version` ever widens, this fails.
     expect(THEME_JSON_NON_KEYS.map((n) => n.member)).toEqual(["version"]);
@@ -1940,12 +1977,12 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     expect(Object.fromEntries([...perGroup].sort())).toEqual({
       // FULL-Y3 (FULL-X3 ruling 3b): the saved theme's own button_defaults group —
       // ThemeButtonDefaults minus fill/layout/selected (those stay in button_style): 10 keys.
-      button_defaults: 10,
+      button_defaults: 11, // K1 hover and press
       button_style: 3,
       // FULL-Z2 (ruling C-35): the saved theme's own Part defaults › Cards — ThemeCardDefaults' 8 keys.
       card_defaults: 8,
       controls: 6, // contract dead-controls guard, L8a-42
-      dyn: 9, // contract dead-controls guard, L8a-42
+      dyn: 10, // K1 editor swatches, contract dead-controls guard, L8a-42
       extra_roles: 7,
       roles: 7,
       // FULL-Z2 (ruling C-35): Shapes › Shadows / Spacing (radius stays controls.corners).
@@ -1957,7 +1994,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     });
     // FULL-Y3: 42 -> 52 with the 10 record button_defaults keys.
     // FULL-Z2: 52 -> 63 with the 11 record card_defaults / scales / typography.size keys.
-    expect(RECORD_KEYS.length).toBe(63 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
+    expect(RECORD_KEYS.length).toBe(65 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
     // FULL-Z2: each new key is in the swept record universe (never exempt), with at least two probe values, so the
     // "THEME RECORDS — the classic record fields paint a visible element" leg proves it moves a visible paint.
     const z2Keys = [
@@ -1981,7 +2018,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
     // FULL-Y3: 88 -> 109 = +11 inline dyn (C-34) +10 record button_defaults (FULL-X3 3b).
     // FULL-Z2: 109 -> 120 = +11 record card_defaults (8) / scales (2) / typography.size (1), ruling C-35.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(120 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(124 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -2051,7 +2088,9 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // (FULL-FB P15 H3 logo description, swept by the frame leg).
     // FULL-Z2: 188 -> 199 = +11 ThemeRecord card_defaults.* / scales.* / typography.size (ruling C-35, swept by the
     // classic record leg).
-    expect(ENUMERATED_TOTAL).toBe(199 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    // K1 adds hover and swatches on both theme paths, plus two progress label controls.
+    // R7 K5 adds header.brand_name_mode and header.row_height_px.
+    expect(ENUMERATED_TOTAL).toBe(207 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2080,6 +2119,17 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
     expect(group, `registered validator for ${spec.key}`).toBeDefined();
     expect(probe, `supply a visitor surface for ${spec.key}`).toBeDefined();
     expect(spec.values.length, `supply distinct legal choices for ${spec.key}`).toBeGreaterThanOrEqual(2);
+    if (spec.key === "dyn.swatches") {
+      // The editor draws the saved palette. Saving a swatch must leave visitor output byte-identical.
+      expect(group!.editorOnly).toBe(true);
+      const original = await dynThemeHtml(spec.key, probe, undefined, source);
+      for (const value of spec.values) {
+        expect(group!.validate(value)).toEqual([]);
+        if (source === "inline") expect(validateTheme(setDotted({}, spec.key, value)).theme).not.toBeNull();
+        expect(await dynThemeHtml(spec.key, probe, value, source)).toBe(original);
+      }
+      return;
+    }
     const pages = [];
     for (const value of spec.values) {
       expect(group!.validate(value), `${spec.key} probe ${JSON.stringify(value)}`).toEqual([]);
@@ -2255,7 +2305,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // contract theme-header#A7, L8a-12 — header.background_role adds one dotted frame member.
     // contract theme-header#N2, L8a-13
     // FULL-Y3: 80 -> 81 with `header.logo_alt` (FULL-FB P15 H3 logo description).
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(81); // contract theme-frame#N1/#N2, L8a-11a
+    // K1 adds the active/completed and upcoming label colours to the V2 progress panel.
+    // R7 K5 adds header.brand_name_mode and header.row_height_px.
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(85); // contract theme-frame#N1/#N2, L8a-11a
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -2519,8 +2571,11 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "footer.link_underline",
       "footer.palette_scope.link",
       "header.cta.tel",
+      "header.row_height_px",
       "progress.icon",
       "progress.icon_media_id",
+      "progress.label_active",
+      "progress.label_upcoming",
       "template",
       "trust_strip.mobile",
     ]);
@@ -3258,6 +3313,7 @@ function labelledPage(key: string, value: unknown): SweepPage {
   const page = role === null ? undefined : rolePageFor(role);
   return sweepPage({
     theme: setDotted({}, key, value) as ThemeJson,
+    hoveredButton: key === "button_defaults.hover",
     nodes: page?.nodes === undefined ? undefined : [...SWEEP_NODES, ...page.nodes],
     frame: deepMerge(structuredClone(ROLE_PAGE_FRAME_BASE), structuredClone(page?.frame ?? {})),
   });
@@ -3266,6 +3322,10 @@ function labelledPage(key: string, value: unknown): SweepPage {
 /** The operator text a key's control is rendered under, or null if it has none. */
 function operatorTextFor(key: string): string | null {
   if (key.startsWith("palette.")) return roleOperatorText(key.split(".")[1] as string);
+  if (key === "button_defaults.hover") {
+    const row = CATALOGUE.find(entry => entry.id === "part-defaults")?.controls.find(c => c.id === "part-defaults/buttons/hover-and-pressed-colour");
+    return row ? row.tab + " " + row.label : null;
+  }
   return RAIL_LABELS.get(key) ?? null;
 }
 
@@ -3429,6 +3489,7 @@ describe("R2 P8-3 F6 — a control moves the element its OWN LABEL names (the MI
       "button_defaults.background_role",
       "button_defaults.casing",
       "button_defaults.fill",
+      "button_defaults.hover",
       "button_defaults.layout",
       "button_defaults.min_height",
       "button_defaults.radius",

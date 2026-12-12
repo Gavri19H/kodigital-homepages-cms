@@ -1,10 +1,11 @@
 import { leadgenIconSvg } from "../../components/icons.generated";
 import { LEADGEN_FIELD_LEADING_ICONS } from "../../components/content-schema";
-import { isFunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour } from "../../designs/colour";
 import type { DynIssue } from "../registry";
 import type { FieldAppearancePart } from "../shared/field-appearance";
+import { numberAppearance } from "../l2/shared/number-appearance";
 import { questionPreview } from "./preview";
-import { appearanceCss, fieldLooks, p03FieldTypes, textInputs as textInputTypes, type Appearance } from "./appearance";
+import { appearanceCss, fieldLooks, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance } from "./appearance";
 
 const textInputs: readonly string[] = textInputTypes;
 const supportsColour = ["EmailInputQuestion", "PhoneInputQuestion", "NumberRangeQuestion"];
@@ -20,9 +21,17 @@ function appearance(raw: unknown, node: Record<string, unknown>, issues: DynIssu
     const type = String(node.type);
     if (key === "look") {
       const look = fieldLooks.find(item => item === value);
-      if (look && (textInputs.includes(type) || (type === "NumberInputQuestion" && (look === "box" || look === "label_above")))) result.look = look;
+      if (look && (textInputs.includes(type) || (type === "NumberInputQuestion" && (look === "box" || look === "label_above" || look === "underline")))) result.look = look;
       else invalid(key, "Choose a look available for this question.");
-    } else if (key === "icon_colour" && supportsColour.includes(type) && isFunnelTokenRole(value)) {
+    } else if (type === "NumberInputQuestion" && (key === "unit_colour" || key === "underline_colour") && isFunnelColour(value)) {
+      result[key] = value;
+    } else if (type === "NumberInputQuestion" && key === "unit_position" && (value === "beside" || value === "below")) {
+      result.unit_position = value;
+    } else if (type === "NumberInputQuestion" && key === "unit_size" && typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 48) {
+      result.unit_size = value;
+    } else if (type === "NumberInputQuestion" && key === "underline_weight" && typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 8) {
+      result.underline_weight = value;
+    } else if (key === "icon_colour" && supportsColour.includes(type) && isFunnelColour(value)) {
       result.icon_colour = value;
     } else if (key === "live_line_icon" && type === "NumberInputQuestion" && typeof value === "string" &&
         (value === "☝️" || LEADGEN_FIELD_LEADING_ICONS.some(icon => icon === value))) {
@@ -31,6 +40,9 @@ function appearance(raw: unknown, node: Record<string, unknown>, issues: DynIssu
       invalid(key, "Choose a setting available for this question.");
     }
   }
+  // Keep the default out of the stored part. Canvas and visitor both build
+  // their converted inputs and unit labels from this projected appearance.
+  if (node.type === "NumberInputQuestion" && result.look === "underline") result.unit_position ??= "beside";
   return !issues.length && Object.keys(result).length ? result : undefined;
 }
 
@@ -52,12 +64,15 @@ export const fieldAppearanceP03: FieldAppearancePart = {
   serverAttrs(value, node) {
     const style = appearance(value, node, []);
     const attrs: Record<string, string> = {};
+    if (style && node.type === "NumberInputQuestion") return numberAppearance(style);
     if (style?.look) attrs["data-p03-look"] = style.look;
     if (style?.icon_colour) attrs["data-p03-ink"] = style.icon_colour;
     return attrs;
   },
   previewMarkup(value, node, html) {
-    return appearance(value, node, []) ? questionPreview(node, html) + '<style data-p03-appearance>' + appearanceCss + '</style>' : html;
+    const style = appearance(value, node, []);
+    return style ? questionPreview(node, html) + '<style data-p03-appearance>' + appearanceCss +
+      (node.type === "NumberInputQuestion" ? numberAppearanceCss : "") + ownIconCss(style.icon_colour) + '</style>' : html;
   },
 };
 

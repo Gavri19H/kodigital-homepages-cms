@@ -56,7 +56,8 @@ const fixtures = [
   // T5 G11: Scratch to reveal has its own pack.
   { key: "scratch", pack: "l3-scratch", types: containers, value: { cover: "success", text: "Scratch to get your gift!", popup: "woohoo1" } },
   // T9 (d): Card colour is drawn by the server on the Card part; no pack.
-  { key: "card_colour", pack: null, types: ["CardPanel"], value: { colour: "success" } },
+  // R7 K6 (A4): a Group (Stack) can carry the card colour too.
+  { key: "card_colour", pack: null, types: ["CardPanel"], additionalTypes: ["Stack"], value: { colour: "success" } },
 ] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; additionalTypes?: string[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {

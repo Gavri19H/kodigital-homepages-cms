@@ -1,3 +1,4 @@
+import { ownColourHex, ownColourInk } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED } from "../../shared/actions";
@@ -136,8 +137,8 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     }
     if (colour) {
       el.setAttribute("data-lg-slide-colour", "");
-      el.style.setProperty("--lg-slide-colour", `var(--lg-dyn-role-${colour})`);
-      el.style.setProperty("--lg-slide-colour-ink", `var(--lg-dyn-ink-on-${colour},var(--lg-dyn-role-button_primary_text, #fff))`);
+      el.style.setProperty("--lg-slide-colour", ownColourHex(colour) ?? `var(--lg-dyn-role-${colour})`);
+      el.style.setProperty("--lg-slide-colour-ink", ownColourInk(colour) ?? `var(--lg-dyn-ink-on-${colour},var(--lg-dyn-role-button_primary_text, #fff))`);
     }
     if (rtl && options.transition === "across") track.setAttribute("data-lg-slide-rtl", "");
   }

@@ -38,4 +38,9 @@ export const KEYS_R6_P10: readonly KeyDef[] = [
   chart(26, "number_counts", "with_ring / off", ring + "animation/number-counts"),
   chart(27, "ring_repeat", "once / loop", ring + "animation/repeat"),
   { id: "KR6-P10-31", record: "part-type:Rating", path: "props.dyn.button_action", type: "popup_open / link", owner: "4", status: "shared:button_action", backs: ["part-rating/action/on-tap"] },
+  chart(32, "pill_fill", "theme role", "part-cycle/style/pill-fill"),
+  chart(33, "pill_border", "theme role", "part-cycle/style/pill-border"),
+  chart(34, "cycle_line_colour", "theme role", "part-cycle/style/line-colour"),
+  chart(35, "cycle_line_px", "0.5–6 px", "part-cycle/style/line-thickness"),
+  chart(36, "line_end_marker_colour", "theme or own colour", line + "style/end-marker-colour"),
 ];

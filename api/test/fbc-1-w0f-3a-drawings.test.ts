@@ -28,7 +28,8 @@ describe("shipped catalogue control drawings", () => {
       {
         id: "part-choice/style/picked-answer-looks",
         options: [
-          { label: "Filled", html: expect.stringContaining("background:#f3d4d4;border:1.5px solid #A00101") },
+          // R7 K4 (A8): outside Car pickers the picked answer is a solid fill with white words.
+          { label: "Filled", html: expect.stringContaining("background:#A00101;color:#fff") },
           { label: "Outline", html: expect.stringContaining("border:2px solid #A00101") },
           { label: "Tick mark", html: expect.stringContaining(">✓</span>") },
           { label: "Funnel default", html: expect.stringContaining("border:1px dashed #8A93A3") },

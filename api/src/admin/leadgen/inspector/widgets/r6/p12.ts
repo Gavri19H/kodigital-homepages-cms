@@ -204,7 +204,9 @@ registerInspectorWidget({
           view.value = picker.value === '' ? undefined : mode === 'step' ? Number(picker.value) : picker.value;
           api.onInput(ctx.controlId);
         });
-        across(slot, ctx, progress, function (rows) {
+        var sources = [];
+        function populateSteps(names) {
+          var rows = names && names.length ? [{ data: { screens: names.map(function (name) { return { name: name }; }) } }] : sources;
           appendChoices(picker, rows, function (data) {
             var screens = data.screens || [];
             if (mode === 'screen') return screens.map(function (s) { return { id: s.section_public_id, label: s.name }; });
@@ -213,6 +215,21 @@ registerInspectorWidget({
               return { id: i + 1, label: (i + 1) + ' · ' + (s.label || s.name) };
             });
           }, view.value, mode === 'step' ? 'Pick a step' : '—');
+        }
+        if (mode === 'step') {
+          // Read unsaved list edits too, without writing the shared progress map.
+          var local = function () {
+            var inputs = slot.closest('[data-insp-entry]').querySelectorAll('[data-insp-control="part-in-page-progress/content/step-names-for-this-part"] input');
+            populateSteps(Array.from(inputs, function (input) { return input.value; }));
+          };
+          if (readPath(record, 'props.step_names')) populateSteps(readPath(record, 'props.step_names'));
+          picker.addEventListener('focus', local);
+          picker.addEventListener('pointerdown', local);
+        }
+        across(slot, ctx, progress, function (rows) {
+          sources = rows;
+          if (mode === 'step') local();
+          else populateSteps();
         });
       },
       collect: function (record, slot, ctx) {

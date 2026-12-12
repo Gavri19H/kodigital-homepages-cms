@@ -1,4 +1,4 @@
-import { LEADGEN_ADDRESS_FIELD_KINDS, LEADGEN_PHONE_FORMAT_PRESETS, type LeadgenPhoneFormatPreset } from "../../components/content-schema";
+import { defaultDate, LEADGEN_ADDRESS_FIELD_KINDS, LEADGEN_PHONE_FORMAT_PRESETS, type LeadgenPhoneFormatPreset } from "../../components/content-schema";
 import { hiddenAnswerOptions } from "../l2/shared/secret-rules";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
@@ -193,9 +193,13 @@ function readDateLook(raw: unknown, issues: DynIssue[]) {
     date_order?: "day_month_year" | "month_day_year" | "by_country";
     add_no_specific?: boolean;
     no_date_label?: string;
+    default_weeks?: number;
   } = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (key === "add_no_specific") {
+    if (key === "default_weeks") {
+      if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999) settings.default_weeks = value;
+      else invalid(key, "Enter a whole number from 0 to 9999 weeks, or leave the default date blank.");
+    } else if (key === "add_no_specific") {
       if (typeof value !== "boolean") invalid(key, "Turn the No specific date answer on or off.");
       else if (value) settings.add_no_specific = true;
     } else if (key === "no_date_label") {
@@ -222,6 +226,11 @@ const dateLook: DynOptionGroupDef = {
     return issues;
   },
   project: value => readDateLook(value, []),
+  previewMarkup(value, node, html) {
+    if (!isRecord(value) || value.default_weeks === undefined || !isRecord(node.props)) return html;
+    const initial = defaultDate(node.props, new Date().toISOString().slice(0, 10));
+    return initial ? html.replace(/<input\b[^<>]*type="date"[^<>]*>/, tag => tag.slice(0, -1) + ' value="' + initial + '">') : html;
+  },
 };
 
 type LiveLineUnder = {

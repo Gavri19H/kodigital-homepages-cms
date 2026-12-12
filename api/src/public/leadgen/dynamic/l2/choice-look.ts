@@ -73,6 +73,25 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("order", "Choose No first or Yes first."));
     }
   }
+  const card = choice && typeof node.type === "string" && readVehicleSource(node.type, node.props) === null;
+  if (raw.no_border !== undefined) {
+    if (card && raw.no_border === true) look.no_border = true;
+    else issues.push(invalid("no_border", "Choose None for the card border or clear it."));
+  }
+  if (raw.shadow !== undefined) {
+    if (card && (raw.shadow === "none" || raw.shadow === "soft")) look.shadow = raw.shadow;
+    else issues.push(invalid("shadow", "Choose None or Soft for the card shadow."));
+  }
+  if (raw.corner_radius !== undefined) {
+    const px = raw.corner_radius;
+    if (card && typeof px === "number" && Number.isInteger(px) && px >= 0 && px <= 48) look.corner_radius = px;
+    else issues.push(invalid("corner_radius", "Enter a corner radius from 0 to 48 pixels."));
+  }
+  if (raw.circle_size !== undefined) {
+    const px = raw.circle_size;
+    if (card && typeof px === "number" && Number.isInteger(px) && px >= 12 && px <= 48) look.circle_size = px;
+    else issues.push(invalid("circle_size", "Enter a circle size from 12 to 48 pixels."));
+  }
   if (raw.circle_side !== undefined) {
     if ((look.look ?? look.car_look) !== "list_circles") {
       issues.push(invalid("circle_side", "Circle side is for List with circles only."));
@@ -124,6 +143,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(layout && { "data-l2-look": layout }),
         ...(look.order === "no_first" && { "data-l2-order": look.order }),
         ...(look.dropdown_look && { "data-l2-wheel": "" }),
+        ...(look.circle_size && look.look === "list_circles" && { style: `--lg-circle-size:${look.circle_size}px` }),
         ...(look.circle_side && { "data-l2-circle": look.circle_side }),
       };
     },

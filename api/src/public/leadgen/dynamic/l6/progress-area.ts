@@ -86,12 +86,22 @@ function readSections(value: unknown, issues: Issue[]): ProgressSettings["sectio
 }
 
 function readCounter(value: unknown, issues: Issue[]): ProgressSettings["counter"] {
-  if (!checkRecord(value, "counter", ["hide_on", "place", "format", "side"], "the counter settings", issues)) {
+  if (!checkRecord(value, "counter", ["hide_on", "place", "format", "side", "total", "start_offset"], "the counter settings", issues)) {
     return undefined;
   }
   const counter: NonNullable<ProgressSettings["counter"]> = {
     hide_on: readScreens(value.hide_on, "counter.hide_on", issues),
   };
+  for (const key of ["total", "start_offset"] as const) {
+    const n = value[key];
+    if (n === undefined) continue;
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < (key === "total" ? 1 : 0)) {
+      issues.push(issue("counter." + key, key === "total" ? "Enter a positive whole total." : "Enter a whole offset of zero or more."));
+    } else counter[key] = n;
+  }
+  if (counter.total !== undefined && (counter.start_offset ?? 0) >= counter.total) {
+    issues.push(issue("counter.start_offset", "Start offset must be less than Counter total."));
+  }
   if (value.place === undefined) {
     for (const key of ["format", "side"]) {
       if (value[key] !== undefined) {

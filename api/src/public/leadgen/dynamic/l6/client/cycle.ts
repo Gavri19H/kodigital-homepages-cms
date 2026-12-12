@@ -95,6 +95,8 @@ registerDrawer("cycle", ctx => {
   const { svg, color } = ctx;
   const plain = cycle.words_sit === "plain_text";
   const circles = cycle.words_sit === "circles";
+  const style = ctx.chart;
+  const pills = !plain && !circles && !!(style?.pill_fill || style?.pill_border || style?.cycle_line_colour || style?.cycle_line_px);
   const twoRows = cycle.shape === "two_lines";
   const straight = twoRows || cycle.shape === "corners";
   const scale = cycle.size === "small" ? 0.8 : cycle.size === "large" ? 1.1 : 1;
@@ -105,12 +107,13 @@ registerDrawer("cycle", ctx => {
   const unitsPerPercent = side / 100;
   const chart = visualRoot(ctx.host).appendChild(document.createElement("div"));
   chart.style.position = "relative";
-  if (circles || fitted) chart.style.containerType = "inline-size";
+  if (circles || fitted || pills) chart.style.containerType = "inline-size";
+  if (pills) Object.assign(chart.style, { maxWidth: "300px", marginInline: "auto" });
   if (scale !== 1) chart.style.fontSize = `${scale}em`;
   const arrows = chart.appendChild(svg("svg", {
     viewBox: `${origin} ${origin} ${side} ${side}`, width: "100%", style: "display:block;height:auto", "aria-hidden": "true",
   }));
-  const line = color("line");
+  const line = style?.cycle_line_colour && ctx.effects ? ctx.effects.roleColour(style.cycle_line_colour) : color("line");
   const markerId = `lg-dyn-cycle-arrow-${++markerNumber}`;
   const hasArrowheads = cycle.arrows !== false;
   if (hasArrowheads) {
@@ -141,7 +144,12 @@ registerDrawer("cycle", ctx => {
   const track = color("track");
   // Probe with a literal colour. A var() in the probe can defer validation.
   const canMix = typeof CSS !== "undefined" && CSS.supports?.("background-color", "color-mix(in srgb, currentColor 15%, transparent)");
-  const litStyle = {
+  const paper = color("card_background");
+  const litStyle = pills ? {
+    color: canMix ? `color-mix(in srgb, ${highlight} 80%, black)` : highlight,
+    backgroundColor: canMix ? `color-mix(in srgb, ${highlight} 12%, ${paper})` : paper,
+    borderColor: highlight,
+  } : {
     ...(plain ? {} : { borderColor: highlight }),
     color: plain || !canMix ? highlight : labels, opacity: "1",
     ...(!plain && canMix ? { backgroundColor: `color-mix(in srgb, ${highlight} 15%, transparent)` } : {}),
@@ -184,16 +192,30 @@ registerDrawer("cycle", ctx => {
   const lastWordTime = lastReveal * revealScale;
   const lightInterval = lightCount ? (duration - lastWordTime) / lightCount : 0;
   const pendingLights: HTMLSpanElement[] = [];
+  // Keep short names on one line. Move the outer centres in to reserve half a
+  // pill on either side, and leave a gap between words on the same row.
+  const pillWidth = twoRows ? Math.min(40, 94 / Math.ceil(nodes.length / 2)) : nodes.length >= 7 ? 29 : 40;
+  function centre(index: number): Point {
+    const point = twoRows ? onRows(index, nodes.length) : onCircle(index * step - Math.PI / 2, radius);
+    if (!pills) return point;
+    const inset = pillWidth * unitsPerPercent / 2;
+    if (twoRows) point.x = 150 + (point.x - 150) * (side / 2 - inset) / (rowSpan / 2);
+    point.x = Math.max(origin + inset, Math.min(300 - origin - inset, point.x));
+    point.y = Math.max(origin + side * .1, Math.min(300 - origin - side * .1, point.y));
+    return point;
+  }
   const parts = nodes.map((node, i) => {
     const angle = i * step - Math.PI / 2;
-    const position = twoRows ? onRows(i, nodes.length) : onCircle(angle, radius);
-    const previous = twoRows ? onRows((i + nodes.length - 1) % nodes.length, nodes.length) : onCircle(angle - step, radius);
+    const position = centre(i);
+    const previous = pills || twoRows ? centre((i + nodes.length - 1) % nodes.length) : onCircle(angle - step, radius);
     const control = straight ? undefined : onCircle(angle - step / 2, 75);
     const box = fitted ? wordBox(position) : undefined;
-    const start = arrowEndpoint(previous, control ?? position, lineInset(fitted ? wordBox(previous) : undefined));
-    const end = arrowEndpoint(position, control ?? previous, lineInset(box));
+    // Opaque pills mask the ends of the stroke at their actual rounded edges.
+    const start = pills ? previous : arrowEndpoint(previous, control ?? position, lineInset(fitted ? wordBox(previous) : undefined));
+    const end = pills && !hasArrowheads ? position : arrowEndpoint(position, control ?? previous, lineInset(box));
     const arrow = arrows.appendChild(svg("path", {
-      d: linePath(start, control, end), fill: "none", stroke: line, "stroke-width": 2,
+      d: linePath(start, control, end), fill: "none", stroke: line, "stroke-width": style?.cycle_line_px ?? 2,
+      ...(style?.cycle_line_px && { "vector-effect": "non-scaling-stroke" }),
     }));
     if (cycle.line_style !== "solid") arrow.setAttribute("stroke-dasharray", "4 3");
     if (hasArrowheads) arrow.setAttribute("marker-end", `url(#${markerId})`);
@@ -229,7 +251,16 @@ registerDrawer("cycle", ctx => {
       ...(plain ? {} : { padding: "var(--lg-space-xs)", borderRadius: "var(--lg-radius-full)", border: "1px solid", borderColor: track }),
       color: labels, opacity: "0.6",
     });
-    if (circles) {
+    if (pills) {
+      Object.assign(word.style, {
+        maxWidth: `${pillWidth}%`, minHeight: "44px", maxHeight: "20%", padding: "2px min(3cqi, 10px)",
+        display: "grid", placeItems: "center", fontSize: "min(14px, 4.7cqi)", fontWeight: "600",
+        overflowWrap: "normal", wordBreak: "normal", overflow: "auto", opacity: "1",
+        border: "2px solid", borderRadius: "999px",
+        borderColor: style?.pill_border && ctx.effects ? ctx.effects.roleColour(style.pill_border) : track,
+        backgroundColor: style?.pill_fill && ctx.effects ? ctx.effects.roleColour(style.pill_fill) : paper,
+      });
+    } else if (circles) {
       const diameter = (box?.width ?? circleDiameter) / unitsPerPercent;
       // Keep the text inside an inscribed square, with room for the padding and border.
       const inner = diameter * 0.64;

@@ -1,4 +1,5 @@
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
+import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { flowArea, L12_AREA, readL12Settings, readL12SettingsRow, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
@@ -300,6 +301,21 @@ async function putFlow(c: AdminContext): Promise<Response> {
   if (links?.length || screenSettings?.length) {
     const screens = await quoteScreens(c.env.DB, quote.id);
     const screenIds = new Set(screens.map(screen => screen.public_id));
+    // A trigger can display a popup without a board placement. It can have its
+    // own screen settings, but cannot become a link or Back destination.
+    const popupIds = new Set<string>();
+    if (screenSettings?.some(screen => !screenIds.has(screen.section))) {
+      const row = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'popups'")
+        .bind(quote.id).first<{ json: string }>();
+      const { rules } = projectPopups(parseJsonColumn(row?.json ?? null));
+      if (rules.length) {
+        const active = await c.env.DB.prepare(`
+          SELECT public_id FROM leadgen_sections WHERE display_mode = 'popup' AND status = 'active'
+          AND public_id IN (SELECT value FROM json_each(?))
+        `).bind(JSON.stringify(rules.map(rule => rule.popup))).all<{ public_id: string }>();
+        for (const popup of active.results) popupIds.add(popup.public_id);
+      }
+    }
     // W2-H: a screen taken off the board keeps its stored Flow row, which the tab no longer
     // lists. When this save changes something else, such a row, sent back exactly as stored,
     // neither blocks the save nor is dropped. A no-change save still checks every row.
@@ -323,7 +339,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
     }
     for (const [index, screen] of (screenSettings ?? []).entries()) {
       if (keptScreen(screen)) continue;
-      if (!screenIds.has(screen.section)) {
+      if (!screenIds.has(screen.section) && !popupIds.has(screen.section)) {
         issues.push({ path: `screens[${index}].section`, code: "unknown_screen_section",
           message: `Choose a screen from this funnel for screen row ${index + 1}.` });
       }

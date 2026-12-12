@@ -22,8 +22,9 @@
 //     (shape-checked here; its meaning and KV lookup belong to the theme /
 //     handler layers).
 
-import { funnelTokenRoleLabelList, isFunnelTokenRole, THEME_RECORD_FONT_NAMES } from "./theme";
-import type { FunnelTokenRole, Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
+import { isFunnelColour, type FunnelColour } from "./colour";
+import { funnelTokenRoleLabelList, THEME_RECORD_FONT_NAMES } from "./theme";
+import type { Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
 import { dynFrameProgressStyles } from "../../../admin/leadgen/dynamic/slots";
 import { ensureDynamicRegistered } from "../dynamic";
@@ -108,7 +109,7 @@ export const FRAME_PROGRESS_WIDTHS = ["content", "full"] as const;
 // "beside_progress" (the button sits at the start of the progress row) are
 // ADDITIVE enum values. No stored config carries them, so every existing
 // frame renders byte-identically; frame.ts emits their rules only when used.
-export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button", "round_icon"] as const;
+export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button", "round_icon", "arrow_only"] as const;
 // W3: "in_header" (the arrow in the header row, left of the logo; walk-fit I2) is
 // additive in the same way: frame.ts draws it only when a frame stores it.
 export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"] as const;
@@ -118,6 +119,7 @@ export const FRAME_BACK_STYLE_LABELS: Readonly<Record<(typeof FRAME_BACK_STYLES)
   hidden: "Hidden",
   text: "Text only",
   icon_text: "Arrow + text",
+  arrow_only: "Arrow only",
   button: "Button",
   round_icon: "Round icon",
 };
@@ -262,7 +264,7 @@ export interface FrameHeaderCtaConfig {
 
 export interface FrameHeaderConfig {
   enabled: boolean;
-  background_role?: FunnelTokenRole;
+  background_role?: FunnelColour;
   // P15: "none" = No logo (header shows no logo image or mark); absent by default.
   logo_source: (typeof FRAME_LOGO_SOURCES)[number] | "none";
   // P15: the header logo's screen-reader description (img alt); absent = the site name.
@@ -271,6 +273,8 @@ export interface FrameHeaderConfig {
   logo_size: (typeof FRAME_SIZES)[number];
   logo_align: (typeof FRAME_LOGO_ALIGNS)[number];
   brand_name?: string; // Empty follows the site name; absent leaves the logo alone.
+  brand_name_mode?: "show" | "none";
+  row_height_px?: number;
   tagline_source?: (typeof FRAME_TAGLINE_SOURCES)[number];
   tagline: string | null;
   secure_badge: FrameSecureBadgeConfig;
@@ -284,7 +288,9 @@ export interface FrameProgressConfig {
   position: (typeof FRAME_PROGRESS_POSITIONS)[number];
   thickness: (typeof FRAME_SIZES)[number];
   width: (typeof FRAME_PROGRESS_WIDTHS)[number];
-  color_role: FunnelTokenRole;
+  color_role: FunnelColour;
+  label_active?: FunnelColour;
+  label_upcoming?: FunnelColour;
   show_label: boolean;
   // Round-4 P5a (10D): optional alignment of the progress unit within its width
   // band. OPTIONAL + absent from defaults → pre-P5a configs stay byte-identical
@@ -420,9 +426,9 @@ export interface FrameFooterBlock {
 // than the main template") — role names + a size token; rendered as CSS custom
 // properties scoped to the footer element only.
 export interface FramePaletteScope {
-  background?: FunnelTokenRole;
-  text?: FunnelTokenRole;
-  link?: FunnelTokenRole;
+  background?: FunnelColour;
+  text?: FunnelColour;
+  link?: FunnelColour;
 }
 export interface FrameTypographyScope {
   size?: (typeof FRAME_TYPO_SIZES)[number];
@@ -495,7 +501,7 @@ export interface FrameBenefitBarConfig {
 }
 
 export interface FrameBackgroundConfig {
-  role: FunnelTokenRole;
+  role: FunnelColour;
   image_media_id: string | null;
   style: (typeof FRAME_BACKGROUND_STYLES)[number]; // brand/gradient resolve via roles — no raw CSS
 }
@@ -545,7 +551,7 @@ export interface FramePageTarget {
 // alignment). Every field OPTIONAL; absent = the theme default.
 export interface FrameTypographyOverride {
   size?: (typeof FRAME_TYPO_SIZES)[number];
-  color?: FunnelTokenRole;
+  color?: FunnelColour;
   align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
 }
 
@@ -670,19 +676,19 @@ export interface FrameRedirectConfig {
   message?: string | null;
   countdown_line?: string | null; // must contain {n}
   stay_label?: string | null;
-  background_role?: FunnelTokenRole | null;
-  border_role?: FunnelTokenRole | null;
-  badge_role?: FunnelTokenRole | null; // the badge's text colour
-  badge_bg_role?: FunnelTokenRole | null; // the badge's pill fill
-  headline_role?: FunnelTokenRole | null;
-  text_role?: FunnelTokenRole | null; // message, countdown line, "Stay here"
+  background_role?: FunnelColour | null;
+  border_role?: FunnelColour | null;
+  badge_role?: FunnelColour | null; // the badge's text colour
+  badge_bg_role?: FunnelColour | null; // the badge's pill fill
+  headline_role?: FunnelColour | null;
+  text_role?: FunnelColour | null; // message, countdown line, "Stay here"
   corners?: (typeof FRAME_REDIRECT_CORNERS)[number] | null;
   shadow?: boolean | null;
   headline_size?: (typeof FRAME_SIZES)[number] | null;
   // Animation (the banner and the animation-only screen)
   animation?: (typeof FRAME_REDIRECT_ANIMATIONS)[number] | null;
-  animation_role?: FunnelTokenRole | null;
-  track_role?: FunnelTokenRole | null;
+  animation_role?: FunnelColour | null;
+  track_role?: FunnelColour | null;
   animation_size?: (typeof FRAME_SIZES)[number] | null;
   show_seconds?: boolean | null;
   // Animation only
@@ -932,6 +938,13 @@ export interface EffectiveFrameResult {
   problems: Problem[];
 }
 
+// A built-in arrangement always supplies a card value. Keep an explicit choice
+// distinguishable from that fallback without adding a key to saved frames or API JSON.
+const QUESTION_CARD_CHOICE = Symbol("lgQuestionCardChoice");
+export function hasQuestionCardChoice(frame: EffectiveFrameConfig): boolean {
+  return Object.hasOwn(frame, QUESTION_CARD_CHOICE);
+}
+
 // First argument: a template id (e.g. §13.4 `draft_frame_config` template
 // preview-before-apply, where the id wins over the stored one) OR the stored
 // funnel config itself (its `.template` selects the template). The funnel
@@ -1079,6 +1092,9 @@ export function effectiveFrame(
   }
   frame.template = templateId;
   frame.version = 1;
+  if (frame_overrides_json?.section_slot?.card || funnel?.section_slot?.card || savedTemplateDefaults?.section_slot?.card) {
+    Object.defineProperty(frame, QUESTION_CARD_CHOICE, { value: true });
+  }
   return { frame, problems };
 }
 
@@ -1188,7 +1204,7 @@ const SAFE_TEL_RE = /^(tel:)?\+?[0-9(). -]{3,}$/i;
 
 type FrameScalarFieldSpec =
   | { kind: "boolean" }
-  | { kind: "pixels"; minimum: 0 | 1; label: string }
+  | { kind: "pixels"; minimum: 0 | 1 | typeof HEADER_ROW_MIN_PX; label: string }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "text"; maxLength?: number } // plain text; may be empty (escaped at render)
   | { kind: "text_or_null" }
@@ -1222,7 +1238,9 @@ const textOrNull: FrameScalarFieldSpec = { kind: "text_or_null" };
 const role: FrameScalarFieldSpec = { kind: "role" };
 const oneOf = (values: readonly string[]): FrameScalarFieldSpec => ({ kind: "enum", values });
 
-export function isFramePixelCount(value: unknown, minimum: 0 | 1): value is number {
+export const HEADER_ROW_MIN_PX = 32;
+
+export function isFramePixelCount(value: unknown, minimum: 0 | 1 | typeof HEADER_ROW_MIN_PX): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= minimum;
 }
 
@@ -1238,6 +1256,8 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       logo_size: oneOf(FRAME_SIZES),
       logo_align: oneOf(FRAME_LOGO_ALIGNS),
       brand_name: { kind: "text", maxLength: 80 },
+      brand_name_mode: oneOf(["show", "none"]),
+      row_height_px: { kind: "pixels", minimum: HEADER_ROW_MIN_PX, label: "Header row height" },
       tagline_source: oneOf(FRAME_TAGLINE_SOURCES),
       tagline: textOrNull,
       secure_badge: {
@@ -1262,6 +1282,8 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       thickness: oneOf(FRAME_SIZES),
       width: oneOf(FRAME_PROGRESS_WIDTHS),
       color_role: role,
+      label_active: role,
+      label_upcoming: role,
       show_label: bool,
       align: oneOf(FRAME_PROGRESS_ALIGNS), // Round-4 P5a (10D)
       icon: oneOf(FRAME_PROGRESS_ICONS), // R2 P7 — which mark rides the track
@@ -1631,7 +1653,7 @@ function validateFrameTypography(value: unknown, path: string, push: FramePush):
   if (value["size"] !== undefined && !inEnum(value["size"], FRAME_TYPO_SIZES)) {
     push("error", `${path}.size`, `The text size must be one of: ${labelList(FRAME_TYPO_SIZES, FRAME_TYPO_SIZE_LABELS)}.`);
   }
-  if (value["color"] !== undefined && !isFunnelTokenRole(value["color"])) {
+  if (value["color"] !== undefined && !isFunnelColour(value["color"])) {
     push("error", `${path}.color`, `The text colour must be a theme colour role: ${funnelTokenRoleLabelList()}.`);
   }
   if (value["align"] !== undefined && !inEnum(value["align"], FRAME_ELEMENT_ALIGNS)) {
@@ -2128,7 +2150,7 @@ function validateRedirect(value: unknown, push: FramePush): void {
       continue;
     }
     if (FRAME_REDIRECT_ROLE_KEYS.includes(key)) {
-      if (!isFunnelTokenRole(field)) {
+      if (!isFunnelColour(field)) {
         push(
           "error",
           path,
@@ -2378,7 +2400,7 @@ function validateField(
       }
       return;
     case "role":
-      if (!isFunnelTokenRole(value)) {
+      if (!isFunnelColour(value)) {
         push(
           "error",
           path,

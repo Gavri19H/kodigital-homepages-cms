@@ -2,6 +2,11 @@ import { escapeHtml } from "../../../../../editor/sanitize";
 import type { AnswerMedia, AnswerMediaItem } from "./types";
 
 export const MEDIA_SIZE_PX = { s: 24, m: 32, l: 48, xl: 72 } as const satisfies Record<AnswerMedia["size"], number>;
+// Side pictures have larger last two steps than icons. A native photo without
+// separate media settings uses the Picture answers catalogue's Large preset.
+export function sidePicturePixels(size: unknown): number {
+  return size === "s" || size === "m" ? MEDIA_SIZE_PX[size] : size === "xl" ? 96 : 56;
+}
 // Fill uses the column's actual width in CSS. Its intrinsic image size is the default funnel content width.
 export const TILE_SIZE_PX = { small: 96, medium: 160, large: 240, fill_row: 600 } as const;
 export type TileSize = keyof typeof TILE_SIZE_PX;
@@ -39,7 +44,7 @@ export function mediaHtml(item: PublicMediaItem, size: AnswerMedia["size"], tile
   return content ? `<span class="lg-l2-media" data-l2-media="${item.kind}" aria-hidden="${hidden}">${content}</span>` : "";
 }
 
-export function mediaCss(includeTiles = false): string {
+export function mediaCss(includeTiles = false, classic = false): string {
   const group = ":is(.lg-answer-group,.lg-card-grid)";
   const media = ":is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img)";
   const picture = ":is([data-l2-media=picture],.lg-card-img)";
@@ -56,6 +61,27 @@ export function mediaCss(includeTiles = false): string {
   // Side media makes a theme card a row: the label starts beside the media and the
   // row takes its height from its content, not the stacked card's minimum. An
   // answer button does not inherit the page font, so the theme font is passed on.
+  const sidePhoto = `${sides}:where(:not([data-r6-answer-look]))`;
+  const row = `${sidePhoto} > [data-lg-choice]:has(> ${picture})`;
+  const iconRow = `${sides}[data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc)`;
+  const sideRules = classic ? "" : `
+${group}[data-l2-size=l]{--lg-picture-size:${sidePicturePixels("l")}px}
+${group}[data-l2-size=xl]{--lg-picture-size:${sidePicturePixels("xl")}px}
+${row} > ${picture},${group}[data-component-type][data-l2-size][data-l2-look="picture_right"] > button:is(.lg-card,.lg-btn-answer)[data-lg-choice]:not([hidden]) > ${picture}{
+  width:var(--lg-picture-size,var(--lg-l2-size,2rem));height:var(--lg-picture-size,var(--lg-l2-size,2rem));object-fit:cover
+}
+${row} > [data-l2-media=picture] > img{width:100%;height:100%}
+${sidePhoto}[data-component-type="MultiChoiceCardGroup"][data-l2-size=l] > button > [data-l2-media=picture]{background:var(--lg-dyn-role-surface_wash,var(--lg-role-surface_wash,var(--lg-primary-wash)));border-radius:.5rem;overflow:hidden}
+${sidePhoto}[data-l2-bleed][data-component-type] > button[data-lg-choice]:has(> ${picture}):not([hidden]){padding-block:0}
+${sidePhoto}[data-l2-bleed][data-l2-place=right] > button[data-lg-choice]:has(> ${picture}):not([hidden]){padding-right:0}
+${sidePhoto}[data-l2-bleed][data-l2-place=left] > button[data-lg-choice]:has(> ${picture}):not([hidden]){padding-left:0}
+${sidePhoto}[data-l2-bleed] > [data-lg-choice] > ${picture}{margin:0}
+${sidePhoto}[data-l2-place=right] > [data-lg-choice] > ${picture}{margin-left:auto}
+${iconRow}{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;row-gap:.2rem}
+${iconRow} > ${media}{grid-area:1/1/3/2}
+${sides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc){grid-template-columns:minmax(0,1fr) auto}
+${sides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc) > ${media}{grid-area:1/2/3/3}
+`;
   const css = sizes + `
 ${placed} > ${choice} {display:flex;flex-direction:row;align-items:center}
 ${sides} > ${choice}:dir(rtl) {flex-direction:row-reverse}
@@ -91,7 +117,7 @@ ${background}[data-l2-bleed] > [data-lg-choice] > ${media} {padding:0}
 ${background} ${media} > :is(svg,img) {width:100%;height:100%}
 ${background} .lg-card-img {object-fit:cover!important}
 `;
-  if (!includeTiles) return css;
+  if (!includeTiles) return css + sideRules;
 
   const tiled = `${group}[data-l2-tile]`;
   // A per-answer override replaces the native image, even if the override is an icon.
@@ -107,7 +133,7 @@ ${background} .lg-card-img {object-fit:cover!important}
   ).join("");
   // A list button style stacks answers one per row. Photo tiles keep the part's
   // own answers per row beside a phone (the phone count is the choice look's).
-  return css + widths + `
+  return css + sideRules + widths + `
 @media (min-width:481px){${tiled}[data-btn-layout=list][data-btn-layout=list]{grid-template-columns:repeat(var(--lg-cols,1),minmax(0,1fr))}}
 ${tiled} > button[data-lg-choice] {font-family:inherit}
 ${tile} {

@@ -1,3 +1,5 @@
+import type { Appearance } from "../../r6-p03/appearance";
+import { numberAppearance, unitLinksCss } from "../shared/number-appearance";
 import { CHOICE_SEL, INPUT_SEL, QUESTION_SEL, SECTION_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
@@ -14,7 +16,7 @@ declare const window: Window & {
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 type Component = LgComponentConfig & {
-  dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
+  dyn?: { field_appearance?: Appearance; [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
 };
 type UnitRequest = { question_key: string; use(label: string | undefined): void };
 
@@ -70,7 +72,7 @@ function decorate(comp: Component, el: HTMLElement): void {
   if (comp.type !== NUMBER) return;
   const input = el.closest<HTMLInputElement>(INPUT_SEL) ?? el.querySelector<HTMLInputElement>(INPUT_SEL);
   if (!input) return;
-  const big = comp.dyn?.[L2_KEYS.numberLook]?.look === "big" || themeBig(input);
+  const big = comp.dyn?.[L2_KEYS.numberLook]?.look === "big" || (!comp.dyn?.field_appearance?.look && themeBig(input));
   const units = comp.dyn?.[L2_KEYS.units];
   const field = comp.internal_field;
   if (units && field) mount(comp, input, units, field, big);
@@ -82,18 +84,14 @@ function installTextLinkStyle(): void {
   if (document.getElementById(id)) return;
   const style = element("style");
   style.id = id;
-  style.textContent = `
-[data-l2-units=text_links]{display:inline;white-space:nowrap;border-radius:0;background:none}
-[data-l2-units=text_links] [data-l2-unit]{padding:.4em 0;background:none;color:inherit;text-decoration:underline}
-[data-l2-units=text_links] [aria-pressed=true]{font-weight:700;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))}
-`;
+  style.textContent = unitLinksCss;
   document.head.append(style);
 }
 
 // The kg / lbs switch shared by number and choice questions. show(unit) redraws the
 // question; clicked() runs after a visitor's own switch.
 function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Unit, string>,
-  show: (unit: Unit) => void, clicked?: () => void) {
+  show: (unit: Unit) => void, clicked?: () => void, compact = false) {
   const runtime = window.__LG_DYN__;
   const toggle = units.switch_look === "hidden" ? null : element("span");
   const textLinks = units.switch_look === "text_links";
@@ -104,7 +102,7 @@ function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Un
     const button = element("button");
     button.type = "button";
     mark(button, "unit", unit);
-    button.textContent = labels[unit];
+    button.textContent = compact && unit === "b" ? "ft" : labels[unit];
     button.addEventListener("click", () => {
       if (current === unit) return;
       window.removeEventListener(EVENT_DYN_VARS, byCountry);
@@ -169,11 +167,16 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   };
 
   const notify = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
-  const control = unitSwitch(field, units, labels, show, () => notify("change"));
+  const appearance = comp.dyn?.field_appearance;
+  const compact = appearance?.look === "underline" && units.pair === "cm_ftin";
+  const control = unitSwitch(field, units, labels, show, () => notify("change"), compact);
   const { toggle } = control;
   const box = element("span");
   const row = element("span");
   box.className = "l2-number";
+  const align = input.getAttribute("data-l2-align");
+  if (align) mark(box, "align", align);
+  if (appearance) for (const [key, value] of Object.entries(numberAppearance(appearance))) box.setAttribute(key, value);
   if (big) mark(box, "look", "big");
   row.className = "l2-digits";
   if (toggle) box.append(toggle);
@@ -276,7 +279,13 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
       proxy.setAttribute("aria-label", `${input.getAttribute("aria-label") ?? key} (${part})`);
       // Commit the stored unit without reformatting the visitor's entry.
       proxy.addEventListener("blur", () => notify("change"));
-      row.append(proxy, part);
+      if (appearance?.unit_position || appearance?.unit_size || appearance?.unit_colour) {
+        const suffix = element("span");
+        suffix.className = "l2-unit-label";
+        suffix.textContent = part;
+        if (big && appearance.unit_position === "beside" && !input.placeholder) proxy.placeholder = "0";
+        row.append(proxy, suffix);
+      } else row.append(proxy, part);
       return proxy;
     });
     refresh();
@@ -352,15 +361,4 @@ export const hooks: Partial<LgDynHooks> = {
   },
 };
 
-export const css = `
-[data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
-.l2-number{display:block;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
-[hidden]+.l2-number{display:none}
-.l2-digits{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3em;margin-block-start:.5em;min-width:0}
-.l2-digits input{flex:1 1 0;min-width:0}
-.l2-digits input:only-of-type{flex-basis:100%}
-.lg-input[data-l2-look=big],[data-l2-look=big] .lg-input{font-size:var(--lg-dyn-number-size,var(--lg-space-xxl));font-weight:var(--lg-dyn-number-weight,inherit);text-align:center}
-[data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))}
-[data-l2-unit]{border:0;border-radius:inherit;background:none;color:var(--lg-dyn-ink-on-wash,inherit);font:inherit;padding:.4em .9em;cursor:pointer}
-[data-l2-unit][aria-pressed=true]{background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));color:var(--lg-dyn-ink-on-button_primary_bg,var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card))))}
-`;
+export { unitCss as css } from "../shared/number-appearance";

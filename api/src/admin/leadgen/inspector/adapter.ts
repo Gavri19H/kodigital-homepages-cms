@@ -365,7 +365,7 @@ export function widgetClientTable(lazy = false): string {
           var label = pressed && pressed.getAttribute('data-insp-option');
           each(row.source, 'option', function (option) { if (label && option.textContent.trim() === label) value = option.value; });
         }
-        if (value !== null && value !== row.field.inspectorRowSynced) row.source.value = value;
+        if (value !== null && value !== row.field.inspectorRowSynced) setColour(row.source, value);
       });
     }
     return {
@@ -394,7 +394,33 @@ export function widgetClientTable(lazy = false): string {
           var scratch = previous && previous.scratch;
           if (scratch) replaceFields(scratch, cloneRecord(record));
           else scratch = cloneRecord(record);
+          if (key === 'card_colour') {
+            var card = readPath(scratch, 'props.dyn.card_colour') || {};
+            setColour(slot.querySelector('#lg-l3-card_colour'), card.colour || '');
+            setColour(slot.querySelector('#lg-l3-card_colour_text'), card.text || '');
+          }
           impl.populate(scratch, slot);
+          if (key === 'highlight') {
+            // The shared L3 editor knows only role names. Annotate its V2 table without changing the classic island.
+            var table = ctx.covered['part-text/content/highlight-words/highlighted'];
+            var colours = slot.querySelector('[data-l3-highlight-colours]');
+            function showPicks() {
+              var values = JSON.parse(colours.value || '{}');
+              var words = JSON.parse(slot.querySelector('[data-l3-highlight-words]').value || '[]');
+              var rows = table.querySelectorAll('tbody tr');
+              words.forEach(function (word, index) {
+                var hex = ownHex(values[word]);
+                if (hex && rows[index]) rows[index].children[2].textContent = 'Off theme · ' + hex.toUpperCase();
+              });
+            }
+            if (table && colours) {
+              if (!colours.inspectorPicks) {
+                slot.addEventListener('change', showPicks);
+                colours.inspectorPicks = true;
+              }
+              showPicks();
+            }
+          }
           if (configured) {
             scopePickerTargets(slot);
             groupRadioOwner(slot, ctx);

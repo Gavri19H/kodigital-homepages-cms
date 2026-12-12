@@ -173,6 +173,7 @@ export const PROGRESS_STYLE_LABELS: Readonly<Record<(typeof FRAME_PROGRESS_STYLE
 // ---------------------------------------------------------------------------
 
 export const REMOVE_QUESTION_CARD = "Remove the card around the questions for this funnel?";
+export const CONFIRM_CARD_ON_SAVE = REMOVE_QUESTION_CARD + " Choose Save to confirm or Card to keep it.";
 export const BENEFIT_BAR_LABEL = "Benefit bar (icons with short benefits)";
 export const FREE_TEXT_LEVEL_DEFAULT = "As today (heading 2)";
 export const CTA_CONDITION_HELP_HTML = "<strong>Show this button when</strong> &mdash; the live page shows the button only when these conditions match.";
@@ -1039,11 +1040,12 @@ export function backHistoryToggle(): string {
 // W3: "In the header" is set in the new editor (Page frame › Back button › Where); this card keeps its pinned
 // options. A stored in_header is written only when this select changes (funnel.ts writes on change).
 const CLASSIC_BACK_POSITIONS = FRAME_BACK_POSITIONS.filter(position => position !== "in_header");
+const CLASSIC_BACK_STYLES = FRAME_BACK_STYLES.filter(style => style !== "arrow_only");
 function renderTplBoxBack(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
   <h3>H &middot; Back button</h3>
   <p class="form-help">Back returns to the previous funnel screen.</p>
-  ${frameSelect("Style", "back.style", FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS)}
+  ${frameSelect("Style", "back.style", CLASSIC_BACK_STYLES, FRAME_BACK_STYLE_LABELS)}
   ${frameSelect("Position", "back.position", CLASSIC_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS, "Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.")}
   ${frameInput("Label", "back.label", "Back", "The words on the button. With Round icon they are read out by screen readers instead.")}
   ${backHistoryToggle()}
@@ -1504,7 +1506,7 @@ const TPL_STYLES = `
 // either half of that pairing disappears.
 // ---------------------------------------------------------------------------
 
-function templatesScript(styles: readonly DynFrameProgressStyle[]): string {
+function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2 = false): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
   const hasControls = styles.some(style => style.controlsHtml);
   return `
@@ -1867,12 +1869,32 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       });
     }
     var card = q(panel, '[data-frame-key="section_slot.card"]');
-    if (card) card.addEventListener('change', function (ev) {
+    ${inspectorV2 ? `if (card) {
+      // Keep the draft visible until the operator confirms it with Save.
+      // A suppressed browser dialog used to discard the change before the
+      // delegated frame writer and canvas could see it.
+      var note = document.createElement('p');
+      note.setAttribute('role', 'status');
+      note.className = 'form-help';
+      note.hidden = true;
+      note.textContent = ${JSON.stringify(CONFIRM_CARD_ON_SAVE)};
+      card.parentNode.appendChild(note);
+      card.addEventListener('change', function () { note.hidden = card.value !== 'bare'; });
+      document.addEventListener('lg:target-funnel-frame', function () { note.hidden = true; });
+      card.frameSaved = function (saved, draft, value, pending) {
+        if (!pending) note.hidden = true;
+        // The next preview compares its draft with the last saved frame.
+        if (boot) boot.frame = saved;
+        myFrame = deepClone(draft);
+        card.value = value;
+        scheduleCanvasPreview();
+      };
+    }` : `if (card) card.addEventListener('change', function (ev) {
       if (card.value === 'bare' && !window.confirm(${JSON.stringify(REMOVE_QUESTION_CARD)})) {
         card.value = 'card';
         ev.stopPropagation();
       }
-    });
+    });`}
     var source = q(panel, '[data-frame-key="header.logo_source"]');
     var file = q(panel, '[data-frame-key="header.logo_media_id"]');
     if (!source || !file) { return; }
@@ -3584,7 +3606,7 @@ const TPL_SCRIPT = templatesScript([]);
 // embedded in the Funnel builder tab (`renderTemplatePicker`, quotes-tabs/
 // shared.ts — unchanged, out of this slice); `#lg-template-btn` keeps its own
 // unchanged inline toggle into that canvas-embedded card.
-export function renderTemplatesTabPanel(isControl: boolean, answerFields: readonly QuoteRulesRailAnswerField[]): string {
+export function renderTemplatesTabPanel(isControl: boolean, answerFields: readonly QuoteRulesRailAnswerField[], inspectorV2 = false): string {
   void isControl; // reserved: no per-arm override switch on the box-picker element groups (funnel-wide only) — see the section header doc comment.
   ensureDynamicRegistered();
   const styles = dynFrameProgressStyles().filter(style => !Object.hasOwn(PROGRESS_STYLE_LABELS, style.key));
@@ -3599,6 +3621,6 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
   ${renderApplyDialog()}
   ${renderAbTemplatesDialog()}
   ${renderFooterLinkModal()}
-  <script>${styles.length ? templatesScript(styles) : TPL_SCRIPT}</script>
+  <script>${styles.length || inspectorV2 ? templatesScript(styles, inspectorV2) : TPL_SCRIPT}</script>
 </div>`;
 }

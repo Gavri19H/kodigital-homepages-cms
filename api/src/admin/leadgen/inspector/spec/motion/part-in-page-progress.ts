@@ -8,6 +8,7 @@ import { mechanismRows } from "../pending/mechanisms";
 const entry = "part-in-page-progress";
 const componentType = "InPageProgress";
 const steps = `${entry}/content/steps`;
+const stepNames = `${entry}/content/step-names-for-this-part`;
 const stepText = `${entry}/content/text-under-each-step-steps-down-the-page/step-text`;
 const sourceId = entry + "/content/current-step";
 const fixed = entry + "/content/step";
@@ -45,7 +46,9 @@ export const part: EntrySpecPart = {
     [sourceId]: partWidget(sourceId, "r6-p12", "source", ["props.current_step_from", "props.current_step_value"]),
     [fixed]: partWidget(fixed, "r6-p12", "step", ["props.current"]),
     [entry + "/style/current-step"]: progress("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Brand" }),
-    [entry + "/style/labels"]: progress("props.labels", choices("Under the steps", { "Under the steps": "under", Hidden: "hidden" })),
+    [entry + "/style/labels"]: progress("props.labels", choices("Under the steps", {
+      "Under the steps": "under", "Above the steps": "above", Hidden: "hidden",
+    })),
     [entry + "/style/line-between-the-steps"]: progress("props.dyn.steps.colour", { colour: "theme-role", absentOption: "Theme: Border" }),
     [entry + "/style/size"]: progress("props.size", choices("Medium", { Small: "small", Medium: "medium" })),
     [reveal]: progress("props.dyn.limit.reveal", { ...choices("All at once", { "One by one": "one_by_one" }),
@@ -55,11 +58,13 @@ export const part: EntrySpecPart = {
     }),
     // l6/progress-area.ts:49–72 stores a segment's label with its screen IDs and optional spans.
     [steps]: stepList(steps, "sections.segments", "quote-area:progress"),
+    [stepNames]: stepList(stepNames, "props.step_names", "part"),
     [stepText]: stepList(stepText, progressKey("K7b-36").path, "part"),
     [`${entry}/style/look`]: scalar("K7b-19", {
       absentOption: "Numbered", // inpage-progress/model.ts:27–29
       valueMap: [
         { option: "Numbered", stored: "numbered" },
+        { option: "Filled circles", stored: "filled_circles" },
         { option: "Dots", stored: "dots" },
         { option: "Bar", stored: "bar" },
         { option: "Segments", stored: "segments" },

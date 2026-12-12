@@ -43,7 +43,7 @@ const hide = style + "hide-on-screens-that-are-in-no-step";
 const count = style + "count-the-current-screen-as-done";
 const track = look + "track-same-colour-as-chart-colours-track";
 const styleChoices: Record<string, string> = {
-  hidden: "Off", bar: "Thin bar", dyn_sections: "Named steps", numbered: "Numbered",
+  hidden: "Off", bar: "Thin bar", dyn_counter: "Counter + bar", dyn_sections: "Named steps", numbered: "Numbered",
   dots: "Dots", percent: "Percent", icon_on_track: "Icon on track",
 };
 const sections = {
@@ -112,8 +112,9 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => owned(id)));
   const pending = spec.pending.filter(owned);
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
-  expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(17);
-  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(16);
+  // K5 adds Brand name, Header row height, Counter total and Start offset. K1 adds two progress label colours.
+  expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(21);
+  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(18);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
   // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
   expect(pending).toEqual([]);
@@ -161,6 +162,41 @@ it.each(screens)("opens every copied frame on %s with zero edits or owner writes
 });
 
 describe("header counter", () => {
+  it("K5 saves and reloads explicit header settings and removes cleared numbers", async () => {
+    const frame = { header: { brand_name: "Walking" } };
+    const ui = inspector();
+    ui.open("theme-header", frame);
+    expect(ui.selected(header + "brand-name")).toBe("Show");
+    expect(ui.input(header + "counter-total").disabled).toBe(true);
+    ui.pick(header + "brand-name", "None");
+    ui.pick(counter, "5 / 52");
+    for (const [key, value] of [["counter-total", "52"], ["start-offset", "3"], ["header-row-height", "48"]] as const) {
+      const box = ui.input(header + key);
+      expect(box.disabled).toBe(false);
+      box.value = value;
+      box.fire("input");
+    }
+    const saved = ui.client.collect(frame).record;
+    expect(saved).toEqual({ header: { brand_name: "Walking", brand_name_mode: "none", row_height_px: 48 } });
+    const progress = ui.client.collectOwners().find(row => row.owner === "quote-area:progress")!.record;
+    expect(progress).toEqual({ counter: { place: "header", format: "number", hide_on: [], start_offset: 3, total: 52 } });
+    expect(progressArea.validate(progress)).toEqual([]);
+    const reloaded = inspector(progress);
+    reloaded.open("theme-header", saved);
+    expect(reloaded.selected(header + "brand-name")).toBe("None");
+    expect(reloaded.input(header + "counter-total").value).toBe("52");
+    expect(reloaded.input(header + "start-offset").value).toBe("3");
+    expect(reloaded.input(header + "header-row-height").value).toBe("48");
+    expect(await reloaded.client.saveOwners()).toEqual({ saved: [], failed: [] });
+    for (const id of ["counter-total", "start-offset", "header-row-height"]) {
+      reloaded.input(header + id).value = "";
+      reloaded.input(header + id).fire("change");
+    }
+    expect(reloaded.client.collect(saved).record.header).not.toHaveProperty("row_height_px");
+    expect(reloaded.client.collectOwners().find(row => row.owner === "quote-area:progress")!.record)
+      .toEqual({ counter: { place: "header", format: "number", hide_on: [] } });
+  });
+
   it("changes only format or side and keeps hidden screens and named steps when switched off", async () => {
     const saved = { counter: { hide_on: ["three"], place: "header", format: "number", side: "left" }, sections } satisfies ProgressSettings;
     const ui = inspector(saved);
@@ -317,10 +353,14 @@ it("shows saved template settings on both screens and overrides only the chosen 
 
 it("maps every progress picture, preserves an older style and removes only the phone override on Same", () => {
   const ui = inspector();
+  const unlisted = { progress: { style: "legacy_progress" } } as unknown as StoredFrameConfig;
+  ui.open("theme-progress", unlisted);
+  expect(ui.selected(style + "style")).toBe("legacy_progress");
+  expect(ui.client.collect(unlisted).changed).toBe(false);
   for (const [stored, label] of Object.entries(styleChoices)) {
     const frame = { progress: { style: "dyn_counter", width: "content" }, mobile: { logo_size: "m" } } satisfies StoredFrameConfig;
     ui.open("theme-progress", frame);
-    expect(ui.selected(style + "style")).toBe("dyn_counter");
+    expect(ui.selected(style + "style")).toBe("Counter + bar");
     expect(ui.client.collect(frame).changed).toBe(false);
     ui.pick(style + "style", label);
     const edit = ui.client.collect(frame).record;
@@ -359,12 +399,14 @@ it("edits the shared chart track on the saved theme using only accepted Visuals 
   const ui = inspector({}, theme);
   ui.open("theme-progress");
   const select = ui.input(track);
-  expect(select.querySelector('[data-insp-record-option]')!.textContent).toBe("Custom (kept)");
+  expect(select.querySelector('[data-insp-picked]')!.textContent).toBe("Off theme · #AABBCC");
   expect(select.value).toBe("#AAbbCC");
   const custom = ui.field(track).querySelector('input[type="color"]')!;
   expect(custom.value.toLowerCase()).toBe("#aabbcc");
   const options = select.querySelectorAll("option").filter(option => !option.disabled && !option.hasAttribute("data-insp-absent"));
-  expect(options.map(option => option.value)).toEqual(VISUAL_PALETTE);
+  const additional = ["brand_secondary", "page_background", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg"];
+  expect(options.map(o => o.getAttribute("data-track-role") ?? o.value)).toEqual([...VISUAL_PALETTE, ...additional, "#AAbbCC"]);
+  expect(options.slice(VISUAL_PALETTE.length).every(o => /^#[0-9a-f]{6}$/i.test(o.value))).toBe(true);
   for (const option of options) expect(visualsThemeGroup.validate({ track: option.value })).toEqual([]);
   select.value = "primary-wash";
   select.fire("change");

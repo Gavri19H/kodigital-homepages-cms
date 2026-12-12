@@ -244,10 +244,9 @@ it.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")("keeps
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 type SimReply = { preview: { events_html: string }; dependencies?: { continue_blocked: boolean; blocking_question_ids: string[] } };
-function openPlay(storage: Storage) {
+function openPlay(storage: Storage, content: Content = { components: questions }) {
   const document = miniDocument(play.html({ sectionPublicId: null, quoteId: null, live: false }) +
     '<textarea id="lg-dependency-answers"></textarea><div class="studio-cell-canvas"></div>');
-  const content = { components: questions };
   const studio = { state: () => ({ public_id: null, content }), draftSection: () => ({ content }), on() {} };
   const bindings = env(db);
   const runs: { body: { sim?: { answers: unknown }; runtime: boolean }; reply: SimReply }[] = [];
@@ -291,7 +290,7 @@ function openPlay(storage: Storage) {
     expect(played.getElementById("lg-config")!.textContent).toBe(miniDocument(result.reply.preview.events_html).getElementById("lg-config")!.textContent);
     return result;
   }
-  return { select, current, run };
+  return { select, current, run, document };
 }
 
 it("uses the selected mode on the real runtime preview request and remembers it across Studio loads", async () => {
@@ -327,4 +326,20 @@ it("keeps the chips usable with blocked storage and omits malformed or empty sam
   expect(ui.current()).toBe("Ask me");
   ui.select("sample");
   for (const text of ["", "{}", "[]", "{"]) expect((await ui.run(text)).body).not.toHaveProperty("sim");
+});
+
+it("R7 Z Play warns inline about invalid sample answers and clears the warning on correction", async () => {
+  const sections: LeadgenSectionRow[] = JSON.parse(readFileSync(new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));
+  const walk22 = JSON.parse(sections.find(row => row.id === 81)!.content_json);
+  const ui = openPlay({ getItem: () => null, setItem() {} }, walk22);
+  const warning = () => ui.document.querySelector("[data-sample-error]")?.textContent;
+  for (const invalid of ['{"primaryGoal":', "[]"]) {
+    expect((await ui.run(invalid)).body).not.toHaveProperty("sim");
+    expect(warning()).toMatch(/sample answers/i);
+  }
+  const answers = { primaryGoal: "confidence" };
+  expect((await ui.run(JSON.stringify(answers))).body.sim).toEqual({ answers });
+  expect(warning()).toBe("");
+  await ui.run("   ");
+  expect(warning()).toBe("");
 });

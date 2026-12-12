@@ -19,15 +19,19 @@ function* walk(components: readonly Component[] | undefined): Generator<Componen
 
 const safeId = /^[A-Za-z0-9_-]+$/;
 
-function barRules(part: string): string {
+export function timerBarRules(part: string): string {
   return [
-    `${part}{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:2px;padding:8px 16px!important}`,
+    `${part}{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px!important;padding:8px 16px!important;box-sizing:border-box}`,
     `${part}>*{grid-column:1;margin:0!important;min-width:0}`,
-    `${part}>:is(.lg-btn,button,a){grid-column:2;grid-row:1/span 3;width:auto!important;min-width:0!important;margin:0!important;padding:12px 20px!important;font-size:14px}`,
+    `${part}>:is(.lg-btn,button,a){grid-column:2;grid-row:1/span 3;width:auto!important;min-width:0!important;min-height:44px;margin:0!important;padding:12px clamp(10px,4vw,20px)!important;font-size:14px}`,
     `${part}>.lg-category{font-size:10px;letter-spacing:.12em!important;line-height:1.3}`,
-    `${part} .lg-columns:not([hidden]){display:flex!important;flex-wrap:nowrap;align-items:baseline;gap:0;grid-template-columns:none;width:auto!important;max-width:100%!important}`,
+    `${part} .lg-columns:not([hidden]){display:flex!important;flex-direction:row!important;flex-wrap:nowrap;align-items:baseline;gap:0!important;grid-template-columns:none;width:auto!important;max-width:100%!important}`,
+    // Before rules run (and in script-free previews), two mutually exclusive digit rows can both be visible.
+    `${part}>.lg-columns[data-lg-node]:not([hidden]):has(>.lg-text-heading)~.lg-columns[data-lg-node]:has(>.lg-text-heading){display:none!important}`,
+    `${part} .lg-columns[hidden]{display:none!important}`,
     `${part} .lg-columns>*{flex:none;width:auto!important;margin:0!important}`,
-    `${part} .lg-columns>.lg-text-heading{font-size:28px;line-height:1.1}`,
+    `${part} .lg-columns>.lg-text-heading{font-size:28px;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}`,
+    `${part} .lg-text-heading :is([data-lg-var],[data-l1-chip],[data-l1-sample-chip]){background:none!important;border:0!important;padding:0!important;font:inherit!important;color:inherit!important}`,
     `${part} .lg-columns>.lg-text-heading~.lg-text-heading::before{content:":";margin:0 .3em}`,
     `${part} .lg-columns>.lg-helper{font-size:10px;line-height:1.2;text-transform:uppercase;letter-spacing:.06em;min-width:3.4em}`,
     `${part} .lg-columns>.lg-helper~.lg-helper{margin-left:1.4em!important}`,
@@ -46,7 +50,7 @@ export function timerBarCss(config: { sections?: readonly Section[]; dyn?: { quo
     if (parts.some(part => part.type === "Timer")) continue;
     const area = parts.find(part => part.dyn?.stick?.to === "top");
     if (!area?.question_id || !safeId.test(area.question_id)) continue;
-    css += barRules(`#lg-funnel-root [data-lg-section-id="${section.section_public_id}"] [data-question-id="${area.question_id}"]`);
+    css += timerBarRules(`#lg-funnel-root [data-lg-section-id="${section.section_public_id}"] [data-question-id="${area.question_id}"]`);
   }
   return css;
 }

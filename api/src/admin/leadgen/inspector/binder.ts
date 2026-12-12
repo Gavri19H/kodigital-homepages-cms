@@ -201,7 +201,7 @@ function collectEdits(
     }
     // A missing text field or unchecked switch also has a displayed value.
     // Returning to that value preserves the originally absent (or null) field.
-    if (binding.absentOption === undefined && !binding.valueMap && (value === "" || value === false)) {
+    if (binding.absentOption === undefined && !binding.valueMap && ((value === "" && !binding.storeEmpty) || value === false)) {
       var initial = stored.read(loaded, path);
       if (initial === undefined || initial === null) {
         stored.edit(id, path, initial);
@@ -212,7 +212,7 @@ function collectEdits(
     var picked = value;
     if (value === binding.absentOption) {
       value = undefined;
-    } else if (binding.valueMap) {
+    } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
       var entry = binding.valueMap.find(function (item) { return item.option === value; });
       if (!entry || entry.stored === undefined) return;
       var mappedPath = scalarPaths.get(entry.path === undefined ? binding.path : entry.path);

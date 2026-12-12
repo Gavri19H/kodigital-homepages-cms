@@ -1,3 +1,7 @@
+import { escapeHtml } from "../../../../editor/sanitize";
+import { fieldAppearanceP03 } from "../r6-p03";
+import type { Appearance } from "../r6-p03/appearance";
+import { numberAppearance, unitCss, unitLinksCss } from "./shared/number-appearance";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "./shared/types";
 import { alternatePerBase, UNIT_COUNTRIES, unitLabels } from "./shared/units-math";
@@ -104,12 +108,51 @@ function readLook(value: unknown, node: Record<string, unknown>): NumberLook | {
     : "Choose Big number or clear the setting. Stepper − 3 + is available on Number parts only." };
 }
 
+function unitAlignment(node: Record<string, unknown>): Record<string, string> {
+  const align = isRecord(node.layout) && node.layout.align;
+  return align === "center" || align === "start" || align === "end" ? { "data-l2-align": align } : {};
+}
+
+// Script-free previews use the same labels, proxy structure and sizing as the visitor's unit switch.
+function previewUnits(value: unknown, node: Record<string, unknown>, html: string): string {
+  const units = readUnits(value, node);
+  if ("code" in units || !isRecord(node.props) || !isRecord(node.props.dyn)) return html;
+  const dyn = node.props.dyn;
+  const appearance = fieldAppearanceP03.project(dyn.field_appearance, node) as Appearance | undefined;
+  if (!appearance && !Object.keys(unitAlignment(node)).length) return html;
+  const big = isRecord(dyn.number_look) && dyn.number_look.look === "big";
+  const active = units.start === "b" ? "b" : "a";
+  const names = unitLabels(units);
+  const split = units.pair === "cm_ftin" && active === "b";
+  const labels = split ? ["ft", "in"] : [names[active]];
+  const style = { ...numberAppearance(appearance ?? {}), ...unitAlignment(node) };
+  if (big) style["data-l2-look"] = "big";
+  const attributes = Object.entries(style).map(([key, attr]) => ` ${key}="${escapeHtml(attr)}"`).join("");
+  const compact = appearance?.look === "underline" && units.pair === "cm_ftin";
+  const buttons = (["a", "b"] as const).map(unit =>
+    `<button type="button" data-l2-unit="${unit}" aria-pressed="${active === unit}">${escapeHtml(compact && unit === "b" ? "ft" : names[unit])}</button>`);
+  const links = units.switch_look === "text_links";
+  const toggle = units.switch_look === "hidden" ? "" :
+    `<span data-l2-units="${links ? "text_links" : ""}">${buttons.join(links ? " · " : "")}</span>`;
+  const placeholder = typeof node.props.placeholder === "string" ? node.props.placeholder : big && appearance?.unit_position === "beside" ? "0" : "";
+  const digits = labels.map(label => {
+    const suffix = appearance?.unit_position || appearance?.unit_size || appearance?.unit_colour
+      ? `<span class="l2-unit-label">${escapeHtml(label)}</span>` : escapeHtml(label);
+    return `<input class="lg-input" type="number" data-l2-proxy="${split ? label : "value"}" placeholder="${escapeHtml(placeholder)}">${suffix}`;
+  }).join("");
+  return html.replace(/<input\b[^<>]*data-lg-input[^<>]*>/, input =>
+    input.replace("<input ", '<input data-l2-source="" ') + `<span class="l2-number"${attributes}>${toggle}<span class="l2-digits">${digits}</span></span>`) +
+    `<style>[data-l2-source]{display:none!important}${unitCss}${links ? unitLinksCss : ""}</style>`;
+}
+
 export const groups: DynOptionGroupDef[] = [
   {
     lane: "l2",
     key: L2_KEYS.units,
     forTypes: ["NumberInputQuestion"],
     packs: ["l1", "l2-units"],
+    serverAttrs: (value, node) => "code" in readUnits(value, node) ? {} : unitAlignment(node),
+    previewMarkup: previewUnits,
     validate(value, node) {
       // The unit-switch preference can precede a unit pair; the projector waits for the pair.
       if (isRecord(value) && Object.keys(value).length === 1 &&

@@ -1,6 +1,6 @@
 import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { FORMAT_DEFS } from "../l1/formats";
 import { varsOption } from "../l1/vars-option";
 import type { ValueRef } from "../l6/visual-model";
@@ -31,7 +31,7 @@ export type BigNumberProps = {
   look?: (typeof HIGHLIGHT_LOOKS)[number];
   tiles_per_row?: (typeof HIGHLIGHT_TILES_PER_ROW)[number];
   // W2-F (conductor ruling C-7): Style › Panel colour, a theme colour. Absent = Brand.
-  panel_colour?: FunnelTokenRole;
+  panel_colour?: FunnelColour;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -67,8 +67,14 @@ export function storedProps(node: Record<string, unknown>, issues?: DynIssue[]):
         path: key, code: "invalid_highlight_text",
         message: `Enter plain text of ${field.limit} characters or fewer for “${field.label}”.`,
       });
-    } else if (text) {
-      props[key] = text;
+    } else if (text && typeof value === "string") {
+      // The inner edge belongs to the number, e.g. "Over " + 36 + " million".
+      // Preserve a separator even on an eight-character unit. Keep the old trim for pasted line breaks.
+      const prefix = key === "before";
+      const affix = prefix ? value.trimStart() : key === "after" ? value.trimEnd() : text;
+      const gap = prefix ? affix.slice(text.length) : affix.slice(0, affix.length - text.length);
+      const separator = /^[ \u00a0]+$/.test(gap) ? gap.slice(0, Math.max(1, field.limit - [...text].length)) : "";
+      props[key] = prefix ? text + separator : separator + text;
     }
   }
   return props;
@@ -201,7 +207,7 @@ export function projectHighlightProps(node: Record<string, unknown>, issues?: Dy
   }
   if (inside_tile === "value_over_label" || inside_tile === "label_above_value_icon") result.inside_tile = inside_tile;
   else if (inside_tile !== undefined) issue(issues, "inside_tile", "Choose Value over label or Label above, value with icon.");
-  if (isFunnelTokenRole(panel_colour)) result.panel_colour = panel_colour;
+  if (isFunnelColour(panel_colour)) result.panel_colour = panel_colour;
   else if (panel_colour !== undefined) issue(issues, "panel_colour", "Pick a theme colour for the panel.");
   return result;
 }

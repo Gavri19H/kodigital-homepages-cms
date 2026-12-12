@@ -1,3 +1,4 @@
+import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../designs/theme";
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 
@@ -30,6 +31,7 @@ export const CHECKOUT_THEME_FIELDS = [
 type CheckoutThemeField = (typeof CHECKOUT_THEME_FIELDS)[number];
 
 function isChoice(field: CheckoutThemeField, value: unknown): value is string {
+  if (field.key === "badge" || field.key === "crossed_colour") return isFunnelColour(value);
   return typeof value === "string" && Object.hasOwn(field.options, value);
 }
 
@@ -60,7 +62,7 @@ export const checkoutThemeGroup: DynThemeGroupDef = {
       const choice = checkoutThemeValue(field, value[field.key]);
       const name = "--lg-dyn-checkout-" + field.key.replace("_", "-");
       // The dynamic palette and these references are both declared on :root.
-      vars[name] = field.key === "badge" || field.key === "crossed_colour" ? `var(--lg-dyn-role-${choice})` : choice;
+      vars[name] = isFunnelColour(choice) ? funnelColourCss(choice) : choice;
     }
     return vars;
   },

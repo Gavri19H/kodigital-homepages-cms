@@ -59,6 +59,7 @@ import {
   isQuestionGridType,
   LEADGEN_MAX_CONTAINER_DEPTH,
   resolveDateBound,
+  defaultDate,
   isPhoneTypedComponent,
   parsePhoneMaskPattern,
   withoutOutlineName,
@@ -307,6 +308,7 @@ export function parseSectionDesignOverrides(
   if (typeof rec["columnsDefault"] === "number" && Number.isFinite(rec["columnsDefault"])) {
     out.columnsDefault = rec["columnsDefault"];
   }
+  if (rec["verticalAlign"] === "center") out.verticalAlign = "center";
   if (typeof rec["gapDefault"] === "string" && rec["gapDefault"] !== "") {
     out.gapDefault = rec["gapDefault"];
   }
@@ -660,7 +662,8 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   if (node.design_preset !== undefined) component.design_preset = node.design_preset;
   if (node.design_overrides !== undefined) component.design_overrides = node.design_overrides;
 
-  const clientValidation = buildClientValidation(node, isoToday());
+  const today = isoToday();
+  const clientValidation = buildClientValidation(node, today);
   if (clientValidation !== undefined) component.client_validation = clientValidation;
 
   // §12.6 node-authored default → { value, answer_source: "default_applied" }.
@@ -677,7 +680,8 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   // the 'required' rule is met" read as its exact opposite. Same precedence as
   // presets.ts dropdownDefaultValue and answers.ts authoredDefault: one meaning
   // of "the authored default" across render, config and normalization.
-  const defaultValue = node.props?.["defaultValue"] ?? node.props?.["default"];
+  const defaultValue = node.props?.["defaultValue"] ?? node.props?.["default"] ??
+    (node.type === "DateQuestion" ? defaultDate(props, today) : undefined);
   if (defaultValue !== undefined) {
     component.default_answer = { value: defaultValue, answer_source: "default_applied" };
   }
@@ -826,8 +830,8 @@ function resolvedFillsProps(
 export function projectSectionComponents(
   components: readonly LeadgenComponentNode[],
   // F1: also publish a layout that carries a Rules-tab show-when (either saved
-  // shape), so the engine hides and shows it. Off by default: only the live
-  // config of a dynamic quote turns it on (buildPublicConfig below).
+  // shape), so the engine hides and shows it. The dynamic visitor config
+  // and interactive Play both opt in. Static previews evaluate rules on the server.
   containerRules = false,
 ): PublicSectionComponent[] {
   const out: PublicSectionComponent[] = [];
@@ -859,6 +863,7 @@ export function projectSectionComponents(
         let inner = inherited;
         if (node.props?.dyn !== undefined || ruled) {
           const layout = projectInSection(node, claims, partId);
+          if (ruled && layout.conditional) layout.conditional = numericBounds(layout.conditional);
           if (layout.dyn !== undefined || (ruled && layout.conditional !== undefined)) push(layout, inherited);
           if (ruled && layout.conditional !== undefined) inner = [...inherited, layout.conditional];
         }
@@ -935,6 +940,29 @@ export async function loadAnswerMapVersions(
   return versions;
 }
 
+// Older Studio records kept numeric comparison bounds as strings even on number rules.
+// Work on the public copy only. Equality and membership still use the original answer type.
+function numericBounds(rule: LeadgenComponentConditional): LeadgenComponentConditional {
+  if (!rule || typeof rule !== "object") return rule;
+  if ("conditions" in rule && Array.isArray(rule.conditions)) {
+    const group = { ...rule, conditions: rule.conditions.map(numericBounds) };
+    return group;
+  }
+  if (/^(gt|lt|gte|lte)$/.test(rule.op) && typeof rule.value === "string" && rule.value.trim() && Number.isFinite(Number(rule.value))) {
+    return { ...rule, value: Number(rule.value) };
+  }
+  return rule;
+}
+
+function projectRuleBounds(component: PublicSectionComponent): void {
+  if (component.conditional) component.conditional = numericBounds(component.conditional);
+  const required = component.props?.requiredWhen;
+  if (required && typeof required === "object") {
+    component.props = { ...component.props, requiredWhen: numericBounds(required as LeadgenComponentConditional) };
+  }
+  component.children?.forEach(projectRuleBounds);
+}
+
 // T10 Flow > Screens > "Show this screen only when": the screen's rule joins the
 // rule of every part the screen publishes (AND), grid children included. The
 // engine skips a screen whose published parts are all hidden and returns to it
@@ -951,7 +979,7 @@ function withRule(component: PublicSectionComponent, rule: unknown): PublicSecti
   return ruled;
 }
 
-function applyContainerRules(sections: PublicSectionConfig[]): void {
+export function applyContainerRules(sections: PublicSectionConfig[]): void {
   for (const section of sections) {
     if (!section.components.some(component => containerRulesOf.has(component))) continue;
     section.components = section.components.map(component => {
@@ -972,6 +1000,16 @@ function applyScreenRules(sections: PublicSectionConfig[], dyn: LeadgenPublicCon
   for (const section of sections) {
     const rule = rules.get(section.section_public_id);
     if (rule !== undefined) section.components = section.components.map(component => withRule(component, rule));
+  }
+}
+
+// Play and the live engine both decide visibility after an answer changes.
+export function applyDynamicSectionRules(sections: PublicSectionConfig[], dyn?: LeadgenPublicConfig["dyn"]): void {
+  applyContainerRules(sections);
+  applyScreenRules(sections, dyn);
+  for (const section of sections) {
+    if (section.continue_visible_when) section.continue_visible_when = numericBounds(section.continue_visible_when);
+    section.components.forEach(projectRuleBounds);
   }
 }
 
@@ -1076,14 +1114,15 @@ export function buildPublicConfig(
   if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
   // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
   // so a ruled layout (published above with no public option) is dropped again.
-  if (!usesDynamic(config)) {
+  const dynamic = usesDynamic(config);
+  if (!dynamic) {
     for (const section of sections) {
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
     }
+    applyScreenRules(sections, config.dyn);
   } else {
     projectScreenReportNames(config, sectionRows);
-    applyContainerRules(sections);
+    applyDynamicSectionRules(sections, config.dyn);
   }
-  applyScreenRules(sections, config.dyn);
   return config;
 }

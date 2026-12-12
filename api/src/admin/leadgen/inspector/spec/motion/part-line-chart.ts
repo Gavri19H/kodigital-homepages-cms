@@ -163,6 +163,9 @@ export const part: EntrySpecPart = {
     [entry + "/style/end-colour"]: authoredField("KR6-P10-18", "line_end_colour", {
       colour: "theme-role", absentOption: "Theme: Success",
     }),
+    [entry + "/style/end-marker-colour"]: authoredField("KR6-P10-36", "line_end_marker_colour", {
+      colour: "theme-role", absentOption: "Follow the line",
+    }),
     [entry + "/style/card-around-it"]: cardBinding(entry),
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
     [entry + "/animation/line-draws"]: authoredField("KR6-P10-19", "line_draws", {

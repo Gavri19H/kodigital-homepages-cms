@@ -53,10 +53,11 @@ function edit(node: LeadgenComponentNode, label: string, input: unknown) {
   return collect(state, spec.bindings, control => control === id ? input : unexpected(control), unexpected);
 }
 
-it("accounts for each of the 50 Date controls once, including widget covers and reasoned pending rows", () => {
+it("accounts for each of the 51 Date controls once, including widget covers and reasoned pending rows", () => {
   const ids = allControlsOf([entry.id]);
   expect(ids).toEqual(catalogue.map(control => control.id));
-  expect(ids).toHaveLength(50);
+  expect(ids).toHaveLength(51);
+  expect(ids).toContain("part-date/content/default-date-from-today");
   const claims = Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/")).flatMap(([id, binding]) => {
     if (binding.kind !== "widget") return [id];
     expect(inspectorWidgets().some(def => def.id === binding.widget), id).toBe(true);

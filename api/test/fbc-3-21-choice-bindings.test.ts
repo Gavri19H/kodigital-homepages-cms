@@ -89,7 +89,10 @@ function unexpected(id: string): never {
 
 it("accounts for every catalogue control once, preserves the shared bindings, and maps each offered label", () => {
   const ids = engine.allControlsOf([entry.id]);
-  expect(ids).toHaveLength(76); // R5-A4: + owner-approved Circle side (2026-12-10)
+  expect(ids).toHaveLength(80); // R7 X3 adds Corner radius.
+  expect(ids).toContain("part-choice/style/corner-radius");
+  expect(ids).toContain("part-choice/style/card-shadow");
+  expect(ids).toContain("part-choice/style/circle-size");
   expect(ids).toEqual(drawn.map(item => item.id));
   const prefix = entry.id + "/";
   const claims = Object.entries(spec.bindings).filter(([id]) => id.startsWith(prefix)).flatMap(([id, binding]) => {

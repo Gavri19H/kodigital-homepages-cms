@@ -177,6 +177,26 @@ describe("Section settings", () => {
     } });
   });
 
+  it("A2 reopens a custom section colour and leaves the remaining roles alone", () => {
+    const section = makeSection([textPart, next], { design_overrides: { palette: { text_primary: "#123456" } } });
+    const ui = open(section);
+    const cell = ui.row("Section colours").querySelector('[data-screen-role="brand_primary"]')!.parentNode!;
+    const toggle = cell.querySelector('[aria-expanded="false"]')!;
+    expect(toggle.textContent).toBe("Off theme");
+    toggle.click();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(ui.client.collect(section).changed).toBe(false);
+    const code = cell.querySelector("[data-insp-hex]")!;
+    code.value = "#005CAB";
+    code.fire("change");
+    const saved = ui.client.collect(section).record;
+    expect(saved).toEqual({ ...section, design_overrides: { palette: { text_primary: "#123456", brand_primary: "#005cab" } } });
+    const reopened = open(saved);
+    const role = reopened.row("Section colours").querySelector('[data-screen-role="brand_primary"]')!;
+    expect(role.parentNode!.querySelector("[data-insp-hex]")!.value).toBe("#005CAB");
+    expect(reopened.client.collect(saved).changed).toBe(false);
+  });
+
   it("drives the native timer from both catalogue rows and preserves an implicit fill", () => {
     const section = makeSection([next], { continue_timing: { mode: "timer", seconds: 7 } });
     const ui = open(section);

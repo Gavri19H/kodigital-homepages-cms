@@ -40,9 +40,12 @@ export const controlsScript = `
   }
   function p10Role(parent, label, stored, fallback, change) {
     var sel = p10Select(parent, label);
+    sel.setAttribute('data-insp-colour-pick', '');
     p10Option(sel, '', fallback);
     Object.keys(p10Roles).forEach(function (role) { p10Option(sel, role, p10Roles[role]); });
-    sel.value = stored || '';
+    p10Inspector.setColour(sel, stored || '');
+    // The per-bar rows can be rebuilt after the panel has finished populating.
+    colourTools(sel);
     sel.addEventListener('change', function () { change(sel.value || undefined); });
     return sel;
   }

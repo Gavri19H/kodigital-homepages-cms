@@ -1,3 +1,4 @@
+import { ownColourHex } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 
@@ -249,7 +250,7 @@ export function drawStepLines(el: HTMLElement, colour = "border"): void {
     line.setAttribute("aria-hidden", "true");
     line.style.cssText = "position:absolute;margin:0;width:2px;pointer-events:none;" +
       `left:${x - box.left - 1}px;top:calc(${top}px + .375rem);height:calc(${height}px - .75rem);` +
-      `background:var(--lg-dyn-role-${colour})`;
+      `background:${ownColourHex(colour) ?? `var(--lg-dyn-role-${colour})`}`;
     el.appendChild(line);
   }
 }

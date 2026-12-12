@@ -1,3 +1,5 @@
+import { rankBarCss, rankBarWidth } from "../l3/rank-bar";
+
 // The Worker embeds this function as source. Its program uses the Workers
 // library, so describe only the elements the canvas painter uses here.
 interface CanvasElement {
@@ -19,6 +21,10 @@ interface CanvasDocument {
   head: CanvasElement | null;
   documentElement?: CanvasElement;
   defaultView?: {
+    MutationObserver?: new (callback: () => void) => {
+      observe(el: CanvasElement, options: { childList: boolean; characterData: boolean; subtree: boolean }): void;
+      disconnect(): void;
+    };
     setTimeout(fn: () => void, ms: number): number;
     clearTimeout(id?: number): void;
     getComputedStyle?(el: CanvasElement): { getPropertyValue(name: string): string };
@@ -33,10 +39,15 @@ interface CanvasDocument {
 // Apply scoped presentation to those existing nodes. The visitor and Play run
 // the interactive L3 packs and use their own navigation and answer state.
 type Part = { question_id: string; type?: string; props?: Record<string, any>; children?: readonly Part[] };
+type LayoutPreview = {
+  css?: string; timer?: string;
+  sample?(span: { var: string; format?: string }, position: number, count: number, answers: Record<string, unknown>): string | undefined;
+};
 
 // Written with ES5 tokens (var / function, no const, let or arrows): the inspector's inline script embeds this source
 // (widgets/r6/p07.ts embedFn) and the inspector-engine-client gate refuses those tokens.
-export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], answers: Record<string, unknown> = {}): () => void {
+export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], answers: Record<string, unknown> = {},
+  barWidth = rankBarWidth, barRules = rankBarCss, preview: LayoutPreview = {}): () => void {
   function partId(el: CanvasElement) { return el.getAttribute("data-question-id") || el.getAttribute("data-lg-dyn-id")!; }
   var hosts = new Map(Array.from(doc.querySelectorAll("[data-question-id],[data-lg-dyn-id]"), function (el) { return [partId(el), el] as [string, CanvasElement]; }));
   var selectors = new Map<CanvasElement, string>();
@@ -44,6 +55,9 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   var cleanup: (() => void)[] = [];
   var rules: string[] = [];
   var rankVariables = new Set<CanvasElement>();
+  var barRows: CanvasElement[] = [];
+  var sampleWidths = new Map<CanvasElement, string>();
+  if (preview.css) rules.push(preview.css);
   function selector(el: CanvasElement) {
     var id = selectors.get(el);
     if (!id) {
@@ -54,6 +68,28 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     return '[data-studio-layout-node="' + id + '"]';
   }
   function style(el: CanvasElement, css: string, suffix?: string) { rules.push(selector(el) + (suffix || "") + "{" + css + "}"); }
+  // Keep the editable tokens intact. The displayed number and its bar use the
+  // same per-row calculation even when Studio replaces a chip after drawing.
+  function sampleText(part: Part, row?: CanvasElement, position = 0, count = 0) {
+    if (!preview.sample) return;
+    var props = part.props, host = hosts.get(part.question_id);
+    var spans = props && props.dyn && props.dyn.vars && props.dyn.vars.spans;
+    if (host && spans && props && typeof props.text === "string") {
+      var text = props.text.replace(/\{\{v:([a-zA-Z0-9_-]+)\}\}/g, function (token: string, key: string) {
+        var span = spans[key];
+        if (!span || typeof span.var !== "string") return token;
+        var value = preview.sample!(span, position, count, answers);
+        if (!value || !/^-?[0-9]+(?:\.[0-9]+)?$/.test(value)) return token;
+        var chip = '[data-question-id] :is([data-l1-chip="' + key + '"],[data-l1-sample-chip="' + key + '"])';
+        style(host!, "font-size:0!important;background:none!important;border:0!important;padding:0!important", chip);
+        style(host!, 'content:"' + value + '";font-size:' + (row ? "1rem" : "28px"), chip + "::after");
+        return value;
+      });
+      var width = barWidth(text);
+      if (row && width) sampleWidths.set(row, width);
+    }
+    if (part.children) part.children.forEach(function (child) { sampleText(child, row, position, count); });
+  }
   function add(host: CanvasElement, kind: string, name: string) {
     var el = doc.createElement(kind);
     el.setAttribute("data-studio-layout-" + name, "");
@@ -62,6 +98,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     return el;
   }
   function role(name: unknown, fallback: string) {
+    if (typeof name === "string" && /^own_[0-9a-fA-F]{6}$/.test(name)) return "#" + name.slice(4);
     return typeof name === "string" && /^[a-z][a-z_]*$/.test(name) ? "var(--lg-dyn-role-" + name + "," + fallback + ")" : fallback;
   }
   function deck(host: CanvasElement, items: CanvasElement[], show: Record<string, any>) {
@@ -137,6 +174,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var dyn = node.props && node.props.dyn;
     var host = hosts.get(node.question_id);
     if (!dyn || !host || ["GridContainer", "Columns", "CardPanel", "Stack"].indexOf(node.type || "") === -1) return;
+    if (preview.timer === node.question_id) sampleText(node);
     var box = host;
     var children = node.children || [];
     var items = children.map(function (n) { return hosts.get(n.question_id); }).filter(function (el): el is CanvasElement { return !!el; });
@@ -199,6 +237,15 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       var tones = ["bad", "mid", "highlight", "line", "good"];
       var defaults = ["error", "accent", "accent", "primary", "success"];
       var limit = dyn.limit;
+      if (limit.bar_behind_label) {
+        host.setAttribute("data-lg-rank-bars", "");
+        cleanup.push(function () { host!.removeAttribute("data-lg-rank-bars"); });
+        shown = shown.filter(function (item) { return item.el.getAttribute("hidden") === null; });
+        if (limit.max) {
+          shown.slice(limit.max).forEach(function (item) { style(item.slot, "display:none!important"); });
+          shown = shown.slice(0, limit.max);
+        }
+      }
       shown.forEach(function (item, i) {
         var el = item.el;
         Array.from(el.querySelectorAll('[data-lg-var="ready:rank_position"],[data-lg-var="ready:rank_count"]')).forEach(function (variable) {
@@ -209,12 +256,17 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
           variable.textContent = String(variable.getAttribute("data-lg-var") === "ready:rank_position" ? i + 1 : shown.length);
           cleanup.push(function () { variable.textContent = previous; });
         });
+        if (limit.bar_behind_label) {
+          barRows.push(el);
+          var child = children.find(function (n) { return n.question_id === partId(el); });
+          if (child) sampleText(child, el, i + 1, shown.length);
+        }
         if (!limit.colour_by_position) return;
         var tone = i % tones.length;
         var picked = palette ? palette.getPropertyValue("--lg-dyn-visuals-" + tones[tone]).trim() : "";
         var token = picked && /^(?:[a-z][a-z0-9_-]*|#[a-fA-F0-9]{3,8})$/.test(picked) ? picked : defaults[tone]!;
         var colour = token === "text" ? "currentColor" : token.indexOf("#") === 0 ? token : "var(--lg-" + token + ")";
-        style(el, "--lg-dyn-visual-line:" + colour);
+        style(el, "--lg-dyn-visual-line:" + colour + (limit.bar_behind_label ? ";--lg-rank-colour:" + colour : ""));
         style(el, "color:" + colour + "!important", " :is(.lg-text-hl,[data-lg-var])");
       });
     }
@@ -241,6 +293,29 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     }
   }
   nodes.forEach(visit);
+  if (barRows.length && doc.head) {
+    var bars = add(doc.head, "style", "bars");
+    var paintBars = function () {
+      var widths = barRows.map(function (el) {
+        var width = sampleWidths.get(el) || barWidth(el.textContent || "");
+        if (!width) { el.removeAttribute("data-lg-rank-bar"); return ""; }
+        el.setAttribute("data-lg-rank-bar", "");
+        return selector(el) + "{--lg-rank-bar:" + width + "}";
+      });
+      bars.textContent = barRules + widths.join("");
+    };
+    paintBars();
+    // Studio replaces chips with formatted samples asynchronously.
+    var Observer = doc.defaultView && doc.defaultView.MutationObserver;
+    var watcher = Observer ? new Observer(paintBars) : null;
+    if (watcher) barRows.forEach(function (el) {
+      watcher!.observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    cleanup.push(function () {
+      if (watcher) watcher.disconnect();
+      barRows.forEach(function (el) { el.removeAttribute("data-lg-rank-bar"); });
+    });
+  }
   if (rules.length && doc.head) {
     var sheet = add(doc.head, "style", "styles");
     sheet.textContent = rules.join("\n") + "@keyframes studio-layout-round{from{transform:translateX(var(--studio-layout-from))}to{transform:translateX(var(--studio-layout-to))}}" +

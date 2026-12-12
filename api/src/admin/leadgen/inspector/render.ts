@@ -395,7 +395,7 @@ const displayScript = `
       }
       var roleColour = Object.prototype.hasOwnProperty.call(palette, colour) ? palette[colour] : '';
       var literal = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(colour) ? colour : '';
-      swatch.style.backgroundColor = roleColour || literal;
+      swatch.style.backgroundColor = roleColour || literal || (/^own_[a-f0-9]{6}$/i.test(colour) ? '#' + colour.slice(4) : '');
     }
     function populateUnmapped(select, record) {
       var value = recordValue(record, select.getAttribute('data-insp-unmapped-path'));
@@ -407,6 +407,7 @@ const displayScript = `
         return;
       }
       var stored = typeof value === 'string' ? value : JSON.stringify(value);
+      if (/^own_[a-f0-9]{6}$/i.test(stored)) { inspector.setColour(select, stored); return; }
       var known = Array.prototype.some.call(select.querySelectorAll('option'), function (option) { return option.value === stored; });
       if (!known) {
         var option = document.createElement('option');
@@ -571,6 +572,13 @@ const inspectorStyles = `
 [data-insp-root] .lg-insp-toggle input:checked { background: var(--insp-navy); }
 [data-insp-root] .lg-insp-toggle input:checked::after { left: 13px; }
 [data-insp-root] [data-insp-row-elsewhere] { display: none !important; }
+[data-insp-root] [data-insp-own] { font-size: 11.5px; margin-top: 4px; }
+[data-insp-root] select[hidden] + [data-insp-own] { display: none; }
+[data-insp-root] [data-insp-own] summary { cursor: pointer; color: var(--insp-navy); }
+[data-insp-root] [data-insp-own] input { vertical-align: middle; margin: 4px 4px 0 0; padding: 2px 4px; border: 1px solid var(--insp-line); border-radius: 5px; height: 26px; width: 32px; }
+[data-insp-root] [data-insp-own] [data-insp-hex] { width: 8ch; font: 12px monospace; }
+[data-insp-root] [data-insp-own] button { font: inherit; cursor: pointer; border: 1px solid var(--insp-line); border-radius: 5px; padding: 4px; background: white; }
+[data-insp-root] [data-insp-saved-colours] button { width: 22px; height: 22px; margin: 4px 4px 0 0; }
 [data-insp-root] .lg-insp-colour { display: flex; align-items: center; gap: 8px; border: 1px solid #E1E6EE; border-radius: 7px; padding: 4px 8px; font-size: 11.5px; }
 [data-insp-root] .lg-insp-colour .form-select { flex: 1; min-width: 0; padding: 0; border: 0; background-color: transparent; font: inherit; color: inherit; }
 [data-insp-root] [data-insp-swatch] { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #d7dde6; flex: none; }

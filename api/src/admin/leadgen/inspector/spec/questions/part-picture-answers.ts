@@ -1,3 +1,4 @@
+import { exactTextSize } from "../typography";
 import { recipeFields, recipePaths } from "../../../../../public/leadgen/dynamic/r6-p01/recipe";
 import { choiceUnitsBinding, pickedAnswerLookBinding } from "../../widgets/r6/p01-ids";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
@@ -5,7 +6,7 @@ import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry"
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding, WidgetBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
-import { vehicleSource, type EntrySpecPart } from "./shared";
+import { answerEdges, vehicleSource, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-picture-answers";
@@ -31,6 +32,7 @@ function widget(id: ControlId, name: string, owns: string[], config?: WidgetBind
   return { kind: "widget", widget: name, covers: [id], owns, ...(config && { config }) };
 }
 
+const mediaPlace = control("pictures-and-icons-on-the-answers/place");
 const pictures = control("content/pictures");
 const answers = control("content/answers");
 const other = control("add-an-other-answer-that-opens-a-longer-list");
@@ -108,18 +110,21 @@ const bindings: Record<ControlId, Binding> = {
   [control("style/gap-between-answers")]: field("design_overrides.gridGap", "ui-section-studio.ts:1849", {
     valueMap: choices({ "Extra small": space.xs, Small: space.sm, Medium: space.md, Large: space.lg, "Extra large": space.xl }),
   }),
-  [control("style/border")]: field("design_overrides.border_color", "components/content-schema.ts:565", {
-    absentOption: "Theme", valueMap: choices({ Neutral: "neutral", Brand: "brand", Accent: "accent" }),
-  }),
+  ...answerEdges(control, false),
   [control("answer-text")]: field("props.choice_text.align", "components/content-schema.ts:839", {
     valueMap: choices({ Left: "left", Centre: "center", Right: "right" }),
   }),
   [control("answer-text-weight")]: field("props.choice_text.emphasis", "components/content-schema.ts:831", {
-    valueMap: choices({ Regular: "normal", Bold: "strong" }),
+    valueMap: choices({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
+  [control("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
   [control("answer-text-size")]: field("props.choice_text.size", "components/content-schema.ts:846", {
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }),
   }),
+  [mediaPlace]: {
+    kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"],
+    covers: [mediaPlace, control("pictures-and-icons-on-the-answers/size"), control("picture-reaches-the-card-edge")],
+  },
   [control("tile-size")]: field("props.dyn.answer_media.tile_size", "K6b-01", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large", "Fill the row": "fill_row" }), seed: "drawn",
   }),

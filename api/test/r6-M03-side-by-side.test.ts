@@ -26,6 +26,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const LABEL = "Side by side with the next part";
 const YES = "Yes (up to 3 in a row)";
+const KEEP = "Keep side by side on phones";
 type Node = LeadgenComponentNode & { layout?: Record<string, unknown>; children?: Node[] };
 
 const controlOf = (entry: string): string => {
@@ -142,11 +143,11 @@ describe("binding", () => {
     }
   });
 
-  it("draws the catalogue options No / Yes (up to 3 in a row) and registers the script widget", () => {
+  it("draws the catalogue options No / Yes (up to 3 in a row) / Keep side by side on phones and registers the script widget", () => {
     const html = engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: ["part-text"] });
     const document = miniDocument(html);
     const buttons = document.querySelectorAll(`[data-insp-action="${SIDE_BY_SIDE_ACTION}"]`);
-    expect(buttons.map(button => button.getAttribute("data-insp-option"))).toEqual(["No", YES]);
+    expect(buttons.map(button => button.getAttribute("data-insp-option"))).toEqual(["No", YES, KEEP]);
     const widget = inspectorWidgets().find(item => item.id === M03_WIDGET_ID)!;
     expect(widget.owns).toEqual(["layout.row"]);
     expect(widget.source.kind).toBe("script");
@@ -346,4 +347,41 @@ describe("rows already stored", () => {
     inspector.studio.undo();
     expect(snapshot(island)).toBe(baseline);
   }, 600_000);
+});
+
+it("X4 A12 Walk 43 can keep both store buttons beside each other on phones and restore stacking", async () => {
+  const { renderSectionComponents } = await import("../src/public/leadgen/components/presets");
+  const { getFunnelDesign } = await import("../src/public/leadgen/designs/registry");
+  const rows = JSON.parse(readFileSync(new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));
+  const view = JSON.parse(rows.find((row: { id: number }) => row.id === 109).content_json);
+  const buttons = view.components.filter((node: Node) => node.type === "ContinueButton").slice(0, 2);
+  const ui = openStudio(buttons);
+  ui.island.select(buttons[0].question_id);
+  ui.chip("part-button", YES).click();
+  const render = () => renderSectionComponents(ui.island.components(), getFunnelDesign(), {
+    picture_branding: null, headline_text: "", subheadline_text: null, continue_placement: "below_unit",
+  });
+  expect(render()).toContain('class="lg-el-row" data-row-cols="2"');
+  expect(render()).not.toContain('data-mobile="keep"');
+  ui.chip("part-button", KEEP).click();
+  expect(placementErrors(ui.island.components())).toEqual([]);
+  expect(render()).toMatch(/class="lg-el-row"[^>]*data-mobile="keep"/);
+  expect(render()).toContain("App Store");
+  expect(render()).toContain("Google Play");
+  const saved = JSON.parse(snapshot(ui.island));
+  expect(saved[0].layout.mobile).toBe("keep");
+  expect(saved[1].layout.mobile).toBe("keep");
+  ui.island.select(buttons[1].question_id);
+  ui.island.select(buttons[0].question_id);
+  expect(ui.pressed("part-button")).toEqual([KEEP]);
+  ui.chip("part-button", YES).click();
+  expect(render()).not.toContain('data-mobile="keep"');
+  expect(ui.island.components().map(node => Object.keys(node.layout!))).toEqual([["row"], ["row"]]);
+  ui.chip("part-button", "No").click();
+  const unpaired = snapshot(ui.island);
+  ui.chip("part-button", KEEP).click();
+  expect(render()).toMatch(/class="lg-el-row"[^>]*data-mobile="keep"/);
+  expect(placementErrors(ui.island.components())).toEqual([]);
+  ui.chip("part-button", "No").click();
+  expect(snapshot(ui.island)).toBe(unpaired);
 });

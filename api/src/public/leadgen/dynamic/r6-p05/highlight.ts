@@ -1,13 +1,13 @@
-import { FUNNEL_TOKEN_ROLES } from "../../designs/theme";
+import { isTextSizePx, TEXT_WEIGHTS } from "../../components/typography";
+import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 import { highlightAppearanceCss } from "./highlight-look";
 
 const choices: Record<string, readonly string[]> = {
   number_size: ["large", "extra_large", "huge"],
-  number_weight: ["regular", "bold"],
+  number_weight: Object.keys(TEXT_WEIGHTS),
   label_position: ["under", "above", "beside"],
   tile_labels: ["normal", "caps_spaced"],
-  number_colour: FUNNEL_TOKEN_ROLES,
 };
 
 type HighlightStyle = Record<string, string | number>;
@@ -22,12 +22,17 @@ function readStyle(value: unknown, issues?: DynIssue[]): HighlightStyle | undefi
   const result: HighlightStyle = {};
   const fields = value as Record<string, unknown>;
   for (const [key, setting] of Object.entries(fields)) {
-    if (key === "tiles_appear" && setting === "one_by_one") result[key] = setting;
+    if (key === "number_size_px") {
+      if (isTextSizePx(setting)) result[key] = setting;
+      else issues?.push({ path: key, code: "invalid_highlight_style", message: "Choose an exact number size from 8 to 144 px." });
+    } else if (key === "tiles_appear" && setting === "one_by_one") result[key] = setting;
     else if (key === "tile_gap_s" && typeof setting === "number" && setting >= 0.1 && setting <= 5) {
       if (fields.tiles_appear === "one_by_one") result[key] = setting;
       else issues?.push({ path: key, code: "invalid_highlight_style", message: "Choose One by one before the gap between tiles." });
     } else if (key === "tile_gap_s") {
       issues?.push({ path: key, code: "invalid_highlight_style", message: "The gap between tiles must be between 0.1 and 5 seconds." });
+    } else if (key === "number_colour" && isFunnelColour(setting)) {
+      result[key] = setting;
     } else if (Object.hasOwn(choices, key) && typeof setting === "string" && choices[key]!.includes(setting)) {
       result[key] = setting;
     } else {
@@ -39,7 +44,7 @@ function readStyle(value: unknown, issues?: DynIssue[]): HighlightStyle | undefi
 
 function appearance(value: unknown): boolean {
   const style = readStyle(value);
-  return !!style && Object.keys(style).some(key => Object.hasOwn(choices, key));
+  return !!style && Object.keys(style).some(key => key === "number_colour" || Object.hasOwn(choices, key));
 }
 
 export function registerHighlight(): void {
@@ -59,16 +64,17 @@ export function registerHighlight(): void {
       if (!settings) return attrs;
       const css: string[] = [];
       const { number_size, number_weight, label_position, tile_labels, number_colour } = settings as Record<string, string | undefined>;
-      if (number_size) {
+      if (settings.number_size_px !== undefined) css.push("--lg-dyn-number-size:" + settings.number_size_px + "px");
+      else if (number_size) {
         const sizes: Record<string, string> = { large: "2rem", extra_large: "2.5rem", huge: "3rem" };
         css.push("--lg-dyn-number-size:" + sizes[number_size]);
       }
-      if (number_weight) css.push("--lg-dyn-number-weight:" + (number_weight === "bold" ? "700" : "400"));
+      if (number_weight) css.push("--lg-dyn-number-weight:" + TEXT_WEIGHTS[number_weight as keyof typeof TEXT_WEIGHTS]);
       if (label_position) attrs["data-hl-label-position"] = label_position;
       if (tile_labels) attrs["data-hl-tile-labels"] = tile_labels;
-      if (number_colour) {
+      if (isFunnelColour(number_colour)) {
         attrs["data-hl-number-colour"] = number_colour;
-        css.push("--hl-number-colour:var(--lg-dyn-role-" + number_colour + ")");
+        css.push("--hl-number-colour:" + funnelColourCss(number_colour));
       }
       if (css.length) attrs.style = css.join(";");
       return attrs;

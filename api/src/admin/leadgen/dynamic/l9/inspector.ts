@@ -3,7 +3,7 @@ import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variabl
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton } from "../var-picker";
 import { escapeHtml } from "../../../templates/layout";
-import { plansSettingsHtml, PLANS_SETTINGS_SCRIPT } from "./inspector-plans";
+import { plansSettingsHtml, PLANS_SETTINGS_SCRIPT, PLANS_SETTINGS_V2_SCRIPT } from "./inspector-plans";
 
 const parts = [
   ["plans", "Plans"],
@@ -239,7 +239,7 @@ const scriptFor = (v2: boolean) => `(function () {
     var status = root.querySelector('#l9-source-status');
     var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
     renderSources(select, status, value);
-    if (sourceRequest) return;
+    if (${v2 ? "sourceOptions !== undefined" : "sourceRequest"}) return;
     loadSources().then(function () {
       // The static inspector can represent another Checkout by the time the list arrives.
       renderSources(select, status, select.value);
@@ -274,7 +274,8 @@ const scriptFor = (v2: boolean) => `(function () {
     });
     return row;
   }
-  function paintPreview(doc, preview) {
+  function paintPreview(doc, preview) {${v2 ? `
+    if (preview.hasAttribute('data-l9-priced')) return;` : ""}
     var host = preview.closest('[data-lg-dyn]');
     var node = canvasNode(host && host.getAttribute('data-lg-dyn-id'));
     var part = preview.querySelector('[data-l9-preview-part="plans"]');
@@ -458,7 +459,7 @@ ${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of th
     return spans;
   }
 
-  ${PLANS_SETTINGS_SCRIPT}
+  ${v2 ? PLANS_SETTINGS_V2_SCRIPT : PLANS_SETTINGS_SCRIPT}
 
   window.__LG_STUDIO_DYN__.group('checkout', {
     populate: function (node, root) {

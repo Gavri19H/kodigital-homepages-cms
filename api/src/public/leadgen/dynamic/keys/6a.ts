@@ -75,7 +75,7 @@ export const KEYS_6A: readonly KeyDef[] = [
     id: "K6a-03",
     record: "part",
     path: "props.dyn.text_look.weight",
-    type: "enum: theme / regular / bold / extra_bold",
+    type: "enum: theme / regular / semi_bold / bold / extra_bold / black",
     owner: "6a",
     status: "new",
     drawnStart: "Theme",
@@ -101,7 +101,7 @@ export const KEYS_6A: readonly KeyDef[] = [
     owner: "6a",
     status: "new",
     drawnStart: "None",
-    backs: ["part-text/style/background"],
+    backs: ["part-text/style/background", "part-trust/style/background"],
   },
   {
     id: "K6a-06",
@@ -111,7 +111,7 @@ export const KEYS_6A: readonly KeyDef[] = [
     owner: "6a",
     status: "new",
     drawnStart: "Box",
-    backs: ["part-text/style/box-shape"],
+    backs: ["part-text/style/box-shape", "part-trust/style/box-shape"],
   },
   {
     id: "K6a-07",
@@ -131,7 +131,7 @@ export const KEYS_6A: readonly KeyDef[] = [
     owner: "6a",
     status: "new",
     drawnStart: "Slows at the end",
-    backs: ["part-highlight/animation/speed"],
+    backs: ["part-highlight/animation/speed", "part-text/animation/speed"],
   },
   {
     id: "K6a-09",

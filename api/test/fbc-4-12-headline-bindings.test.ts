@@ -23,7 +23,7 @@ const rows: { id: number; public_id: string; content_json: string }[] =
   JSON.parse(readFileSync(existsSync(liveCopy) ? liveCopy : checkedInCopy, "utf8"));
 const section = rows.find(row => row.id === 3)!;
 const parts = [
-  { entry: "part-headline", type: "QuestionHeadline", bind: "section_headline", count: 32, colour: "Theme: Text" },
+  { entry: "part-headline", type: "QuestionHeadline", bind: "section_headline", count: 33, colour: "Theme: Text" },
   { entry: "part-subheadline", type: "Subheadline", bind: "section_subheadline", count: 29, colour: "Theme: Muted text" },
 ] as const;
 
@@ -72,7 +72,13 @@ describe.each(parts)("$entry", ({ entry, type, bind, count, colour }) => {
       claimed.push(id);
       if (binding.kind === "widget") claimed.push(...binding.covers.filter(covered => covered !== id));
       if (binding.kind === "scalar" && !binding.key.startsWith("existing:")) {
-        expect(ALL_KEYS.find(key => key.id === binding.key), id).toMatchObject({ path: binding.path, record: binding.owner });
+        const key = ALL_KEYS.find(def => def.id === binding.key);
+        if (id === "part-headline/style/exact-size") {
+          expect(binding).toMatchObject({ owner: "part", forTypes: ["QuestionHeadline"] });
+          expect(key).toMatchObject({ record: "part-type:QuestionHeadline", path: binding.path, backs: [id] });
+        } else {
+          expect(key, id).toMatchObject({ path: binding.path, record: binding.owner });
+        }
       }
     }
     const pending = spec.pending.filter(id => id.startsWith(entry + "/"));

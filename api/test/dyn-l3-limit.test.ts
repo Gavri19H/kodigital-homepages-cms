@@ -327,6 +327,23 @@ function visitor(limit: LimitOptions, childrenOrCount: LeadgenComponentNode[] | 
 }
 
 describe("visitor limits and reveal", () => {
+  it("X4 A17 keeps the reveal queue moving when the centred card collapses waiting items", () => {
+    const ui = visitor({ reveal: "one_by_one", gap_s: 0.4 }, 3);
+    ui.list.closest(".lg-question-card")!.setAttribute("data-lg-vertical", "center");
+    vi.stubGlobal("getComputedStyle", (node: MiniNode) => ({
+      display: node.hidden || node.getAttribute("data-lg-reveal") === "wait" ? "none" : "block",
+      getPropertyValue: () => "",
+    }));
+    ui.enter();
+    ui.frame();
+    expect(ui.reveals()).toEqual(["shown", "wait", "wait"]);
+    vi.advanceTimersByTime(400);
+    expect(ui.reveals()).toEqual(["shown", "shown", "wait"]);
+    vi.advanceTimersByTime(400);
+    expect(ui.reveals()).toEqual(["shown", "shown", "shown"]);
+    ui.leave();
+  });
+
   it("keeps matches first, tops up in authored order, and removes the fillers as new matches appear", () => {
     const ui = visitor({ min: 4, max: 6 }, 8);
     const original = ui.items.map(item => item.getAttribute("data-question-id"));

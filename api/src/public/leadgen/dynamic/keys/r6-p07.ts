@@ -2,6 +2,11 @@ import type { KeyDef } from "./index";
 
 export const KEYS_R6_P07: readonly KeyDef[] = [
   {
+    id: "KR7-K7-29", record: "part", path: "props.dyn.limit.bar_behind_label", owner: "4", status: "new",
+    type: "true on a ranked container, otherwise absent",
+    backs: ["card", "group", "columns", "grid"].map(name => "part-" + name + "/content/settings-for-the-chosen-way/ranked-list-bar-behind-each-label"),
+  },
+  {
     id: "KR6-P07-01", record: "part-type:Columns", path: "props.dyn.limit.reveal",
     type: "one_by_one (Together = absent)", status: "value", owner: "4",
     backs: ["part-columns/animation/columns-appear"],

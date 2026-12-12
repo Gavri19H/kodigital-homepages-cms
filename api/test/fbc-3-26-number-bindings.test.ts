@@ -55,7 +55,10 @@ function edit(node: LeadgenComponentNode, fields: Record<string, unknown>, live 
 }
 
 it("accounts for every Number catalogue row exactly once and keeps the shared and Units bindings", () => {
-  expect(ids).toHaveLength(60);
+  expect(ids).toHaveLength(65);
+  for (const row of ["underline-weight", "underline-colour", "unit-label-position", "unit-label-size", "unit-label-colour"]) {
+    expect(ids).toContain("part-number/style/" + row);
+  }
   expect(ids).toEqual(controls.map(control => control.id));
   const claims: string[] = [];
   for (const [id, binding] of Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/"))) {

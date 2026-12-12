@@ -235,6 +235,22 @@ async function linkPromo(env: Env, doc: OfferDoc, id: string, codes: LinkCodes |
   return lookupLinkPromo(env, { id, mode: doc.mode }, raw, nowSec);
 }
 
+// Studio only needs a read-only projection. Never issue a payment ticket, look
+// up a promotion remotely, or record a visit for an editor drawing.
+export async function studioOffer(db: D1Database, source: CheckoutSource, quoteId: number, now: number) {
+  if (!validSource(source)) return;
+  const context = visitorContext({});
+  const choice: Choice | null = "auction" in source
+    ? await chooseAuctionOffer(db, source.auction, "studio_preview", context, [], null)
+    : { id: source.offer, arm: "fixed" };
+  if (!choice) return;
+  const doc = await loadProductOffer(db, choice.id);
+  if (doc?.status !== "active") return;
+  const granted = quoteId && doc.price_lists.some(list => list.kind === "extra")
+    ? await quoteExtraListKeys(db, quoteId) : new Set<string>();
+  return { ...publicOffer(doc, choice.id, context.country, undefined, now, granted), arm: choice.arm, ticket: "" };
+}
+
 // The admin auction preview can run before an operator places a Checkout.
 // The public route supplies the audience independently of the request body.
 export async function resolveCheckoutOffer(

@@ -288,6 +288,14 @@ const scratchBrowserScript = `
     var record;
     // A widget whose collect refuses is reported by Save; keep laying out from the stored copy meanwhile.
     try { record = draftRecord(session); } catch (error) { record = session.owner.record; }
+    if (entry === 'part-group') {
+      var card = readPath(record, 'props.background') === 'card';
+      var colour = readPath(record, 'props.dyn.card_colour');
+      var style = entry + '/style/';
+      if (fields[style + 'card-colour']) fields[style + 'card-colour'].hidden = !card;
+      if (fields[style + 'strength']) fields[style + 'strength'].hidden = !card || !colour;
+      if (fields[style + 'text-colour-on-the-card']) fields[style + 'text-colour-on-the-card'].hidden = !card || !colour || colour.strength !== 'solid';
+    }
     var visible = !!readPath(record, coverPath);
     // The same mode label represents every saved cover. Re-picking it must keep that part's role or picture.
     // Tailor the write mapping to this one selection. The bootstrap map stays immutable for other parts.

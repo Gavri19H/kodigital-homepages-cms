@@ -347,6 +347,7 @@ const KIND_PROBE = {
   min_height: "l",
   casing: "upper",
   btn_fill: "outline",
+  btn_hover: "darker",
   btn_layout: "list",
   btn_selected: "mark",
   // OWNER 2026-08-23 — the px axes. Each probe is a real, in-range value the
@@ -429,6 +430,7 @@ describe("R2 P8 F4 I3 — which controls re-point a GLOBAL role token (census, p
       "button_defaults.min_height": [],
       "button_defaults.casing": [],
       "button_defaults.fill": [],
+      "button_defaults.hover": [],
       "button_defaults.layout": [],
       "button_defaults.selected": [],
     });

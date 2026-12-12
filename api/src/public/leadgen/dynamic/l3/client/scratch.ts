@@ -1,3 +1,4 @@
+import { ownColourHex, ownColourInk } from "../../../designs/colour";
 import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
@@ -119,6 +120,8 @@ function confetti(card: Card): void {
 }
 
 function roleColour(host: HTMLElement, role: string): string {
+  const custom = ownColourHex(role);
+  if (custom) return custom;
   const probe = document.createElement("i");
   probe.style.color = `var(--lg-dyn-role-${role},var(--lg-text))`;
   host.appendChild(probe);
@@ -216,7 +219,7 @@ function paint(card: Card): void {
   if (options.cover_pattern === "stripes" || options.cover_pattern === "sparkles") {
     const theme = getComputedStyle(host);
     // theme-dyn.ts supplies a contrasting palette ink for each role on saved themes and dark pages.
-    const ink = theme.getPropertyValue("--lg-dyn-ink-on-" + coverRole).trim()
+    const ink = ownColourInk(coverRole) || theme.getPropertyValue("--lg-dyn-ink-on-" + coverRole).trim()
       || roleColour(host, isDarkPage(theme.getPropertyValue("--lg-dyn-role-" + coverRole)) ? "page_background" : "text_primary");
     const shade = `color-mix(in srgb, ${coverColour} 68%, ${ink})`;
     paintPattern(ctx, options.cover_pattern, shade, width, height);

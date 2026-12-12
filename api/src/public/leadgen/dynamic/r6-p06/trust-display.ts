@@ -1,4 +1,5 @@
 import { mediaUrl } from "../../../view-models/media-url";
+import { ownColourHex } from "../../designs/colour";
 import type { TrustLook } from "../trust/model";
 
 export const TRUST_DISPLAY_CSS = `
@@ -19,10 +20,12 @@ function escape(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-export function trustDisplayMarkup(look: TrustLook, type: string): string {
+export function trustDisplayMarkup(look: TrustLook, type: string, iconColour?: string | null): string {
   if (type === "LogoStrip" && look.badges?.length && look.show !== "logos") {
+    const colour = ownColourHex(iconColour);
+    const style = colour ? ` style="color:${colour}"` : "";
     const badges = look.badges.map(({ icon, text }) => {
-      const glyph = icon ? `<span class="lg-trustbar-icon" aria-hidden="true">${escape(icon)}</span>` : "";
+      const glyph = icon ? `<span class="lg-trustbar-icon"${style} aria-hidden="true">${escape(icon)}</span>` : "";
       return `<span class="lg-trustbar-item">${glyph}<span class="lg-trustbar-text">${escape(text)}</span></span>`;
     });
     return `<span class="lg-trust-extra-badges">${badges.join("")}</span>`;

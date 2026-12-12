@@ -1,5 +1,5 @@
 import { LEADGEN_PERSONAS } from "../../../../ai/generators/image";
-import { DEFAULT_FRAME_TEMPLATE_ID, FRAME_TEMPLATES } from "../../../../public/leadgen/designs/frames";
+import { DEFAULT_FRAME_TEMPLATE_ID, FRAME_TEMPLATES, HEADER_ROW_MIN_PX } from "../../../../public/leadgen/designs/frames";
 import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import { REDIRECT_LOOK_DEFAULTS } from "../../../../public/leadgen/redirect/look";
 import {
@@ -15,7 +15,7 @@ import { MOTION_ENTER_FROM, MOTION_SCREEN_FROM, MOTION_SPEED_MS } from "../../..
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { mediaFieldMarkup } from "../../quotes-tabs/shared";
 import { redirectPreviewBoot, REDIRECT_PREVIEW_ISLAND_JS } from "../../quotes-tabs/redirect-preview";
-import { FRAME_HEADER_CONTROLS_SCRIPT, FUNNEL_LOGO_PICK_SCRIPT, REMOVE_QUESTION_CARD } from "../../quotes-tabs/templates";
+import { CONFIRM_CARD_ON_SAVE, FRAME_HEADER_CONTROLS_SCRIPT, FUNNEL_LOGO_PICK_SCRIPT, REMOVE_QUESTION_CARD } from "../../quotes-tabs/templates";
 import { THEME_LIBRARY_ACTIONS } from "../../quotes-tabs/themes";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, inspectorClientScript } from "../engine";
@@ -194,6 +194,9 @@ for (const [tab, prefix, fields] of [
 const buttonDefaultRows: Record<string, ScalarBinding> = {
   [buttonDefaults + "background"]: inlineField("button_defaults.background_role", { colour: "theme-role", absentOption: "Theme: Button" }),
   [buttonDefaults + "text"]: inlineField("button_defaults.text_role", { colour: "theme-role", absentOption: "Theme: Button text" }),
+  [buttonDefaults + "hover-and-pressed-colour"]: inlineField("button_defaults.hover", {
+    absentOption: "Theme", valueMap: choices({ Same: "same", Darker: "darker" }),
+  }),
   [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
   [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
   ...Object.fromEntries(Object.entries(exactSizes).filter(([id]) => id.startsWith(buttonDefaults))) as Record<string, ScalarBinding>,
@@ -420,10 +423,10 @@ const pageFrameBindings: Record<string, Binding> = {
   [cardControl]: frameField("section_slot.card", { valueMap: choices({ None: "bare", Card: "card" }) }),
   [contentArea + "padding"]: keyedField("K8a-12", "frame", { valueMap: [...choices({ None: "none" }), ...sizes] }),
   [backButton + "look"]: frameField("back.style", { valueMap: choices({
-    Hidden: "hidden", "Text only": "text", "Arrow + text": "icon_text", Button: "button", "Round icon": "round_icon",
+    Hidden: "hidden", "Text only": "text", "Arrow + text": "icon_text", "Arrow only": "arrow_only", Button: "button", "Round icon": "round_icon",
   }) }),
   [backWhere]: frameWidget(backWhere, ["back.position"]),
-  [backButton + "label"]: frameField("back.label"),
+  [backButton + "label"]: frameField("back.label", { storeEmpty: true }),
   [backButton + "on-the-first-screen-go-back-to-the-previous-page"]: toggleField("back.history_fallback"),
   [disclosure + "show-the-disclosure"]: toggleField("disclosure.enabled"),
   [disclosure + "where-it-goes"]: frameField("disclosure.location", { valueMap: choices({
@@ -486,12 +489,20 @@ const headerProgressBindings: Record<string, Binding> = {
   [header + "logo-description-for-screen-readers"]: frameField("header.logo_alt"),
   [header + "logo-size"]: frameField("header.logo_size", { valueMap: sizes }),
   [header + "logo-size-on-phones"]: frameField("mobile.logo_size", { absentOption: "Same", valueMap: sizes }),
+  [header + "header-row-height"]: keyedField("KR7-K5-02", "frame", { absentOption: "", number: { min: HEADER_ROW_MIN_PX, step: 1 } }),
   [header + "alignment"]: frameField("header.logo_align", { valueMap: alignment }),
+  [header + "brand-name"]: keyedField("KR7-K5-01", "frame", { valueMap: choices({ Show: "show", None: "none" }) }),
   [header + "brand-name-from-site-settings-override-here"]: keyedField("K8a-04", "frame"),
   [screenCounter]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "theme_header_counter" }, owner: "quote-area:progress",
     covers: [screenCounter, counterSide], owns: [counterPlace.path, counterFormat.path, counterSideKey.path, "counter.hide_on"],
   },
+  [header + "counter-total"]: keyedField("KR7-K5-03", "quote-area:progress", {
+    absentOption: "", number: { min: 1, step: 1 }, parent: { path: "counter", value: { hide_on: [] } },
+  }),
+  [header + "start-offset"]: keyedField("KR7-K5-04", "quote-area:progress", {
+    absentOption: "", number: { min: 0, step: 1 }, parent: { path: "counter", value: { hide_on: [] } },
+  }),
   [header + "header-stays-on-top-while-scrolling"]: frameField("header.sticky", { absentOption: "Frame default" }),
   [header + "header-background"]: keyedField("K8a-07", "frame", { colour: "theme-role", absentOption: "Theme: Page" }),
   [tagline]: {
@@ -500,9 +511,9 @@ const headerProgressBindings: Record<string, Binding> = {
   },
   [extras + "secure-badge"]: frameField("header.secure_badge.enabled", { absentOption: "Frame default" }),
   [extras + "badge-text"]: frameField("header.secure_badge.text"),
-  // frames.ts:72–77 accepts the built-in styles and the registered dyn_sections style.
+  // frames.ts:72–77 accepts the built-in styles and both registered progress styles.
   [style + "style"]: frameField("progress.style", { valueMap: choices({
-    Off: "hidden", "Thin bar": "bar", "Named steps": "dyn_sections", Numbered: "numbered",
+    Off: "hidden", "Thin bar": "bar", "Counter + bar": "dyn_counter", "Named steps": "dyn_sections", Numbered: "numbered",
     Dots: "dots", Percent: "percent", "Icon on track": "icon_on_track",
   }) }),
   [style + "marker-icon-on-track"]: frameField("progress.icon", { valueMap: choices({
@@ -526,6 +537,12 @@ const headerProgressBindings: Record<string, Binding> = {
     covers: [hideUnmapped, countCurrent], owns: ["sections.hide_unmapped", "sections.count_current"],
   },
   [look + "colour"]: frameField("progress.color_role", { colour: "theme-role" }),
+  [look + "active-and-completed-steps"]: frameField("progress.label_active", {
+    colour: "theme-role", absentOption: "Theme: Labels", showIf: { control: style + "style", equals: ["Named steps"] },
+  }),
+  [look + "upcoming-steps"]: frameField("progress.label_upcoming", {
+    colour: "theme-role", absentOption: "Theme: Labels", showIf: { control: style + "style", equals: ["Named steps"] },
+  }),
   [track]: { kind: "scalar", owner: "theme", key: "existing:dyn.visuals.track", path: "dyn.visuals.track", absentOption: "Theme: Border" },
   [look + "show-the-label-e-g-step-2-of-5"]: frameField("progress.show_label", { absentOption: "Frame default" }),
   [look + "alignment"]: frameField("progress.align", { valueMap: alignment }),
@@ -842,7 +859,7 @@ function themeDefaultsClientScript(): string {
     var inspector = window.__LG_INSPECTOR__;
     function field(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
     function panel(id) { return document.querySelector('[data-insp-entry="' + id + '"]'); }
-    if (!inspector || !(panel('theme-charts') || panel('theme-popups') || panel('part-defaults'))) return;
+    if (!inspector || !(panel('theme-charts') || panel('theme-popups') || panel('theme-progress') || panel('part-defaults'))) return;
     var roles = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
     var base = ${jsonForScriptTag(base)};
     var boot = document.getElementById('lg-quote-data');
@@ -911,9 +928,26 @@ function themeDefaultsClientScript(): string {
       select.value = outgoing;
     }
     function prepare(entry, record) {
-      if (!record || (entry !== 'theme-charts' && entry !== 'theme-popups')) return;
+      if (!record || (entry !== 'theme-charts' && entry !== 'theme-popups' && entry !== 'theme-progress')) return;
       var colours = palette(record);
-      if (entry === 'theme-charts') {
+      if (entry === 'theme-progress') {
+        // The nine Visuals names are live aliases. Like the chart fields, use resolved hex for the remaining roles.
+        var trackRow = field(${jsonForScriptTag(track)});
+        if (!trackRow) return;
+        var select = trackRow.querySelector('select');
+        Object.keys(roles).forEach(function (role) {
+          if (visualNames[role]) return;
+          var option = select.querySelector('[data-track-role="' + role + '"]');
+          if (!option) {
+            option = document.createElement('option');
+            option.setAttribute('data-track-role', role);
+            option.textContent = roles[role];
+            select.appendChild(option);
+          }
+          option.value = hex(colours[role]);
+          option.setAttribute('data-insp-colour', option.value);
+        });
+      } else if (entry === 'theme-charts') {
         var visuals = record.dyn && record.dyn.visuals || {};
         Object.keys(charts).forEach(function (suffix) {
           colourChoices(${jsonForScriptTag(chartTab)} + suffix, colours, visuals[charts[suffix]], true);
@@ -991,7 +1025,7 @@ function themeDefaultsClientScript(): string {
         function remember(record) {
           if (themeProvider === provider) {
             secondaryTheme = record;
-            ['theme-charts', 'theme-popups'].forEach(function (entry) {
+            ['theme-charts', 'theme-popups', 'theme-progress'].forEach(function (entry) {
               if (panel(entry) && !panel(entry).hidden) prepare(entry, record);
             });
           }
@@ -1765,7 +1799,17 @@ function pageFrameClientScript(): string {
       input.step = '1';
     });
     var card = field(${jsonForScriptTag(cardControl)});
-    card.addEventListener('click', function (event) {
+    if (card.closest('[data-insp-host]')) {
+      var note = el('p', ${jsonForScriptTag(CONFIRM_CARD_ON_SAVE)});
+      note.className = 'form-help';
+      note.setAttribute('role', 'status');
+      note.hidden = true;
+      card.appendChild(note);
+      inspector.on('changes', function (changes) {
+        note.hidden = !card.querySelector('[data-insp-option="None"][aria-pressed="true"]') ||
+          !changes.some(function (change) { return change.control === ${jsonForScriptTag(cardControl)}; });
+      });
+    } else card.addEventListener('click', function (event) {
       if (event.target.closest('[data-insp-option="None"]') && card.querySelector('[data-insp-option="Card"][aria-pressed="true"]')
           && !window.confirm(${jsonForScriptTag(REMOVE_QUESTION_CARD)})) {
         event.preventDefault(); event.stopPropagation();
@@ -1780,6 +1824,7 @@ function pageFrameClientScript(): string {
     Object.keys(areas).forEach(function (label) {
       var row = el('tr'), cell = el('td');
       var select = slot(colourId).querySelector('[data-frame-key="redirect.' + areas[label] + '"]');
+      select.setAttribute('data-insp-colour-pick', '');
       select.setAttribute('aria-label', label);
       row.appendChild(el('th', label)); cell.appendChild(select); row.appendChild(cell); table.appendChild(row);
     });
@@ -1866,6 +1911,14 @@ function pageFrameClientScript(): string {
       RD.roles.forEach(function (role) {
         var path = RD.role_paths[role].split('.');
         if (roles[role]) design[path[0]][path[1]] = roles[role];
+      });
+      // Give the V2 preview the extra picks through the same role-path lookup as the built-in roles.
+      Object.keys(draft).forEach(function (key) {
+        var picked = draft[key];
+        if (typeof picked !== 'string' || !/^own_[0-9a-f]{6}$/i.test(picked)) return;
+        if (RD.roles.indexOf(picked) < 0) RD.roles.push(picked);
+        RD.role_paths[picked] = 'color.' + picked;
+        design.color[picked] = '#' + picked.slice(4);
       });
       var fonts = ${jsonForScriptTag(THEME_FONT_STACKS)};
       var typography = theme && theme.theme && theme.theme.typography || {};
@@ -2309,7 +2362,7 @@ function headerProgressClientScript(): string {
   // dynamic/l6/theme-tab.ts paletteChoices names the saved Visuals colours.
   const visualNames = {
     primary: "Main colour", "primary-dark": "Main colour dark", accent: "Accent", card: "Card", border: "Border",
-    success: "Success", error: "Error", "primary-wash": "Main colour light", text: "Text",
+    success: "Success", error: "Error", "primary-wash": "Soft fill", text: "Text",
   } satisfies Record<(typeof VISUAL_PALETTE)[number], string>;
   return `(function () {
     function field(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
@@ -2390,6 +2443,9 @@ function headerProgressClientScript(): string {
           if (binding.path.indexOf('mobile.') === 0 || row.querySelector('[data-insp-custom-kept]')) return;
           var value = read(effective, binding.path);
           if (value === undefined) value = read(inherited, binding.path);
+          if (value === undefined && binding.path === 'header.brand_name_mode') {
+            value = read(effective, 'header.brand_name') === undefined ? 'none' : 'show';
+          }
           if (value == null) return;
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
@@ -2440,6 +2496,9 @@ function headerProgressClientScript(): string {
       function paintCounter() {
         chips(formatGroup, formats, chosenFormat);
         chips(sideGroup, sides, chosenSide, chosenFormat === 'off');
+        ['counter-total', 'start-offset'].forEach(function (key) {
+          field(${jsonForScriptTag(header)} + key).querySelector('[data-insp-input]').disabled = chosenFormat === 'off';
+        });
       }
       choose(formatGroup, formats, ${jsonForScriptTag(screenCounter)}, function (value) { chosenFormat = value; paintCounter(); });
       choose(sideGroup, sides, ${jsonForScriptTag(screenCounter)}, function (value) { chosenSide = value; paintCounter(); });
@@ -2598,28 +2657,6 @@ function headerProgressClientScript(): string {
         option.value = name;
         option.textContent = visualNames[name];
         trackSelect.appendChild(option);
-      });
-      var custom = document.createElement('input');
-      custom.setAttribute('type', 'color');
-      custom.setAttribute('aria-label', 'Custom track colour');
-      trackSelect.parentNode.appendChild(custom);
-      var hex = /^#[0-9a-f]{6}$/i;
-      function showCustomColour() { if (hex.test(trackSelect.value)) custom.value = trackSelect.value; }
-      inspector.on('populate', showCustomColour);
-      // The Visuals editor accepts a six-digit custom colour as well as a palette name.
-      custom.addEventListener('click', showCustomColour);
-      custom.addEventListener('input', function (event) { event.stopPropagation(); });
-      custom.addEventListener('change', function (event) {
-        event.stopPropagation();
-        if (trackSelect.disabled || !hex.test(custom.value) || trackSelect.value === custom.value) return;
-        var option = trackSelect.querySelector('[data-insp-record-option]');
-        if (option) trackSelect.removeChild(option);
-        option = document.createElement('option');
-        option.setAttribute('data-insp-record-option', '');
-        option.value = option.textContent = custom.value;
-        trackSelect.appendChild(option);
-        trackSelect.value = custom.value;
-        inspector.onInput(${jsonForScriptTag(track)});
       });
     }
     if (headerPanel) {

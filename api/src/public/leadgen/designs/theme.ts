@@ -42,30 +42,9 @@ export interface Problem {
 // §9.1 semantic roles — the ONLY colour vocabulary in normal flows.
 // ---------------------------------------------------------------------------
 
-export const FUNNEL_TOKEN_ROLES = [
-  "brand_primary",
-  "brand_secondary",
-  "accent",
-  "success",
-  "error",
-  "page_background",
-  "card_background",
-  "surface_wash",
-  "border",
-  "text_primary",
-  "text_muted",
-  "button_primary_bg",
-  "button_primary_text",
-  "button_secondary_bg",
-] as const;
-
-export type FunnelTokenRole = (typeof FUNNEL_TOKEN_ROLES)[number];
-
-const ROLE_SET: ReadonlySet<string> = new Set(FUNNEL_TOKEN_ROLES);
-
-export function isFunnelTokenRole(value: unknown): value is FunnelTokenRole {
-  return typeof value === "string" && ROLE_SET.has(value);
-}
+import { FUNNEL_TOKEN_ROLES, isFunnelColour, isFunnelTokenRole, ownColourHex, resolveFunnelColour,
+  type FunnelColour, type FunnelTokenRole } from "./colour";
+export { FUNNEL_TOKEN_ROLES, isFunnelTokenRole, type FunnelTokenRole } from "./colour";
 
 // P8-6 Q7 (M5 jargon sweep, owner verbatim: "the rules you build are using
 // jargon"): the operator's own labels for these 14 roles, converged VERBATIM
@@ -153,6 +132,7 @@ type WidenLeaves<T> = T extends string
 export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly funnelShape?: { radius?: string; borderWidth?: string };
   readonly numberedStepInk?: string;
+  readonly buttonHover?: ThemeButtonDefaults["hover"];
   readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
   readonly [FONT_MEDIA_STASH]?: string;
   readonly [TEXT_STYLE_STASH]?: ThemeTextStyle;
@@ -173,8 +153,9 @@ export function funnelPartBorder(design: EffectiveFunnelDesign, border: string):
 // the "" fallback only defends against untyped junk at runtime.
 export function baseTokenForRole(
   design: FunnelDesign | EffectiveFunnelDesign,
-  role: FunnelTokenRole,
+  role: FunnelColour,
 ): string {
+  if (!isFunnelTokenRole(role)) return ownColourHex(role) ?? "";
   const path = ROLE_TO_BASE_TOKEN[role];
   const dot = path.indexOf(".");
   const group = (design as Record<string, unknown>)[path.slice(0, dot)];
@@ -672,7 +653,7 @@ const FIELD_DEFAULTS_STASH = Symbol("lgFieldDefaults");
 interface EffectiveFieldDefaults {
   look?: ThemeRecordFieldLook;
   label?: ThemeRecordFieldLabel;
-  focusRole?: FunnelTokenRole;
+  focusRole?: FunnelColour;
 }
 
 export function readFieldDefaults(design: FunnelDesign | EffectiveFunnelDesign): EffectiveFieldDefaults | undefined {
@@ -734,8 +715,9 @@ export interface ThemeScales {
 export type ThemeRecordButtonDefaults = Omit<ThemeButtonDefaults, "fill" | "layout" | "selected">;
 
 export interface ThemeButtonDefaults {
-  background_role?: FunnelTokenRole;
-  text_role?: FunnelTokenRole;
+  background_role?: FunnelColour;
+  text_role?: FunnelColour;
+  hover?: "same" | "darker";
   radius?: ThemeRadiusStep;
   min_height?: ThemeButtonMinHeight;
   casing?: ThemeButtonCasing;
@@ -757,8 +739,8 @@ export interface ThemeButtonDefaults {
 }
 
 export interface ThemeCardDefaults {
-  background_role?: FunnelTokenRole;
-  border_role?: FunnelTokenRole;
+  background_role?: FunnelColour;
+  border_role?: FunnelColour;
   radius?: ThemeRadiusStep;
   shadow?: ThemeShadowStep;
   // OWNER 2026-08-23 — the same four axes on the LAYOUT scope (the question
@@ -777,7 +759,7 @@ export interface ThemeCardDefaults {
 // `.lg-input` box, byte-identical to before this axis existed.
 export interface ThemeFieldDefaults {
   min_height?: ThemeFieldMinHeight;
-  focus_role?: FunnelTokenRole;
+  focus_role?: FunnelColour;
   look?: ThemeRecordFieldLook;
   label?: ThemeRecordFieldLabel;
 }
@@ -1170,7 +1152,7 @@ export interface ThemeRecordControls {
   corners: ThemeRecordCorners;
   field_look?: ThemeRecordFieldLook;
   field_label?: ThemeRecordFieldLabel;
-  field_focus_role?: FunnelTokenRole;
+  field_focus_role?: FunnelColour;
 }
 
 export const THEME_RECORD_FIELD_LOOKS = ["outline", "filled", "underline"] as const;
@@ -1202,7 +1184,7 @@ export function validateThemeControlsExtras(raw: unknown) {
   }
   const focusRole = raw.field_focus_role;
   if (focusRole != null) {
-    if (isFunnelTokenRole(focusRole)) value.field_focus_role = focusRole;
+    if (isFunnelColour(focusRole)) value.field_focus_role = focusRole;
     else errors["controls.field_focus_role"] = "Choose a theme colour for the focused field.";
   }
   return { value, errors };
@@ -1235,7 +1217,7 @@ function applyFieldDefaults(
   if (value.field_label !== undefined) defaults.label = value.field_label;
   if (value.field_focus_role !== undefined) {
     defaults.focusRole = value.field_focus_role;
-    design.input.focusBorderColor = roles[value.field_focus_role];
+    design.input.focusBorderColor = resolveFunnelColour(roles, value.field_focus_role);
   }
   if (Object.keys(defaults).length) Object.defineProperty(design, FIELD_DEFAULTS_STASH, { value: defaults });
   return value;
@@ -1605,6 +1587,7 @@ export interface EffectiveTokens {
   // shapes — strictly additive, no existing reader is affected).
   theme_controls?: ThemeRecordControls;
   theme_typography?: ThemeRecordTypography;
+  progressTrack?: string;
 }
 
 export function followTheme(source: EffectiveTokens | EffectiveFunnelDesign): boolean {
@@ -1616,13 +1599,15 @@ function readableOn(ink: string, ...backgrounds: string[]): boolean {
 }
 
 interface FramePaletteScope {
-  background?: FunnelTokenRole;
-  text?: FunnelTokenRole;
-  link?: FunnelTokenRole;
+  background?: FunnelColour;
+  text?: FunnelColour;
+  link?: FunnelColour;
 }
 
 // Both footer renderers use these defaults. An authored footer scope takes
 // precedence, including when only its background was picked.
+export function themeFooterPalette(roles: EffectiveTokens["roles"]): Record<keyof FramePaletteScope, FunnelTokenRole>;
+export function themeFooterPalette(roles: EffectiveTokens["roles"], scope: FramePaletteScope | undefined): Required<FramePaletteScope>;
 export function themeFooterPalette(
   roles: EffectiveTokens["roles"],
   scope: FramePaletteScope = {},
@@ -1630,8 +1615,8 @@ export function themeFooterPalette(
   const readableWash = readableOn(roles.text_muted, roles.surface_wash) || readableOn(roles.text_primary, roles.surface_wash);
   const background = scope.background ?? (readableWash ? "surface_wash" : "page_background");
   const inks = ["text_muted", "text_primary", "page_background", "card_background"] as const;
-  const text = scope.text ?? inks.find(role => readableOn(roles[role], roles[background])) ?? "text_primary";
-  const link = scope.link ?? (readableOn(roles.brand_primary, roles[background]) ? "brand_primary" : text);
+  const text = scope.text ?? inks.find(role => readableOn(roles[role], resolveFunnelColour(roles, background))) ?? "text_primary";
+  const link = scope.link ?? (readableOn(roles.brand_primary, resolveFunnelColour(roles, background)) ? "brand_primary" : text);
   return { background, text, link };
 }
 
@@ -1959,8 +1944,9 @@ export function resolveTokens(
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
   // step reads the effective radius scale and role picks read resolved roles.
   const bd = theme.button_defaults ?? safeRecordButtonDefaults(record) ?? {};
-  if (bd.background_role !== undefined) design.primaryButton.background = roles[bd.background_role];
-  if (bd.text_role !== undefined) design.primaryButton.color = roles[bd.text_role];
+  if (bd.background_role !== undefined) design.primaryButton.background = resolveFunnelColour(roles, bd.background_role);
+  if (bd.text_role !== undefined) design.primaryButton.color = resolveFunnelColour(roles, bd.text_role);
+  if (bd.hover === "same" || bd.hover === "darker") Object.defineProperty(design, "buttonHover", { value: bd.hover });
   if (bd.radius !== undefined) design.primaryButton.borderRadius = design.radius[bd.radius];
   if (bd.min_height !== undefined) design.primaryButton.minHeight = BUTTON_MIN_HEIGHT_CSS[bd.min_height];
   // OWNER 2026-08-23 — the COMPONENT px axes, applied AFTER their coarse-step
@@ -2101,7 +2087,7 @@ export function resolveTokens(
     // re-routed, and the two controls now COMPOSE (role paints the family, the
     // component control wins the card). Pinned both ways, plus the negative leg,
     // by leadgen-p8-f4-component-scope.test.ts.
-    design.questionCard.background = roles[cd.background_role];
+    design.questionCard.background = resolveFunnelColour(roles, cd.background_role);
   }
   if (cd.radius !== undefined) {
     design.content.cardRadius = design.radius[cd.radius];
@@ -2111,10 +2097,10 @@ export function resolveTokens(
     design.questionCard.borderRadius = design.radius[cd.radius];
   }
   if (cd.border_role !== undefined) {
-    design.cardPanel.border = `1px solid ${roles[cd.border_role]}`;
+    design.cardPanel.border = `1px solid ${resolveFunnelColour(roles, cd.border_role)}`;
     // The base card border is `1px solid #E9EDF3` — the same 1px-solid shape,
     // so only the colour moves.
-    design.questionCard.border = `1px solid ${roles[cd.border_role]}`;
+    design.questionCard.border = `1px solid ${resolveFunnelColour(roles, cd.border_role)}`;
   }
   // PRECEDENCE, decided deliberately (R2 P8 M2 invariant I3): where BOTH
   // `scales.shadow` (a scale) and `card_defaults.shadow` (an explicit step)
@@ -2163,7 +2149,7 @@ export function resolveTokens(
     // (the palette block writes both slots), so an unauthored/palette-only
     // theme reports byte-identically to before.
     background: design.questionCard.background,
-    border_color: cd.border_role !== undefined ? roles[cd.border_role] : design.color.border,
+    border_color: cd.border_role !== undefined ? resolveFunnelColour(roles, cd.border_role) : design.color.border,
     border_radius: design.content.cardRadius,
     // The readout is the value that PAINTS (one resolution, never a second
     // opinion) — `design.shadow.md` when no step was authored, i.e. the scale.
@@ -2251,10 +2237,10 @@ export function resolveTokens(
     design.cardPanel.backgroundGhost = ghost;
 
     const footer = themeFooterPalette(roles);
-    design.footerBar.background = roles[footer.background];
-    design.footerBar.textColor = roles[footer.text];
-    design.footerBar.trustColor = roles[footer.text];
-    design.footerBar.linkColor = roles[footer.link];
+    design.footerBar.background = resolveFunnelColour(roles, footer.background);
+    design.footerBar.textColor = resolveFunnelColour(roles, footer.text);
+    design.footerBar.trustColor = resolveFunnelColour(roles, footer.text);
+    design.footerBar.linkColor = resolveFunnelColour(roles, footer.link);
     design.footerBar.borderTop = `1px solid ${roles.border}`;
     // Footer disclosures and field helpers read the same token.
     design.validation.helperColor = readableOn(muted, ...textSurfaces, design.footerBar.background) ? muted : text;
@@ -2266,6 +2252,9 @@ export function resolveTokens(
     // The number uses the palette's Button text even in that case.
     Object.defineProperty(design, "numberedStepInk", { value: roles.button_primary_text });
   }
+  // Pass the authored Track to the frame only. In-page progress parts keep their own look.
+  const track = record?.dyn?.visuals?.track ?? theme.dyn?.visuals?.track;
+  if (typeof track === "string") result.progressTrack = track;
   return result;
 }
 
@@ -3000,6 +2989,7 @@ const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 export const THEME_BUTTON_DEFAULT_FIELDS = {
   background_role: "role",
   text_role: "role",
+  hover: "btn_hover",
   radius: "radius_step",
   min_height: "min_height",
   casing: "casing",
@@ -3323,6 +3313,7 @@ type DefaultsFieldKind =
   | "field_look"
   | "field_label"
   | "casing"
+  | "btn_hover"
   | "btn_fill"
   | "btn_layout"
   | "btn_selected"
@@ -3422,7 +3413,7 @@ function validateComponentDefaults(
       continue;
     }
     if (kind === "role") {
-      if (!isFunnelTokenRole(value)) {
+      if (!isFunnelColour(value)) {
         push(
           "error",
           path,
@@ -3453,6 +3444,8 @@ function validateComponentDefaults(
       if (!(THEME_RECORD_FIELD_LABELS as readonly string[]).includes(value as string)) {
         push("error", path, "Choose Above the field or Inside the field for the label.");
       }
+    } else if (kind === "btn_hover") {
+      if (value !== "same" && value !== "darker") push("error", path, "For hover and pressed colour, choose Same or Darker.");
     } else if (kind === "btn_fill") {
       if (!(THEME_BUTTON_STYLES as readonly string[]).includes(value as string)) {
         push("error", path, `The ${label} ${human} must be one of: ${labelList(THEME_BUTTON_STYLES, THEME_BUTTON_STYLE_LABELS)}.`);

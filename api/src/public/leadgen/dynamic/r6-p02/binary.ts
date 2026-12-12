@@ -1,20 +1,22 @@
-import { FUNNEL_TOKEN_ROLES } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 import { binaryCss } from "./binary-css";
 
 const fills = ["filled", "outline", "soft", "link"];
 const choices: Readonly<Record<string, readonly string[]>> = {
   yes_fill: fills, no_fill: fills, picked: ["outline"],
-  tick_size: ["s", "m", "l"], text_size: ["s", "m"], tick_role: FUNNEL_TOKEN_ROLES, link_role: FUNNEL_TOKEN_ROLES,
+  tick_size: ["s", "m", "l"], text_size: ["s", "m"],
   media_kind: ["none", "emoji", "icon", "picture"],
 };
 
 function validate(value: unknown): DynIssue[] {
   const issue = (path: string, message: string) => ({ code: "invalid_binary_look", path, message });
   if (!value || typeof value !== "object" || Array.isArray(value)) return [issue("", "Choose a Yes / No or tick box setting.")];
-  return Object.entries(value).flatMap(([key, val]) =>
-    Object.hasOwn(choices, key) && typeof val === "string" && choices[key]!.includes(val)
-      ? [] : [issue(key, "Choose one of the listed settings.")]);
+  return Object.entries(value).flatMap(([key, val]) => {
+    const valid = key === "tick_role" || key === "link_role" ? isFunnelColour(val)
+      : Object.hasOwn(choices, key) && typeof val === "string" && choices[key]!.includes(val);
+    return valid ? [] : [issue(key, "Choose one of the listed settings.")];
+  });
 }
 
 export function registerBinary(): void {
@@ -31,8 +33,9 @@ export function registerBinary(): void {
       const roles: string[] = [];
       for (const [field, setting] of Object.entries(value as Record<string, string>)) {
         attrs["data-binary-" + field] = setting;
-        if (field === "tick_role" || field === "link_role") {
-          roles.push(`--lg-binary-${field === "tick_role" ? "tick" : "link"}:var(--lg-dyn-role-${setting},var(--lg-role-${setting}))`);
+        if ((field === "tick_role" || field === "link_role") && isFunnelColour(setting)) {
+          const colour = funnelColourCss(setting, `var(--lg-role-${setting})`);
+          roles.push(`--lg-binary-${field === "tick_role" ? "tick" : "link"}:${colour}`);
         }
       }
       if (attrs["data-binary-picked"] === "outline") {

@@ -59,7 +59,7 @@ export const corners = {
 };
 
 // The display groups "Show the parts as" switches between (dynamic/l3/container.ts:777–783 turns the others off).
-export const rankedFields = ["ranked", "colour_by_position", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
+export const rankedFields = ["ranked", "colour_by_position", "bar_behind_label", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
 
 export const modeGroups: Record<string, readonly string[]> = {
   List: ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
@@ -121,6 +121,11 @@ export function containerBindings(entry: ContainerEntry, type: ContainerType): R
   const limit = { min: 1, max: 50, step: 1 };
   return {
     [children[0]]: { kind: "widget", widget: "list", covers: children, owns: [], config: { mode: "children" } },
+    [entry + "/content/settings-for-the-chosen-way/ranked-list-bar-behind-each-label"]: {
+      kind: "scalar", owner: "part", forTypes: [type], key: "KR7-K7-29",
+      path: "props.dyn.limit.bar_behind_label", presence: { on: true },
+      showIf: { control: entry + "/content/show-the-parts-as", equals: ["Ranked list"] },
+    },
     // dynamic/l3/options.ts:851–859 accepts an empty steps group and defaults its line to Border.
     [entry + "/content/settings-for-the-chosen-way/steps-line-between-the-steps"]:
       existing(type, "props.dyn.steps.colour", { colour: "theme-role", absentOption: "Theme: Border" }),

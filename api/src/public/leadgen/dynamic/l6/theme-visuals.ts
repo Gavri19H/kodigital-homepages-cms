@@ -21,7 +21,7 @@ export const themedChartDefaults = {
   line: `var(--lg-dyn-ink-on-wash,${defaults.line})`,
 };
 
-function isVisualColour(value: unknown): value is VisualColour {
+export function isVisualColour(value: unknown): value is VisualColour {
   return typeof value === "string" &&
     (VISUAL_PALETTE.some(name => name === value) || /^#[0-9a-fA-F]{6}$/.test(value));
 }

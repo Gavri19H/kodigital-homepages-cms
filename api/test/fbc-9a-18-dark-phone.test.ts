@@ -110,7 +110,7 @@ interface Style {
   installPlanBadgeStyle(): void;
   installPlanCardStyle(host: MiniNode): void;
   installPlanLookStyle(): void;
-  installDiscountColour(host: MiniNode, colour: FunnelTokenRole | undefined): void;
+  installDiscountColour(host: MiniNode, colour: import("../src/public/leadgen/designs/colour").FunnelColour | undefined): void;
   checkoutPart(parent: MiniNode, part: Part | "summary", text?: string): MiniNode;
 }
 interface Summary {

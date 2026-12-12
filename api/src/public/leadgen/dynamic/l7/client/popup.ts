@@ -1,9 +1,10 @@
+import { funnelColourCss, isFunnelTokenRole, ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { conditionMet, evaluateComponents, isAnswered } from "../../../runtime/dependencies";
 import { clearFieldErrors, setFieldError } from "../../../runtime/render";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
+import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -179,12 +180,6 @@ function theme() {
 }
 
 // The rule's Shape and Panel colour win over the theme. A button-opened pop-up uses its "Only from a button" rule.
-function popupRule(section: string, ruleId: string | undefined): PopupRule | undefined {
-  const config = engine!.config as LgDynEngineApi["config"] & { dyn?: { quote?: { popups?: PopupsSettings } } };
-  return config.dyn?.quote?.popups?.rules.find(rule => ruleId === undefined
-    ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId);
-}
-
 function desktopQuery(el: HTMLElement): string {
   const desktop = getComputedStyle(el).getPropertyValue("--lg-bp-desktop-min").trim() || "640px";
   return `(min-width: ${desktop})`;
@@ -245,7 +240,13 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (active || !parent) return false;
 
   const settings = theme();
-  const chosen = popupRule(sectionPublicId, rule);
+  const config: typeof engine.config & { dyn?: { quote?: {
+    popups?: PopupsSettings;
+    flow?: { screens?: { section: string; background?: string; background_role?: FunnelColour }[] };
+  } } } = engine.config;
+  const quote = config.dyn?.quote;
+  const chosen = quote?.popups?.rules.find(row => rule === undefined
+    ? row.trigger.kind === "manual" && row.popup === sectionPublicId : row.id === rule);
   const frame = isPopupShape(chosen?.shape) ? chosen.shape : settings.shape;
   const desktop = frame === "sheet_card" || (frame !== "full" && settings.widthDesktop) ? desktopQuery(el) : "";
   const shape = frame === "sheet_card" ? (window.matchMedia?.(desktop).matches ? "card" : "sheet") : frame;
@@ -301,14 +302,18 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   el.style.borderRadius = shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
   if (shape === "full") el.style.borderRadius = "0";
   el.style.boxShadow = settings.shadow;
+  // A rule's Panel colour overrides the screen background. A screen
+  // background alone keeps the text styles the screen already has.
+  const screen = quote?.flow?.screens?.find(row => row.section === sectionPublicId);
   const panel = chosen?.panel;
-  // The server publishes only validated panel colours.
-  const text = panel && POPUP_PANEL_TEXT[panel];
-  if (text) {
+  const background = panel ?? (screen?.background === "role" && screen.background_role);
+  if (background) {
     popup.panel = [el.style.backgroundColor, el.style.color];
-    el.setAttribute("data-lg-dyn-panel", panel!);
-    el.style.backgroundColor = `var(--lg-dyn-role-${panel},var(--lg-card))`;
-    el.style.color = `var(--lg-dyn-role-${text})`;
+    el.style.backgroundColor = funnelColourCss(background, "var(--lg-card)");
+    if (panel) {
+      el.setAttribute("data-lg-dyn-panel", panel);
+      el.style.color = isFunnelTokenRole(panel) ? funnelColourCss(POPUP_PANEL_TEXT[panel]) : ownColourInk(panel) ?? el.style.color;
+    }
   }
   el.hidden = false;
   section.lgPopupOpened = true;

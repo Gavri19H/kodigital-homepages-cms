@@ -1,6 +1,6 @@
 import type { LeadgenConditionOp } from "../../../../admin/leadgen/db-types";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { LG_DYN_PACKS } from "../packs.generated";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { CLICK_ID_PARAMS } from "../shared/attribution";
@@ -29,10 +29,12 @@ export type L12Screen = {
   quiz_end?: true;
   header?: "hide";
   logo?: "hide";
-  // W2-J (C-8): Screen settings › Back button = Hide on this screen (absent = theme).
-  back_button?: "hide";
+  logo_align?: "left" | "center" | "right";
+  counter_number?: number;
+  // Screen settings › Back button. Absence inherits the theme, including the button position.
+  back_button?: "hide" | "arrow_only";
   background?: "role" | "image";
-  background_role?: FunnelTokenRole;
+  background_role?: FunnelColour;
   background_media?: string;
   keep_on_top?: "none" | "progress" | "timer_bar";
 };
@@ -62,7 +64,7 @@ export type L12Prefill = { param: string; question: string };
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
 const screenKeys = new Set([
   "section", "back", "stay", "report_name", "address", "show_when", "quiz_end",
-  "header", "logo", "back_button", "background", "background_role", "background_media", "keep_on_top",
+  "header", "logo", "logo_align", "counter_number", "back_button", "background", "background_role", "background_media", "keep_on_top",
 ]);
 const ruleKeys = new Set(["match", "conditions"]);
 const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
@@ -305,13 +307,20 @@ function validateScreenLook(screen: Record<string, unknown>, path: string): DynI
   }
   if (header !== undefined && header !== "hide") report("header", "choose Theme or Hide on this screen for Header");
   if (logo !== undefined && logo !== "hide") report("logo", "choose Theme or Hide on this screen for Logo");
-  if (back_button !== undefined && back_button !== "hide") {
-    report("back_button", "choose Theme or Hide on this screen for Back button");
+  if (screen.logo_align !== undefined && !["left", "center", "right"].some(align => screen.logo_align === align)) {
+    report("logo_align", "choose Theme, Left, Centre or Right for Logo alignment");
+  }
+  if (screen.counter_number !== undefined &&
+      (typeof screen.counter_number !== "number" || !Number.isSafeInteger(screen.counter_number) || screen.counter_number < 1)) {
+    report("counter_number", "enter a positive whole number for the counter");
+  }
+  if (back_button !== undefined && back_button !== "hide" && back_button !== "arrow_only") {
+    report("back_button", "choose Theme, Hide on this screen or Arrow only for Back button");
   }
   if (background !== undefined && background !== "role" && background !== "image") {
     report("background", "choose Theme, A theme colour or An image for Background");
   }
-  if (background === "role" && !isFunnelTokenRole(background_role)) {
+  if (background === "role" && !isFunnelColour(background_role)) {
     report("background_role", "pick a theme colour for the background");
   } else if (background !== "role" && background_role !== undefined) {
     report("background_role", "choose A theme colour to use a background colour");
@@ -451,7 +460,7 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
       projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when, quiz_end,
-        header, logo, back_button, background, keep_on_top, background_role, background_media }) => {
+        header, logo, logo_align, counter_number, back_button, background, keep_on_top, background_role, background_media }) => {
         const backgroundUrl = background === "image" ? mediaUrl(background_media) : null;
         return {
           section, ...(back !== undefined && { back }), ...(stay && { stay }),
@@ -459,6 +468,7 @@ export const flowArea: DynQuoteAreaDef = {
           ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
           ...(quiz_end && { quiz_end }),
           ...(header && { header }), ...(logo && { logo }), ...(back_button && { back_button }),
+          ...(logo_align && { logo_align }), ...(counter_number && { counter_number }),
           ...(background && { background }), ...(background === "role" && { background_role }),
           ...(backgroundUrl && { background_url: backgroundUrl }), ...(keep_on_top && { keep_on_top }),
         };
@@ -468,7 +478,7 @@ export const flowArea: DynQuoteAreaDef = {
         projected.nav_pack = "/lg/runtime/dyn/" + pack.file;
       }
       const progressPack = LG_DYN_PACKS["l6-progress"];
-      if (progressPack && value.screens.some(screen => screen.header || screen.logo || screen.back_button)) {
+      if (progressPack && value.screens.some(screen => screen.header || screen.logo || screen.logo_align || screen.back_button)) {
         projected.progress_pack = "/lg/runtime/dyn/" + progressPack.file;
       }
       const stickPack = LG_DYN_PACKS["l3-stick"];

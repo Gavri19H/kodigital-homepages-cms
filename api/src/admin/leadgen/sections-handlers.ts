@@ -13,8 +13,11 @@
 // content and derived indexes in one batch. An existing answer map keeps its
 // schema pin until its mapping inputs change.
 
-import { getFunnelDesign } from "../../public/leadgen/designs/registry";
-import type { FunnelDesign } from "../../public/leadgen/designs/registry";
+import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
+import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
+import { funnelColourCss } from "../../public/leadgen/designs/colour";
+import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import {
   collectAnswerKeyClaims,
   foreignAnswerKeysIn,
@@ -29,9 +32,9 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
-import { dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
+import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
-import { stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
+import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition } from "../../public/leadgen/serve";
 import {
   LG_BANNERS_MOUNT_HTML,
@@ -93,13 +96,13 @@ import { evaluateDependencies, type LeadgenDependencyState } from "../../leadgen
 import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // §9.1 (Slice D2) events document: the Studio preview iframe runs the SAME
 // generated runtime bundle the live shell's /lg/runtime/{version}.js serves
-// (LEADGEN_RUNTIME_JS is exactly that route's body) with the SAME
-// toPublicComponent config projection — parity by construction. The bundle is
-// INLINED because the admin host has no tenant site context: every /lg/*
+// (LEADGEN_RUNTIME_JS) and uses the live config projection. Inline the
+// bundle because the admin host has no tenant site context. Every /lg/*
 // path (including the bundle URL) rides publicSiteContextMiddleware and 404s
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
 import {
-  buildPublicConfig, hasPublicDynamicValue, parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
+  applyContainerRules, applyDynamicSectionRules, buildPublicConfig, hasPublicDynamicValue, parseSectionContinueVisibleWhen,
+  parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
@@ -2481,9 +2484,9 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // the Card colour). The visitor page defines them in its dynamic theme sheet; the Studio canvas and preview
 // get the same block for the theme they draw, so the operator sees the visitor's colours. A unit with no
 // dynamic setting keeps its stylesheet bytes.
-function previewDynRoleCss(nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"]): string {
+function previewDynRoleCss(nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector = false): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
-  return usesDynamic(config) ? dynRoleVarsCss(roles) : "";
+  return usesDynamic(config) ? dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") : "";
 }
 
 async function previewRuntimeScripts(
@@ -2607,7 +2610,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const ctxSubheadlineRaw = body["subheadline"] ?? body["subheadline_text"];
   const ctxContinueRaw = body["continue_mode"];
   const ctxOverridesRaw = body["design_overrides"] ?? body["design_overrides_json"];
+  // The V2 canvas and Play can render a draft with no ImageBlock at all.
+  const studioRequest = body.studio_preview === true || body.studio_canvas === true || body.studio_play === true;
+  const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
   const sectionCtx: LeadgenSectionRenderCtx = {
+    classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
     subheadline_text: typeof ctxSubheadlineRaw === "string" ? ctxSubheadlineRaw : null,
     design_overrides: parseSectionDesignOverrides(
@@ -2713,8 +2720,20 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // are ACTUALLY hidden in the markup, exactly as the P7 runtime hides them.
   // No basis ⇒ the classic full-render preview (unchanged, byte-compatible).
   // M02: opened from a funnel, the canvas draws that funnel's part looks as its visitors see them.
-  const nodes = applyPartLooksToNodes(content.components as LeadgenComponentNode[],
+  let nodes = applyPartLooksToNodes(content.components as LeadgenComponentNode[],
     ((frame?.liveConfig as { dyn?: { quote?: Record<string, unknown> } } | null | undefined)?.dyn?.quote)?.part_looks);
+  // The V2 Studio's separate events frame also boots the visitor checkout
+  // pack. It must get an unsigned local answer even when no offer is available.
+  const hasCheckout = inspector && body.runtime === true &&
+    flattenComponents(nodes).some((part: { type: string }) => part.type === "Checkout");
+  const eventsCheckout = hasCheckout && body.studio_play !== true;
+  const studio = studioRequest || eventsCheckout ? await import("./studio/dynamic-preview") : null;
+  const drawing = studio && await studio.studioDrawing(c.env.DB, nodes, body,
+    frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant);
+  if (drawing) {
+    nodes = drawing.nodes;
+    if (body.runtime !== true) sectionCtx.studio_checkout = drawing.checkout;
+  }
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
   // the Section has no Vehicle database question; null when the list can't be
@@ -2734,28 +2753,33 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let dependencies: LeadgenDependencyState | null = null;
   let normalizedAnswers: Record<string, unknown> = {};
   let visible: Set<string> | null = null;
+  sectionCtx.preview = {
+    runtime: frame === null && body["runtime"] === true,
+    studio: inspector,
+    theme: effectiveThemeDyn(pickedThemeRecord ?? frame?.themeRecord, pickedFunnelDyn ?? frame?.funnelDyn),
+  };
   let rendered: string;
   let componentCount: number;
+  // Still previews may prune parts against sample answers. In Play the next answer can reveal them.
+  const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
   if (hasAnswerBasis || sim.state === "dependency") {
     const normalized = normalizeAnswers(content, mergedRawAnswers as LeadgenRawAnswers);
     normalizedAnswers = normalized.answers;
     // evaluateDependencies runs over the §8.5 flattened LEAF projection (its
     // own canonical flatten) — nested questions participate like top-level.
     dependencies = evaluateDependencies(nodes, normalized.answers);
+  }
+  // Play still reports sample dependencies to the inspector, including blocking questions.
+  if (dependencies !== null && !interactivePlay) {
     const shown = new Set(
       dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
     );
     visible = shown;
-    // Filter the render to the visible LEAVES only — a component whose inline
-    // conditional is unmet (or fail-closed on an unanswered `when`) is dropped
-    // from the previewed HTML, exactly as the P7 runtime will hide it. §8.5:
-    // container WRAPPERS are kept (layout chrome) while hidden leaf nodes
-    // inside them drop — renderSectionComponentsVisible walks the full tree.
-    // For flat content this equals the classic filter-then-render, byte for
-    // byte. v2.5 Phase C (DEV-57): the §3.4 sectionCtx now threads through the
-    // Visible walk too — a legacy body's empty-default ctx renders
-    // byte-identically (pinned); a body naming headline/continue/overrides
-    // gets bound text + §11.5 + layer-4 in dependency sims as well.
+    // Still previews keep the layout wrappers and omit hidden leaves,
+    // including those with an unanswered condition (§8.5). For flat content
+    // this matches the classic filter-then-render byte for byte. Pass the
+    // §3.4 context through the tree for bound text and design overrides,
+    // with empty defaults for legacy previews.
     rendered = withPlainMediaUrls(() => renderSectionComponentsVisible(nodes, renderDesign, shown, sectionCtx));
     // The count mirrors what renders: visible LEAF nodes (flat content: the
     // exact pre-§8.5 filtered-list length — flatten is the identity there).
@@ -2763,13 +2787,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       (n) => isRecord(n) && typeof n.question_id === "string" && visible!.has(n.question_id),
     ).length;
   } else {
-    // No basis ⇒ the classic full-render preview; the renderer receives the
+    // Play or no basis ⇒ the full-render preview. The renderer receives the
     // FULL tree (container presets recurse) + the §3.4 sectionCtx (legacy
     // bodies produce the empty-default ctx → byte-identical output).
     rendered = withPlainMediaUrls(() => renderSectionComponents(nodes, renderDesign, sectionCtx));
     componentCount = nodes.length;
   }
 
+  if (studio && body.runtime !== true) {
+    rendered = studio.maskStudioInputs(rendered);
+    rendered = studio.previewContinue(rendered, nodes, previewObject(body.continue_timing), previewObject(body.dyn), body.studio_answers);
+  }
   // §9.2: every sim is SERVER-rendered INTO the markup (selected classes,
   // error markup, success markup) — the outer-iframe attribute hacks are
   // gone. Selection also rides a provided flow (its record is the
@@ -2809,15 +2837,24 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         ? (body["section_public_id"] as string)
         : "lgs_preview";
     const screenLabel = `01 · ${sectionCtx.headline_text}`;
+    // The scriptless canvas has no L7 dialog to paint the section.
+    let panel = "";
+    if (inspector && body.display_mode === "popup") {
+      const quote = frame.liveConfig?.dyn?.quote;
+      const screen = (quote?.flow as L12PublicSettings | undefined)?.screens?.find(row => row.section === sectionPublicId);
+      const rule = (quote?.popups as PopupsSettings | undefined)?.rules.find(row => row.popup === sectionPublicId);
+      const colour = rule?.panel ?? (screen?.background === "role" && screen.background_role);
+      if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}"`;
+    }
     const sectionsHtml =
       `<section data-lg-section data-lg-section-id="${escapeHtml(sectionPublicId)}"` +
-      ` data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}">` +
+      ` data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}"${panel}>` +
       rendered +
       `</section>`;
-    // Root identity: real funnel/quote ids; the variant leg is honest — the
-    // resolved variant's id/content_version, or the preview placeholder when
-    // the caller pinned no variant (the events-doc idiom, never a faked id).
+    // Use real funnel and quote IDs. Use the resolved variant's ID and content
+    // version when pinned, otherwise the same preview placeholder as the events doc.
     const composition = frame.composition;
+    const headerScreen = headerScreenFor(frame.liveConfig ?? null, sectionPublicId);
     const composed = withPlainMediaUrls(() =>
       composition === null
         ? renderLegacyShell({
@@ -2837,7 +2874,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             effectiveTokens: themeTokens ?? composition.effectiveTokens,
             frame: composition.frame,
             siteBranding: frame.branding,
-            progressCounter: frame.progressCounter,
+            progressCounter: frame.progressCounter, headerScreen,
             // Rework §8.8 (follow-up round, conductor-granted): this whole
             // endpoint (POST /api/admin/leadgen/sections/preview) is ONLY
             // ever reached from admin-side code (the Section Studio canvas,
@@ -2888,10 +2925,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       frame.funnelDyn) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
-      { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId });
+      { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
-      css: css + answerMediaPreviewCss(nodes) + previewDynRoleCss(nodes,
-        (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles),
+      ...(drawing && { chart_answers: drawing.chartAnswers }),
+      css: css + answerMediaPreviewCss(nodes, !dynPage) + previewDynRoleCss(nodes, canvasRoles, inspector) +
+        (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -2928,8 +2966,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const mobileHtml = wrap("mobile", design.breakpoints.mobileMax);
   const unitDesign = themeTokens?.design ?? design;
   const preview: Record<string, unknown> = {
-    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes) +
-      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles),
+    ...(drawing && { chart_answers: drawing.chartAnswers }),
+    ...(drawing && body.studio_play === true && hasCheckout &&
+      { studio_offers: drawing.offers, studio_version: drawing.version }),
+    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
+      (inspector && rendered.includes('data-l2-wait="valid_answers"')
+        ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
+      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes)) +
+      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,
@@ -2986,6 +3030,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       variant_label: "preview",
       traffic_allocation_bp: 10000,
       assignment_reason: "single_control",
+      ...(drawing && Object.keys(drawing.chartUnits).length && { preview_units: drawing.chartUnits }),
       sections: [
         {
           section_public_id: sectionPublicId,
@@ -2998,18 +3043,23 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           ...(body.display_mode === "popup" && { display_mode: "popup" as const }),
           ...(timing && { continue_timing: timing }),
           ...(Object.keys(dyn).length > 0 && { dyn }),
-          // The FULL component list (the engine applies dependency visibility
-          // itself, exactly as on the live shell). R2 P1 §①: projectSection-
-          // Components is the SAME projection the LIVE config uses — layout
-          // containers still flatten away, but a QuestionGrid projects as ONE
-          // component carrying its child questions, so the studio preview keeps
-          // the grouping the live config has (before this, flattenComponents +
-          // expandPublicComponents dissolved the group and the preview and the
-          // live config disagreed).
-          components: projectSectionComponents(nodes),
+          // Give the engine the full visitor projection so it can update
+          // dependencies on each answer. Layout containers flatten while
+          // each QuestionGrid keeps its children together (R2 P1 §①).
+          // Studio Play (R7-X1) and rule-driven Play screens (R7-X4) both
+          // carry the visitor's live layout rules.
+          components: projectSectionComponents(nodes, interactivePlay || body.studio_play === true),
         },
       ],
     };
+    if (interactivePlay) {
+      const rule = parseSectionContinueVisibleWhen(typeof rawContent === "string" ? rawContent : JSON.stringify(rawContent));
+      if (rule) previewConfig.sections[0]!.continue_visible_when = rule;
+      applyDynamicSectionRules(previewConfig.sections);
+    } else if (body.studio_play === true) {
+      // Later screens and Ask me still need the visitor's live layout rules.
+      applyContainerRules(previewConfig.sections);
+    }
     const configJson = JSON.stringify(previewConfig).replace(/</g, "\\u003c");
     const screenLabel = `01 · ${headline}`;
     // One shell-shaped srcdoc builder for BOTH preview documents. With
@@ -3044,9 +3094,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       "</main></div>" +
       scripts +
       "</body></html>";
+    const offersScript = eventsCheckout && drawing
+      ? (await import("./studio/play")).studioOffersScript(drawing.offers) : "";
     preview["events_html"] = shellDoc(
       "",
-      `<script type="application/json" id="lg-config">${configJson}</script>` + runtimeScripts,
+      `<script type="application/json" id="lg-config">${configJson}</script>` + offersScript + runtimeScripts,
     );
     // §9.2/§14.9: a NON-default sim is a server-rendered STILL. The MAIN
     // preview document must NOT hydrate — engine boot re-applies dependency

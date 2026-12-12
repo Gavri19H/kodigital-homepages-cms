@@ -149,6 +149,7 @@ import {
   renderComponent,
   renderSectionComponents,
   renderSectionComponentsVisible,
+  type LeadgenSectionDesignOverrides,
 } from "../../public/leadgen/components/presets";
 // R2 P8 M6/R4 — the canvas is a PREVIEW OF THE VISITOR'S RESTING STATE, so its
 // SSR first paint composes through the SAME three producers the preview
@@ -171,10 +172,11 @@ import { applyPreviewSimMarkup } from "./preview-sim";
 // table (swatch chips, legacy-hex Convert matching) ride the studio meta blob.
 import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../public/leadgen/designs/theme";
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
-import { usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { packsFor, usesDynamic } from "../../public/leadgen/dynamic/registry";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
+  dynamicPartCss,
   funnelChromeCss,
 } from "../../public/leadgen/designs/default-funnel/styles";
 // v3.1 §3 design tokens — the ONLY color/type/spacing/radius/geometry values
@@ -805,6 +807,7 @@ export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields:
 // ---------------------------------------------------------------------------
 
 export interface StudioSectionView {
+  design_overrides?: LeadgenSectionDesignOverrides;
   picture_branding?: { logo_url: string | null; site_name: string } | null;
   public_id: string | null; // null = new section
   section_name: string;
@@ -1248,10 +1251,14 @@ export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSecti
 // Byte-equality between this function's output and the preview endpoint's is
 // pinned by test/leadgen-p8-m6-canvas-parity.test.ts, so the two can never
 // drift apart silently.
+type StudioCanvasContext = Pick<StudioSectionView, "headline_text" | "subheadline_text" | "picture_branding" | "design_overrides"> & {
+  studio_hidden_buttons?: boolean;
+};
+
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
+  ctx?: StudioCanvasContext,
 ): string {
   const normalized = normalizeAnswers({ components: nodes as LeadgenComponentNode[] }, {});
   const dependencies = evaluateDependencies(nodes, normalized.answers);
@@ -1284,13 +1291,13 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
 }
 function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"]): string {
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as Parameters<typeof usesDynamic>[0];
-  return usesDynamic(config) ? dynRoleVarsCss(roles) : "";
+  return usesDynamic(config) ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) : "";
 }
 
 export function studioCanvasDocument(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
+  ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
   // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
   classic = false,
@@ -1301,7 +1308,8 @@ export function studioCanvasDocument(
   // W3: the first paint matches every later canvas re-render (POST
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
-  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, ctx));
+  const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
+  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic) +
     (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles));
   return (
@@ -1426,7 +1434,7 @@ html,body{margin:0;padding:0;background:#fff}
 export function studioCanvasFrameSrcdoc(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
+  ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
   // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
   classic = false,
@@ -1786,7 +1794,7 @@ function renderCanvasToolbar(design: FunnelDesign): string {
 export function renderStudioCanvas(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean; picture_branding?: StudioSectionView["picture_branding"] },
+  ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
   // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
   classic = false,
@@ -4002,7 +4010,7 @@ ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
   <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content, !inspector)}</div>
-  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined, !inspector)}</div>
+  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null, design_overrides: view.design_overrides }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined, !inspector)}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4646,7 +4654,7 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
   }`;
 
 // R5-REV-D: in the V2 inspector the canvas re-render (renderCanvasNow, the island's only preview call without
-// "runtime: true") draws the inspector's draft (canvasDraftJson: a pick waiting to save) in the Preview theme
+// "runtime: true") draws the inspector's draft (canvasDraftSection: a pick waiting to save) in the Preview theme
 // (canvasThemeId), both defined by studioInspectorClient. It also keeps I-F3's studio_hidden_buttons. The classic
 // Studio keeps STUDIO_HIDDEN_BUTTON_CANVAS and its bytes. FULL-FI (P05 picture): the full editor's canvas also asks
 // for the picture's full-editor drawing (site logo of the section's site, height, video/moving poster) —
@@ -4658,9 +4666,27 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
       var previewBody = JSON.parse(init.body);
       if (previewBody.runtime !== true) {${editsButtons ? `
         previewBody.studio_hidden_buttons = true;` : ""}
-        if (typeof canvasDraftJson === 'function') { previewBody.content_json = canvasDraftJson(); }
+        if (typeof canvasDraftSection === 'function') {
+          var draft = canvasDraftSection();
+          previewBody.content_json = JSON.stringify(draft.content);
+          previewBody.design_overrides = draft.design_overrides || null;
+          if (draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
+            previewBody.continue_timing = draft.continue_timing;
+            previewBody.dyn = draft.dyn;
+            var samples = document.getElementById('lg-dependency-answers');
+            if (samples && samples.value) {
+              try { previewBody.studio_answers = JSON.parse(samples.value); } catch (_) {}
+            }
+          }
+        }
         var previewTheme = typeof canvasThemeId === 'function' ? canvasThemeId() : '';
         if (previewTheme) { previewBody.theme_id = previewTheme; }
+        if (previewBody.continue_timing || previewBody.dyn || /"(button_look|hidden_typing|Checkout)"/.test(previewBody.content_json)) {
+          previewBody.studio_canvas = true;
+          var funnel = document.querySelector('[data-preview-in]'), version = document.querySelector('[data-preview-version]');
+          if (funnel) previewBody.studio_funnel = funnel.value;
+          if (version) previewBody.studio_variant = version.value;
+        }
         previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
         previewBody.section_public_id = state.public_id;
         init = Object.assign({}, init, { body: JSON.stringify(previewBody) });
@@ -5404,9 +5430,9 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   // opened from one). Drawing the draft collects the selected part, which can emit 'change' again: skip that one.
   var canvasStartTheme = ${JSON.stringify(themeId ?? "").replace(/</g, "\u003c")};
   var drawingCanvasDraft = false;
-  function canvasDraftJson() {
+  function canvasDraftSection() {
     drawingCanvasDraft = true;
-    try { return JSON.stringify(inspectorApi.studio.draftSection().content); }
+    try { return inspectorApi.studio.draftSection(); }
     finally { drawingCanvasDraft = false; }
   }
   function canvasThemeId() {
@@ -5419,6 +5445,10 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
+  // The first server paint precedes the asynchronous choice of funnel and version.
+  inspectorApi.studio.previewContextChanged = function () {
+    if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) redrawCanvasDraft();
+  };
   inspectorApi.studio.on('change', redrawCanvasDraft);
   var canvasThemeSel = document.getElementById('lg-preview-theme');
   if (canvasThemeSel) {
@@ -7968,8 +7998,15 @@ const SECTION_STUDIO_SCRIPT = (
       if (!has) { delete node.layout; }
     }
   }
-  function clearNodeRow(node) {
-    if (node && node.layout && node.layout.row !== undefined) { delete node.layout.row; cleanupLayout(node); }
+${inspector ? `  function setRowPhones(list, row, keep) {
+    list.forEach(function (node) {
+      if (nodeRowId(node) !== row) return;
+      if (keep) node.layout.mobile = 'keep';
+      else delete node.layout.mobile;
+    });
+  }
+` : ""}  function clearNodeRow(node) {
+    if (node && node.layout && node.layout.row !== undefined) { delete node.layout.row;${inspector ? " delete node.layout.mobile;" : ""} cleanupLayout(node); }
   }
   function countRowMembersInList(list, rowId) {
     var i, n = 0;
@@ -8032,7 +8069,7 @@ const SECTION_STUDIO_SCRIPT = (
   // ZERO model change. All feasibility (eligibility, depth, own-subtree,
   // capacity) is pre-flighted BEFORE any mutation, so a refusal never leaves a
   // half-written / non-contiguous model the validator would reject on save.
-  function joinRowBeside(draggedQid, hostQid, side) {
+  function joinRowBeside(draggedQid, hostQid, side${inspector ? ", keepOnPhones" : ""}) {
     var d = findRef(draggedQid), h = findRef(hostQid);
     if (!d || !h || draggedQid === hostQid) { return; }
     if (!placementEligible(d.node) || !placementEligible(h.node)) {
@@ -8056,7 +8093,12 @@ const SECTION_STUDIO_SCRIPT = (
     // the count now excludes it), then relocate it contiguous with the host.
     var oldRow = nodeRowId(d.node);
     ensureLayout(h.node).row = rowId;
-    ensureLayout(d.node).row = rowId;
+    ensureLayout(d.node).row = rowId;${inspector ? `
+    // Decide the whole row's phone layout before moveNodeTo takes its single Undo snapshot.
+    if (keepOnPhones === undefined) keepOnPhones = h.node.layout.mobile === 'keep';
+    setRowPhones(h.list, rowId, keepOnPhones);
+    if (keepOnPhones) d.node.layout.mobile = 'keep';
+    else delete d.node.layout.mobile;` : ""}
     if (oldRow && oldRow !== rowId) { dissolveIfRemainder(d.list, oldRow); }
     var hostIndex = h.index;
     var targetIndex = side === 'left' ? hostIndex : hostIndex + 1;
@@ -8762,7 +8804,9 @@ const SECTION_STUDIO_SCRIPT = (
   function updateCanvasFrameHeight() {
     var frame = canvasFrameEl();
     var doc = canvasFrameDoc();
-    if (!frame || !doc || !doc.body) { return; }
+    if (!frame || !doc || !doc.body) { return; }${inspector ? `
+    // A centred section needs the Preview device height before measuring, even after a taller draft.
+    if (doc.querySelector('[data-lg-vertical="center"]')) { frame.style.height = 'max(320px,75vh)'; }` : ""}
     var h = doc.body.scrollHeight || 0;
     frame.style.height = (h > 320 ? h : 320) + 'px';
   }
@@ -8849,7 +8893,7 @@ const SECTION_STUDIO_SCRIPT = (
   // would paint older content and wind the shown revision back, so the
   // canvas stayed "behind" and ignored every click (review 7 F7-1).
   function acceptCanvasPaint(rev) {
-    if (rev < canvasShownRev) { return false; }
+    if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev" : ""}) { return false; }
     canvasShownRev = rev;
     return true;
   }

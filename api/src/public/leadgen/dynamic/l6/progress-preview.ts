@@ -3,14 +3,15 @@
 // only Back showed. This draws, on the server, the same bars client/progress.ts draws for one screen.
 // Only the admin previews call it; visitor pages keep the empty host the progress pack fills.
 import { escapeHtml } from "../../../../editor/sanitize";
+import { progressColours, stepLabelColours } from "./progress-colours";
 import { fillSpans } from "../shared/variables";
-import type { ProgressSettings } from "./progress-types";
+import { headerCount, type ProgressSettings } from "./progress-types";
 
 // client/core.ts themeColor: the computed `--lg-dyn-visuals-<token>`, or its palette default when the page
 // declares none. A palette name reads its funnel variable, "text" is currentColor, a colour is used as is.
 const paletteDefaults = { line: "primary", labels: "text", track: "border" } as const;
 type Token = keyof typeof paletteDefaults;
-export type PreviewColours = Partial<Record<Token, string>>;
+export type PreviewColours = Partial<Record<Token | "active" | "upcoming", string>>;
 
 function colour(token: Token, colours: PreviewColours | undefined): string {
   const name = colours?.[token]?.trim() || paletteDefaults[token];
@@ -48,7 +49,7 @@ export type DynProgressPreview = { inner: string; attrs: Record<string, string>;
  */
 export function dynProgressPreview(
   style: "dyn_sections" | "dyn_counter", settings: ProgressSettings | undefined, screens: readonly string[],
-  current: string, colours?: PreviewColours,
+  current: string, colours?: PreviewColours, counterNumber?: number,
 ): DynProgressPreview {
   const position = screens.indexOf(current);
   const bySteps = settings?.fill?.fills === "steps_passed";
@@ -72,10 +73,11 @@ export function dynProgressPreview(
       const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
       done += filled;
       const earlier = completed > 0 && (active < 0 || i < active);
+      const ink = stepLabelColours(i === active || earlier, colour("labels", colours), colours);
       const label = css({
         "flex-grow": "1", "overflow-wrap": "anywhere", "font-size": "10px", "text-transform": "uppercase",
-        "letter-spacing": ".5px", color: colour("labels", colours),
-        "font-weight": i === active ? "700" : earlier ? "600" : "500", opacity: i === active || earlier ? "1" : "0.6",
+        "letter-spacing": ".5px", color: ink.color,
+        "font-weight": i === active ? "700" : earlier ? "600" : "500", opacity: ink.opacity,
       });
       const cell = css({ flex: "1 1 0", "min-width": "0", display: "flex", "flex-direction": "column", gap: "4px" });
       return `<div data-lg-dyn-seg style="${escapeHtml(cell)}"><div style="${escapeHtml(label)}">${escapeHtml(text)}</div>` +
@@ -87,10 +89,11 @@ export function dynProgressPreview(
     return { inner: `<div style="display:flex;gap:8px">${cells.join("")}</div>`, attrs, hidden };
   }
   const steps = bySteps ? settings?.sections?.segments.map(segment => positionsOf(screens, segment.screens)) ?? [] : [];
-  const total = steps.length || screens.length;
+  const authored = headerCount(settings?.counter, position + 1, screens.length, counterNumber);
+  const total = authored?.total ?? (steps.length || screens.length);
   const countCurrent = bySteps && settings?.sections?.count_current ? 1 : 0;
   const hidden = position < 0 || (settings?.counter?.hide_on ?? []).includes(current);
-  const n = steps.length ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length : position + 1;
+  const n = authored?.current ?? (steps.length ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length : position + 1);
   attrs["aria-valuemax"] = String(total);
   attrs["aria-label"] = "Progress";
   attrs["aria-valuenow"] = String(n);
@@ -113,13 +116,17 @@ export function hasEmptyDynProgressHost(pageHtml: string): boolean {
  */
 export function withDynProgressPreview(
   pageHtml: string, settings: ProgressSettings | undefined, screens: readonly string[], current: string,
-  colours?: PreviewColours,
+  colours?: PreviewColours, counterNumber?: number,
 ): string {
   const match = pageHtml.match(EMPTY_HOST);
   if (!match || match.index === undefined) return pageHtml;
   const style = match[1] as "dyn_sections" | "dyn_counter";
-  const drawn = dynProgressPreview(style, settings, screens, current, colours);
   const region = pageHtml.lastIndexOf('data-frame-region="progress"', match.index);
+  const classes = region < 0 ? "" : pageHtml.slice(pageHtml.lastIndexOf("<", region), region).match(/class="([^"]+)"/)?.[1] ?? "";
+  const frame = progressColours(classes, colour("line", colours));
+  const drawn = dynProgressPreview(style, settings, screens, current, {
+    ...colours, active: frame.active, upcoming: frame.upcoming, line: frame.line ?? colours?.line,
+  }, counterNumber);
   // client/progress.ts hides the whole row (Back beside it included) and otherwise widens it: auto side
   // margins would shrink the bars to their labels.
   const regionStyle = drawn.hidden ? "display:none" : "width:100%";

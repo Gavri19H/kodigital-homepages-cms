@@ -240,11 +240,23 @@ function sampleExample(variable: SampleVariable, value: Sample): string {
   return variable.unit ? text + " " + variable.unit : text;
 }
 
-export async function readVariableSamples(db: D1Database, quoteId: number, settings: L1Settings, now: number) {
+export async function readVariableSamples(db: D1Database, quoteId: number, settings: L1Settings, now: number,
+  answersOverride?: Record<string, unknown>) {
   const [sections, path] = await Promise.all([quoteSections(db, quoteId), pagePath(db, quoteId)]);
   const today = new Date(now).toISOString().slice(0, 10);
   const { fields, answers, answersByRef, values, ruleValues, hiddenRefs, answerRefsByField, unitChoices } =
     questionSamples(sections, settings.samples, today);
+  // Test tools use internal fields, including multi-select arrays. Resolve their
+  // aliases for calculations without storing them as the quote's scalar samples.
+  const overrides = new Map<string, unknown>();
+  if (answersOverride) {
+    for (const [field, refs] of answerRefsByField) {
+      if (!Object.hasOwn(answersOverride, field) || hiddenRefs.has("answer:" + field)) continue;
+      const value = answersOverride[field];
+      overrides.set("answer:" + field, value);
+      for (const ref of refs) overrides.set(ref, value);
+    }
+  }
   const ready: SampleVariable[] = dynReadyVariables().map(variable => {
     const { id, label, group, valueType } = variable;
     const defaultSample = readyDefault(variable, today, path);
@@ -265,13 +277,14 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
   function condValue(field: string): unknown {
     if (field.startsWith(calcRulePrefix)) return resolve(`calc:${field.slice(calcRulePrefix.length)}`);
     if (field.startsWith("answer:")) return resolve(field);
+    if (overrides.has("answer:" + field)) return overrides.get("answer:" + field);
     return ruleValues.has(field) ? ruleValues.get(field) : values.get(`answer:${field}`);
   }
   function resolve(ref: VarRef): unknown {
     const parsed = parseVarRef(ref);
     if (!parsed || hiddenRefs.has(ref)) return undefined;
     switch (parsed.kind) {
-      case "answer": return values.get(ref) ?? ruleValues.get(parsed.name);
+      case "answer": return overrides.get(ref) ?? values.get(ref) ?? ruleValues.get(parsed.name);
       case "ready": return values.get(ref);
       case "timer": return seconds.get(parsed.name);
       case "calc": {

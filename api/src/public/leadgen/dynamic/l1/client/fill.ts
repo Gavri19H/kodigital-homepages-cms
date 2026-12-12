@@ -60,7 +60,13 @@ export function formatForRef(
   const from = unitFrom && unitFrom[ref!];
   const source = from ? questionsFor(config!).find(from.slice(7)) : answer;
   const owner = source && source.component;
-  const units = owner && owner.dyn && owner.dyn.units;
+  // A one-screen Studio preview can refer to an earlier question that is
+  // outside its navigation and validation tree. Prefer the live question.
+  const preview = config as (LgPublicConfig & { preview_units?: Record<string, {
+    base: string; alt: string; factor: number; pair: string;
+  }> }) | undefined;
+  const units = owner && owner.dyn && owner.dyn.units ||
+    (source && ref && preview && preview.preview_units ? preview.preview_units[ref] : undefined);
   const chosen = units && resolver("ready:unit_" + source!.field) === "alt" ? "alt" : "base";
   const currency = resolver("ready:currency");
   const feetAndInches = valueFormat === "unit_visitor" && chosen === "alt" && units!.pair === "cm_ftin";

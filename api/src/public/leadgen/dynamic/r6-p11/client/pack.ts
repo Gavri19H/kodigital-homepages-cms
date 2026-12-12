@@ -2,7 +2,7 @@ import { conditionMet } from "../../../runtime/dependencies";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import {
-  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, toastStyle, type AnswerToast,
+  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, toastStyle, type AnswerToast,
 } from "../toast-model";
 
 // R6-P11 visitor pack: a question's own answer toast settings (props.dyn.answer_toast). The L2 pack still decides when a
@@ -26,6 +26,7 @@ function installStyle(): void {
   style.id = "lg-dyn-r6-toast";
   style.textContent = Object.entries(TOAST_APPEAR_FRAMES).map(([name, frames]) => `@keyframes r6-toast-in-${name}{${frames}}`)
     .concat(Object.entries(TOAST_LEAVE_FRAMES).map(([name, frames]) => `@keyframes r6-toast-out-${name}{${frames}}`)).join("") +
+    `[data-r6-toast][data-r6-toast-tick]::before{${TOAST_TICK_STYLE}}` +
     "@media (prefers-reduced-motion:reduce){[data-r6-toast]{animation:none!important}}";
   document.head.append(style);
 }
@@ -74,9 +75,14 @@ function show(entry: Entry): void {
   installStyle();
   const node = source.cloneNode(true) as HTMLElement;
   node.setAttribute("data-r6-toast", comp.question_id);
+  // L2 uses its tick by default. Let L2 keep handling a leading emoji and the explicit None option.
+  if (toast.icon_colour && (source.getAttribute("data-l2-toast-icon") ?? "tick") === "tick") {
+    node.setAttribute("data-r6-toast-tick", "");
+  }
   if (toast.name) node.setAttribute("data-lg-report-name", toast.name);
   const root = el.closest<HTMLElement>("#lg-funnel-root, [data-funnel-design]") ?? document.body;
-  const place = toast.position ?? source.getAttribute("data-l2-toast") ?? "inline";
+  const inherited = source.getAttribute("data-l2-toast");
+  const place = toast.position ?? (inherited === "top" || inherited === "bottom" ? inherited : "inline");
   let restore: (() => void) | undefined;
   node.setAttribute("data-l2-toast", place);
   if (place === "inline") {
@@ -99,7 +105,7 @@ function show(entry: Entry): void {
     node.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
     root.appendChild(node);
   }
-  node.style.cssText += ";" + toastStyle(toast, place === "inline");
+  node.style.cssText += ";" + toastStyle({ ...toast, position: place });
   if (toast.appear) {
     node.style.animation = toast.appear === "none" ? "none"
       : `r6-toast-in-${toast.appear} var(--lg-dyn-motion-ms,.3s) ease-out both`;

@@ -1,3 +1,4 @@
+import { SIGNAL_ICONS } from "../../../../public/leadgen/dynamic/l2/shared/signal";
 import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
 import { L2_CHOICE_TYPES, L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { MEDIA_PENDING_REF } from "../../../../public/view-models/media-url";
@@ -56,6 +57,9 @@ function html(): string {
 
 // The studio scopes each group's script inside its island. Only read the
 // palette when populating, after the island has initialized it.
+// The picture-answer row starts at Large. Use the same fallback on read
+// and collect so choosing Medium is an edit and opening the part isn't.
+const defaultSize = (v2: boolean) => v2 ? "(node.type === 'ImageCardAnswerGrid' ? 'l' : 'm')" : "'m'";
 // X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
 const scriptFor = (v2: boolean) => String.raw`
   function control(root, name) {
@@ -140,7 +144,16 @@ const scriptFor = (v2: boolean) => String.raw`
     if (!panel || root.mediaRows) { return root.mediaRows || null; }
     var size = control(root, 'size');
     var bleed = control(root, 'bleed');
-    var rows = root.mediaRows = { chips: [], edge: null };
+${v2 ? `    // Hidden inspector entries share one form. A choice in one must not clear another's radio.
+    root.querySelectorAll('[data-l2="media-place"]').forEach(function (radio) {
+      radio.name = host.getAttribute('data-insp-control');
+    });
+    var picker = control(control(root, 'template').content, 'icon');
+    ${JSON.stringify(SIGNAL_ICONS)}.forEach(function (icon) {
+      var option = document.createElement('option');
+      option.value = icon.value; option.textContent = icon.label; picker.appendChild(option);
+    });
+` : ""}    var rows = root.mediaRows = { chips: [], edge: null };
     size.closest('label').hidden = true;
     bleed.closest('label').hidden = true;
     panel.querySelectorAll('[data-insp-covered-by="' + host.getAttribute('data-insp-control') + '"]').forEach(function (row) {
@@ -198,7 +211,7 @@ const scriptFor = (v2: boolean) => String.raw`
       radio.checked = radio.value === place;
       radio.removeAttribute('data-implicit-place');
     });
-    selectStored(control(root, 'size'), saved.size || 'm');
+    selectStored(control(root, 'size'), saved.size || ${defaultSize(v2)});
     control(root, 'bleed').checked = saved.bleed === true;
     control(root, 'note').hidden = !nativeMedia;
     paintCatalogueRows(root);
@@ -314,12 +327,15 @@ ${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.
     // With a tile size, place and size may each be absent. Displaying a
     // default while editing an item must not materialize either layout field.
     if (media.tile_size !== undefined && place === (media.place || (nativeMedia ? '' : 'left')) &&
-        size === (media.size || 'm') && bleed === (media.bleed === true)) {
+        size === (media.size || ${defaultSize(v2)}) && bleed === (media.bleed === true)) {
       if (items) { media.items = items; }
       return;
     }
     var placed = place !== '' && (place !== 'left' || (nativeMedia && !left.hasAttribute('data-implicit-place')));
-    if (!items && !placed && size === 'm' && !bleed) {
+${v2 ? `    if (node.type === 'ButtonAnswerGroup' && (node.choices || []).some(function (c) { return c.icon || c.emoji; })) {
+      placed = placed || place === 'left' && !!media.place;
+    }
+` : ""}    if (!items && !placed && size === ${defaultSize(v2)} && !bleed) {
       if (nativeMedia) {
         left.checked = false;
         left.removeAttribute('data-implicit-place');
@@ -330,7 +346,9 @@ ${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.
       if (!Object.keys(media).length && node.props && node.props.dyn) { delete node.props.dyn.answer_media; }
       return;
     }
-    if (!place) {
+${v2 ? `    var look = node.props && node.props.dyn && node.props.dyn.choice_look;
+    if (!place && look && look.look === 'picture_right') { place = 'right'; }
+` : ""}    if (!place) {
       // Undoing a size- or bleed-only edit also releases its default placement.
       place = 'left';
       left.checked = true;

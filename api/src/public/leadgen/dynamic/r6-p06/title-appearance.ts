@@ -1,3 +1,4 @@
+import { isTextSizePx } from "../../components/typography";
 import { escapeHtml } from "../../../../editor/sanitize";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import type { PublicTitleAppearance, TitleAppearance, WordStyle } from "./title-types";
@@ -24,6 +25,9 @@ function readAppearance(value: unknown, node: Record<string, unknown>, issues: D
       const sizes = node.type === "QuestionHeadline" ? headlineSizes : subheadlineSizes;
       if (typeof field === "string" && Object.hasOwn(sizes, field)) projected.size = field as TitleAppearance["size"];
       else reject(key, "Choose a size available on this title.");
+    } else if (key === "size_px") {
+      if (node.type === "QuestionHeadline" && isTextSizePx(field)) projected.size_px = field;
+      else reject(key, "Choose an exact Headline size from 8 to 144 px.");
     } else if (key === "line") {
       if (node.type === "QuestionHeadline" && field === true && !(record(dyn.text_look) && dyn.text_look.look === "band")) projected.line = true;
       else reject(key, "Choose either With a line under or In a band on the headline.");
@@ -61,7 +65,8 @@ export const titleAppearance: DynOptionGroupDef = {
     const look = readAppearance(value, node);
     const sizes: Record<string, string> = node.type === "QuestionHeadline" ? headlineSizes : subheadlineSizes;
     const style: string[] = [];
-    if (look?.size) style.push("font-size:" + sizes[look.size]);
+    if (look?.size_px !== undefined) style.push("font-size:" + look.size_px + "px");
+    else if (look?.size) style.push("font-size:" + sizes[look.size]);
     if (look?.line) style.push("border-bottom:2px solid var(--lg-dyn-role-accent,var(--lg-role-accent,currentColor))");
     return style.length ? { style: style.join(";") } : {};
   },

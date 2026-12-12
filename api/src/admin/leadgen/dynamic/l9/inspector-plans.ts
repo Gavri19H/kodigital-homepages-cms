@@ -72,7 +72,7 @@ export function plansSettingsHtml(): string {
 
 // Composed inside the Checkout group's closure, with its source cache, span
 // handling and the Studio island's media picker.
-export const PLANS_SETTINGS_SCRIPT = `
+const plansSettingsScript = (v2: boolean) => `
   var itemTextFields = ${JSON.stringify([...itemCopy.map(([key]) => key), "media_alt"])};
   var planView;
   var sectionVersions;
@@ -331,7 +331,8 @@ export const PLANS_SETTINGS_SCRIPT = `
 
   function renderPlanChoices(view) {
     var props = view.node.props || {};
-    var shown = shownProducts(view);
+    var shown = shownProducts(view);${v2 ? `
+    if (view.root.checkoutCompare) view.root.checkoutCompare(shown);` : ""}
     var first = shown.find(function (product) { return product.key === props.picked_first; }) || shown[0];
     var popular = shown.find(function (product) { return product.key === props.most_popular; });
     planOptions(view.first, shown, '', first ? first.key : '');
@@ -536,6 +537,9 @@ export const PLANS_SETTINGS_SCRIPT = `
     else if (filterChanged) renderPlanChoices(view);
     else if (clearedUnused) renderVersions(view);
   }`;
+
+export const PLANS_SETTINGS_SCRIPT = plansSettingsScript(false);
+export const PLANS_SETTINGS_V2_SCRIPT = plansSettingsScript(true);
 
 // Used only by the V2 inspector. These actions also edit adjacent Studio nodes or need a measured canvas height.
 export const PLAN_PLACEMENT_SCRIPT = `(function () {

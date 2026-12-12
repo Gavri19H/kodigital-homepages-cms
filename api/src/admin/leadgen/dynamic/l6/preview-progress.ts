@@ -4,7 +4,7 @@
 // settings, the version's screens in visitor order (pop-ups left out) and the funnel theme's Visuals
 // colours — and has the server draw the same progress on the edited screen. Requests without match_live
 // (every other preview caller) keep their bytes.
-import { dynThemeCss } from "../../../../public/leadgen/designs/theme-dyn";
+import { dynThemeCss, funnelOwnDyn } from "../../../../public/leadgen/designs/theme-dyn";
 import { winningThemeId, type EffectiveTokens } from "../../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../../public/leadgen/designs/theme-store";
 import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
@@ -16,7 +16,7 @@ type Frame = {
   quotePublicId: string; funnelPublicId: string; variantPublicId: string | null;
   composition: { effectiveTokens: EffectiveTokens } | null;
 };
-type Context = { db: D1Database; cache: KVNamespace; body: Record<string, unknown>; frame: Frame | null; current: string };
+type Context = { db: D1Database; cache: KVNamespace; body: Record<string, unknown>; frame: Frame | null; current: string; counterNumber?: number };
 
 const OLD_SCHEMA = /no such (?:table|column)/i;
 
@@ -36,8 +36,8 @@ export async function withPreviewProgress(html: string, ctx: Context): Promise<s
   if (!read || !read.screens.includes(ctx.current)) return html;
   const themeId = winningThemeId(parseJsonColumn(read.themeJson), parseJsonColumn(read.overridesJson));
   const record = themeId !== null ? await getThemeRecord(ctx.cache, themeId) : null;
-  const colours = visualsColours(dynThemeCss(record, frame.composition.effectiveTokens.roles));
-  return withDynProgressPreview(html, read.settings, read.screens, ctx.current, colours);
+  const colours = visualsColours(dynThemeCss(record, frame.composition.effectiveTokens.roles, funnelOwnDyn(read.themeJson)));
+  return withDynProgressPreview(html, read.settings, read.screens, ctx.current, colours, ctx.counterNumber);
 }
 
 async function readProgress(db: D1Database, frame: Frame) {

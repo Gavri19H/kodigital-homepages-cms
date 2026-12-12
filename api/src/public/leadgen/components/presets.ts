@@ -36,12 +36,15 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
-import { mediaHtml, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
+import { centerSectionCss, edgePictureCss } from "../dynamic/l3/section-layout";
 import { stickOption } from "../dynamic/l3/options";
-import { dynComponents, dynOptionGroups } from "../dynamic/registry";
+import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
-import { partHeightCss, withPartHeight } from "../dynamic/r6-m04/height";
+import { withPartHeight } from "../dynamic/r6-m04/height";
 import { COMPONENT_CATALOG } from "./registry";
+import { isTextSizePx } from "./typography";
 import type { ComponentType } from "./registry";
 import {
   defaultFunnelDesign,
@@ -91,6 +94,8 @@ import type {
 // P1b (register PC-11): the §8.1 leading-icon / card-icon SVGs are the
 // build-time-vendored Tabler (MIT) subset (scripts/build-icons.mjs output) —
 // see fieldLeadingIcon / the renderCardGrid iconSlot below.
+import { ownColourHex } from "../designs/colour";
+import { signalSvg } from "../dynamic/l2/shared/signal";
 import { LEADGEN_ICONS, leadgenIconSvg } from "./icons.generated";
 import {
   baseTokenForRole,
@@ -310,6 +315,7 @@ export interface LeadgenSectionDesignOverrides {
   palette?: Record<string, string>;
   columnsDefault?: number;
   gapDefault?: string;
+  verticalAlign?: "center";
 }
 
 // The per-Section context the composition layer (serve.ts, both preview
@@ -317,8 +323,13 @@ export interface LeadgenSectionDesignOverrides {
 // renderSectionComponents argument (03 §3.4). A legacy call site that omits
 // it renders byte-identically to the pre-v2.5 output.
 export interface LeadgenSectionRenderCtx {
+  preview?: DynPreviewContext;
+  /** Inside a solid Group card, uncoloured text uses the card's ink. */
+  inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
   picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
+  /** Read-only Studio previews can price a Checkout before the visitor packs run. */
+  studio_checkout?: (part: Record<string, unknown>) => string | undefined;
   // §3.4 canonical text — the Section row's headline/subheadline columns. A
   // BOUND QuestionHeadline/Subheadline node renders THIS text (escaped exactly
   // like props.text is), never its own props.
@@ -365,6 +376,8 @@ export interface LeadgenSectionRenderCtx {
   // the preview drawer and content_html never set it, so visitor markup is
   // byte-identical whether or not this field exists.
   studio_hidden_buttons?: boolean;
+  // The original Studio keeps its pre-inspector markup even for a dynamic section.
+  classic_studio?: boolean;
   // F18 (ADDITIVE): true when this Section is the one visible when the page
   // loads (the funnel's first page) — its Make logos load eagerly; on every
   // other Section they stay loading="lazy". Read only by the vehicle logo
@@ -608,7 +621,10 @@ function ovColor(
   ctx: LeadgenSectionRenderCtx | undefined,
 ): string | undefined {
   const raw = ov(node, key);
+  if (raw === undefined && key === "featureColor" && ctx?.inheritCardInk && node.type === "TextBlock") return "inherit";
   if (raw === undefined) return undefined;
+  const picked = ownColourHex(raw);
+  if (picked) return picked;
   if (raw.startsWith("#")) return raw; // legacy literal — byte-preserved compat path
   if (isFunnelTokenRole(raw)) {
     return sectionRoleValue(design, ctx, raw) ?? baseTokenForRole(design, raw);
@@ -1122,6 +1138,7 @@ export function renderBackButton(
   node: LeadgenComponentNode,
   design: EffectiveFunnelDesign,
   surface?: BackButtonSurface,
+  arrowOnly = false,
 ): string {
   const label = propStr(node, "label") ?? "Back";
   let inlineColor = "";
@@ -1138,8 +1155,10 @@ export function renderBackButton(
   }
   return (
     // 03 §3.3: data-lg-back is the engine's back-navigation hook.
-    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(label)}">` +
-    `<span aria-hidden="true">&#8592;</span> ${esc(label)}` +
+    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(arrowOnly && !label.trim() ? "Back" : label)}">` +
+    (arrowOnly
+      ? BACK_ARROW_SVG
+      : `<span aria-hidden="true">&#8592;</span> ${esc(label)}`) +
     `</button>`
   );
 }
@@ -2023,7 +2042,7 @@ function renderCardGrid(
     // esc(glyph) byte-identically. The id "none"/"" maps to "".
     const iconSlot = (glyph: string | undefined): string => {
       const known = glyph !== undefined && Object.prototype.hasOwnProperty.call(LEADGEN_ICONS, glyph);
-      const inner = known ? leadgenIconSvg(glyph as string, 48) : esc(glyph);
+      const inner = known ? leadgenIconSvg(glyph as string, 48) : signalSvg(glyph, 48) ?? esc(glyph);
       return `<span class="lg-card-icon"${style({ color: iconColor })} aria-hidden="true">${inner}</span>`;
     };
     // The card's image, resolved to its public address. TWO defects died here
@@ -2133,10 +2152,15 @@ function renderCardGrid(
         ` aria-expanded="false" aria-haspopup="listbox"><span class="lg-card-title"${choiceTextLabelStyle(otherText, "card", design)}>${esc(other.label)}</span>${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
-  const storedTileSize = kind === "image" && vh === undefined ? dynOption(node, "answer_media")?.tile_size : undefined;
+  const nativePhotos = kind === "image" && vh === undefined;
+  const media = nativePhotos ? dynOption(node, "answer_media") : undefined;
+  const side = nativePhotos && !ctx?.classic_studio && dynOption(node, "choice_look")?.look === "picture_right";
+  const round = nativePhotos && !ctx?.classic_studio && dynOption(node, "answer_style")?.look === "round_pop";
+  const storedTileSize = side ? undefined : media?.tile_size;
   const tileSize = typeof storedTileSize === "string" && Object.hasOwn(TILE_SIZE_PX, storedTileSize)
     ? storedTileSize as TileSize : undefined;
-  const imagePixels = tileSize === undefined ? 32 : TILE_SIZE_PX[tileSize];
+  const imagePixels = side && media ? sidePicturePixels(media.size)
+    : tileSize ? TILE_SIZE_PX[tileSize] : round ? TILE_SIZE_PX.large : 32;
   const cards = choices.map(card).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
@@ -3323,6 +3347,8 @@ function choiceColorValue(
   ctx: LeadgenSectionRenderCtx | undefined,
 ): string | undefined {
   if (typeof hex === "string" && hex.startsWith("#")) return hex;
+  const picked = ownColourHex(role);
+  if (picked) return picked;
   if (typeof role === "string" && isFunnelTokenRole(role)) {
     return sectionRoleValue(design, ctx, role) ?? baseTokenForRole(design, role);
   }
@@ -3467,7 +3493,8 @@ interface ChoiceTextPlan {
   // resolved CSS color (choice's own > element) — only when the element sets one
   color?: string;
   // resolved emphasis (choice's own > element) — only when the element sets one
-  strong?: boolean;
+  weight?: "400" | "600" | "700";
+  sizePx?: number;
   // THEME_SIZE_FACTORS step — only for an element size of s or l (m = identity)
   sizeFactor?: number;
 }
@@ -3515,10 +3542,12 @@ function choiceTextPlan(
   if (elColor !== undefined) {
     plan.color = choiceColorValue(cs?.text_color_role, cs?.text_color_hex, design, ctx) ?? elColor;
   }
-  if (isChoiceEmphasis(el.emphasis)) {
-    plan.strong = (isChoiceEmphasis(cs?.emphasis) ? cs?.emphasis : el.emphasis) === "strong";
+  if (isChoiceEmphasis(el.emphasis) || el.emphasis === "semi_bold") {
+    const weight = isChoiceEmphasis(cs?.emphasis) ? cs.emphasis : el.emphasis;
+    plan.weight = weight === "strong" ? "700" : weight === "semi_bold" ? "600" : "400";
   }
-  if (el.size === "s" || el.size === "l") plan.sizeFactor = THEME_SIZE_FACTORS[el.size];
+  if (isTextSizePx(el.size_px)) plan.sizePx = el.size_px;
+  else if (el.size === "s" || el.size === "l") plan.sizeFactor = THEME_SIZE_FACTORS[el.size];
   return plan;
 }
 
@@ -3528,11 +3557,12 @@ function choiceTextPlan(
 function choiceTextFontEntries(plan: ChoiceTextPlan, baseFontSize: string): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   if (plan.color !== undefined) out["color"] = plan.color;
-  // Both values are explicit once the element sets a weight: the themes paint
+  // All values are explicit once the element sets a weight: the themes paint
   // answer text at 600, so "Normal" must say 400 or it would change nothing
   // (and a choice's own Normal under an element Bold would stay bold).
-  if (plan.strong !== undefined) out["font-weight"] = plan.strong ? "700" : "400";
-  if (plan.sizeFactor !== undefined) out["font-size"] = scaleCssLength(baseFontSize, plan.sizeFactor);
+  if (plan.weight !== undefined) out["font-weight"] = plan.weight;
+  if (plan.sizePx !== undefined) out["font-size"] = plan.sizePx + "px";
+  else if (plan.sizeFactor !== undefined) out["font-size"] = scaleCssLength(baseFontSize, plan.sizeFactor);
   return out;
 }
 
@@ -4745,8 +4775,35 @@ export function renderAutoAdvanceButton(
 // plumbing is untouched — out of this file's ownership), it simply no longer
 // PAINTS a second box. Exactly one visual card exists, in "card" mode, "bare"
 // mode, and frameless, alike.
-function renderQuestionCard(inner: string): string {
-  return `<div class="lg-question-card">${inner}</div>`;
+function renderQuestionCard(
+  inner: string, nodes: readonly LeadgenComponentNode[], design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx,
+): string {
+  const centered = ctx?.design_overrides?.verticalAlign === "center";
+  if (!ctx?.classic_studio) {
+    const edge = ctx?.picture_branding !== undefined && inner.includes(" data-lg-picture-edge=");
+    const css = (edge ? edgePictureCss : "") + (centered ? centerSectionCss : "");
+    let reserve = "";
+    if (centered) {
+      const pin = nodes.find(node => node.type === "ContinueButton" && dynOption(node, "stick")?.to === "bottom");
+      if (pin && dynOption(pin, "stick")?.leave_room !== false) {
+        const bottom = dynOption(pin, "button_look")?.bottom_px;
+        const inset = typeof bottom === "number" ? bottom + "px" : "var(--lg-space-sm,.5rem)";
+        reserve = style({ "--lg-preview-pin-room": `calc(${design.primaryButton.minHeight} + ${inset} + env(safe-area-inset-bottom,0px))` });
+      }
+    }
+    return (css ? `<style>${css}</style>` : "") +
+      `<div class="lg-question-card"${centered ? ' data-lg-vertical="center"' : ""}${reserve}>${inner}</div>`;
+  }
+  if (!centered) return `<div class="lg-question-card">${inner}</div>`;
+  // Centre the whole slot in the space left by the frame and the pinned button's reserved padding.
+  // Auto margins collapse for long content. Only a visible section can activate these rules.
+  // The script-free canvas has the same card directly under .lg-content, without a section.
+  const card = '.lg-question-card[data-lg-vertical="center"]';
+  const active = `.lg-content>[data-lg-section]:not([hidden])>${card}`;
+  const root = `:is(#lg-funnel-root,.lg-preview):has(> .lg-frame-slot>${active},> ${active},> .lg-content>${card})`;
+  return `<style>${root}{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}` +
+    `${root}>:is(.lg-frame-slot,.lg-content){width:100%;margin-block:auto}` +
+    `</style><div class="lg-question-card" data-lg-vertical="center">${inner}</div>`;
 }
 
 // 11 §11.5 below_unit — the frame-styled slot carrying the ONE continue
@@ -4765,7 +4822,7 @@ function renderContinueSlot(
 ): string {
   // ctx threads through so the slot control honours the §9.5 Section palette.
   const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
-  const control = withServerAttrs(button, renderContinueButton(button, design, ctx));
+  const control = withServerAttrs(button, renderContinueButton(button, design, ctx), ctx?.preview, ctx?.classic_studio);
   // R6 C-26: the Button's "Fine-tune position" (layout.nudge_x / nudge_y) rides the same lone `.lg-el` wrapper as any
   // placed part (`--lg-el-nudge`, neutralized on phones). No nudge → the slot is byte-identical to before.
   const nudge = node === undefined ? undefined : placementNudgeVar(placementOf(node) ?? {});
@@ -4789,7 +4846,7 @@ export function renderReassuranceBadge(node: LeadgenComponentNode, design: Defau
     `<div class="lg-badge"${hydration(node)}` +
     style({ border: rb.border, background: rb.background, color: rb.textColor }) +
     `>` +
-    `<span class="lg-badge-icon"${style({ color: rb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
+    `<span class="lg-badge-icon"${style({ color: ownColourHex(ov(node, "iconColor")) ?? rb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-badge-text">${esc(text)}</span>` +
     `</div>`
   );
@@ -4829,7 +4886,7 @@ export function renderSecureFormBadge(node: LeadgenComponentNode, design: Defaul
     `<div class="lg-secure-badge"${hydration(node)}` +
     style({ border: sb.border, background: sb.background, color: sb.textColor }) +
     `>` +
-    `<span class="lg-secure-badge-icon"${style({ color: sb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
+    `<span class="lg-secure-badge-icon"${style({ color: ownColourHex(ov(node, "iconColor")) ?? sb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-secure-badge-text">${esc(text)}</span>` +
     `</div>`
   );
@@ -4856,11 +4913,12 @@ function trustBarItems(node: LeadgenComponentNode): Array<{ icon: string; text: 
 
 export function renderTrustBar(node: LeadgenComponentNode, _design: DefaultFunnelDesign): string {
   const stacked = propStr(node, "layout") === "stacked";
+  const icon = ownColourHex(ov(node, "iconColor"));
   const items = trustBarItems(node)
     .map(
       (item) =>
         `<span class="lg-trustbar-item">` +
-        (item.icon !== "" ? `<span class="lg-trustbar-icon" aria-hidden="true">${esc(item.icon)}</span>` : "") +
+        (item.icon !== "" ? `<span class="lg-trustbar-icon"${icon ? style({ color: icon }) : ""} aria-hidden="true">${esc(item.icon)}</span>` : "") +
         `<span class="lg-trustbar-text">${esc(item.text)}</span>` +
         `</span>`,
     )
@@ -5024,7 +5082,7 @@ function highlightedText(
   const colours = picked?.colours;
   const boldColour = (word: string): string => {
     const role = colours !== null && typeof colours === "object" ? (colours as Record<string, unknown>)[word] : undefined;
-    return isFunnelTokenRole(role) ? sectionRoleValue(design, ctx, role) ?? baseTokenForRole(design, role) : design.color.accent;
+    return isFunnelTokenRole(role) ? sectionRoleValue(design, ctx, role) ?? baseTokenForRole(design, role) : ownColourHex(role) ?? design.color.accent;
   };
   const phrases = (key: string, open: (word: string) => string, close: string) => {
     const listed = picked?.[key];
@@ -5170,6 +5228,15 @@ function badgeAlignEntries(node: LeadgenComponentNode): Record<string, string | 
   };
 }
 
+// Background None keeps the badge's type and colour, but drops its box and icon. Keep the text span
+// so a Trust part set to show only logos can still hide the words.
+function plainBadgeText(node: LeadgenComponentNode, textClass: string, text: string, color: string, size: string): string {
+  const align = node.layout?.align;
+  return `<div${hydration(node)}${style({
+    color, "font-size": size, "text-align": isPlacementAlign(align) ? TEXT_ALIGN_CSS[align] : undefined,
+  })}><span class="${textClass}">${esc(text)}</span></div>`;
+}
+
 // Byte-identical markup shape to renderReassuranceBadge (role="reassurance").
 // icon stays a free-form glyph (content-schema.ts's badge-role carve-out).
 function renderTextBlockReassurance(
@@ -5184,11 +5251,14 @@ function renderTextBlockReassurance(
   // badge's TEXT color specifically — border/background/icon stay token-fixed,
   // matching the reassurance family's own visual language).
   const color = ovColor(node, "featureColor", design, ctx) ?? rb.textColor;
+  if (dynOption(node, "text_look")?.background === "none") {
+    return plainBadgeText(node, "lg-badge-text", text, color, rb.fontSize);
+  }
   return (
     `<div class="lg-badge"${hydration(node)}` +
     style({ border: rb.border, background: rb.background, color, ...badgeAlignEntries(node) }) +
     `>` +
-    `<span class="lg-badge-icon"${style({ color: rb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
+    `<span class="lg-badge-icon"${style({ color: ownColourHex(ov(node, "iconColor")) ?? rb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-badge-text">${esc(text)}</span>` +
     `</div>`
   );
@@ -5205,11 +5275,14 @@ function renderTextBlockSecureBadge(
   const text = propStr(node, "text") ?? sb.exampleCopy;
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? sb.textColor;
+  if (dynOption(node, "text_look")?.background === "none") {
+    return plainBadgeText(node, "lg-secure-badge-text", text, color, sb.fontSize);
+  }
   return (
     `<div class="lg-secure-badge"${hydration(node)}` +
     style({ border: sb.border, background: sb.background, color, ...badgeAlignEntries(node) }) +
     `>` +
-    `<span class="lg-secure-badge-icon"${style({ color: sb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
+    `<span class="lg-secure-badge-icon"${style({ color: ownColourHex(ov(node, "iconColor")) ?? sb.iconColor })} aria-hidden="true">${esc(icon)}</span>` +
     `<span class="lg-secure-badge-text">${esc(text)}</span>` +
     `</div>`
   );
@@ -5456,6 +5529,13 @@ function bgPanelGradientValue(design: DefaultFunnelDesign, token: string | undef
 // Stack (§8.5): vertical|horizontal token-gap grouping. Direction/align ride
 // data attributes (class-driven layout in the scoped chrome CSS); the
 // per-instance gap token value is inline (the --lg-cols idiom).
+function withGroupInk(node: LeadgenComponentNode, state: SectionRenderState | undefined, draw: () => string): string {
+  if (!state?.ctx || node.type !== "Stack" || node.props?.background !== "card") return draw();
+  const outer = state.ctx;
+  state.ctx = { ...outer, inheritCardInk: dynOption(node, "card_colour")?.strength === "solid" };
+  try { return draw(); } finally { state.ctx = outer; }
+}
+
 export function renderStack(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5469,6 +5549,8 @@ export function renderStack(
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
   const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const keepRow = direction === "horizontal" && node.props?.mobile === "keep";
+  if (keepRow) stackStyle["flex-flow"] = "row nowrap";
   const background = propStr(node, "background");
   if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
     stackStyle.background = cardPanelBackgroundValue(design, background);
@@ -5495,9 +5577,10 @@ export function renderStack(
   }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
+    (keepRow ? ' data-mobile="keep"' : "") +
     style(stackStyle) +
     `>` +
-    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
+    withGroupInk(node, state, () => renderNodes(containerChildren(node), design, depth + 1, state, partId)) +
     `</div>`
   );
 }
@@ -5531,8 +5614,8 @@ export function renderGridContainer(
   );
 }
 
-// Ratio, mobile stacking and desktop width use the scoped Columns CSS.
-// Only a picked alignment or gap adds an inline grid declaration.
+// In a themed frame the classic sheet expands a top-level grid to 100cqi.
+// Dynamic Columns split the section's content width, including in a bare slot.
 export function renderColumns(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5547,9 +5630,13 @@ export function renderColumns(
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
   const align = LEADGEN_STACK_ALIGNS.find(value => value === node.props?.align);
   const gap = LEADGEN_GAP_TOKENS.find(value => value === node.props?.gap);
+  const inContent = state?.ctx?.picture_branding !== undefined;
   return (
     `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}"` +
-    style({ "align-items": align, gap: gap && stackGapValue(design, gap) }) + ">" +
+    (inContent ? " data-lg-content-columns" : "") +
+    style({ "align-items": align, gap: gap && stackGapValue(design, gap),
+      ...(inContent && { width: "100%", "margin-inline": "0", "box-sizing": "border-box" }),
+    }) + ">" +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
@@ -5571,6 +5658,8 @@ export function renderCardPanel(
   const background = propStr(node, "background");
   const shape = funnelPartShape(design);
   const radius = propStr(node, "radius");
+  const corner = radius === undefined && shape?.radius
+    ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius);
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
@@ -5578,8 +5667,7 @@ export function renderCardPanel(
       background: cardPanelBackgroundValue(design, background),
       border: background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
-      "border-radius": radius === undefined && shape?.radius
-        ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius),
+      "border-radius": node.props?.round_corners === "top" ? `${corner} ${corner} 0 0` : corner,
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +
@@ -5847,7 +5935,7 @@ function mergePartAttr(name: string, current: string | undefined, value: string)
   return current + (name === "class" ? " " : ";") + value;
 }
 
-function withServerAttrs(node: DynamicComponentNode, html: string): string {
+function withServerAttrs(node: DynamicComponentNode, html: string, context?: DynPreviewContext, classicStudio = false): string {
   const options = node.props?.dyn;
   if (!html || typeof options !== "object" || options === null || Array.isArray(options)) return html;
 
@@ -5857,16 +5945,16 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
   for (const group of dynOptionGroups()) {
     if (!group.markup || !Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    html = group.markup((options as Record<string, unknown>)[group.key], node, html);
+    html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
   }
   for (const group of dynOptionGroups()) {
     if (!Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
-    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html);
+    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, context);
     if (!group.serverAttrs) continue;
-    for (const [key, raw] of Object.entries(group.serverAttrs(value, node))) {
+    for (const [key, raw] of Object.entries(group.serverAttrs(value, node, classicStudio))) {
       const name = key.toLowerCase();
       if (!/^(?:class|style|data-[a-z0-9_.:-]+)$/.test(name)) continue;
       if (name === "style" && /[{}<]|url\(/i.test(raw)) continue;
@@ -5939,9 +6027,15 @@ export function renderComponent(
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
+  // The dynamic Picture renderer sizes both the wrapper and its media. Do not
+  // cap it again with field sizes or snap a typed pixel value to the drag grid.
+  if (raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined) {
+    return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId), state?.ctx?.preview, state?.ctx?.classic_studio);
+  }
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
-  return withPreviewAnswerMedia(raw, withPartHeight(raw, withServerAttrs(raw, withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId)))));
+  const markup = withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId));
+  return withPreviewAnswerMedia(raw, withPartHeight(raw, withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio)));
 }
 
 // R6 M05: Style › Width (design_overrides.size.width) on the parts whose own renderer does not read it. A fixed width
@@ -5972,7 +6066,8 @@ function renderComponentMarkup(
   if (dynamicPart) {
     const id = partId ? partId(raw) : dynPartId(raw, 0);
     const part = withoutOutlineName(raw, { omitEmptyOptions: true });
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(part) ?? ""}</div>`;
+    const checkout = raw.type === "Checkout" ? state?.ctx?.studio_checkout?.(part) : undefined;
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${checkout ?? dynamicPart.renderServer?.(part) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;
@@ -6109,9 +6204,7 @@ function renderComponentMarkup(
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
-      // The one height mechanism (M04 dynamic/r6-m04/height.ts): the same CSS length its min-height draws.
-      const height = partHeightCss(picture);
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design), height);
+      return renderAuthoredPicture(picture, renderImageBlock(picture, design));
     }
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
@@ -6318,7 +6411,8 @@ function renderElementRow(
     return finishLonePlacement(only.node, only.html, ctx);
   }
   const slots = rendered.map((r) => wrapRowMember(r.node, r.html, ctx)).join("");
-  return `<div class="lg-el-row" data-row-cols="${rendered.length}">${slots}</div>`;
+  const keep = !ctx?.classic_studio && members.some(m => m.layout?.mobile === "keep");
+  return `<div class="lg-el-row" data-row-cols="${rendered.length}"${keep ? ' data-mobile="keep"' : ""}>${slots}</div>`;
 }
 
 // The shared sibling walk both renderNodes and renderVisibleNodes drive.
@@ -6447,7 +6541,7 @@ export function renderSectionComponents(
   // card by name/design — "below_unit" is below the unit's own card, in the
   // frame-styled slot, not part of the question's own box.
   if (depth === 1) {
-    out = renderQuestionCard(out);
+    out = renderQuestionCard(out, nodes, design, sectionCtx);
   }
   // 11 §11.5 below_unit: emit the ONE end-of-subtree control (top-level call
   // only) — the Section's first ContinueButton provides props when present,
@@ -6507,7 +6601,7 @@ export function renderSectionComponentsVisible(
   // composition the Build canvas and live funnel show — same discipline as
   // the below_unit slot two lines down).
   if (depth === 1) {
-    out = renderQuestionCard(out);
+    out = renderQuestionCard(out, nodes, design, sectionCtx);
   }
   // 11 §11.5 below_unit (top-level call only): the ONE end-of-subtree control
   // — the Section's first VISIBLE ContinueButton provides props when present,
@@ -6563,16 +6657,17 @@ function renderVisibleNodes(
     }
     if (isLayoutContainerType(node.type)) {
       if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return ""; // defensive (validator is the gate)
-      const inner = renderVisibleNodes(containerChildren(node), design, visibleIds, depth + 1, state, partId);
+      const inner = withGroupInk(node, state, () =>
+        renderVisibleNodes(containerChildren(node), design, visibleIds, depth + 1, state, partId));
       // Re-render the container wrapper with the FILTERED children: emit the
       // container via its own preset around the filtered inner markup by
       // rendering a children-less clone and splicing the inner HTML into the
       // wrapper. The wrapper close tag is always the last `</…>` emitted by
       // the container preset, and every container preset nests children as
       // the LAST element before its closing tag(s), so the splice point is
-      // the recursion output of the empty clone. (Wrapper markup never reads
-      // the render state — state feeds only the children walk above.)
-      return renderContainerWrapper(node, design, depth, inner);
+      // the recursion output of the empty clone. Columns needs the same
+      // section context here as it receives in the unfiltered walk.
+      return renderContainerWrapper(node, design, depth, inner, state);
     }
     if (typeof node.question_id === "string" && visibleIds.has(node.question_id)) {
       // CONDUCTOR FIX (P4b regression): same as renderNodes above — the slot
@@ -6596,9 +6691,10 @@ function renderContainerWrapper(
   design: DefaultFunnelDesign,
   depth: number,
   inner: string,
+  state?: SectionRenderState,
 ): string {
   if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
-  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
+  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape

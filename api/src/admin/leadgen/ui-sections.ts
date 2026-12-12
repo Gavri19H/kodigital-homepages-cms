@@ -589,6 +589,10 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
+  const overrides = s?.design_overrides_json;
+  if (inspectorEnabled && overrides && typeof overrides === "object" && "verticalAlign" in overrides && overrides.verticalAlign === "center") {
+    view.design_overrides = { verticalAlign: "center" };
+  }
   if (inspectorEnabled && flattenComponents(view.content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
     view.picture_branding = await picturePreviewBranding(c.env.DB, view.public_id, quoteId);
   }

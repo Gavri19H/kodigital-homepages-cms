@@ -153,6 +153,7 @@ registerInspectorWidget({
     slot.collectField = function (scratch) {
       if (select.value === initial) return;
       var pick = choices.find(function (pair) { return String(pair[0]) === select.value; });
+      if (use === 'icon-colour' && /^own_[a-f0-9]{6}$/i.test(select.value)) pick = [select.value];
       if (!pick) return;
       var val = pick[0] === '' ? undefined : pick[0];
       if (ctx.path === 'props.dyn.field_appearance.icon' && node.props && node.props.icon) writePath(scratch, 'props.icon', undefined);

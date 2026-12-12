@@ -1,10 +1,11 @@
+import { exactTextSize } from "../typography";
 import { choiceUnitsBinding, pickedAnswerLookBinding } from "../../widgets/r6/p01-ids";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../../../../public/leadgen/dynamic";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
-import { vehicleSource, type EntrySpecPart } from "./shared";
+import { answerEdges, vehicleSource, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const choiceIds = allControlsOf(["part-choice"]);
@@ -117,18 +118,17 @@ const choiceBindings: Record<ControlId, Binding> = {
   [choiceId("style/gap-between-answers")]: choiceField("design_overrides.gridGap", "ui-section-studio.ts:1849", {
     valueMap: choices({ "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
   }),
-  [choiceId("style/border")]: choiceField("design_overrides.border_color", "components/content-schema.ts:565", {
-    absentOption: "Theme", valueMap: choices({ Neutral: "neutral", Brand: "brand", Accent: "accent" }),
-  }),
+  ...answerEdges(choiceId, true),
   [choiceId("picked-answer-colour")]: choiceField("design_overrides.buttonBackground", "components/presets.ts:1714", {
-    colour: "theme-role", absentOption: "Theme: Brand", forTypes: ["ButtonAnswerGroup"],
+    colour: "theme-role", absentOption: "Theme: Brand",
   }),
   [choiceId("answer-text")]: choiceField("props.choice_text.align", "components/content-schema.ts:839", {
     valueMap: choices({ Left: "left", Centre: "center", Right: "right" }),
   }),
   [choiceId("answer-text-weight")]: choiceField("props.choice_text.emphasis", "components/content-schema.ts:831", {
-    valueMap: choices({ Regular: "normal", Bold: "strong" }),
+    valueMap: choices({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
+  [choiceId("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
   [choiceId("answer-text-size")]: choiceField("props.choice_text.size", "components/content-schema.ts:846", {
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }),
   }),

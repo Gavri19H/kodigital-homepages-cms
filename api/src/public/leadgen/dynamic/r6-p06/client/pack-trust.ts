@@ -15,7 +15,7 @@ if (typeof window !== "undefined") window.__LG_DYN__?.register("r6-p06-trust", {
       document.head.appendChild(style);
     }
     if (el.querySelector(".lg-trust-extra-logos, .lg-trust-extra-badges")) return;
-    const markup = trustDisplayMarkup(look, part.type);
+    const markup = trustDisplayMarkup(look, part.type, el.getAttribute("data-lg-trust-icon"));
     if (markup) el.insertAdjacentHTML("beforeend", markup);
   },
 });

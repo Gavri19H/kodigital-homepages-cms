@@ -1,6 +1,7 @@
 import type { InspectorWidgetDef } from "../../../../admin/leadgen/inspector/types";
 import { pictureGeneratorScript } from "./picture-generator";
 import { answerPictureEditorScript } from "./picture-rows";
+import { PICTURE_PX_MAX } from "./picture-size";
 
 export const pictureWidget: InspectorWidgetDef = {
   id: "r6-p05-2", lane: "4", owns: [],
@@ -54,6 +55,33 @@ export const pictureWidget: InspectorWidgetDef = {
       var unique = new Map(); results.forEach(function (data) { data.items.forEach(function (item) { unique.set(item.section_public_id, item.name); }); });
       return unique;
     });
+  }
+  function mountPixels(slot, axis) {
+    var entry = slot.closest('[data-insp-entry]');
+    var size = entry.querySelector('[data-insp-covers="part-picture/style/' + axis + '"]');
+    var input = photoEl('input');
+    input.setAttribute('type', 'number');
+    input.setAttribute('aria-label', 'Exact ' + axis);
+    input.setAttribute('min', '1');
+    input.setAttribute('max', '${PICTURE_PX_MAX}');
+    input.setAttribute('step', '1');
+    input.className = 'form-input';
+    slot.appendChild(input);
+    slot.appendChild(photoEl('span', ' px'));
+    // Size chips, canvas drags and typed pixels share a single draft and writer.
+    size.picturePixels = input;
+    function edit() {
+      if (input.value && (!Number.isInteger(Number(input.value)) || Number(input.value) < 1 ||
+          Number(input.value) > ${PICTURE_PX_MAX})) { input.reportValidity(); return; }
+      size.setPicturePixels(input.value ? { custom_px: Number(input.value), exact: true } : undefined);
+    }
+    input.addEventListener('input', edit);
+    input.addEventListener('change', edit);
+    slot.readPhoto = function (record) {
+      var value = readPath(record, 'design_overrides.size.' + axis);
+      input.value = value && typeof value.custom_px === 'number' ? String(value.custom_px) : '';
+    };
+    slot.savePhoto = function () {};
   }
   function mountTap(slot, ctx) {
     var link, popup, generation = 0, edited = false, selected, status;
@@ -212,6 +240,7 @@ export const pictureWidget: InspectorWidgetDef = {
   photoEditor.widget('r6-p05-2', {
     mount: function (slot, ctx) {
       var mode = ctx.config.mode;
+      if (mode === 'width' || mode === 'height') mountPixels(slot, mode);
       if (mode === 'tap') mountTap(slot, ctx);
       if (mode === 'show') mountSource(slot, ctx);
       if (mode === 'crop') mountCrop(slot, ctx);

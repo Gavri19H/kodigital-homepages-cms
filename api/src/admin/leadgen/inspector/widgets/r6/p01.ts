@@ -125,12 +125,18 @@ const looks = String.raw`
       api.onInput(ctx.controlId);
       return;
     }
+    // Buttons can only opt in to subtitles and cards can only opt out. On a
+    // type change the old explicit value is the destination's implicit one.
+    var oldGroup = node.type === 'ButtonAnswerGroup' ? 'choice_look' : 'answer_style';
+    var oldSubtitles = dynGroup(node, oldGroup).subtitles;
+    if (node.type !== target.type) setGroup(node, oldGroup, 'subtitles', undefined);
     var hadTall = dynGroup(node, 'answer_style').look === 'tall_cards';
     if (target.tall) setGroup(node, 'answer_style', 'look', 'tall_cards');
     else if (hadTall) setGroup(node, 'answer_style', 'look', undefined);
     var swapTo = target.tall ? { option: 'Buttons', type: 'ButtonAnswerGroup' } : { option: name, type: target.type, look: target.look };
     var swapped = typeof api.studio.swapType === 'function' && api.studio.swapType(node, swapTo) !== false;
     if (!swapped) {
+      setGroup(node, oldGroup, 'subtitles', oldSubtitles);
       setGroup(node, 'answer_style', 'look', hadTall ? 'tall_cards' : undefined);
       press(slot.buttons, current);
     }

@@ -1,10 +1,10 @@
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { DynMoment } from "../../shared/moments";
-import { keyedValues, type OfferState } from "./offer";
+import type { OfferState } from "./offer";
 import { buildPaymentRequest, buildPurchaseProps, PAYMENT_READY, type mountPayment, type PaymentSuccess } from "./pay";
 import { pickedProduct, type renderPlans, type CheckoutProps } from "./plans";
 import type { OfferAnswer, OfferProduct, productPrice } from "./price";
-import { appendElement, checkoutPart, installAddonLookStyle } from "./style";
+import { appendElement, checkoutPart, installAddonLookStyle, installAddonRadioStyle } from "./style";
 
 const PAYMENT_READY_ALIAS = "lg-dyn-payment-ready";
 export type AddonSettings = {
@@ -114,15 +114,8 @@ export function renderOneTap(
   // The plan renderer takes a plan-only offer. Project just its card inputs:
   // the signed offer, charge product and original buy selection stay separate.
   picker.answer = { ...answer, products: products.map(addon => ({ ...addon, addon: false })) };
+  if (products.length > 1) installAddonRadioStyle();
   shared.renderPlans(host, props, picker, engine.config.variant_label, format);
-  const items = keyedValues(props.items);
-  for (const row of Array.from(host.querySelectorAll<HTMLElement>("[data-l9-plan]"))) {
-    const image = row.querySelector("img");
-    if (image) image.decoding = "async";
-    const badge = items[row.dataset.l9Plan!]?.badge;
-    const pill = row.querySelector<HTMLElement>("[data-l9-badge]");
-    if (badge && pill) pill.textContent = format(badge);
-  }
 
   function button(name: string, text: string): HTMLButtonElement {
     const el = appendElement(host, "button");
@@ -145,7 +138,11 @@ export function renderOneTap(
   const skip = button("skip", props.texts?.skip ?? "No thanks");
   if (own?.skip_as === "button") skip.setAttribute("data-l9-skip-button", "");
   const controls = host.querySelectorAll<HTMLButtonElement>("button");
-  const lock = (disabled: boolean) => controls.forEach(control => { control.disabled = disabled; });
+  const lock = (disabled: boolean) => {
+    controls.forEach(control => { control.disabled = disabled; });
+    // Expiring a price list can refresh the radio rows while the form stays mounted.
+    host.querySelectorAll<HTMLInputElement>("input.l9-dot").forEach(input => { input.disabled = disabled; });
+  };
   const current = () => active() && add.isConnected;
   const advance = (to?: string) => { shared.allowNext(); engine.next(to); };
   let cancelWait: (() => void) | undefined;
@@ -219,8 +216,10 @@ export function renderOneTap(
   };
 }
 
+let addonGroupCount = 0;
 export function addonPicker(state: OfferState, host: HTMLElement, index: number, render: () => void): OfferState {
   // Choices on two upsell screens can differ even when both use the same offer.
-  return { key: state.key + ":addon:" + index + ":" + host.dataset.lgDynId, views: new Map([[host, render]]) };
+  return { key: state.key + ":addon:" + index + ":" + host.dataset.lgDynId, views: new Map([[host, render]]),
+    radioGroup: "l9-addon-" + ++addonGroupCount };
 }
 

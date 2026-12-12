@@ -5,11 +5,11 @@ import {
 } from "../../../../../public/leadgen/dynamic/l3/options";
 import { RATING_STARS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
-import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
+import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
 import {
-  REVIEWS_DECK_COVERS, REVIEWS_RULES,
+  REVIEWS_DECK_COVERS, REVIEWS_RULES, TOAST_COLOUR_ROWS, TOAST_TEXT_SIZE_ROW,
 } from "./p11-ids";
 
 const T = "part-answer-toast/";
@@ -235,7 +235,7 @@ const TOAST_CHIPS: Record<string, { field: string; map: Record<string, unknown> 
   [T + "style/corners"]: { field: "corners", map: { "Funnel default": null, Rounded: "rounded", Pill: "pill", Square: "square" } },
   [T + "style/position"]: { field: "position",
     map: { "Under the answers": "inline", "Top of the screen": "top", "Bottom of the screen": "bottom" } },
-  [T + "style/more-placement/width-in-its-row"]: { field: "width",
+  [T + "style/width-in-its-row"]: { field: "width",
     map: { Auto: null, Small: "s", Medium: "m", Large: "l", Full: "full" } },
   [T + "style/more-placement/height"]: { field: "height",
     map: { Auto: null, Small: "s", Medium: "m", Large: "l", "Custom (drag the edge)": "custom" } },
@@ -251,7 +251,7 @@ const TOAST_CHIPS: Record<string, { field: string; map: Record<string, unknown> 
     map: { "Fade out": "fade_out", "Drop down": "drop_down", "Stays until the screen changes": "stays" } },
 };
 const TOAST_LOOK_FIELDS = ["look", "corners", "position", "width", "height", "height_px", "beside_next", "nudge", "pull_up", "space",
-  "appear", "stays_s", "leave"];
+  "appear", "stays_s", "leave", ...Object.keys(TOAST_COLOUR_ROWS), "text_size_px"];
 // The theme's Short messages (dynamic/l5/looks.ts TOAST_OPTIONS) that a toast look can become the funnel default for.
 const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave" };
 // The question types whose after_answer editor draws the toast's messages (spec/motion/part-answer-toast.ts toastViewOf).
@@ -272,10 +272,12 @@ registerInspectorWidget({
       `<p class="form-help" data-r6-toast-default>Funnel default (Part and motion defaults › Short messages)</p>`,
     script: SHARED_SCRIPT + `
   var toastChips = ${JSON.stringify(TOAST_CHIPS)};
+  var toastColours = ${JSON.stringify(TOAST_COLOUR_ROWS)};
+  var toastSizeRow = ${JSON.stringify(TOAST_TEXT_SIZE_ROW)};
   var toastLookFields = ${JSON.stringify(TOAST_LOOK_FIELDS)};
   var themeToast = ${JSON.stringify(THEME_TOAST)};
   var toastLimits = { nudge: ${TOAST_NUDGE_MAX}, heightMin: ${TOAST_HEIGHT_PX.min}, heightMax: ${TOAST_HEIGHT_PX.max},
-    staysMin: ${TOAST_STAYS.min}, staysMax: ${TOAST_STAYS.max} };
+    staysMin: ${TOAST_STAYS.min}, staysMax: ${TOAST_STAYS.max}, text: ${JSON.stringify(TOAST_TEXT_PX)} };
   var T = ${JSON.stringify(T)};
   var toastTypes = ${JSON.stringify(toastTypes())};
   var savedLookPrefix = 'Saved toast look';
@@ -446,6 +448,24 @@ registerInspectorWidget({
       button.setAttribute('aria-pressed', String(button.getAttribute('data-r6-toast-look') === toast.look));
     });
     view.slot.querySelector('[data-r6-toast-default]').hidden = !!toast.look;
+    Object.keys(toastColours).forEach(function (key) {
+      var row = view.rows[toastColours[key]];
+      var select = row && row.querySelector('select');
+      if (!select) return;
+      if (!select.querySelector('[data-insp-absent]')) {
+        select.appendChild(tEl('option', 'Funnel default', { value: '', 'data-insp-absent': '' }));
+      }
+      var setColour = window.__LG_INSPECTOR__.setColour;
+      if (setColour) setColour(select, toast[key] || '');
+      else select.value = toast[key] || '';
+    });
+    var size = view.rows[toastSizeRow] && view.rows[toastSizeRow].querySelector('input');
+    if (size) {
+      size.min = String(toastLimits.text.min);
+      size.max = String(toastLimits.text.max);
+      size.step = '1';
+      size.value = toast.text_size_px === undefined ? '' : String(toast.text_size_px);
+    }
     Object.keys(toastChips).forEach(function (id) {
       var row = view.rows[id];
       if (!row) return;
@@ -487,6 +507,19 @@ registerInspectorWidget({
   // Rows the engine draws (chips, number, text) are read back at collect.
   function toastRead(view) {
     var toast = cloneRecord(view.toast);
+    Object.keys(toastColours).forEach(function (key) {
+      var row = view.rows[toastColours[key]];
+      var select = row && row.querySelector('select');
+      if (!select) return;
+      if (select.value) toast[key] = select.value; else delete toast[key];
+    });
+    var size = view.rows[toastSizeRow] && view.rows[toastSizeRow].querySelector('input');
+    if (size) {
+      if (size.value === '') delete toast.text_size_px;
+      else if (isFinite(Number(size.value))) {
+        toast.text_size_px = Math.max(toastLimits.text.min, Math.min(toastLimits.text.max, Math.round(Number(size.value))));
+      }
+    }
     Object.keys(toastChips).forEach(function (id) {
       var row = view.rows[id];
       var pressed = row && row.querySelector('[data-insp-option][aria-pressed="true"]');
@@ -597,7 +630,10 @@ registerInspectorWidget({
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
+      view.toast = toast;
       Object.keys(themeToast).forEach(function (key) { delete view.toast[key]; });
+      Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
+      delete view.toast.text_size_px;
       toastShow(view);
       tSay(view, 'This toast follows the funnel default again. Save to keep it.');
       toastEdit(view);
@@ -670,6 +706,7 @@ registerInspectorWidget({
       slot.addEventListener('click', function (event) {
         var button = event.target.closest('[data-r6-toast-look]');
         if (!button) return;
+        view.toast = toastRead(view);
         view.toast.look = button.getAttribute('data-r6-toast-look');
         toastShow(view);
         // FULL-FP: a picked look is an edit of the part (Save turns on, collect writes it).

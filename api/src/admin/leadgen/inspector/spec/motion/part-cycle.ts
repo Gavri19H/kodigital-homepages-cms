@@ -10,6 +10,7 @@ import { mechanismRows } from "../pending/mechanisms";
 const entry = "part-cycle";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
 const wordsAppear = entry + "/animation/words-appear";
+const pills = { control: entry + "/style/words-sit-in", equals: ["Pills"] };
 const wordsList = entry + "/content/words-in-the-loop-3-to-8";
 // l6/visual-model.ts:78,466–468: 3 to 8 words, each { label, lit }. Always/Never store { always: true } / { never: true }
 // (visual-model.ts:267); R5-E: an answer rule ({ var, op, value }, visual-model.ts:255–287) is shown and edited by name.
@@ -37,6 +38,18 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/style/pill-fill"]: chartField("KR6-P10-32", "pill_fill", {
+      colour: "theme-role", absentOption: "Theme", showIf: pills,
+    }),
+    [entry + "/style/pill-border"]: chartField("KR6-P10-33", "pill_border", {
+      colour: "theme-role", absentOption: "Theme: Border", showIf: pills,
+    }),
+    [entry + "/style/line-colour"]: chartField("KR6-P10-34", "cycle_line_colour", {
+      colour: "theme-role", absentOption: "Theme",
+    }),
+    [entry + "/style/line-thickness"]: chartField("KR6-P10-35", "cycle_line_px", {
+      number: { min: 0.5, max: 6, step: 0.5 }, absentOption: "2",
+    }),
     [entry + "/style/lit-words"]: chartField("KR6-P10-10", "lit_colour", { colour: "theme-role", absentOption: "Theme: Accent" }),
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
     [wordsList]: {

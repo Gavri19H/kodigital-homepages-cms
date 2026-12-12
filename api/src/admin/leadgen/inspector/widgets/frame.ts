@@ -246,6 +246,8 @@ const script = String.raw`
     function add(original) {
       var row = rowEditor(state, kind, original, changed);
       box.appendChild(row);
+      // The standalone frame editor also mounts this widget without the V2 palette.
+      if (inspector.colourTools) each(row, 'select[data-ft-typo-color]', inspector.colourTools);
       function move(delta) {
         var rows = Array.prototype.slice.call(box.children);
         var index = rows.indexOf(row);

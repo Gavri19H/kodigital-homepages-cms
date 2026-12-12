@@ -7,6 +7,7 @@ import { bind as stdM05 } from "./spec/std/M05";
 import { bind as stdM06 } from "./spec/std/M06";
 import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
+import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
 import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
@@ -562,7 +563,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var value = stored === undefined || (stored === null && binding.number && binding.absentOption !== undefined && !binding.valueMap)
       ? binding.absentOption : stored;
     var custom = false;
-    if (binding.valueMap && !binding.presence) {
+    if (binding.valueMap && !binding.presence && !(binding.colour === 'theme-role' && ownHex(stored))) {
       var base = stored;
       var match = binding.valueMap.find(function (item) {
         // A clear-only entry (C6 path, nothing stored) names a path its pick removes; it never reads as a value.
@@ -633,10 +634,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       paintSource(id);
     } else clearSource(id);
   }
+  ${ownColoursScript}
   function populateScalar(id, field, binding, record, path, session) {
     restorePlainField(field);
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
+    if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -663,7 +666,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (previous) input.removeChild(previous);
         if (stored != null) {
           value = typeof stored === 'string' ? stored : JSON.stringify(stored);
-          if (!listedOption(input, value)) {
+          if (path === 'dyn.visuals.track' && /^#[0-9a-f]{6}$/i.test(value)) {
+            setColour(input, value);
+          } else if (!listedOption(input, value)) {
             var option = document.createElement('option');
             option.value = value;
             option.textContent = value;
@@ -683,7 +688,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     else if (input && type === 'toggle') {
       input.checked = binding.presence ? stored !== undefined
         : stored === true || (stored === undefined && field.inspectorDefaultOn === true);
-    } else if (input) input.value = value == null ? '' : String(value);
+    } else if (input && type === 'color' && ownHex(value)) setColour(input, value);
+    else if (input) input.value = value == null ? '' : String(value);
     if (custom) showCustom(id, field, record, stored);
     if (lockPath) {
       each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
@@ -756,7 +762,30 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
+  // Reassurance and Secure badge draw their role's badge by default. Only those roles need
+  // a third Background choice and a stored None. Keep the displayed default in sync on role changes.
+  function syncTextBackground() {
+    var prefix = inputSessions['part-trust/style/background'] ? 'part-trust/' : 'part-text/';
+    var id = prefix + 'style/background', session = inputSessions[id];
+    if (!session) return;
+    var field = fields[id], binding = session.bindings[id];
+    var role = readControl(prefix + 'content/role');
+    var badge = role === 'Reassurance' || role === 'Secure badge';
+    var absent = badge ? 'Role' : 'None';
+    var picked = readControl(id);
+    var option = field.querySelector('[data-insp-option="Role"]') || field.inspectorBadgeOption;
+    if (!option) return;
+    if (!badge && option.parentNode) {
+      field.inspectorBadgeOption = option;
+      option.parentNode.removeChild(option);
+    } else if (badge && !option.parentNode) field.querySelector('.lg-insp-chips').appendChild(option);
+    if (binding.absentOption !== absent) session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
+    if (!field.querySelector('[data-insp-custom-kept]')) {
+      press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
+    }
+  }
   function updateVisibility() {
+    syncTextBackground();
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;
@@ -996,6 +1025,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (recordOwner(data.bindings[id]) === name) showField(id, session, session && session.owner.record);
       });
       updateVisibility();
+      mountColours();
     } finally { populating = wasPopulating; }
   }
   function providerSession(name) {
@@ -1019,11 +1049,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     return startSession(owner);
   }
-  function records(name, provider) {
+  function records(name, provider, saved) {
     var prior = providers[name];
     var session = sessions[name];
     // Re-registering a page provider must retain edits already made through it.
     if (session && session !== primary) flushSession(session);
+    // A second panel may have just saved the same record. Show its changes
+    // alongside local edits (e.g. Templates' card and Page frame's width).
+    if (saved && prior && prior.paths.size && !prior.saving && name !== primaryOwner) {
+      var draft = cloneRecord(saved);
+      changedPaths(prior, prior.record, prior.record, prior.paths).forEach(function (_, path) {
+        writePath(draft, path, readPath(prior.record, path), saved);
+      });
+      prior.snapshot = cloneRecord(saved);
+      prior.record = draft;
+    }
     if (prior && (prior.paths.size || prior.saving || (primary && primary.owner === prior))) prior.provider = provider;
     else providers[name] = { name: name, provider: provider, record: null, paths: new Map() };
     if (name !== primaryOwner && own(sessions, name)) showOwner(name, providerSession(name));
@@ -1301,6 +1341,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // edit in one, the other redraws from the draft, so both always show the value Save writes.
   var SHARED_ROW_PATHS = ['rules.$row.show_when'];
   function repaintSharedRows(id, session) {
+    var moveOn = '${screenControlIds.whenToMove}';
+    if (id.endsWith('/can-be-tapped') || id === moveOn) {
+      var section = draftRecord(session);
+      Object.keys(fields).forEach(function (other) {
+        var gate = data.bindings[other];
+        if (other === id || !gate || gate.owner !== 'section') return;
+        if (other !== moveOn && gate.key !== 'K5b-43' && gate.key !== 'K5b-44' && !other.endsWith('/can-be-tapped')) return;
+        // A mode switch replaces the whole object. Do not replay a stale picker on a different mode.
+        session.state.touched.delete(other);
+        delete session.bindings[other];
+        delete inputSessions[other];
+        showField(other, session, section);
+      });
+    }
     // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
     var binding = data.bindings[id];
     if (!binding || binding.kind !== 'widget' || !binding.owns) return;
@@ -1325,18 +1379,18 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       try { showField(other, session, draft); } finally { if (twinSlot) twinSlot.inspectorRepaint = null; }
     });
   }
-  // The choice_look validator requires at least one field. Only an edit to
-  // Look or to the question label (W3) can clear this group here, and a
-  // sibling from the canvas still wins.
+  // Clearing the last scalar leaves no look. Clean up after applying just the
+  // edited leaves, so a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    if (paths.indexOf('props.dyn.choice_look.look') !== -1 || paths.indexOf('props.dyn.choice_look.label') !== -1) {
-      var layout = readPath(record, 'props.dyn.choice_look');
+    ['choice_look', 'date_look', 'field_appearance'].forEach(function (key) {
+      var group = 'props.dyn.' + key;
+      if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
+      var layout = readPath(record, group);
       if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
-        delete record.props.dyn.choice_look;
-        // W3: a dyn object this left empty goes too (the part had no other dynamic setting).
+        delete record.props.dyn[key];
         if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
       }
-    }
+    });
     // FULL-INT2: a widget owning the whole group (P01's Question label / looks) removed choice_look; a dyn object that
     // edit left empty goes too, never saved as {}.
     if (paths.indexOf('props.dyn.choice_look') !== -1 && readPath(record, 'props.dyn.choice_look') === undefined) {
@@ -1355,7 +1409,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
     var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
+    if (session.swatches) {
+      bindings = Object.assign(Object.create(null), bindings);
+      bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
+    }
     var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+      if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
         session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
         return;
@@ -1367,6 +1426,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         else impl.collect(scratch, slot, widgetContext(id));
       }
     }, function (control, path, before, after) {
+      if (control === swatchPath) control = 'Theme colours';
       if (session.clears && session.clears[control]) control = 'Back to the funnel default';
       var bound = session.rowPaths[path];
       var initial = pathForRecord(owner.snapshot, path, bound);
@@ -1613,7 +1673,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     publishChanges(restored);
     var wasPopulating = populating;
     populating = true;
-    try { populateListeners.forEach(function (fn) { fn(); }); }
+    try { populateListeners.forEach(function (fn) { fn(); }); mountColours(); }
     finally { populating = wasPopulating; }
   }
   function textFields() {
@@ -1855,7 +1915,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     else press(field, button.getAttribute('data-insp-option'));
     onInput(id);
   });
-  window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
+  window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
+    select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,

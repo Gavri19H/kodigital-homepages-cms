@@ -1,6 +1,7 @@
+import { isTextSizePx, TEXT_LINE_HEIGHT_PCT, TEXT_WEIGHTS } from "../../components/typography";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { LEADGEN_ICONS } from "../../components/icons.generated";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { funnelColourCss, isFunnelColour, ownColourHex, ownColourInk, type FunnelColour } from "../../designs/colour";
 import { isChoiceType } from "../l2/shared/answer-label";
 import type { PublicMediaItem } from "../l2/shared/media-markup";
 import { L2_CHOICE_TYPES, type AnswerMediaItem } from "../l2/shared/types";
@@ -14,9 +15,9 @@ export const L3_CONTAINER_TYPES = ["Stack", "GridContainer", "Columns", "CardPan
 export const L3_STICK_TYPES = [...L3_CONTAINER_TYPES, "ContinueButton"] as const;
 
 export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean; speed?: CountUpSpeed };
-export type HighlightOptions = { words?: string[]; struck?: string[]; colours?: Record<string, FunnelTokenRole> };
+export type HighlightOptions = { words?: string[]; struck?: string[]; colours?: Record<string, FunnelColour> };
 export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
-  colour?: FunnelTokenRole;
+  colour?: FunnelColour;
   icon_size?: "small" | "medium" | "large";
   columns_phones?: 1 | 2;
   ticks?: "shown" | "tick_one_one";
@@ -42,7 +43,7 @@ export type CompareOptions = {
   start?: number;
   rows_under_pictures?: CompareRow[];
   shape?: "square" | "4_3" | "tall_3_4";
-  handle_colour?: FunnelTokenRole;
+  handle_colour?: FunnelColour;
   handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
 };
 export type ShowAsOptions =
@@ -61,7 +62,7 @@ export type ShowAsOptions =
       start_s?: number;
       // L6a-27 K6a-22 / K6a-23 / K6a-24: absent = today.
       space_between_slides?: "small" | "medium" | "large";
-      dot_tab_colour?: FunnelTokenRole;
+      dot_tab_colour?: FunnelColour;
       pause_while_touched?: true;
     }
   | {
@@ -75,7 +76,7 @@ export type ShowAsOptions =
     };
 export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
-  tap_order?: string; tap_rows?: Record<string, string>;
+  bar_behind_label?: true; tap_order?: string; tap_rows?: Record<string, string>;
 };
 export type StickOptions = {
   to: "top" | "bottom" | "bottom_after_first";
@@ -88,13 +89,13 @@ export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"
 // T9 (d): a CardPanel tinted with a picked theme role (light fill, stronger border).
 // F4: "solid" fills it with the role itself; absent is today's light tint.
 // T12: "text" (Solid only) is the picked "Text colour on the card"; absent is Automatic (the pairing below).
-export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid"; text?: FunnelTokenRole };
+export type CardColourOptions = { colour: FunnelColour; strength?: "solid"; text?: FunnelColour };
 export type CornerOptions = { at: (typeof CORNERS)[number] };
-export type StepsOptions = { colour?: FunnelTokenRole };
+export type StepsOptions = { colour?: FunnelColour };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
 // first own picture; "popup" is the pop-up section opened when it is revealed.
 export type ScratchOptions = {
-  cover: FunnelTokenRole | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
+  cover: FunnelColour | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
   text?: string; popup?: string; hint?: true; confetti?: true;
   // L6a-23 K6a-35 / K6a-39: absent = Scratch / the content is simply uncovered.
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
@@ -174,6 +175,7 @@ const fieldNames = {
   loop: "Play in a loop", nav: "Slide navigation", peek: "Next slide peeks in", autoplay_s: "Auto-play time",
   labels: "Slide labels", continue_through: "Continue goes through the slides first",
   last_label: "Continue label on the last slide", ranked: "Ranked list", colour_by_position: "Colour by position",
+  bar_behind_label: "Bar behind each label",
   first_open: "First item starts open", single_open: "Only one open at a time",
   open_sign: "Open sign", opening: "Opening", fold_look: "Look",
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
@@ -406,7 +408,7 @@ export const compareOption = { ...optionGroup<CompareOptions>(
     const { shape, handle_colour, handle_hint } = fields;
     if (shape === "square" || shape === "4_3" || shape === "tall_3_4") projected.shape = shape;
     else if (shape !== undefined) report("shape", "Choose Square, 4:3 or Tall 3:4 for Shape.");
-    if (isFunnelTokenRole(handle_colour)) projected.handle_colour = handle_colour;
+    if (isFunnelColour(handle_colour)) projected.handle_colour = handle_colour;
     else if (handle_colour !== undefined) report("handle_colour", "Pick a theme colour for Handle colour.");
     if (handle_hint === "none" || handle_hint === "slides_once_show_moves" || handle_hint === "wiggles_until_first_touch") {
       projected.handle_hint = handle_hint;
@@ -534,7 +536,7 @@ export const showAsOption = optionGroup<ShowAsOptions>(
     if (space === "small" || space === "medium" || space === "large") projected.space_between_slides = space;
     else if (space !== undefined) report("space_between_slides", "Choose Small, Medium or Large for the space between slides.");
     // K6a-23: one of the theme colours, never a free colour.
-    if (isFunnelTokenRole(colour)) projected.dot_tab_colour = colour;
+    if (isFunnelColour(colour)) projected.dot_tab_colour = colour;
     else if (colour !== undefined) report("dot_tab_colour", "Pick a theme colour for the dots and tabs.");
     // K6a-24: one "Pause while touched" (shared with Reviews and Story: slides-core.ts pausesWhileTouched).
     if (booleanField(fields, "pause_while_touched", report)) projected.pause_while_touched = true;
@@ -556,7 +558,7 @@ function tapRows(value: unknown, node: Fields, report: Report): Record<string, s
   return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
 }
 
-const containerLimitFields = ["max", "min", "ranked", "colour_by_position", "tap_order", "tap_rows"];
+const containerLimitFields = ["max", "min", "ranked", "colour_by_position", "bar_behind_label", "tap_order", "tap_rows"];
 
 export const limitOption = optionGroup<LimitOptions>(
   "limit", "l3-layout", [...L3_CONTAINER_TYPES, ...L2_CHOICE_TYPES], ["reveal", "gap_s", ...containerLimitFields],
@@ -584,6 +586,10 @@ export const limitOption = optionGroup<LimitOptions>(
     if (booleanField(fields, "colour_by_position", report)) {
       if (projected.ranked) projected.colour_by_position = true;
       else report("colour_by_position", "Choose Ranked list to colour the items by position.");
+    }
+    if (booleanField(fields, "bar_behind_label", report)) {
+      if (projected.ranked) projected.bar_behind_label = true;
+      else report("bar_behind_label", "Choose Ranked list to draw bars behind the labels.");
     }
     // R5 N-2 (b): order by the tap order of a picked multi-choice answer.
     const tap = fields.tap_order;
@@ -614,7 +620,7 @@ export const limitOption = optionGroup<LimitOptions>(
   },
 );
 
-export const stickOption = optionGroup<StickOptions>(
+const stickSettings = optionGroup<StickOptions>(
   // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
   // L6a-37 (gap L1-G4-17): a Timer stores it itself (part-timer › Position); not added to
   // L3_STICK_TYPES, so the flag-off Studio's stick group keeps today's part list.
@@ -642,6 +648,16 @@ export const stickOption = optionGroup<StickOptions>(
     return undefined;
   },
 );
+
+export const stickOption = {
+  ...stickSettings,
+  serverAttrs(value, node, classicStudio): Record<string, string> {
+    // A bottom button must already be at the viewport edge while its pack loads.
+    if (classicStudio || node.type !== "ContinueButton") return {};
+    const edge = stickSettings.project(value, node)?.to;
+    return edge === "bottom" || edge === "bottom_after_first" ? { "data-lg-pin": edge } : {};
+  },
+} satisfies DynOptionGroupDef;
 
 const pullUp = optionGroup<{ step: "sm" | "md" | "lg" }>(
   "pull_up", null, L3_CONTAINER_TYPES, ["step"], ({ step }, report) => {
@@ -694,7 +710,7 @@ type DividerLook = {
   word_middle_line?: string;
   line?: "thin" | "thick" | "dashed";
   line_width?: "full" | "short_centred";
-  line_colour?: FunnelTokenRole;
+  line_colour?: FunnelColour;
 };
 const dividerControls = {
   word_middle_line: "Word in the middle of the line", line: "Line", line_width: "Line width", line_colour: "Line colour",
@@ -722,7 +738,7 @@ const dividerLook = optionGroup<DividerLook>(
     else if (line !== undefined) report("line", "Choose Thin, Thick or Dashed for Line.");
     if (line_width === "full" || line_width === "short_centred") look.line_width = line_width;
     else if (line_width !== undefined) report("line_width", "For Line width, choose Full or Short, centred.");
-    if (isFunnelTokenRole(line_colour)) look.line_colour = line_colour;
+    if (isFunnelColour(line_colour)) look.line_colour = line_colour;
     else if (line_colour !== undefined) report("line_colour", "Pick a theme colour for Line colour.");
     return Object.keys(look).length ? look : undefined;
   }, "Divider line",
@@ -735,7 +751,7 @@ const dividerLookOption: DynOptionGroupDef = {
     if (!look) return attrs;
     if (look.line_colour) {
       attrs.class = "lg-divider-colour";
-      attrs.style = `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})`;
+      attrs.style = `--lg-divider-line-colour:${funnelColourCss(look.line_colour)}`;
     }
     if (look.word_middle_line) attrs["data-lg-divider-word"] = look.word_middle_line;
     if (look.line) attrs["data-lg-divider-line"] = look.line;
@@ -769,26 +785,26 @@ export const overPictureOption = optionGroup<OverPictureOptions>(
 // own style, so it wins; nothing else changes.
 export const CARD_TINT_FILL = 8;
 export const CARD_TINT_BORDER = 25;
-const cardTint = (role: FunnelTokenRole, percent: number) =>
-  `color-mix(in srgb,var(--lg-dyn-role-${role},transparent) ${percent}%,var(--lg-dyn-role-card_background,#fff))`;
+const cardTint = (role: FunnelColour, percent: number) =>
+  `color-mix(in srgb,${funnelColourCss(role, "transparent")} ${percent}%,var(--lg-dyn-role-card_background,#fff))`;
 // F4 Solid: the role itself is the fill and the border. The text takes the
 // theme's own pairing, the way the primary button does (styles.ts btnBase:
 // background primaryButton.background, color primaryButton.color, which is
 // the "Button text" role, theme.ts ROLE_TO_BASE_TOKEN / button_defaults
 // text_role): a strong role gets the button text colour, a light surface role
 // keeps the main text colour.
-const LIGHT_CARD_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>([
+const LIGHT_CARD_ROLES: ReadonlySet<FunnelColour> = new Set<FunnelColour>([
   "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
 ]);
 const cardColour = optionGroup<CardColourOptions>(
-  "card_colour", null, ["CardPanel"], ["colour", "strength", "text"], ({ colour, strength, text }, report) => {
+  "card_colour", null, ["CardPanel", "Stack"], ["colour", "strength", "text"], ({ colour, strength, text }, report) => {
     if (strength !== undefined && strength !== "solid" && strength !== "tint") {
       report("strength", "Choose Light tint or Solid for the card colour strength.");
     }
     // T12: the operator can pick the text colour on a Solid card (e.g. a dark theme whose text and button text are both light).
-    const pickedText = text === undefined ? undefined : strength === "solid" && isFunnelTokenRole(text) ? text : null;
+    const pickedText = text === undefined ? undefined : strength === "solid" && isFunnelColour(text) ? text : null;
     if (pickedText === null) report("text", "Pick a theme colour for the text on a Solid card, or leave it on Automatic.");
-    if (isFunnelTokenRole(colour)) {
+    if (isFunnelColour(colour)) {
       return strength === "solid" ? { colour, strength, ...(pickedText && { text: pickedText }) } : { colour };
     }
     report("colour", "Pick a theme colour for the card.");
@@ -798,18 +814,21 @@ const cardColour = optionGroup<CardColourOptions>(
 const cardColourOption: DynOptionGroupDef = {
   ...cardColour,
   serverAttrs(value, node): Record<string, string> {
+    if (node.type === "Stack" && (!isRecord(node.props) || node.props.background !== "card")) return {};
     const options = cardColour.project(value, node);
     if (!options) return {};
     const { colour } = options;
     if (options.strength === "solid") {
-      const text = options.text ?? (LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
+      const fill = funnelColourCss(colour);
+      const text = options.text ? funnelColourCss(options.text)
+        : ownColourInk(colour) ?? funnelColourCss(LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
       // C-11: a Text soft box inside this card is a light tint of the card background over the solid colour.
-      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})`
-        + `;--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-${colour})` };
+      return { style: `background:${fill};border-color:${fill};color:${text}`
+        + `;--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:${fill}` };
     }
     // C-11: a Text soft box inside this card tints with the card's colour over the card's own fill.
     return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}`
-      + `;--lg-text-box-tint:var(--lg-dyn-role-${colour},transparent);--lg-text-box-base:${cardTint(colour, CARD_TINT_FILL)}` };
+      + `;--lg-text-box-tint:${funnelColourCss(colour, "transparent")};--lg-text-box-base:${cardTint(colour, CARD_TINT_FILL)}` };
   },
 };
 
@@ -822,7 +841,7 @@ export const highlightOption = optionGroup<HighlightOptions>(
     const { colours, words } = fields;
     if (colours !== undefined) {
       const bold = Array.isArray(words) ? words : [];
-      if (!isRecord(colours) || !Object.entries(colours).every(([word, role]) => bold.includes(word) && isFunnelTokenRole(role))) {
+      if (!isRecord(colours) || !Object.entries(colours).every(([word, role]) => bold.includes(word) && isFunnelColour(role))) {
         report("colours", "Pick a theme colour for a bold highlighted phrase.");
       }
     }
@@ -844,24 +863,30 @@ export const highlightOption = optionGroup<HighlightOptions>(
   },
 );
 
-const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
 // W2-F (conductor ruling C-7): the Text part's and the Legal line's own Size and
 // Alignment, and the Text part's Weight. Absent = the role's own look.
 const textSizes = { extra_small: "0.75rem", small: "0.875rem", medium: "1rem", large: "1.25rem" };
 type TextSize = keyof typeof textSizes;
 type TextAlign = "left" | "center" | "right";
 type TextLook = {
-  look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
-  // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
-  background?: "soft_box_theme_colour"; box_shape?: "pill";
-  size?: TextSize; align?: TextAlign;
+  look?: "band" | "small_caps" | "strong"; weight?: keyof typeof TEXT_WEIGHTS;
+  // The original box setting enables both the inherited soft tint and the optional solid fill.
+  background?: "none" | "soft_box_theme_colour"; box_shape?: "pill";
+  box_colour?: FunnelColour; box_strength?: "solid"; box_width?: "fit_content";
+  size?: TextSize; size_px?: number; line_height_pct?: number; font?: "system_sans"; align?: TextAlign;
 };
+
+function isTextBadge(node: Fields): boolean {
+  return node.type === "TextBlock" && isRecord(node.props) &&
+    (node.props.role === "reassurance" || node.props.role === "secure_badge");
+}
 
 // Project the active look so the public shell supplies the band's theme roles.
 const textLook = optionGroup<TextLook>(
   "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock", "LegalNote"],
-  ["look", "weight", "background", "box_shape", "size", "align"], (fields, report, node) => {
-    const { look, weight, background, box_shape, size, align } = fields;
+  ["look", "weight", "background", "box_shape", "box_colour", "box_strength", "box_width", "size", "size_px", "line_height_pct", "font", "align"], (fields, report, node) => {
+    const { look, weight, background, box_shape, box_colour, box_strength, box_width, size, size_px, align } = fields;
+    const { line_height_pct, font } = fields;
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";
     const textPart = node.type === "TextBlock";
@@ -875,8 +900,10 @@ const textLook = optionGroup<TextLook>(
         : node.type === "Subheadline" ? "For Subheadline look, choose Muted line, Small capitals or Strong."
           : "Look is available on the Headline and Subheadline.");
     }
-    // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
-    if (background !== undefined && background !== "none") {
+    if (background === "none") {
+      // Badge roles distinguish explicit None from their implicit background and icon.
+      if (isTextBadge(node)) projected.background = background;
+    } else if (background !== undefined) {
       if (!textPart) report("background", "Background is available on the Text part.");
       else if (background === "soft_box_theme_colour") projected.background = background;
       else report("background", "For Background, choose None or Soft box in a theme colour.");
@@ -886,14 +913,35 @@ const textLook = optionGroup<TextLook>(
       else if (background !== "soft_box_theme_colour") report("box_shape", "Choose Soft box in a theme colour before its shape.");
       else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
     }
+    if (projected.background === "soft_box_theme_colour") {
+      if (isFunnelColour(box_colour)) projected.box_colour = box_colour;
+      else if (box_colour !== undefined) report("box_colour", "Choose a theme colour or enter a six-digit hex colour.");
+      if (box_strength === "solid") projected.box_strength = box_strength;
+      else if (box_strength !== undefined) report("box_strength", "For Box strength, choose Light tint or Solid.");
+      if (box_width === "fit_content") projected.box_width = box_width;
+      else if (box_width !== undefined) report("box_width", "For Box width, choose Part width or Hug the words.");
+    } else {
+      for (const field of ["box_colour", "box_strength", "box_width"]) {
+        if (fields[field] !== undefined) report(field, "Choose a box background on the Text part first.");
+      }
+    }
     if (weight !== undefined) {
-      if (headline) {
-        if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
-        else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
-      } else if (textPart) {
-        if (weight === "regular" || weight === "bold") projected.weight = weight;
-        else if (weight !== "role") report("weight", "For Weight, choose Role, Regular or Bold.");
-      } else report("weight", "Weight is available on the Headline and the Text part.");
+      if (!headline && !textPart) report("weight", "Weight is available on the Headline and the Text part.");
+      else if (typeof weight === "string" && Object.hasOwn(TEXT_WEIGHTS, weight)) projected.weight = weight as TextLook["weight"];
+      else if (weight !== (headline ? "theme" : "role")) report("weight", "Choose a listed text weight.");
+    }
+    if (line_height_pct !== undefined) {
+      if (textPart && typeof line_height_pct === "number" && line_height_pct >= TEXT_LINE_HEIGHT_PCT.min &&
+          line_height_pct <= TEXT_LINE_HEIGHT_PCT.max) projected.line_height_pct = line_height_pct;
+      else report("line_height_pct", "Choose a Text line height from 80% to 300%.");
+    }
+    if (font !== undefined) {
+      if (textPart && font === "system_sans") projected.font = font;
+      else report("font", "Choose Theme or System sans for the Text font.");
+    }
+    if (size_px !== undefined) {
+      if (textPart && !legal && isTextSizePx(size_px)) projected.size_px = size_px;
+      else report("size_px", "Choose an exact Text size from 8 to 144 px.");
     }
     if (size !== undefined) {
       if (legal) {
@@ -923,18 +971,42 @@ const textLookOption: DynOptionGroupDef = {
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
         "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
     }
-    // L6a-30 K6a-05 / K6a-06, C-11: the enclosing Card part's colour as a light tint (Brand when not inside a coloured
-    // Card; same computed colour as before there), Box or Pill.
+    // Preserve the Card's original tint and base unless the author picked a colour or solid fill.
     if (options?.background === "soft_box_theme_colour") {
-      styles.push("background:color-mix(in srgb,var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent)) "
-        + `${CARD_TINT_FILL}%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)));`
-        + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
+      const colour = options.box_colour ? funnelColourCss(options.box_colour)
+        : "var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent))";
+      const fill = options.box_strength === "solid" ? colour
+        : `color-mix(in srgb,${colour} ${CARD_TINT_FILL}%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)))`;
+      const fit = options.box_width === "fit_content";
+      const padding = fit ? "var(--lg-space-xs) calc(var(--lg-space-sm) + var(--lg-space-xs))" : "var(--lg-space-sm) var(--lg-space-md)";
+      styles.push(`background:${fill};border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:${padding}`);
+      if (isTextBadge(node) && (options.box_colour || options.box_strength || fit)) {
+        styles.push("border:none");
+        if (fit) styles.push("display:flex");
+      }
+      if (fit) {
+        const placement = isRecord(node.layout) ? node.layout.align : undefined;
+        const align = options.align ?? (placement === "end" ? "right" : placement === "center" ? "center" : "left");
+        // withOwnWidth already caps a part set to a fixed width. Keep that cap on longer labels.
+        const size = isRecord(node.design_overrides) ? node.design_overrides.size : undefined;
+        if (!isRecord(size) || size.width === undefined || size.width === "full") styles.push("max-width:100%");
+        styles.push("width:fit-content;box-sizing:border-box;overflow-wrap:anywhere",
+          `margin-left:${align === "left" ? "0" : "auto"};margin-right:${align === "right" ? "0" : "auto"}`);
+      }
     }
     if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");
     // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
     if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
-    if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
-    if (options?.size) styles.push(`font-size:${textSizes[options.size]}`);
+    if (options?.font === "system_sans") styles.push("font-family:ui-sans-serif,system-ui,sans-serif");
+    if (options?.line_height_pct !== undefined) styles.push(`line-height:${options.line_height_pct}%`);
+    if (options?.weight) styles.push(`font-weight:${TEXT_WEIGHTS[options.weight]}`);
+    if (options?.size_px !== undefined) styles.push(`font-size:${options.size_px}px`);
+    else if (options?.size) {
+      // The Heading role renders as an h2 (1.5em of its parent). Keep that floor at any inherited text size.
+      const heading = isRecord(node.props) && node.props.role === "heading";
+      const size = textSizes[options.size];
+      styles.push("font-size:" + (heading && options.size === "large" ? `max(${size},1.5em)` : size));
+    }
     if (options?.align) styles.push(`text-align:${options.align}`);
     return styles.length ? { style: styles.join(";") } : {};
   },
@@ -1031,7 +1103,7 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
     const items = iconListItems(fields.items, report);
     if (items) projected.items = items;
 
-    if (isFunnelTokenRole(colour)) {
+    if (isFunnelColour(colour)) {
       // presets.ts iconListText already draws these colours. Preserve their server-only path.
       if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
       projected.colour = colour;
@@ -1049,6 +1121,7 @@ export const iconListOption: DynOptionGroupDef = {
     return {
       "data-l3-icons": "",
       ...(options.colour && { "data-l3-icon-colour": options.colour }),
+      ...(ownColourHex(options.colour) && { style: `--lg-list-icon-colour:${ownColourHex(options.colour)}` }),
       ...(options.icon_size && { "data-l3-icon-size": options.icon_size }),
       ...(options.columns_phones && { "data-l3-icon-columns-phones": String(options.columns_phones) }),
       ...(options.ticks && { "data-l3-icon-ticks": options.ticks }),
@@ -1101,7 +1174,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
     const { colour } = fields;
     // An authored {} switches the lines on; unknown fields alone publish nothing.
     if (colour === undefined) return Object.keys(fields).length ? undefined : { colour: "border" };
-    if (isFunnelTokenRole(colour)) return { colour };
+    if (isFunnelColour(colour)) return { colour };
     report("colour", "Pick a theme colour for the step lines.");
     return undefined;
   },
@@ -1123,7 +1196,7 @@ export const scratchOption = optionGroup<ScratchOptions>(
         .filter(child => isRecord(child) && child.type === "ImageBlock");
       if (pictures.length) projected = { cover };
       else report("cover", "Add a picture to this container to use it as the cover.");
-    } else if (isFunnelTokenRole(cover)) projected = { cover };
+    } else if (isFunnelColour(cover)) projected = { cover };
     else report("cover", "Pick a theme colour or the first picture for the cover.");
     if (cover_pattern === "stripes" || cover_pattern === "sparkles") {
       if (projected) projected.cover_pattern = cover_pattern;

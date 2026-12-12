@@ -48,9 +48,10 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
-function arm(el: HTMLElement): void {
+function arm(el: HTMLElement, part: Part): void {
   el.setAttribute(stateAttribute, "pending");
-  el.setAttribute("data-lg-motion-armed", "");
+  // A scroll entrance must keep a box for IntersectionObserver even in a centred section.
+  el.setAttribute("data-lg-motion-armed", part.dyn?.motion?.start === "scroll" ? "scroll" : "");
 }
 
 function armSectionParts(section: LgDynSection, root: HTMLElement): Part[] {
@@ -70,7 +71,7 @@ function armSectionParts(section: LgDynSection, root: HTMLElement): Part[] {
     const el = hosts.get(part) ?? root.querySelector<HTMLElement>(`[${attr}="${CSS.escape(part.dyn_id ?? part.question_id)}"]`);
     if (!el) return false;
     hosts.set(part, el);
-    arm(el);
+    arm(el, part);
     return true;
   });
 }
@@ -473,7 +474,7 @@ export const motionHooks: Partial<LgDynHooks> = {
     hosts.set(part, el);
     const motion = entryMotion(part);
     if (!motion) return;
-    arm(el);
+    arm(el, part);
     if (part.type === "ImageBlock" && motion.picture_motion === "slow_zoom") {
       installPictureZoomStyle();
       el.setAttribute("data-lg-picture-zoom", "");

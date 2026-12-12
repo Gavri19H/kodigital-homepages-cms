@@ -49,6 +49,7 @@ export type InputPart = LgComponentConfig & {
       date_order?: "day_month_year" | "month_day_year" | "by_country";
       add_no_specific?: boolean;
       no_date_label?: string;
+      default_weeks?: number;
     };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
     slider_look?: {
@@ -896,9 +897,18 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "DateQuestion") {
       const date = part.dyn?.date_look;
       const clear = part.dyn?.input_look?.clear_button_box;
-      if (!date?.look && !clear && !date?.add_no_specific) return;
+      if (!date?.look && !clear && !date?.add_no_specific && date?.default_weeks === undefined) return;
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
       if (!input) return;
+      // The engine seeds default_answer once. The native input also needs the restored answer on Back.
+      if (date?.default_weeks !== undefined && !date.look && !inputRefresh.has(part)) {
+        const restore = () => {
+          const stored = inputEngine?.answers()[part.internal_field ?? ""] ?? part.default_answer?.value;
+          if (typeof stored === "string") input.value = stored;
+        };
+        inputRefresh.set(part, restore);
+        restore();
+      }
       if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date");
       if (clear) decorateDate(input);
       if (date?.look && !inputRefresh.has(part)) mountDateLook(part, input, date.look);

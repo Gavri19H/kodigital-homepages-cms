@@ -106,8 +106,8 @@ function open(entry: string, node: Part) {
 }
 
 const entries = [
-  { entry: "part-text", count: 41, make: () => structuredClone(copied) as Part },
-  { entry: "part-highlight", count: 46, make: bigNumber },
+  { entry: "part-text", count: 48, make: () => structuredClone(copied) as Part },
+  { entry: "part-highlight", count: 47, make: bigNumber },
 ] as const;
 
 describe.each(entries)("$entry", ({ entry, count, make }) => {
@@ -124,8 +124,9 @@ describe.each(entries)("$entry", ({ entry, count, make }) => {
       expect(binding.path, id).toBe(key.path);
       expect(binding.owner).toBe("part");
       if (key.record !== "part") {
-        expect(key.record, id).toBe("part-type:BigNumber");
-        expect(binding.forTypes, id).toEqual(["BigNumber"]);
+        const type = entry === "part-text" ? "TextBlock" : "BigNumber";
+        expect(key.record, id).toBe("part-type:" + type);
+        expect(binding.forTypes, id).toEqual([type]);
         expect(binding.seed, id).toBe(key.drawnStart === undefined ? undefined : "drawn");
       }
     }
@@ -310,7 +311,9 @@ it("keeps unsupported choices pending when saving their stored shapes would fail
     [stat, "K6a-08", "count_up", "speed", "slows_end", "part-highlight/animation/speed"],
   ];
   for (const [node, key, group, field, value, id] of checks) {
-    expect(ALL_KEYS.find(def => def.id === key)).toMatchObject({ record: "part", path: `props.dyn.${group}.${field}`, backs: [id] });
+    const backs = key === "K6a-08" ? [id, "part-text/animation/speed"]
+      : key === "K6a-05" || key === "K6a-06" ? [id, id.replace("part-text/", "part-trust/")] : [id];
+    expect(ALL_KEYS.find(def => def.id === key)).toMatchObject({ record: "part", path: `props.dyn.${group}.${field}`, backs });
     const candidate = { ...node, props: { ...node.props, dyn: { [group]: { [field]: value } } } };
     const problems = validateSectionContent({ components: [candidate] }).errors;
     if (id === "part-text/style/box-shape") {
@@ -397,4 +400,46 @@ describe("classic Studio collectors", () => {
     group.collect(node, root);
     expect(node.props.dyn).toEqual({ count_up: {} });
   });
+});
+
+it("R7 K2 · Text edits Walk 06's exact size, weight and count-up speed, then reopens without a write", () => {
+  const rows = JSON.parse(readFileSync(new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));
+  const node: Part = JSON.parse(rows.find((row: { id: number }) => row.id === 95).content_json).components[1];
+  const ui = open("part-text", node);
+  expect(ui.client.collect(node).changed).toBe(false);
+  const size = ui.field("style/exact-size").querySelector("input")!;
+  expect(size.value).toBe("");
+  size.value = "60";
+  size.fire("input");
+  pick(ui.field("style/weight"), "Extra bold");
+  pick(ui.field("animation/speed"), "Steady");
+  const edited = ui.client.collect(node).record;
+  expect(edited.props.dyn).toEqual({
+    count_up: { seconds: 2, in_turn: true, speed: "steady" },
+    text_look: { size_px: 60, weight: "extra_bold" },
+  });
+  const again = open("part-text", edited);
+  expect(again.client.collect(edited).changed).toBe(false);
+  expect(again.field("style/exact-size").querySelector("input")!.value).toBe("60");
+  expect(again.field("animation/speed").querySelector('[aria-pressed="true"]')?.textContent).toBe("Steady");
+  const toggle = again.field("animation/count-up-when-shown").querySelector('[type="checkbox"]')!;
+  toggle.checked = false;
+  toggle.fire("change");
+  expect(again.client.collect(edited).record.props.dyn).not.toHaveProperty("count_up");
+  expect(again.field("animation/speed").querySelector("button")!.disabled).toBe(true);
+});
+
+it("R7 K2 · Highlight reopens the exact prefix and suffix typed around the number on WF48", () => {
+  const node: Part = { type: "BigNumber", question_id: "stat", props: { number: { num: 36 }, look: "plain" } };
+  const ui = open("part-highlight", node);
+  for (const [field, value] of [["before", "Over "], ["after", " million"]] as const) {
+    const input = ui.field("content/" + field + "-the-number").querySelector("input")!;
+    input.value = value;
+    input.fire("input");
+  }
+  const saved = ui.client.collect(node).record;
+  expect(saved.props).toEqual({ ...node.props, before: "Over ", after: " million" });
+  const again = open("part-highlight", saved);
+  expect(again.field("content/after-the-number").querySelector("input")!.value).toBe(" million");
+  expect(again.client.collect(saved)).toEqual({ changed: false, record: saved });
 });

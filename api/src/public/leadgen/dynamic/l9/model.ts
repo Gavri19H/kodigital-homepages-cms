@@ -1,7 +1,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isPublicId } from "../../../../leadgen/ids";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
-import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 
@@ -86,6 +86,7 @@ export const NOTE_HIDE_CHOICES = ["exit", "code"] as const;
 type NoteHide = (typeof NOTE_HIDE_CHOICES)[number];
 type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>> & {
   note_when?: NoteWhen; note_hide?: NoteHide[];
+  compare_at_cents?: number;
 };
 export interface CheckoutProps {
   source:
@@ -102,15 +103,15 @@ export interface CheckoutProps {
     plan_picked?: (typeof PLAN_PICK_MOTIONS)[number];
     price_look?: (typeof PRICE_LOOKS)[number];
     ribbon_look?: (typeof RIBBON_LOOKS)[number];
-    ribbon_colour?: FunnelTokenRole;
+    ribbon_colour?: FunnelColour;
     most_popular_ribbon?: (typeof RIBBON_MOTIONS)[number];
     size?: (typeof PLAN_SIZES)[number];
     line_under_button?: string;
     tap_action?: (typeof PLAN_TAP_ACTIONS)[number];
     selected?: (typeof PLAN_SELECTED_LOOKS)[number];
     crossed?: (typeof PLAN_CROSSED_LOOKS)[number];
-    crossed_colour?: FunnelTokenRole;
-    badge_colour?: FunnelTokenRole;
+    crossed_colour?: FunnelColour;
+    badge_colour?: FunnelColour;
     plans_in?: (typeof PLANS_IN)[number];
   };
   products?: string[];
@@ -152,7 +153,7 @@ export interface CheckoutProps {
   only_on_discount?: boolean;
   after_payment?: { after_payment_go: string };
   summary_look?: {
-    discount_save_colour?: FunnelTokenRole;
+    discount_save_colour?: FunnelColour;
     total_changes?: (typeof TOTAL_CHANGES)[number];
     new_price?: (typeof NEW_PRICES)[number];
     summary_look?: (typeof SUMMARY_LOOKS)[number];
@@ -172,7 +173,7 @@ const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
   "popular_text", "items", "texts", ...FLAGS, "timed_list", "plan_cards_look", "addon_look", "pay_look", "after_payment", "summary_look", "dyn",
 ];
-const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
+const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide", "compare_at_cents"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
 
 // The studio can preview a newly added part before the operator picks a source.
@@ -265,7 +266,7 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const ribbon = RIBBON_LOOKS.find(choice => choice === value.ribbon_look);
   if (ribbon) look.ribbon_look = ribbon;
   else if (value.ribbon_look !== undefined) issue(issues, `${path}.ribbon_look`, "Choose Band above the card or Corner tag.");
-  if (isFunnelTokenRole(value.ribbon_colour)) look.ribbon_colour = value.ribbon_colour;
+  if (isFunnelColour(value.ribbon_colour)) look.ribbon_colour = value.ribbon_colour;
   else if (value.ribbon_colour !== undefined) issue(issues, `${path}.ribbon_colour`, "Choose a theme colour for the ribbon.");
   const pulse = RIBBON_MOTIONS.find(choice => choice === value.most_popular_ribbon);
   if (pulse) look.most_popular_ribbon = pulse;
@@ -284,9 +285,9 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const crossed = PLAN_CROSSED_LOOKS.find(choice => choice === value.crossed);
   if (crossed) look.crossed = crossed;
   else if (value.crossed !== undefined) issue(issues, `${path}.crossed`, "Choose Struck through, Struck and muted or Struck in a colour.");
-  if (isFunnelTokenRole(value.crossed_colour)) look.crossed_colour = value.crossed_colour;
+  if (isFunnelColour(value.crossed_colour)) look.crossed_colour = value.crossed_colour;
   else if (value.crossed_colour !== undefined) issue(issues, `${path}.crossed_colour`, "Choose a theme colour for the old price.");
-  if (isFunnelTokenRole(value.badge_colour)) look.badge_colour = value.badge_colour;
+  if (isFunnelColour(value.badge_colour)) look.badge_colour = value.badge_colour;
   else if (value.badge_colour !== undefined) issue(issues, `${path}.badge_colour`, "Choose a theme colour for the badge.");
   const plansIn = PLANS_IN.find(choice => choice === value.plans_in);
   if (plansIn) look.plans_in = plansIn;
@@ -375,7 +376,7 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
   }
   checkFields(value, ["discount_save_colour", "total_changes", "new_price", "summary_look", "show_old_new"], path, issues);
   const look: NonNullable<CheckoutProps["summary_look"]> = {};
-  if (isFunnelTokenRole(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
+  if (isFunnelColour(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
   else if (value.discount_save_colour !== undefined) issue(issues, `${path}.discount_save_colour`, "Choose a theme colour.");
   const changes = TOTAL_CHANGES.find(choice => choice === value.total_changes);
   if (changes) look.total_changes = changes;
@@ -474,6 +475,11 @@ function readItems(value: Record<string, unknown>, issues?: DynIssue[]): Checkou
     }
     checkFields(raw, ITEM_FIELDS, path, issues);
     const item: CheckoutItem = readTextFields(raw, ITEM_TEXT_FIELDS, path, issues);
+    if (raw.compare_at_cents !== undefined) {
+      const cents = raw.compare_at_cents;
+      if (typeof cents === "number" && Number.isSafeInteger(cents) && cents > 0 && cents <= 99_999_999) item.compare_at_cents = cents;
+      else issue(issues, path + ".compare_at_cents", "Enter a compare-at price from 0.01 to 999999.99 in the offer currency.");
+    }
     if (raw.note_when !== undefined) {
       const when = readNoteWhen(raw.note_when, `${path}.note_when`, issues);
       if (when) item.note_when = when;
@@ -630,36 +636,83 @@ const PREVIEW_CSS = `
 [data-l9-preview-plan] small{display:block;color:var(--lg-role-text_muted,inherit)}
 `;
 
-function renderCheckoutPreview(props: ProjectedProps): string {
+interface PreviewPricing {
+  products: { key: string; name: string; price: string; total: string; crossed?: string; crossedUnit?: string; badge?: string;
+    comparison?: { crossed: string; badge: string } }[];
+  picked: string;
+  version: string;
+}
+
+function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): string {
   const texts = props.texts ?? {};
   const items = new Map(Object.entries(props.items ?? {}));
   const knownKeys = [props.picked_first, ...items.keys(), props.most_popular].filter((key): key is string => key !== undefined);
-  const keys = props.products ?? (knownKeys.length ? [...new Set(knownKeys)] : [""]);
-  const picked = props.picked_first && keys.includes(props.picked_first) ? props.picked_first : keys[0] ?? "";
-  const planName = (key: string) => items.get(key)?.name ?? (key ? key.replace(/_/g, " ") : "Plan");
+  const keys = prices?.products.map(product => product.key) ?? props.products ?? (knownKeys.length ? [...new Set(knownKeys)] : [""]);
+  const picked = prices?.picked ?? (props.picked_first && keys.includes(props.picked_first) ? props.picked_first : keys[0] ?? "");
+  const priced = new Map(prices?.products.map(product => [product.key, product]));
+  const planName = (key: string) => items.get(key)?.name ?? priced.get(key)?.name ?? (key ? key.replace(/_/g, " ") : "Plan");
   const unit = texts.unit ?? (props.price_shown === "per_week" ? "per week" : CHECKOUT_TEXT_DEFAULTS.unit);
   const oneTap = props.mode === "one_tap";
   const unitPrice = props.price_shown === "total" || oneTap || !unit ? "—" : "— " + unit;
   const rows = keys.map(key => {
     const item = items.get(key);
-    const secondary = [item?.badge, item?.note, item?.ribbon ?? (key === props.most_popular ? props.popular_text ?? "Most popular" : "")]
+    const product = priced.get(key);
+    const note = !prices || !item?.note_when || item.note_when.versions?.includes(prices.version) ? item?.note : undefined;
+    const comparison = product?.comparison;
+    const ribbon = item?.ribbon ?? (comparison && item?.badge || (key === props.most_popular ? props.popular_text ?? "Most popular" : ""));
+    const secondary = (comparison ? [note] : [item?.badge ?? product?.badge, note, ribbon])
       .filter((copy): copy is string => !!copy)
       .map(copy => `<small>${escapeHtml(copy)}</small>`).join("");
     const heading = item?.heading ? `<small>${escapeHtml(item.heading)}</small>` : "";
-    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;
+    const image = product && item?.media ? `<img width="56" src="${escapeHtml(item.media)}" alt="${escapeHtml(item.media_alt ?? "")}">` : "";
+    const radio = product && oneTap ? `<input type="radio" disabled${key === picked ? " checked" : ""}>` : "";
+    if (comparison) {
+      const tag = ribbon ? `<b data-l9-popular>${escapeHtml(ribbon)}</b>` : "";
+      return `<div data-l9-preview-plan data-l9-comparison${key === picked ? " data-picked" : ""}>` +
+        `<span class="l9-ribbons">${tag}<span data-l9-badge>${escapeHtml(comparison.badge)}</span></span>` +
+        `${radio}${image}<span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}</span>` +
+        `<span>${escapeHtml(product.price)}<s data-l9-crossed>${escapeHtml(comparison.crossed)}</s></span></div>`;
+    }
+    const crossed = product?.crossed ? `<s>${escapeHtml(product.crossed)}</s> ` : "";
+    const perPeriod = product && props.price_shown !== "total" && !oneTap;
+    const total = perPeriod ? `<small>${crossed}${escapeHtml(product.total)}</small>` : "";
+    const crossedUnit = product?.crossedUnit ? `<s>${escapeHtml(product.crossedUnit)}</s> ` : "";
+    const amount = product ? product.price + (perPeriod && unit ? " " + unit : "") : unitPrice;
+    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}>${radio}${image}<span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}${total}</span><span>${perPeriod ? crossedUnit : crossed}${escapeHtml(amount)}</span></div>`;
   }).join("");
   const renewal = props.plan_cards_look?.line_under_button;
   const finePrint = renewal && keys.length
     ? `<small data-l9-preview-renewal class="lg-legal" style="text-align:center">${escapeHtml(renewal)}</small>` : "";
-  const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>—</span></div>`;
+  const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>${escapeHtml(priced.get(picked)?.total ?? "—")}</span></div>`;
   const parts = {
     plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${rows}${finePrint}`,
     summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${pair(texts.total ?? "Total today:")}`,
-    payment: oneTap ? `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>` : "Payment",
+    payment: !oneTap ? "Payment" : prices
+      ? `<button type="button" class="lg-btn" data-l9-add>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
+        `<button type="button" data-l9-skip>${escapeHtml(texts.skip ?? "No thanks")}</button>`
+      : `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>`,
     guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
   };
   return PARTS.filter(({ key }) => oneTap ? key === "plans" || key === "payment" : props.show[key])
     .map(({ key }) => `<div data-l9-preview-part="${key}">${parts[key]}</div>`).join("");
+}
+
+export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPricing): string {
+  const addon = props.mode === "one_tap" ? `
+[data-l9-priced] [data-l9-preview-plan]{gap:var(--lg-space-sm);min-width:0}
+[data-l9-priced] [data-l9-preview-plan]>span:first-of-type{flex:1;min-width:0}
+[data-l9-priced] [data-l9-preview-plan]>span:last-child{flex:none;white-space:nowrap;font-weight:700}
+[data-l9-priced] [data-l9-add],[data-l9-priced] [data-l9-skip]{width:100%;margin-top:var(--lg-space-md)}
+[data-l9-priced] [data-l9-skip]{border:0;background:none;font:inherit;color:var(--lg-dyn-ink-checkout-secondary,var(--lg-role-text_muted));text-decoration:underline}
+` : "";
+  const tags = prices.products.some(p => p.comparison) ? `
+[data-l9-comparison]{position:relative;margin-block:1em;padding-block:1.25em}
+[data-l9-comparison] .l9-ribbons{display:flex;position:absolute;inset-inline:.5em;top:-.6em;color:var(--lg-role-button_primary_text,#fff);font-size:.8em}
+[data-l9-comparison] .l9-ribbons>*{padding:0 .5em;border-radius:999px;background:var(--lg-role-brand_primary,#1b3a5c)}
+[data-l9-comparison] .l9-ribbons [data-l9-badge]{margin-inline-start:auto;background:var(--lg-dyn-checkout-badge,var(--lg-role-accent))}
+[data-l9-comparison]>span:last-child{white-space:nowrap;text-align:end}
+[data-l9-comparison] s{display:block;color:var(--lg-role-text_muted,inherit)}` : "";
+  return `<style>${PREVIEW_CSS}[data-l9-priced]{display:grid;gap:var(--lg-space-md)}[data-l9-priced] [data-l9-preview-plan]{align-items:center}${addon}${tags}</style><div data-l9-preview data-l9-priced>${renderCheckoutPreview(props, prices)}</div>`;
 }
 
 export function renderCheckoutSkeleton(node: Record<string, unknown>): string {

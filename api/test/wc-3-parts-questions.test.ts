@@ -349,13 +349,14 @@ it.each([[71, "heightCm"], [127, "height_cm"]] as const)("Number look on section
   const ui = openInspector(copy, "part-number", []);
   const chips = ui.control(numberLook).querySelectorAll("[data-insp-option]");
   expect(chips.map(chip => [chip.getAttribute("data-insp-option"), chip.getAttribute("aria-pressed"), chip.hasAttribute("disabled")]))
-    .toEqual([["Big number", "true", false], ["Box", "false", false], ["Label above", "false", false], ["Stepper − 3 +", "false", false]]);
+    .toEqual([["Big number", "true", false], ["Box", "false", false], ["Underline", "false", false],
+      ["Label above", "false", false], ["Stepper − 3 +", "false", false]]);
   expect(chips.map(chip => chip.getAttribute("title")).filter(title => title === "Not available yet")).toEqual([]);
   const untouched = ui.collect();
   expect(untouched.changed).toBe(false);
   expect(JSON.stringify(untouched.record)).toBe(saved);
 
-  chips[3]!.click();
+  chips[4]!.click();
   const expected: LeadgenComponentNode = JSON.parse(saved);
   (expected.props!.dyn as { number_look: { look: string } }).number_look.look = "stepper";
   const edited = ui.collect();
