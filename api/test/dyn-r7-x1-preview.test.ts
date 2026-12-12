@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createContext, runInContext, runInNewContext } from "node:vm";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { module as play } from "../src/admin/leadgen/studio/play";
 import { module as preview } from "../src/admin/leadgen/studio/preview";
 import admin from "../src/admin/router";
@@ -14,6 +14,7 @@ import { createDb, env } from "./helpers/x06-a2-sqlite";
 
 const db = createDb();
 const environment = env(db);
+const themes = readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8");
 async function request(url: string, init?: RequestInit) {
   const { ctx, promises } = ctxCapture();
   Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
@@ -24,13 +25,16 @@ async function request(url: string, init?: RequestInit) {
 beforeAll(() => {
   ensureDynamicRegistered();
   loadSellSnapshot(db);
+  // PR1 A17 used the named steps and an authored fill.
+  db.prepare("UPDATE leadgen_funnels SET frame_config_json=json_set(frame_config_json,'$.progress.color_role','own_dde9f5') WHERE id=41").run();
+});
+// A flow save purges the stub cache. Each preview starts with the stored themes.
+beforeEach(() => {
   const { kv, store } = makeKvStub();
-  store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
+  store.set("lg-funnel-themes", themes);
   environment.CACHE = Object.assign(kv, {
     async getWithMetadata(key: string) { return { value: store.get(key) ?? null, metadata: null }; },
   });
-  // PR1 A17 used the named steps and an authored fill.
-  db.prepare("UPDATE leadgen_funnels SET frame_config_json=json_set(frame_config_json,'$.progress.color_role','own_dde9f5') WHERE id=41").run();
 });
 afterAll(() => db.close());
 
@@ -51,9 +55,12 @@ const studio = (row: Draft) => ({ on() {}, state: () => row, draftSection: () =>
 
 // Exercise the actual V2 request builders, including their opt-ins. Only the
 // catalogue menu is abbreviated. The renderer and Play use the admin routes.
-async function canvas(row: Draft, answers = {}) {
+async function canvas(row: Draft, answers = {}, editHtml = "") {
   const document = miniDocument('<div data-module>' + preview.html(context(row)) +
-    '</div><div class="studio-cell-canvas"><div data-studio-canvas></div></div><textarea id="lg-dependency-answers"></textarea>');
+    '</div><div class="studio-cell-canvas"><div data-studio-canvas><iframe id="lg-studio-canvas-frame"></iframe></div></div><textarea id="lg-dependency-answers"></textarea>');
+  const edit = document.getElementById("lg-studio-canvas-frame")!;
+  const editDoc = miniDocument('<html><head></head><body><div id="lg-studio-canvas-render">' + editHtml + '</div></body></html>');
+  if (editHtml) Object.assign(edit, { contentDocument: editDoc });
   document.getElementById("lg-dependency-answers")!.value = JSON.stringify(answers);
   const frame = document.querySelector("iframe")! as MiniNode & { chartRequest: object; chartAnswers: Record<string, unknown> };
   const fetch = (url: string, init: RequestInit) => {
@@ -72,7 +79,7 @@ async function canvas(row: Draft, answers = {}) {
   } } });
   await vi.waitFor(() => expect(frame.getAttribute("srcdoc"), document.querySelector("[data-preview-status]")!.textContent).toBeTruthy());
   const html = frame.getAttribute("srcdoc")!;
-  return { doc: miniDocument(html), html, frame };
+  return { doc: miniDocument(html), html, frame, editDoc, showEdit: () => document.querySelector(".studio-preview-edit")!.click() };
 }
 
 async function playScreen(row: Draft, answers = {}) {
@@ -197,7 +204,14 @@ it("A37 Walk P2 canvas keeps Claim capitals", async () => {
 it("A26 Walk 42 canvas renders a primary Add button and unbroken amounts", async () => {
   const { doc } = await canvas(screen(102));
   expect(doc.querySelector("[data-l9-priced] button.lg-btn")?.textContent).toBe("Add to my plan");
-  expect(doc.querySelectorAll("[data-l9-preview-plan]").map(row => row.children.at(-1)!.textContent)).toEqual(["$30.00", "$24.00", "$24.00"]);
+  const plans = doc.querySelectorAll("[data-l9-preview-plan]");
+  expect(plans).toHaveLength(3);
+  expect(plans.map(plan => {
+    const row = plan.children.at(-1)!;
+    expect(row.className).toBe("l9-row");
+    expect(row.children.at(-1)!.className).toBe("l9-amount");
+    return row.children.at(-1)!.textContent;
+  })).toEqual(["$30.00", "$24.00", "$24.00"]);
   expect(doc.querySelectorAll("style").some(s => /data-l9-preview-plan[^{}]*\{[^}]*white-space:nowrap/.test(s.textContent))).toBe(true);
 });
 
@@ -364,4 +378,150 @@ it("Walk 42 Studio events frame resolves the add-on locally without a public off
   expect(offer.status).toBe(200);
   expect(await offer.json()).toMatchObject({ ticket: "" });
   expect((await get({ offer: "unavailable" })).status).toBe(404);
+});
+
+// Y1. The canvas runs no visitor scripts. Supply layout measurements only,
+// then dispatch the same load event as the actual Phone/Desktop iframe.
+async function loadPinned(row: Draft, viewport: number, width: number, bottom: number) {
+  const { doc, frame } = await canvas(row);
+  const section = doc.querySelector("[data-lg-section]")!;
+  const pin = section.querySelector("[data-lg-pin]")!;
+  Object.assign(frame, { contentDocument: doc, offsetWidth: viewport, offsetHeight: 750 });
+  Object.assign(doc, { defaultView: { getComputedStyle: () => ({ bottom: bottom + "px" }) } });
+  Object.assign(section, { getBoundingClientRect: () => ({ left: (viewport - width) / 2, width }) });
+  Object.assign(pin, { getBoundingClientRect: () => ({ height: 60 }) });
+  Object.assign(section.style, { setProperty(name: string, value: string) { section.style[name] = value; } });
+  frame.fire("load");
+  return { section, pin };
+}
+
+it("Y1 A41 WF 05 canvas uses the measured section for the default pinned width", async () => {
+  const row = screen(127, 17);
+  for (const [viewport, width] of [[390, 358], [1280, 372]] as const) {
+    const { section, pin } = await loadPinned(row, viewport, width, 8);
+    expect(pin.hasAttribute("data-lg-pin-sizing")).toBe(false);
+    expect(section.style["--lg-stick-left"]).toBe((viewport - width) / 2 + "px");
+    expect(section.style["--lg-stick-width"]).toBe(width + "px");
+  }
+});
+
+it("Y1 A9 Walk 06 canvas settles the delayed pin and sizes the white fade above it", async () => {
+  const row = pinned();
+  for (const [viewport, width] of [[390, 358], [1280, 372]] as const) {
+    const { section, pin } = await loadPinned(row, viewport, width, 16);
+    expect(pin.getAttribute("data-lg-motion")).not.toBe("pending");
+    expect(pin.hasAttribute("data-lg-pin-fade")).toBe(true);
+    expect(section.style["--lg-fade-height"]).toBe("76px");
+    expect(pin.getAttribute("style")).toContain("--lg-pin-inset:20px");
+  }
+  expect((await playScreen(row)).el.querySelector("[data-lg-pin]")?.getAttribute("data-lg-motion")).toBe("pending");
+});
+
+it("Y1 A17 Play keeps default Walk progress and Back on 05, 06, 07, 10 and 37 without an authored colour", async () => {
+  const { frame_config_json } = db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE id=41").get() as { frame_config_json: string };
+  const setFrame = db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=41");
+  const frame = JSON.parse(frame_config_json);
+  delete frame.progress.color_role;
+  setFrame.run(JSON.stringify(frame));
+  try {
+    for (const id of [74, 95, 91, 96, 111]) {
+      const row = id === 95 ? pinned() : screen(id);
+      const { doc, config } = await playScreen(row);
+      const region = doc.querySelector('[data-frame-region="progress"]');
+      expect(!!region, row.public_id).toBe(true);
+      expect(!!region!.closest("[data-lg-mount]")).toBe(false);
+      expect(region!.querySelectorAll('[data-lg-dyn-progress="dyn_sections"]')).toHaveLength(1);
+      expect(region!.querySelectorAll(".lg-frame-back--round_icon [data-lg-back]")).toHaveLength(1);
+      expect(region!.querySelectorAll("[data-play-back-preview]")).toHaveLength(1);
+      expect(doc.querySelectorAll('script[data-lg-dyn-pack="l6-progress"]')).toHaveLength(1);
+      expect(config.preview_progress_before.length).toBeGreaterThan(0);
+      expect(config.preview_progress_before).not.toContain(row.public_id);
+    }
+  } finally { setFrame.run(frame_config_json); }
+});
+
+it("Y1 A17 A41 WF 05 Play uses the full viewport with its frame and earlier progress", async () => {
+  const { doc, el, config } = await playScreen(screen(127, 17));
+  expect(doc.head!.textContent.includes("body{margin:0")).toBe(true);
+  expect(doc.querySelectorAll('.lg-frame-progress [data-lg-dyn-progress="dyn_counter"]')).toHaveLength(1);
+  expect(doc.querySelectorAll(".lg-frame-progress [data-play-back-preview]")).toHaveLength(1);
+  expect(!!el.closest(".lg-frame-slot")).toBe(true);
+  expect(el.querySelectorAll("[data-lg-pin]")).toHaveLength(1);
+  expect(config.preview_progress_before.length).toBeGreaterThan(0);
+});
+
+it("Y1 A13 Walk 13 Play gives the unit pack one source and no static switch", async () => {
+  const row = screen(71);
+  const number = row.content.components[2];
+  delete number.props.dyn.number_look;
+  number.props.dyn.field_appearance = { look: "underline", underline_weight: 3, unit_position: "beside",
+    underline_colour: "brand_primary", unit_size: 20, unit_colour: "text_muted" };
+  number.layout = { align: "center" };
+  number.design_overrides = { size: { width: "s" } };
+  expect((await canvas(row)).doc.querySelectorAll("[data-l2-units]")).toHaveLength(1);
+  const { doc, el, config } = await playScreen(row);
+  expect(el.querySelectorAll("[data-lg-input]")).toHaveLength(1);
+  expect(el.querySelectorAll(".l2-number")).toHaveLength(0);
+  expect(el.querySelectorAll("[data-l2-proxy]")).toHaveLength(0);
+  expect(doc.querySelectorAll('script[data-lg-dyn-pack="l2-units"]')).toHaveLength(1);
+  expect(config.sections[0].components.find((p: { internal_field: string }) => p.internal_field === "heightCm").dyn.units.pair).toBe("cm_ftin");
+});
+
+it("Y1 A27 Walk 18 chart helper receives Play's Walk line, goal and label colours", async () => {
+  const row = screen(107);
+  const { frame } = await canvas(row);
+  const result = await request("/api/admin/leadgen/sections/preview", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(frame.chartRequest),
+  });
+  const { preview } = await result.json() as { preview: { events_html: string } };
+  const helper = miniDocument(preview.events_html);
+  const play = await playScreen(row);
+  for (const doc of [play.doc, helper]) {
+    const css = doc.head!.textContent.toLowerCase().replaceAll(/:\s+/g, ":");
+    for (const value of ["--lg-dyn-visuals-line:accent", "--lg-accent:#369fff", "--lg-dyn-visuals-good:#4ade80", "--lg-dyn-visuals-labels:#7a90ab"]) {
+      expect(css.includes(value), (doc === helper ? "helper " : "Play ") + value).toBe(true);
+    }
+  }
+});
+
+it.each([false, true])("Y1 A26 A38 Walk 42 canvas draws add-on cards with visitor pills, radios and prices (comparison %s)", async compare => {
+  const row = screen(102);
+  if (compare) row.content.components[3].props.items.reset_bundle.compare_at_cents = 4800;
+  const { doc } = await canvas(row);
+  const plans = doc.querySelector('[data-l9-priced] [role="radiogroup"]');
+  expect(!!plans).toBe(true);
+  expect(plans!.className).toBe("l9-plans l9-list");
+  expect(plans!.parentNode!.getAttribute("data-l9-selected")).toBe("outline");
+  expect(plans!.getAttribute("aria-label")).toBe("Plans");
+  expect(plans!.textContent.includes("Plans")).toBe(false);
+  expect(plans!.querySelectorAll("[data-l9-plan]")).toHaveLength(3);
+  expect(plans!.querySelectorAll('[aria-checked="true"] input.l9-dot[checked]')).toHaveLength(1);
+  expect(plans!.querySelectorAll('input.l9-dot[disabled]')).toHaveLength(0);
+  expect(plans!.querySelector(".l9-ribbons [data-l9-popular]")?.textContent).toBe(compare ? "BEST VALUE" : "Most popular");
+  expect(plans!.querySelector(".l9-ribbons [data-l9-badge]")?.textContent).toBe(compare ? "38% OFF" : "BEST VALUE");
+  expect(plans!.querySelectorAll(".l9-amount [data-l9-price]").map(n => n.textContent)).toEqual(["$30.00", "$24.00", "$24.00"]);
+  expect(plans!.querySelector("[data-l9-crossed]")?.textContent).toBe(compare ? "$48" : undefined);
+  const css = doc.querySelectorAll("style").map(n => n.textContent).join("");
+  expect(/\[data-l9-price\][^{]*\{[^}]*font-size:1\.4em/.test(css)).toBe(true);
+  expect(/--lg-dyn-checkout-badge:\s*var\(--lg-dyn-role-success\)/.test(css)).toBe(true);
+  expect(/--lg-dyn-ink-checkout-badge:\s*var\(--lg-dyn-ink-on-success\)/.test(css)).toBe(true);
+});
+
+it("Y1 Walk 42 hidden edit frame defers duplicate product requests until Edit on canvas", async () => {
+  const row = screen(102);
+  const result = await request("/api/admin/leadgen/sections/preview", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      content_json: row.content_json, section_public_id: row.public_id, studio_canvas: true, picture_editor: true,
+      studio_funnel: row.funnel, studio_variant: row.variant, theme_id: "thm_new-theme-2",
+      viewport: "desktop", sim: { state: "selected", answers: {} },
+    }),
+  });
+  const { preview } = await result.json() as { preview: { html: string; css: string } };
+  const { editDoc, doc, showEdit } = await canvas(row, {}, preview.html);
+  const images = (root: typeof doc) => root.querySelectorAll("[data-l9-priced] img[src]").map(n => n.getAttribute("src"));
+  expect(images(doc)).toHaveLength(3);
+  expect(images(editDoc)).toEqual([]);
+  showEdit();
+  expect(images(editDoc)).toEqual(images(doc));
+  expect(/--lg-dyn-checkout-badge:\s*var\(--lg-dyn-role-success\)/.test(preview.css)).toBe(true);
 });

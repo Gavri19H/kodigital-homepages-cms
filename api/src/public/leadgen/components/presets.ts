@@ -38,7 +38,7 @@ import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
-import { centerSectionCss, edgePictureCss } from "../dynamic/l3/section-layout";
+import { centerSectionCss, desktopPictureCss, edgePictureCss, emptyCardCss } from "../dynamic/l3/section-layout";
 import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
@@ -4780,8 +4780,12 @@ function renderQuestionCard(
 ): string {
   const centered = ctx?.design_overrides?.verticalAlign === "center";
   if (!ctx?.classic_studio) {
-    const edge = ctx?.picture_branding !== undefined && inner.includes(" data-lg-picture-edge=");
-    const css = (edge ? edgePictureCss : "") + (centered ? centerSectionCss : "");
+    // Picture-free Play requests still identify themselves as the V2 editor.
+    const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
+    const css = (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
+      (dynamic && inner.includes(" data-lg-picture-desktop=") ? desktopPictureCss : "") +
+      (dynamic && inner.includes('class="lg-card-panel"') ? emptyCardCss : "") +
+      (centered ? centerSectionCss : "");
     let reserve = "";
     if (centered) {
       const pin = nodes.find(node => node.type === "ContinueButton" && dynOption(node, "stick")?.to === "bottom");
@@ -5548,7 +5552,11 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
-  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const gap = propNum(node, "gap_px");
+  const stackStyle: Record<string, string> = {
+    gap: gap !== undefined && Number.isInteger(gap) && gap >= 0 && gap <= 160
+      ? gap + "px" : stackGapValue(design, propStr(node, "gap")),
+  };
   const keepRow = direction === "horizontal" && node.props?.mobile === "keep";
   if (keepRow) stackStyle["flex-flow"] = "row nowrap";
   const background = propStr(node, "background");

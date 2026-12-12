@@ -169,6 +169,17 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
   pick: { binding?: ScalarBinding; input?: unknown } = {}) {
   let edited = record;
   const writes: string[] = [];
+  const { binding, input } = pick;
+  // A scalar preset supersedes its custom value. Choosing the displayed
+  // custom value itself must leave the record and change list untouched.
+  if (Array.isArray(binding?.clears)) {
+    const siblings = binding.clears.filter(key => readPath(record, key) !== undefined);
+    if (siblings.some(key => readPath(record, key) === input)) return { record, paths: [] };
+    for (const key of siblings) {
+      edited = withValue(edited, key, undefined);
+      writes.push(key);
+    }
+  }
   for (const other of paths) {
     if (value !== undefined && (path === other || path.startsWith(other + "."))) continue;
     const current = readPath(record, other);
@@ -176,9 +187,21 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
     if (current !== null && typeof current === "object" && paths.some(child => child.startsWith(other + "."))) continue;
     edited = withValue(edited, other, undefined);
     writes.push(other);
+    // A default may remove the last setting in an optional group. Require
+    // each emptied parent in the edit list, stopping at props or any sibling.
+    if (binding?.pruneEmpty) {
+      const keys = other.split(".");
+      while (keys.length > 1) {
+        keys.pop();
+        const parent = keys.join(".");
+        const left = readPath(edited, parent);
+        if (parent === "props" || !isObject(left) || Object.keys(left).length) break;
+        edited = withValue(edited, parent, undefined);
+        writes.push(parent);
+      }
+    }
   }
   // WC-4: model the binder's per-option clears and the parent object stored around a first write (binder.ts collect).
-  const { binding, input } = pick;
   const row = binding?.row ?? 0;
   const optionClears = binding?.clears && !Array.isArray(binding.clears) ? binding.clears as Readonly<Record<string, readonly string[]>> : undefined;
   if (optionClears && typeof input === "string" && Object.hasOwn(optionClears, input)) {

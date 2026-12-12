@@ -149,6 +149,30 @@ it("X4 A4 Play keeps the Walk 17 date input and evaluates the nested default and
   } finally { db.close(); }
 });
 
+it("Y2 Walk 17 Play hides the abandoned Card even with no picture, pin or frame in the draft", async () => {
+  const { previewRequestBody } = await import("../src/admin/leadgen/studio/preview");
+  const view = walk17();
+  const [title, subtitle, choice, date, button, sentence, warning] = view.content.components;
+  view.content.components = [title, subtitle, choice,
+    { type: "CardPanel", question_id: "date_card", children: [date, sentence] },
+    { type: "CardPanel", question_id: "empty_card", children: [] }, button, warning];
+  const body = previewRequestBody({ content: view.content, viewport: "mobile", funnelPublicId: null });
+  const db = createDb();
+  try {
+    const result = await call(db, "POST", "/api/admin/leadgen/sections/preview", {
+      ...body, section_public_id: view.public_id, continue_mode: view.continue_mode,
+      runtime: true, play_screen: true, studio_play: true,
+    });
+    expect(result.status).toBe(200);
+    const html = (result.json.preview as { events_html: string }).events_html;
+    expect(html).toContain(".lg-card-panel:empty{display:none");
+    const doc = miniDocument(html);
+    expect(doc.querySelector('[data-question-id="empty_card"]')?.childNodes).toHaveLength(0);
+    expect(doc.querySelector('[data-question-id="date_card"] input[type="date"]')).not.toBeNull();
+    expect(doc.querySelector('[data-question-id="' + warning.question_id + '"]')?.textContent).toContain("less than 6 weeks");
+  } finally { db.close(); }
+});
+
 it("X4 A9 A12 A17 Studio requests the dynamic layout for screens without a picture", async () => {
   const { previewRequestBody } = await import("../src/admin/leadgen/studio/preview");
   const fixture = JSON.parse(readFileSync(new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));

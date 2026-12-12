@@ -10,7 +10,10 @@ const center = '.lg-question-card[data-lg-vertical="center"]';
 const centeredRoot = activeRoot(center);
 const grid = centeredRoot + plainFrame;
 const schedule = ':is([data-lg-motion="pending"][data-lg-motion-armed=""],[data-lg-reveal="wait"])';
-const pin = '[data-lg-pin="bottom"]:not([hidden],[data-lg-stick-fixed],[data-lg-motion-armed][data-lg-motion="pending"])';
+const visiblePin = '[data-lg-pin="bottom"]:not([hidden],[data-lg-motion-armed][data-lg-motion="pending"])';
+const pin = visiblePin + ":not([data-lg-stick-fixed])";
+const reserved = center + '[style*="--lg-preview-pin-room"]';
+const pinnedGrid = activeRoot(`${reserved} ${visiblePin}`, `${reserved}+.lg-continue-slot ${visiblePin}`) + plainFrame;
 
 // Stick already pads the live section by the measured button + bottom inset.
 // Equal free tracks above and below that padded section keep the progress row
@@ -21,6 +24,9 @@ export const centerSectionCss =
   `${grid}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto 1fr}` +
   `${grid}>.lg-frame-progress{grid-row:1;align-self:start;width:100%}` +
   `${grid}>:is(.lg-frame-slot,.lg-content){grid-row:2;margin-block:0}` +
+  // Balance the desktop card's trailing space above the reserved footer.
+  // The two equal tracks share this margin, moving the contents down 11px.
+  `@media(min-width:640px){${pinnedGrid}>:is(.lg-frame-slot,.lg-content){margin-block-start:22px}}` +
   `${grid}::after{display:none!important}` +
   `${grid} .lg-content>.lg-frame-progress{position:absolute;inset:0 0 auto;width:100%}` +
   // A script-free preview has no stick measurements. Reserve one button until hydration.
@@ -30,6 +36,16 @@ export const centerSectionCss =
   `${center}>:is(.lg-headline,.lg-subheadline):empty:first-child+*{margin-top:0}` +
   `${center} ${schedule},${center}+.lg-continue-slot ${schedule}{display:none!important}` +
   `${center}>.lg-el:has(>${schedule}:only-child){display:none!important}`;
+
+// Moving children between cards can leave a shell with padding and a border.
+// Keep it in the document so conditional content can become visible again.
+export const emptyCardCss = ".lg-card-panel:empty{display:none!important}" +
+  ".lg-card-panel:has(>[hidden]):not(:has(>:not([hidden],style,script))){display:none!important}";
+
+const desktop = ".lg-image-block[data-lg-picture-desktop]";
+export const desktopPictureCss =
+  `@media(min-width:640px){${desktop},${desktop} :is(img,video):not([hidden]){height:var(--lg-picture-desktop-height)!important;max-height:var(--lg-picture-desktop-height)!important}` +
+  `${desktop} :is(img,video){object-fit:cover}}`;
 
 const edge = '.lg-image-block[data-lg-picture-edge]';
 const empty = ':is(.lg-headline,.lg-subheadline):empty';

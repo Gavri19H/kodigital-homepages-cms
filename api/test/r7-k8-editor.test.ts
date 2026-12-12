@@ -365,3 +365,106 @@ it("A38 Walk 42 edits the bundle comparison, reloads it and clears only that fie
   input(again).fire("change");
   expect(again.client.collect(again.part).record).toEqual(first.part);
 });
+
+it("Y2 A38 Walk 42 saves badge and text colours plus whole amounts and reopens all three controls", async () => {
+  const first = await openAddon(102);
+  const field = (view: typeof first, key: string) => view.document.querySelector('[data-insp-control="part-addon-offer/style/' + key + '"]')!;
+  const compare = first.document.querySelector('[data-l9-compare-at="reset_bundle"]')!;
+  compare.value = "48";
+  compare.fire("input");
+  for (const [key, value] of [["badge-colour", "#FFEDD5"], ["badge-text-colour", "#C2410C"]] as const) {
+    const input = field(first, key)?.querySelector("[data-insp-hex]");
+    expect(input, key).toBeTruthy();
+    input!.value = value;
+    input!.fire("change");
+  }
+  field(first, "whole-amounts").querySelector('[data-insp-option="Hide decimals"]')!.click();
+  const saved = first.client.collect(first.part).record;
+  expect(saved.props.plan_cards_look).toEqual({ badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c", hide_zero_decimals: true });
+  expect(saved.props.items.reset_bundle.compare_at_cents).toBe(4800);
+  await savePart(102, first.state.content, first.part, saved);
+  const again = await openAddon(102);
+  expect(again.client.collect(again.part)).toEqual({ changed: false, record: saved });
+  expect(field(again, "badge-colour").querySelector("[data-insp-hex]")!.value).toBe("#FFEDD5");
+  expect(field(again, "badge-text-colour").querySelector("[data-insp-hex]")!.value).toBe("#C2410C");
+  expect(field(again, "whole-amounts").querySelector('[aria-pressed="true"]')!.textContent).toBe("Hide decimals");
+  for (const viewport of ["mobile", "desktop"]) {
+    const { html } = await preview(102, { viewport });
+    const rows = miniDocument(html).querySelectorAll("[data-l9-preview-plan]");
+    expect(rows.map(row => row.textContent.match(/\$[\d.]+/g)?.at(-1))).toEqual(["$48", "$24", "$24"]);
+    expect(rows[0]!.textContent).toContain("$30");
+    expect(rows[0]!.textContent).not.toContain("$30.00");
+    expect(rows[0]!.querySelector("[data-l9-badge]")!.textContent).toBe("38% OFF");
+    expect(html).toContain("--lg-dyn-checkout-badge:#ffedd5");
+    expect(html).toContain("--lg-dyn-ink-checkout-badge:#c2410c");
+  }
+  for (const field of ["badge_text_colour", "hide_zero_decimals"]) {
+    const bad = { ...saved, props: { ...saved.props, plan_cards_look: { [field]: "url(invalid)" } } };
+    expect(validateCheckout(bad).some(issue => issue.path.endsWith("." + field))).toBe(true);
+  }
+  for (const key of ["badge-colour", "badge-text-colour"]) {
+    const select = field(again, key).querySelector("select")!;
+    select.value = select.querySelector("[data-insp-absent]")!.value;
+    select.fire("change");
+  }
+  field(again, "whole-amounts").querySelector('[data-insp-option="Show decimals"]')!.click();
+  const cleared = again.client.collect(again.part).record;
+  const expected = structuredClone(first.part);
+  expected.props.items.reset_bundle.compare_at_cents = 4800;
+  expect(cleared).toEqual(expected);
+  await savePart(102, again.state.content, again.part, cleared);
+  expect((await preview(102)).html).toContain("$30.00");
+});
+
+it("Y2 A38 Walk 42 applies the badge colours to the existing badge without a comparison", async () => {
+  const state = section(102);
+  const part = state.content.components.find((node: { type: string }) => node.type === "Checkout");
+  const draft = structuredClone(part);
+  draft.props.plan_cards_look = { badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c" };
+  await savePart(102, state.content, part, draft);
+  const { html } = await preview(102);
+  const plan = miniDocument(html).querySelector("[data-l9-preview-plan]")!;
+  expect(plan.querySelector("[data-l9-badge]")?.textContent).toBe("BEST VALUE");
+  expect(plan.querySelector("s")).toBeNull();
+  expect(plan.textContent).toContain("$30.00");
+  expect(html).toContain("color:var(--lg-dyn-ink-checkout-badge");
+  expect(html).toContain("background:var(--lg-dyn-checkout-badge");
+});
+
+it("Y2 A38 Walk 42 the Play offer and visitor renderer drop only zero decimals after conversion", async () => {
+  const part = section(102).content.components.find((n: { type: string }) => n.type === "Checkout");
+  const play = await preview(102, { runtime: true, studio_preview: false, studio_play: true, frame_context: null });
+  const answer = play.studio_offers[part.props.source.auction]!;
+  const products = answer.products.filter(p => p.addon).map(p => ({ ...p, addon: false }));
+  const original = structuredClone(products);
+  const client = "../src/public/leadgen/dynamic/l9/client/";
+  const { renderPlans } = await vi.importActual<{ renderPlans: (...args: unknown[]) => void }>(client + "plans");
+  const { initOfferPage } = await vi.importActual<{ initOfferPage(quote: string): void }>(client + "offer");
+  const document = miniDocument("<html><head></head><body></body></html>");
+  const create = document.createElement.bind(document);
+  document.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  vi.stubGlobal("document", document);
+  try {
+    vi.stubGlobal("location", new URL("https://example.invalid/walk"));
+    initOfferPage("walk42");
+    const host = Object.assign(document.createElement("div"), { dataset: { l9Look: "cards" } });
+    Object.assign(host.style, { setProperty(key: string, value: string) { host.style[key] = value; } });
+    const draw = (rate: number) => {
+      host.textContent = "";
+      const state = { key: "walk42", answer: { ...answer, products, currency: { ...answer.currency, rate } }, views: new Map() };
+      renderPlans(host, part.props, state, "A", (s: string) => s);
+      return host.querySelectorAll("[data-l9-price]").map(n => n.textContent);
+    };
+    expect(draw(1)).toEqual(["$30.00", "$24.00", "$24.00"]);
+    part.props.plan_cards_look = { badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c", hide_zero_decimals: true };
+    part.props.items.reset_bundle.compare_at_cents = 4800;
+    expect(draw(1)).toEqual(["$30", "$24", "$24"]);
+    expect(host.querySelector("[data-l9-badge]")?.textContent).toBe("38% OFF");
+    expect(host.style["--lg-dyn-checkout-badge"]).toBe("#ffedd5");
+    expect(host.style["--lg-dyn-ink-checkout-badge"]).toBe("#c2410c");
+    expect(draw(1.25)).toEqual(["$37.50", "$30", "$30"]);
+    expect(products).toEqual(original);
+    expect(products.map(p => p.regular_cents).sort()).toEqual([2400, 2400, 3000, 3000]);
+    expect(products.filter(p => part.props.products.includes(p.key)).map(p => p.regular_cents).sort()).toEqual([2400, 2400, 3000]);
+  } finally { vi.unstubAllGlobals(); vi.stubGlobal("__LG_DYN_LANES_OFF__", false); }
+});

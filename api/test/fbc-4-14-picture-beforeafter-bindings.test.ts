@@ -112,8 +112,8 @@ function press(field: MiniNode, label: string) {
   choice!.click();
 }
 
-// R7 K6 (A5): Picture gains Exact width and Exact height (40 -> 42).
-describe.each([[picture, 42], [comparison, 36]] as const)("%s", (entry, count) => {
+// R7 A5 adds Exact width and Exact height (K6), then Height on desktop (Y2).
+describe.each([[picture, 43], [comparison, 36]] as const)("%s", (entry, count) => {
   it("accounts for the catalogue once, including widget coverage, standard bindings and pending reasons", () => {
     const drawn = leaves(CATALOGUE.find(part => part.id === entry)!.controls);
     const claims: string[] = [];
@@ -125,8 +125,9 @@ describe.each([[picture, 42], [comparison, 36]] as const)("%s", (entry, count) =
       const key = ALL_KEYS.find(def => def.id === binding.key);
       expect(key, id).toBeDefined();
       expect(binding.path, id).toBe(key!.path);
-      // K6b-12 and slice P05's picture keys (KR6-P05-*) are stored on the ImageBlock type; the rest on the binding's owner.
-      expect(key!.record).toBe(binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") ? "part-type:ImageBlock" : binding.owner);
+      const imageKey = binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") || binding.key === "KR7-Y2-01";
+      expect(key!.record).toBe(imageKey ? "part-type:ImageBlock" : binding.owner);
+      if (binding.key === "KR7-Y2-01") expect(id).toBe("part-picture/style/height-on-desktop");
       if (key!.record === "part-type:ImageBlock") expect(binding.forTypes).toEqual(["ImageBlock"]);
       if (!Object.hasOwn(std(entry), id)) expect(binding.seed).toBe(key!.drawnStart === undefined ? undefined : "drawn");
     }

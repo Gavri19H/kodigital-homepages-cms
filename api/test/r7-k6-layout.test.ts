@@ -253,3 +253,102 @@ it("X4 A17 Walk 06 centres above the pinned Continue, excluding progress and sch
     expect(html).toMatch(/data-lg-reveal="wait"[^{}]*\{[^}]*display:none/);
   }
 });
+
+it("Y2 A5 Walk 09 preserves the 338px phone photo and applies 320px to both desktop boxes", () => {
+  const image = part(94, "ImageBlock");
+  const ui = open(image, "picture");
+  ui.pick("width", "Edge to edge");
+  ui.set("height", 338);
+  const height = ui.field("height-on-desktop")?.querySelector('input[type="number"]');
+  expect(height).toBeTruthy();
+  height!.value = "320";
+  height!.fire("input");
+  const saved = ui.save();
+  expect(saved.props?.dyn).toMatchObject({ picture: { edge_to_edge: true, desktop_height_px: 320 } });
+  const again = open(saved, "picture");
+  expect(again.pixels("height").value).toBe("338");
+  const desktop = again.field("height-on-desktop").querySelector("input")!;
+  expect(desktop.value).toBe("320");
+  for (const html of Object.values(draw(saved))) {
+    expect(html).toMatch(/<img [^>]*height:338px/);
+    expect(html).toContain("--lg-picture-desktop-height:320px");
+    expect(html).toMatch(/@media\(min-width:640px\)\{[^{}]*data-lg-picture-desktop[^{}]*:is\(img,video\)[^{]*\{[^}]*height:var\(--lg-picture-desktop-height\)!important;max-height:var\(--lg-picture-desktop-height\)!important/);
+  }
+  desktop.value = "";
+  desktop.fire("input");
+  const restored = again.save();
+  expect(restored.props?.dyn).toEqual({ picture: { edge_to_edge: true } });
+  expect(draw(restored).html).not.toContain("--lg-picture-desktop-height");
+  for (const bad of [0, 1.5, 2049, "320px"]) {
+    const invalid = { ...image, props: { ...image.props, dyn: { picture: { desktop_height_px: bad } } } };
+    expect(validateSectionContent({ components: [invalid] }).errors.some(e => e.path.endsWith("desktop_height_px"))).toBe(true);
+    expect(draw(invalid).html).not.toContain("--lg-picture-desktop-height");
+  }
+});
+
+it("Y2 A12 Walk P2 saves a 59px gap after the 47px figure and clears back to its preset", () => {
+  const ui = open(part(113, "Stack"), "group");
+  ui.pick("direction", "Side by side");
+  ui.pick("on-phones", "Keep side by side");
+  const kept = ui.save();
+  const gap = ui.field("exact-gap")?.querySelector('input[type="number"]');
+  expect(gap).toBeTruthy();
+  gap!.value = "59";
+  gap!.fire("input");
+  const saved = ui.save();
+  expect(saved.props).toEqual({ ...kept.props, gap_px: 59 });
+  for (const html of Object.values(draw(saved))) {
+    expect(html).toMatch(/class="lg-stack"[^>]*gap:59px[^>]*row nowrap/);
+    expect(html).toContain("72%");
+  }
+  const again = open(saved, "group");
+  const px = again.field("exact-gap").querySelector("input")!;
+  expect(px.value).toBe("59");
+  const preset = open(saved, "group");
+  preset.pick("space-between-parts", "Large");
+  expect(preset.save().props).toEqual({ ...kept.props, gap: "l" });
+  px.value = "0";
+  px.fire("input");
+  expect(draw(again.save()).html).toContain("gap:0px");
+  px.value = "";
+  px.fire("input");
+  expect(again.save()).toEqual(kept);
+  for (const bad of [-1, 1.5, 161, "59px"]) {
+    expect(validateSectionContent({ components: [{ ...kept, props: { ...kept.props, gap_px: bad } }] }).ok).toBe(false);
+  }
+});
+
+it("Y2 A17 Walk 06 balances desktop space above the pinned button without moving phone content or progress", () => {
+  const view = section(95);
+  const ctx = { ...context, design_overrides: { verticalAlign: "center" as const } };
+  const parts = view.content.components;
+  const pin = parts.at(-1).props.dyn;
+  pin.stick = { to: "bottom" };
+  pin.button_look = { bottom_px: 16, inset_px: 20, fade: true };
+  for (const html of [renderSectionComponents(parts, design, ctx), studioCanvasDocument(view.content, design, ctx)]) {
+    const rule = html.match(/@media\(min-width:640px\)\{([^{}]*--lg-preview-pin-room[^{}]*)\{margin-block-start:(\d+)px\}/);
+    expect(rule?.[1]).toContain(">:is(.lg-frame-slot,.lg-content)");
+    // The equal tracks split any space added above the slot between the two sides.
+    expect(356 + Number(rule?.[2]) / 2).toBeCloseTo(367, 0);
+    expect(html).toMatch(/lg-frame-progress[^{}]*\{[^}]*grid-row:1/);
+  }
+  delete pin.stick;
+  expect(renderSectionComponents(parts, design, ctx)).not.toContain('style="--lg-preview-pin-room:');
+});
+
+it("Y2 Walk 17 hides the empty second Card from the hand build and keeps the conditional warning", () => {
+  const view = section(79);
+  const [title, subtitle, choice, date, button, sentence, warning] = view.content.components;
+  // The second drop moved both children into a new card, leaving the first empty.
+  const parts = [title, subtitle, choice, { type: "CardPanel", question_id: "date_card", children: [date, sentence] },
+    { type: "CardPanel", question_id: "empty_card", children: [] }, button, warning];
+  for (const html of [renderSectionComponents(parts, design, context), studioCanvasDocument({ components: parts }, design, context)]) {
+    expect(html).toContain('data-question-id="date_card"');
+    expect(html).toMatch(/class="lg-card-panel"[^>]+data-question-id="empty_card"[^>]*><\/div>/);
+    expect(html).toContain(".lg-card-panel:empty{display:none");
+  }
+  const visitor = renderSectionComponents(parts, design, context);
+  expect(visitor).toContain('data-lg-node="' + warning.question_id + '"');
+  expect(visitor).toContain("less than 6 weeks");
+  expect(visitor).toContain('type="date"');
+});

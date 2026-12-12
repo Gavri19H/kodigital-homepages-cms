@@ -152,7 +152,10 @@ export const groups: DynOptionGroupDef[] = [
     forTypes: ["NumberInputQuestion"],
     packs: ["l1", "l2-units"],
     serverAttrs: (value, node) => "code" in readUnits(value, node) ? {} : unitAlignment(node),
-    previewMarkup: previewUnits,
+    previewMarkup(value, node, html, preview) {
+      // Play mounts its own switch and proxies next to the original field.
+      return preview?.studio && preview.runtime ? html : previewUnits(value, node, html);
+    },
     validate(value, node) {
       // The unit-switch preference can precede a unit pair; the projector waits for the pair.
       if (isRecord(value) && Object.keys(value).length === 1 &&

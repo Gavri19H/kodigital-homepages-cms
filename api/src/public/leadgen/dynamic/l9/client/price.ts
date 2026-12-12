@@ -44,12 +44,14 @@ export function saleEnd(list: OfferPriceList): number {
   return list.kind === "sale" && list.ends_at ? Date.parse(list.ends_at) : Infinity;
 }
 
-export function formatMoney(cents: number, { display, rate, decimals }: OfferCurrency): string {
+export function formatMoney(cents: number, { display, rate, decimals }: OfferCurrency, hideZeroDecimals = false): string {
+  const amount = cents * rate / 100;
+  if (hideZeroDecimals && Number.isInteger(amount)) decimals = 0;
   const key = display + ":" + decimals;
   const formatter = formatters[key] ||= new Intl.NumberFormat(undefined, {
     style: "currency", currency: display, minimumFractionDigits: decimals, maximumFractionDigits: decimals,
   });
-  return formatter.format(cents * rate / 100);
+  return formatter.format(amount);
 }
 
 // Display copy only. Use the resolved charge, including any promotion, without
@@ -59,7 +61,7 @@ export function addonComparison(compare: number | undefined, cents: number, curr
   const pct = Math.round((compare - cents) * 100 / compare);
   if (!pct) return;
   return {
-    crossed: formatMoney(compare, compare * currency.rate % 100 === 0 ? { ...currency, decimals: 0 } : currency),
+    crossed: formatMoney(compare, currency, true),
     badge: pct + "% OFF",
   };
 }

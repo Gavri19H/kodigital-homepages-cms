@@ -58,12 +58,15 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7-INT: the slices together add 66 controls (63 new-marked) to the approved catalogue.
   // R7 X2 adds two text settings, thirteen shared badge settings and one end marker colour.
   // R7-X3 adds Corner radius on three answer parts and Compare-at price on Add-on offer.
-  expect(controls).toHaveLength(3475);
+  // R7 Y2 adds desktop picture height, exact group gap and three add-on display controls.
+  expect(controls).toHaveLength(3480);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(514);
+  expect(added).toHaveLength(519);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     "part-choice/style/corner-radius", "part-picture-answers/style/corner-radius",
     "part-multi-select/style/corner-radius", "part-addon-offer/content/compare-at-price",
+    "part-picture/style/height-on-desktop", "part-group/style/exact-gap",
+    "part-addon-offer/style/badge-colour", "part-addon-offer/style/badge-text-colour", "part-addon-offer/style/whole-amounts",
   ]));
   expect(controls.filter(c => c.label === "")).toHaveLength(58);
 }

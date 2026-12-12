@@ -34,6 +34,17 @@ export const bindings: Record<string, Binding> = {
   [addonContent + "line-under-the-button"]: p13Field("KR6-P13-06", { absentOption: "" }),
   [addonStyle + "price-lines-look"]: p13Field("KR6-P13-07", { absentOption: "Boxed", valueMap: [
     { option: "Boxed", stored: "boxed" }, { option: "Plain lines", stored: "plain" }] }),
+  [addonStyle + "badge-colour"]: {
+    ...p13Field("KR6-P13-04", { colour: "theme-role", absentOption: "Theme: Accent" }), pruneEmpty: true,
+  },
+  [addonStyle + "badge-text-colour"]: {
+    kind: "scalar", owner: "part", forTypes: ["Checkout"], key: "KR7-Y2-03", path: "props.plan_cards_look.badge_text_colour",
+    colour: "theme-role", absentOption: "Automatic", pruneEmpty: true,
+  },
+  [addonStyle + "whole-amounts"]: {
+    kind: "scalar", owner: "part", forTypes: ["Checkout"], key: "KR7-Y2-04", path: "props.plan_cards_look.hide_zero_decimals",
+    absentOption: "Show decimals", valueMap: [{ option: "Hide decimals", stored: true }], pruneEmpty: true,
+  },
   [addonStyle + "skip-as"]: p13Field("KR6-P13-08", { absentOption: "Text link", valueMap: [
     { option: "Text link", stored: "text_link" }, { option: "Button", stored: "button" }] }),
   // The screen pickers list this funnel's screens (or, on the Sections list, the screens of the funnels using the section).

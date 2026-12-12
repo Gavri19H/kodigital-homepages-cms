@@ -2063,6 +2063,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     direction: enumSpec(LEADGEN_STACK_DIRECTIONS),
     mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
+    gap_px: intSpec(0, 160),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
     background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),

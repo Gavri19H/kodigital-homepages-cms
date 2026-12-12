@@ -4,6 +4,7 @@ import { alignment, picture, imageKey, imageField, imageAlt, imageCorners, media
 import { mechanismRows } from "../pending/mechanisms";
 import { pictureWidthBinding } from "../std/M05";
 import { HEIGHT_OWNS, HEIGHT_WIDGET } from "../std/M04";
+import { PICTURE_PX_MAX } from "../../../../../public/leadgen/dynamic/r6-p05/picture-size";
 
 export const entry = "part-picture";
 
@@ -71,6 +72,9 @@ export const bindings: Record<ControlId, Binding> = {
   // The corresponding size widget owns the value for both the chips and number.
   [picture + "/style/exact-width"]: pictureControl("width", "style/exact-width", []),
   [picture + "/style/exact-height"]: pictureControl("height", "style/exact-height", []),
+  [picture + "/style/height-on-desktop"]: imageField("props.dyn.picture.desktop_height_px", {
+    key: "KR7-Y2-01", forTypes: ["ImageBlock"], absentOption: "", number: { min: 1, max: PICTURE_PX_MAX, step: 1 }, pruneEmpty: true,
+  }),
   [picture + "/animation/picture-motion"]: {
     ...imageKey("K7b-03"), absentOption: "None",
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],

@@ -124,6 +124,8 @@ export const bindChartCanvas = `(function () {
           body.studio_canvas = true;
           body.studio_funnel = funnel.value;
           body.studio_variant = version && version.value;
+          body.theme_from = { funnel_public_id: funnel.value };
+          if (body.studio_variant) body.theme_from.variant_public_id = body.studio_variant;
           body.studio_answers = body.sim.answers;
         }
         if (design && design.value) body.design_id = design.value;

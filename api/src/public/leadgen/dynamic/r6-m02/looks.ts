@@ -220,6 +220,7 @@ const textBox = [
 // FULL-INT: regenerated from the merged bindings (P06 headline/text, P10 bars, P11 reviews, P12 loading steps joined).
 export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[])[]>> = {
   "part-bars-chart": [["props.dyn.chart.bar_colour", "props.bars.items"]],
+  "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
   "part-legal": [["props.dyn.stick", "props.dyn.stick.to"]],
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],

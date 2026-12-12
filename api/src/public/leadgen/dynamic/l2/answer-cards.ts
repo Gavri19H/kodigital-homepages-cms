@@ -50,8 +50,14 @@ export function answerCardCss(nodes: unknown): string {
       // The converted inputs are siblings of the hidden native field. Only
       // the single-value proxy takes its preset. Feet and inches keep 80px.
       const width = size.width === "s" ? 84 : size.width === "m" ? 140 : size.width === "l" ? 200 : undefined;
-      if (width && dyn.units && record(dyn.field_appearance).look === "underline") {
-        css += `${root} + .l2-number[data-unit-position=beside] .l2-digits input[data-l2-proxy=value]{flex-basis:${width}px;width:${width}px}`;
+      if (dyn.units && record(dyn.field_appearance).look === "underline") {
+        const digits = root + " + .l2-number[data-unit-position=beside] .l2-digits";
+        if (width) css += `${digits} input[data-l2-proxy=value]{flex-basis:${width}px;width:${width}px}`;
+        // Box height on the hidden source cannot size the converted cm, ft and in inputs.
+        // Remove the ordinary field padding and leading so the line sits just below the digits.
+        const height = size.height === "small" ? 48 : size.height === "medium" ? 56 : size.height === "large" ? 64
+          : size.width === "s" ? 52 : undefined;
+        if (height) css += `${digits} input.lg-input{box-sizing:border-box;height:${height}px;min-height:0;padding-block:0;line-height:1}`;
       }
       continue;
     }
@@ -60,12 +66,33 @@ export function answerCardCss(nodes: unknown): string {
       const width = size.width === "s" ? 140 : size.width === "m" ? 200 : size.width === "l" ? 280 : undefined;
       if (width) css += `${root},${root} select.lg-dropdown{display:block;width:${width}px!important;margin-inline:auto}`;
       // Large box text needs the same breathing room as a 16px label on the large preset.
-      if (size.height === "large") css += `select${root}[data-lg-box-size],${root}[data-lg-box-size] select.lg-dropdown{min-height:calc(1em + 50px)!important;padding-block:0!important}`;
+      if (size.height === "large") {
+        const box = `select${root}[data-lg-box-size]:not([hidden]),${root}[data-lg-box-size] select.lg-dropdown:not([hidden])`;
+        css += `${box}{min-height:calc(1em + 50px)!important;padding-block:0!important}`;
+        // The touch theme uses base-select. Its selected text is a flex item until the
+        // width preset switches it to block. Restore that alignment only for this picker.
+        css += "@media(pointer:coarse){@supports (appearance:base-select) and (not ((-webkit-touch-callout:none) or (font:-apple-system-body))){" +
+          `${box}{display:flex;align-items:center}` +
+          `:is(${box}):is([data-l1-align=centre],[data-l1-align=centre] *){justify-content:center;padding-inline:40px}}}`;
+      }
       continue;
     }
     if (!isChoiceType(node.type) && node.type !== "TwoButtonYesNo") continue;
     const look = record(dyn.choice_look);
     const button = root + " > button[data-lg-choice]";
+    const choices = node.type === "TwoButtonYesNo"
+      ? [{ value: true, style: props.yesStyle }, { value: false, style: props.noStyle }]
+      : Array.isArray(node.choices) ? node.choices : [];
+    // The card's inline choice_text alignment is horizontal for a column of photo
+    // and text. In the right-picture grid that axis is vertical. The shared look
+    // already centres cards with no inline alignment.
+    if (look.look === "picture_right" && (record(props.choice_text).align || choices.some(item => record(record(item).style).align))) {
+      css += `${root}[data-l2-look="picture_right"] > button[data-lg-choice]{align-items:center!important}`;
+    }
+    if (record(dyn.answer_style).look === "round_pop") {
+      // Focus has its own outline. The transparent border must not shrink the photo.
+      css += `${root}[data-r6-answer-look="round_pop"]:not(.lg-error) > button[data-lg-choice][aria-checked="false"]:not(${picked}){border-width:0!important}`;
+    }
     if (look.look === "picture_right" && dyn.answer_media) {
       const media = record(dyn.answer_media);
       const px = sidePicturePixels(media.size);
@@ -76,9 +103,6 @@ export function answerCardCss(nodes: unknown): string {
     const ownSizes: string[] = [];
     const ownMarkers: string[] = [];
     const ownFilled: string[] = [];
-    const choices = node.type === "TwoButtonYesNo"
-      ? [{ value: true, style: props.yesStyle }, { value: false, style: props.noStyle }]
-      : Array.isArray(node.choices) ? node.choices : [];
     for (const item of choices) {
       const choice = record(item);
       const style = record(choice.style);
