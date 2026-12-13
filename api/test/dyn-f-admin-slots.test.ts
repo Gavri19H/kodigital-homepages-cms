@@ -78,12 +78,13 @@ async function page(path: string): Promise<string> {
 // contract theme-templates#A1, L8b-16. Restoring the prior caption and removing its usage style reproduces the old digest (d1474fc1…).
 describe("empty admin registries", () => {
   it.each([
+    // CMS helper loader (PR #270): offers and both auction pages gain one <script src="/agent/widget.js" defer> before </body>; removing it reproduces b131eda8…, dab1614d…, fdd9dbd9….
     // contract scr-offers-list#A1, L9b-18
     // With empty registries the unified list includes the seeded traffic split.
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
-    ["offers", "b131eda8fc4686f60a2f93fb4c98fafde3720e7da74b7cdfe19ed8bbc26fa0d5"],
-    ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
-    [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
+    ["offers", "775c403dd38f261aafe4e5b4acada6f7e0c93b62d357fe92448777a06cfeff13"],
+    ["auction", "156f246164e2134a591bd3c36f1c5d447bbb12468639db1c70b7df665f05f32e"],
+    [auctionPath, "2f56ca1cdcd770e684a9f57d270c36f2e7e5832fe8c895bbd1589a250a91a008"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -271,6 +272,7 @@ it("shows the kind chips and create links on both Offers list entry points", asy
   ] as const;
   kinds.forEach(registerDynOfferKind);
   for (const path of ["offers", "offers/new"]) {
+    // CMS helper loader (PR #270): offers and both auction pages gain one <script src="/agent/widget.js" defer> before </body>; removing it reproduces b131eda8…, dab1614d…, fdd9dbd9….
     // contract scr-offers-list#A1, L9b-18
     const toolbar = miniDocument(await page(path)).querySelector(".lg-offers-toolbar")!;
     const list = "/admin/leadgen/offers";
