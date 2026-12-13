@@ -49,7 +49,7 @@ async function openPage(browser, viewport, { owner }) {
     if (url.pathname === `/assets/admin/conversions/${jsName}`) return route.fulfill({ status: 200, contentType: "text/javascript", body: js });
     if (url.pathname === `/assets/admin/conversions/${cssName}`) return route.fulfill({ status: 200, contentType: "text/css", body: css });
     if (url.pathname === "/api/admin/conversions/people" && request.method() === "GET") {
-      if (!owner) return route.fulfill(json(403, { error: { code: "forbidden", message: "Only the owner can add or remove people." } }));
+      if (!owner) return route.fulfill(json(403, { error: { code: "forbidden", message: "You don't have permission to add or remove people." } }));
       return route.fulfill(json(200, { schema_version: "cms_conversion_people.v1", can_manage: true, people }));
     }
     if (url.pathname === "/api/admin/conversions/people" && request.method() === "POST") {
@@ -115,7 +115,7 @@ try {
     await page.close();
 
     const viewer = await openPage(browser, { width, height }, { owner: false });
-    await viewer.page.getByRole("heading", { name: "Only the owner can add or remove people." }).waitFor();
+    await viewer.page.getByRole("heading", { name: "You don't have permission to add or remove people." }).waitFor();
     assert.equal(await viewer.page.getByRole("button", { name: "Add person" }).count(), 0);
     await viewer.page.screenshot({ path: join(outDir, `people-not-owner-${width}.png`), fullPage: true });
     await noHorizontalScroll(viewer.page, `not owner ${width}`);

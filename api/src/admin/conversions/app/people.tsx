@@ -6,7 +6,7 @@ import { ShellFrame } from "./shell";
 // they are not Core routes, so this screen calls them directly.
 const PEOPLE_PATH = "/api/admin/conversions/people";
 const KODIGITAL_EMAIL = /^[a-z0-9]+(?:[._+-][a-z0-9]+)*@kodigital\.io$/u;
-const OWNER_ONLY = "Only the owner can add or remove people.";
+const OWNER_ONLY = "You don't have permission to add or remove people.";
 
 type Role = "administrator" | "reporter";
 
