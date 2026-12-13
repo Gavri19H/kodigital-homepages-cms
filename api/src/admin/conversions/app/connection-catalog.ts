@@ -941,7 +941,9 @@ export function connectionConfigForSave(adapter: ConnectionAdapter, config: Reco
     const value = next[key];
     if (typeof value !== "string") continue;
     const trimmed = value.trim();
-    next[key] = trimmed === "" && GMAIL_NULLABLE_FIELDS.has(key) ? null : trimmed;
+    // An empty attachment name is left out, so the engine uses its default (*.csv).
+    if (trimmed === "" && key === "attachment_name_pattern") delete next[key];
+    else next[key] = trimmed === "" && GMAIL_NULLABLE_FIELDS.has(key) ? null : trimmed;
   }
   return next;
 }

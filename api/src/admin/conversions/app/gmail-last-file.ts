@@ -57,6 +57,31 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   PROVIDER_UNAVAILABLE: TEMPORARILY_UNAVAILABLE,
   PROVIDER_TIMEOUT: "Google took too long to answer. It will try again on the next check.",
   PROVIDER_RESPONSE_INVALID: "Google gave an unexpected answer. It will try again on the next check.",
+  // Shared with the spreadsheet sources (packages/source-spreadsheet/pull-common.mjs, apps/core/src/source-spreadsheet-pull.mjs).
+  PROVIDER_RATE_LIMITED: "Google is limiting requests; it will try again on the next check.",
+  PROVIDER_ACCESS_DENIED: "Google refused access. Click Sign in with Google again.",
+  PROVIDER_RESOURCE_NOT_FOUND: "Google could not find the email or file. Check the Gmail label and try again.",
+  PROVIDER_REQUEST_REJECTED: "Google refused the request. Check the settings above and save again.",
+  PROVIDER_REDIRECT_DENIED: "Google sent us to another address, which is not allowed. It will try again on the next check.",
+  PROVIDER_RESPONSE_TOO_LARGE: "Google's answer was too large to read. Lower the largest file size or ask the partner for smaller files.",
+  SPREADSHEET_HOST_DENIED: "The address Google gave for the file is not allowed. If it keeps happening, ask an engineer to check the Gmail source.",
+  SPREADSHEET_CONNECTION_NOT_FOUND: "This connection was not found. Refresh the page.",
+  SPREADSHEET_PULL_FAILED: "Reading the mailbox failed. It is tried again on the next check.",
+  SPREADSHEET_PULL_RESULT_INVALID: "Something went wrong on our side while reading the file. If it keeps happening, ask an engineer to check the Gmail source.",
+  SPREADSHEET_PROVIDER_INVALID: "Something went wrong on our side while reading the mailbox. If it keeps happening, ask an engineer to check the Gmail source.",
+  SPREADSHEET_CONFIG_INVALID: "Some settings are not valid. Check the settings above and save again.",
+  SPREADSHEET_RANGE_INVALID: "Some settings are not valid. Check the settings above and save again.",
+  SPREADSHEET_HEADER_MISSING: "The file has no header row at the row number set here. Check the header row.",
+  SPREADSHEET_HEADER_INVALID: "A column name in the header row can't be read. Check the header row.",
+  SPREADSHEET_HEADER_DUPLICATE: "Two columns in the header row have the same name.",
+  SPREADSHEET_ROW_LIMIT: "The file has too many rows to read.",
+  SPREADSHEET_COLUMN_LIMIT: "The file has too many columns to read.",
+  SPREADSHEET_CELL_LIMIT: "The file has too many values to read.",
+  SPREADSHEET_CELL_INVALID: "A value in the file can't be read.",
+  SPREADSHEET_FIELD_TOO_LARGE: "A value in the file is too long to read.",
+  SPREADSHEET_STABLE_ID_COLUMN_MISSING: "The file has no column with the stable record ID name set here.",
+  SPREADSHEET_STABLE_ID_EMPTY: "Some rows in the file have an empty stable record ID.",
+  DUPLICATE_RECORD_ID: "Two rows in the file have the same stable record ID.",
 });
 
 const FAILED_FALLBACK = "The last file could not be read. Check the settings above and try again.";
@@ -71,6 +96,7 @@ function count(value: unknown): string {
 
 function fileSize(value: unknown): string | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  if (value < 1_024) return `${value} bytes`;
   // Under 0.1 MB the size is shown in KB, so a small file never reads "0.0 MB".
   return value < 104_858 ? `${(value / 1_024).toFixed(1)} KB` : `${(value / 1_048_576).toFixed(1)} MB`;
 }
@@ -80,6 +106,12 @@ function when(value: unknown): string {
   if (raw === null) return "—";
   const date = new Date(raw);
   return Number.isNaN(date.getTime()) ? raw : date.toLocaleString();
+}
+
+/** Codes that clear up on their own: retrying is all there is to do. */
+function isTemporaryCode(value: unknown): boolean {
+  return value === "PROVIDER_TIMEOUT" || value === "PROVIDER_RATE_LIMITED"
+    || (typeof value === "string" && value.endsWith("_UNAVAILABLE"));
 }
 
 function errorText(value: unknown): string {
@@ -100,6 +132,9 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     tone = "waiting";
     statusText = "Waiting, will retry";
     detail = "Not enough time in the last check; the file is read on the next one.";
+  } else if ((lastPull.status === "changed" || lastPull.status === "unchanged") && lastPull.notice === "no_new_report_email") {
+    tone = "waiting";
+    statusText = "No new report";
   } else if (lastPull.status === "changed" || lastPull.status === "unchanged") {
     tone = "healthy";
     statusText = "Healthy";
@@ -108,11 +143,13 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     statusText = "Stopped at one email";
     const at = when(lastPull.message_received_at);
     const problem = errorText(lastPull.error_code).replace(/\.$/u, "");
-    detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}. `
-      + (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
+    const advice = isTemporaryCode(lastPull.error_code)
+      ? "Google kept failing for this email; it keeps retrying."
+      : (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
         ? "Fix the problem (for example raise the file size limit) and it is retried, "
         : "Fix the problem and it is retried, ")
-      + "or remove the Gmail label from that email to continue without it.";
+        + "or remove the Gmail label from that email to continue without it.";
+    detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}. ${advice}`;
   } else if (lastPull.status === "failed") {
     tone = "failed";
     statusText = errorText(lastPull.error_code);

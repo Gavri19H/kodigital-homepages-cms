@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import {
   ACTION_SOURCE_OPTIONS,
@@ -740,6 +740,8 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   // Read only from the detail response; a save answer may leave it out.
   const [lastPull, setLastPull] = useState<unknown>(null);
   const id = props.mode.kind === "detail" ? props.mode.id : null;
+  const openId = useRef(id);
+  openId.current = id;
   const load = useCallback(async () => {
     setState("loading");
     try {
@@ -767,10 +769,12 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   useEffect(() => { void load(); }, [load]);
   // The latest-file panel, read again after a save (a save answer may leave last_pull out).
   async function reloadLastPull() {
-    if (id === null) return;
+    const requested = id;
+    if (requested === null) return;
     try {
-      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`));
-      if (isRecord(result)) setLastPull(result.last_pull ?? null);
+      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${requested}`, `${CONNECTIONS_PATH}/${requested}`));
+      // Ignore a late answer for a connection that is no longer the open one.
+      if (openId.current === requested && isRecord(result)) setLastPull(result.last_pull ?? null);
     } catch {
       // Keep the panel as it was; the next page load reads it again.
     }
