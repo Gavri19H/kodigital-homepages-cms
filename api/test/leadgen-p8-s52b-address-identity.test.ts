@@ -183,7 +183,7 @@ async function readStoredContent(env: Env, id: number): Promise<{ components: Re
 const SCRIPT_RE = /<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g;
 
 async function studioPage(env: Env, publicId: string): Promise<string> {
-  const res = await admin.request(`/admin/leadgen/sections/${publicId}/edit`, {}, env);
+  const res = await admin.request(`/admin/leadgen/sections/${publicId}/edit?inspector=1`, {}, env);
   expect(res.status, "studio page status").toBe(200);
   return res.text();
 }

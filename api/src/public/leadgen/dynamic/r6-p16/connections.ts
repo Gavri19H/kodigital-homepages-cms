@@ -1,10 +1,11 @@
+import { connectionScript, keyScript } from "../../../../admin/leadgen/inspector/widgets/r6/p16-bindings";
 import type { UiContext } from "../../../../admin/leadgen/ui";
 import { readConnectorsArea } from "../../../../admin/leadgen/dynamic/l11/routes";
 import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { PRESETS } from "../l11/shared/presets";
 import { loopsTestEndings } from "../l11/server/events";
 import { productOfferKeyListed, vaultList } from "../../../../leadgen/dyn-vault";
-import { control, enc, field, h, linkHere, screens, select, type PageBody, type Scope } from "./context";
+import { control, enc, field, h, inInspector, linkHere, screens, select, type PageBody, type Scope } from "./context";
 import { fieldTag } from "./connector-field";
 
 const screen = screens[2];
@@ -13,7 +14,7 @@ export async function connectionsPage(c: UiContext, scope: Scope): Promise<PageB
   if (!scope.quote) return { html:"<p>No funnel uses this section.</p>" };
   const tabs = ["Amplitude","Facebook","App account"];
   const tab = tabs.find(t => t === c.req.query("tab")) ?? "Facebook";
-  const links = '<nav class="table-actions">' + tabs.map(t => '<a href="' + h(linkHere(c,{tab:t,connector:null})) + '">' + h(t) + '</a>').join(" ") + "</nav>";
+  const links = inInspector(c) ? '' : '<nav class="table-actions">' + tabs.map(t => '<a href="' + h(linkHere(c,{tab:t,connector:null})) + '">' + h(t) + '</a>').join(" ") + "</nav>";
   if (tab === "App account") {
     // A checkout may point straight to an offer or to a split of its own.
     // A version can also select a split independently of its Checkout parts.
@@ -40,25 +41,12 @@ export async function connectionsPage(c: UiContext, scope: Scope): Promise<PageB
     const keys = await vaultList(c.env.DB, {kind:"product_offer",id:selected.id});
     // RULING C-32: the key the checkout reads in the offer's mode (its own "<mode>_app_internal_key", else the shared one).
     const set = productOfferKeyListed(new Set(keys.map(k => k.name)), "app_internal_key", selected.mode);
+    const endpoint = "/api/admin/leadgen/dyn/vault/product_offer/" + enc(selected.id) + "/app_internal_key";
     const key = control(screen,tab,"App internal key");
     return { html:links + '<label>Product offer' + picker + '</label>' + field(key,
       '<p data-key-state>' + (set ? "•••• set" : "No key set") + '</p><form id="p16-key"><input type="password" autocomplete="new-password" aria-label="App internal key" name="key" class="form-input">'
       + '<button type="submit" class="btn btn-primary">' + (set ? "Replace" : "Save key") + '</button><output role="status"></output></form>'),
-      script:`
-var form=document.getElementById('p16-key');
-form.addEventListener('submit',async function (event) {
-  event.preventDefault();
-  var value=form.elements.key.value, status=form.querySelector('output');
-  if (!value || form.inert) return;
-  form.inert=true;
-  try {
-    var reply=await fetch(${jsonForScriptTag("/api/admin/leadgen/dyn/vault/product_offer/" + enc(selected.id) + "/app_internal_key")},{
-      method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:value})});
-    if (!reply.ok) throw new Error('Could not save the app internal key.');
-    form.elements.key.value=''; document.querySelector('[data-key-state]').textContent='•••• set';
-    form.querySelector('button').textContent='Replace'; status.textContent='Saved.';
-  } catch (error) { status.textContent=error.message; } finally { form.inert=false; }
-});` };
+      panel:{ endpoint }, script:keyScript(jsonForScriptTag(endpoint)) };
   }
   const area = await readConnectorsArea(c.env.DB,scope.quote.id);
   if (!area) throw new Error("Could not read this funnel’s connections.");
@@ -78,23 +66,10 @@ form.addEventListener('submit',async function (event) {
     + (custom ? '<option data-insp-custom-kept value="' + h(value) + '" title="' + h(value) + '" selected disabled>Custom (kept)</option>' : '')
     + '</select>' + (custom ? '<output>' + h(value) + '</output>' : '') :
     '<input class="form-input" type="text" aria-label="Test email endings" name="setting" value="' + h(value ? loopsTestEndings(value).join(", ") : "") + '" placeholder="@test.com, @example.com">';
+  const endpoint = "/api/admin/leadgen/dyn/r6-p16/quotes/" + enc(scope.quote.public_id) + "/connectors/" + enc(selected.id);
+  const key = facebook ? "api_version" : "test_address_pattern";
+  const tag = await fieldTag(value);
   return { html:intro + '<form id="p16-connection">' + field(item,input) + '<button type="submit" class="btn btn-primary">Save</button> <output role="status"></output></form>',
-    script:`
-var form=document.getElementById('p16-connection'), saved=${jsonForScriptTag(baseline)}, displayed=form.elements.setting.value;
-var tag=${jsonForScriptTag(await fieldTag(value))};
-form.addEventListener('submit',async function (event) {
-  event.preventDefault();
-  var entered=form.elements.setting.value, value=entered.trim(), status=form.querySelector('output');
-  if (form.inert) return;
-  if (entered===displayed || value===saved) { status.textContent='No changes to save.'; return; }
-  form.inert=true;
-  try {
-    var url=${jsonForScriptTag("/api/admin/leadgen/dyn/r6-p16/quotes/" + enc(scope.quote.public_id) + "/connectors/" + enc(selected.id))};
-    var body={}; body[${jsonForScriptTag(facebook ? "api_version" : "test_address_pattern")}]=value || null;
-    var reply=await fetch(url,{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json','If-Match':tag},body:JSON.stringify(body)});
-    if (!reply.ok) throw new Error((await reply.json()).error || 'Could not save the connection.');
-    tag=reply.headers.get('ETag');
-    saved=value; displayed=value; form.elements.setting.value=value; status.textContent='Saved.';
-  } catch (error) { status.textContent=error.message; } finally {form.inert=false;}
-});` };
+    panel:{ endpoint, baseline, tag, key },
+    script:connectionScript(jsonForScriptTag(endpoint), jsonForScriptTag(baseline), jsonForScriptTag(tag), jsonForScriptTag(key)) };
 }

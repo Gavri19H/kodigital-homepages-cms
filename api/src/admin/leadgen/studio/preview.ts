@@ -60,26 +60,33 @@ export function previewRequestBody(opts: {
   return body;
 }
 
-export const module: StudioModule = {
+export const module = {
   key: "preview",
   region: "top",
-  html: () => `<div class="studio-preview-controls">
-    <label class="studio-preview-in studio-chip-fit" title="Preview in">Preview in <select class="studio-chip-fit" data-preview-in aria-label="Preview in" title="Preview in"></select></label>
+  html: (_ctx, menu?: { chip: string; actions: string }) => `<div class="studio-preview-controls">
+    <details class="builder-menu builder-context">
+      <summary title="Section actions and preview settings">${menu?.chip ?? "Preview settings"} ⋯</summary>
+      <div class="builder-pop">
+        ${menu?.actions ?? ""}
+        <button type="button" class="studio-chip-fit studio-preview-edit" title="Edit on canvas">Edit on canvas</button>
+        <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a quote"></select></label>
+        <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
+        <label>Funnel version <select data-preview-version disabled></select></label>
+        <label><input type="checkbox" data-preview-frame title="Show funnel layout" checked> Page frame</label>
+        <button type="button" data-studio-overlay-toggle aria-pressed="false" class="studio-chip-fit" title="Offer mapping overlay">Mapping on canvas</button>
+        <div><button type="button" data-preview-refresh class="studio-chip-fit" title="Refresh preview">Refresh</button>
+        <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
+      </div>
+    </details>
+    <span class="builder-spacer"></span>
+    <label class="studio-preview-in studio-chip-fit">Preview in: <select id="lg-preview-theme" data-studio-preview-theme aria-label="Preview theme: choose a theme"><option value="">Funnel theme</option></select></label>
     <div class="studio-preview-device" role="group" aria-label="Device">
-      <span>Device</span>
-      <button type="button" class="studio-preview-phone studio-chip-fit" data-preview-device="mobile" aria-pressed="true" title="Phone">Phone</button>
-      <button type="button" class="studio-preview-desktop studio-chip-fit" data-preview-device="desktop" aria-pressed="false" title="Desktop">Desktop</button>
+      <button type="button" data-preview-device="mobile" data-canvas-viewport="mobile" aria-pressed="true" class="studio-chip-fit" title="Phone">Phone</button>
+      <button type="button" data-preview-device="desktop" data-canvas-viewport="desktop" aria-pressed="false" class="studio-chip-fit" title="Desktop">Desktop</button>
     </div>
-    <label class="studio-preview-in studio-chip-fit">Site branding <select class="studio-chip-fit" data-preview-site disabled></select></label>
-    <label class="studio-preview-in studio-chip-fit">Funnel version <select class="studio-chip-fit" data-preview-version disabled></select></label>
-    <label class="studio-chip-fit"><input type="checkbox" data-preview-frame checked> Show the page frame (header, footer)</label>
-    <input type="button" class="studio-chip-fit" data-preview-refresh value="Refresh" title="Refresh">
-    <input type="button" class="studio-chip-fit" data-preview-open value="Open in a new tab" title="Open in a new tab" disabled>
-    <button type="button" class="studio-preview-play studio-chip-fit" title="Play">Play</button>
-    <button type="button" class="studio-preview-edit studio-chip-fit" title="Edit on canvas">Edit on canvas</button>
-    <label class="studio-preview-in studio-chip-fit">Jump to screen <select class="studio-chip-fit" data-preview-screen disabled></select></label>
+    <label hidden>Jump to screen <select data-preview-screen disabled></select></label>
     <span class="studio-chip-fit" data-preview-status role="status"></span>
-    <button type="button" class="studio-chip-fit" data-preview-retry title="Retry" hidden>Retry</button>
+    <button type="button" data-preview-retry hidden class="studio-chip-fit" title="Retry">Retry</button>
   </div>
   <div class="studio-preview-surface" hidden>
     <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin"></iframe>
@@ -100,6 +107,9 @@ export const module: StudioModule = {
     var buildBody = ${embedFn(previewRequestBody)};
     var themeChoices = ${embedFn(previewThemeChoices)};
     var picker = root.querySelector('[data-preview-in]');
+
+    var themePicker = root.querySelector('[data-studio-preview-theme]');
+    var designPicker = document.getElementById('lg-preview-design');
     var devices = root.querySelectorAll('[data-preview-device]');
     var site = root.querySelector('[data-preview-site]');
     var variant = root.querySelector('[data-preview-version]');
@@ -128,9 +138,8 @@ export const module: StudioModule = {
     var selectingPreview = false;
     var playControls = document.querySelector('[data-play-controls]');
     if (playControls) {
-      var help = playControls.querySelector('p');
       playControls.appendChild(screen.parentNode);
-      if (help) playControls.appendChild(help);
+      screen.parentNode.hidden = false;
     }
 
     // The editable canvas owns its document and drag/inline-edit listeners.
@@ -162,6 +171,11 @@ export const module: StudioModule = {
         image.removeAttribute('data-l9-src');
       });
     }
+    function setDevice() {
+      if (editor) editor.parentNode.setAttribute('data-device', viewport);
+      if (editorFrame) editorFrame.setAttribute('data-canvas-frame-viewport', viewport);
+    }
+    setDevice();
     function fitCanvas() {
       var frame = surface.hidden ? editorFrame : canvas;
       if (!frame || !frame.offsetWidth) return;
@@ -303,6 +317,31 @@ export const module: StudioModule = {
       var chosen = Array.prototype.find.call(select.querySelectorAll('option'), function (o) { return o.value === value; });
       select.setAttribute('title', chosen ? chosen.textContent : '');
     }
+    // The empty option inherits the current version's theme. Label it without
+    // selecting an override or dispatching a change to the section owner.
+    function showThemeName() {
+      if (!themePicker || !themePicker.firstChild) return;
+      var owner = structure && structure.funnels.find(function (row) { return row.public_id === picker.value; });
+      var version = owner && (owner.variants || []).find(function (row) { return row.public_id === variant.value; });
+      var themeId = version && version.frame_overrides_json && version.frame_overrides_json.theme_id ||
+        owner && owner.theme_json && owner.theme_json.theme_id;
+      var inherited = themeId && Array.prototype.find.call(themePicker.querySelectorAll('option'), function (option) {
+        return option.value === themeId;
+      });
+      themePicker.firstChild.textContent = inherited ? inherited.textContent : 'Funnel theme';
+      titleChoice(themePicker);
+      var label = document.querySelector('[data-theme-name]');
+      if (label) {
+        var name = themePicker.getAttribute('title') || themePicker.firstChild.textContent;
+        label.textContent = '· ' + name;
+        label.setAttribute('title', name);
+      }
+    }
+    if (themePicker) {
+      themePicker.addEventListener('change', showThemeName);
+      if (typeof MutationObserver === 'function') new MutationObserver(showThemeName).observe(themePicker, { childList: true });
+      showThemeName();
+    }
     function setChoices(select, rows, value, placeholder) {
       select.textContent = '';
       function add(id, label) {
@@ -346,6 +385,8 @@ export const module: StudioModule = {
             try { body.studio_answers = JSON.parse(samples.value); } catch (_) {}
           }
         }
+        if (themePicker && themePicker.value) body.theme_id = themePicker.value;
+        if (designPicker && designPicker.value) body.design_id = designPicker.value;
         if (id) body.section_public_id = id;
         body.headline = section.headline_text;
         body.subheadline = section.subheadline_text;
@@ -439,7 +480,9 @@ export const module: StudioModule = {
         });
       });
       var options = themeChoices(catalogue.quotes, catalogue.groups).map(function (choice) {
-        return { value: choice.funnelPublicId, label: choice.label };
+        var pieces = choice.label.split(' · ');
+        var label = pieces.length === 2 && pieces[1].indexOf(pieces[0]) === 0 ? pieces[1] : choice.label;
+        return { value: choice.funnelPublicId, label: label };
       });
       var placed = '';
       usage.forEach(function (row) {
@@ -532,6 +575,7 @@ export const module: StudioModule = {
       refresh(0);
       message('Loading preview…', false);
       structure = null;
+      showThemeName();
       savedSiteUnavailable = false;
       detailWarning = '';
       screenWarning = '';
@@ -566,6 +610,7 @@ export const module: StudioModule = {
         var activation = replies[0];
         savedSiteUnavailable = !activation && !!pick.site;
         structure = replies[1];
+        showThemeName();
         var sites = activation ? activation.sites : [];
         var enabled = sites.filter(function (s) { return s.enabled; });
         var defaultSite = (byOperator || !funnel.placement) && enabled.length === 1 ? enabled[0].site_id : '';
@@ -599,7 +644,11 @@ export const module: StudioModule = {
         if (ticket === contextVersion) message('Could not load the saved funnels.', true);
       });
     }
+    function changeLook() { returnToPreview(); refresh(0); }
+    if (themePicker) themePicker.addEventListener('change', changeLook);
+    if (designPicker) designPicker.addEventListener('change', changeLook);
     picker.addEventListener('change', function () {
+      if (themePicker) themePicker.value = '';
       operatorPicked = true;
       showPreview(true);
       selectFunnel(true, '');
@@ -607,6 +656,7 @@ export const module: StudioModule = {
     });
     variant.addEventListener('change', function () {
       pick.variant = variant.value;
+      showThemeName();
       if (studio.previewContextChanged) studio.previewContextChanged();
       titleChoice(variant);
       remember();
@@ -632,17 +682,12 @@ export const module: StudioModule = {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-preview-device') === viewport));
       button.addEventListener('click', function () {
         pick.device = viewport = button.getAttribute('data-preview-device');
+        setDevice();
         remember();
         Array.prototype.forEach.call(devices, function (other) { other.setAttribute('aria-pressed', String(other === button)); });
         showPreview(true);
         refresh(0);
       });
-    });
-    root.querySelector('.studio-preview-play').addEventListener('click', function () {
-      var tab = document.querySelector('[data-studio-drawer-tab="preview"]');
-      var frame = document.getElementById('lg-preview-frame');
-      if (tab) tab.click();
-      if (frame) frame.focus();
     });
     root.querySelector('[data-preview-refresh]').addEventListener('click', function () { returnToPreview(); loadChoices(); });
     open.addEventListener('click', function () {
@@ -692,4 +737,4 @@ export const module: StudioModule = {
     studio.on('saved', loadChoices);
     loadChoices();
   }});`,
-};
+} satisfies StudioModule;

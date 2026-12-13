@@ -151,7 +151,25 @@ for (const withOther of [false, true]) {
     if (withOther) (copy.part.props ??= {}).other = authoredOther();
     const saved = JSON.stringify(copy.part);
     const ui = openStudio(copy);
-    expect(ui.list.querySelectorAll("[data-choice-row]")).toHaveLength(copy.part.choices!.length);
+    const rows = ui.list.querySelectorAll("[data-choice-row]");
+    expect(rows).toHaveLength(copy.part.choices!.length);
+    for (const row of rows) {
+      expect(row.querySelectorAll("[data-answer-more]")).toHaveLength(1);
+      const more = row.querySelector("[data-answer-more]")!;
+      expect(more.hasAttribute("open")).toBe(false);
+      expect(more.querySelector("summary")!.textContent).toBe("More");
+      expect(more.querySelector('[data-choice-field="label"]')).toBeNull();
+      expect(more.querySelector('[data-choice-field="value"]')).toBeTruthy();
+      const picker = row.querySelector("[data-emoji-picker]");
+      if (picker) {
+        const palette = row.querySelector(".lg-choice-emoji-palette")!;
+        expect(palette.hidden).toBe(true);
+        picker.click();
+        expect(palette.hidden).toBe(false);
+        picker.click();
+        expect(palette.hidden).toBe(true);
+      }
+    }
     if (type === "ImageCardAnswerGrid") {
       const image = copy.part.choices![0]!.imageMediaId;
       expect(image).toMatch(/\.png$/);

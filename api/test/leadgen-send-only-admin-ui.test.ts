@@ -611,7 +611,7 @@ async function seedAuction(): Promise<{ sdb: SqliteDb; env: Env; auctionPub: str
 }
 
 async function bootRules(s: Awaited<ReturnType<typeof seedAuction>>): Promise<Booted> {
-  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit`, {}, s.env);
+  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit?inspector=1`, {}, s.env);
   expect(res.status).toBe(200);
   const html = await res.text();
   const doc = miniDocument(html);

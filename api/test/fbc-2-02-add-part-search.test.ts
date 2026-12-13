@@ -152,6 +152,16 @@ function mountParts(quoteId: number | null = null) {
 }
 
 describe("the rendered Parts tab", () => {
+  it("offers the two alternate tile insertions without a search", () => {
+    const { root, studio } = mountParts();
+    for (const [id, type] of [["part-icon-cards", "IconCardAnswerGrid"], ["part-spacer", "Spacer"]]) {
+      const tile = root.querySelector('[data-part-id="' + id + '"]')!;
+      expect(tile.getAttribute("draggable")).toBe("true");
+      tile.click();
+      expect(studio.insert.mock.calls.at(-1)?.[0]).toBe(type);
+    }
+  });
+
   it("mounts in the left Studio module when Inspector V2 is enabled", () => {
     const view = {
       public_id: null, section_name: "New section", status: "draft", activity: "", vertical: "",

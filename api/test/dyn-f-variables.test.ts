@@ -258,7 +258,7 @@ describe("GET dynamic variables", () => {
       lane: "f", key: "copy", target: { kind: "section" }, tab: "content", title: "Copy",
       html: () => '<input id="copy">' + renderVarPickerButton("copy"), script: VAR_PICKER_SCRIPT,
     });
-    const html = await page(sqlite, "/admin/leadgen/sections/new");
+    const html = await page(sqlite, "/admin/leadgen/sections/new?inspector=1");
     const scripts = Array.from(html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi))
       .filter(match => !match[0].includes('type="application/json"')).map(match => match[1]!);
     expect(scripts.some(script => script.includes(VAR_PICKER_SCRIPT))).toBe(true);

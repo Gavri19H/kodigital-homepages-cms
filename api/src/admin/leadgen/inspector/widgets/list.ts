@@ -621,9 +621,6 @@ registerInspectorWidget({
     return keys.length === Object.keys(right).length && keys.every(function (key) { return own(right, key) && right[key] === left[key]; });
   }
   function tapOrder(record, slot, host, ctx) {
-    // R5-REV-A: the "Ranked list · multi-choice answer" picker is drawn inside this widget; the covered
-    // catalogue row would be a second, empty copy of it.
-    Object.keys(ctx.covered || {}).forEach(function (id) { ctx.covered[id].hidden = true; });
     var engineOwner = sessions[ctx.owner] && sessions[ctx.owner].owner;
     var storedOrder = readPath(record, TAP_ORDER);
     var storedRows = readPath(record, TAP_ROWS);
@@ -637,6 +634,11 @@ registerInspectorWidget({
       if (previous.original === original) return;
       if (previous.edited && engineOwner && record !== engineOwner.record) return;
     }
+    // In Studio the answer gets its own addressable field. Standalone widgets
+    // keep the single picker inline with the order chips.
+    var answerId = ctx.controlId.replace(/ranked-list-order$/, 'ranked-list-multi-choice-answer');
+    var answerField = slot.closest('[data-builder-studio]') && ctx.covered && ctx.covered[answerId];
+    Object.keys(ctx.covered || {}).forEach(function (id) { ctx.covered[id].hidden = true; });
     slot.listDraft = null;
     host.textContent = '';
     if ((storedOrder !== undefined && (typeof storedOrder !== 'string' || storedOrder.indexOf('answer:') !== 0)) ||
@@ -659,8 +661,8 @@ registerInspectorWidget({
     chips.setAttribute('role', 'group');
     chips.setAttribute('aria-label', 'Ranked list · order');
     host.appendChild(chips);
-    var body = document.createElement('div');
-    host.appendChild(body);
+    var body = answerField || document.createElement('div');
+    if (!answerField) host.appendChild(body);
     function drawChips() {
       chips.textContent = '';
       TAP_CHOICES.forEach(function (label, at) {
@@ -677,6 +679,7 @@ registerInspectorWidget({
     }
     function drawBody() {
       body.textContent = '';
+      if (answerField) answerField.hidden = draft.way !== 1;
       if (draft.way !== 1) return;
       load();
       var answerBox = document.createElement('label');

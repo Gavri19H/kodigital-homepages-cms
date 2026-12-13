@@ -353,8 +353,10 @@ describeDb("leadgen shell routes (01 §5.2 / 03 §9)", () => {
         expect(html, `${path} must link ${tabPath}`).toContain(`href="${tabPath}"`);
       }
       expect(html).toContain(`href="${path}" class="leadgen-tab active"`);
-      // Shared anatomy on every tab: toolbar + empty-state (empty DB)
-      expect(html).toContain('class="toolbar"');
+      // Shared list header, results chip, rows and empty state.
+      expect(html).toContain('class="builder-head"');
+      expect(html).toContain('<span class="lg-chip">0 results</span>');
+      expect(html).toContain('data-builder-rows');
       expect(html).toContain('class="empty-state"');
       if (path === "/admin/leadgen/offers") {
         // Phase-4 Stage B2: the Offers tab is LIVE — an ENABLED Create

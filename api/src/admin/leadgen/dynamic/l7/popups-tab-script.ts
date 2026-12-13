@@ -13,7 +13,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var url = '/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(quote);
   var editor = document.querySelector('#lg-quote-editor');
   var funnel = editor && editor.getAttribute('data-funnel-public-id');
-  var studioContext = '&inspector=2&quote_id=' + encodeURIComponent(quote)
+  var studioContext = '&quote_id=' + encodeURIComponent(quote)
     + (funnel ? '&funnel=' + encodeURIComponent(funnel) : '');
   var fields = root.querySelector('[data-l7-fields]');
   var rows = root.querySelector('[data-l7-rows]');
@@ -376,7 +376,6 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   function renderEditLink(slot, rule) {
     slot.textContent = '';
     if (!rule.id || !rule.popup || slot.getAttribute('data-l7-saved-popup') !== rule.popup) return;
-    // The section library's Edit link (ui-sections.ts:360) opens the Studio route in ui.ts:341.
     var link = append(slot, 'a', 'Edit this pop-up ›');
     link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(rule.popup)
       + '/edit?popup_rule=' + encodeURIComponent(rule.id) + studioContext);

@@ -1052,8 +1052,8 @@ describeDb("Offer editor — the control, its copy, and what it can honestly say
     const box = fieldset(html);
     expect(box.slice(0, box.indexOf(">"))).not.toContain("hidden");
     expect(box).toContain("Fire a Facebook event on every click of this offer");
-    expect(box).toContain("in the visitor's browser (the Facebook pixel) AND sends the same event from the server");
-    expect(box).toContain("the click's bid × the multiplier below, or the fixed value");
+    expect(box).toContain("Every click · Pixel + server · Shared event ID");
+    expect(box).toContain("Bid × multiplier or fixed value");
     expect(box).not.toContain("at most once per funnel visit per offer");
     expect(box).toContain('name="clickout_meta_value_multiplier"');
     expect(box).toContain('name="clickout_meta_dataset_id"');
@@ -1069,7 +1069,7 @@ describeDb("Offer editor — the control, its copy, and what it can honestly say
     const h = newHarness();
     const { offerPublicId } = seedOffer(h.sdb);
     const box = fieldset(await editorHtml(h, offerPublicId));
-    expect(box).toContain("Meta still counts these events");
+    expect(box).toContain("Test events count in Meta");
     expect(box).not.toContain("not used for optimisation");
   });
 
@@ -1134,8 +1134,8 @@ describeDb("Offer editor — the control, its copy, and what it can honestly say
     const h = newHarness();
     const { offerPublicId } = seedOffer(h.sdb);
     const box = fieldset(await editorHtml(h, offerPublicId));
-    expect(box).toContain("every click of a CPC offer is booked as revenue (in the dashboard and in LeadGen reporting) whether this is on or off");
-    expect(box).toContain("This switch only controls the Facebook event.");
+    expect(box).toContain("All CPC clicks count as revenue");
+    expect(box).toContain("Facebook only");
     expect(box).not.toContain("media signal");
     expect(box).not.toContain("not a conversion here");
     expect(box).not.toContain("does not use, Admin → Conversions");

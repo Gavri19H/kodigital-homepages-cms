@@ -204,7 +204,7 @@ function hrefWith(current: URLSearchParams, set: Record<string, string>): string
 // The control: "‹", the date button, "›", and the (hidden) panel.
 // `current` is the page's own query string, so the links keep search and
 // filters.
-export function renderDateWindowControl(w: DateWindow, current: URLSearchParams): string {
+export function renderDateWindowControl(w: DateWindow, current: URLSearchParams, builder = false): string {
   const prev = shiftDateWindow(w, -1);
   const next = shiftDateWindow(w, 1);
   const prevHtml = `<a class="btn btn-secondary btn-sm lg-dw-arrow" href="${escapeHtml(hrefWith(current, prev))}" aria-label="Previous period" data-lg-dw-prev>‹</a>`;
@@ -218,7 +218,7 @@ export function renderDateWindowControl(w: DateWindow, current: URLSearchParams)
     return `<a class="${cls}" href="${escapeHtml(hrefWith(current, { range: p.key }))}" data-lg-dw-preset="${p.key}"${current_}>${escapeHtml(p.label)}</a>`;
   }).join("");
   return `<div class="lg-dw" data-lg-dw data-lg-dw-today="${escapeHtml(w.today)}" data-lg-dw-max-days="${MAX_DATE_WINDOW_DAYS}">
-    ${prevHtml}<button type="button" class="lg-dw-toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="lg-dw-panel" aria-label="Dates: ${escapeHtml(w.label)}" data-lg-dw-toggle><span class="lg-dw-label">${escapeHtml(w.label)}</span><span class="lg-dw-caret" aria-hidden="true">▾</span></button>${nextHtml}
+    ${prevHtml}<button type="button" class="lg-dw-toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="lg-dw-panel" aria-label="Dates: ${escapeHtml(w.label)}" data-lg-dw-toggle><span class="lg-dw-label">${escapeHtml(w.label)}</span>${builder ? " " : ""}<span class="lg-dw-caret" aria-hidden="true">▾</span></button>${nextHtml}
     <div class="lg-dw-panel" id="lg-dw-panel" role="dialog" aria-label="Choose dates" data-lg-dw-panel hidden>
       <div class="lg-dw-presets">${presets}</div>
       <div class="lg-dw-dates">

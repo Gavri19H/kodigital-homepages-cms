@@ -64,10 +64,13 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7 V1 adds 42 opt-in question, button and pop-up controls.
   // R7 V2 adds a Button pulse period, 20 rank colours and 24 other local overrides.
   // R7 V3 adds 15 chart and loader settings and 9 add-on settings.
-  expect(controls).toHaveLength(3591);
+  // R7 FB4 adds four optional sheet defaults to the theme.
+  expect(controls).toHaveLength(3595);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(630);
+  expect(added).toHaveLength(634);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
+    "theme-popups/pop-up-frame/sheet-font", "theme-popups/pop-up-frame/backdrop-fade",
+    "theme-popups/pop-up-frame/sheet-slides-up", "theme-popups/pop-up-frame/sheet-slides-down",
     "part-button/style/disabled-fill", "part-number/style/switch-order", "screen-settings/look/sheet-font",
     "part-button/animation/pulse-period", "part-reviews/style/more-style/star-colour",
     "part-ring-loader/style/exact-number-size", "part-line-chart/content/fixed-bottom-labels",
@@ -149,6 +152,13 @@ function changeLabel(file: string, before: string, after: string): void {
 // pre-existing row must still match exactly, including the nested settings.
 function withContentAdditions(control: CatalogueControl): CatalogueControl {
   const { id } = control;
+  if (id === "part-line-chart/content/fixed-bottom-labels" && control.placeholder === "One per point, one per line. Leave blank for the automatic labels.") {
+    return { ...control, placeholder: "One per point, separated by commas or new lines. Leave blank for automatic labels." };
+  }
+  if (id === "part-text/style/alignment" && !control.options?.some(o => o.label === "Inherit")) {
+    expect(control.drawn).toBe("Left");
+    return { ...control, drawn: "Inherit", options: [{ label: "Inherit", isNew: false }, ...control.options!] };
+  }
   const choice = id.endsWith("/animation/how-it-appears") &&
     !/^part-(answer-toast|popup|exit-offer|create-account)\//.test(id) && control.options?.some(o => o.label === "Fade up")
     ? [3, "Fade down"] as const

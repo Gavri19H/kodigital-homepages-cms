@@ -201,7 +201,7 @@ async function getHtml(env: Env, path: string, expectedStatus = 200): Promise<st
 }
 
 async function studioPage(env: Env, publicId: string): Promise<string> {
-  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit`);
+  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit?inspector=1`);
 }
 
 const SCRIPT_RE = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
@@ -1139,7 +1139,7 @@ describeDb("R4a E3-NEW-6 — theme rename (server already supported PATCH {name}
   it("the themes manager PAGE now ships an editable name input (fail-before: the name was a static, non-interactive <div>) wired to the SAME patchTheme() every other control here uses", async () => {
     const { env } = newHarness();
     const theme = await createTheme(env, "Editable Name Theme");
-    const html = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const html = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     expect(html).toMatch(new RegExp(`<input type="text" id="tm-theme-name" class="tm-name-input" data-tm-name data-theme-id="${theme.id}" value="Editable Name Theme"`));
     const scripts = extractScripts(html);
     const script = scripts.find((s) => s.includes("wireNameInput"))!;

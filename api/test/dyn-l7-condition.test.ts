@@ -183,7 +183,7 @@ describe("Pop-ups tab trigger pickers", () => {
     return ((await response.json()) as { rules: PopupRule[] }).rules;
   }
   async function openTab() {
-    const response = await request("/admin/leadgen/quotes/" + publicId + "/edit");
+    const response = await request("/admin/leadgen/quotes/" + publicId + "/edit?inspector=1");
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html.split(RULES_BUILDER_SCRIPT)).toHaveLength(2);

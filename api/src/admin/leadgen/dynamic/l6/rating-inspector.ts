@@ -21,7 +21,7 @@ function select(key: string, label: string, choices: ReadonlyArray<readonly [str
     <select class="form-input" id="${id}-${key}">${options}</select></div>`;
 }
 
-// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 function ratingScript(v2: boolean): string {
   return `(function () {
   'use strict';

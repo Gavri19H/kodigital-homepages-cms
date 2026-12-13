@@ -88,7 +88,7 @@ for (const rule of Object.keys(messages) as Rule[]) {
       const message = row.locator(".lg-problem-msg");
       await expect(message).toContainText(messages[rule]);
       if (live && !blocked && rule !== "popup_never_opens") await expect(message).toContainText("Old finding on a live funnel: ");
-      const suffix = rule === "raw_code" ? "?inspector=2&q=copy&tab=content" : blocked ? "?inspector=2&q=pay&tab=content" : "";
+      const suffix = rule === "raw_code" ? "?q=copy&tab=content" : blocked ? "?q=pay&tab=content" : "";
       const fix = `/admin/leadgen/sections/${target.public_id}/edit${suffix}`;
       await expect(row.getByRole("link", { name: "Edit Section" })).toHaveAttribute("href", fix);
       const chip = blocked ? "Blocked (1 error)" : live && rule === "popup_never_opens" ? "Ready (2 warnings)" : "Ready (1 warning)";

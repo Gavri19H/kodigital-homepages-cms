@@ -39,10 +39,10 @@ it("exports the event and global names used across dynamic lanes", () => {
 });
 
 it("keeps the complete Studio page byte-identical when providers return no fields", async () => {
-  const original = await page(db, newPage);
+  const original = await page(db, newPage + "?inspector=1");
   const fields = vi.fn(async () => []);
   registerDynRuleFieldProvider({ lane: "l1", fields });
-  expect(Buffer.from(await page(db, newPage + "?quote_id=17")).equals(Buffer.from(original))).toBe(true);
+  expect(Buffer.from(await page(db, newPage + "?inspector=1&quote_id=17")).equals(Buffer.from(original))).toBe(true);
   expect(fields).toHaveBeenCalledWith({ db: expect.anything(), quoteId: 17 });
 });
 
@@ -112,7 +112,7 @@ it("picks, saves and reopens provider values on show-when, required-when and Con
   for (const lane of ["l9", "l1"] as const) {
     registerDynServerRuleEvaluator({ lane, prefix: "dyn:" + lane + ":", value: () => undefined });
   }
-  const ui = picker(await page(db, newPage + "?quote_id=17"));
+  const ui = picker(await page(db, newPage + "?inspector=1&quote_id=17"));
   const question = { ...target };
   ui.nodes.push(question);
   ui.select(question);
@@ -157,7 +157,7 @@ it("picks, saves and reopens provider values on show-when, required-when and Con
     })]),
     continue_visible_when: { when: startTime.internal_field, op: "gte", value: 930 },
   });
-  const reopened = picker(await page(db, "/admin/leadgen/sections/" + created.json.public_id + "/edit" + ui.reopen()));
+  const reopened = picker(await page(db, "/admin/leadgen/sections/" + created.json.public_id + "/edit" + ui.reopen() + "&inspector=1"));
   reopened.select(reopened.nodes.find(n => n.question_id === target.question_id)!);
   expect(surfaces.map(surface => reopened.control(surface, "when").value)).toEqual([purchased.internal_field, plan.internal_field, startTime.internal_field]);
   expect(reopened.control("cond", "value-enum").value).toBe("false");

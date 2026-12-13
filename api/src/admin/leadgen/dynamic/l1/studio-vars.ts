@@ -173,7 +173,7 @@ const PREVIEW_CHIPS = `
     });
   }`;
 
-// X5 (M5 red line): v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5 (M5 red line): v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 // FULL-INT3: the X7 "+ Value" / "Format of a value…" decorator rides v2 only.
 function groupScript(key: "vars" | "vars_section", v2: boolean): string {
   const script = VAR_PICKER_SCRIPT + `
@@ -269,7 +269,10 @@ ${v2 ? `      for (var n = 2, base = id; document.getElementById(id); n++) id = 
     button.setAttribute('aria-expanded', 'false');
     button.textContent = '+ Variable';
     if (section || name !== null) field.setAttribute('data-l1-variable-field', '');
-    field.insertAdjacentElement('afterend', button);
+${v2 ? `    var answerRow = field.closest('[data-choice-row],[data-other-row]');
+    var tools = answerRow && answerText(field) && answerRow.querySelector('[data-answer-format]');
+    if (tools) tools.appendChild(button);
+    else ` : "    "}field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
 ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
     else if (section) valueLabel(button, function () { return showFormat(field) || sectionPanelPair(field, 'format'); });
@@ -315,7 +318,7 @@ ${v2 ? `  }
         + '[data-insp-control$="/content/values-from-answers/btns-1"]');
       var target = row && Array.prototype.filter.call(row.querySelectorAll('button'), function (el) {
         var words = el.textContent.trim();
-        return !el.disabled && (which === 'format' ? words.indexOf('Format of a value') === 0 : words === '+ Value');
+        return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
       })[0];
       if (target) target.click();
       return !!target;
@@ -357,7 +360,8 @@ ${v2 ? `  }
     else parent.appendChild(el);
   }
   function valueLabel(button, format) {
-    button.textContent = '+ Value';
+    button.textContent = '{+}';
+    button.setAttribute('aria-label', 'Insert value');
     button.setAttribute('data-l1-value-button', '');
     if (button.l1Format) return;
     // A copied button (a widget redrawing its row from markup) brings a copy of the pair's second button along.
@@ -368,7 +372,8 @@ ${v2 ? `  }
     el.setAttribute('type', 'button');
     el.className = 'btn btn-secondary btn-sm';
     el.setAttribute('data-l1-format-button', '');
-    el.textContent = 'Format of a value\u2026';
+    el.textContent = 'Format';
+    el.setAttribute('aria-label', 'Format value');
     el.hidden = button.hidden;
     placeAfter(button, el);
     button.l1Format = el;
@@ -384,7 +389,7 @@ ${v2 ? `  }
     if (!format) return;
     var off = !!button.disabled;
     if (format.disabled !== off) format.disabled = off;
-    var reason = button.getAttribute('title');
+    var reason = off ? button.getAttribute('title') : null;
     if (reason === null) { if (format.hasAttribute('title')) format.removeAttribute('title'); }
     else if (format.getAttribute('title') !== reason) format.setAttribute('title', reason);
   }
@@ -418,7 +423,7 @@ ${v2 ? `  }
     Array.prototype.forEach.call(document.querySelectorAll('button[data-dyn-var-target]'), function (button) {
       if (button.l1Format || ownPickers.indexOf(button) !== -1) return;
       var words = button.textContent.trim();
-      if (words !== '+ Variable' && !(words === '+ Value' && button.hasAttribute('data-l1-value-button'))) return;
+      if (words !== '+ Variable' && !button.hasAttribute('data-l1-value-button')) return;
       valueLabel(button, function () { return formatOwnPicker(document.getElementById(button.getAttribute('data-dyn-var-target'))); });
       ownPickers.push(button);
     });

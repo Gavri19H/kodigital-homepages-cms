@@ -1205,16 +1205,16 @@ describeDb("leadgen auctions API — X03 list status filters", () => {
     const page = await admin.request("/admin/leadgen/auction", {}, env);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('<option value="active_paused" selected>Active and paused</option>');
+    expect(html).toContain('<a href="?status=active_paused" aria-current="true">Active and paused</a>');
     expect(html).toContain(">Status</th>");
     expect(html).toContain("Active one");
     expect(html).toContain("Paused one");
     expect(html).not.toContain("Archived one");
     expect(html).toContain('id="lg-auction-delete-modal"');
-    expect(html).toContain("Delete this Auction?");
+    expect(html).toContain("Delete auction permanently");
     const all = await (await admin.request("/admin/leadgen/auction?status=all", {}, env)).text();
     expect(all).toContain("Archived one");
-    expect(all).toContain('<option value="all" selected>All statuses</option>');
+    expect(all).toContain('<a href="?status=all" aria-current="true">All statuses</a>');
   });
 });
 
@@ -1224,7 +1224,7 @@ describeDb("leadgen auctions API — X03 review fixes", () => {
     const quote = await createQuote(env);
     await createAuction(env, { auction_name: "Shown", quote_id: quote.id });
     const html = await (await admin.request("/admin/leadgen/auction?status=draft", {}, env)).text();
-    expect(html).toContain('<option value="active_paused" selected>Active and paused</option>');
+    expect(html).toContain('<a href="?status=active_paused" aria-current="true">Active and paused</a>');
     expect(html).toContain("Shown");
     expect(html).not.toContain('class="alert alert-error" role="alert">Validation');
   });
@@ -1234,12 +1234,13 @@ describeDb("leadgen auctions API — X03 empty list wording", () => {
   it("only archived Auctions exist → the page says they are hidden; no Auctions at all → 'No auctions yet.'", async () => {
     const { env, sdb } = newHarness();
     const empty = await (await admin.request("/admin/leadgen/auction", {}, env)).text();
-    expect(empty).toContain("No auctions yet.");
+    expect(empty).toContain("No auctions yet");
     const quote = await createQuote(env);
     const a = await createAuction(env, { auction_name: "Gone quiet", quote_id: quote.id });
     sdb.prepare("UPDATE leadgen_auctions SET status = 'archived' WHERE id = ?").run(a.json.id);
     const onlyArchived = await (await admin.request("/admin/leadgen/auction", {}, env)).text();
-    expect(onlyArchived).toContain("No active or paused Auctions.");
+    expect(onlyArchived).toContain("No active or paused auctions");
+    expect(onlyArchived).toContain('<a href="?status=archived">Archived auctions</a>');
     expect(onlyArchived).not.toContain("Gone quiet");
   });
 });

@@ -369,7 +369,7 @@ async function renderQuoteBuilderEditPage(): Promise<string> {
     env,
   );
   expect(activate.status, `activate: ${await activate.clone().text()}`).toBe(200);
-  const page = await admin.request(`/admin/leadgen/quotes/${q.public_id}/edit`, {}, env);
+  const page = await admin.request(`/admin/leadgen/quotes/${q.public_id}/edit?inspector=1`, {}, env);
   expect(page.status).toBe(200);
   return page.text();
 }

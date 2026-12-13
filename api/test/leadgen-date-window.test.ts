@@ -348,7 +348,7 @@ describeDb("F21 — the four LeadGen list pages", () => {
       expect(html, label).toContain('aria-haspopup="dialog"');
       const presets = [...html.matchAll(/data-lg-dw-preset="([^"]+)"/g)].map((m) => m[1]);
       expect(presets, label).toEqual(["today", "yesterday", "3d", "7d", "30d", "90d"]);
-      expect(html, label).toContain("Dates are in UTC.");
+      expect(html, label).toContain('<p class="form-help">UTC</p>');
       expect(analyticsWindow(html), label).toEqual({ from: daysBefore(29), to: today() });
     }
   });

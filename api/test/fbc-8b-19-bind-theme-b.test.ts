@@ -107,13 +107,22 @@ function unchanged(client: Client, record: object | null, raw = JSON.stringify(r
   expect(client.collectOwners()).toEqual([]);
 }
 
-it("checks all ten entries with the product validators and accounts for each of the 79 controls", () => {
+it("checks all ten entries with the product validators and accounts for each of the 79 controls plus four sheet defaults", () => {
   expect(pages).toHaveLength(4);
   expect(new Set(live.map(f => f.id))).toEqual(ids);
   expect(checkConformance({ catalogue: CATALOGUE.filter(e => spec.entries.includes(e.id)), specs: [spec],
     keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: [], liveFunnels: live })).toEqual([]);
   const controls = allControlsOf(screens);
-  expect(controls).toHaveLength(79);
+  const sheetDefaults = new Map([
+    [popups + "sheet-font", "font"], [popups + "backdrop-fade", "backdrop_ms"],
+    [popups + "sheet-slides-up", "enter_ms"], [popups + "sheet-slides-down", "exit_ms"],
+  ]);
+  expect(controls).toHaveLength(83);
+  expect(controls.filter(id => !sheetDefaults.has(id))).toHaveLength(79);
+  for (const [id, key] of sheetDefaults) {
+    expect(controls).toContain(id);
+    expect(spec.bindings[id]).toMatchObject({ kind: "scalar", owner: "theme", path: "dyn.popups." + key });
+  }
   expect(controls.filter(id => !spec.bindings[id])).toEqual([]);
   expect(spec.pending.filter(id => controls.includes(id))).toEqual([]);
   expect(spec.bindings[staysFor]).toMatchObject({ owner: "theme", key: "KR6-P15-07", path: "dyn.answer_messages.seconds" });

@@ -1,3 +1,4 @@
+import { pickerChange } from "../../../../admin/leadgen/inspector/widgets/r6/p16-bindings";
 import { escapeHtml } from "../../../../admin/templates/layout";
 import { CATALOGUE } from "../../../../admin/leadgen/inspector/catalogue.generated";
 import { apiJson, type UiContext } from "../../../../admin/leadgen/ui";
@@ -91,6 +92,7 @@ export function choices(scope: Scope, screen: Screen) {
 
 export function linkHere(c: UiContext, changes: Record<string, string | null>): string {
   const url = new URL(c.req.url);
+  url.searchParams.delete("inspector");
   for (const [key, value] of Object.entries(changes)) {
     if (value === null) url.searchParams.delete(key);
     else url.searchParams.set(key, value);
@@ -103,18 +105,18 @@ export function table(cols: readonly string[], rows: readonly (readonly string[]
     + "</tr></thead><tbody>" + rows.map(row => "<tr>" + row.map(cell => "<td>" + h(cell) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>";
 }
 
-export interface PageBody { html: string; script?: string }
+// The inspector receives only escaped markup and data. Its event handlers ship with the
+// widget, never in the response. Standalone bookmarks still own a complete document.
+export interface PageBody { html: string; script?: string; panel?: Record<string, unknown> }
+export function inInspector(c: UiContext): boolean {
+  return c.req.query("panel") === "1" && c.req.query("inspector") !== "1";
+}
 
 export const selectScript = `
 document.addEventListener('change', function (event) {
   var picker = event.target.closest('[data-picker]');
   if (!picker) return;
   var url = new URL(window.location.href);
-  var name = picker.name;
-  var children = {quote_id:['funnel','variant','rule','mapped','map','sample','product','connector'],funnel:['variant','rule','mapped','map','sample','product','connector'],
-    variant:['rule','mapped','map','sample','product'],mapped:['map','sample'],question:['map'],offer:['map']};
-  (children[name] || []).forEach(function (key) { url.searchParams.delete(key); });
-  if (name === 'mapped') url.searchParams.delete('question');
-  url.searchParams.set(name, picker.value);
-  window.location.assign(url.pathname + url.search);
+  url.searchParams.delete('inspector');
+${pickerChange}  window.location.assign(url.pathname + url.search);
 });`;

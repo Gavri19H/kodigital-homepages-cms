@@ -152,7 +152,7 @@ describe("product offer test links", () => {
 });
 
 async function editor(id: string) {
-  const response = await admin.request("/admin/leadgen/dyn/l8/offers/" + id, {}, bindings);
+  const response = await admin.request("/admin/leadgen/dyn/l8/offers/" + id + "?inspector=1", {}, bindings);
   expect(response.status).toBe(200);
   return miniDocument(await response.text());
 }

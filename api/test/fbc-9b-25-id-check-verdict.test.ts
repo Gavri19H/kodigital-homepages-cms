@@ -340,7 +340,7 @@ it("shows the stored ID on its checkout, warns on PayPro, and clears a repaired 
   const problems = await idProblems(quote);
   expect(problems).toHaveLength(2);
   expect(problems[0]).toMatchObject({ severity: "error", message: `Coupon “${ref}” is not found in Stripe (offer Membership, plan Monthly)`,
-    fix_url: `/admin/leadgen/sections/${section.public_id}/edit?inspector=2&q=pay_0&tab=content` });
+    fix_url: `/admin/leadgen/sections/${section.public_id}/edit?q=pay_0&tab=content` });
   expect(problems[1]).toMatchObject({ severity: "warning", message: expect.stringMatching(/not checked with PayPro.*Day pass.*Monthly/) });
   expect(await idProblems(quote, bindings)).toEqual(problems);
   expect(puts).not.toHaveBeenCalled();

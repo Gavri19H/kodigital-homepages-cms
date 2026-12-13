@@ -68,7 +68,7 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
         }
         saved.verticals_json.forEach(function(value) {
           var chip = document.createElement('span'); chip.className = 'lg-chip'; chip.textContent = value;
-          head.insertBefore(chip, next);
+          anchor.parentNode.insertBefore(chip, next);
         });
       }
     }
@@ -115,7 +115,7 @@ recordProvider('quote-area:p15-test-kind', 'A/B test', abRead, writeAb);
 recordProvider('quote-area:p15-arm', 'Version B', abRead, writeAb);
 function studioUrl(section, arm) {
   return '/admin/leadgen/sections/' + (section ? encodeURIComponent(section) + '/edit' : 'new') +
-    '?inspector=2&quote_id=' + encodeURIComponent(boot.quote_id) + '&funnel=' + encodeURIComponent(funnelId)
+    '?quote_id=' + encodeURIComponent(boot.quote_id) + '&funnel=' + encodeURIComponent(funnelId)
     + (arm ? '&variant=' + encodeURIComponent(arm) : '');
 }
 inspector.action('p15-board-navigation', function(ctx) {

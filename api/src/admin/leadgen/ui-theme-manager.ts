@@ -45,10 +45,11 @@
 
 import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
-import { renderScreenHost, savedThemeProviderScript, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { builderDevices, builderDeviceScript } from "./builder-design";
+import { hostSave, renderScreenHost, savedThemeProviderScript, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
-import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
+import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, useInspectorV2, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
 import { getThemeRecord, validateThemeBody } from "./themes-handlers";
 import { THEME_LIBRARY_ACTIONS } from "./quotes-tabs/themes";
@@ -587,10 +588,10 @@ async function fetchCanvasPreview(env: Env, body: string): Promise<{ html: strin
 // preview `srcdoc` technique — the established pattern for a live admin
 // preview surface in this codebase). `escapeHtml` safely embeds the nested
 // document as the outer attribute value (it escapes both quote characters).
-function renderCanvasFrame(preview: { html: string; css: string } | null, isFixture: boolean, requestBody: string): string {
+function renderCanvasFrame(preview: { html: string; css: string } | null, isFixture: boolean, requestBody: string, builder = false): string {
   const srcdoc = preview && (CANVAS_DOC_HEAD + preview.css + CANVAS_DOC_BODY + preview.html + CANVAS_DOC_END);
   const fixtureLabel = isFixture
-    ? `<div style="font-size:10.5px;color:${TM_COLOR.subtitle};margin-top:6px;text-align:center">${escapeHtml(CANVAS_FIXTURE_LABEL)}</div>`
+    ? `<div style="font-size:10.5px;color:${TM_COLOR.subtitle};margin-top:6px;text-align:center">${escapeHtml(builder ? "Sample section" : CANVAS_FIXTURE_LABEL)}</div>`
     : "";
   return (
     `<div class="lg-theme-canvas-error" role="status"${preview ? " hidden" : ""} style="padding:16px;font-size:12px;color:${TM_COLOR.footerText};` +
@@ -828,7 +829,7 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { r
         ${isLink && linksAvailable ? `<button type="button" data-tm-use-colour="${suggestion.hex}" data-role="links">Use it for links only</button>` : ""}
         <button type="button" data-tm-ignore-pair="${id}">Ignore for this funnel</button></div></td></tr>` : ""}`;
   }).join("");
-  return `<section id="tm-readability" role="region" aria-labelledby="tm-colours-readable-tab" data-theme-id="${escapeHtml(theme.id)}" data-scope="${escapeHtml(funnelId ?? theme.id)}" data-href="${escapeHtml(buildThemesHref(theme.id, ""))}" hidden>
+  return `<section id="tm-readability" role="region" aria-labelledby="tm-colours-readable-tab" data-theme-id="${escapeHtml(theme.id)}" data-scope="${escapeHtml(funnelId ?? theme.id)}" data-href="${escapeHtml(buildThemesHref(theme.id, ""))}&amp;inspector=1" hidden>
     <div id="tm-read-results"><table><caption>Readability check (every text on its background)</caption>
       <thead><tr><th scope="col">Text</th><th scope="col">On</th><th scope="col">Ratio</th><th scope="col">Result</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
@@ -856,14 +857,25 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { r
 // that shape the link stays a PLAIN, working navigation instead of an inert
 // preventDefault-then-nothing dead click. Zero change to the existing
 // Section Studio path (from is never empty there).
-// FULL-V2: the new editor's Themes page (?inspector=2) keeps "New theme" inside the bar on a phone: the bar wraps
+// FULL-V2: the new editor's Themes page keeps "New theme" inside the bar on a phone: the bar wraps
 // and, below 640px, the title takes its own row under Back and New theme. The classic page keeps its bytes.
 const TM_TOPBAR_V2_STYLE = `<style>.tm-topbar-v2{flex-wrap:wrap;row-gap:8px}`
   + `@media (max-width:640px){.tm-topbar-v2 .tm-topbar-title{order:3;flex:1 1 100%;flex-wrap:wrap;row-gap:2px;min-width:0}`
   + `.tm-topbar-v2 .tm-topbar-divider{display:none}}</style>`;
-function renderTopBar(from: string, embed: boolean, v2 = false): string {
+function renderTopBar(from: string, embed: boolean, v2 = false, theme?: ThemeRecord | null): string {
   const backHref = from !== "" ? `/admin/leadgen/sections/${encodeURIComponent(from)}/edit` : "/admin/leadgen/sections";
   const backAttr = embed && from !== "" ? " data-tm-embed-close" : "";
+  if (v2) {
+    const back = `<a href="${escapeHtml(backHref)}" class="tm-back builder-crumb"${backAttr}>‹ ${from ? "Section" : "Sections"}</a>`;
+    const create = `<button type="button" id="tm-new-theme" class="btn${theme ? "" : " btn-primary"} tm-new-theme" data-from="${escapeHtml(from)}">+ New theme</button>`;
+    const context = theme ? `<details class="builder-menu builder-context">
+      <summary title="Theme actions"><span data-tm-name-label="${escapeHtml(theme.id)}">${escapeHtml(theme.name)}</span> ⋯</summary>
+      <div class="builder-pop">${back}${create}</div>
+    </details>` : back;
+    return `<div class="builder-head tm-topbar-v2">
+      <span class="builder-title">Themes</span>${context}<span class="builder-spacer"></span>${theme ? builderDevices("mobile") + hostSave() : create}
+    </div><div id="tm-error" class="alert alert-error" role="alert" hidden></div>`;
+  }
   return `${v2 ? TM_TOPBAR_V2_STYLE : ""}<div${v2 ? ' class="tm-topbar-v2"' : ""} style="flex:0 0 auto;${v2 ? "min-height:56px;box-sizing:border-box" : "height:56px"};display:flex;align-items:center;gap:14px;padding:${v2 ? "8px" : "0"} 18px;background:${TM_COLOR.topbarBg};border-bottom:1px solid ${TM_COLOR.topbarBorder}">
   <a href="${escapeHtml(backHref)}" class="tm-back"${backAttr} style="display:flex;align-items:center;gap:7px;padding:7px 12px 7px 9px;border:1px solid ${TM_COLOR.lineControl};border-radius:8px;cursor:pointer;color:${TM_COLOR.back};font-weight:600;font-size:13px;text-decoration:none"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M14 6l-6 6 6 6" stroke="${TM_COLOR.backIcon}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back to section</a>
   <div${v2 ? ' class="tm-topbar-divider"' : ""} style="width:1px;height:24px;background:${TM_COLOR.divider}"></div>
@@ -901,6 +913,7 @@ function renderLeftList(
   selectedId: string | null,
   from: string,
   context: URLSearchParams,
+  builder = false,
 ): string {
   const cards =
     themes.length === 0
@@ -919,6 +932,7 @@ function renderLeftList(
           })
           .join("\n        ");
 
+  if (builder) return `<div class="builder-group">Themes</div><div class="builder-themes">${cards || "No themes"}</div>`;
   return `<div style="flex:0 0 300px;background:#fff;border-right:1px solid ${TM_COLOR.topbarBorder};display:flex;flex-direction:column;min-height:0">
       <div style="padding:16px 16px 8px;font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:${TM_COLOR.eyebrow}">Your themes</div>
       <div style="flex:1 1 auto;overflow-y:auto;padding:4px 14px 16px;display:flex;flex-direction:column;gap:10px">
@@ -3002,9 +3016,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   if (funnelId) context.set("funnel", funnelId);
   const desktop = c.req.query("device") === "desktop";
   if (desktop) context.set("device", "desktop");
-  // C2 screen host: the new editor's theme screens, behind the same switch as the Studio.
-  const inspectorV2 = c.req.query("inspector") === "2";
-  if (inspectorV2) context.set("inspector", "2");
+  const inspectorV2 = useInspectorV2(c);
   const primary = selected && primaryUsage(usageForTheme(usage, selected.id));
   const target = funnelId ? funnels.find(f => f.funnelPublicId === funnelId)
     : funnels.find(f => f.funnelId === primary?.funnelId) ?? (tab === "preview" ? funnels[0] : undefined);
@@ -3030,7 +3042,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
       const viewport = tab === "preview" ? (desktop ? "desktop" : "mobile") : undefined;
       const requestBody = canvasRequestBody(seed, selected.id, viewport);
       const preview = await fetchCanvasPreview(env, requestBody);
-      canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody);
+      canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody, inspectorV2);
     }
   }
 
@@ -3044,11 +3056,18 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   const libraryBody = () => {
     // FULL-W2: the look drawings (Part and motion defaults › Buttons, …) paint in the selected theme's Button colour.
     const buttonColour = selected ? themeButtonColour(selected) : null;
-    const centerHtml = selected !== null && inspectorV2
-      ? `<div data-pin="8.4-center-pane" style="flex:1 1 680px;padding:20px;min-width:0${buttonColour ? `;--insp-theme-button:${buttonColour}` : ""}"${buttonColour ? " data-insp-theme-button" : ""}>${renderScreenHost(
-        { sectionPublicId: null, quoteId: null, live: false, themeId: selected.id }, THEME_SCREEN_ENTRIES,
-      )}<div data-tm-canvas>${canvasHtml}</div></div>`
-      : selected !== null
+    if (inspectorV2) {
+      return `<div class="tm-body builder-theme">
+        <aside>${renderLeftList(themes, usage, selected?.id ?? null, from, context, true)}
+          ${selected ? `<details><summary>Used by</summary>${renderRightPanel(selected.id, usage, themesById)}</details>` : ""}
+        </aside>
+        <div data-tm-canvas>${selected ? canvasHtml : "No themes"}</div>
+        <aside data-pin="8.4-center-pane"${buttonColour ? ` style="--insp-theme-button:${buttonColour}" data-insp-theme-button` : ""}>
+          ${selected ? renderScreenHost({ sectionPublicId: null, quoteId: null, live: false, themeId: selected.id }, THEME_SCREEN_ENTRIES, { externalSave: true }) : ""}
+        </aside>
+      </div>`;
+    }
+    const centerHtml = selected !== null
       ? renderCenterEditor(selected, usageForTheme(usage, selected.id), canvasHtml, tabs, shapes)
       : `<div data-pin="8.4-center-pane" style="flex:1 1 348px;padding:28px;color:${TM_COLOR.footerText};font-size:13px">Create a theme to get started.</div>`;
     const rightHtml = selected !== null
@@ -3062,7 +3081,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   </div>`;
   };
   const content = `<div class="tm-shell">
-  ${renderTopBar(from, embed, inspectorV2)}
+  ${renderTopBar(from, embed, inspectorV2, tab === "library" ? selected : null)}
   ${renderLibraryNav(context, tab)}
   ${tab === "library" ? libraryBody() : renderLibraryFunnelTab(tab, context, funnels, target, themesById, canvasHtml)}
 </div>${selected && tab === "library" ? colourBaseData() : ""}`;
@@ -3078,14 +3097,15 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   const v2Scripts = selected && tab === "library" && inspectorV2
     ? themeScreenClientScript("theme") + "\n;\n" + themePageFunnelsScript(selected.id, usage, target?.funnelPublicId)
       + "\n;\n" + studioRecordsScript() + "\n;\n" + savedThemeProviderScript(selected.id)
-      + "\n;\n" + screenHostScript(false) + "\n;\n"
+      + "\n;\n" + screenHostScript(false) + "\n;\n" + builderDeviceScript + "\n;\n"
     : "";
   const scripts = v2Scripts + THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(
     embed
-      ? leadgenStandalonePageShell({ content, styles: THEME_MGR_STYLES, scripts })
+      ? leadgenStandalonePageShell({ builder: inspectorV2, content, styles: THEME_MGR_STYLES, scripts })
       : leadgenPageShell({
+          builder: inspectorV2,
           activePath: "/admin/leadgen/sections",
           userEmail: branding(c).userEmail,
           conversionsUiEnabled: branding(c).conversionsUiEnabled,

@@ -602,7 +602,7 @@ describeDb("Gate 1b token audit — themes manager (leadgenThemeManagerPage, D1+
   it("every hex within the themes page's OWN `.tm-shell` region (generic adminLayout shell excluded) is a fixture role hex or golden-sourced", async () => {
     const { env } = newHarness();
     const fx = await seedThemesFixture(env);
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(status).toBe(200);
 
     // Rework §8.4 (P4 S4.2): the CENTER editor now renders a live canvas —
@@ -630,7 +630,7 @@ describeDb("Gate 1b token audit — themes manager (leadgenThemeManagerPage, D1+
   it("calibration — the .tm-shell region actually contains hex literals AND is smaller than the full page (proves the balanced-region extraction + the generic-shell scoping both did real work)", async () => {
     const { env } = newHarness();
     await seedThemesFixture(env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     const tmShellHtml = extractBalancedDivRegion(html, '<div class="tm-shell">');
     expect(extractHexes(tmShellHtml).length).toBeGreaterThan(5);
     expect(tmShellHtml.length).toBeLessThan(html.length);

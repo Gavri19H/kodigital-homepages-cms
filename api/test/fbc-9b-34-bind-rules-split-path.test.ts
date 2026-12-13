@@ -131,7 +131,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
 
   async function openSplitInspector() {
     const members = await request<Members>("GET", splitPath + "/members", 200);
-    const document = miniDocument(await page(db, "/admin/leadgen" + splitPath));
+    const document = miniDocument(await page(db, "/admin/leadgen" + splitPath + "?inspector=1"));
     const host = document.getElementById("l8-auction")!;
     // miniDocument supports descendant selectors. Its parser treats > as an
     // extra ancestor, which would move a checkout's link into the Back control.
@@ -170,7 +170,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
 
   it("mounts the real quote, funnel and version pickers and reads the linked version's own rules", async () => {
     const back = "/admin/leadgen/quotes/" + quote.public_id + "/edit?variant=" + version.public_id;
-    const query = new URLSearchParams({ tab: "rules", quote: quote.public_id, version: version.public_id, back });
+    const query = new URLSearchParams({ inspector: "1", tab: "rules", quote: quote.public_id, version: version.public_id, back });
     const path = "/admin/leadgen/auction/" + auction.public_id + "/edit?" + query;
     const before = stored();
     db.prepare("PRAGMA query_only = ON").run();

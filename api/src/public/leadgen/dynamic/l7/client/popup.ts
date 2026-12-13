@@ -5,6 +5,7 @@ import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
 import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings, type PopupSheet } from "../popups-model";
+import { isSheetDuration } from "../sheet-settings";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -167,6 +168,10 @@ function theme() {
     const value = read(key);
     return value && Number.isFinite(Number(value)) ? Number(value) : fallback;
   };
+  const duration = (key: string) => {
+    const ms = number(key, NaN);
+    return isSheetDuration(ms) ? ms : undefined;
+  };
   const shape = read("shape");
   const shadow = read("shadow");
   return {
@@ -180,6 +185,7 @@ function theme() {
     closeButton: read("close-button"),
     tapOutsideCloses: read("tap-outside-closes") !== "false",
     widthDesktop: read("width-desktop"),
+    sheet: { enter_ms: duration("enter-ms"), exit_ms: duration("exit-ms"), backdrop_ms: duration("backdrop-ms") },
   };
 }
 
@@ -292,7 +298,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   host.setAttribute("data-lg-dyn-popup-open", "");
   host.setAttribute("aria-label", section.headline || "Pop-up");
   host.hidden = false;
-  if (shape === "sheet" && section.dyn?.popup_sheet) sheetMotion(popup, section.dyn.popup_sheet);
+  if (shape === "sheet") sheetMotion(popup, { ...settings.sheet, ...section.dyn?.popup_sheet });
   if (shape !== "toast") {
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";

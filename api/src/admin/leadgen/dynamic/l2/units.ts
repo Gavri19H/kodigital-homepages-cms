@@ -69,7 +69,7 @@ function unitsHtml(choice = false): string {
     </div>`;
 }
 
-// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 function unitsScript(choice: boolean, v2 = false): string {
   const key = choice ? CHOICE_UNITS_KEY : L2_KEYS.units;
   return `

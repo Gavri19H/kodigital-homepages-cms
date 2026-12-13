@@ -56,14 +56,13 @@ const choicesWithoutRecord: Record<string, readonly string[]> = {
 };
 
 function checkPendingTree(nodes: readonly MiniNode[], controls: readonly CatalogueControl[]): void {
+  // Hints are catalogue documentation. Every actual control still has a row.
+  controls = controls.filter(control => control.t !== "note");
   expect(nodes).toHaveLength(controls.length);
   controls.forEach((control, index) => {
     const node = nodes[index]!;
     const { id, t, label } = control;
-    if (t === "note") {
-      expect([node.tagName, node.className, node.textContent], id).toEqual(["P", "form-help lg-insp-note", label]);
-      return;
-    }
+    if (t === "note") throw new Error("Unexpected catalogue note " + id);
     if (t === "group") {
       const [summary, ...children] = node.children;
       expect([node.tagName, node.className, node.getAttribute("data-insp-group")], id).toEqual(["DETAILS", "lg-insp-group", id]);
@@ -154,7 +153,7 @@ describe("catalogue inspector renderer", () => {
       const dom = parseHtml(html);
       checkPendingTree(dom.children, controls);
       // W0 review M5: the catalogue supplies inline styles inside its artwork.
-      expect(dom.querySelector("script, style")).toBeNull();
+      expect(dom.querySelector("script, style, .lg-insp-note")).toBeNull();
       for (const element of dom.querySelectorAll("[style]")) {
         expect(element.closest('[data-insp-type="pics"], [data-insp-type="color"]')).not.toBeNull();
       }

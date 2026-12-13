@@ -38,7 +38,7 @@ async function createSection(content: LeadgenSectionContent) {
 }
 
 async function openStudio(id: string) {
-  const document = miniDocument(await page(db, `/admin/leadgen/sections/${id}/edit`));
+  const document = miniDocument(await page(db, `/admin/leadgen/sections/${id}/edit?inspector=1`));
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   function between(start: string, end: string) {
     const from = script.indexOf(start);

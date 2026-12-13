@@ -110,7 +110,7 @@ async function open(setting: typeof countScreen, section: Section, quoteId: numb
   const readySelector = setting.type === "toggle" ? "[data-insp-input]" : "[data-l12-show-add]";
   await vi.waitFor(() => expect(field.querySelector(readySelector)).toBeTruthy());
   expect(field.closest("[data-insp-tab]")!.hidden).toBe(false);
-  expect(field.querySelectorAll(".form-label").filter(label => !label.hidden).map(label => label.textContent)).toContain(setting.label);
+  expect(field.querySelectorAll(".form-label").filter(label => !label.hidden).map(label => label.textContent)).toContain(setting === countScreen ? "Include in progress" : setting.label);
   return { client, field, requests };
 }
 

@@ -24,7 +24,7 @@ const checklist = CATALOGUE.find(entry => entry.id === "scr-build-path")!.contro
   .find(control => control.tab === "Checklist" && control.t === "list")!;
 const labels = (checklist.drawn as { items: [string, string][] }).items.map(([label]) => label);
 
-function checklistHtml(): string {
+function checklistHtml(compact = false): string {
   const rows = labels.map((label, index) => {
     const name = escapeHtml(label.slice(label.indexOf(" ") + 1));
     return `<li data-checklist-step="${index}"><span class="lg-build-number">${index}</span> `
@@ -44,15 +44,22 @@ function checklistHtml(): string {
 .lg-build-checklist .table-actions{margin-top:.5rem}
 @media(max-width:1099px){.lg-editor-head .lg-build-checklist [data-checklist-body]{position:absolute;inset-inline-start:0;top:100%;width:min(22rem,80vw);max-height:70vh;overflow:auto;z-index:5;padding:12px;background:var(--c-bg,#fff);border:1px solid #e4e8ef;border-radius:8px}}
 </style>
-<button type="button" class="btn btn-secondary" data-checklist-show hidden aria-expanded="false">Build checklist</button>
-<div data-checklist-body><strong>Build checklist</strong><ol start="0">${rows}</ol>
+<button type="button" class="btn btn-secondary" data-checklist-show${compact ? "" : " hidden"} aria-expanded="false">${compact ? "Check" : "Build checklist"}</button>
+<div data-checklist-body${compact ? " hidden" : ""}><strong>Build checklist</strong><ol start="0">${rows}</ol>
 <div class="table-actions"><a class="btn btn-primary" data-checklist-next>Next step ›</a>
 <button type="button" class="btn btn-outline" data-checklist-hide>Hide the checklist</button></div></div></section>`;
 }
 
 // Both hosts use this island. A numeric inspector quote ID resolves to the public ID in the
 // activation response. The connectors route accepts only that public ID (l11/routes.ts:70–81).
-function checklistClient(): string {
+function checklistClient(inspectorV2 = true): string {
+  // The classic quote golden includes the original motion links. Only that fallback emits their old query.
+  const motionQuery = inspectorV2 ? `'/edit?'
+      + (quote ? 'quote_id=' + encodeURIComponent(quote) + '&' : '') + (part && part.question_id
+        ? 'q=' + encodeURIComponent(part.question_id) + '&tab=Animation' : 'build_step=motion')`
+    : `'/edit?inspector=2'
+      + (quote ? '&quote_id=' + encodeURIComponent(quote) : '') + (part && part.question_id
+        ? '&q=' + encodeURIComponent(part.question_id) + '&tab=Animation' : '&build_step=motion')`;
   return `
   var unreadable = "Couldn't check — open the step";
   var blockLabels = ${jsonForScriptTag(PREFLIGHT_BLOCK_CODE_LABELS)};
@@ -87,9 +94,7 @@ function checklistClient(): string {
     var shared = sharedList && sharedList.querySelector('[data-sec-chip]');
     var id = (state && state.public_id) || (chip && chip.getAttribute('data-section-public-id'))
       || (placed && placed.public_id) || (shared && shared.getAttribute('data-section-public-id'));
-    if (id) return '/admin/leadgen/sections/' + encodeURIComponent(id) + '/edit?inspector=2'
-      + (quote ? '&quote_id=' + encodeURIComponent(quote) : '') + (part && part.question_id
-        ? '&q=' + encodeURIComponent(part.question_id) + '&tab=Animation' : '&build_step=motion');
+    if (id) return '/admin/leadgen/sections/' + encodeURIComponent(id) + ${motionQuery};
     var picker = column && column.querySelector('[data-theme-picker]');
     var preset = picker ? picker.getAttribute('data-theme-preset-id') : data.theme && data.theme.theme && data.theme.theme.theme_id;
     if (preset) return '/admin/leadgen/themes?theme=' + encodeURIComponent(preset) + '#tm-tab-motion';
@@ -101,7 +106,7 @@ function checklistClient(): string {
       && data.selected_variant === editor.getAttribute('data-variant-public-id')
       && Array.isArray(data.sections) && !data.sections.length;
     if (quote && emptyArm && !chip && sharedList && !shared && picker && preset === '') {
-      return '/admin/leadgen/sections/new?inspector=2&quote_id=' + encodeURIComponent(quote) + '&build_step=motion';
+      return '/admin/leadgen/sections/new?${inspectorV2 ? "" : "inspector=2&"}quote_id=' + encodeURIComponent(quote) + '&build_step=motion';
     }
     // A screen-only host opens the quote editor to resolve its own section or theme.
     return base + (editor ? '' : '?build_step=motion') + '#tab=themes';
@@ -253,7 +258,7 @@ function checklistClient(): string {
       }
       return place;
     }
-    var compact = slot.closest('.lg-editor-head') && window.matchMedia && window.matchMedia('(max-width:1099px)');
+    var compact = ${inspectorV2 ? "slot.closest('[data-builder] .lg-editor-head') ? { matches: true } : " : ""}slot.closest('.lg-editor-head') && window.matchMedia && window.matchMedia('(max-width:1099px)');
     function expanded(on) {
       body.hidden = !on;
       show.hidden = on && !(compact && compact.matches);
@@ -265,7 +270,16 @@ function checklistClient(): string {
       expanded(opening);
       if (opening) { refresh(true, true); next.focus(); }
     });
-    if (compact && compact.matches) expanded(false);
+    if (compact && compact.matches) expanded(false);${inspectorV2 ? `
+    if (slot.closest('[data-builder] .lg-editor-head')) {
+      // Let the operator leave the list open while editing. Saved steps refresh in place.
+      root.addEventListener('click', function (event) {
+        if (event.target.closest('a')) expanded(false);
+      });
+      root.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !body.hidden) { expanded(false); show.focus(); }
+      });
+    }` : ""}
 
     function connectors(area) {
       var available = area && area.v === 1 && Array.isArray(area.connectors);
@@ -486,12 +500,12 @@ registerInspectorWidget({
 
 // L10-30 inserts html in .lg-editor-head and appends script to the quote page's scripts.
 // quoteEditorHtml has selected.auction_id, including for non-active arms omitted by the board.
-export function buildChecklistHost(quotePublicId: string, selectedAuctionId?: number | null): { html: string; script: string } {
+export function buildChecklistHost(quotePublicId: string, selectedAuctionId?: number | null, inspectorV2 = true): { html: string; script: string } {
   const auction = typeof selectedAuctionId === "number" && Number.isSafeInteger(selectedAuctionId) && selectedAuctionId > 0
     ? ` data-checklist-auction="${selectedAuctionId}"` : "";
   return {
-    html: `<div data-checklist-host="${escapeHtml(quotePublicId)}"${auction}>${checklistHtml()}</div>`,
-    script: `\n;(function () {${checklistClient()}
+    html: `<div data-checklist-host="${escapeHtml(quotePublicId)}"${auction}>${checklistHtml(inspectorV2)}</div>`,
+    script: `\n;(function () {${checklistClient(inspectorV2)}
   Array.prototype.forEach.call(document.querySelectorAll('[data-checklist-host]'), function (slot) {
     mount(slot, {quoteId:slot.getAttribute('data-checklist-host')});
   });

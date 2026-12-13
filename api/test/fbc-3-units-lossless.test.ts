@@ -246,7 +246,7 @@ function withUnits(parts: StoredPart[]): string[] {
 }
 
 async function flagOffSave(db: SqliteDb, publicId: string, selectedIds: string[]) {
-  const path = "/admin/leadgen/sections/" + publicId + "/edit";
+  const path = "/admin/leadgen/sections/" + publicId + "/edit?inspector=1";
   const document = miniDocument(await page(db, path));
   expect(document.querySelector("[data-insp-root]")).toBeNull();
   // The Studio's variable pickers insert buttons after their fields.

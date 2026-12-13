@@ -8,7 +8,7 @@ import admin from "../src/admin/router";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
-const newPage = "/admin/leadgen/sections/new";
+const newPage = "/admin/leadgen/sections/new?inspector=1";
 const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url), "utf8");
 let db: SqliteDb;
 beforeEach(() => {
@@ -304,7 +304,7 @@ it("creates, reopens and clears section settings through the section API", async
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   expect(created.json).toMatchObject(fields);
   const id = String(created.json.public_id);
-  const reopened = studio(await page(db, "/admin/leadgen/sections/" + id + "/edit"));
+  const reopened = studio(await page(db, "/admin/leadgen/sections/" + id + "/edit?inspector=1"));
   reopened.select(null, "content");
   await vi.waitFor(() => expect(check(reopened).checked).toBe(true));
   expect(reopened.fetch.mock.calls.map(([path]) => path)).toEqual([api + "/" + id]);

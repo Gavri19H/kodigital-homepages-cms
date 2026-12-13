@@ -76,6 +76,7 @@ import type {
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
 import { buildPaging, type OfferUsageReport } from "./offers-handlers";
+import { reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -84,7 +85,9 @@ import {
   apiJson,
   API_MAX_PAGE_SIZE,
   branding,
+  leadgenListQuery,
   pageParam,
+  useInspectorV2,
   renderLeadgenTabs,
   statusBadge,
   leadgenPageShell,
@@ -451,7 +454,7 @@ const KIND_LABELS = { product: "Product offer", lead: "Lead offer", split: "Traf
 const SHOW_CHOICES = [["", "All"], ["product", "Product offers"], ["lead", "Lead offers"],
   ["split", "Traffic splits"], ["archived", "Archived"]] as const;
 
-function renderOffersToolbar(props: OffersPageProps): string {
+function renderOffersToolbar(props: OffersPageProps, builder = false): string {
   const kinds = dynOfferKinds();
   const product = kinds.find(kind => kind.key === "product");
   const kindLinks = kinds.filter(kind => kind.key !== "product").map(kind =>
@@ -478,16 +481,16 @@ function renderOffersToolbar(props: OffersPageProps): string {
   }).join("");
   const hidden = Object.entries(params).filter(([key, value]) => key !== "search" && value).map(([key, value]) =>
     `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
-  return `<h1>Offers</h1><div class="toolbar lg-offers-toolbar">
+  return `${builder ? "" : "<h1>Offers</h1>"}<div class="toolbar lg-offers-toolbar">
   <form class="toolbar-search" method="get" action="/admin/leadgen/offers" role="search">
-    <label for="lg-find-offer">Find an offer</label><input id="lg-find-offer" type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
+    ${builder ? "" : '<label for="lg-find-offer">Find an offer</label>'}<input id="lg-find-offer"${builder ? ' aria-label="Search offers"' : ""} type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
   </form>
-  <div class="lg-offer-chip-group" role="group" aria-label="Show"><b>Show</b>${showChips}</div>
+  <div class="lg-offer-chip-group" role="group" aria-label="Show">${builder ? "" : "<b>Show</b>"}${showChips}</div>
   <div class="lg-offer-create">${product ? `<a class="btn btn-primary" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
     <a class="btn btn-secondary" href="/admin/leadgen/offers/new">+ Lead offer</a>
     <a class="btn btn-secondary" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
 </div>
-<div class="toolbar"><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && f.status !== "archived") ? " open" : ""}>
+<div class="toolbar"${builder ? " data-offer-filters" : ""}><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && f.status !== "archived") ? " open" : ""}>
   <summary>Filters</summary>
   ${filterGroup("provider", "Provider", o.providers)}
   ${filterGroup("vertical", "Vertical", o.verticals)}
@@ -496,7 +499,7 @@ function renderOffersToolbar(props: OffersPageProps): string {
   ${filterGroup("offer_type", "Offer type", LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS)}
   ${filterGroup("dynamic", "Dynamic or static", ["1", "0"], { "1": "Dynamic", "0": "Static" })}
 </details>
-  ${renderDateWindowControl(props.timeframe, props.currentQuery)}
+  ${renderDateWindowControl(props.timeframe, props.currentQuery, builder)}
 </div>`;
 }
 
@@ -556,8 +559,8 @@ export function testStatusChip(o: OfferListItem): string {
   return `<span class="badge ${cls}" data-offer-test-status="${status}">${label}</span>`;
 }
 
-function renderLeadReport(o: OfferListItem): string {
-  const metrics = OFFER_ANALYTICS_COLUMNS.map(col =>
+function renderLeadReport(o: OfferListItem, inlineMetrics = false): string {
+  const metrics = inlineMetrics ? "" : OFFER_ANALYTICS_COLUMNS.map(col =>
     `<dt>${escapeHtml(col.label)}</dt><dd data-metric="${col.metric}"><span class="skel" aria-hidden="true"></span></dd>`,
   ).join("");
   return `<details><summary>Report</summary><dl class="lg-offer-report">
@@ -568,7 +571,7 @@ function renderLeadReport(o: OfferListItem): string {
   </dl></details>`;
 }
 
-function renderOfferRow(entry: OffersListEntry): string {
+function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   const name = escapeHtml(entry.name);
   const href = escapeHtml(entry.href);
   const id = escapeHtml(entry.id);
@@ -579,6 +582,18 @@ function renderOfferRow(entry: OffersListEntry): string {
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-offer-delete="${id}" data-offer-name="${name}">Delete</button>${KEBAB_CLOSE}` : "";
   const usage = entry.usedBy.map(item => `<a href="${escapeHtml(item.link)}">${escapeHtml(item.name)}</a>`).join(", ");
   const report = o ? `<button type="button" class="btn btn-sm btn-secondary" data-offer-usage="${id}" data-offer-name="${name}">Usage report</button>` : "";
+  const check = entry.check ?? EM_DASH;
+  const compactCheck = check.replace(/^(.+) is missing\.$/, "Missing · $1").replace(/\.$/, "");
+  if (builder) return `<tr data-offer-kind="${entry.kind}" data-entity-name="${name}"${o ? ` data-entity-id="${o.id}" data-offer-public-id="${id}"` : ""}>
+  <td data-offer-heading><a class="builder-name" href="${href}">${name}</a>
+    ${o ? renderLeadReport(o, true) : ""}<div class="table-actions"><a class="btn btn-sm btn-secondary" href="${href}">Edit</a>${actions}</div>
+  </td>
+  <td>${KIND_LABELS[entry.kind]}</td><td data-column="Provider">${escapeHtml(entry.provider || EM_DASH)}</td><td data-column="Mode">${escapeHtml(entry.mode || EM_DASH)}</td>
+  <td data-offer-usage-links>${usage ? `<details><summary>Used by · ${entry.usedBy.length}</summary><div>${usage}</div></details>` : (entry.usageError ? "Usage unavailable" : "No usage")}${report}</td>
+  <td data-row-status>${statusBadge(entry.status)}</td>
+  <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(compactCheck)}</td>
+  ${o ? reportCells(OFFER_ANALYTICS_COLUMNS) : `<td colspan="${OFFER_ANALYTICS_COLUMNS.length}" aria-label="No lead report"></td>`}
+</tr>`;
   return `<tr data-offer-kind="${entry.kind}" data-entity-name="${name}"${o ? ` data-entity-id="${o.id}" data-offer-public-id="${id}"` : ""}>
   <td><div class="table-actions"><a href="${href}">${name}</a>${actions}</div>${o ? renderLeadReport(o) : ""}</td>
   <td>${KIND_LABELS[entry.kind]}</td><td>${escapeHtml(entry.provider || EM_DASH)}</td><td>${escapeHtml(entry.mode || EM_DASH)}</td>
@@ -595,20 +610,21 @@ function renderEmptyRow(hasActiveFilters: boolean): string {
   return `<tr><td colspan="${OFFER_LIST_COLUMNS.length}">${inner}</td></tr>`;
 }
 
-function renderOffersTable(props: OffersPageProps): string {
+function renderOffersTable(props: OffersPageProps, builder = false): string {
   const hasActiveFilters = Object.values(props.filters).some(Boolean);
+  const columns = builder ? [...OFFER_LIST_COLUMNS, ...OFFER_ANALYTICS_COLUMNS.map(col => col.label)] : OFFER_LIST_COLUMNS;
   const rows =
     props.offers.length === 0
-      ? renderEmptyRow(hasActiveFilters)
-      : props.offers.map(renderOfferRow).join("");
+      ? builder ? `<tr><td colspan="${columns.length}"><div class="empty-state">No ${hasActiveFilters ? "matching " : ""}offers</div></td></tr>` : renderEmptyRow(hasActiveFilters)
+      : props.offers.map(entry => renderOfferRow(entry, builder)).join("");
   return `<div class="card">
   <div class="table-wrapper">
-    <table class="table leadgen-offers-list" aria-label="Offers list"
+    <table ${builder ? 'data-builder-rows class="leadgen-offers-list"' : 'class="table leadgen-offers-list"'} aria-label="Offers list"
       data-lg-analytics
       data-analytics-url-prefix="/api/admin/leadgen/offers/"
       data-analytics-from="${escapeHtml(props.timeframe.from)}"
       data-analytics-to="${escapeHtml(props.timeframe.to)}">
-      <thead><tr>${OFFER_LIST_COLUMNS.map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
+      <thead><tr>${columns.map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </div>
@@ -732,14 +748,14 @@ function renderCreateOfferModal(): string {
 // config (refs only, default ON). [Create draft] POSTs the pinned body to
 // /offers/:id/duplicate; success navigates to the new editor with the
 // "Duplicated from <name>" banner (query-param driven, renderDuplicatedBanner).
-function renderDuplicateModal(): string {
+function renderDuplicateModal(builder = false): string {
   return `<div id="lg-offer-duplicate-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-dup-title" aria-hidden="true">
   <div class="modal-content">
     <h2 id="lg-dup-title" class="modal-title">Duplicate offer</h2>
     <form id="lg-offer-duplicate-form" novalidate>
       <p id="lg-dup-error" class="alert alert-error" hidden role="alert"></p>
       <p id="lg-dup-status" class="form-status" role="status" aria-live="polite"></p>
-      <p class="form-help">Creates a <strong>draft</strong> copy (status inactive, test status untested). Analytics, cap counters, provider logs, test results and revenue are never copied.</p>
+      <p class="form-help">${builder ? "Draft · Inactive · Untested · No analytics, caps history, logs or revenue" : "Creates a <strong>draft</strong> copy (status inactive, test status untested). Analytics, cap counters, provider logs, test results and revenue are never copied."}</p>
       <div class="form-group">
         <label for="lg-dup-name" class="form-label">New offer name *</label>
         <input id="lg-dup-name" name="name" type="text" class="form-input" required aria-required="true" />
@@ -775,15 +791,15 @@ function renderDuplicateModal(): string {
 // 409 offer_in_use renders the §7.4 usage report as the "in use" modal (via
 // the shared lg-dialog) with per-kind counts + links + an "Archive instead"
 // primary action — the blocked state explains itself, never hidden.
-function renderDeleteModal(): string {
+function renderDeleteModal(builder = false): string {
   return `<div id="lg-offer-delete-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-del-title" aria-hidden="true">
   <div class="modal-content">
     <h2 id="lg-del-title" class="modal-title">Delete offer permanently</h2>
     <form id="lg-offer-delete-form" novalidate>
       <p id="lg-del-error" class="alert alert-error" hidden role="alert"></p>
-      <p class="alert alert-error" role="alert">This permanently deletes the offer and its own children (placements, schema versions, region rules, own cap counters). This cannot be undone. Logs, revenue and analytics are never deleted.</p>
+      <p class="alert alert-error" role="alert">${builder ? "Permanent removal · Offer, placements, schema versions, region rules and cap counters<br>Retained · Logs, revenue and analytics" : "This permanently deletes the offer and its own children (placements, schema versions, region rules, own cap counters). This cannot be undone. Logs, revenue and analytics are never deleted."}</p>
       <div class="form-group">
-        <label for="lg-del-confirm" class="form-label">Type the offer name <strong data-delete-offer-name></strong> to confirm</label>
+        <label for="lg-del-confirm" class="form-label">${builder ? "Confirm name · <strong data-delete-offer-name></strong>" : "Type the offer name <strong data-delete-offer-name></strong> to confirm"}</label>
         <input id="lg-del-confirm" type="text" class="form-input" autocomplete="off" aria-label="Type the offer name to confirm deletion" />
       </div>
       <div class="modal-actions">
@@ -1760,15 +1776,17 @@ function offersListHtml(props: OffersPageProps, brand: LeadgenBranding, native?:
   const content = `<div id="lg-offers-root"${props.autoOpenCreate ? ' data-autopen-create="1"' : ""}>
 ${renderLeadgenTabs("offers", dateWindowSuffix(props.timeframe))}
 ${loadErrorHtml}
-${native ? native.host + "\n" : ""}${renderOffersToolbar(props)}
-${renderOffersTable(props)}
+${native ? native.host + "\n" : ""}${renderOffersToolbar(props, !!native)}
+${renderOffersTable(props, !!native)}
 ${pager}
 ${renderCreateOfferModal()}
-${renderDuplicateModal()}
-${renderDeleteModal()}
+${renderDuplicateModal(!!native)}
+${renderDeleteModal(!!native)}
 ${renderLgDialogShell()}
 </div>`;
   return leadgenPageShell({
+    list: true,
+    builder: !!native,
     activePath: "/admin/leadgen/offers",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -1844,15 +1862,18 @@ async function readSplitRow(c: UiContext, row: OffersListEntry, products: Readon
 }
 
 async function renderOffersList(c: UiContext, autoOpenCreate: boolean): Promise<Response> {
-  // FIX-X4 (B3, ruling C-27): with ?inspector=2 the Offers list screen (scr-offers-list) is drawn on this page, over the
-  // page's own search, Show chips, Create links and table (moved into the panel by offers-legacy). Without it the page
-  // is byte-identical to today.
+  // FIX-X4 (B3, ruling C-27): the Offers list screen (scr-offers-list) is drawn on this page, over the
+  // page's own search, Show chips, Create links and table (moved into the panel by offers-legacy).
+  const props = await offersListProps(c, autoOpenCreate);
   let native: { host: string; scripts: string } | undefined;
-  if (c.req.query("inspector") === "2") {
+  if (useInspectorV2(c)) {
     const host = await import("./inspector/native-host");
-    native = { host: host.renderNativeHost("offers-list"), scripts: host.nativeHostScripts("offers-list") };
+    native = {
+      host: host.renderNativeHost("offers-list", undefined, props.loadError ? null : props.paging.total),
+      scripts: host.nativeHostScripts("offers-list"),
+    };
   }
-  return c.html(offersListHtml(await offersListProps(c, autoOpenCreate), branding(c), native));
+  return c.html(offersListHtml(props, branding(c), native));
 }
 
 // The list page's data (filters from the address, every kind of offer, one page of rows).
@@ -1921,7 +1942,7 @@ async function offersListProps(c: UiContext, autoOpenCreate: boolean): Promise<O
     filters,
     filterOptions,
     timeframe,
-    currentQuery: new URL(c.req.url).searchParams,
+    currentQuery: leadgenListQuery(c),
     loadError: errors.join(" ") || null,
     autoOpenCreate,
   };
@@ -3889,6 +3910,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
   ${renderAnalyticsPanel(data.analytics, data.analyticsError, data.timeframe)}
 </div>${native ? native.list : ""}`;
   return leadgenPageShell({
+    builder: !!native,
     activePath: "/admin/leadgen/offers",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -3905,13 +3927,14 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
 }
 
 // Mirrors listiclesSectionNotFoundPage: an in-shell 404 page, HTTP 404.
-function leadgenOfferNotFoundPage(brand: LeadgenBranding): string {
+function leadgenOfferNotFoundPage(brand: LeadgenBranding, builder: boolean): string {
   const content = `${renderLeadgenTabs("offers")}
 <div class="card"><div class="empty-state">
   <p>Offer not found.</p>
   <a href="/admin/leadgen/offers" class="btn btn-primary">Back to Offers</a>
 </div></div>`;
   return leadgenPageShell({
+    builder,
     activePath: "/admin/leadgen/offers",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -3965,7 +3988,7 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
     `/api/admin/leadgen/offers/${encodeURIComponent(idParam)}`,
   );
   if (!got.ok) {
-    return c.html(leadgenOfferNotFoundPage(branding(c)), 404);
+    return c.html(leadgenOfferNotFoundPage(branding(c), useInspectorV2(c)), 404);
   }
   const offer = got.body;
   const timeframe = resolveTimeframe(c.req.query("range"));
@@ -3997,12 +4020,12 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
         clickoutMeta: await clickoutMetaStatusView(c),
       },
       branding(c),
-      c.req.query("inspector") === "2" ? await nativeOfferHost(c, offer) : undefined,
+      useInspectorV2(c) ? await nativeOfferHost(c, offer) : undefined,
     ),
   );
 }
 
-// FULL-FN (ruling C-27): with ?inspector=2 the Lead offer editor screen is drawn on this page. Its List tab and its
+// FULL-FN (ruling C-27): the Lead offer editor screen is drawn on this page. Its List tab and its
 // Duplicate / Delete windows are the offers list page's own: that list (toolbar, rows, windows and their scripts) is on
 // the page too, so every catalogue control of the screen works here.
 interface NativeOfferHost { host: string; list: string; styles: string; scripts: string }
@@ -4014,7 +4037,7 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<Native
   const triggers = `<button type="button" hidden data-native-offer-duplicate data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>`
     + `<button type="button" hidden data-native-offer-delete data-offer-delete="${id}" data-offer-name="${name}">Delete</button>`;
   return {
-    host: native.renderNativeHost("lead-offer"),
+    host: native.renderNativeHost("lead-offer", offer.offer_name),
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`

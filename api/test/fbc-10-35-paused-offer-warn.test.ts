@@ -25,7 +25,7 @@ function warning(path: string): Problem {
 // Run the served Studio's bootstrap and save collector on the SSR form, as in
 // the 64-section sweep. Keep its real save-response renderer on the same DOM.
 async function openStudio(db: SqliteDb, id: number) {
-  const path = "/admin/leadgen/sections/" + id + "/edit";
+  const path = "/admin/leadgen/sections/" + id + "/edit?inspector=1";
   const document = miniDocument(await page(db, path));
   const offers = await call(db, "GET", sectionsRoute + "/" + id + "/offers");
   expect(offers.status).toBe(200);

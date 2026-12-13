@@ -103,7 +103,7 @@ it("blocks checkout and plan cards by their Studio question IDs until the shared
   const problems = await checkQuoteProblems(env.DB, quote, env);
   expect(problems.filter(p => p.path.startsWith("activation.check.email_before_checkout."))).toEqual(rows.map(row => ({
     path: "activation.check." + row.key, scope: "component", severity: "error", message,
-    fix_url: `/admin/leadgen/sections/${pay.public_id}/edit?inspector=2&q=${row.qid}&tab=content`,
+    fix_url: `/admin/leadgen/sections/${pay.public_id}/edit?q=${row.qid}&tab=content`,
   })));
   expect(await offerFunnelsMissingEmail(env.DB, account.id)).toEqual([
     { quote: quote.public_id, funnel: funnel.public_id, section: pay.public_id },
@@ -248,7 +248,7 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   expect(field.querySelector(".form-label")?.textContent).toBe("Warnings on this part");
   const row = field.querySelectorAll("li").find(li => li.querySelector("strong")?.textContent === message)!;
   expect(row.querySelector(".form-help")?.textContent).toBe("No screen before this one asks for an email · Add an Email part on an earlier screen ›");
-  expect(row.querySelector("a")?.getAttribute("href")).toBe(`/admin/leadgen/sections/${pay.public_id}/edit?inspector=2&q=club&tab=content`);
+  expect(row.querySelector("a")?.getAttribute("href")).toBe(`/admin/leadgen/sections/${pay.public_id}/edit?q=club&tab=content`);
   expect(field.querySelector("[data-raw-edit]")).toBeNull();
   const rawField = document.querySelector(`[data-insp-control="${raw}"]`)!;
   rawField.querySelector("[data-raw-view]")!.click();

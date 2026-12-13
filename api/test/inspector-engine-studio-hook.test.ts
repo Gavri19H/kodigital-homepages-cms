@@ -33,7 +33,7 @@ beforeEach(() => {
   registerDynamicLanes([]);
   vi.spyOn(engine, "inspectorClientScript").mockReturnValue(engineScript);
   for (const mod of modules) {
-    mod.html = ctx => `<span>${mod.key}/${ctx.quoteId}</span>`;
+    mod.html = (ctx: InspectorContext) => `<span>${mod.key}/${ctx.quoteId}</span>`;
     mod.css = `.${mod.key}{display:block}`;
     mod.script = `window.__LG_INSPECTOR__.module('${mod.key}', { mount: mounts['${mod.key}'] });`;
   }
@@ -61,13 +61,15 @@ it.each([false, true])("keeps V2 out of both flag-off outputs across requests (d
   expect(page()).toEqual(off);
 });
 
-it("places the legacy inspector, engine root and each module in their Studio cells", () => {
+it("places the form sources, inspector and modules in a single workspace", () => {
   const render = vi.spyOn(engine, "renderInspectorV2").mockReturnValue('<div data-insp-root>Settings</div>');
   const doc = miniDocument(page(inspector).html);
   // INT-M18 ruling: one entries list = R1-order's part panels + section-settings, united with R1-scr's screen
-  // entries (screen-settings, section-settings, existing-funnels); R1-scr's screen switcher sits before the root.
+  // entries (screen-settings, section-settings, existing-funnels); R1-scr's screen switcher lives beside the outline.
   expect(render).toHaveBeenCalledWith(inspector, { entries: STUDIO_INSPECTOR_ENTRIES });
-  const [legacy, nav, root] = doc.querySelector(".studio-cell-inspector")!.children;
+  const cell = doc.querySelector(".studio-cell-inspector")!;
+  const legacy = cell.querySelector("[data-insp-legacy]"), root = cell.querySelector("[data-insp-root]");
+  const nav = doc.querySelector(".studio-cell-library [data-insp-screens]");
   expect(nav!.hasAttribute("data-insp-screens")).toBe(true); // INT-M18 ruling: int/scr switcher kept
   expect(legacy!.hidden && legacy!.hasAttribute("data-insp-legacy")).toBe(true);
   expect(legacy!.querySelector("#lg-studio-inspector")).toBeTruthy();
@@ -75,8 +77,9 @@ it("places the legacy inspector, engine root and each module in their Studio cel
   expect(doc.querySelectorAll("[data-insp-root]")).toEqual([root]);
   const top = doc.querySelector(".studio-root")!.children;
   expect(top[0]!.hasAttribute("data-studio-topbar")).toBe(true);
-  expect(top.slice(1, 3).map(el => el.getAttribute("data-studio-module"))).toEqual(["preview", "play"]);
-  expect(doc.querySelector(".studio-cell-library")!.children.slice(0, 3).map(el => el.getAttribute("data-studio-module")))
+  expect(top[0]!.querySelectorAll("[data-studio-module]").map(el => el.getAttribute("data-studio-module"))).toEqual(["preview"]);
+  expect(doc.querySelector('.builder-desk [data-studio-module="play"]')).toBeTruthy();
+  expect(doc.querySelector(".studio-cell-library")!.querySelectorAll("[data-studio-module]").map(el => el.getAttribute("data-studio-module")))
     .toEqual(["outline", "add-part", "library-box"]);
   expect(doc.querySelectorAll("[data-studio-module]")).toHaveLength(5);
   for (const mod of modules) {
@@ -84,9 +87,8 @@ it("places the legacy inspector, engine root and each module in their Studio cel
     expect([root.getAttribute("data-studio-module-region"), root.textContent]).toEqual([mod.region, `${mod.key}/17`]);
   }
   expect(doc.querySelectorAll("style[data-studio-modules]").map(el => el.textContent)).toEqual([modules.map(mod => mod.css).join("\n")]);
-  play.region = "canvas";
-  const canvas = miniDocument(page(inspector).html).querySelector(".studio-cell-canvas")!;
-  expect(canvas.children[0]!.getAttribute("data-studio-module")).toBe("play");
+  expect(doc.querySelectorAll(".studio-cell-canvas")).toHaveLength(1);
+  expect(doc.querySelector(".studio-cell-canvas [data-studio-canvas]")).toBeTruthy();
 });
 
 function between(script: string, start: string, end: string) {

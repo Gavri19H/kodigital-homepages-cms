@@ -223,7 +223,7 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
     await addBucket(route);
     const banner = await request<Banner>("GET", route + "/banner", 200);
     const before = rowBytes();
-    const document = await openPage(editor);
+    const document = await openPage(editor + "?inspector=1");
     const root = document.getElementById("lg-auction-editor")!;
     const input = root.querySelector('[data-fieldmap-key="carrier_name"]')!;
     // Capture the existing Save button's request body at the binder boundary.

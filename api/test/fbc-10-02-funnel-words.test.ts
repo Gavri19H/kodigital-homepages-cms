@@ -31,15 +31,15 @@ it("opens LeadGen on the Funnels list and keeps the four tab destinations in ord
   expect(doc.querySelector('.leadgen-tabs [aria-current="page"]')?.textContent).toBe("Funnels");
   const list = doc.querySelector("table.leadgen-quotes-list")!;
   expect(list.getAttribute("aria-label")).toBe("Funnels list");
-  expect(list.querySelector(".empty-state p")?.textContent).toBe("No funnels yet.");
+  expect(list.querySelector(".empty-state p")?.textContent).toBe("No funnels yet");
   expect(doc.querySelector("[data-create-quote]")?.getAttribute("href")).toBe(listPath + "/new");
-  expect(doc.querySelector("[data-create-quote]")?.textContent).toBe("+ Create a funnel");
+  expect(doc.querySelector("[data-create-quote]")?.textContent).toBe("+ New funnel");
 });
 
 it("labels the new funnel form and the link back to its list", async () => {
   const doc = miniDocument(await page(db, listPath + "/new"));
   expect(doc.querySelector(".lg-editor-title")?.textContent).toBe("New funnel");
-  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("← Funnels");
+  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
   expect(doc.querySelector('label[for="lg-q-name"]')?.textContent).toBe("Funnel name *");
   expect(doc.getElementById("lg-q-name")?.getAttribute("name")).toBe("quote_name");
   expect(doc.querySelector('#lg-quote-new-form [type="submit"]')?.textContent).toBe("Create funnel");
@@ -96,11 +96,11 @@ it("uses funnel wording throughout the mounted editor, including accessible labe
   const created = await call(db, "POST", apiPath, { quote_name: "Wellness", activity: "Health", verticals: ["Health"] });
   expect(created.status).toBe(201);
   const doc = miniDocument(await page(db, listPath + "/" + created.json.public_id + "/edit"));
-  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("← Funnels");
+  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
   expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
   expect(doc.getElementById("lg-quote-rename")?.getAttribute("aria-label")).toBe("Rename this funnel");
   expect(doc.getElementById("lg-quote-rename-input")?.getAttribute("aria-label")).toBe("Funnel name");
-  expect(doc.querySelector("[data-l12-no-sites]")?.textContent).toBe("Turn the funnel on for a site to get its link.");
+  expect(doc.querySelector("[data-l12-no-sites]")?.textContent).toBe("Active site required");
 
   const words = doc.root.all().filter(node => node.tagName !== "SCRIPT" && node.tagName !== "STYLE").flatMap(node => [
     ...node.childNodes.filter(child => child.nodeType === 3).map(child => child.textContent),

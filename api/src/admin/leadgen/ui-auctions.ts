@@ -10,6 +10,7 @@
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
+import { listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
   renderListPager,
@@ -34,7 +35,9 @@ import {
   branding,
   EMPTY_PAGING,
   leadgenPageShell,
+  leadgenListQuery,
   pageParam,
+  useInspectorV2,
   renderLeadgenTabs,
   statusBadge,
   type ListBody,
@@ -270,10 +273,10 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
 
 const EM_DASH = "—";
 
-function renderAuctionListRow(a: AuctionListItem): string {
+function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   const quoteLabel = a.quote_name ?? EM_DASH;
   const name = escapeHtml(a.auction_name);
-  const analyticsCells = AUCTION_LIST_COLUMNS.filter((col) => col.metric !== undefined)
+  const analyticsCells = builder ? reportCells(AUCTION_LIST_COLUMNS, EM_DASH) : AUCTION_LIST_COLUMNS.filter((col) => col.metric !== undefined)
     .map((col) => `<td class="lg-num" data-metric="${escapeHtml(col.metric ?? "")}">${EM_DASH}</td>`)
     .join("");
   // Round-4 A-2 (row R4-02/R4-38): Edit stays a direct link; Usage/Archive-
@@ -290,15 +293,15 @@ function renderAuctionListRow(a: AuctionListItem): string {
       ? `<button type="button" class="lg-kebab-item" role="menuitem" data-auction-reactivate="${escapeHtml(a.public_id)}" data-entity-name="${name}">Reactivate</button>`
       : `<button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-auction-archive="${escapeHtml(a.public_id)}" data-entity-name="${name}">Archive</button>`;
   return `<tr data-entity-id="${escapeHtml(a.public_id)}" data-entity-name="${name}">
-  <td>${name}</td>
-  <td>${escapeHtml(quoteLabel)}</td>
+  <td${builder ? " data-row-name" : ""}>${name}</td>
+  <td${builder ? ' data-column="Funnel"' : ""}>${escapeHtml(quoteLabel)}</td>
   <td>${escapeHtml(a.auction_type)}</td>
-  <td>${escapeHtml(a.winner_logic)}</td>
-  <td class="lg-num">${a.participating_count}</td>
-  <td>${escapeHtml(a.multi_offer)} / ${escapeHtml(a.backfill)}</td>
-  <td>${statusBadge(a.status)}</td>
+  <td${builder ? ' data-column="Winner"' : ""}>${escapeHtml(builder ? a.winner_logic.replace(/_/g, " ") : a.winner_logic)}</td>
+  <td class="lg-num"${builder ? ' data-column="Offers"' : ""}>${a.participating_count}</td>
+  <td${builder ? ' data-column="Multi-offer / backfill"' : ""}>${escapeHtml(builder ? a.multi_offer.replace(/_/g, " ") : a.multi_offer)} / ${escapeHtml(a.backfill)}</td>
+  <td${builder ? " data-row-status" : ""}>${statusBadge(a.status)}</td>
   ${analyticsCells}
-  <td><div class="table-actions">
+  <td${builder ? " data-row-actions" : ""}><div class="table-actions">${builder ? reportButton : ""}
     <a href="/admin/leadgen/auction/${escapeHtml(a.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-auction-usage="${escapeHtml(a.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
@@ -314,13 +317,29 @@ function renderAuctionsToolbar(
   filters: { search: string; type: string; status: string },
   dateWindow: DateWindow,
   currentQuery: URLSearchParams,
+  total: number | null,
+  builder = false,
 ): string {
   const typeOpt = (val: string, label: string): string =>
     `<option value="${escapeHtml(val)}"${val === filters.type ? " selected" : ""}>${escapeHtml(label)}</option>`;
   const statusOpt = (val: string, label: string): string =>
     `<option value="${escapeHtml(val)}"${val === filters.status ? " selected" : ""}>${escapeHtml(label)}</option>`;
-  return `<div class="toolbar">
-  <a href="/admin/leadgen/auction/new" class="btn btn-primary" data-create-auction>+ Create an Auction</a>
+  if (builder) return listHeader("Auctions", total,
+    '<a href="/admin/leadgen/auction/new" class="btn btn-primary" data-create-auction>+ New auction</a>') + `
+  <div class="builder-filters">
+    <form class="toolbar-filters" data-list-filter method="get">
+      <input type="search" name="search" class="form-input" placeholder="Search auctions…" value="${escapeHtml(filters.search)}" aria-label="Search auctions" />
+      ${filters.type ? `<input type="hidden" name="type" value="${escapeHtml(filters.type)}">` : ""}
+      ${filters.status === "active_paused" ? "" : `<input type="hidden" name="status" value="${escapeHtml(filters.status)}">`}
+      ${renderDateWindowHiddenInputs(dateWindow)}
+    </form>
+    ${listFilter(currentQuery, "type", "Auction type", filters.type, [["", "All types"], ["static", "Static"], ["dynamic", "Dynamic"]])}
+    ${listFilter(currentQuery, "status", "Status", filters.status, [["active_paused", "Active and paused"], ["all", "All statuses"], ["active", "Active"], ["paused", "Paused"], ["archived", "Archived"]])}
+    ${renderDateWindowControl(dateWindow, currentQuery, true)}
+  </div>`;
+  const start = `<div class="toolbar">
+  <a href="/admin/leadgen/auction/new" class="btn btn-primary" data-create-auction>+ Create an Auction</a>`;
+  return `${start}
   <form class="toolbar-filters" data-list-filter method="get">
     <input type="search" name="search" class="form-input" placeholder="Search auctions…" value="${escapeHtml(filters.search)}" aria-label="Search auctions" />
     <select name="type" class="form-select" aria-label="Auction type">${typeOpt("", "All types")}${typeOpt("static", "Static")}${typeOpt("dynamic", "Dynamic")}</select>
@@ -339,14 +358,14 @@ function renderAuctionsToolbar(
 // row is gone ("Auction deleted"). 409 → the window says why, in plain words:
 // used by a Funnel (links to its Quote) or it already ran; "Archive instead"
 // when it isn't archived yet. Texts are the approved X03 plan's (Section 4).
-function renderAuctionDeleteModal(): string {
+function renderAuctionDeleteModal(builder = false): string {
   return `<div id="lg-auction-delete-modal" class="lg-adel-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lg-adel-title">
   <div class="lg-adel-content">
-    <h2 id="lg-adel-title" class="modal-title">Delete this Auction?</h2>
+    <h2 id="lg-adel-title" class="modal-title"${builder ? ' title="Delete this Auction?"' : ""}>${builder ? "Delete auction permanently" : "Delete this Auction?"}</h2>
     <form id="lg-adel-form" novalidate>
       <div class="form-group" data-adel-confirm>
-        <label for="lg-adel-input" class="form-label">Type <strong data-adel-name></strong> to confirm. This can't be undone.</label>
-        <input id="lg-adel-input" type="text" class="form-input" autocomplete="off" />
+        <label for="lg-adel-input" class="form-label">${builder ? 'Confirm name · <strong data-adel-name></strong>' : "Type <strong data-adel-name></strong> to confirm. This can't be undone."}</label>
+        <input id="lg-adel-input"${builder ? ` title="Type to confirm. This can't be undone."` : ""} type="text" class="form-input" autocomplete="off" />
       </div>
       <p class="alert alert-error" role="alert" data-adel-blocked hidden></p>
       <p class="alert alert-error" role="alert" data-adel-error hidden></p>
@@ -361,7 +380,7 @@ function renderAuctionDeleteModal(): string {
 }
 
 export async function leadgenAuctionsListPage(c: UiContext): Promise<Response> {
-  const parts = await auctionsListParts(c);
+  const parts = await auctionsListParts(c, useInspectorV2(c));
   const content = `${renderLeadgenTabs("auction", dateWindowSuffix(parts.timeframe))}
 ${parts.loadErrorHtml}
 ${parts.toolbar}
@@ -371,6 +390,8 @@ ${parts.modal}`;
 
   return c.html(
     leadgenPageShell({
+      list: true,
+      builder: useInspectorV2(c),
       activePath: "/admin/leadgen/auction",
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
@@ -381,8 +402,8 @@ ${parts.modal}`;
   );
 }
 
-// The split list page's pieces (filters from the address): also drawn on a split's own page with ?inspector=2 (FULL-FN).
-async function auctionsListParts(c: UiContext) {
+// The split list page's pieces (filters from the address): also drawn on a split's own page (FULL-FN).
+async function auctionsListParts(c: UiContext, builder = false) {
   const page = pageParam(c);
   const search = c.req.query("search")?.trim() ?? "";
   const type = c.req.query("type")?.trim() ?? "";
@@ -395,7 +416,7 @@ async function auctionsListParts(c: UiContext) {
   const rawStatus = c.req.query("status")?.trim() ?? "";
   const status = ["active_paused", "all", "active", "paused", "archived"].includes(rawStatus) ? rawStatus : "active_paused";
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
-  const currentQuery = new URL(c.req.url).searchParams;
+  const currentQuery = leadgenListQuery(c);
 
   const qs = new URLSearchParams();
   if (page !== "") qs.set("page", page);
@@ -420,10 +441,13 @@ async function auctionsListParts(c: UiContext) {
   }
   const rows =
     items.length === 0
-      ? archivedHidden
+      ? builder
+        ? `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state">${archivedHidden
+          ? 'No active or paused auctions · <a href="?status=archived">Archived auctions</a>' : "No auctions yet"}</div></td></tr>`
+        : archivedHidden
         ? `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No active or paused Auctions.</p><p class="form-help">Archived Auctions are hidden. Pick "All statuses" or "Archived" in the Status filter to see them, or create an Auction.</p></div></td></tr>`
         : `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No auctions yet.</p><p class="form-help">Create an Auction to configure winner logic, participating offers, rules, and banners.</p></div></td></tr>`
-      : items.map(renderAuctionListRow).join("");
+      : items.map(item => renderAuctionListRow(item, builder)).join("");
 
   const headerCells = AUCTION_LIST_COLUMNS.map((col) => {
     const cls = col.numeric === true ? ' class="lg-num"' : "";
@@ -437,17 +461,17 @@ async function auctionsListParts(c: UiContext) {
   return {
     timeframe,
     loadErrorHtml,
-    toolbar: renderAuctionsToolbar({ search, type, status }, timeframe, currentQuery),
-    card: `<div class="card">
+    toolbar: renderAuctionsToolbar({ search, type, status }, timeframe, currentQuery, listed.ok ? paging.total : null, builder),
+    card: `<div class="${builder ? "builder-results" : "card"}">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-auctions-list" aria-label="Auctions list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table ${builder ? "data-builder-rows " : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-auctions-list" aria-label="Auctions list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </div>
 </div>`,
     pager: renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, type, status, ...dateWindowParams(timeframe) }),
-    modal: renderAuctionDeleteModal(),
+    modal: renderAuctionDeleteModal(builder),
   };
 }
 
@@ -794,6 +818,7 @@ export async function leadgenAuctionsNewPage(c: UiContext): Promise<Response> {
 </div>`;
   return c.html(
     leadgenPageShell({
+      builder: useInspectorV2(c),
       activePath: "/admin/leadgen/auction",
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
@@ -904,7 +929,7 @@ function bannerDesignOptions(current: string): ReadonlyArray<[string, string]> {
   return opts;
 }
 
-function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string): string {
+function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string, builder: boolean): string {
   ensureDynamicRegistered();
   const memberPage = dynAdminPages().find(page => page.path === "l8/auctions/:id");
   const memberLink = memberPage
@@ -914,7 +939,9 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
   const payoutTypes = Array.from(new Set(participating.map((p) => p.offer_type).filter((t): t is string => typeof t === "string")));
   const mixed = payoutTypes.length > 1;
   const showWarn = a.mixed_payout_warn && mixed;
-  const warnBanner = showWarn
+  const warnBanner = showWarn && builder
+    ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer absolute bids or per-type floors</div>`
+    : showWarn
     ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payout types (${escapeHtml(payoutTypes.join(", "))}) in the participating set. <code>percentage_of_max</code> compares USD-normalized bids of different payout types — recommend <strong>absolute_bid</strong> (or per-type floors) for a mixed set.</div>`
     : "";
 
@@ -1013,7 +1040,7 @@ function renderParticipatingRow(p: ParticipatingOffer): string {
 </div>`;
 }
 
-function renderParticipatingPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], activity: string, verticals: string[]): string {
+function renderParticipatingPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], activity: string, verticals: string[], builder: boolean): string {
   const rows = participating.map(renderParticipatingRow).join("");
   const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>No participating offers yet — search and add offers matching the Quote's activity/vertical.</p>` : "";
   const vertOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
@@ -1031,7 +1058,7 @@ function renderParticipatingPanel(a: LeadgenAuctionApi, participating: Participa
     </div>
     <button type="button" class="btn btn-primary" id="lg-a-participating-save">Save participating offers</button>
     <p id="lg-a-participating-msg" class="form-help" hidden></p>
-    <p class="form-help" data-eligibility-note>Ineligible dynamic offers do not block saving this auction (drafts may reference not-yet-ready offers), but they block activating any Quote this auction serves.</p>
+    <p class="form-help" data-eligibility-note>${builder ? "Ineligible offers · Save allowed · Activation blocked" : "Ineligible dynamic offers do not block saving this auction (drafts may reference not-yet-ready offers), but they block activating any Quote this auction serves."}</p>
   </div>
 </div>`;
 }
@@ -1672,6 +1699,7 @@ function renderSimulatorPanel(
   // F27: the Auction's Buckets (empty = no Buckets: the Simulator as before).
   buckets: readonly AuctionBucketApi[] = [],
   answerPicker = "",
+  builder = false,
 ): string {
   const funnelPicker =
     funnels.length === 0
@@ -1740,7 +1768,7 @@ function renderSimulatorPanel(
   return `<div class="lg-apanel" data-panel="simulator">
   <div class="card">
     <h3>Simulator (dry-run)</h3>
-    <p class="form-help" data-simulator-dryrun>Dry-run explainability trace against sample answers. No writes; staging-only carrier resolve.</p>
+    <p class="form-help" data-simulator-dryrun>${builder ? "Staging carrier lookup · No writes" : "Dry-run explainability trace against sample answers. No writes; staging-only carrier resolve."}</p>
     ${funnelPicker}
     ${bucketPicker}
     ${waterfallPicker}${answerPicker}
@@ -1960,7 +1988,7 @@ function auctionEditorHtml(
     defaultVersionPublicId?: string;
     backPath?: string;
     canPickCappedOffer?: boolean;
-    // FULL-FN (C-27): ?inspector=2, the screens' host plus the split list's own pieces.
+    // FULL-FN (C-27): the screens' host plus the split list's own pieces.
     native?: { host: string; list: string; styles: string; scripts: string };
   } = {},
 ): string {
@@ -1992,12 +2020,12 @@ function auctionEditorHtml(
   const answerPicker = renderSimAnswerPicker(simFunnels, ruleFields);
   const sharePublicId = bucketsView?.share?.share.public_id ?? "";
   const panels = openOnTab(
-    `${renderSettingsPanel(a, participating, quoteName, quoteOptions)}
-  ${renderParticipatingPanel(a, participating, activity, verticals)}
+    `${renderSettingsPanel(a, participating, quoteName, quoteOptions, !!extra.native)}
+  ${renderParticipatingPanel(a, participating, activity, verticals, !!extra.native)}
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
   ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId)}
   ${renderBannerPanel(banner)}
-  ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets, answerPicker)}
+  ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets, answerPicker, !!extra.native)}
   ${renderAnalyticsPanel()}`,
     startTab,
   );
@@ -2013,6 +2041,7 @@ function auctionEditorHtml(
 </div>${extra.native ? extra.native.list : ""}`;
 
   return leadgenPageShell({
+    builder: !!extra.native,
     activePath: "/admin/leadgen/auction",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -2021,18 +2050,19 @@ function auctionEditorHtml(
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
-    scripts: auctionEditorScript(!!extra.canPickCappedOffer) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
+    scripts: auctionEditorScript(!!extra.canPickCappedOffer, !!extra.native) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
       (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT) + (extra.native ? extra.native.scripts : ""),
   });
 }
 
-function auctionNotFoundPage(brand: LeadgenBranding): string {
+function auctionNotFoundPage(brand: LeadgenBranding, builder: boolean): string {
   const content = `${renderLeadgenTabs("auction")}
 <div class="card"><div class="empty-state">
   <p>Auction not found.</p>
   <a href="/admin/leadgen/auction" class="btn btn-primary">Back to Auctions</a>
 </div></div>`;
   return leadgenPageShell({
+    builder,
     activePath: "/admin/leadgen/auction",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -2049,7 +2079,7 @@ function parseVerticals(raw: unknown): string[] {
 export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> {
   const idParam = c.req.param("id") ?? "";
   const auctionRes = await apiJson<LeadgenAuctionApi>(c.env, `/api/admin/leadgen/auctions/${encodeURIComponent(idParam)}`);
-  if (!auctionRes.ok) return c.html(auctionNotFoundPage(branding(c)), 404);
+  if (!auctionRes.ok) return c.html(auctionNotFoundPage(branding(c), useInspectorV2(c)), 404);
   const a = auctionRes.body;
 
   const encoded = encodeURIComponent(a.public_id);
@@ -2140,13 +2170,13 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
         defaultVersionPublicId: c.req.query("version") || undefined,
         backPath: funnelBackPath(c.req.query("back"), c.req.url),
         canPickCappedOffer,
-        native: c.req.query("inspector") === "2" ? await nativeSplitHost(c, a) : undefined,
+        native: useInspectorV2(c) ? await nativeSplitHost(c, a) : undefined,
       },
     ),
   );
 }
 
-// FULL-FN (ruling C-27): with ?inspector=2 the Auction / traffic split editor and the funnel eligibility and redirect
+// FULL-FN (ruling C-27): the Auction / traffic split editor and the funnel eligibility and redirect
 // rules screens are drawn on this page. Their List tab, Used by › Delete window and List › New split are the split
 // list's and New page's own: the list (filters, rows, Delete window, scripts) is on the page too, and New split keeps
 // its page head and Create button while its three fields are the screen's own New split fields (no field drawn twice).
@@ -2177,10 +2207,9 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
   });
 }());`;
   return {
-    host: native.renderNativeHost("traffic-split"),
+    host: native.renderNativeHost("traffic-split", a.auction_name),
     // The list's filters reload this page (with the new inspector) on the filtered list.
-    list: `<div data-insp-native-hidden><div data-native-split-list>${parts.toolbar.replace('<form class="toolbar-filters" data-list-filter method="get">',
-      '<form class="toolbar-filters" data-list-filter method="get"><input type="hidden" name="inspector" value="2">')}${parts.card}`
+    list: `<div data-insp-native-hidden><div data-native-split-list>${parts.toolbar}${parts.card}`
       + `<button type="button" hidden data-native-auction-delete data-auction-delete="${id}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button></div>`
       + `${parts.modal}${newSplit}</div>`,
     styles: LG_DATE_WINDOW_STYLES,
@@ -2195,7 +2224,7 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
 // analytics load, unsaved-changes guard.
 // ---------------------------------------------------------------------------
 
-const auctionEditorScript = (canPickCappedOffer: boolean) => `
+const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
 (function () {
   var root = document.getElementById('lg-auction-editor');
   if (!root) { return; }
@@ -2487,7 +2516,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean) => `
     return shown;
   }
 
-  function saveParticipating() {
+  function ${builder ? "participatingOffers" : "saveParticipating"}() {
     if (!partList) { return; }
     var rows = partList.querySelectorAll('.lg-part-row');
     var offers = [];
@@ -2502,7 +2531,22 @@ const auctionEditorScript = (canPickCappedOffer: boolean) => `
       if (bidEl && bidEl.value !== '') { entry.static_bid_override = Number(bidEl.value); }
       offers.push(entry);
     }
-    fetch(apiBase + '/offers', {
+    ${builder ? `return offers;
+  }
+  // Compare the exact PUT body, including placement ids, order, bids and enabled
+  // flags. A search, an unchanged list or an undone edit has no write to do.
+  var savedOffers = JSON.stringify(participatingOffers());
+  var savingOffers = null;
+  root.participation = {
+    changed: function () { return savedOffers !== JSON.stringify(participatingOffers()); },
+    save: saveParticipating
+  };
+  function saveParticipating() {
+    if (savingOffers) return savingOffers;
+    var offers = participatingOffers();
+    var submitted = JSON.stringify(offers);
+    if (submitted === savedOffers) return Promise.resolve();
+    savingOffers = ` : ""}fetch(apiBase + '/offers', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ offers: offers })
@@ -2517,12 +2561,19 @@ const auctionEditorScript = (canPickCappedOffer: boolean) => `
           el2.hidden = false;
           el2.textContent = res.ok
             ? (warned > 0
-              ? 'Saved. ' + warned + ' offer(s) are ineligible for live auction \\u2014 they block QUOTE activation, not this save.'
+              ? ${builder ? `'Saved · Ineligible offers · ' + warned + ' · Activation blocked'` : `'Saved. ' + warned + ' offer(s) are ineligible for live auction \\u2014 they block QUOTE activation, not this save.'`}
               : 'Participating offers saved.')
             : ((res.body && res.body.error) ? res.body.error : 'Save failed.');
         }
-        if (res.ok) { dirty = false; }
+        if (res.ok) { dirty = false; }${builder ? `
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not save offers.');
+        savedOffers = submitted;
+        return el2 && el2.textContent;
+      }).finally(function () {
+        savingOffers = null;
       });
+    return savingOffers;` : `
+      });`}
   }
   var partSave = byId('lg-a-participating-save');
   if (partSave) { partSave.addEventListener('click', saveParticipating); }
@@ -3488,7 +3539,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean) => `
     host.appendChild(wfLine);
     var note = makeEl('p', 'form-help');
     note.setAttribute('data-sim-dryrun-note', '');
-    note.appendChild(document.createTextNode('Dry-run \\u2014 no writes; staging-only carrier resolve.'));
+    note.appendChild(document.createTextNode(${builder ? `'Staging carrier lookup · No writes'` : `'Dry-run \\u2014 no writes; staging-only carrier resolve.'`}));
     host.appendChild(note);
     // X10 decision 4 (owner 2026-11-05): one line per copy hidden because the
     // same carrier was already on the page, e.g. "Kin from AdsByMoneyHome:

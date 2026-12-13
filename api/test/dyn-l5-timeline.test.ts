@@ -375,3 +375,28 @@ it("redraws after input and change have collected unsaved motion edits", () => {
   expect(ui.afterModelChange).toHaveBeenCalledTimes(2);
   expect(ui.error).not.toHaveBeenCalled();
 });
+
+it("draws the builder timeline with the current part, zero duration, delayed bars and scroll triggers", () => {
+  const document = miniDocument('<details data-screen-timeline><span data-timing-speed></span><div data-timing-rows></div></details>');
+  const parts = [
+    { type: "TextBlock", props: { text: "Zero" } },
+    { type: "TextBlock", props: { text: "Delayed", dyn: { motion: { enter: "none", delay_s: 2 }, count_up: { seconds: 2 } } } },
+    { type: "TextBlock", props: { text: "Scroll", dyn: { motion: { start: "scroll" } } } },
+  ];
+  const root = document.querySelector("[data-screen-timeline]")!;
+  const group = vi.fn();
+  runInNewContext(timelineInspectorGroup.v2Script!, {
+    document, window: { __LG_STUDIO_DYN__: { group } }, state: { content: { components: parts } },
+    typeLabel: () => "Text", isContainerType: () => false, isQuestionGroupType: () => false,
+    walkTree: (nodes: object[], _: number, visit: (node: object) => void) => nodes.forEach(visit),
+  });
+  const timing = group.mock.calls[0]![1];
+  timing.populate(parts[1], root);
+  expect(root.textContent).toContain("0 s to 0 s");
+  expect(root.textContent).toContain("On scroll");
+  const current = root.querySelector('[aria-current="true"]')!;
+  expect(current.textContent).toContain("2 s to 4 s");
+  expect(current.querySelector("[data-timing-track] i")?.style.width).toBe("50%");
+  timing.populate(parts[0], root);
+  expect(root.querySelector('[aria-current="true"]')!.textContent).toContain("Zero");
+});

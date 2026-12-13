@@ -3,8 +3,7 @@ import { selfHostedFontFaceCss } from "../../designs/fonts.generated";
 import { THEME_FONT_STACKS } from "../../designs/theme";
 import type { DynIssue, DynSectionFieldDef } from "../registry";
 import type { PopupSheet } from "./popups-model";
-
-const sheetFonts = { lexend: "Lexend", roboto: "Roboto", poppins: "Poppins" };
+import { isSheetDuration, isSheetFont, sheetFonts } from "./sheet-settings";
 
 // Stored on the pop-up section itself. Every trigger opening the same sheet
 // shares its drawing, including buttons with no associated quote rule.
@@ -18,10 +17,9 @@ function readSheet(raw: unknown, issues: DynIssue[]): PopupSheet | undefined {
   }
   const sheet: PopupSheet = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (key === "font" && typeof value === "string" && Object.hasOwn(sheetFonts, value)) {
-      sheet.font = value as keyof typeof sheetFonts;
-    } else if ((key === "backdrop_ms" || key === "enter_ms" || key === "exit_ms") &&
-        typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 5000) {
+    if (key === "font" && isSheetFont(value)) {
+      sheet.font = value;
+    } else if ((key === "backdrop_ms" || key === "enter_ms" || key === "exit_ms") && isSheetDuration(value)) {
       sheet[key] = value;
     } else invalid(key);
   }
@@ -38,15 +36,17 @@ export const sheetField: DynSectionFieldDef = {
   project: value => readSheet(value, []),
 };
 
-export function sheetFontCss(sections: readonly PublicSectionConfig[]): string {
+export function sheetFontCss(sections: readonly PublicSectionConfig[], themeFont?: unknown): string {
   const families = new Set<string>();
   let css = "";
   for (const section of sections) {
-    if (section.display_mode !== "popup" || !section.dyn?.popup_sheet) continue;
-    const font = readSheet(section.dyn.popup_sheet, [])?.font;
-    if (!font || !/^[a-zA-Z0-9_-]+$/.test(section.section_public_id)) continue;
+    if (section.display_mode !== "popup") continue;
+    const own = section.dyn?.popup_sheet ? readSheet(section.dyn.popup_sheet, [])?.font : undefined;
+    const font = own ?? themeFont;
+    if (!isSheetFont(font) || !/^[a-zA-Z0-9_-]+$/.test(section.section_public_id)) continue;
     families.add(sheetFonts[font]);
-    const scope = `[data-lg-section-id="${section.section_public_id}"]`;
+    // A theme default follows the resolved shape, including sheet-on-phone rules.
+    const scope = (own ? "" : ".lg-dyn-popup--sheet > ") + `[data-lg-section-id="${section.section_public_id}"]`;
     css += `${scope},${scope} :is([data-component-type],.lg-headline,.lg-subheadline,.lg-label,.lg-text,.lg-btn,.lg-input,button){font-family:${THEME_FONT_STACKS[font]}!important}`;
   }
   return selfHostedFontFaceCss(families) + css;
