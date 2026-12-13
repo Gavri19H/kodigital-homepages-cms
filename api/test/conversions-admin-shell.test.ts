@@ -104,7 +104,9 @@ describe("Conversions disabled route shell", () => {
     // Re-pinned again by X01 Part C: the side menu gained "Verticals" right
     // after Categories, +331 bytes (was 20889 / eb1c1769…). The
     // no-Conversions claim below is unchanged.
-    expect(Buffer.byteLength(html)).toBe(21220);
+    // Re-pinned by the CMS helper chat window loader: one <script src="/agent/widget.js" defer>
+    // tag before </body>, +49 bytes (was 21220 / b6d3552d…). The no-Conversions claim below is unchanged.
+    expect(Buffer.byteLength(html)).toBe(21269);
     expect(sha256(html)).toBe("b6d3552daf61a093a3656a8ffadd84524e3c56275b6929dbf8bf7b9b00071311");
     expect(html).not.toContain("Conversions");
     expect(html).not.toContain('type="module"');
