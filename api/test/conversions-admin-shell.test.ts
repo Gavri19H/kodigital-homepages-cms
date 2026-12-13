@@ -107,7 +107,7 @@ describe("Conversions disabled route shell", () => {
     // Re-pinned by the CMS helper chat window loader: one <script src="/agent/widget.js" defer>
     // tag before </body>, +49 bytes (was 21220 / b6d3552d…). The no-Conversions claim below is unchanged.
     expect(Buffer.byteLength(html)).toBe(21269);
-    expect(sha256(html)).toBe("b6d3552daf61a093a3656a8ffadd84524e3c56275b6929dbf8bf7b9b00071311");
+    expect(sha256(html)).toBe("4d11ebdc57e1549e83771174cc3290e6e4760ebb15eb97e8e1b998c14961859f");
     expect(html).not.toContain("Conversions");
     expect(html).not.toContain('type="module"');
   });
