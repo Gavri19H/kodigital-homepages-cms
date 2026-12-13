@@ -23,6 +23,7 @@ const NOTICE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   no_new_report_email: "No new report email has arrived for a while. Check the sender, subject or file name.",
 });
 
+const OUR_SIDE_RETRY = "A problem on our side; it is tried again on the next check.";
 const SIGN_IN_TO_CONNECT = "Sign in with Google to connect the mailbox.";
 const TEMPORARILY_UNAVAILABLE = "Temporarily unavailable; it will try again on the next check.";
 
@@ -63,7 +64,23 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   PROVIDER_RESOURCE_NOT_FOUND: "Google could not find the email or file. Check the Gmail label and try again.",
   PROVIDER_REQUEST_REJECTED: "Google refused the request. Check the settings above and save again.",
   PROVIDER_REDIRECT_DENIED: "Google sent us to another address, which is not allowed. It will try again on the next check.",
-  PROVIDER_RESPONSE_TOO_LARGE: "Google's answer was too large to read. Lower the largest file size or ask the partner for smaller files.",
+  PROVIDER_RESPONSE_TOO_LARGE: "Google's answer was larger than our internal limit. If this keeps happening, contact support.",
+  // The engine's pull runner (apps/core/src/source-pull-runtime.mjs).
+  SOURCE_PULL_TIME_BUDGET: OUR_SIDE_RETRY,
+  SOURCE_PULL_PAGE_INVALID: OUR_SIDE_RETRY,
+  SOURCE_PULL_RUN_WRITE_FAILED: OUR_SIDE_RETRY,
+  SOURCE_PULL_ENQUEUE_FAILED: OUR_SIDE_RETRY,
+  SOURCE_PULL_FAILED: OUR_SIDE_RETRY,
+  SOURCE_PULL_ADAPTER_UNSUPPORTED: OUR_SIDE_RETRY,
+  SOURCE_PULL_CURSOR_INVALID: OUR_SIDE_RETRY,
+  SOURCE_PULL_STALE_CURSOR: OUR_SIDE_RETRY,
+  SOURCE_PULL_INPUT_INVALID: OUR_SIDE_RETRY,
+  SOURCE_PULL_BUSY: "The previous check was still running; it is tried again on the next check.",
+  SOURCE_PULL_PAUSED: "Reading this source is paused right now. It starts again when it is switched back on.",
+  SOURCE_PULL_DISABLED: "Reading sources is switched off right now. It starts again when it is switched back on.",
+  SOURCE_PULL_CONNECTION_CONFIG_INVALID: "Some settings of this connection are not valid. Check the settings above and save again.",
+  SOURCE_PULL_CONNECTION_NOT_READY: "This connection is not ready to be read yet. Sign in with Google and run the connection test.",
+  SOURCE_PULL_FLOW_NOT_READY: "The Flow that uses this source is not turned on yet.",
   SPREADSHEET_HOST_DENIED: "The address Google gave for the file is not allowed. If it keeps happening, ask an engineer to check the Gmail source.",
   SPREADSHEET_CONNECTION_NOT_FOUND: "This connection was not found. Refresh the page.",
   SPREADSHEET_PULL_FAILED: "Reading the mailbox failed. It is tried again on the next check.",
@@ -84,7 +101,7 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   DUPLICATE_RECORD_ID: "Two rows in the file have the same stable record ID.",
 });
 
-const FAILED_FALLBACK = "The last file could not be read. Check the settings above and try again.";
+const FAILED_FALLBACK = "The last file could not be read. It is tried again on the next check; if this keeps happening, contact support.";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -96,7 +113,7 @@ function count(value: unknown): string {
 
 function fileSize(value: unknown): string | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-  if (value < 1_024) return `${value} bytes`;
+  if (value < 1_024) return `${value} ${value === 1 ? "byte" : "bytes"}`;
   // Under 0.1 MB the size is shown in KB, so a small file never reads "0.0 MB".
   return value < 104_858 ? `${(value / 1_024).toFixed(1)} KB` : `${(value / 1_048_576).toFixed(1)} MB`;
 }
@@ -108,11 +125,16 @@ function when(value: unknown): string {
   return Number.isNaN(date.getTime()) ? raw : date.toLocaleString();
 }
 
-/** Codes that clear up on their own: retrying is all there is to do. */
-function isTemporaryCode(value: unknown): boolean {
-  return value === "PROVIDER_TIMEOUT" || value === "PROVIDER_RATE_LIMITED"
-    || (typeof value === "string" && value.endsWith("_UNAVAILABLE"));
-}
+/**
+ * Codes the engine sends as permanent (its 'permanent' call sites in packages/source-gmail and
+ * apps/core/src/source-gmail-pull.mjs): only these get the "fix it or remove the label" advice.
+ * Every other code, known or not, is retried by the engine.
+ */
+export const GMAIL_PERMANENT_CODES: ReadonlySet<string> = new Set([
+  "GMAIL_BACKLOG_TOO_LARGE", "GMAIL_CONFIG_INVALID", "GMAIL_CREDENTIAL_INVALID", "GMAIL_CSV_UNREADABLE",
+  "GMAIL_DUPLICATE_ROW_ID", "GMAIL_FILE_TOO_LARGE", "GMAIL_FILE_TOO_MANY_PAGES", "GMAIL_LABEL_NOT_FOUND",
+  "GMAIL_ROW_LIMIT", "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
+]);
 
 function errorText(value: unknown): string {
   const code = text(value);
@@ -143,8 +165,8 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     statusText = "Stopped at one email";
     const at = when(lastPull.message_received_at);
     const problem = errorText(lastPull.error_code).replace(/\.$/u, "");
-    const advice = isTemporaryCode(lastPull.error_code)
-      ? "Google kept failing for this email; it keeps retrying."
+    const advice = typeof lastPull.error_code !== "string" || !GMAIL_PERMANENT_CODES.has(lastPull.error_code)
+      ? "Google or our system kept failing for this email; it keeps retrying."
       : (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
         ? "Fix the problem (for example raise the file size limit) and it is retried, "
         : "Fix the problem and it is retried, ")

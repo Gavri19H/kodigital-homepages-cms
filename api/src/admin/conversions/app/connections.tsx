@@ -740,8 +740,8 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   // Read only from the detail response; a save answer may leave it out.
   const [lastPull, setLastPull] = useState<unknown>(null);
   const id = props.mode.kind === "detail" ? props.mode.id : null;
-  const openId = useRef(id);
-  openId.current = id;
+  // Each read of the latest-file panel is numbered; only the newest answer is shown.
+  const lastPullRead = useRef(0);
   const load = useCallback(async () => {
     setState("loading");
     try {
@@ -752,11 +752,12 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
         setModel(blankEditor(nextContext));
         setResource(null);
       } else {
+        const read = ++lastPullRead.current;
         const payload = await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`);
         const result = unwrapCoreResult(payload);
         if (!isRecord(result)) throw new CoreWireError("invalid_response", "The service returned an invalid Connection.");
         setResource(result);
-        setLastPull(result.last_pull ?? null);
+        if (read === lastPullRead.current) setLastPull(result.last_pull ?? null);
         setModel(editorFromItem(result));
       }
       setState("ready");
@@ -769,12 +770,12 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   useEffect(() => { void load(); }, [load]);
   // The latest-file panel, read again after a save (a save answer may leave last_pull out).
   async function reloadLastPull() {
-    const requested = id;
-    if (requested === null) return;
+    if (id === null) return;
+    const read = ++lastPullRead.current;
     try {
-      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${requested}`, `${CONNECTIONS_PATH}/${requested}`));
-      // Ignore a late answer for a connection that is no longer the open one.
-      if (openId.current === requested && isRecord(result)) setLastPull(result.last_pull ?? null);
+      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`));
+      // An older read that answers late is ignored.
+      if (read === lastPullRead.current && isRecord(result)) setLastPull(result.last_pull ?? null);
     } catch {
       // Keep the panel as it was; the next page load reads it again.
     }
