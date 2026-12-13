@@ -341,7 +341,7 @@ describeDb("leadgen auction editor page (§9.5)", () => {
     // carrier resolve DOES fire (DEV-40 MAJOR-5), so the old "no provider
     // call ... nothing is written" claim is gone.
     expect(html).toContain("data-simulator-dryrun");
-    expect(html).toContain("No writes; staging-only carrier resolve.");
+    expect(html).toContain("Staging carrier lookup · No writes");
     expect(html).not.toContain("No provider call is made");
     expect(html).not.toContain("data-simulator-p10");
     expect(html).not.toContain("Ships in P10");
@@ -384,7 +384,7 @@ describeDb("leadgen auction editor page (§9.5)", () => {
     // dry-run readout note — F9 exact wording (the false "no provider calls,
     // nothing written" claim is gone; staging carrier resolve DOES fire)
     expect(html).toContain("data-sim-dryrun-note");
-    expect(html).toContain("no writes; staging-only carrier resolve.");
+    expect(html).toContain("Staging carrier lookup · No writes");
     expect(html).not.toContain("no provider calls, nothing written");
     // verdict hooks for both states
     expect(html).toContain('data-sim-verdict');
@@ -543,9 +543,9 @@ describeDb("Participating-offer eligibility warnings (05 §5.1)", () => {
     expect(html).toContain("data-offer-warning");
     expect(html).toContain("'Ineligible: '");
     // the notice: ineligible offers block QUOTE activation, not the save
-    expect(html).toContain("they block QUOTE activation, not this save");
+    expect(html).toContain("Saved · Ineligible offers · ' + warned + ' · Activation blocked");
     expect(html).toContain("data-eligibility-note");
-    expect(html).toContain("block activating any Quote this auction serves");
+    expect(html).toContain("Ineligible offers · Save allowed · Activation blocked");
     // the embedded §5.1 label map carries ALL 8 operator labels
     for (const pair of [
       '"no_active_schema":"No active payload schema"',

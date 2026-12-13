@@ -24,13 +24,13 @@ export interface DynInspectorGroup {
   html(): string;
   script: string;
   // X5 (M5 red line): the flag-off (classic) Studio serves exactly the bytes it served before the full editor.
-  // A change made for the full editor (?inspector=2) rides these: v2Script replaces script there, and a v2Only
+  // A change made for the full editor rides these: v2Script replaces script there, and a v2Only
   // group is drawn only there. The classic Studio reads script / html() unchanged.
   v2Script?: string;
   v2Only?: boolean;
 }
 
-// The island script one Studio draws for a group: v2 = the full editor (?inspector=2).
+// The island script one Studio draws for a group: v2 = the full editor.
 export function dynGroupScript(group: DynInspectorGroup, v2: boolean): string {
   return v2 && group.v2Script !== undefined ? group.v2Script : group.script;
 }

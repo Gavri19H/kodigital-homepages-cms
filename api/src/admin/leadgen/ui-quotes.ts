@@ -12,7 +12,11 @@
 // backticks, NO arrow/const/let, template literals forbidden). Every author
 // value is escapeHtml-escaped; JSON blobs are `<`-escaped.
 
+import { builderContent } from "./builder-design";
+import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
+import { builderQuoteRulesScript } from "./quote-rule-warnings";
 import {
+  adminDestinations,
   escapeHtml,
   renderListPager,
   listFilterScript,
@@ -35,7 +39,11 @@ import {
   branding,
   EMPTY_PAGING,
   leadgenPageShell,
+  leadgenStandalonePageShell,
+  leadgenListQuery,
+  leadgenDestinations,
   pageParam,
+  useInspectorV2,
   renderLeadgenTabs,
   statusBadge,
   type ListBody,
@@ -142,6 +150,7 @@ export type { RulesBuilderData } from "./quotes-tabs/shared";
 export { mappingDotStatus, MAPPING_DOT_TITLES } from "./quotes-tabs/funnel";
 export { problemFixLabel } from "./quotes-tabs/activation";
 
+const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
 
 // Resolve a slot's raw-integer section_id (rules_json / ab_allocations_json)
 // to the candidate's public_id + name. The loader returns a slot's candidate
@@ -254,7 +263,7 @@ function abBadge(status: string): string {
 }
 
 
-function renderQuoteListRow(q: QuoteListItem): string {
+function renderQuoteListRow(q: QuoteListItem, builder: boolean): string {
   const verticals = Array.isArray(q.verticals_json) ? q.verticals_json.join(", ") : "";
   const name = escapeHtml(q.quote_name);
   // Round-4 A-2 (row R4-02/R4-38): Edit stays a direct link; Duplicate/Usage/
@@ -271,22 +280,22 @@ function renderQuoteListRow(q: QuoteListItem): string {
       ? `<button type="button" class="lg-kebab-item" role="menuitem" data-quote-reactivate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Reactivate</button>`
       : `<button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="${escapeHtml(q.public_id)}" data-entity-name="${name}">Archive</button>`;
   return `<tr data-entity-id="${escapeHtml(q.public_id)}" data-entity-name="${name}">
-  <td>${name}</td>
-  <td data-quote-status="${escapeHtml(q.status)}">${statusBadge(q.status)}</td>
+  <td${builder ? " data-row-name" : ""}>${name}</td>
+  <td data-quote-status="${escapeHtml(q.status)}"${builder ? " data-row-status" : ""}>${statusBadge(q.status)}</td>
   <td>${escapeHtml(q.activity)}</td>
   <td>${escapeHtml(verticals)}</td>
-  <td class="lg-num">${q.variant_count}</td>
-  <td>${abBadge(q.ab_status)}</td>
-  <td class="lg-num">${q.active_sites_count}</td>
-  <td class="lg-num" data-metric="visits"><span class="skel" aria-hidden="true"></span></td>
+  <td class="lg-num"${builder ? ' data-column="Variants"' : ""}>${q.variant_count}</td>
+  <td${builder ? ' data-column="A/B"' : ""}>${abBadge(q.ab_status)}</td>
+  <td class="lg-num"${builder ? ' data-column="Active sites"' : ""}>${q.active_sites_count}</td>
+  ${builder ? reportCells(QUOTE_LIST_COLUMNS) : `<td class="lg-num" data-metric="visits"><span class="skel" aria-hidden="true"></span></td>
   <td class="lg-num" data-metric="completion_rate"><span class="skel" aria-hidden="true"></span></td>
   <td class="lg-num" data-metric="avg_rps"><span class="skel" aria-hidden="true"></span></td>
   <td class="lg-num" data-metric="unfilled_rate"><span class="skel" aria-hidden="true"></span></td>
-  <td class="lg-num" data-metric="revenue"><span class="skel" aria-hidden="true"></span></td>
-  <td><div class="table-actions">
+  <td class="lg-num" data-metric="revenue"><span class="skel" aria-hidden="true"></span></td>`}
+  <td${builder ? " data-row-actions" : ""}><div class="table-actions">${builder ? reportButton : ""}
     <a href="/admin/leadgen/quotes/${escapeHtml(q.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Duplicate</button>
-    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="The copy gets its own screens, so editing it never changes this funnel">Duplicate with its own screens</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="${builder ? "Independent screens" : "The copy gets its own screens, so editing it never changes this funnel"}">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="${escapeHtml(q.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="${escapeHtml(q.public_id)}" data-entity-name="${name}">Delete</button>${KEBAB_CLOSE}
@@ -303,13 +312,24 @@ function renderQuotesToolbar(
   activities: string[],
   dateWindow: DateWindow,
   currentQuery: URLSearchParams,
+  total: number | null,
+  builder = false,
 ): string {
   const options = (values: string[], selected: string): string =>
     values
       .map((v) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(v)}</option>`)
       .join("");
-  return `<div class="toolbar">
-  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a funnel</a>
+  if (builder) return listHeader("Funnels", total,
+    '<a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ New funnel</a>') + `
+  <div class="builder-filters">
+    <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="${escapeHtml(filters.search)}" aria-label="Search funnels" /></div>
+    ${listFilter(currentQuery, "activity", "Activity", filters.activity, listChoices("All activities", activities))}
+    ${listFilter(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["draft", "Draft"], ["active", "Active"], ["archived", "Archived"]])}
+    ${renderDateWindowControl(dateWindow, currentQuery, true)}
+  </div>`;
+  const start = `<div class="toolbar">
+  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a funnel</a>`;
+  return `${start}
   <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="${escapeHtml(filters.search)}" aria-label="Search funnels" /></div>
   <div class="toolbar-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option>${options(activities, filters.activity)}</select>
@@ -509,12 +529,13 @@ const QUOTE_LIST_SCRIPT = `
 
 
 export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
+  const builder = useInspectorV2(c);
   const page = pageParam(c);
   const search = c.req.query("search")?.trim() ?? "";
   const activity = c.req.query("activity")?.trim() ?? "";
   const status = c.req.query("status")?.trim() ?? "";
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
-  const currentQuery = new URL(c.req.url).searchParams;
+  const currentQuery = leadgenListQuery(c);
 
   const qs = new URLSearchParams();
   if (page !== "") qs.set("page", page);
@@ -533,8 +554,8 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
   const rows =
     items.length === 0
-      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state"><p>No funnels yet.</p><p class="form-help">Create a funnel to get started.</p></div></td></tr>`
-      : items.map(renderQuoteListRow).join("");
+      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state"><p>No funnels yet${builder ? "" : "."}</p><p class="form-help">Create a funnel to get started.</p></div></td></tr>`
+      : items.map(item => renderQuoteListRow(item, builder)).join("");
 
   const headerCells = QUOTE_LIST_COLUMNS.map((col) => {
     const cls = col.numeric === true ? ' class="lg-num"' : "";
@@ -547,10 +568,10 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
 
   const content = `${renderLeadgenTabs("quotes", dateWindowSuffix(timeframe))}
 ${loadErrorHtml}
-${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
-<div class="card">
+${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery, listed.ok ? paging.total : null, builder)}
+<div class="${builder ? "builder-results" : "card"}">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table ${builder ? "data-builder-rows " : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -560,6 +581,8 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
 
   return c.html(
     leadgenPageShell({
+      list: true,
+      builder,
       activePath: "/admin/leadgen/quotes",
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
@@ -675,8 +698,9 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const verticalOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
   const content = `${renderLeadgenTabs("quotes")}
 <div class="lg-editor-head">
-  <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
-  <h2 class="lg-editor-title">New funnel</h2>
+  ${useInspectorV2(c) ? `<h2 class="lg-editor-title">New funnel</h2>
+  <a href="/admin/leadgen/quotes" class="builder-crumb">‹ Funnels</a>` : `<a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
+  <h2 class="lg-editor-title">New funnel</h2>`}
 </div>
 <p id="lg-quote-new-error" class="alert alert-error" hidden role="alert"></p>
 <div class="card">
@@ -711,6 +735,7 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
 </div>`;
   return c.html(
     leadgenPageShell({
+      builder: useInspectorV2(c),
       activePath: "/admin/leadgen/quotes",
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
@@ -810,6 +835,19 @@ function publishControls(status: string, activation: ActivationBody | null, orig
   </section>`;
 }
 
+function builderNavigation(brand: LeadgenBranding): string {
+  const link = ({ href, label }: { href: string; label: string }) =>
+    `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+  return `<details class="builder-navigation">
+    <summary aria-label="Toggle navigation">Navigation</summary>
+    <nav aria-label="LeadGen sections">${leadgenDestinations().map(link).join("")}</nav>
+    <nav aria-label="Admin sections">${adminDestinations(brand.conversionsUiEnabled).map(link).join("")}
+      <a href="/" target="_blank" rel="noopener">View Site</a>
+    </nav>
+    ${brand.userEmail ? `<span class="builder-crumb">${escapeHtml(brand.userEmail)}</span>` : ""}
+  </details>`;
+}
+
 function quoteEditorHtml(
   structure: StructureBody,
   selected: VariantNode,
@@ -837,8 +875,8 @@ function quoteEditorHtml(
   // FIX 8c: whether POST /api/admin/ai/image is usable — false hides the
   // picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
-  // C2 screen host: the new editor's theme screens on the Templates tab (?inspector=2 only).
-  inspectorV2 = false,
+  // The Templates panel, funnel settings and dynamic tabs share the same editor.
+  inspectorV2: boolean,
 ): string {
   const q = structure.quote;
   const sites = previewSiteOptions(activation);
@@ -855,27 +893,44 @@ function quoteEditorHtml(
   const verticalChips = (Array.isArray(q.verticals_json) ? q.verticals_json : [])
     .map((v) => `<span class="lg-chip">${escapeHtml(v)}</span>`)
     .join("");
-  const checklist = buildChecklistHost(q.public_id, selected.auction_id);
+  const checklist = buildChecklistHost(q.public_id, selected.auction_id, inspectorV2);
 
-  // §4.1 top bar: name · status pill · Activity chip · verticals chips ·
-  // publish chip · build checklist · preview-site selector · Save · Publish (opens the
-  // Activation tab, where the per-site preflight-gated activate lives). P3b
-  // follow-up (§8.2/§10): the variant selector + "Fork this variant" are
-  // REMOVED from this bar — the A/B tab (renderAbPanel) now owns variant
-  // switching + creation, and the funnel board never exposes a raw variant.
-  const head = `<div class="lg-editor-head">
-    <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
-    <h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>
-    <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename" aria-label="Rename this funnel" title="Rename">&#9998;</button>
-    <span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
+  const title = `<h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>`;
+  const rename = `<span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
       <input class="form-input" id="lg-quote-rename-input" aria-label="Funnel name" />
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
       <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename-cancel">Cancel</button>
-    </span>
+    </span>`;
+  // Keep the site's preview, checklist and variant Save in reach. Publish
+  // still opens Activation, which owns preflight and per-site confirmation.
+  const head = inspectorV2 ? `<div class="lg-editor-head">
+    ${title}
+    <details class="builder-menu builder-context">
+      <summary title="Funnel actions">Funnel · ${statusBadge(q.status)} ⋯</summary>
+      <div class="builder-pop">
+        <a href="/admin/leadgen/quotes">‹ Funnels</a>
+        ${builderNavigation(brand)}
+        <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>
+        ${rename}
+        <div><span class="lg-chip" data-quote-activity><strong>${escapeHtml(q.activity)}</strong></span>${verticalChips}</div>
+        <button type="button" id="lg-publish-goto" data-goto-tab="activation">Publish&#8230;</button>
+        ${renderPublishBadge(activation?.activation_preflight ?? null, true)}
+        <span class="lg-editor-pubid">Reference id: ${escapeHtml(q.public_id)}</span>
+      </div>
+    </details>
+    <span class="lg-editor-spacer"></span>
+    <span id="lg-site-chip">Preview in: ${renderSiteSelect("lg-site-select", sites)}</span>
+    ${checklist.html}
+    <button type="button" id="lg-variant-save" class="btn btn-primary">Save</button>
+  </div>` : `<div class="lg-editor-head">
+    <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
+    ${title}
+    <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename" aria-label="Rename this funnel" title="Rename">&#9998;</button>
+    ${rename}
     ${statusBadge(q.status)}
     <span class="lg-chip" data-quote-activity>Activity: <strong>${escapeHtml(q.activity)}</strong></span>
     ${verticalChips}
-    ${renderPublishBadge(activation?.activation_preflight ?? null)}
+    ${renderPublishBadge(activation?.activation_preflight ?? null, inspectorV2)}
     ${checklist.html}
     <span class="lg-editor-spacer"></span>
     <span class="lg-chip" id="lg-site-chip">Preview site: ${renderSiteSelect("lg-site-select", sites)}</span>
@@ -901,7 +956,7 @@ function quoteEditorHtml(
   // funnel-column template picker is the current, live mechanism (quotes-
   // tabs/funnel.ts's `data-template-picker` pickchip).
   const subtabs = `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
-  <button type="button" class="lg-qtab active" data-tab="builder">Funnel builder</button>
+  <button type="button" class="lg-qtab active" data-tab="builder">${inspectorV2 ? "Board" : "Funnel builder"}</button>
   <button type="button" class="lg-qtab" data-tab="templates">Templates</button>
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
   <button type="button" class="lg-qtab" data-tab="ab">A/B</button>
@@ -909,28 +964,28 @@ function quoteEditorHtml(
   <button type="button" class="lg-qtab" data-tab="analytics">Analytics</button>${dynamicTabs.buttons}
 </nav>`;
 
-  const content = `${renderLeadgenTabs("quotes")}
+  const content = `${inspectorV2 ? "" : renderLeadgenTabs("quotes")}
 <div id="lg-quote-editor" data-quote-id="${q.id}" data-quote-public-id="${escapeHtml(q.public_id)}" data-variant-public-id="${escapeHtml(selected.public_id)}" data-variant-funnel-id="${escapeHtml(selected.funnel_id)}" data-variant-funnel-variant-id="${escapeHtml(selected.funnel_variant_id)}" data-funnel-public-id="${escapeHtml(funnelPublicId)}">
   ${head}
   <p id="lg-quote-error" class="alert alert-error" hidden role="alert"></p>
   <p id="lg-quote-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
-  ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData)}
-  ${renderTemplatesTabPanel(selectedIsControl, answerFields, inspectorV2)}${inspectorV2 ? `
-  <div class="lg-qpanel" data-panel="templates" data-insp-templates-host>${renderScreenHost(
+  ${renderBuilderPanel(structure, selected, designs, auctions, available, templates, sites, railData, inspectorV2)}
+  ${renderTemplatesTabPanel(selectedIsControl, answerFields, inspectorV2, inspectorV2 ? renderScreenHost(
     // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
     { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
-  )}</div>` : ""}
+  ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites)}
-  ${renderAbPanel(structure, selected)}
+  ${renderAbPanel(structure, selected, inspectorV2)}
   ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
 </div>`;
 
-  return leadgenPageShell({
+  const page = {
+    builder: inspectorV2,
     activePath: "/admin/leadgen/quotes",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -946,11 +1001,12 @@ function quoteEditorHtml(
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
     scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
-      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
-  });
+  };
+  return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }
 
 
@@ -959,13 +1015,14 @@ function savedThemeOnly(theme: Record<string, unknown> | null | undefined): bool
   return !!theme && typeof theme.theme_id === "string" && theme.theme_id.trim() !== "" && Object.keys(theme).length === 1;
 }
 
-function quoteNotFoundPage(brand: LeadgenBranding): string {
+function quoteNotFoundPage(brand: LeadgenBranding, builder: boolean): string {
   const content = `${renderLeadgenTabs("quotes")}
 <div class="card"><div class="empty-state">
   <p>Funnel not found.</p>
   <a href="/admin/leadgen/quotes" class="btn btn-primary">Back to Funnels</a>
 </div></div>`;
   return leadgenPageShell({
+    builder,
     activePath: "/admin/leadgen/quotes",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
@@ -1039,12 +1096,12 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   const structureRes = await timed("structure", () =>
     apiJson<StructureBody>(c.env, `/api/admin/leadgen/quotes/${encodedIdParam}/structure`),
   );
-  if (!structureRes.ok) return c.html(quoteNotFoundPage(branding(c)), 404);
+  if (!structureRes.ok) return c.html(quoteNotFoundPage(branding(c), useInspectorV2(c)), 404);
   const structure = structureRes.body;
 
   const wanted = c.req.query("variant")?.trim() ?? "";
   const selected = findSelectedVariant(structure, wanted);
-  if (selected === null) return c.html(quoteNotFoundPage(branding(c)), 404);
+  if (selected === null) return c.html(quoteNotFoundPage(branding(c), useInspectorV2(c)), 404);
 
   const activity = structure.quote.activity;
   const encodedQuote = encodeURIComponent(structure.quote.public_id);
@@ -1071,6 +1128,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   // binding in a Proxy broke `db.batch()` on the save path with
   // "batch is not a function" — the native binding does not tolerate a facade.
   // Deduping belongs in the loaders themselves, not around the binding.
+  const inspectorV2 = useInspectorV2(c);
   const [variantPages, sectionsRes, activationRes, frameRes, themeRes, dynamicTabs, originalOverrides] = await Promise.all([
     // Round-4 P3b: the FULL page/slot tree for the SELECTED variant (the one the
     // structure panel renders). loadVariantPages is the canonical loader — real
@@ -1083,7 +1141,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     timed("activation", () => apiJson<ActivationBody>(c.env, `/api/admin/leadgen/quotes/${encodedQuote}/activation?preflight=stored&variant=${encodeURIComponent(selected.public_id)}`)),
     timed("frame", () => apiJson<FrameGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/frame`)),
     timed("theme", () => apiJson<ThemeGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/theme`)),
-    renderDynQuoteTabs(c.env.DB, structure.quote.id, c.req.query("inspector") === "2"),
+    renderDynQuoteTabs(c.env.DB, structure.quote.id, inspectorV2),
     originalActivationJson(c.env.DB, structure.quote.id),
   ]);
   selected.pages = buildPageNodes(variantPages);
@@ -1145,7 +1203,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
       dynamicTabs,
       branding(c),
       typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
-      c.req.query("inspector") === "2",
+      inspectorV2,
   );
   marks.push(`render=${Date.now() - renderStart}`);
   console.log(`[EDITORPERF] cold=${wasCold} total=${Date.now() - t0} ${marks.join(" ")} bytes=${html.length}`);
@@ -1264,7 +1322,9 @@ export async function leadgenQuoteRoutingRailFragment(c: UiContext): Promise<Res
     offersRes.ok ? offersRes.body.items : [],
   );
   c.header("Cache-Control", "no-store");
-  return c.html(renderQuoteRulesRail(railData));
+  const builder = useInspectorV2(c);
+  const rail = renderQuoteRulesRail(railData, builder);
+  return c.html(builder ? builderContent(rail) : rail);
 }
 
 // FULL-FM: the §21.4 condition builder (window.lgRulesBuilder) the rail's rule

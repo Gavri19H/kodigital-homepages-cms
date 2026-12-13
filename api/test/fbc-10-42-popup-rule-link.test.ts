@@ -81,7 +81,7 @@ describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
       expect(target.origin).toBe(location.origin);
       expect(target.pathname).toBe("/admin/leadgen/sections/" + shared + "/edit");
       expect(target.searchParams.get("popup_rule")).toBe(id);
-      expect(target.searchParams.get("inspector")).toBe("2");
+      expect(target.searchParams.get("inspector")).toBeNull();
       expect(target.searchParams.get("quote_id")).toBe(quote.public_id);
       expect(target.searchParams.get("funnel")).toBe(quote.funnels[0]!.public_id);
     }

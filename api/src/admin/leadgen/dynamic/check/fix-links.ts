@@ -15,7 +15,7 @@ export function fixUrl(f: CheckFinding, model: CheckModel): string {
   const section = `/admin/leadgen/sections/${encodeURIComponent(f.section)}/edit`;
   if (!validId(f.qid)) return section;
 
-  // ui-sections.ts:1023 enables V2. Studio's openTab (ui-section-studio.ts:4825) maps the URL word to its catalogue label.
-  const part = `${section}?inspector=2&q=${encodeURIComponent(f.qid)}`;
+  // Studio's openTab maps the URL word to its catalogue label.
+  const part = `${section}?q=${encodeURIComponent(f.qid)}`;
   return f.tab && tabs.includes(f.tab) ? `${part}&tab=${encodeURIComponent(f.tab)}` : part;
 }

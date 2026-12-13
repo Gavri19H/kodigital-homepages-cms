@@ -36,7 +36,7 @@ function expectFunnelWording(document: MiniDocument) {
 }
 
 async function openEditor() {
-  const document = miniDocument(await page(db, editorPath));
+  const document = miniDocument(await page(db, editorPath + "?inspector=1"));
   const script = document.getElementById("lg-publish-status") ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT;
   expect(document.querySelectorAll("script").some(node => node.textContent.includes(script))).toBe(true);
   expectFunnelWording(document);

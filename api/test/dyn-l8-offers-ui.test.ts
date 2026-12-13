@@ -87,7 +87,7 @@ function options(scope: MiniNode, label: string) {
 }
 
 async function openEditor(id: string) {
-  const document = miniDocument(await page(listPath + "/" + id));
+  const document = miniDocument(await page(listPath + "/" + id + "?inspector=1"));
   const form = document.getElementById("l8-offer")!;
   const fetch = vi.fn((url: string, init: RequestInit & { credentials: string }) => admin.request(url, init, bindings));
   const assign = vi.fn<(url: string) => void>();
@@ -114,15 +114,20 @@ describe("product offer admin pages", () => {
 
   it("lists product offers with their names, providers, modes, counts and statuses", async () => {
     const empty = miniDocument(await page(listPath));
-    expect(empty.querySelector(".l8-header h1")?.textContent).toBe("Product offers");
-    expect(empty.querySelector(".l8-header a")).toMatchObject({ textContent: "+ New product offer" });
-    expect(empty.querySelector(".l8-header a")!.getAttribute("href")).toBe(listPath + "/new");
-    expect(empty.querySelector("tbody")!.textContent).toContain("No product offers yet.");
+    expect(empty.querySelector(".builder-head h1")?.textContent).toBe("Product offers");
+    expect(empty.querySelector(".builder-head a")).toMatchObject({ textContent: "+ New product offer" });
+    expect(empty.querySelector(".builder-head a")!.getAttribute("href")).toBe(listPath + "/new");
+    expect(empty.querySelector("tbody")!.textContent).toContain("No product offers");
     const offer = await seed();
     const list = miniDocument(await page(listPath));
-    expect(list.querySelectorAll("th").map(th => th.textContent)).toEqual(["Name", "Provider", "Mode", "Products", "Status"]);
-    expect(list.querySelectorAll("tbody td").map(td => td.textContent)).toEqual([offer.name, "PayPro", "Live", "2", "archived"]);
+    expect(list.querySelectorAll("th").map(th => th.textContent)).toEqual(["Name", "Provider", "Mode", "Products", "Status", "Actions"]);
+    expect(list.querySelectorAll("tbody td").map(td => td.textContent)).toEqual([offer.name, "PayPro", "Live", "2", "archived", "Edit"]);
     expect(list.querySelector("tbody a")!.getAttribute("href")).toBe(listPath + "/" + offer.id);
+    expect(list.querySelector("[data-row-actions] a")!.getAttribute("href")).toBe(listPath + "/" + offer.id);
+    const filtered = miniDocument(await page(listPath + "?mode=live&status=archived"));
+    expect(filtered.querySelector("[data-row-name]")?.textContent).toBe(offer.name);
+    expect(filtered.querySelector('[data-filter="status"] a')?.getAttribute("href")).toBe("?mode=live");
+    expect(await page(listPath + "?mode=test")).toContain("No product offers");
   });
 
   it("shows an in-shell 404 for a missing offer", async () => {
@@ -483,7 +488,7 @@ describe("product offer admin pages", () => {
     const offer = await seed();
     expect(OFFER_EDITOR_SCRIPT).not.toMatch(/[^\x00-\x7f]/);
     for (const path of [listPath + "/new", listPath + "/" + offer.id]) {
-      const html = await page(path);
+      const html = await page(path + "?inspector=1");
       const blocks = Array.from(html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi), m => m[1]!);
       expect(blocks.length).toBeGreaterThan(0);
       for (const source of blocks) {

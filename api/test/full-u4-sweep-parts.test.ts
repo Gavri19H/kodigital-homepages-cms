@@ -4,7 +4,7 @@
 //      its reason leaves the page alert once the field is picked.
 // B5:  Exit offer › Action › Claim does = a screen — the claim goes on to ONE next step (screen or pop-up).
 // B6:  Amount › Kind of answer → another kind — the Amount-only setting (thousands separators) leaves with the kind.
-// L:   Sections list opened with the full editor on (?inspector=2) — Edit / Create / pages / Back keep it; flag-off
+// L:   Sections list — Edit / Create / pages / Back open the full editor by default. Classic
 //      bytes unchanged (test/dyn-x5-flag-off-bytes).
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -160,19 +160,27 @@ describe("FULL-U4 L — the Sections list keeps the full editor on", () => {
   let db: SqliteDb & Pick<DatabaseSync, "exec">;
   beforeAll(() => { db = createDb() as SqliteDb & Pick<DatabaseSync, "exec">; if (existsSync(snapshot)) db["exec"](snapshotToSql(fileURLToPath(snapshot))); });
   afterAll(() => db?.close());
-  it.skipIf(!existsSync(snapshot))("?inspector=2: Edit and Create links carry it; flag-off: no link does", async () => {
-    const on = await page(db, "/admin/leadgen/sections?inspector=2");
-    const edits = on.match(/href="\/admin\/leadgen\/sections\/lgs_[0-9A-Z]+\/edit[^"]*"/g) ?? [];
-    expect(edits.length).toBeGreaterThan(0);
-    expect(edits.every(href => href.endsWith('/edit?inspector=2"'))).toBe(true);
-    expect(on).toContain('href="/admin/leadgen/sections/new?inspector=2"');
-    const off = await page(db, "/admin/leadgen/sections");
-    expect(off).not.toContain("inspector=2");
-    expect((off.match(/href="\/admin\/leadgen\/sections\/lgs_[0-9A-Z]+\/edit"/g) ?? []).length).toBe(edits.length);
+  it.skipIf(!existsSync(snapshot))("uses clean Edit and Create links on default and bookmarked lists", async () => {
+    const list = "/admin/leadgen/sections";
+    const edits = (html: string) => html.match(/href="\/admin\/leadgen\/sections\/lgs_[0-9A-Z]+\/edit[^"]*"/g) ?? [];
+    const current = await page(db, list);
+    const links = edits(current);
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.every(href => href.endsWith('/edit"'))).toBe(true);
+    for (const html of [current, await page(db, list + "?inspector=2")]) {
+      expect(edits(html)).toEqual(links);
+      expect(html).toContain('href="/admin/leadgen/sections/new"');
+      expect(html).not.toContain("inspector=");
+    }
+    const classic = await page(db, list + "?inspector=1");
+    expect(edits(classic)).toEqual(links.map(link => link.replace('/edit"', '/edit?inspector=1"')));
+    expect(classic).toContain('href="/admin/leadgen/sections/new?inspector=1"');
   });
-  it("the Studio's Back to Sections keeps it only when the full editor is on", () => {
-    const studio = src("ui-section-studio.ts");
-    expect(studio).toContain(`'<a href="/admin/leadgen/sections?inspector=2" class="studio-back"'`);
-    expect(studio).toContain("${inspector ? topBar.replace(");
+  it("serves a clean Back to Sections link from both Studio URLs", async () => {
+    for (const suffix of ["", "?inspector=2"]) {
+      const studio = await page(db, "/admin/leadgen/sections/new" + suffix);
+      expect(studio.includes('<a href="/admin/leadgen/sections" class="studio-back"')).toBe(true);
+      expect(studio.includes("inspector=2")).toBe(false);
+    }
   });
 });

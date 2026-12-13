@@ -105,7 +105,7 @@ async function savedStudio(initial: Props) {
   });
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   const id = String(created.json.public_id);
-  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + id + "/edit"));
+  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + id + "/edit?inspector=1"));
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
   return { db, id, document, node: state.content.components[0] as Checkout };
 }

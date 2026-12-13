@@ -1,3 +1,4 @@
+import { builderQuoteRulesScript } from "../../quote-rule-warnings";
 import { QUOTE_RULES_SCRIPT } from "../../ui-rules-builder";
 import { registerInspectorWidget } from "../adapter";
 
@@ -103,7 +104,7 @@ const funnelWidgetScript = `
     var rail = document.getElementById('lg-qr-rail');
     if (!rail || rail.inspectorRoutingBound) return;
     rail.inspectorRoutingBound = true;
-    ${QUOTE_RULES_SCRIPT}
+    ${builderQuoteRulesScript(QUOTE_RULES_SCRIPT)}
   }
 
   // FULL-FM (fn-routing in the Studio): the quote editor's routing-rules rail lives only on the quote editor page.

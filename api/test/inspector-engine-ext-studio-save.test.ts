@@ -39,7 +39,7 @@ it("matches the complete flag-off Studio golden", async () => {
   const db = createDb();
   try {
     const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url), "utf8");
-    expect(await page(db, "/admin/leadgen/sections/new") === golden).toBe(true);
+    expect(await page(db, "/admin/leadgen/sections/new?inspector=1") === golden).toBe(true);
   } finally { db.close(); }
 });
 
@@ -348,10 +348,13 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
   it("seeds a new Contact and its children through the library and relative insert, never through duplicate or save", async () => {
     const ui = studio();
     ui.loaded();
-    const tile = ui.document.querySelectorAll("[data-add-children]").find(
-      item => item.getAttribute("data-add-children") === "NameFieldsGroup,EmailInputQuestion,PhoneInputQuestion",
-    )!;
-    tile.click();
+    // The Add part menu now owns the Contact tile. Feed its real seed to the
+    // same Studio insertion API as the menu (this harness omits module mounts).
+    const tile = ui.document.querySelector('[data-part-id="part-contact"]')!;
+    const seed = JSON.parse(tile.getAttribute("data-part-seed")!);
+    expect(seed.childTypes).toEqual(["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"]);
+    const node = ui.api.studio.insert(seed.type, { where: "end" }, seed.childTypes, seed.defaultProps);
+    ui.api.studio.select(node.question_id);
     const added = ui.api.studio.selected();
     expect(added.type).toBe("Stack");
     expect(added.props).toMatchObject({ gap: "s" });

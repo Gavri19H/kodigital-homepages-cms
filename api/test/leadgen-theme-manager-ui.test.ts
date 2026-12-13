@@ -412,7 +412,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
     const { sdb, env } = newHarness();
     const fx = await seedFixture(sdb, env);
 
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes?from=lgs_zip123");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1&from=lgs_zip123");
     expect(status).toBe(200);
 
     // Top bar (Appendix A "Themes manager")
@@ -441,7 +441,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
     const { sdb, env } = newHarness();
     await seedFixture(sdb, env);
 
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(html).toContain("Colors — semantic roles");
     expect(html).toContain("Brand primary");
     expect(html).toContain("Accent");
@@ -546,7 +546,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
   it("role sublabels + role note + size-language note render verbatim (Appendix A)", async () => {
     const { sdb, env } = newHarness();
     await seedFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     // R2 P8-3 FIX ROUND F13 (review-p8-3c MINOR-4) — three more real movers
     // named (`.lg-frame-trustrow-icon` + the check glyph of both `--check`
     // frame lists). The SAME substring trap as item 7: the old text still
@@ -569,7 +569,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
   it("Advanced discloses ALL 7 role hex chips as editable inputs, hidden by default", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(html).toContain(`brand ${fx.navy.roles.brand_primary}`);
     expect(html).toContain('id="tm-adv-body" hidden');
     for (const key of ["brand_primary", "accent", "page_bg", "card", "text", "success", "error"]) {
@@ -580,7 +580,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
   it("selecting Bold Yellow via ?theme= shows the A/B badge + suffix + the SAME funnel's A/B box + no other funnels", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedFixture(sdb, env);
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${fx.bold.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.bold.id}`);
     expect(html).toContain("Assigned to Auto Insurance · Variant B · A/B test");
     expect(html).toContain("In this quote");
     expect(html).toContain(">Auto Insurance<");
@@ -600,14 +600,14 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
   it("selecting Navy shows 'Other funnels using this theme' -> Home Insurance · Variant A", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedFixture(sdb, env);
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${fx.navy.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.navy.id}`);
     expect(html).toContain("Home Insurance · Variant A");
   });
 
   it("selecting the unused Minimal theme renders DRAFT + the empty-state copy, no crash", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedFixture(sdb, env);
-    const { status, html } = await getHtml(env, `/admin/leadgen/themes?theme=${fx.minimal.id}`);
+    const { status, html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.minimal.id}`);
     expect(status).toBe(200);
     expect(html).toContain("Not assigned to a funnel yet");
     expect(html).toContain("No others yet.");
@@ -616,14 +616,14 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
   it("an unknown ?theme= id falls back to the first theme rather than 404", async () => {
     const { sdb, env } = newHarness();
     await seedFixture(sdb, env);
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes?theme=thm_does_not_exist");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1&theme=thm_does_not_exist");
     expect(status).toBe(200);
     expect(html).toContain("Assigned to Auto Insurance · Variant A");
   });
 
   it("an empty theme store renders a 200 empty state, not a crash", async () => {
     const { sdb, env } = newHarness();
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(status).toBe(200);
     expect(html).toContain("Your themes");
     expect(html).toContain("Create a theme to get started.");
@@ -639,7 +639,7 @@ describeDb("GET /admin/leadgen/themes — full page (§10.2/§10.3, Appendix A)"
       ),
       "create hostile theme",
     );
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });

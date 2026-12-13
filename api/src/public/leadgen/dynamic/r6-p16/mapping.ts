@@ -1,7 +1,7 @@
 import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { readRecentTestVisits } from "../../../../admin/leadgen/dynamic/l8/test-link-handler";
-import type { UiContext } from "../../../../admin/leadgen/ui";
-import { control, enc, field, h, linkHere, read, screens, select, table, type PageBody, type Scope } from "./context";
+import { useInspectorV2, type UiContext } from "../../../../admin/leadgen/ui";
+import { control, enc, field, h, inInspector, linkHere, read, screens, select, table, type PageBody, type Scope } from "./context";
 
 interface MapRow {
   public_id: string; question_id: string; internal_field: string; offer_id: number; offer_payload_field_path: string;
@@ -72,22 +72,44 @@ export async function mappingPage(c: UiContext, scope: Scope): Promise<PageBody>
   const transformLabel = !transform.length ? "None" : transform.length === 1 && transform[0]?.kind === "formatPhone" ? "Phone format" : "";
   const sendAs = edge?.send_as;
   const actionUrl = "/admin/leadgen/sections/" + enc(selected.public_id) + "/edit?" + new URLSearchParams({
-    inspector:"2",tab:"Action",q:question ?? "",...(scope.quote && {quote_id:String(scope.quote.id)}),
+    tab:"Action",q:question ?? "",...(scope.quote && {quote_id:String(scope.quote.id)}),
   });
   const samples = visits.filter(v => !scope.variant || v.variant_id === scope.variant.id);
   const visit = samples.find(v => v.id === c.req.query("sample")) ?? samples[0];
   const samplePicker = select("Sample visitor","sample",samples.map((v,i) => [v.id, (i === 0 ? "Answers from the last test visit · " : "") + new Date(v.created_at*1000).toISOString()]),
     visit?.id ?? "", "No test visits for this version");
   const tab = c.req.query("tab");
+  const builder = useInspectorV2(c);
+  const panel = inInspector(c);
+  const values = (part?.choices ?? []).map(ch => [ch.label ?? ch.value, ch.value, String(edge?.output_value_map?.[ch.value] ?? ch.value)]);
+  const target = offer?.calls_provider_api ? "/admin/leadgen/offers/" + enc(offer.public_id) + "/edit?tab=test" : null;
+  const pickers = field(mapping("Section"), sectionPicker) + '<label class="form-group"><span class="form-label">Question</span>'
+    + select("Question", "question", questionOptions, question ?? "", "No mapped questions") + '</label>';
+  // Show each destination as a labelled row. A wide header loses its last
+  // columns in a section inspector. Keep the saved map id as the picker value.
+  const destinations = rows.map((row, index) =>
+    '<dl class="p16-destination"' + (edges[index] === edge ? ' data-selected' : '') + '>'
+    + row.map((cell, i) => '<div><dt>' + h(dest.cols![i]) + '</dt><dd>' + h(cell) + '</dd></div>').join("") + '</dl>').join("");
+  const chooseMap = mapChoices.length ? select("Answer mapping","map",mapChoices,edge!.public_id,"No mapped destinations") : "";
+  const details = chips("Change before sending",edge ? transformLabel : "",!transformLabel ? transform.map(t=>t.kind).join(", ") : "")
+    + chips("Car make sent as",edge ? (sendAs === "id" ? "ID" : sendAs == null || sendAs === "name" ? "Name" : "") : "", sendAs && !["name","id"].includes(sendAs) ? sendAs : "");
+  const testLink = target ? '<a class="btn" data-p16-offer-test target="_blank" rel="noopener" href="' + h(target) + '">' + h(preview("").options![0]!.label) + '</a>' : '<span class="form-help">No provider test panel</span>';
+  const current = pickers + field(dest, chooseMap + (destinations || '<p class="form-help">No mapped destinations</p>'))
+    + (edge ? details : "");
+  if (panel && tab !== "Preview") {
+    // The host owns the value table, live-value locks and Action links.
+    return { html:current, panel:{ section:selected.public_id, question, quote:scope.quote?.id, values:edge ? values : [],
+      empty:edge ? edge.default_value ?? "Nothing" : null, offer:offer?.offer_name } };
+  }
   const line = field(mapping("Section"),sectionPicker) + '<label>Question' + select("Question","question",questionOptions,question ?? "","No mapped questions") + '</label>'
     + field(dest,table(dest.cols!,rows) + (mapChoices.length ? select("Answer mapping","map",mapChoices,edge!.public_id,"No mapped destinations") : "<p>This question has no mapped destinations.</p>"))
-    + (edge ? field(mapping("Value per answer (Allstate)"), table(["Answer","Saved value","Sent"],(part?.choices ?? []).map(ch => [ch.label ?? ch.value,ch.value,String(edge.output_value_map?.[ch.value] ?? ch.value)])))
+    + (edge ? field(mapping("Value per answer (Allstate)"), table(["Answer","Saved value","Sent"],values))
       + field(mapping("When the answer is empty, send"), "<output>" + h(edge.default_value ?? "Nothing") + "</output>") : "")
-    + chips("Change before sending",edge ? transformLabel : "",!transformLabel ? transform.map(t=>t.kind).join(", ") : "")
-    + chips("Car make sent as",edge ? (sendAs === "id" ? "ID" : sendAs == null || sendAs === "name" ? "Name" : "") : "", sendAs && !["name","id"].includes(sendAs) ? sendAs : "")
+    + details
     + (question ? '<a href="' + h(actionUrl) + '" target="_top">Open the part to edit ›</a>' : "");
   // The offer editor owns the Test form, its drafts and the tab's visibility.
   // Use its real tab button after its own editor has finished initializing.
+  if (builder && tab === "Test") return { html: testLink };
   if (tab === "Test" && offer?.calls_provider_api) {
     return {
       html: '<a href="' + h(linkHere(c,{tab:"Preview"})) + '">← Preview</a><h2>' + h(offer.offer_name) + '</h2>'
@@ -95,7 +117,8 @@ export async function mappingPage(c: UiContext, scope: Scope): Promise<PageBody>
         + '<p role="status" id="p16-offer-state"></p>',
       script: `var frame=document.getElementById('p16-offer-editor');
 frame.addEventListener('load',function () {
-  var doc=frame.contentDocument, tab=doc && doc.querySelector('[data-lg-tab-btn="test"]');
+  var doc=frame.contentDocument, tab=doc && (doc.querySelector('[data-insp-native="lead-offer"] [data-insp-tab-btn="Test"]')
+    || doc.querySelector('[data-lg-tab-btn="test"]'));
   if (tab && !tab.hidden) tab.click();
   else document.getElementById('p16-offer-state').textContent='This offer has no provider test panel.';
 },{once:true});
@@ -117,6 +140,14 @@ frame.src=${jsonForScriptTag("/admin/leadgen/offers/" + enc(offer.public_id) + "
       if (key && Object.hasOwn(visit.answers,key)) { answers[field] = visit.answers[key]; break; }
     }
   }
+  const sample = field(preview("Sample visitor"), samplePicker);
+  const payload = '<pre data-payload aria-live="polite">' + (!offer ? "No mapped offer" : !visit ? "No test visits" : "Loading…") + '</pre>';
+  const samplePreview = pickers + chooseMap + sample + '<div class="form-label">What the partner receives</div>' + payload + testLink;
+  if (panel) {
+    return { html:samplePreview, panel:offer && visit ? {
+      endpoint:"/api/admin/leadgen/" + path + "/validate-payload", body:{ answers, offers:[offer.public_id] }, offerId:offer.id,
+    } : {} };
+  }
   const pickerNav = '<nav class="table-actions"><a href="' + h(linkHere(c,{tab:"Mapping"})) + '">Mapping</a> <a href="' + h(linkHere(c,{tab:"Preview"})) + '">Preview</a></nav>';
   const script = tab === "Preview" && offer && visit ? `
   fetch(${jsonForScriptTag("/api/admin/leadgen/" + path + "/validate-payload")},{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
@@ -125,5 +156,13 @@ frame.src=${jsonForScriptTag("/admin/leadgen/offers/" + enc(offer.public_id) + "
     var result = data.offers.find(function (r) { return r.offer_id === ${Number(offer.id)}; });
     document.querySelector('[data-payload]').textContent = result ? JSON.stringify(result.payload,null,2) : 'No saved payload for this offer.';
   }).catch(function (error) { document.querySelector('[data-payload]').textContent = error.message; });` : "";
+  if (builder) {
+    const tabs = '<nav class="studio-tabs">' + ["Mapping","Preview"].map(name =>
+      '<a class="studio-tab' + (name === (tab === "Preview" ? tab : "Mapping") ? ' active' : '') + '" href="' + h(linkHere(c,{tab:name})) + '">' + name + '</a>').join("") + '</nav>';
+    const valueTable = edge ? '<div class="form-label">Value per answer</div>' + table(["Answer","Saved value","Sent"], values)
+      + field(mapping("When the answer is empty, send"), "<output>" + h(edge.default_value ?? "Nothing") + "</output>") : "";
+    return { html:tabs + (tab === "Preview" ? samplePreview : current + valueTable
+      + (question ? '<a class="btn" href="' + h(actionUrl) + '" target="_top">Open the part to edit ›</a>' : "")), script };
+  }
   return { html:pickerNav + (tab === "Preview" ? previewHtml : line), script };
 }

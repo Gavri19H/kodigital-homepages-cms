@@ -229,7 +229,7 @@ it("anchors the open dialog to the desktop field and keeps it in view above the 
 });
 
 it("keeps lockable keys locked after a failed usage read while accepting a non-key edit", async () => {
-  const classic = await (await admin.request(editPath, {}, bindings)).text();
+  const classic = await (await admin.request(editPath + "?inspector=1", {}, bindings)).text();
   const prepare = bindings.DB.prepare.bind(bindings.DB);
   const usageReads = vi.fn(() => { throw new Error("Usage unavailable"); });
   vi.spyOn(bindings.DB, "prepare").mockImplementation(sql =>
@@ -262,7 +262,7 @@ it("keeps lockable keys locked after a failed usage read while accepting a non-k
   width.click();
   expect(api.collect(api.studio.selected())).toEqual({ record: { ...part, layout: { width: "s" } }, changed: true });
 
-  const flagOff = await admin.request(editPath, {}, bindings);
+  const flagOff = await admin.request(editPath + "?inspector=1", {}, bindings);
   expect(flagOff.status).toBe(200);
   expect(Buffer.from(await flagOff.text()).equals(Buffer.from(classic))).toBe(true);
   expect(usageReads).toHaveBeenCalledOnce();

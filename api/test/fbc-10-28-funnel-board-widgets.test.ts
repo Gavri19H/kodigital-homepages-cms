@@ -194,7 +194,7 @@ async function seed() {
   const rule = await api("POST", quotePath + "/routing-rules", {
     rule_name: "Campaign", feed_name: "test-campaign", conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "test" }] },
   });
-  return { id: Number(quote.id), path: "/admin/leadgen" + quotePath + "/edit", quote: quote.public_id,
+  return { id: Number(quote.id), path: "/admin/leadgen" + quotePath + "/edit?inspector=1", quote: quote.public_id,
     variant, fork: fork.public_id, second: second.public_id, rule: rule.public_id, experiment: test.public_id };
 }
 

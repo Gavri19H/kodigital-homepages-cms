@@ -33,7 +33,7 @@ describe("FIX-X4: every catalogue screen is drawn by a page a person reaches", (
 
   it("Offers list is drawn on the offers list page (C-27) and linked from the Studio", () => {
     expect(NATIVE_SCREEN_ENTRIES["offers-list"]).toEqual(["scr-offers-list"]);
-    expect(STUDIO_OFFER_PAGE_LINKS.find(link => link.entry === "scr-offers-list")?.list).toBe("/admin/leadgen/offers?inspector=2");
+    expect(STUDIO_OFFER_PAGE_LINKS.find(link => link.entry === "scr-offers-list")?.list).toBe("/admin/leadgen/offers");
   });
 });
 

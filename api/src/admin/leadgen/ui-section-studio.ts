@@ -86,13 +86,16 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { sectionFields, selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
+import { builderContent, builderStyles } from "./builder-design";
 import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2 } from "./inspector/engine";
 import { lazyWidgetChunkUrl } from "./inspector/adapter";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
-import { offerPageLinksScript, renderOfferPageLinks, renderScreenNav, screenHostScript } from "./inspector/screen-host";
+import { studioPanel, studioPanelScript } from "./inspector/studio-panel";
+import { renderOfferPageLinks, renderScreenNav, screenHostScript } from "./inspector/screen-host";
 // INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
 import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
 import { STUDIO_SCREEN_ACTIONS_SCRIPT } from "./inspector/studio-screen-actions";
@@ -1299,7 +1302,7 @@ export function studioCanvasDocument(
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
-  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  // X5 (M5 red line): the classic Studio (?inspector=1) draws its canvas as before.
   classic = false,
 ): string {
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
@@ -1436,7 +1439,7 @@ export function studioCanvasFrameSrcdoc(
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
-  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  // X5 (M5 red line): the classic Studio (?inspector=1) draws its canvas as before.
   classic = false,
 ): string {
   return (
@@ -1796,21 +1799,22 @@ export function renderStudioCanvas(
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
-  // X5 (M5 red line): the flag-off Studio (renderSectionStudio without ?inspector=2) draws its canvas as before.
+  // X5 (M5 red line): the classic Studio (?inspector=1) draws its canvas as before.
   classic = false,
+  workspace = false,
 ): string {
   const empty = !Array.isArray(content.components) || content.components.length === 0;
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
   // starts directly with the 46px toolbar, which now hosts Frame hint too).
   return `<div class="studio-canvas" data-studio-canvas>
-  ${renderCanvasToolbar(design)}
+  ${workspace ? selectionTools() : renderCanvasToolbar(design)}
   <p class="studio-pending-note" data-studio-pending-note hidden role="status" aria-live="polite"></p>
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
-    ${renderFrameHintSkeleton("top")}
+    ${workspace ? "" : renderFrameHintSkeleton("top")}
     <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
-    ${renderFrameHintSkeleton("bottom")}
-    <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}><p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p></div>
+    ${workspace ? "" : renderFrameHintSkeleton("bottom")}
+    <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     <div class="studio-canvas-hidden" data-canvas-hidden hidden></div>
   </div>
 </div>`;
@@ -2837,7 +2841,7 @@ function vehicleChoicesNoticeHtml(): string {
 // §7.3: the tab STRIP is dynamic per selection (availableTabsFor island-side)
 // — never a fixed strip; §7.4 relabeling keeps every visible string in
 // operator words.
-// X5: v2 = the full editor (?inspector=2) — its legacy panels carry the full editor's dyn groups (slots.ts v2Only).
+// X5: v2 = the full editor — its legacy panels carry the full editor's dyn groups (slots.ts v2Only).
 export function renderStudioInspector(design: FunnelDesign, sectionPublicId: string | null, v2 = false): string {
   // v3.1 §10.2 fix round (M1 — adversarial review): the Style tab's "Manage
   // theme →" link must carry ?from=<section public_id> so the Themes
@@ -2910,9 +2914,11 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
     )
     .join("");
 
-  return `<aside class="studio-inspector" id="lg-studio-inspector" data-studio-inspector aria-label="Component inspector">
+  // The new controls borrow form inputs. Only the fallback needs the old inspector chrome.
+  const opening = v2 ? `<div id="lg-studio-inspector" data-studio-inspector>` : `<aside class="studio-inspector" id="lg-studio-inspector" data-studio-inspector aria-label="Component inspector">
   ${renderScopeHeaderShell()}
-  <p class="form-help studio-section-scope-note" data-studio-section-scope-note>Edit the question headline, subheadline and Continue behavior in the Question strip above. Select a component on the canvas to edit its content and design.</p>
+  <p class="form-help studio-section-scope-note" data-studio-section-scope-note>Edit the question headline, subheadline and Continue behavior in the Question strip above. Select a component on the canvas to edit its content and design.</p>`;
+  return `${opening}
   <div class="studio-tabs" role="tablist" aria-label="Inspector tabs">${tabButtons}</div>
 
   <!-- ============================================================ -->
@@ -3521,7 +3527,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
       <p class="alert alert-error" data-studio-node-json-error hidden role="alert"></p>
     </details>
   </div>
-</aside>`;
+${v2 ? "</div>" : "</aside>"}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -3723,7 +3729,16 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
   // GET /sections/:id/offers + the live answer_maps model. Raw numeric offer
   // ids, free-text paths and raw JSON maps do NOT exist on this surface —
   // pickers only (Advanced drawer = the per-NODE raw JSON, §6.14).
-  return `<div class="studio-drawer" data-studio-drawer style="border:0;border-top:1px solid ${STUDIO_COLOR.linePanel};border-radius:0;padding:0;background:${STUDIO_COLOR.white};margin-top:16px">
+  const head = inspector ? `<section data-studio-drawer hidden aria-label="Section tools">
+    <div class="builder-workbar" role="group" aria-label="Studio drawer tabs">
+      <button type="button" data-studio-drawer-tab="mapping">Mapping</button>
+      <button type="button" data-studio-drawer-tab="validation">Check</button>
+      <button type="button" data-studio-drawer-tab="design">Design</button>
+      <span class="builder-spacer"></span>
+      <button type="button" data-studio-drawer-expand aria-pressed="false">Expand</button>
+      <button type="button" data-close-work>Close</button>
+    </div>
+  ` : `<div class="studio-drawer" data-studio-drawer style="border:0;border-top:1px solid ${STUDIO_COLOR.linePanel};border-radius:0;padding:0;background:${STUDIO_COLOR.white};margin-top:16px">
   <div class="studio-tabs" role="tablist" aria-label="Studio drawer tabs" style="display:flex;align-items:center;gap:4px;height:${STUDIO_GEOMETRY.bottomDrawerHeight}px;padding:0 14px;border-bottom:0;margin-bottom:0">
     <button type="button" class="studio-tab studio-drawer-tab" role="tab" data-studio-drawer-tab="mapping" aria-selected="false">Mapping <span data-studio-drawer-mapping-pill data-mapping-complete="${drawerMappingComplete}" style="font-size:10px;font-weight:800;color:${drawerMappingColor};background:${drawerMappingBg};padding:1px 6px;border-radius:10px;margin-left:4px">${summary.required_mapped_total}/${summary.required_fields_total}</span></button>
     <button type="button" class="studio-tab studio-drawer-tab" role="tab" data-studio-drawer-tab="validation" aria-selected="false">Validation</button>
@@ -3766,14 +3781,15 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
            discipline as the sibling .studio-pair select / .lg-preview-design
            (THIRD FINDING/PRODUCT FIX below) -- this select was missed by
            that pass; now closes the same gap. -->
-      <select id="lg-preview-theme" class="form-input" data-studio-preview-theme style="font-size:12px;padding:3px 6px;flex:0 0 130px;min-width:0;width:130px;max-width:130px"><option value="">Navy (default)</option></select>${previewThemeStartScript(inspector?.themeId)}
+      <select id="lg-preview-theme" class="form-input" data-studio-preview-theme style="font-size:12px;padding:3px 6px;flex:0 0 130px;min-width:0;width:130px;max-width:130px"><option value="">Navy (default)</option></select>
       <a href="${manageThemeHref}" data-studio-manage-theme-link style="font-size:12px;color:${STUDIO_COLOR.muted};font-weight:600;text-decoration:none">Manage theme &#8594;</a>
       <div style="width:1px;height:20px;background:${STUDIO_COLOR.linePanel}"></div>
       <button type="button" data-studio-drawer-expand aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:${STUDIO_COLOR.faintSub};cursor:pointer;background:none;border:0;padding:0">Expand<svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="${STUDIO_COLOR.faintSub}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
   </div>
-  <div class="studio-drawer-panel" data-studio-drawer-panel="mapping" hidden>
-    <div class="lg-mapping-summary" data-mapping-summary data-studio-tab-mapping>${mappingSummary}${missing}<span class="form-help" data-studio-mapping-count>${answerMapCount} mapping edge${answerMapCount === 1 ? "" : "s"} on this Section</span></div>
+`;
+  const panels = `  <div class="studio-drawer-panel" data-studio-drawer-panel="mapping" hidden>
+    <div class="lg-mapping-summary" data-mapping-summary data-studio-tab-mapping>${mappingSummary}${missing}<span class="form-help" data-studio-mapping-count>${inspector ? `${answerMapCount} mappings` : `${answerMapCount} mapping edge${answerMapCount === 1 ? "" : "s"} on this Section`}</span></div>
     <p class="alert alert-error" data-studio-zero-offers-warning hidden role="status" aria-live="polite"></p>
     <p class="form-help" data-studio-offers-note>Loading matching Offers&#8230;</p>
     <div class="empty-state studio-offers-empty" data-studio-offers-empty hidden>
@@ -3791,16 +3807,16 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
     </div>
     <details class="lg-advanced studio-mapping-advanced" data-studio-mapping-advanced>
       <summary>Advanced: raw field paths</summary>
-      <p class="form-help">Each Offer payload field&#8217;s raw dotted path &#8212; the table shows the field&#8217;s label; the raw path also rides each Field cell&#8217;s tooltip.</p>
+${inspector ? "" : `      <p class="form-help">Each Offer payload field&#8217;s raw dotted path &#8212; the table shows the field&#8217;s label; the raw path also rides each Field cell&#8217;s tooltip.</p>`}
       <ul class="studio-mapping-advanced-list" data-studio-mapping-advanced-list></ul>
     </details>
     <div class="studio-payload-preview" data-studio-payload-preview-wrap hidden>
       <div class="studio-events-head"><span class="form-label" data-studio-payload-preview-title>Generated payload preview</span><button type="button" class="btn btn-sm btn-outline" data-studio-payload-close>Close</button></div>
-      <p class="form-help" data-studio-payload-note hidden>Unsaved mapping edits are NOT reflected — the payload preview validates the last SAVED mapping.</p>
+      <p class="form-help" data-studio-payload-note hidden>${inspector ? "Saved mapping" : "Unsaved mapping edits are NOT reflected — the payload preview validates the last SAVED mapping."}</p>
       <!-- OWNER 2026-09-28 (review o3): the preview's own sample answers, visible
            without QA tools and prefilled from this Section's questions. -->
       <div class="studio-payload-sample" data-studio-payload-sample>
-        <label class="form-label" for="lg-payload-sample-answers">Sample answers, one per answer field &#8212; prefilled with each question&#8217;s first value; edit and preview again</label>
+        <label class="form-label" for="lg-payload-sample-answers">${inspector ? "Sample answers" : "Sample answers, one per answer field &#8212; prefilled with each question&#8217;s first value; edit and preview again"}</label>
         <textarea id="lg-payload-sample-answers" class="form-input" rows="4" data-studio-payload-sample-answers aria-label="Sample answers for the payload preview"></textarea>
         <button type="button" class="btn btn-sm btn-secondary" data-studio-payload-rerun>Preview with these answers</button>
         <p class="alert alert-error" data-studio-payload-sample-error hidden role="alert"></p>
@@ -3809,13 +3825,15 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
     </div>
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="validation" hidden>
-    <p class="form-help">Structural issues, live from the studio model — the server re-validates on save. Click an issue to focus its component.</p>
+${inspector ? "" : `    <p class="form-help">Structural issues, live from the studio model — the server re-validates on save. Click an issue to focus its component.</p>`}
     ${inspector ? renderCheckPanel(inspector) : ""}<ul class="studio-issue-list" data-studio-validation-list></ul>
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="design" hidden>
-    ${renderSectionOverridesPanel()}
+${inspector ? `    <label>Design: <select id="lg-preview-design" data-preview-design aria-label="Preview under a funnel design"><option value="">Funnel default</option>${designPickerOptions()}</select></label>\n` : ""}    ${renderSectionOverridesPanel()}
   </div>
-  <div class="studio-drawer-panel" data-studio-drawer-panel="preview">
+`;
+  if (inspector) return head + panels + "</section>";
+  return head + panels + `  <div class="studio-drawer-panel" data-studio-drawer-panel="preview">
     ${renderPreviewPanel()}
   </div>
 </div>`;
@@ -3971,13 +3989,7 @@ export function renderSectionStudio(
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks())}${renderInspectorV2(inspector, lazyWidgetsUrl ? { entries: STUDIO_INSPECTOR_ENTRIES, served: true } : { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
-  function modulesIn(region: StudioModule["region"]): string {
-    if (!inspector) return "";
-    return studioModules.filter(mod => mod.region === region).map(mod =>
-      `<div data-studio-module-region="${region}" data-studio-module="${escapeHtml(mod.key)}">${mod.html(inspector)}</div>`
-    ).join("");
-  }
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { entries: STUDIO_INSPECTOR_ENTRIES, served: true } : { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
   const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -4001,16 +4013,49 @@ export function renderSectionStudio(
   // wrapper spans top bar + strip + editor grid + drawer + pickers so
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
-  // FULL-U4 (sweep L): with the full editor on, "Back to Sections" keeps it (the list's Edit links then reopen it).
-  // Flag-off: the same bytes.
+  if (inspector) {
+    const tool = (mod: StudioModule) => `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}">${mod.html(inspector)}</div>`;
+    const themeHref = "/admin/leadgen/themes" + (view.public_id ? "?from=" + encodeURIComponent(view.public_id) : "");
+    const canvas = renderStudioCanvas(view.content, design, {
+      picture_branding: view.picture_branding ?? null, design_overrides: view.design_overrides,
+      headline_text: view.headline_text, subheadline_text: view.subheadline_text,
+      ...(editsButtons ? { studio_hidden_buttons: true } : {}),
+    }, canvasTheme, false, true);
+    return builderContent(`<div class="studio-root" data-builder data-builder-studio>
+${workspaceHeader(view, summary, inspector)}
+<div class="builder-grid">
+  <aside class="studio-cell-library">
+    ${tool(outline)}
+    <details data-part-palette><summary data-part-toggle>+ Add part</summary>${tool(addPart)}${tool(libraryBox)}</details>
+    <div data-studio-library hidden><button type="button" data-add-component="QuestionGrid" data-add-starter="questions_one_screen"></button></div>
+    <div class="builder-group">Funnel</div>
+    ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}
+  </aside>
+  <main class="builder-desk"><div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
+  <aside class="studio-cell-inspector" aria-label="Component inspector">
+    ${studioPanel}
+    ${sectionFields(view, mapsKeyConfigured)}
+    <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
+    <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
+    ${inspectorHtml}
+  </aside>
+</div>
+${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
+${renderStudioMediaPicker(aiImageAvailable, inspector)}
+${renderNewSharedValueModal()}
+${renderNoOffersConfirmModal()}
+${renderStudioSeedData(tileMeta, ruleFields)}
+${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
+<style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+  }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
-  return `<div class="studio-root">${inspector ? topBar.replace('<a href="/admin/leadgen/sections" class="studio-back"', '<a href="/admin/leadgen/sections?inspector=2" class="studio-back"') : topBar}${modulesIn("top")}
+  return `<div class="studio-root">${topBar}
 ${renderStudioSettings(view, mapsKeyConfigured)}
 ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
-  <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content, !inspector)}</div>
-  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { ...(inspector && { picture_branding: view.picture_branding ?? null, design_overrides: view.design_overrides }), headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, inspector ? canvasTheme : undefined, !inspector)}</div>
+  <div class="card studio-cell-library">${renderStudioLibrary(design, view.content, true)}</div>
+  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) }, undefined, true)}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4871,21 +4916,17 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
     function feedback(message) {
       // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
-      if (!message && studioSaveButton.disabled && !saveBusy() && !copying) { message = 'No changes to save'; }
       status.textContent = message;
       status.hidden = !message;
     }
     function paint(changes) {
       var off = changes.length === 0;
       studioSaveButton.setAttribute('aria-disabled', String(off));
-      studioSaveButton.style.opacity = off ? '0.55' : '';
-      studioSaveButton.style.cursor = off ? 'default' : 'pointer';
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
         renderDirtyIndicator();
       }
       if (off) { saveAll.hidden = true; cancel.hidden = picker.hidden; }
-      else if (status.textContent === 'No changes to save') { feedback(''); }
     }
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
@@ -4964,8 +5005,8 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
               choice.addEventListener('click', function () { editCopy(row); });
               choices.appendChild(choice);
             });
-            liveText.textContent = 'This section is used in ' + liveCount + (liveCount === 1 ? ' live funnel: ' : ' live funnels: ') +
-              Array.from(names.values()).join(', ') + '. Changes reach all ' + liveCount + '.';
+            liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
+            liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
           feedback('');
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
@@ -4979,7 +5020,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     };
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
-      if (!inspectorApi.canSave()) { feedback('No changes to save'); return false; }
+      if (!inspectorApi.canSave()) { feedback(''); return false; }
       if (liveCount === null) {
         waitingForUsage = true;
         feedback('Checking where this section is used…');
@@ -5166,7 +5207,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   }
   ${studioRecordsScript()}
   ${screenHostScript(true)}
-  ${offerPageLinksScript()}
+  ${studioPanelScript}
   function pendingSectionEdit() {
     // FULL-U4 (sweep B3b): a half-filled edit elsewhere (Show when before its field) refuses with its reason, already
     // shown on that field; a drawing that asks for the section's pending edit draws the saved one, never a page error.
@@ -5488,6 +5529,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
   ${studioModules.map(mod => mod.script).join("\n;\n")}
   ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
+  ${workspaceScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
@@ -5543,7 +5585,7 @@ const SECTION_STUDIO_SCRIPT = (
   // the mode-5 frame preview).
   var usageRows = [];
   // §6.1.4 canvas viewport (server-rendered param — never CSS-scaled).
-  var canvasViewport = 'desktop';
+  var canvasViewport = '${inspector ? 'mobile' : 'desktop'}';
   // §6.2/§6.4 per-choice selection: the focused choice VALUE within the
   // selected choice-bearing component (null = component scope).
   var selectedChoiceValue = null;
@@ -6746,7 +6788,7 @@ const SECTION_STUDIO_SCRIPT = (
   function framePillPickBtn(funnel) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'btn btn-sm btn-outline';
+    ${inspector ? "" : "b.className = 'btn btn-sm btn-outline';"}
     b.setAttribute('data-frame-pill-pick', funnel.public_id);
     b.appendChild(document.createTextNode(funnel.name));
     b.addEventListener('click', function () { window.location.href = funnelQuoteUrl(funnel); });
@@ -6761,7 +6803,7 @@ const SECTION_STUDIO_SCRIPT = (
     if (existing) { parent.removeChild(existing); return; }
     var wrap = document.createElement('span');
     wrap.setAttribute('data-frame-pill-picker', '');
-    wrap.className = 'studio-frame-pill-picker';
+    ${inspector ? "" : "wrap.className = 'studio-frame-pill-picker';"}
     var i;
     for (i = 0; i < funnels.length; i++) {
       wrap.appendChild(framePillPickBtn(funnels[i]));
@@ -10324,7 +10366,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   }
   var scopeFlashTimer = null;
   function renderScopeHeader() {
-    var header = document.querySelector('[data-studio-scope-header]');
+    var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
+    var count = document.querySelector('[data-used-count]');
+    if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
     if (scopeState !== 'section' && !node) { scopeState = 'section'; }
@@ -10347,7 +10391,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     for (i = 0; i < pills.length; i++) {
       key = pills[i].getAttribute('data-scope-pill');
       active = key === scopeState;
-      pills[i].className = active ? 'studio-scope-pill active' : 'studio-scope-pill';
+      ${inspector ? "" : "pills[i].className = active ? 'studio-scope-pill active' : 'studio-scope-pill';"}
       pills[i].setAttribute('aria-pressed', active ? 'true' : 'false');
       // MINOR 9: frame is never an ACTIVE scope here (Quote-Builder-owned) —
       // the pill is a DEEP LINK to the using funnel's Quote Builder, disabled
@@ -10555,7 +10599,6 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // The question + inspector tab to reopen after a save's reload (?q=&tab=).
   function reopenQuery() {
     var parts = [];${inspector ? `
-    parts.push('inspector=2');
     new URLSearchParams(window.location.search).getAll('funnel').forEach(function (id) {
       parts.push('funnel=' + encodeURIComponent(id));
     });
@@ -16310,7 +16353,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         iconCellRef = buildChoiceIconSelect(choice, function (val2) {
           if (trimStr(val2) !== '' && emojiHidden) {
             emojiHidden.value = '';
-            if (emojiPreview) { emojiPreview.textContent = '\\u2014'; }
+            if (emojiPreview) { emojiPreview.textContent = '${inspector ? "☺" : "\\u2014"}'; }
           }
           collectChoices();
         });
@@ -16329,7 +16372,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         emojiPreview = document.createElement('span');
         emojiPreview.className = 'lg-choice-emoji-preview';
         emojiPreview.setAttribute('data-choice-emoji-preview', '');
-        emojiPreview.appendChild(document.createTextNode(emojiHidden.value || '\\u2014'));
+        emojiPreview.appendChild(document.createTextNode(emojiHidden.value || '${inspector ? "☺" : "\\u2014"}'));
         var clr = document.createElement('button');
         clr.type = 'button';
         clr.className = 'btn btn-sm btn-outline';
@@ -16467,7 +16510,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (emojiClear) {
       emojiClear.addEventListener('click', function () {
         if (emojiHidden) { emojiHidden.value = ''; }
-        if (emojiPreview) { emojiPreview.textContent = '\\u2014'; }
+        if (emojiPreview) { emojiPreview.textContent = '${inspector ? "☺" : "\\u2014"}'; }
         collectChoices();
       });
     }
@@ -16508,7 +16551,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     });
     wrap.appendChild(rm);
     // OWNER 2026-09-28: the per-Offer provider-values control ends the row.
-    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));
+    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));${inspector ? "\n    compactAnswerRow(wrap);" : ""}
     return wrap;
   }
   function choiceRowMoveBtn(wrap, delta) {
@@ -16661,7 +16704,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     wrap.appendChild(rm);
     // OWNER 2026-09-28: an "Other" value gets its own per-Offer values too.
     // typeof-guard: buildOtherValueRow is vm-probe-sliced standalone.
-    if (typeof buildProviderChip === 'function') { wrap.appendChild(buildProviderChip(selectedNode(), choice || {}, wrap)); }
+    if (typeof buildProviderChip === 'function') { wrap.appendChild(buildProviderChip(selectedNode(), choice || {}, wrap)); }${inspector ? "\n    compactAnswerRow(wrap);" : ""}
     return wrap;
   }
   function populateOtherEditor(node) {
@@ -18669,7 +18712,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       var k, isOn;
       for (k = 0; k < all.length; k++) {
         isOn = all[k] === this;
-        all[k].setAttribute('style', vpSegStyle(isOn));
+        ${inspector ? "" : "all[k].setAttribute('style', vpSegStyle(isOn));"}
         all[k].setAttribute('aria-pressed', isOn ? 'true' : 'false');
       }
       // DEV-66: the frame element IS the viewport — size it FIRST so the
@@ -18713,7 +18756,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       setInspectorTab(this.getAttribute('data-studio-inspector-tab'));
     });
   }
-  function setDrawerTab(key) {
+  function setDrawerTab(key) {${inspector ? `
+    var work = document.querySelector('[data-studio-drawer]');
+    if (work) work.hidden = false;` : ""}
     var tabs = document.querySelectorAll('[data-studio-drawer-tab]');
     var panels = document.querySelectorAll('[data-studio-drawer-panel]');
     var i, k, isMinor, base;
@@ -18890,7 +18935,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   }
   var chipEl = document.querySelector('[data-studio-validation-chip]');
   if (chipEl) { chipEl.addEventListener('click', function () { setDrawerTab('validation'); }); }
-  var openMapping = document.querySelector('[data-studio-open-mapping-drawer]');
+  var openMapping = document.querySelector('[data-studio-open-mapping-drawer]');${inspector ? `
+  var mappingBadge = document.querySelector('[data-studio-mapping-badge]');
+  if (mappingBadge) mappingBadge.addEventListener('click', function () { setDrawerTab('mapping'); });` : ""}
   if (openMapping) {
     openMapping.addEventListener('click', function () {
       setDrawerTab('mapping');
@@ -18991,7 +19038,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     mapsJobRiskBtn.addEventListener('click', function () {
       var banner = document.querySelector('[data-studio-maps-job-risk-banner]');
       var qid = banner ? banner.getAttribute('data-maps-job-risk-qid') : '';
-      if (qid) { selectComponent(qid); }
+      if (qid) { selectComponent(qid);${inspector ? " inspectorApi.studio.openTab('Action');" : ""} }
     });
   }
 
@@ -19567,7 +19614,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     el.appendChild(document.createTextNode(msg));
     el.setAttribute('data-continue-blocked', dep.continue_blocked ? 'true' : 'false');
   }
-  function runPreview() {
+  ${inspector ? "function runPreview() {}" : `function runPreview() {
     var frame = document.getElementById('lg-preview-frame');
     var errEl = document.getElementById('lg-preview-error');
     if (errEl) { errEl.hidden = true; }
@@ -19585,7 +19632,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       continue_mode: state.continue_mode || 'button',
       address_validation_enabled: !!state.address_validation_enabled
     };
-    if (state.public_id) { requestBody.section_public_id = state.public_id; }${inspector ? "\n    requestBody.picture_editor = true; requestBody.picture_quote = " + (inspector.quoteId ?? 0) + "; requestBody.section_public_id = state.public_id;" : ""}
+    if (state.public_id) { requestBody.section_public_id = state.public_id; }
     if (simState !== 'default') { requestBody.sim.answers = sampleAnswers(); }
     // §5.3 mode 5: a picked funnel layout rides the LANDED frame_context param —
     // the unit renders inside that funnel's effective frame (13 §13.4).
@@ -19636,7 +19683,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     }).catch(function () {
       if (errEl) { errEl.hidden = false; errEl.textContent = 'Preview request failed'; }
     });
-  }
+  }`}
   var viewportBtns = document.querySelectorAll('[data-preview-viewport]');
   var vi;
   for (vi = 0; vi < viewportBtns.length; vi++) {
@@ -19799,8 +19846,14 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!verticalSel) { return; }
     var activity = activitySel ? trimStr(activitySel.value) : '';
     var url = '/api/admin/leadgen/verticals' + (activity === '' ? '' : '?activity=' + encodeURIComponent(activity));
-    fetchItems(url, function (items) {
-      populateOptionSelect(verticalSel, items, verticalSel.value, 'Choose a vertical');
+    ${inspector ? `// A change invalidates both the prior choices and any in-flight response.
+    if (activity !== verticalSel.getAttribute('data-for-activity')) {
+      verticalSel.setAttribute('data-for-activity', activity);
+      populateOptionSelect(verticalSel, [], verticalSel.value, 'Choose a vertical');
+    }
+    ` : ""}fetchItems(url, function (items) {
+      ${inspector ? `if (activitySel && trimStr(activitySel.value) !== activity) { return; }
+      ` : ""}populateOptionSelect(verticalSel, items, verticalSel.value, 'Choose a vertical');
     });
   }
   // "+ New activity…" / "+ New vertical…" — allow-create ONLY behind the §8.2
@@ -19893,7 +19946,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var input = newSharedValueInputEl();
     var v = trimStr(input ? input.value : '');
     if (v === '') { showNewSharedValueError('Enter a name.'); return; }
-    openNoOffersConfirm("No Offers exist for '" + v + "' yet. Create the " + target.kind + ' anyway?');
+    ${inspector ? `openNoOffersConfirm(v + ' · New ' + target.kind);` : `openNoOffersConfirm("No Offers exist for '" + v + "' yet. Create the " + target.kind + ' anyway?');`}
   }
   function confirmNoOffersCreate() {
     var input = newSharedValueInputEl();
@@ -20154,8 +20207,10 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var a = activitySel ? trimStr(activitySel.value) : '';
     var v = verticalSel ? trimStr(verticalSel.value) : '';
     if (a !== offersData.activity || v !== offersData.vertical) {
-      offersNote("Activity/Vertical changed since the last save \\u2014 Save the Section to refresh the matching Offers (currently showing '" + offersData.activity + "' / '" + offersData.vertical + "').");
-    } else { offersNote(''); }
+      ${inspector ? `var preview = document.querySelector('[data-studio-payload-preview-wrap]');
+      if (preview) { preview.hidden = true; }
+      offersNote('Save to refresh offers · ' + (a || 'Activity') + ' / ' + (v || 'Vertical'));` : `offersNote("Activity/Vertical changed since the last save \\u2014 Save the Section to refresh the matching Offers (currently showing '" + offersData.activity + "' / '" + offersData.vertical + "').");`}
+    } else { offersNote(${inspector ? "a + ' / ' + v" : "''"}); }
   }
   // v3.1 §4.1 (adversarial review M1): the top-bar badge's contract is the
   // Appendix-A "Mapping k / n complete" FIELD-count — k/n are
@@ -20181,7 +20236,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       mapped += live.required_mapped;
     }
     var complete = total > 0 && mapped === total;
-    badge.textContent = 'Mapping ' + mapped + ' / ' + total + ' complete';
+    badge.textContent = ${inspector ? "'Mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
     badge.setAttribute('data-mapping-complete', complete ? 'true' : 'false');
     badge.setAttribute('data-mapping-total', String(total));
     badge.setAttribute('data-publishable', complete ? 'true' : 'false');
@@ -20430,7 +20485,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (empty) { empty.hidden = list.length > 0; }
     if (list.length === 0 && emptyCopy) {
       // E9 exact pattern — NEVER a silent empty list.
-      emptyCopy.textContent = "No active Offers match Activity '" + offersData.activity + "' + Vertical '" + offersData.vertical + "'.";
+      ${inspector ? `emptyCopy.textContent = 'No offers · ' + offersData.activity + ' / ' + offersData.vertical;` : `emptyCopy.textContent = "No active Offers match Activity '" + offersData.activity + "' + Vertical '" + offersData.vertical + "'.";`}
       return;
     }
     clearChildren(body);
@@ -20863,7 +20918,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   }
   function renderMappingCount() {
     var el = document.querySelector('[data-studio-mapping-count]');
-    if (el) { el.textContent = state.answer_maps.length + ' mapping edge' + (state.answer_maps.length === 1 ? '' : 's') + ' on this Section'; }
+    ${inspector ? `if (el) { el.textContent = state.answer_maps.length + ' mappings'; }` : `if (el) { el.textContent = state.answer_maps.length + ' mapping edge' + (state.answer_maps.length === 1 ? '' : 's') + ' on this Section'; }`}
   }
   function renderOffersPanel() {
     if (!offersData) { return; }
@@ -20893,7 +20948,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   }
   function loadOffers() {
     if (!state.public_id) {
-      offersNote('Save the Section first \\u2014 the Available Offers panel derives from the SAVED Activity/Vertical pair.');
+      ${inspector ? `offersNote('Save to load offers');` : `offersNote('Save the Section first \\u2014 the Available Offers panel derives from the SAVED Activity/Vertical pair.');`}
       return;
     }
     fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id) + '/offers', {
@@ -20947,7 +21002,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var pre = document.querySelector('[data-studio-payload-preview]');
     var title = document.querySelector('[data-studio-payload-preview-title]');
     var noteEl = document.querySelector('[data-studio-payload-note]');
-    if (!wrap || !pre || !state.public_id) { return; }
+    if (!wrap || !pre || !state.public_id) { return; }${inspector ? `
+    if (offersData && (trimStr(activitySel.value) !== offersData.activity || trimStr(verticalSel.value) !== offersData.vertical)) {
+      renderOffersStaleNote();
+      wrap.hidden = true;
+      return;
+    }` : ""}
     wrap.hidden = false;
     if (title) { title.textContent = 'Generated payload preview \\u2014 ' + offer.offer_name; }
     if (noteEl) { noteEl.hidden = !dirty; }
@@ -21205,7 +21265,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         if (!node || typeMeta(node.type).choice !== true) { return; }
         if (typeof isVehicleSourceNode === 'function' && isVehicleSourceNode(node)) { return; }
         var first = (node.choices && node.choices.length) ? node.choices[0] : null;
-        choiceScopeLabel = first && first.label !== undefined ? String(first.label) : '';
+        ${inspector ? `if (first) {
+          inspectorApi.studio.openTab('Content');
+          selectChoice(node.question_id, first.value, 0, false);
+          return;
+        }
+        ` : ""}choiceScopeLabel = first && first.label !== undefined ? String(first.label) : '';
         setInspectorTab('content');
         setScope('choice');
         return;
@@ -21365,7 +21430,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         clearChildren(sel);
         var blank = document.createElement('option');
         blank.value = '';
-        blank.textContent = 'Navy (default)';
+        blank.textContent = '${inspector ? 'Funnel theme' : 'Navy (default)'}';
         sel.appendChild(blank);
         var i, o;
         for (i = 0; i < items.length; i++) {
@@ -21601,7 +21666,7 @@ ${inspector ? "" : `
     if (!warn) { return; }
     if (offersData && offersList().length === 0) {
       warn.hidden = false;
-      warn.textContent = "Warning: no active Offers match Activity '" + offersData.activity + "' + Vertical '" + offersData.vertical + "' \\u2014 the Section saves, but no Offer payload can be generated for it.";
+      ${inspector ? `warn.textContent = 'No payload · No active offers';` : `warn.textContent = "Warning: no active Offers match Activity '" + offersData.activity + "' + Vertical '" + offersData.vertical + "' \\u2014 the Section saves, but no Offer payload can be generated for it.";`}
     } else {
       warn.hidden = true;
       warn.textContent = '';
@@ -22017,13 +22082,7 @@ ${inspector ? "" : `
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
-    // INT-M18b ruling: an untouched Save is disabled and sends nothing; the guard's
-    // "No changes to save" is the status line shown while it is. Other messages stay.
-    var saveStatus = document.querySelector('[data-insp-save-status]');
-    if (saveStatus) {
-      if (saveBtn.disabled && !saveStatus.textContent) { saveStatus.textContent = 'No changes to save'; saveStatus.hidden = false; }
-      else if (!saveBtn.disabled && saveStatus.textContent === 'No changes to save') { saveStatus.textContent = ''; saveStatus.hidden = true; }
-    }
+    saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
   }
   if (saveBtn && state.public_id) {
     inspectorApi.studio.on('change', refreshSaveEnabled);
@@ -22117,8 +22176,7 @@ ${inspector ? "" : `
     if (tab && /^[a-z_]+$/.test(tab) && reopenedSelectionId() && document.querySelector('[data-studio-inspector-tab="' + tab + '"]')) { setInspectorTab(tab); }
   })();
   populateSectionOverrides();
-  loadComponentPresets();
-  loadFramePickerQuotes();
+  loadComponentPresets();${inspector ? "" : "\n  loadFramePickerQuotes();"}
   loadActivities();
   loadVerticals();
   // OWNER 2026-09-28: every question's saved values as the page opened — a

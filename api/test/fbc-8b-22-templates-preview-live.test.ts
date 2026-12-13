@@ -207,6 +207,11 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
       mode: "section", viewport: "desktop", section_public_id: fixture.shared.public_id, draft_theme: { theme_id: fixture.themeId },
     });
     expect(frameClasses(tab.drawn())).toEqual(frameClasses(await publicPage()));
+    const phone = tab.document.querySelector('[data-builder-device="mobile"]')!;
+    phone.click();
+    expect(phone.getAttribute("aria-pressed")).toBe("true");
+    expect(tab.document.getElementById("lg-tpl-canvas-iframe")!.getAttribute("data-builder-viewport")).toBe("mobile");
+    expect(tab.document.querySelector('[data-builder-device="desktop"]')!.getAttribute("aria-pressed")).toBe("false");
     expect(tab.calls.filter(call => call.method !== "GET")).toEqual(tab.previews());
   });
 

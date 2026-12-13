@@ -130,10 +130,8 @@ async function productEditor() {
     label_settings: { static: { origin: "movetogether-payment" } },
   });
   const path = productRoute + "/" + saved.id;
-  // FULL-FN (ruling C-27): with ?inspector=2 these pages now host the new inspector, which moves these blocks itself
-  // (driven in Chromium, B/R6/FN). This test mounts the blocks into its own slots, so it opens the page it has always
-  // tested: the old editor (before C-27 the switch changed nothing on these pages).
-  const editor = await open(path + "?quote_id=q1");
+  // Mount the blocks into the test's own slots using the classic editor's forms.
+  const editor = await open(path + "?quote_id=q1&inspector=1");
   const script = editor.document.querySelectorAll("script").find(el => el.textContent.includes("function readOffer()"))!;
   runInContext(observeCollector(script.textContent, "function readOffer()", "window.offerBody = readOffer;"), editor.context);
   const form = find(editor.document, "#l8-offer");
@@ -158,7 +156,7 @@ async function seedLeadOffer(callsProvider: boolean) {
 async function leadEditor(callsProvider: boolean) {
   const { path, saved } = await seedLeadOffer(callsProvider);
   // FULL-FN (ruling C-27): the old editor, as above.
-  const editor = await open(path + "/edit");
+  const editor = await open(path + "/edit?inspector=1");
   const form = find(editor.document, "#lg-editor-form");
   // The lead editor reads its radio groups with the browser's :checked selector.
   const query = form.querySelector.bind(form);
@@ -379,7 +377,7 @@ describe("offers-legacy on the saved editors", () => {
     const section = await post("/admin/leadgen/sections", { section_name: "Coverage", activity: "quote_funnel", vertical: "auto",
       headline_text: "Your plan", selected_offers: [offer.id], content_json: { components: [{ type: "EmailInputQuestion", question_id: "email",
         question_key: "email", internal_field: "email", answer_type: "string" }] } });
-    const editor = await open("/admin/leadgen/sections/" + section.public_id + "/edit");
+    const editor = await open("/admin/leadgen/sections/" + section.public_id + "/edit?inspector=1");
     const { document, context } = editor;
     const script = document.querySelectorAll("script").find(node => node.textContent.includes("function collectSection()"))!;
     runInContext(observeCollector(script.textContent, "function collectSection()", "window.sectionBody = collectSection;"), context);
@@ -426,13 +424,14 @@ describe("offers-legacy on the saved editors", () => {
 
   it("links a missing block to this saved offer's old editor and sends nothing", async () => {
     const editor = await productEditor();
+    editor.window.location.searchParams.delete("inspector");
     const before = editor.read();
     const slot = mount(editor, editor.form, { "#missing-offer-block": ["products"] }, editor.saved)[0]!;
     expect(slot.textContent).toBe("This part of the editor could not be found — open the old editor");
     expect(slot.querySelectorAll("a")).toHaveLength(1);
     const link = find(slot, "a");
     expect(new URL(link.getAttribute("href")!, editor.window.location).href)
-      .toBe(new URL(editor.path + "?quote_id=q1", editor.window.location).href);
+      .toBe(new URL(editor.path + "?quote_id=q1&inspector=1", editor.window.location).href);
     link.fire("input");
     expect(editor.window.__LG_INSPECTOR__!.collect(editor.saved)).toEqual({ record: editor.saved, changed: false });
     expect(editor.read()).toBe(before);

@@ -267,7 +267,9 @@ describeDb("leadgen sections list page (03 §9.3)", () => {
     expect(html).toContain('data-entity-name="Insured Q"');
     expect(html).toContain("quote_funnel / life");
     // question count (1) + mapped-offer count (1) rendered
-    expect(html).toContain('<td class="lg-num">1</td>');
+    expect(html).toContain('<td class="lg-num" data-column="Questions">1</td>');
+    expect(html).toContain('<td class="lg-num" data-column="Mapped offers">1</td>');
+    expect(html).toContain('data-report-toggle aria-expanded="false"');
     // completeness badge (the single mapped offer is complete)
     expect(html).toContain('data-completeness="complete"');
     // status pill
@@ -285,7 +287,8 @@ describeDb("leadgen sections list page (03 §9.3)", () => {
     await createSection(env);
     const html = await getHtml(env, "/admin/leadgen/sections");
     for (const name of ["activity", "vertical", "status"]) {
-      expect(html, `filter select ${name}`).toContain(`<select name="${name}"`);
+      expect(html, `filter pill ${name}`).toContain(`<details class="builder-filter" data-filter="${name}"`);
+      expect(html).not.toContain(`<select name="${name}"`);
     }
     // F21: the date control replaced the old range <select>
     expect(html).not.toContain('<select name="range"');
@@ -296,7 +299,7 @@ describeDb("leadgen sections list page (03 §9.3)", () => {
     expect(html).toContain("data-lg-analytics");
     expect(html).toContain('data-analytics-url-prefix="/api/admin/leadgen/sections/"');
     for (const metric of ["views", "continue_rate", "validation_error_rate"]) {
-      expect(html, `skeleton ${metric}`).toContain(`<td class="lg-num" data-metric="${metric}"><span class="skel" aria-hidden="true"></span></td>`);
+      expect(html, `skeleton ${metric}`).toContain(` data-metric="${metric}"><span class="skel" aria-hidden="true"></span></td>`);
     }
   });
 
@@ -304,7 +307,7 @@ describeDb("leadgen sections list page (03 §9.3)", () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/sections");
     expect(html).toContain('class="empty-state"');
-    expect(html).toContain("No sections yet.");
+    expect(html).toContain("No sections yet</p>");
     expect(html).toContain("data-create-section");
   });
 });
@@ -314,13 +317,13 @@ describeDb("leadgen sections list page (03 §9.3)", () => {
 // ---------------------------------------------------------------------------
 
 describeDb("leadgen section editor (03 §9.3 / 05 §12–§14)", () => {
-  it("renders the studio library, canvas, inspector token dropdowns + the mapping drawer summary", async () => {
+  it("classic fallback · renders the studio library, canvas, inspector token dropdowns + the mapping drawer summary", async () => {
     const { env } = newHarness();
     const offer = await createMappableOffer(env, { offer_name: "MapMe" });
     const section = await createSection(env, {
       answer_maps: [{ question_id: "q1", offer_id: offer.id, offer_payload_field_path: "data.insured", provider_expected_type: "boolean", required_for_offer: true, output_value_map: { true: true, false: false } }],
     });
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
 
     // LEFT: the §8.3 component library (drag + click-to-add from the catalog)
     expect(html).toContain("data-studio-library");
@@ -372,10 +375,10 @@ describeDb("leadgen section editor (03 §9.3 / 05 §12–§14)", () => {
     expect(maps[0]).toMatchObject({ offer_id: offer.id, offer_payload_field_path: "data.insured", mapping_status: "complete" });
   });
 
-  it("renders the Desktop/Mobile preview toggle + the §14.9 states simulator + §12.8 Maps toggle + continue-mode", async () => {
+  it("classic fallback · renders the Desktop/Mobile preview toggle + the §14.9 states simulator + §12.8 Maps toggle + continue-mode", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
 
     // Desktop/Mobile preview toggle → drives POST /sections/preview (sandboxed iframe)
     expect(html).toContain('data-preview-viewport="desktop"');
@@ -427,7 +430,7 @@ describeDb("leadgen section editor (03 §9.3 / 05 §12–§14)", () => {
     expect(html).toMatch(/id="lg-section-archive"[^>]*disabled/);
     // empty canvas + the D2 §8.7 panel skeleton (the island notes that a NEW
     // Section must save before the Available Offers derivation exists)
-    expect(html).toContain("No components yet.");
+    expect(html).toContain("Empty section");
     expect(html).toContain("data-studio-offers-note");
     expect(html).toContain("data-studio-offers-empty");
     expect(html).toContain("data-studio-mapping-table");
@@ -683,8 +686,8 @@ describeDb("leadgen sections pages — ES5-only inline scripts", () => {
     });
     return [
       ["sections-list", await getHtml(env, "/admin/leadgen/sections")],
-      ["sections-new", await getHtml(env, "/admin/leadgen/sections/new")],
-      ["section-editor", await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`)],
+      ["sections-new", await getHtml(env, "/admin/leadgen/sections/new?inspector=1")],
+      ["section-editor", await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`)],
     ];
   }
 
@@ -797,10 +800,10 @@ describe("mappingSummaryOf — edge-level errors block publish (sectionValidatio
 // ---------------------------------------------------------------------------
 
 describeDb("leadgen section editor — P6 dependency preview + §30.2 Maps-key state", () => {
-  it("renders the §12.3 dependency simulator control + wires it to /sections/preview via §9.2 sim params", async () => {
+  it("classic fallback · renders the §12.3 dependency simulator control + wires it to /sections/preview via §9.2 sim params", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     // the dependency sample-answers panel + apply control + aria-live status line
     expect(html).toContain("data-dependency-panel");
     expect(html).toContain("data-dependency-answers");
@@ -822,10 +825,10 @@ describeDb("leadgen section editor — P6 dependency preview + §30.2 Maps-key s
     expect(html).not.toContain("requestBody.sample_answers");
   });
 
-  it("§9.2: the outer-iframe attribute hacks are DELETED from the island source", async () => {
+  it("classic fallback · §9.2: the outer-iframe attribute hacks are DELETED from the island source", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const island = extractScripts(html).find((s) => s.includes("runPreview"));
     expect(island, "builder island present").toBeDefined();
     // the sim-state + viewport writes onto the iframe element are gone —
@@ -848,22 +851,22 @@ describeDb("leadgen section editor — P6 dependency preview + §30.2 Maps-key s
   // not connected" chip (data-maps-strip-chip) is the remaining SURFACE-LEVEL
   // indicator; it carries no data-maps-key attribute (informational text
   // only — the Maps TAB per-field controls are the real mechanism).
-  it("the legacy data-maps-key note is gone; the question-strip chip reflects ABSENT/CONFIGURED via plain text only", async () => {
+  it("the legacy data-maps-key note is gone; the section details chip reflects ABSENT/CONFIGURED via plain text only", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
     const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
     expect(html).not.toContain("data-maps-key=");
-    expect(html).toMatch(/Google Maps: not connected/);
+    expect(html).toMatch(/Maps · Offline/);
   });
 
-  it("the question-strip chip flips to 'connected' when the browser-key secret is present (value never embedded)", async () => {
+  it("the section details chip flips to 'connected' when the browser-key secret is present (value never embedded)", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
     const withKey = { ...env, GOOGLE_MAPS_BROWSER_KEY: "browser-abc" } as Env;
     const res = await admin.request(`/admin/leadgen/sections/${section.public_id}/edit`, {}, withKey);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toMatch(/Google Maps: connected/);
+    expect(html).toMatch(/Maps · Connected/);
     expect(html).not.toContain("browser-abc"); // §30.2 — the key VALUE is never embedded
   });
 });
@@ -1046,7 +1049,7 @@ async function runPreviewProbe(opts: {
 
 describeDb("§9.2 executed island — runPreview against the REAL preview handler", () => {
   async function editorIsland(env: Env): Promise<string> {
-    const html = await getHtml(env, "/admin/leadgen/sections/new");
+    const html = await getHtml(env, "/admin/leadgen/sections/new?inspector=1");
     const island = extractScripts(html).find((s) => s.includes("function runPreview("));
     expect(island, "builder island present").toBeDefined();
     return island!;
@@ -1424,7 +1427,7 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
   it("clicking + Add value and leaving both inputs empty surfaces a VISIBLE issue and never silently persists (fail-before/pass-after)", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const island = studioIsland(html);
 
     const enabledCb = makeFakeEl("input");
@@ -1493,7 +1496,7 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
   it("regression guard: an Other row with a value but an empty label still fires the existing 'missing its label' issue", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const probe = otherStudioProbe(html, OTHER_BASE_CONTENT, otherDocStub([otherRowStub("", "diesel", "")], ""));
     probe.sandbox.selectedQuestionId = "q_make";
     probe.run("collectOther()");
@@ -1511,7 +1514,7 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
   it("Other enabled, label+value filled: no issue; the choice persists validly", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const probe = otherStudioProbe(html, OTHER_BASE_CONTENT, otherDocStub([otherRowStub("Diesel", "diesel", "c_diesel")], "Fuel type"));
     probe.sandbox.selectedQuestionId = "q_make";
     probe.run("collectOther()");
@@ -1555,7 +1558,7 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
   it("P5-F11: Other enabled with ZERO value rows is a VISIBLE issue, the real server validator blocks the save, and the enable checkbox is never silently unchecked (fail-before/pass-after)", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const island = studioIsland(html);
     const enabledCb = { checked: true }; // Other IS enabled; every row has since been removed
     const probe = otherStudioProbe(html, OTHER_BASE_CONTENT, otherDocStub([], "", enabledCb));
@@ -1606,7 +1609,7 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
   it("constraint: explicitly UNCHECKING Other still deletes props.other silently and cleanly (no issue, no complaint)", async () => {
     const { env } = newHarness();
     const section = await createSection(env);
-    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     const enabledCb = { checked: false }; // the operator just unchecked the box
     const probe = otherStudioProbe(
       html,

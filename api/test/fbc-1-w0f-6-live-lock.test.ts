@@ -179,12 +179,12 @@ it("reads subsequent edits afresh after the Studio migration confirmation cancel
 it("leaves the flag-off Studio bytes independent of the live site link and skips the usage read", async () => {
   const { edit, usage } = section(12);
   const api = vi.spyOn(ui, "apiJson");
-  const classic = await page(db, edit);
+  const classic = await page(db, edit + "?inspector=1");
   expect(classic.includes("data-insp-root")).toBe(false);
   db.prepare("SAVEPOINT disable_site_link").run();
   try {
     db.prepare("UPDATE leadgen_site_quotes SET enabled = 0 WHERE quote_id = 13").run();
-    expect(Buffer.from(await page(db, edit)).equals(Buffer.from(classic))).toBe(true);
+    expect(Buffer.from(await page(db, edit + "?inspector=1")).equals(Buffer.from(classic))).toBe(true);
     expect(api.mock.calls.some(([, url]) => url === usage)).toBe(false);
   } finally {
     db.prepare("ROLLBACK TO disable_site_link").run();

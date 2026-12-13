@@ -107,7 +107,7 @@ function hasMotionGroup(groups: readonly DynInspectorGroup[]): boolean {
   return groups.some(({ tab, target }) => tab === "motion" && (target.kind === "section" || target.forTypes.length > 0));
 }
 
-// The groups one Studio draws: v2 = the full editor (?inspector=2); the classic Studio draws only its own
+// The groups one Studio draws: v2 = the full editor; the classic Studio draws only its own
 // groups (slots.ts v2Only).
 export function dynInspectorGroupsFor(v2: boolean): DynInspectorGroup[] {
   return dynInspectorGroups().filter(group => v2 || !group.v2Only);

@@ -50,7 +50,7 @@ async function openEditor(assigned = false) {
   const request = (url: string, init: RequestInit) => admin.request(url, init, env);
   const initialRequest = vi.spyOn(leadgenApi, "request");
   try {
-    const page = await request("/admin/leadgen/themes?theme=" + theme.id, {});
+    const page = await request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {});
     expect(page.status).toBe(200);
     const initialBody = initialRequest.mock.calls.find(([path]) => path === previewPath)?.[1]?.body;
     expect(typeof initialBody).toBe("string");

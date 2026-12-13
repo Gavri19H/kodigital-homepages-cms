@@ -184,7 +184,7 @@ it("renders and initializes both registered sections of a theme tab in order and
   }
   const dyn = { toast: { duration: 20 }, popup: { duration: 30, easing: "linear" } };
   expect((await request("POST", { ...navy, dyn })).status).toBe(201);
-  const page = await admin.request("/admin/leadgen/themes?theme=" + navy.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + navy.id, {}, env);
   expect(page.status).toBe(200);
   const doc = miniDocument(await page.text());
   expect(doc.querySelectorAll('[role="tab"]').map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", "Pop-ups"]);

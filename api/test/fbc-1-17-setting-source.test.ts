@@ -206,7 +206,7 @@ it("keeps the preference in its catalogue tab, restores it after reload and pres
   expect(entry.getAttribute("data-insp-entry")).toBe(existing);
   expect(ui.input.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("When it opens");
   expect(ui.input.disabled).toBe(false);
-  expect(ui.field(preference.id).textContent).toBe(preference.label);
+  expect(ui.field(preference.id).textContent).toBe("Show setting sources");
   const part = { type: "ButtonAnswerGroup", layout: { width: "s" } };
   ui.client.populate(existing, part);
   ui.input.checked = true;

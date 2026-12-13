@@ -40,7 +40,7 @@ const elementProperties: PropertyDescriptorMap = {
 };
 beforeAll(() => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
-  tab = renderTemplatesTabPanel(true, []);
+  tab = renderTemplatesTabPanel(true, [], false);
   for (const [name, descriptor] of Object.entries(elementProperties)) {
     Object.defineProperty(MiniNode.prototype, name, { configurable: true, ...descriptor });
   }

@@ -1582,7 +1582,7 @@ describeDb("N20 — Themes manager: fresh-first ordering, legacy labelled and st
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Legacy Font Preset", "Newsreader", "Roboto Mono")), env),
       "create legacy-font preset",
     );
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const headlineBlock = fontSelectBlockById(html, "tm-headline-font");
     expect(headlineBlock).toContain('value="Newsreader" selected');
     // the option text is the family, and ONLY the family — nothing the box
@@ -1643,7 +1643,7 @@ describeDb("N20 — Themes manager: fresh-first ordering, legacy labelled and st
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Fresh Font Preset", "Poppins", "Lexend")), env),
       "create fresh-font preset",
     );
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const headlineBlock = fontSelectBlockById(html, "tm-headline-font");
     expect(headlineBlock).toContain('value="Poppins" selected');
     expect(headlineBlock).not.toContain("Poppins (shows as default font)");
@@ -1743,7 +1743,7 @@ async function coveredSelects(
   // editor) that page's own script — the one that fills the preset picker.
   const scriptsOf = (html: string): string => [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] as string).join("\n");
   const railA = renderThemesTabPanel(true, siteA);
-  const managerHtml = (await getHtml(env, `/admin/leadgen/themes?theme=${themeId}`)).html;
+  const managerHtml = (await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${themeId}`)).html;
   // FIX ROUND F13 — S2's differential is a REAL second data set now. F10/F12
   // rendered the manager page against ITSELF (alt === html), which the
   // retirement ledger disclosed as a residual: with one render, neither the
@@ -1756,7 +1756,7 @@ async function coveredSelects(
     await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Clip Invariant Alt Preset", "Poppins", "Lexend")), env),
     "create alt preset",
   );
-  const managerAltHtml = (await getHtml(env, `/admin/leadgen/themes?theme=${altTheme.item.id}`)).html;
+  const managerAltHtml = (await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${altTheme.item.id}`)).html;
 
   const surfaces: Array<{ name: string; html: string; alt: string; script: string; fallbackFont: number }> = [
     {
@@ -1927,7 +1927,7 @@ describeDb("N7 CLIP INVARIANT — every select on the covered surfaces shows its
       expect(OUT_OF_COVERAGE.some((o) => o.id === key) || all.find((c) => c.key === key)?.box !== null, `${key} is data-bearing and unplaced`).toBe(true);
     }
     // …and the mechanism that covers them is served on the real page.
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     expect(html).toContain("function lgRevealClippedSelect(");
     expect(html).toContain("sel.scrollWidth > sel.clientWidth");
   }, HEAVY_LEG_TIMEOUT_MS);
@@ -2363,7 +2363,7 @@ describe("N7 CLIP REVEAL — the real leadgen script hands over text a select ca
 describeDb("F14 — the tooltip the reveal must not destroy comes from the real served page", () => {
   it("EXECUTED: the real route serves a product-titled select, and the real reveal bytes compose that exact sentence instead of replacing it", async () => {
     const { env } = newHarness();
-    const { status, html } = await getHtml(env, "/admin/leadgen/sections/new");
+    const { status, html } = await getHtml(env, "/admin/leadgen/sections/new?inspector=1");
     expect(status).toBe(200);
 
     const titled = [...html.matchAll(/<select((?:"[^"]*"|[^>"])*?)>([\s\S]*?)<\/select>/g)]
@@ -2581,7 +2581,7 @@ describeDb("F12 RETIREMENT LEDGER — every claim the 88 consolidated legs made 
     expect(railScalars.reduce((n, s) => n + s.options.length, 0), "the retired rail legs were one per option").toBe(88); // T12: +2 = Roboto in the display and body font selects
 
     // (M) the manager half.
-    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const managerFonts = managerFontSelects(managerHtml);
 
     const retiredUniverse: Array<{ key: string; texts: string[] }> = [
@@ -2660,7 +2660,7 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Vocabulary Preset", "Poppins", "Lexend")), env),
       "create preset",
     );
-    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const railHtml = renderThemesTabPanel(true, []);
 
     const railFontSelects = parseSelects(railHtml).filter((s) => ["typography.display", "typography.body"].includes(attr(s.attrs, "data-theme-key") ?? ""));
@@ -2706,7 +2706,7 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Converged Words Preset", "Newsreader", "Roboto Mono")), env),
       "create preset",
     );
-    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const railHtml = renderThemesTabPanel(true, []);
 
     // the rail's words, taken from a real rendered option
@@ -2734,7 +2734,7 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Converged Words Fresh Preset", "Poppins", "Lexend")), env),
       "create fresh preset",
     );
-    const { html: freshHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${fresh.item.id}`);
+    const { html: freshHtml } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fresh.item.id}`);
     expect(freshHtml).not.toContain("<optgroup");
     expect(freshHtml).not.toContain("<div data-tm-font-note="); // contract C6, L8b-01
     expect(freshHtml).not.toContain("Shows as default font");
@@ -2746,7 +2746,7 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
       await admin.request(`${API}/themes`, jsonInit("POST", presetBody("Stored Legacy Preset", "Newsreader", "Roboto Mono")), env),
       "create preset storing two non-vendored families",
     );
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${created.item.id}`);
     const [headline, body] = managerFontSelects(html);
 
     const headlineStored = (headline as ParsedSelect).options.find((o) => o.value === "Newsreader");

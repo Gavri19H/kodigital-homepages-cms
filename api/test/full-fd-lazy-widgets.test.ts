@@ -132,6 +132,6 @@ describe.skipIf(!hasSqlite)("the served chunk route and page", () => {
     expect(await servedWidgetChunk(document, env(db))).toBe(lazyWidgetChunkFile());
     expect(scripts.at(-1)!.textContent.includes(inspectorClientScriptLazy(lazyWidgetChunkUrl()))).toBe(true);
     // The classic editor neither loads the chunk nor changes.
-    expect((await page(db, edit)).includes("inspector-widgets")).toBe(false);
+    expect((await page(db, edit + "?inspector=1")).includes("inspector-widgets")).toBe(false);
   });
 });

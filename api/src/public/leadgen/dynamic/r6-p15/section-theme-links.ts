@@ -7,7 +7,7 @@ export const sectionThemeLinksScript = `
     var summary = document.createElement('summary');
     summary.textContent = 'Theme and part defaults';
     details.appendChild(summary);
-    nav.appendChild(details);
+    (nav.querySelector('[data-studio-theme]') || nav).appendChild(details);
     var content = document.createElement('div');
     details.appendChild(content);
     var loaded, loading;
@@ -84,7 +84,7 @@ export const sectionThemeLinksScript = `
             var link = document.createElement('a');
             link.className = 'btn btn-sm btn-outline';
             link.textContent = item[1];
-            link.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(ctx.quote) + '/edit?inspector=2&funnel='
+            link.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(ctx.quote) + '/edit?funnel='
               + encodeURIComponent(ctx.funnel) + '&variant=' + encodeURIComponent(ctx.variant) + '&screen=' + item[0] + '#tab=templates');
             links.appendChild(link);
           });

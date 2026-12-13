@@ -60,8 +60,10 @@ const multiId = "part-text/style/alignment";
 const presenceId = "part-text/animation/count-up-when-shown";
 const pathsId = "part-yes-no/style/picked-answer-looks";
 const swapId = "part-free-text/content/allowed";
+// The synthetic multi-pick uses all four Text alignment labels. An empty selection still clears the path.
 const multi = scalar("part", "layout.align", { forTypes: ["TextBlock"], multi: true, absentOption: "", valueMap: [
-  { option: "Left + Centre", stored: "start" }, { option: "Centre + Right", stored: "end" },
+  { option: "Left + Centre", stored: "start" }, { option: "Inherit + Centre", stored: "center" },
+  { option: "Centre + Right", stored: "end" },
 ] });
 const presence = scalar("part", "props.dyn.count_up", { presence: { on: { from: 3 } } });
 const twoPaths = scalar("part", "props.selected_marker", { absentOption: "Outline", valueMap: [
@@ -163,7 +165,7 @@ describe.skipIf(skipCopy)("conformance on the copied records", () => {
     if (id === swapId) {
       expect(results).toHaveLength(1); // Only the untouched round trip. A type swap owns no binder path.
     } else if (id === multiId) {
-      for (const align of ["start", "end"]) expect(results).toContainEqual({
+      for (const align of ["start", "center", "end"]) expect(results).toContainEqual({
         changed: true, paths: ["layout.align"], record: { ...node, layout: { align } },
       });
       expect(results).toContainEqual({ changed: true, paths: ["layout.align"], record: { ...node, layout: {} } });
@@ -195,14 +197,18 @@ describe.skipIf(skipCopy)("conformance on the copied records", () => {
     const node = content.components[2];
     const countUp = { seconds: 2, from: 3 };
     node.props.dyn = { count_up: countUp };
-    const data = input(multiId, scalar("part", presence.path, { absentOption: "Right", valueMap: [
+    const data = input(multiId, scalar("part", presence.path, { absentOption: "Inherit", valueMap: [
       { option: "Left", stored: countUp }, { option: "Centre", path: presence.path + ".seconds", stored: 4 },
+      { option: "Right", path: presence.path + ".seconds", stored: 6 },
     ] }), [{ ...row, content_json: JSON.stringify(content) }]);
     vi.spyOn(shipped, "TYPE_MAPS", "get").mockReturnValue([{ TextBlock: "part-text" }]);
     const calls = vi.spyOn(binder, "collect");
     green(data);
-    const results = calls.mock.results.map(call => call.value);
+    // Exclude the untouched round trip so it cannot satisfy the loaded parent's no-op assertion.
+    const results = calls.mock.calls.flatMap(([state], i) => state.touched.has(multiId) ? [calls.mock.results[i]!.value] : []);
     expect(results).toContainEqual({ changed: false, paths: [], record: node });
+    for (const seconds of [4, 6]) expect(results).toContainEqual({ changed: true, paths: [presence.path + ".seconds"],
+      record: { ...node, props: { ...node.props, dyn: { count_up: { ...countUp, seconds } } } } });
     expect(results).toContainEqual({ changed: true, paths: [presence.path + ".seconds"],
       record: { ...node, props: { ...node.props, dyn: { count_up: { from: 3 } } } } });
   });
@@ -237,9 +243,8 @@ describe.skipIf(skipCopy)("conformance on the copied records", () => {
 
 describe("catalogue option coverage", () => {
   it("rejects an unknown joined label and identifies the uncovered catalogue choice", () => {
-    const data = input(multiId, { ...multi, valueMap: [
-      { option: "Left + Centre", stored: "start" }, { option: "Centre + Rightward", stored: "end" },
-    ] });
+    const data = input(multiId, { ...multi, valueMap: multi.valueMap!.map(item =>
+      ({ ...item, option: item.option.replace("Right", "Rightward") })) });
     issue(data, 5, '"Rightward"', '"Right"');
   });
 

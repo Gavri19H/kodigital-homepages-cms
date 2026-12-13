@@ -47,7 +47,7 @@ function find(scope: MiniDocument | MiniNode, selector: string): MiniNode {
 }
 
 async function openEditor(offer: Offer) {
-  const document = miniDocument(await page(db, offer.page));
+  const document = miniDocument(await page(db, offer.page + "?inspector=1"));
   const form = find(document, "#lg-editor-form");
   const query = form.querySelector.bind(form);
   form.querySelector = selector => selector.endsWith(":checked")

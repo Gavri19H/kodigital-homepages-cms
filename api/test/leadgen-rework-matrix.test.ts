@@ -227,7 +227,7 @@ async function getHtml(env: Env, path: string, expectedStatus = 200): Promise<st
 }
 
 async function studioPage(env: Env, publicId: string): Promise<string> {
-  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit`);
+  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit?inspector=1`);
 }
 
 function extractJsonBlob(html: string, id: string): Record<string, unknown> {

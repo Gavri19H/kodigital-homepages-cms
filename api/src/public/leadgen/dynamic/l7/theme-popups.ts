@@ -1,5 +1,6 @@
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 import { isPopupShape } from "./popups-model";
+import { isSheetDuration, isSheetFont } from "./sheet-settings";
 
 const corners = ["none", "small", "medium", "large"] as const;
 const shadows = ["none", "soft", "strong"] as const;
@@ -12,7 +13,12 @@ const defaults = {
   toast_seconds: 4,
 } as const;
 
+const durationMessage = "Enter a whole duration from 0 to 5000 ms.";
 const messages = {
+  font: "Choose Lexend, Roboto or Poppins for the sheet font.",
+  backdrop_ms: durationMessage,
+  enter_ms: durationMessage,
+  exit_ms: durationMessage,
   shape: "Choose Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.",
   corner: "Choose Square, Small, Medium, or Large corners.",
   shadow: "Choose None, Soft, or Strong for the shadow.",
@@ -28,7 +34,12 @@ const messages = {
 export function popupThemeValues(value: Record<string, unknown> = {}) {
   const { backdrop, toast_seconds: toastSeconds, takes, page_behind } = value;
   const { close_button, tap_outside_closes, width_desktop } = value;
+  const { font, enter_ms, exit_ms, backdrop_ms } = value;
   return {
+    ...(isSheetFont(font) && { font }),
+    ...(isSheetDuration(enter_ms) && { enter_ms }),
+    ...(isSheetDuration(exit_ms) && { exit_ms }),
+    ...(isSheetDuration(backdrop_ms) && { backdrop_ms }),
     shape: isPopupShape(value.shape) ? value.shape : defaults.shape,
     corner: corners.find(corner => corner === value.corner) ?? defaults.corner,
     shadow: shadows.find(shadow => shadow === value.shadow) ?? defaults.shadow,
@@ -81,6 +92,9 @@ export const popupsThemeGroup: DynThemeGroupDef = {
     if (settings.close_button !== undefined) vars["--lg-dyn-popups-close-button"] = settings.close_button;
     if (settings.tap_outside_closes !== undefined) vars["--lg-dyn-popups-tap-outside-closes"] = String(settings.tap_outside_closes);
     if (settings.width_desktop !== undefined) vars["--lg-dyn-popups-width-desktop"] = settings.width_desktop + "px";
+    if (settings.enter_ms !== undefined) vars["--lg-dyn-popups-enter-ms"] = String(settings.enter_ms);
+    if (settings.exit_ms !== undefined) vars["--lg-dyn-popups-exit-ms"] = String(settings.exit_ms);
+    if (settings.backdrop_ms !== undefined) vars["--lg-dyn-popups-backdrop-ms"] = String(settings.backdrop_ms);
     return vars;
   },
   css(value) {

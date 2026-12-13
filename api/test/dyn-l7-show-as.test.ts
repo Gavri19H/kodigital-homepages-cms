@@ -14,7 +14,7 @@ afterEach(() => sqlite.close());
 
 // Run the served Studio bootstrap and its catalog helpers against the rendered controls.
 async function studio(path = "new") {
-  const document = miniDocument(await page(sqlite, "/admin/leadgen/sections/" + path));
+  const document = miniDocument(await page(sqlite, "/admin/leadgen/sections/" + path + "?inspector=1"));
   for (const field of document.querySelectorAll("#lg-section-headline, #lg-section-subheadline")) {
     Object.assign(field, {
       insertAdjacentElement(position: string, element: MiniNode) {

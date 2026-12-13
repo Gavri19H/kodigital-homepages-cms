@@ -58,6 +58,8 @@ it("renders each POST-saved plan's first charge, trial, regular price, renewal a
   const editor = miniDocument(html);
   const lines = editor.querySelectorAll("[data-l8-product] [data-l8-plan-rule]");
   const words = lines.map(line => line.textContent);
+  expect(lines.map(line => line.closest("details")?.hasAttribute("open"))).toEqual([false, false, false]);
+  expect(editor.querySelectorAll('[data-l8-product] details summary').map(label => label.textContent)).toEqual(["More", "More", "More"]);
   expect(words).toEqual([
     "After a 3-day trial, the first charge is CAD 6.20 for 1 week. The regular price is CAD 15.90. " +
       "It then renews into Standard <Plus> & family at CAD 29.99 every 4 weeks. App plan ID starter.",
@@ -91,6 +93,7 @@ it("shows the real POST rejection verbatim only on the affected legacy plan", as
   const editor = miniDocument(await page(db, offers + "/" + id));
   const lines = editor.querySelectorAll("[data-l8-product] [data-l8-plan-rule]");
   expect(lines.map(line => line.textContent)).toEqual([planRuleWords(regular, doc.products, doc), issues[0]!.message]);
+  expect(lines.map(line => line.closest("details")?.hasAttribute("open"))).toEqual([false, true]);
   expect(editor.querySelectorAll('[name="count"]').map(input => input.value)).toEqual(["4", "2"]);
 });
 
@@ -111,7 +114,7 @@ it("uses the offer validator for App plan ID and one-time restrictions with only
 });
 
 async function splitEditor() {
-  const document = miniDocument(await page(db, split));
+  const document = miniDocument(await page(db, split + "?inspector=1"));
   const script = document.querySelectorAll("script").find(el => el.textContent.includes("window.lgRulesBuilder = api;"))!;
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env(db)));
   runInNewContext(script.textContent.split(LG_CLIP_REVEAL_SCRIPT)[1]!, { document, window: {}, fetch });

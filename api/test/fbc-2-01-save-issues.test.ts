@@ -119,7 +119,7 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     await vi.advanceTimersByTimeAsync(399);
     expect(view.fetch).toHaveBeenCalledTimes(1);
     expect(view.chip.textContent).toBe("Checking…");
-    expect(view.topChip.textContent).toBe(view.chip.textContent);
+    expect(view.topChip.getAttribute("title")).toBe(view.chip.textContent);
 
     const snapshot = structuredClone(content);
     const body = { content_json: JSON.stringify(snapshot) };
@@ -133,7 +133,7 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual(body);
     expect(view.chip.textContent).toBe("1 issue");
-    expect(view.topChip.textContent).toBe("1 issue");
+    expect(view.topChip.textContent).toBe("Check · 1");
     expect(view.general.hidden).toBe(true);
     const [mark] = view.marks("vehicle");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toEqual([mark]);

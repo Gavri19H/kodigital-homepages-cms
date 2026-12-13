@@ -211,7 +211,7 @@ describe("fn-outline, L2-11", () => {
           const href = new URL(row.querySelector("a")!.getAttribute("href")!, "https://studio.test");
           expect(href.pathname).toBe("/admin/leadgen/sections/" + c.section_id + "/edit");
           expect(href.searchParams.get("quote_id")).toBe(quote.public_id);
-          expect(href.searchParams.get("inspector")).toBe("2");
+          expect(href.searchParams.get("inspector")).toBeNull();
         }
       }
     }
@@ -221,9 +221,14 @@ describe("fn-outline, L2-11", () => {
     ui.studio.select(group.question_id);
     expect(ui.document.querySelectorAll("[data-outline-selected]").map(r => r.getAttribute("data-outline-qid")))
       .toEqual([group.question_id, group.question_id]);
-    ui.get("[data-outline-current-section]").click();
+    const headings = ui.document.querySelectorAll("[data-outline-current-section]");
+    expect(headings).toHaveLength(2);
+    headings[0]!.click();
     expect(ui.studio.selected()).toBeNull();
-    expect(ui.document.querySelectorAll("[data-outline-selected]")).toHaveLength(0);
+    // The current section is highlighted in both funnels after its part selection clears.
+    expect(ui.document.querySelectorAll("[data-outline-qid][data-outline-selected]")).toHaveLength(0);
+    expect(ui.document.querySelectorAll("[data-outline-selected]")).toEqual(headings);
+    expect(headings.map(row => row.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
     expect(ui.content()).toEqual(current.content_json);
   });
 

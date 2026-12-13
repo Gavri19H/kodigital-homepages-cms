@@ -81,7 +81,7 @@ async function createSection(db: SqliteDb) {
   expect(create.status, JSON.stringify(create.json)).toBe(201);
   const id = String(create.json.public_id);
   return async function reopen(tab: "style" | "content") {
-    const ui = inspector(await page(db, "/admin/leadgen/sections/" + id + "/edit"));
+    const ui = inspector(await page(db, "/admin/leadgen/sections/" + id + "/edit?inspector=1"));
     const data = JSON.parse(ui.document.getElementById("lg-section-data")!.textContent);
     const [node, sibling] = data.content.components as [Visual, Visual];
     ui.populate(node, tab);

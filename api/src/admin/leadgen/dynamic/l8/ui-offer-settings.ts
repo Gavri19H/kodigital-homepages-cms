@@ -17,11 +17,21 @@ function periodWords({ count, unit }: OfferProduct["interval"]): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string): string {
+function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string, compact = false): string {
   const price = (cents: number) => (currency ? currency + " " : "") + offerPriceAmount(cents);
   const first = product.first_cents ?? product.regular_cents;
   const when = product.trial_days ? `After a ${product.trial_days}-day trial` : "Today";
   const next = renewal ?? (product.interval.unit === "once" ? undefined : product);
+  if (compact) {
+    const parts = [product.trial_days ? `Trial ${product.trial_days} days` : "Today",
+      price(first) + " · " + (product.interval.unit === "once" ? "Once" : periodWords(product.interval))];
+    if (first !== product.regular_cents && next !== product) parts.push("Regular " + price(product.regular_cents));
+    if (next) parts.push((next === product ? "Renewal" : next.name) + " " + price(next.regular_cents)
+      + " / " + (next.interval.unit === "once" ? "once" : periodWords(next.interval)));
+    if (product.addon_route) parts.push(product.addon_route.replace("_", " "));
+    if (product.app_plan_id?.trim()) parts.push("Plan " + product.app_plan_id);
+    return parts.join(" · ");
+  }
   let words = product.interval.unit === "once"
     ? `${when}, the one-time charge is ${price(first)}.`
     : `${when}, the first charge is ${price(first)} for ${periodWords(product.interval)}.`;
@@ -40,7 +50,13 @@ function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, 
 
 type PlanRuleContext = Pick<OfferDoc, "provider" | "payment_settings"> & Partial<Pick<OfferDoc, "settings">>;
 
-export function planRuleLines(products: readonly OfferProduct[], doc: PlanRuleContext): string[] {
+export interface PlanDescription {
+  full: string;
+  brief?: string;
+  invalid?: boolean;
+}
+
+export function planDescriptions(products: readonly OfferProduct[], doc: PlanRuleContext, compact: boolean): PlanDescription[] {
   // Read the model's product issues (model.ts:535–562) once for all rows, including renewal references.
   const { issues } = validateOfferDoc({
     name: "Product offer", mode: "test", price_lists: [], codes: { from_link: false, items: [] },
@@ -50,10 +66,18 @@ export function planRuleLines(products: readonly OfferProduct[], doc: PlanRuleCo
   return products.map((product, index) => {
     const path = `products[${index}]`;
     const issue = issues.find(issue => issue.path === path || issue.path.startsWith(path + "."));
-    if (issue) return issue.message;
+    if (issue) return { full: issue.message, invalid: true };
     const renewal = product.renews_into === undefined ? undefined : byKey.get(product.renews_into);
-    return describePlan(product, renewal, doc.settings?.currency.code);
+    const currency = doc.settings?.currency.code;
+    return {
+      full: describePlan(product, renewal, currency),
+      ...(compact && { brief: describePlan(product, renewal, currency, true) }),
+    };
   });
+}
+
+export function planRuleLines(products: readonly OfferProduct[], doc: PlanRuleContext, compact = false): string[] {
+  return planDescriptions(products, doc, compact).map(plan => plan.brief ?? plan.full);
 }
 
 export function planRuleWords(

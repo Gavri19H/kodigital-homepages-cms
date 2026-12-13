@@ -1,14 +1,15 @@
+import { listChoices, listFilter, listHeader } from "../../builder-list";
 import { escapeHtml } from "../../../templates/layout";
-import { apiJson, branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
+import { apiJson, branding, leadgenListQuery, leadgenPageShell, renderLeadgenTabs, statusBadge, useInspectorV2, type UiContext } from "../../ui";
 import {
   DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
-import { OFFER_EDITOR_SCRIPT } from "./ui-offer-script";
+import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
 import {
-  offerPriceAmount, offerSettingsTemplates, planRuleLines, productLabelRow, renderOfferSettings, renderPaymentSettings,
+  offerPriceAmount, offerSettingsTemplates, type PlanDescription, planDescriptions, productLabelRow, renderOfferSettings, renderPaymentSettings,
 } from "./ui-offer-settings";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers";
@@ -44,6 +45,7 @@ const styles = `
 
 function shell(c: UiContext, content: string, scripts?: string): string {
   return leadgenPageShell({
+    builder: useInspectorV2(c),
     ...branding(c), activePath: offersPath,
     content: renderLeadgenTabs("product") + content, styles, scripts,
   });
@@ -51,6 +53,43 @@ function shell(c: UiContext, content: string, scripts?: string): string {
 
 export async function productOffersPage(c: UiContext): Promise<Response> {
   const offers = await listProductOffers(c.env.DB);
+  if (useInspectorV2(c)) {
+    const query = leadgenListQuery(c);
+    const search = query.get("search")?.trim() ?? "";
+    const provider = query.get("provider") ?? "";
+    const mode = query.get("mode") ?? "";
+    const status = query.get("status") ?? "";
+    const items = offers.filter(offer =>
+      (!provider || offer.provider === provider) && (!mode || offer.mode === mode) &&
+      (!status || offer.status === status) && offer.name.toLowerCase().includes(search.toLowerCase()));
+    const rows = items.map(offer => {
+      const href = offersPath + "/" + encodeURIComponent(offer.id);
+      return `<tr>
+        <td data-row-name><a href="${href}">${escapeHtml(offer.name)}</a></td>
+        <td>${providers[offer.provider]}</td><td>${modes[offer.mode]}</td><td data-column="Products">${offer.products}</td>
+        <td data-row-status>${statusBadge(offer.status)}</td>
+        <td data-row-actions><a class="btn btn-sm btn-secondary" href="${href}">Edit</a></td>
+      </tr>`;
+    }).join("");
+    return c.html(leadgenPageShell({
+      builder: true, list: true, ...branding(c), activePath: offersPath,
+      content: renderLeadgenTabs("product") + listHeader("Product offers", items.length,
+        `<a class="btn btn-primary" href="${offersPath}/new">+ New product offer</a>`) + `
+      <div class="builder-filters">
+        <form class="toolbar-search" method="get" role="search">
+          <input type="search" name="search" placeholder="Search product offers" aria-label="Search product offers" value="${escapeHtml(search)}">
+          ${Object.entries({ provider, mode, status }).filter(([, value]) => value).map(([key, value]) =>
+            `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`).join("")}
+        </form>
+        ${listFilter(query, "provider", "Provider", provider, [["", "All providers"], ...Object.entries(providers)])}
+        ${listFilter(query, "mode", "Mode", mode, [["", "All modes"], ...Object.entries(modes)])}
+        ${listFilter(query, "status", "Status", status, listChoices("All statuses", [...new Set(offers.map(offer => offer.status))]))}
+      </div>
+      <table data-builder-rows aria-label="Product offers list"><thead><tr>
+        <th>Name</th><th>Provider</th><th>Mode</th><th>Products</th><th>Status</th><th>Actions</th>
+      </tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty-state">No product offers</div></td></tr>'}</tbody></table>`,
+    }));
+  }
   const rows = offers.map(offer => `<tr>
     <td><a href="${offersPath}/${escapeHtml(encodeURIComponent(offer.id))}">${escapeHtml(offer.name)}</a></td>
     <td>${providers[offer.provider]}</td><td>${modes[offer.mode]}</td><td>${offer.products}</td><td>${statusBadge(offer.status)}</td>
@@ -114,7 +153,7 @@ function rowAttrs(row?: OfferProduct | OfferPriceList): string {
   return `data-row-key="${escapeHtml(row?.key)}" data-row-id="${escapeHtml(row?.id)}"`;
 }
 
-function productCard(products: OfferProduct[], product?: OfferProduct, rule?: string): string {
+function productCard(products: OfferProduct[], builder: boolean, product?: OfferProduct, rule?: PlanDescription): string {
   const renewals: Choice[] = [["", "None"]];
   for (const other of products) {
     if (other.addon || other.kind !== "subscription") continue;
@@ -129,7 +168,11 @@ function productCard(products: OfferProduct[], product?: OfferProduct, rule?: st
       ${select("Kind", "kind", [["subscription", "Subscription"], ["one_time", "One-time"]], product?.kind ?? "subscription")}
       ${checkbox("Add-on", "addon", product?.addon ?? false)}
       ${money("Regular price", "regular", product?.regular_cents)}
-      ${money("First price", "first", product?.first_cents)}
+      ${money("First price", "first", product?.first_cents)}${builder ? `
+    </div>
+    ${rule?.brief ? `<p class="form-help">${escapeHtml(rule.brief)}</p>` : ""}
+    <details class="builder-more"${rule?.invalid ? " open" : ""}><summary>More</summary>
+    <div class="l8-grid">` : ""}
       ${paymentText("Intro price id (Stripe)", "intro_provider_ref", product?.intro_provider_ref)}
       ${input("Billing period", "count", product?.interval.count ?? 4, 'type="number" min="1" max="52" step="1"' + (unit === "once" ? " disabled" : ""))}
       ${select("Period unit", "unit", [["week", "Weeks"], ["month", "Months"], ["once", "One time"]], unit)}
@@ -143,7 +186,7 @@ function productCard(products: OfferProduct[], product?: OfferProduct, rule?: st
     </div>
     <div data-l8-product-labels>${(product?.labels ?? []).map(label => productLabelRow(controls, label)).join("")}</div>
     <div class="l8-actions">${button("Add product label", "add-product-label")}${button("Remove product", "remove-product")}</div>${rule ? `
-    <p class="form-help" data-l8-plan-rule>${escapeHtml(rule)}</p>` : ""}
+    <p class="form-help" data-l8-plan-rule>${escapeHtml(rule.full)}</p>` : ""}${builder ? "</details>" : ""}
   </div>`;
 }
 
@@ -162,7 +205,7 @@ function saleDates(list?: OfferPriceList): string {
   </div><p class="form-help">Starts and ends use your local time.</p></div>`;
 }
 
-function priceListCard(products: OfferProduct[], list?: OfferPriceList): string {
+function priceListCard(products: OfferProduct[], builder: boolean, list?: OfferPriceList): string {
   const prices = new Map(list?.items.map((item, index) => [item.product, { item, index }]));
   return `<div class="l8-entry" data-l8-pricelist ${rowAttrs(list)}>
     <div class="l8-grid">
@@ -170,9 +213,9 @@ function priceListCard(products: OfferProduct[], list?: OfferPriceList): string 
       ${select("List kind", "list_kind", [["sale", "Sale until a date"], ["extra", "Extra, applied by a button"], ["code", "Code"]], list?.kind ?? "sale")}
       ${input("Badge text", "badge", list?.label, 'type="text" aria-describedby="l8-badge-help"')}
     </div>
-    <div data-l8-sale-dates>${!list || list.kind === "sale" ? saleDates(list) : ""}</div>
+    ${builder ? '<details class="builder-more"><summary>More</summary>' : ""}<div data-l8-sale-dates>${!list || list.kind === "sale" ? saleDates(list) : ""}</div>
     <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, prices.get(p.key!))).join("")}</div>
-    <div class="l8-actions">${button("Remove price list", "remove-pricelist")}</div>
+    <div class="l8-actions">${button("Remove price list", "remove-pricelist")}</div>${builder ? "</details>" : ""}
   </div>`;
 }
 
@@ -189,13 +232,17 @@ function codeRow(lists: OfferPriceList[], code?: OfferCode): string {
   </div>`;
 }
 
-function editor(doc: OfferDoc, payment: string, keys: string): string {
+function editor(doc: OfferDoc, payment: string, keys: string, builder = false): string {
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
-  const ruleLines = planRuleLines(doc.products, doc);
-  return `<a href="${offersPath}">Product offers</a>
+  const rules = planDescriptions(doc.products, doc, builder);
+  const heading = builder ? (doc.id ? "" : `<div class="builder-head">
+    <h1 id="l8-offer-title">New product offer</h1>
+    <a href="${offersPath}" class="builder-crumb">‹ Product offers</a>
+  </div>`) : `<a href="${offersPath}">Product offers</a>
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
-  <form id="l8-offer" aria-labelledby="l8-offer-title" method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
+`;
+  return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
         data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
     <fieldset class="l8-fields" id="l8-fields">
       <div class="card l8-grid">
@@ -205,12 +252,12 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
       </div>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Products</h2>${button("Add product", "add-product")}</div>
-        <div id="l8-products">${doc.products.map((product, index) => productCard(doc.products, product, ruleLines[index])).join("")}</div>
+        <div id="l8-products">${doc.products.map((product, index) => productCard(doc.products, builder, product, rules[index])).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>
         <p class="form-help" id="l8-badge-help">{%} becomes the saving, e.g. SAVE {%}</p>
-        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, list)).join("")}</div>
+        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, builder, list)).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Codes</h2>${button("Add code", "add-code")}</div>
@@ -232,8 +279,8 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
       </div>` : ""}
     </fieldset>
   </form>
-  <template id="l8-product-template">${productCard([])}</template>
-  <template id="l8-pricelist-template">${priceListCard([])}</template>
+  <template id="l8-product-template">${productCard([], builder)}</template>
+  <template id="l8-pricelist-template">${priceListCard([], builder)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
   <template id="l8-price-template">${pricePair("", "")}</template>
@@ -250,14 +297,14 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   const [payment, keys] = await Promise.all([
     renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
   ]);
-  const page = editor(doc, payment, keys);
-  // FULL-FN (C-27): with ?inspector=2 a saved offer's page draws the Product offer screen inside its own form (the
+  const page = editor(doc, payment, keys, useInspectorV2(c));
+  // FULL-FN (C-27): a saved offer's page draws the Product offer screen inside its own form (the
   // moved blocks stay in the form its save reads).
-  if (id && c.req.query("inspector") === "2") {
+  if (id && useInspectorV2(c)) {
     const native = await import("../../inspector/native-host");
     const end = page.indexOf("</form>");
-    return c.html(shell(c, page.slice(0, end) + native.renderNativeHost("product-offer") + page.slice(end),
-      OFFER_EDITOR_SCRIPT + native.nativeHostScripts("product-offer")));
+    return c.html(shell(c, page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
+      OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer")));
   }
   return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
 }

@@ -42,7 +42,7 @@ function shared(s: Id) {
 }
 function problem(key: string, section: Id, qid: string, tab: string, message: string) {
   return { path: "activation.check." + key, severity: "error", scope: "component", message,
-    fix_url: `/admin/leadgen/sections/${section.public_id}/edit?inspector=2&q=${qid}&tab=${tab}` };
+    fix_url: `/admin/leadgen/sections/${section.public_id}/edit?q=${qid}&tab=${tab}` };
 }
 const afterRow = (s: Id) => problem("nothing_after_payment." + s.public_id + ".pay", s, "pay", "action", nothingAfter);
 async function afterRows() {

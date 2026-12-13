@@ -78,7 +78,7 @@ async function openTheme(seed = dark, funnels: string[] = []) {
 }
 
 async function mountTheme(record: ThemeRecord, bindings: Env, preferences: ReturnType<typeof storage>) {
-  const path = "/admin/leadgen/themes?theme=" + encodeURIComponent(record.id);
+  const path = "/admin/leadgen/themes?theme=" + encodeURIComponent(record.id) + "&inspector=1";
   const page = await admin.request(path, {}, bindings);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());

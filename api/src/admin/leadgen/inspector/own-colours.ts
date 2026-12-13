@@ -107,7 +107,8 @@ export const ownColoursScript = `
       var note = document.createElement('output');
       note.setAttribute('aria-live', 'polite');
       [picker, code, add, list, note].forEach(function (el) { body.appendChild(el); });
-      var parent = select.closest('.lg-insp-colour') || select;
+      // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
+      var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
       if (parent.after) parent.after(host);
       else parent.parentNode.appendChild(host);
       function blocked() { return select.disabled || select.closest('[disabled]') || field.hasAttribute('data-insp-unavailable'); }

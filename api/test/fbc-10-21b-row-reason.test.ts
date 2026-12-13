@@ -44,7 +44,7 @@ async function openEditor(provider: OfferDoc["provider"] = "stripe", malformedRe
     },
     label_settings: { static: { origin: "membership" } },
   });
-  const document = miniDocument(await page(db, "/admin/leadgen/dyn/l8/offers/" + offer.id));
+  const document = miniDocument(await page(db, "/admin/leadgen/dyn/l8/offers/" + offer.id + "?inspector=1"));
   const form = document.getElementById("l8-offer")!;
   const status = document.getElementById("l8-offer-status")!;
   const responses: Response[] = [];

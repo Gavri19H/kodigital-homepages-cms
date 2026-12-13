@@ -32,7 +32,7 @@ async function openEditor(record: ThemeRecord) {
   const env = buildEnv(makeFakeDb().db, kv);
   await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [record.id]: record }));
   const put = vi.spyOn(kv, "put");
-  const page = await admin.request("/admin/leadgen/themes?theme=" + record.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + record.id, {}, env);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env));

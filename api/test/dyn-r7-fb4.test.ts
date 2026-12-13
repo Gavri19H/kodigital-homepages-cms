@@ -1,0 +1,282 @@
+import { existsSync, readFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import admin from "../src/admin/router";
+import { loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
+import { toPublicComponent } from "../src/public/leadgen/config-dto";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+// Run the whole served editor (including the palette disclosure and cached widgets).
+// Every browser request stays local, using the redacted CMS fixture and the actual routes.
+describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chromium", () => {
+  let db: SqliteDb & Pick<DatabaseSync, "exec">;
+  let bindings: ReturnType<typeof env>;
+  const errors: string[] = [];
+  const { kv, store } = makeKvStub();
+  const writes: string[] = [];
+  let browser: Browser, page: Page;
+  function id(table: "sections" | "quotes" | "dyn_product_offers", n: number) {
+    const row = db.prepare("SELECT public_id FROM leadgen_" + table + " WHERE id=?").get(n) as { public_id: string };
+    return row.public_id;
+  }
+  beforeEach(() => {
+    db = createDb() as typeof db;
+    db.exec(snapshotToSql(PROD_CONFIG_DIR));
+    store.clear();
+    store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
+    bindings = { ...env(db), CACHE: kv };
+    writes.length = 0;
+  });
+  beforeAll(async () => {
+    // A live theme save evicts per-site cache prefixes. Keep the theme record outside those sweeps.
+    kv.list = async ({ prefix } = {}) => ({
+      keys: [...store.keys()].filter(name => name.startsWith(prefix ?? "")).map(name => ({ name })),
+      list_complete: true, cacheStatus: null,
+    });
+    browser = await chromium.launch({ args: ["--single-process"] });
+    page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(5000);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== "https://studio.test" || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+      if (["PATCH", "PUT", "DELETE"].includes(req.method())) writes.push(url.pathname);
+      const background: Promise<unknown>[] = [];
+      const response = await admin.request(url.pathname + url.search, {
+        method: req.method(), headers: req.headers(), body: req.postData() ?? undefined,
+      }, bindings, {
+        waitUntil: promise => { background.push(promise); }, passThroughOnException() {}, props: {},
+        exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
+      });
+      await Promise.all(background);
+      await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+        body: Buffer.from(await response.arrayBuffer()) });
+    });
+  });
+  afterEach(async () => {
+    await page.goto("about:blank");
+    db.close();
+    expect(errors.splice(0)).toEqual([]);
+  });
+  afterAll(async () => { await browser?.close(); });
+  function stored(section: number): LeadgenComponentNode[] {
+    const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE id=?").get(section) as { content_json: string };
+    return JSON.parse(row.content_json).components;
+  }
+  const row = (index: number, child?: number) => {
+    const path = `components[${index}]` + (child === undefined ? "" : `.children[${child}]`);
+    return page.locator(`[data-outline-path="${path}"]:visible`).first();
+  };
+  const tile = (part: string) => page.locator('[data-part-group] [data-part-id="part-' + part + '"]');
+  const control = (key: string) => page.locator('[data-insp-control="' + key + '"]');
+  const tab = (name: string) => page.locator('[data-insp-tab-btn="' + name + '"]:visible').first().click();
+  async function open(n: number) {
+    await page.goto("https://studio.test/admin/leadgen/sections/" + id("sections", n) + "/edit?quote_id=" + id("quotes", 16));
+    await row(0).waitFor();
+    expect(writes).toEqual([]);
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+  }
+  async function save() {
+    await page.locator("#lg-section-save").click();
+    const [result] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"),
+      page.locator("[data-insp-save-all]").click(),
+    ]);
+    expect(result.status()).toBe(200);
+    expect(writes).toHaveLength(1);
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+  }
+  it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
+    await open(103);
+    await row(7).locator("[data-outline-row]").first().click();
+    const before = await page.locator("[data-outline-qid]").count();
+    const add = async () => {
+      if (source === "palette") {
+        await page.locator("[data-part-toggle]").click();
+        await tile("card").click();
+      } else {
+        await page.locator('[aria-label="Part actions"]').click();
+        const group = page.locator("[data-outline-group]");
+        if (await group.getAttribute("open") === null) await group.locator("summary").click();
+        await page.locator('[data-outline-wrap="CardPanel"]').click();
+      }
+      const modal = page.locator("[data-part-card-confirm]");
+      await page.locator("[data-part-card-confirm][open]").waitFor({ state: "attached" });
+      expect(await modal.textContent()).toContain("This screen is live in 1 funnel.");
+      expect(await modal.isVisible()).toBe(true);
+      expect(await page.locator("[data-outline-qid]").count()).toBe(before);
+    };
+    await add();
+    await page.locator("[data-part-card-cancel]").click();
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+    await add();
+    await page.locator("[data-part-card-accept]").click();
+    expect(await page.locator("[data-outline-qid]").count()).toBe(before + 1);
+    const index = source === "palette" ? 8 : 7;
+    expect(await row(index).locator("[data-outline-row]").first().textContent()).toBe("Card");
+    await save();
+    expect(stored(103)[index]?.type).toBe("CardPanel");
+  }, 15000);
+
+  it.each(["keyboard", "pointer", "pointer without native drag"])("reorders a Picture with %s", async kind => {
+    await open(86);
+    const picture = row(1).locator("[data-outline-row]").first();
+    const name = await picture.textContent();
+    expect(name).toBe("Picture");
+    if (kind === "keyboard") await picture.press("Alt+ArrowUp");
+    else {
+      if (kind === "pointer without native drag") {
+        await page.evaluate("document.addEventListener('dragstart', e => e.preventDefault())");
+      }
+      const grip = row(1).locator("[data-outline-handle]").first();
+      await grip.scrollIntoViewIfNeeded();
+      const from = (await grip.boundingBox())!, to = (await row(0).boundingBox())!;
+      const drag = async () => {
+        const x = from.x + from.width / 2, y = from.y + from.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 3, y - 6, { steps: 3 });
+        await page.mouse.move(to.x + 60, to.y + 3, { steps: 10 });
+        expect(await row(0).getAttribute("data-outline-drop")).toBe("before");
+      };
+      if (kind === "pointer without native drag") {
+        await drag();
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        expect(await row(0).getAttribute("data-outline-drop")).toBeNull();
+        expect(await picture.textContent()).toBe(name);
+      }
+      await drag();
+      await page.mouse.up();
+    }
+    expect(await row(0).locator("[data-outline-row]").first().textContent()).toBe(name);
+    await page.locator('[data-outline-act="undo"]').click();
+    expect(await picture.textContent()).toBe(name);
+    if (kind === "keyboard") {
+      await picture.press("Alt+ArrowUp");
+      await page.keyboard.press("Alt+ArrowDown");
+      expect(await picture.textContent()).toBe(name);
+    }
+  }, 12000);
+
+  it("offers alignment on a new Text", async () => {
+    await open(86);
+    await row(0).locator("[data-outline-row]").first().click();
+    await page.locator("[data-part-toggle]").click();
+    await tile("text").click();
+    await tab("Style");
+    const field = control("part-text/style/alignment");
+    expect(await field.isVisible()).toBe(true);
+    expect(await field.locator('[aria-pressed="true"]').allTextContents()).toEqual(["Inherit"]);
+    await field.locator('[data-insp-option="Centre"]').click();
+    expect(await field.locator('[aria-pressed="true"]').textContent()).toContain("Centre");
+    await save();
+    expect(stored(86)[1]).toMatchObject({ type: "TextBlock", props: { dyn: { text_look: { align: "center" } } } });
+  }, 12000);
+
+  it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
+    await open(114);
+    await row(4, 1).locator("[data-outline-row]").first().click();
+    const group = page.locator('[data-insp-group="part-card/content/settings-for-the-chosen-way"]');
+    if (await group.getAttribute("open") === null) await group.locator("summary").first().click();
+    const pick = control("part-card/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer")
+      .locator('select[aria-label="Ranked list · multi-choice answer"]');
+    expect(await pick.isVisible()).toBe(true);
+    await pick.getByRole("option", { name: "Stress symptoms" }).waitFor({ state: "attached" });
+    expect(await pick.inputValue()).toBe("answer:q_q_mxdxjicx_k7om");
+    await group.locator('[data-insp-tap-choice="As built"]').click();
+    expect(await pick.isVisible()).toBe(false);
+    await group.locator('[data-insp-tap-choice="By the tap order of an answer"]').click();
+    expect(await pick.isVisible()).toBe(true);
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+    const [value] = await pick.selectOption({ label: "Physical barriers" });
+    await save();
+    await row(4, 1).locator("[data-outline-row]").first().click();
+    expect(await pick.inputValue()).toBe(value);
+  }, 12000);
+
+  it("exposes an own star colour directly on Walk 38", async () => {
+    await open(82);
+    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    await tab("Style");
+    const field = control("part-rating/style/star-colour");
+    expect(await field.locator("[data-insp-own] summary").isVisible()).toBe(true);
+    await field.locator("[data-insp-own] summary").click();
+    await field.locator("[data-insp-hex]").fill("#FFCC00");
+    expect(await field.locator("select").inputValue()).toBe("own_ffcc00");
+    await save();
+    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    await tab("Style");
+    expect(await field.locator("[data-insp-hex]").inputValue()).toBe("#FFCC00");
+  }, 12000);
+
+  it("offers both exercise icons on a new icon list", async () => {
+    await open(103);
+    await page.locator("[data-part-toggle]").click();
+    await tile("iconlist").click();
+    const items = control("part-iconlist/content/items");
+    for (const [i, name] of ["armchair", "dumbbell"].entries()) {
+      if (await items.locator("[data-p05-item]").count() <= i) await items.locator("[data-p05-add-item]").click();
+      const item = items.locator("[data-p05-item]").nth(i);
+      await item.getByLabel("Title", { exact: true }).fill(name);
+      await item.getByLabel("Icon type").selectOption("icon");
+      const icons = item.getByLabel("Icon", { exact: true });
+      expect(await icons.locator("option").allTextContents()).toContain(name);
+      await icons.selectOption(name);
+    }
+    await save();
+    const list = stored(103).find(node => node.type === "TextBlock" && toPublicComponent(node).dyn?.icon_list)!;
+    expect(toPublicComponent(list)).toMatchObject({ dyn: { icon_list: { items: [
+      { title: "armchair", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
+      { title: "dumbbell", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
+      { title: "Sleep tips", icon: { kind: "emoji" } }, { title: "Rewards", icon: { kind: "emoji" } },
+    ] } } });
+  }, 12000);
+
+  it("saves the theme's sheet defaults and reopens without pending changes", async () => {
+    const url = "https://studio.test/admin/leadgen/themes?theme=thm_new-theme-2";
+    const sheet = (key: string) => control("theme-popups/pop-up-frame/" + key);
+    const saveTheme = page.locator("[data-insp-host-save]");
+    const lexend = sheet("sheet-font").locator('[data-insp-option="Lexend"]');
+    const times = { "sheet-slides-up": "350", "sheet-slides-down": "280", "backdrop-fade": "200" };
+    async function openTheme() {
+      await page.goto(url);
+      await page.locator('[data-insp-screen="theme-popups"]').click();
+      await lexend.waitFor();
+      expect(await saveTheme.isDisabled()).toBe(true);
+    }
+    await openTheme();
+    expect(writes).toEqual([]);
+    await lexend.click();
+    for (const [key, time] of Object.entries(times)) await sheet(key).locator("input").fill(time);
+    const [response] = await Promise.all([page.waitForResponse(r => r.request().method() === "PATCH"), saveTheme.click()]);
+    expect(response.status()).toBe(200);
+    await openTheme();
+    expect(await lexend.getAttribute("aria-pressed")).toBe("true");
+    for (const [key, time] of Object.entries(times)) expect(await sheet(key).locator("input").inputValue()).toBe(time);
+    expect(writes).toHaveLength(1);
+  }, 15000);
+
+  it("selects the final predicted value on the product offer", async () => {
+    await page.goto("https://studio.test/admin/leadgen/dyn/l8/offers/" + id("dyn_product_offers", 1));
+    await tab("Payment");
+    const saveOffer = page.locator("[data-insp-host-save]");
+    expect(await saveOffer.isDisabled()).toBe(true);
+    const pick = page.locator('[data-dyn-var-target="l8-predicted_value_var"]');
+    await pick.click();
+    await page.getByPlaceholder("Search values").fill("final_predicted_value");
+    await page.getByRole("button", { name: /Final predicted value after add-ons/ }).click();
+    expect(await page.locator("#l8-predicted_value_var").inputValue()).toBe("ready:final_predicted_value");
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "PUT"), saveOffer.click(),
+    ]);
+    expect(response.status()).toBe(200);
+    const offer = await loadProductOffer(bindings.DB, id("dyn_product_offers", 1));
+    expect(offer?.payment_settings?.predicted_value_var).toBe("ready:final_predicted_value");
+  }, 12000);
+});

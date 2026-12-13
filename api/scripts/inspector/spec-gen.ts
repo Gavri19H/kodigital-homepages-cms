@@ -77,6 +77,11 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
             }
             return choice;
           });
+          // CardPanel also accepts the original faint fill. Keep it selectable
+          // beside the other background pictures, including on newly added cards.
+          if (id === "part-card/style/background" && !control.options.some(item => item.label === "Faint fill")) {
+            control.options = [...control.options, { label: "Faint fill", isNew: false, m: "m-card" }];
+          }
           control.drawn = spec.on;
           break;
         case "btns":

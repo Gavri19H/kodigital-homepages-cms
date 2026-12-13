@@ -216,10 +216,10 @@ export const part: EntrySpecPart = {
 
     // The widget moves one element. The toolbar (including Dates) and the table
     // card share a parent on the list page (ui-auctions.ts:322,417–425).
-    ...block(":has(> .toolbar > .toolbar-filters):has(> .card .leadgen-auctions-list)", [],
+    ...block("[data-native-split-list]", [],
       list("Find a split"), list("Type"), list("Status"), list("Dates"), list("Columns"), list("Row buttons")),
     // Keep Back with the form whose submit handler sends the create body (ui-auctions.ts:751,757,807).
-    ...block(":has(> .lg-editor-head):has(> .card > #lg-auction-new-form)", [], newSplit("New split buttons")),
+    ...block("[data-native-new-split]", [], newSplit("New split buttons")),
   },
   pendingReasons: {},
 };
