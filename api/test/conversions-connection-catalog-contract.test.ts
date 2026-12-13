@@ -143,7 +143,8 @@ function runNativeCoreValidation(input: {
       body_contract: { id: "connections-create-request", version: 1 },
     };
     for (const body of input.bodies) {
-      if (validateConnectionConfigForAdapter(body.config, body.adapter_type) !== body.config) {
+      // Compared by content: some validators (gmail_inbox) return a copy with defaults filled in.
+      if (JSON.stringify(validateConnectionConfigForAdapter(body.config, body.adapter_type)) !== JSON.stringify(body.config)) {
         throw new Error("semantic validator changed the config");
       }
       const request = new Request("https://core.invalid/api/admin/conversions/v1/connections", {

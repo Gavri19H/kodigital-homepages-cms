@@ -12,6 +12,8 @@ const NATIVE_PATH_METHODS: Readonly<Record<string, ReadonlyArray<string>>> = Obj
 // idempotency key, so nothing is remembered per call. The double-count check
 // runs on every Flow edit; a remembered key per edit would pile up forever.
 const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set(["/api/admin/conversions/double-count-check"]);
+/** Flow publish refused (error.reason, or a publish-review blocker): a Gmail inbox input's identity is not its stable record ID columns. */
+export const GMAIL_IDENTITY_SENTENCE = "For a Gmail inbox source, the conversion's identity must use the source's stable record ID columns (for example click_id), so a repeated row is counted once.";
 /** Plain-English messages for the service's error reasons (error.reason) on a draft save. */
 export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   visitor_lookup_consent_required: "Tick the consent box in 'Find our visitor' to send visitor details to Facebook.",
@@ -30,6 +32,8 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   recipient_archived: "This recipient was removed. Add the address again as a new recipient.",
   recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
   recipient_code_locked: "Too many wrong codes. This code is locked: send a new code, then type the newest one.",
+  gmail_row_id_not_event_identity: GMAIL_IDENTITY_SENTENCE,
+  stable_row_id_field_use_column_position_name_like_col_b: "This column name has no Latin letters or digits. Use its position name instead: col_A for the first column, col_B for the second, and so on.",
   // Only when the service names this reason; any other 503 keeps the general text.
   recipient_code_email_failed: "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.",
 });

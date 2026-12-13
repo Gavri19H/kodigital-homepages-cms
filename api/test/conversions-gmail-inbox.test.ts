@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { requestConversionsApi } from "../src/admin/conversions/app/api-client";
 
 import {
   adapterDefinition,
@@ -9,8 +11,8 @@ import {
   defaultConnectionConfig,
   normalizeConnectionConfigField,
 } from "../src/admin/conversions/app/connection-catalog";
-import { isPulledSource } from "../src/admin/conversions/app/flow-draft-helpers";
-import { gmailLastFileView } from "../src/admin/conversions/app/gmail-last-file";
+import { isPulledSource, publishReviewSentence } from "../src/admin/conversions/app/flow-draft-helpers";
+import { GMAIL_PULL_ERROR_MESSAGES, gmailLastFileView } from "../src/admin/conversions/app/gmail-last-file";
 
 const connections = readFileSync(new URL("../src/admin/conversions/app/connections.tsx", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../src/admin/conversions/app/gmail-last-file-panel.tsx", import.meta.url), "utf8");
@@ -134,7 +136,7 @@ describe("Gmail inbox latest file panel", () => {
 
   it("says no file was read yet when the engine sends null or nothing", () => {
     for (const input of [null, undefined, "x", []]) {
-      expect(gmailLastFileView(input)).toEqual({ empty: true, rows: [], tone: "unknown", statusText: "No file read yet." });
+      expect(gmailLastFileView(input)).toEqual({ empty: true, rows: [], tone: "unknown", statusText: "No file read yet.", detail: "", notice: "" });
     }
     expect(panel).toContain("No file read yet.");
   });
@@ -155,12 +157,60 @@ describe("Gmail inbox latest file panel", () => {
   });
 
   it("shows a failed read in plain English", () => {
-    const failed = gmailLastFileView({ ...healthy, status: "failed", error_code: "gmail_label_not_found" });
+    const failed = gmailLastFileView({ ...healthy, status: "failed", error_code: "GMAIL_LABEL_NOT_FOUND" });
     expect(failed).toMatchObject({ tone: "failed", statusText: "This Gmail label was not found in the mailbox. Check the label name." });
     const unknownCode = gmailLastFileView({ ...healthy, status: "failed", error_code: "something_new" });
     expect(unknownCode.statusText).toBe("The last file could not be read. Check the settings above and try again.");
     expect(unknownCode.statusText).not.toContain("something_new");
     expect(panel).toContain('<span class="ko-inline-error" role="alert">');
+    expect(gmailLastFileView({ ...healthy, status: "failed", error_code: "GMAIL_SIGN_IN_EXPIRED" }).statusText)
+      .toBe("Google sign-in expired or was removed. Click Sign in with Google again.");
+  });
+
+  it("has a plain sentence for every Gmail code the engine returns", () => {
+    expect(Object.keys(GMAIL_PULL_ERROR_MESSAGES).sort()).toEqual([
+      "GMAIL_ATTACHMENT_INVALID", "GMAIL_BACKLOG_TOO_LARGE", "GMAIL_CONFIG_INVALID", "GMAIL_CREDENTIAL_INVALID", "GMAIL_CSV_UNREADABLE",
+      "GMAIL_DUPLICATE_ROW_ID", "GMAIL_FILE_TOO_LARGE", "GMAIL_LABEL_NOT_FOUND", "GMAIL_NO_MATCHING_ATTACHMENT",
+      "GMAIL_NO_MATCHING_EMAIL", "GMAIL_PULL_FAILED", "GMAIL_PULL_REQUEST_INVALID", "GMAIL_PULL_RESULT_INVALID",
+      "GMAIL_PULL_STREAM_INVALID", "GMAIL_ROW_LIMIT", "GMAIL_SIGN_IN_EXPIRED", "GMAIL_SIGN_IN_REJECTED",
+      "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
+    ]);
+    for (const text of Object.values(GMAIL_PULL_ERROR_MESSAGES)) expect(text).not.toMatch(/GMAIL_|_/u);
+  });
+
+  it("shows a blocked email with the time, file name and the reason", () => {
+    const view = gmailLastFileView({ ...healthy, status: "blocked", error_code: "GMAIL_FILE_TOO_LARGE" });
+    expect(view).toMatchObject({ empty: false, tone: "blocked", statusText: "Stopped at one email" });
+    expect(view.detail).toMatch(/^Reading stopped at the email received .+ \(report_2026-12\.csv\): The newest file is bigger than the largest file allowed, so it was not read\. Fix the problem \(for example raise the file size limit\) and it is retried, or remove the Gmail label from that email to continue without it\.$/u);
+    expect(view.detail).not.toContain("—");
+    const bare = gmailLastFileView({ status: "blocked" });
+    expect(bare.detail).toBe("Reading stopped at the email received at an unknown time: The last file could not be read. Check the settings above and try again. "
+      + "Fix the problem (for example raise the file size limit) and it is retried, or remove the Gmail label from that email to continue without it.");
+    expect(panel).toContain('<span class="ko-health-pill ko-health-pill--blocked" role="alert">');
+  });
+
+  it("shows the engine's notice when the label or sender changed", () => {
+    expect(gmailLastFileView({ ...healthy, notice: "source_changed_reading_starts_from_newest_email" }).notice)
+      .toBe("You changed the label or sender, so reading starts from the newest email.");
+    expect(gmailLastFileView({ ...healthy, notice: null }).notice).toBe("");
+    expect(gmailLastFileView({ ...healthy, notice: "something_new" }).notice).toBe("");
+    expect(panel).toContain('{view.notice !== "" && <p>{view.notice}</p>}');
+  });
+
+  it("shows a deferred check as waiting, with nothing else known", () => {
+    const view = gmailLastFileView({
+      observed_at: "2026-12-13T10:15:00Z", status: "deferred", message_received_at: null, attachment_name: null,
+      file_bytes: null, file_sha256: null, rows_in_file: null, new_or_changed_rows: null, unchanged_rows: null,
+      page_count: null, error_code: null,
+    });
+    expect(view).toMatchObject({
+      empty: false,
+      tone: "waiting",
+      statusText: "Waiting, will retry",
+      detail: "Not enough time in the last check; the file is read on the next one.",
+    });
+    expect(view.rows.every((row) => row.value === "—")).toBe(true);
+    expect(panel).toContain('<span class="ko-health-pill ko-health-pill--waiting">');
   });
 
   it("survives missing or wrongly typed fields", () => {
@@ -173,5 +223,31 @@ describe("Gmail inbox latest file panel", () => {
     expect(value(gmailLastFileView({ message_received_at: "not a date" }), "Received")).toBe("not a date");
     expect(value(gmailLastFileView({ rows_in_file: "12" }), "Rows in file")).toBe("—");
     expect(gmailLastFileView({ status: "weird" })).toMatchObject({ tone: "unknown", statusText: "Not known yet." });
+  });
+});
+
+describe("Gmail inbox save and publish refusals", () => {
+  const identity = "For a Gmail inbox source, the conversion's identity must use the source's stable record ID columns (for example click_id), so a repeated row is counted once.";
+
+  it("explains a Gmail identity refusal on publish review and on a refused request", async () => {
+    expect(publishReviewSentence("gmail_row_id_not_event_identity")).toBe(identity);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      error: { code: "precondition_failed", message: "Precondition failed.", reason: "gmail_row_id_not_event_identity" },
+    }), { status: 412, headers: { "content-type": "application/json" } })));
+    await expect(requestConversionsApi("flow.activate:gmail", "/api/admin/conversions/v1/flows", { method: "POST", body: {} }))
+      .rejects.toMatchObject({ status: 412, message: identity });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("explains a stable record ID column name with no Latin letters or digits", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      error: { code: "validation_failed", message: "Request validation failed.", reason: "stable_row_id_field_use_column_position_name_like_col_b" },
+    }), { status: 422, headers: { "content-type": "application/json" } })));
+    await expect(requestConversionsApi("connection.create:gmail", "/api/admin/conversions/v1/connections", { method: "POST", body: {} }))
+      .rejects.toMatchObject({
+        status: 422,
+        message: "This column name has no Latin letters or digits. Use its position name instead: col_A for the first column, col_B for the second, and so on.",
+      });
   });
 });

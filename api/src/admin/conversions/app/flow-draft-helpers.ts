@@ -1,5 +1,6 @@
 // Pure Flow-draft helpers for the "Find our visitor" box and the destination value field.
 // Kept free of UI code so they can be unit tested.
+import { GMAIL_IDENTITY_SENTENCE } from "./api-client";
 
 type Item = Record<string, unknown>;
 
@@ -589,6 +590,7 @@ const PUBLISH_REVIEW_SENTENCES: Readonly<Record<string, string>> = Object.freeze
   identity_uniqueness_bounded_sample_only: "Duplicate checks used only the preview sample, not all past data.",
   sample_contains_invalid_rows: "Some rows in the preview sample were not valid. Check the field mapping and rules.",
   sample_contains_duplicate_commands: "The preview sample contains repeated rows. Repeats are counted once.",
+  gmail_row_id_not_event_identity: GMAIL_IDENTITY_SENTENCE,
 });
 
 const SAMPLE_RECORD_REASONS: Readonly<Record<string, string>> = Object.freeze({
