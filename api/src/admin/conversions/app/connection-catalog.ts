@@ -188,6 +188,7 @@ export function defaultConnectionConfig(
     expected_cadence: { schedule: schedule(timeZone), timezone: timeZone, late_threshold_minutes: 120 },
     max_mime_bytes: 20_971_520,
   };
+  // Same defaults as the engine (kodigital-conversions packages/source-gmail/config.mjs).
   if (adapter === "gmail_inbox") return {
     adapter_type: adapter,
     label_name: "",
@@ -198,9 +199,17 @@ export function defaultConnectionConfig(
     delimiter: ",",
     header_row: 1,
     stable_row_id_fields: ["id"],
-    schedule: { ...schedule(timeZone), type: "every_15_minutes", local_time: null },
-    timezone: timeZone,
+    schedule: {
+      type: "every_15_minutes",
+      timezone: "UTC",
+      catch_up_policy: "skip_and_issue",
+      local_time: null,
+      day_of_week: null,
+      day_of_month: null,
+    },
+    timezone: "UTC",
     max_file_bytes: 41_943_040,
+    late_after_minutes: 180,
   };
   if (adapter === "google_sheets") return {
     adapter_type: adapter,
@@ -670,11 +679,12 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       description: "How the report file is laid out and how often the mailbox is checked.",
       fields: [
         { path: "delimiter", label: "CSV delimiter", kind: "text", help: "The character between values, usually a comma." },
-        { path: "header_row", label: "Header row", kind: "number", minimum: 1, help: "The row number that holds the column names." },
+        { path: "header_row", label: "Header row", kind: "number", minimum: 1, maximum: 1_000, help: "The row number that holds the column names." },
         { path: "stable_row_id_fields", label: "Stable record ID columns", kind: "csv", help: "The same row in a later file is counted once (for example click_id)." },
         ...scheduleFields(),
         { path: "timezone", label: "Source time zone", kind: "text", help: "Time zone used for dates in the file." },
         { path: "max_file_bytes", label: "Largest file (bytes)", kind: "number", minimum: 1, maximum: 41_943_040, help: "A bigger file is not read and is shown as a problem." },
+        { path: "late_after_minutes", label: "Warn if no new report for (minutes)", kind: "number", minimum: 15, maximum: 10_080, help: "Shows a warning when no new report email has arrived for this long." },
       ],
     },
   ],
@@ -918,6 +928,22 @@ const HMAC_ONLY_FIELDS = new Set(["auth.timestamp_header", "auth.signature_heade
 export function isConfigFieldShown(adapter: ConnectionAdapter, field: ConfigField, config: Record<string, unknown>): boolean {
   if (field.visibleWhen !== undefined && readConfigPath(config, field.visibleWhen.path) !== field.visibleWhen.equals) return false;
   return !(adapter === "inbound_webhook" && readConfigPath(config, "auth.mode") === "query_token" && HMAC_ONLY_FIELDS.has(field.path));
+}
+
+const GMAIL_TRIMMED_FIELDS = ["label_name", "sender_email", "subject_contains", "attachment_name_pattern"] as const;
+const GMAIL_NULLABLE_FIELDS = new Set<string>(["sender_email", "subject_contains"]);
+
+/** Settings as they are sent on save: Gmail text settings lose leading and trailing spaces (the engine refuses them). */
+export function connectionConfigForSave(adapter: ConnectionAdapter, config: Record<string, unknown>): Record<string, unknown> {
+  if (adapter !== "gmail_inbox") return config;
+  const next = { ...config };
+  for (const key of GMAIL_TRIMMED_FIELDS) {
+    const value = next[key];
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    next[key] = trimmed === "" && GMAIL_NULLABLE_FIELDS.has(key) ? null : trimmed;
+  }
+  return next;
 }
 
 export function adapterDefinition(value: string): AdapterDefinition | undefined {

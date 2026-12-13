@@ -1,23 +1,37 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { requestConversionsApi } from "../src/admin/conversions/app/api-client";
+import { ERROR_REASON_MESSAGES, requestConversionsApi } from "../src/admin/conversions/app/api-client";
+import { corePath, HAS_CONVERSIONS_CORE } from "./helpers/conversions-core-root";
 
 import {
   adapterDefinition,
   adaptersForDirection,
   CONNECTION_CONFIG_SECTIONS,
+  connectionConfigForSave,
   credentialTypesForAdapter,
   defaultConnectionConfig,
   normalizeConnectionConfigField,
 } from "../src/admin/conversions/app/connection-catalog";
-import { isPulledSource, publishReviewSentence } from "../src/admin/conversions/app/flow-draft-helpers";
+import { isPulledSource, publishReviewSentence, scheduleLine } from "../src/admin/conversions/app/flow-draft-helpers";
 import { GMAIL_PULL_ERROR_MESSAGES, gmailLastFileView } from "../src/admin/conversions/app/gmail-last-file";
 
 const connections = readFileSync(new URL("../src/admin/conversions/app/connections.tsx", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../src/admin/conversions/app/gmail-last-file-panel.tsx", import.meta.url), "utf8");
 const fields = CONNECTION_CONFIG_SECTIONS.gmail_inbox.flatMap((section) => section.fields);
 const field = (path: string) => fields.find((item) => item.path === path);
+
+// Engine (kodigital-conversions) files whose codes can reach last_pull.error_code.
+function engineGmailSources(): string[] {
+  const dir = corePath("packages/source-gmail");
+  return [
+    ...readdirSync(dir).filter((name) => name.endsWith(".mjs")).map((name) => `${dir}/${name}`),
+    corePath("apps/core/src/source-gmail-pull.mjs"),
+    corePath("apps/connectors/src/gmail-source-puller.mjs"),
+  ].map((path) => readFileSync(path, "utf8"));
+}
 
 describe("Gmail inbox connection", () => {
   it("is listed as a source with its plain purpose", () => {
@@ -38,7 +52,7 @@ describe("Gmail inbox connection", () => {
       "delimiter", "header_row", "stable_row_id_fields",
       "schedule.type", "schedule.timezone", "schedule.catch_up_policy", "schedule.interval_minutes",
       "schedule.local_time", "schedule.day_of_week", "schedule.day_of_month",
-      "timezone", "max_file_bytes",
+      "timezone", "max_file_bytes", "late_after_minutes",
     ]);
     expect(field("label_name")).toMatchObject({ label: "Gmail label", kind: "text", help: "Only emails under this label are read." });
     expect(field("label_name")?.nullable).toBeUndefined();
@@ -51,13 +65,14 @@ describe("Gmail inbox connection", () => {
       options: [{ value: "newest_only", label: "Newest file only (for month-to-date reports)" }],
     });
     expect(field("delimiter")).toMatchObject({ label: "CSV delimiter", kind: "text" });
-    expect(field("header_row")).toMatchObject({ label: "Header row", kind: "number", minimum: 1 });
+    expect(field("header_row")).toMatchObject({ label: "Header row", kind: "number", minimum: 1, maximum: 1_000 });
     expect(field("stable_row_id_fields")).toMatchObject({
       label: "Stable record ID columns",
       kind: "csv",
       help: "The same row in a later file is counted once (for example click_id).",
     });
     expect(field("max_file_bytes")).toMatchObject({ label: "Largest file (bytes)", kind: "number", maximum: 41_943_040 });
+    expect(field("late_after_minutes")).toMatchObject({ label: "Warn if no new report for (minutes)", kind: "number", minimum: 15, maximum: 10_080 });
     // Same schedule fields as Google Sheets.
     const sheetsSchedule = CONNECTION_CONFIG_SECTIONS.google_sheets.flatMap((section) => section.fields)
       .filter((item) => item.path.startsWith("schedule."));
@@ -77,15 +92,58 @@ describe("Gmail inbox connection", () => {
       stable_row_id_fields: ["id"],
       schedule: {
         type: "every_15_minutes",
-        timezone: "Asia/Jerusalem",
-        catch_up_policy: "serial_24h_then_issue",
+        timezone: "UTC",
+        catch_up_policy: "skip_and_issue",
         local_time: null,
         day_of_week: null,
         day_of_month: null,
       },
-      timezone: "Asia/Jerusalem",
+      timezone: "UTC",
       max_file_bytes: 41_943_040,
+      late_after_minutes: 180,
     });
+  });
+
+  it.skipIf(!HAS_CONVERSIONS_CORE)("uses the engine's own defaults for everything left out", () => {
+    const script = `
+      const { validateConnectionConfigForAdapter } = await import(process.argv.at(-1));
+      process.stdout.write(JSON.stringify(validateConnectionConfigForAdapter(
+        { adapter_type: "gmail_inbox", label_name: "Reports", stable_row_id_fields: ["id"] }, "gmail_inbox")));
+    `;
+    const engine = JSON.parse(execFileSync(process.execPath, [
+      "--no-warnings", "--input-type=module", "--eval", script,
+      pathToFileURL(corePath("apps/core/src/connection-repository.mjs")).href,
+    ], { encoding: "utf8" })) as Record<string, unknown>;
+    expect({ ...defaultConnectionConfig("gmail_inbox", "Asia/Jerusalem"), label_name: "Reports" }).toEqual(engine);
+  });
+
+  it("says how often a default Gmail Flow runs", () => {
+    const connection = { adapter_type: "gmail_inbox", config: defaultConnectionConfig("gmail_inbox", "UTC") };
+    expect(scheduleLine(connection)).toBe("Runs every 15 minutes (UTC).");
+    expect(scheduleLine({ config: { schedule: { type: "every_30_minutes", timezone: "UTC" } } })).toBe("Runs every 30 minutes (UTC).");
+    expect(scheduleLine({ config: { schedule: { type: "every_45_minutes", timezone: "UTC" } } })).toBe("Runs every 45 minutes (UTC).");
+    const custom = normalizeConnectionConfigField(connection.config, "schedule.type", "custom");
+    expect(scheduleLine({ config: normalizeConnectionConfigField(custom, "schedule.interval_minutes", 90) })).toBe("Runs every 90 minutes (UTC).");
+    expect(scheduleLine({ config: { schedule: { type: "custom", timezone: "UTC" } } })).toBe("Runs on a custom interval (UTC).");
+  });
+
+  it("trims spaces from the Gmail text settings before saving", () => {
+    const config = {
+      ...defaultConnectionConfig("gmail_inbox", "UTC"),
+      label_name: "  Partner reports ",
+      sender_email: " reports@partner.example ",
+      subject_contains: "   ",
+      attachment_name_pattern: " *.csv",
+    };
+    expect(connectionConfigForSave("gmail_inbox", config)).toMatchObject({
+      label_name: "Partner reports",
+      sender_email: "reports@partner.example",
+      subject_contains: null,
+      attachment_name_pattern: "*.csv",
+    });
+    const sheets = defaultConnectionConfig("google_sheets", "UTC");
+    expect(connectionConfigForSave("google_sheets", sheets)).toBe(sheets);
+    expect(connections).toContain("config: connectionConfigForSave(model.adapter, model.config),");
   });
 
   it("builds the config the engine expects from form edits", () => {
@@ -167,15 +225,23 @@ describe("Gmail inbox latest file panel", () => {
       .toBe("Google sign-in expired or was removed. Click Sign in with Google again.");
   });
 
-  it("has a plain sentence for every Gmail code the engine returns", () => {
-    expect(Object.keys(GMAIL_PULL_ERROR_MESSAGES).sort()).toEqual([
-      "GMAIL_ATTACHMENT_INVALID", "GMAIL_BACKLOG_TOO_LARGE", "GMAIL_CONFIG_INVALID", "GMAIL_CREDENTIAL_INVALID", "GMAIL_CSV_UNREADABLE",
-      "GMAIL_DUPLICATE_ROW_ID", "GMAIL_FILE_TOO_LARGE", "GMAIL_LABEL_NOT_FOUND", "GMAIL_NO_MATCHING_ATTACHMENT",
-      "GMAIL_NO_MATCHING_EMAIL", "GMAIL_PULL_FAILED", "GMAIL_PULL_REQUEST_INVALID", "GMAIL_PULL_RESULT_INVALID",
-      "GMAIL_PULL_STREAM_INVALID", "GMAIL_ROW_LIMIT", "GMAIL_SIGN_IN_EXPIRED", "GMAIL_SIGN_IN_REJECTED",
-      "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
-    ]);
+  it.skipIf(!HAS_CONVERSIONS_CORE)("has a plain sentence for every code the engine's Gmail pull returns", () => {
+    const codes = new Set<string>(["SPREADSHEET_CREDENTIAL_MISSING", "SPREADSHEET_CREDENTIAL_UNAVAILABLE"]);
+    for (const source of engineGmailSources()) {
+      for (const match of source.matchAll(/'([A-Z][A-Z0-9]*_[A-Z0-9_]+)'/gu)) codes.add(match[1]!);
+    }
+    expect(codes.size).toBeGreaterThan(20);
+    for (const code of codes) expect(Object.keys(GMAIL_PULL_ERROR_MESSAGES), code).toContain(code);
     for (const text of Object.values(GMAIL_PULL_ERROR_MESSAGES)) expect(text).not.toMatch(/GMAIL_|_/u);
+  });
+
+  it("asks for Google sign-in when no mailbox is connected, and says when a service is down", () => {
+    for (const code of ["SPREADSHEET_CREDENTIAL_MISSING", "SPREADSHEET_CREDENTIAL_UNAVAILABLE"]) {
+      expect(gmailLastFileView({ status: "failed", error_code: code }).statusText).toBe("Sign in with Google to connect the mailbox.");
+    }
+    for (const code of ["SPREADSHEET_PULL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "SOMETHING_NEW_UNAVAILABLE"]) {
+      expect(gmailLastFileView({ status: "failed", error_code: code }).statusText).toBe("Temporarily unavailable; it will try again on the next check.");
+    }
   });
 
   it("shows a blocked email with the time, file name and the reason", () => {
@@ -185,16 +251,26 @@ describe("Gmail inbox latest file panel", () => {
     expect(view.detail).not.toContain("—");
     const bare = gmailLastFileView({ status: "blocked" });
     expect(bare.detail).toBe("Reading stopped at the email received at an unknown time: The last file could not be read. Check the settings above and try again. "
-      + "Fix the problem (for example raise the file size limit) and it is retried, or remove the Gmail label from that email to continue without it.");
+      + "Fix the problem and it is retried, or remove the Gmail label from that email to continue without it.");
+    expect(gmailLastFileView({ status: "blocked", error_code: "GMAIL_CSV_UNREADABLE" }).detail).not.toContain("file size limit");
     expect(panel).toContain('<span class="ko-health-pill ko-health-pill--blocked" role="alert">');
   });
 
-  it("shows the engine's notice when the label or sender changed", () => {
-    expect(gmailLastFileView({ ...healthy, notice: "source_changed_reading_starts_from_newest_email" }).notice)
-      .toBe("You changed the label or sender, so reading starts from the newest email.");
+  it("shows the engine's notices", () => {
+    expect(gmailLastFileView({ ...healthy, notice: "stopped_email_no_longer_matches" }).notice)
+      .toBe("The stopped email no longer matches your settings, so it was passed over.");
+    expect(gmailLastFileView({ ...healthy, notice: "no_new_report_email" }).notice)
+      .toBe("No new report email has arrived for a while. Check the sender, subject or file name.");
+    expect(gmailLastFileView({ ...healthy, notice: "source_changed_reading_starts_from_newest_email" }).notice).toBe("");
     expect(gmailLastFileView({ ...healthy, notice: null }).notice).toBe("");
-    expect(gmailLastFileView({ ...healthy, notice: "something_new" }).notice).toBe("");
     expect(panel).toContain('{view.notice !== "" && <p>{view.notice}</p>}');
+  });
+
+  it.skipIf(!HAS_CONVERSIONS_CORE)("knows every notice the engine sets", () => {
+    const pull = readFileSync(corePath("apps/core/src/source-gmail-pull.mjs"), "utf8");
+    const notices = [...pull.matchAll(/notice = '([a-z0-9_]+)'/gu)].map((match) => match[1]!);
+    expect(notices.length).toBeGreaterThan(0);
+    for (const notice of notices) expect(gmailLastFileView({ ...healthy, notice }).notice, notice).not.toBe("");
   });
 
   it("shows a deferred check as waiting, with nothing else known", () => {
@@ -220,6 +296,9 @@ describe("Gmail inbox latest file panel", () => {
     expect(view.tone).toBe("failed");
     expect(value(gmailLastFileView({ attachment_name: "a.csv" }), "Last file")).toBe("a.csv");
     expect(value(gmailLastFileView({ file_bytes: 1_048_576 }), "Last file")).toBe("1.0 MB");
+    expect(value(gmailLastFileView({ file_bytes: 104_858 }), "Last file")).toBe("0.1 MB");
+    expect(value(gmailLastFileView({ file_bytes: 51_200 }), "Last file")).toBe("50.0 KB");
+    expect(value(gmailLastFileView({ attachment_name: "a.csv", file_bytes: 300 }), "Last file")).toBe("a.csv (0.3 KB)");
     expect(value(gmailLastFileView({ message_received_at: "not a date" }), "Received")).toBe("not a date");
     expect(value(gmailLastFileView({ rows_in_file: "12" }), "Rows in file")).toBe("—");
     expect(gmailLastFileView({ status: "weird" })).toMatchObject({ tone: "unknown", statusText: "Not known yet." });
@@ -227,6 +306,18 @@ describe("Gmail inbox latest file panel", () => {
 });
 
 describe("Gmail inbox save and publish refusals", () => {
+  it.skipIf(!HAS_CONVERSIONS_CORE)("has a plain sentence for every reason the engine refuses Gmail settings with", () => {
+    const config = readFileSync(corePath("packages/source-gmail/config.mjs"), "utf8");
+    const reasons = [...config.matchAll(/return '([a-z0-9_]+)'/gu)].map((match) => match[1]!);
+    expect(reasons).toContain("label_name_invalid");
+    for (const reason of reasons) expect(Object.keys(ERROR_REASON_MESSAGES), reason).toContain(reason);
+  });
+
+  it("reads the latest file again after a save", () => {
+    expect(connections).toContain('if (model.adapter === "gmail_inbox") void reloadLastPull();');
+    expect(connections).toMatch(/async function reloadLastPull\(\) \{[\s\S]*?setLastPull\(result\.last_pull \?\? null\)/u);
+  });
+
   const identity = "For a Gmail inbox source, the conversion's identity must use the source's stable record ID columns (for example click_id), so a repeated row is counted once.";
 
   it("explains a Gmail identity refusal on publish review and on a refused request", async () => {

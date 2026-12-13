@@ -33,6 +33,18 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
   recipient_code_locked: "Too many wrong codes. This code is locked: send a new code, then type the newest one.",
   gmail_row_id_not_event_identity: GMAIL_IDENTITY_SENTENCE,
+  // Gmail inbox settings refused on save (engine packages/source-gmail/config.mjs).
+  label_name_invalid: "Enter the Gmail label name (up to 225 characters, no spaces at the start or end).",
+  sender_email_invalid: "Enter one sender email address, for example reports@partner.com, or leave it blank.",
+  subject_contains_invalid: "The subject text must be 200 characters or fewer, with no spaces at the start or end. Leave it blank for any subject.",
+  attachment_name_pattern_invalid: "Enter an attachment name of up to 128 characters, with no / or \\ and at most three *, for example *.csv.",
+  file_choice_invalid: "Choose \"Newest file only\" for Which file to process.",
+  delimiter_invalid: "The CSV delimiter must be one character, for example a comma. A quote mark is not allowed.",
+  header_row_invalid: "The header row must be a whole number from 1 to 1000.",
+  stable_row_id_fields_invalid: "Enter 1 to 8 different stable record ID column names, each up to 128 characters.",
+  max_file_bytes_invalid: "The largest file must be a whole number of bytes from 1 to 41943040 (40 MB).",
+  late_after_minutes_invalid: "Warn if no new report must be a whole number of minutes from 15 to 10080 (7 days).",
+  config_invalid: "Some settings are not valid. Check the settings and save again.",
   stable_row_id_field_use_column_position_name_like_col_b: "This column name has no Latin letters or digits. Use its position name instead: col_A for the first column, col_B for the second, and so on.",
   // Only when the service names this reason; any other 503 keeps the general text.
   recipient_code_email_failed: "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.",

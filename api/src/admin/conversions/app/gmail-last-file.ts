@@ -19,8 +19,12 @@ export interface GmailLastFileView {
 }
 
 const NOTICE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
-  source_changed_reading_starts_from_newest_email: "You changed the label or sender, so reading starts from the newest email.",
+  stopped_email_no_longer_matches: "The stopped email no longer matches your settings, so it was passed over.",
+  no_new_report_email: "No new report email has arrived for a while. Check the sender, subject or file name.",
 });
+
+const SIGN_IN_TO_CONNECT = "Sign in with Google to connect the mailbox.";
+const TEMPORARILY_UNAVAILABLE = "Temporarily unavailable; it will try again on the next check.";
 
 // Engine codes (kodigital-conversions packages/source-gmail). Any other code
 // gets the general sentence below; the code itself is never shown.
@@ -32,6 +36,8 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   GMAIL_LABEL_NOT_FOUND: "This Gmail label was not found in the mailbox. Check the label name.",
   GMAIL_NO_MATCHING_EMAIL: "No email under this label matches the sender and subject set here.",
   GMAIL_NO_MATCHING_ATTACHMENT: "The newest matching email has no attachment with a matching name.",
+  GMAIL_NO_NEW_REPORT_EMAIL: "No new report email has arrived for a while. Check the sender, subject or file name.",
+  GMAIL_FILE_TOO_MANY_PAGES: "The file is too wide or too large to read.",
   GMAIL_FILE_TOO_LARGE: "The newest file is bigger than the largest file allowed, so it was not read.",
   GMAIL_CSV_UNREADABLE: "The newest file could not be read as a CSV file. Check the delimiter and header row.",
   GMAIL_ROW_LIMIT: "The newest file has too many rows to read.",
@@ -44,6 +50,13 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   GMAIL_PULL_REQUEST_INVALID: "Something went wrong on our side while reading the mailbox. If it keeps happening, ask an engineer to check the Gmail source.",
   GMAIL_PULL_RESULT_INVALID: "Something went wrong on our side while reading the file. If it keeps happening, ask an engineer to check the Gmail source.",
   GMAIL_PULL_STREAM_INVALID: "Something went wrong on our side while reading the file. If it keeps happening, ask an engineer to check the Gmail source.",
+  SPREADSHEET_CREDENTIAL_MISSING: SIGN_IN_TO_CONNECT,
+  SPREADSHEET_CREDENTIAL_UNAVAILABLE: SIGN_IN_TO_CONNECT,
+  SPREADSHEET_PULL_UNAVAILABLE: TEMPORARILY_UNAVAILABLE,
+  SPREADSHEET_SOURCE_PULL_DISABLED: "Reading sources is switched off right now. It starts again when it is switched back on.",
+  PROVIDER_UNAVAILABLE: TEMPORARILY_UNAVAILABLE,
+  PROVIDER_TIMEOUT: "Google took too long to answer. It will try again on the next check.",
+  PROVIDER_RESPONSE_INVALID: "Google gave an unexpected answer. It will try again on the next check.",
 });
 
 const FAILED_FALLBACK = "The last file could not be read. Check the settings above and try again.";
@@ -56,10 +69,10 @@ function count(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("en-US") : "—";
 }
 
-function megabytes(value: unknown): string | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? `${(value / 1_048_576).toFixed(1)} MB`
-    : null;
+function fileSize(value: unknown): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  // Under 0.1 MB the size is shown in KB, so a small file never reads "0.0 MB".
+  return value < 104_858 ? `${(value / 1_024).toFixed(1)} KB` : `${(value / 1_048_576).toFixed(1)} MB`;
 }
 
 function when(value: unknown): string {
@@ -71,15 +84,14 @@ function when(value: unknown): string {
 
 function errorText(value: unknown): string {
   const code = text(value);
-  return code !== null && Object.hasOwn(GMAIL_PULL_ERROR_MESSAGES, code)
-    ? GMAIL_PULL_ERROR_MESSAGES[code] as string
-    : FAILED_FALLBACK;
+  if (code !== null && Object.hasOwn(GMAIL_PULL_ERROR_MESSAGES, code)) return GMAIL_PULL_ERROR_MESSAGES[code] as string;
+  return code !== null && code.endsWith("_UNAVAILABLE") ? TEMPORARILY_UNAVAILABLE : FAILED_FALLBACK;
 }
 
 export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
   if (!isRecord(lastPull)) return { empty: true, rows: [], tone: "unknown", statusText: "No file read yet.", detail: "", notice: "" };
   const name = text(lastPull.attachment_name);
-  const size = megabytes(lastPull.file_bytes);
+  const size = fileSize(lastPull.file_bytes);
   const file = name !== null && size !== null ? `${name} (${size})` : name ?? size ?? "—";
   let tone: GmailLastFileTone = "unknown";
   let statusText = "Not known yet.";
@@ -97,7 +109,10 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     const at = when(lastPull.message_received_at);
     const problem = errorText(lastPull.error_code).replace(/\.$/u, "");
     detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}. `
-      + "Fix the problem (for example raise the file size limit) and it is retried, or remove the Gmail label from that email to continue without it.";
+      + (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
+        ? "Fix the problem (for example raise the file size limit) and it is retried, "
+        : "Fix the problem and it is retried, ")
+      + "or remove the Gmail label from that email to continue without it.";
   } else if (lastPull.status === "failed") {
     tone = "failed";
     statusText = errorText(lastPull.error_code);

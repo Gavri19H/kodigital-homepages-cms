@@ -6,6 +6,7 @@ import {
   adaptersForDirection,
   buildPostbackLink,
   CONNECTION_CONFIG_SECTIONS,
+  connectionConfigForSave,
   generatePostbackToken,
   credentialTypesForAdapter,
   defaultConnectionConfig,
@@ -764,6 +765,16 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  // The latest-file panel, read again after a save (a save answer may leave last_pull out).
+  async function reloadLastPull() {
+    if (id === null) return;
+    try {
+      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`));
+      if (isRecord(result)) setLastPull(result.last_pull ?? null);
+    } catch {
+      // Keep the panel as it was; the next page load reads it again.
+    }
+  }
   const definition = model === null ? undefined : adapterDefinition(model.adapter);
   const adapters = useMemo(() => model === null ? [] : adaptersForDirection(model.direction), [model?.direction]);
   const canManage = context?.capabilities.includes("connections.manage") === true;
@@ -795,7 +806,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
         direction: model.direction,
         adapter_type: model.adapter,
         config_schema_version: 1,
-        config: model.config,
+        config: connectionConfigForSave(model.adapter, model.config),
         ...(id === null ? { account_id: model.accountId, currency: model.currency } : {}),
       };
       const payload = await requestConversionsApi<unknown>(
@@ -812,6 +823,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
       setResource(result);
       setModel(editorFromItem(result));
       setMessage("Connection saved.");
+      if (model.adapter === "gmail_inbox") void reloadLastPull();
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {

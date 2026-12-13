@@ -810,10 +810,14 @@ export function isPulledSource(connection: Item | undefined): boolean {
 }
 
 const SCHEDULE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  every_15_minutes: "every 15 minutes",
+  every_30_minutes: "every 30 minutes",
+  every_45_minutes: "every 45 minutes",
   hourly: "every hour",
   daily: "every day",
   weekly: "every week",
   monthly: "every month",
+  custom: "on a custom interval",
   interval: "on a custom interval",
   manual: "only when someone presses Run now",
 });
@@ -824,7 +828,8 @@ export function scheduleLine(connection: Item | undefined): string {
   const schedule = config !== null && isRecord(config.schedule) ? config.schedule : null;
   if (schedule === null || typeof schedule.type !== "string") return "Runs on the source's schedule.";
   const words = SCHEDULE_WORDS[schedule.type] ?? "on a schedule";
-  const interval = schedule.type === "interval" && typeof schedule.interval_minutes === "number"
+  // The connection form saves "custom"; "interval" is the older name.
+  const interval = (schedule.type === "custom" || schedule.type === "interval") && typeof schedule.interval_minutes === "number"
     ? `every ${describeSeconds(schedule.interval_minutes * 60)}` : words;
   const at = typeof schedule.local_time === "string" && schedule.local_time !== "" ? ` at ${schedule.local_time}` : "";
   const zone = typeof schedule.timezone === "string" && schedule.timezone !== "" ? ` (${schedule.timezone})` : "";
