@@ -272,7 +272,7 @@ const TAB_NAMES = ["builder", "templates", "themes", "ab", "activation", "analyt
 describeDb("P3a split parity — post-split render == pre-split captured fixtures (byte-identical)", () => {
   it("List page, empty state", async () => {
     const { env } = newHarness();
-    const html = await getHtml(env, "/admin/leadgen/quotes");
+    const html = await getHtml(env, "/admin/leadgen/quotes?inspector=1");
     // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-list-empty.html"));
   });
@@ -290,7 +290,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
     try {
       vi.setSystemTime(new Date("2027-03-15T12:00:00.000Z"));
       const { env } = newHarness();
-      const html = await getHtml(env, "/admin/leadgen/quotes");
+      const html = await getHtml(env, "/admin/leadgen/quotes?inspector=1");
       // Sanity: the faked clock actually took effect (else this test would
       // vacuously pass without ever exercising the normalizer).
       expect(html).toContain('data-analytics-to="2027-03-15"');
@@ -310,21 +310,25 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
   it("List page, one hostile-named quote seeded", async () => {
     const { env } = newHarness();
     await createQuote(env, { quote_name: "<img src=x onerror=alert(1)>" });
-    const html = await getHtml(env, "/admin/leadgen/quotes");
+    const html = await getHtml(env, "/admin/leadgen/quotes?inspector=1");
     // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-list-seeded.html"));
   });
 
   it("/quotes/new create form", async () => {
     const { env } = newHarness();
-    const html = await getHtml(env, "/admin/leadgen/quotes/new");
+    const html = await getHtml(env, "/admin/leadgen/quotes/new?inspector=1");
     // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-new.html"));
   });
 
   it("quote-not-found page", async () => {
     const { env } = newHarness();
-    const html = await getHtml(env, "/admin/leadgen/quotes/does-not-exist/edit");
+    const path = "/admin/leadgen/quotes/does-not-exist/edit";
+    const current = await getHtml(env, path);
+    expect(current).toContain("<div data-builder>");
+    expect(current).toContain("Funnel not found.");
+    const html = await getHtml(env, path + "?inspector=1");
     // contract fn-publish, L10-16/L10-17 (refreshed by L10-INT2-1)
     expectByteIdenticalModuloIds(html, fixture("quotes-not-found.html"));
   });
@@ -344,7 +348,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
         env,
       );
       expect(put.status, `seed variant: ${await put.clone().text()}`).toBe(200);
-      html = await getHtml(env, `/admin/leadgen/quotes/${q.public_id}/edit`);
+      html = await getHtml(env, `/admin/leadgen/quotes/${q.public_id}/edit?inspector=1`);
     });
 
     it("full page is byte-identical to the pre-split capture", () => {

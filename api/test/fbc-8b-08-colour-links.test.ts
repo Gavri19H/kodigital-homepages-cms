@@ -75,7 +75,7 @@ async function manager(record = navy) {
   const { kv } = makeKvStub();
   const bindings = { ...env(db), CACHE: kv };
   await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [record.id]: record }));
-  const page = await admin.request("/admin/leadgen/themes?theme=" + record.id, {}, bindings);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + record.id, {}, bindings);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const island = document.querySelectorAll("script").map(node => node.textContent).find(script => script.includes(THEME_MGR_SCRIPT))!;

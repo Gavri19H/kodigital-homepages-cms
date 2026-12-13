@@ -210,8 +210,8 @@ describe("scr-lead-offer request, testing, eligibility, usage, reports and list"
 
   it("locates each island on the real editor or list, including the row controls and the server verdict", async () => {
     const { offer, editor } = await configuredOffer();
-    const document = miniDocument(await page(db, editor));
-    const listDocument = miniDocument(await page(db, "/admin/leadgen/offers"));
+    const document = miniDocument(await page(db, editor + "?inspector=1"));
+    const listDocument = miniDocument(await page(db, "/admin/leadgen/offers?inspector=1"));
     const controls = leaves(CATALOGUE.find(item => item.id === entry)!.controls);
     for (const control of controls.filter(c => tabs.includes(c.tab))) {
       const binding = spec.bindings[control.id];

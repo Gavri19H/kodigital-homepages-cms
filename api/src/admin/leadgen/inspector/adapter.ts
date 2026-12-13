@@ -168,6 +168,8 @@ export function widgetClientTable(lazy = false): string {
     return failure;
   }
   function collectedField(slot) {
+    // A canvas read of the same draft is not a correction or a Save retry.
+    if (primary && primary.previewError && slot.inspectorPageError === primary.previewError.message) return;
     clearFieldError(slot);
     // FULL-U4 (sweep B3b): once the half-filled field reads (e.g. Show when's condition gets its field), its reason
     // leaves the page alert — never a stale red message over a valid field. Other messages stay.
@@ -892,15 +894,17 @@ export function widgetClientTable(lazy = false): string {
       var node = inspector.studio && inspector.studio.selected();
       if (!state || !state.touched.size || node !== activeRecord) return;
       try {
+        // Report the failed read on this click and collect afresh on retry.
+        if (primary.previewError) throw primary.previewError;
         checkedSave = { owner: node, result: collectRecord(node) };
       } catch (error) {
+        primary.previewError = null;
         event.stopImmediatePropagation();
-        if (!error || error.name !== 'InspectorSaveError') {
-          var alert = document.getElementById('lg-section-error');
-          if (alert) {
-            alert.textContent = 'Could not save the selected part. ' + failureReason(error, 'Its settings could not be read.');
-            alert.hidden = false;
-          }
+        var alert = document.getElementById('lg-section-error');
+        if (alert) {
+          alert.textContent = error && error.name === 'InspectorSaveError' ? error.message
+            : 'Could not save the selected part. ' + failureReason(error, 'Its settings could not be read.');
+          alert.hidden = false;
         }
       }
     }, true);

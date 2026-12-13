@@ -1059,6 +1059,8 @@ ${sectionContextReaders}
           return el.getAttribute('data-choice-field') === target;
         });
         if (field && field !== event.target) {
+          var details = field.closest('[data-answer-more]');
+          if (details) details.open = true;
           field.focus();
           if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
         }

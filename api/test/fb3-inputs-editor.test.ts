@@ -253,6 +253,31 @@ it("P3.24 saves the font and three durations only on the P1 pop-up and reloads t
   }, { popup_sheet: { font: "lexend", enter_ms: 350, exit_ms: 280, backdrop_ms: 200 } });
 });
 
+it("P3.24 round trips the optional sheet defaults from Theme > Pop-up frame", () => {
+  const document = miniDocument(engine.renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["theme-popups"] }));
+  const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event, FormData });
+  const stored = (themes as unknown as Record<string, ThemeRecord>)["thm_new-theme-3"]!;
+  const open = (record: ThemeRecord) => {
+    client.populate("theme-popups", record, { owner: "theme" });
+    expect(client.collect(record)).toEqual({ changed: false, record });
+  };
+  const control = (id: string) => document.querySelector('[data-insp-control="theme-popups/pop-up-frame/' + id + '"]')!;
+  open(stored);
+  const font = control("sheet-font").querySelector('[data-insp-option="Lexend"]')!;
+  font.click();
+  const times = { "backdrop-fade": "0", "sheet-slides-up": "350", "sheet-slides-down": "280" };
+  for (const [id, time] of Object.entries(times)) {
+    const input = control(id).querySelector("input")!;
+    input.value = time;
+    input.fire("input");
+  }
+  const saved = client.collect(stored).record;
+  expect(saved.dyn.popups).toMatchObject({ font: "lexend", backdrop_ms: 0, enter_ms: 350, exit_ms: 280 });
+  open(saved);
+  expect(font.getAttribute("aria-pressed")).toBe("true");
+  for (const [id, time] of Object.entries(times)) expect(control(id).querySelector("input")!.value).toBe(time);
+});
+
 it("P4.07 reopens Same as headings and can switch back to a fixed family", () => {
   const document = miniDocument(engine.renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["theme-fonts"] }));
   const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event, FormData });

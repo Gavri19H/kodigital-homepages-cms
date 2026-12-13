@@ -1,8 +1,11 @@
 // FULL-FN (conductor ruling C-27, approved catalogue 60-offers.js + 70-auction.js group "Offers and auction (their own
 // CMS tabs)"): the lead offer, traffic split, funnel offer rules, product offer, product-offer split and build path
-// screens live on their own CMS pages (inspector/native-host.ts; the build path on the funnel editor), not in the
-// Studio, which keeps one plain link per screen. The Chromium drive of the served pages is in the evidence folder
+// screens live on their own CMS pages (inspector/native-host.ts; the build path on the funnel editor), each opened in the
+// Studio inspector by its own button. The Chromium drive of the served pages is in the evidence folder
 // (B/R6/FN: fn-sweep.cjs, fn-drive.cjs, fn-studio.cjs); these checks pin the wiring those drives rely on.
+import { runInNewContext } from "node:vm";
+import { studioPanel, studioPanelScript } from "../src/admin/leadgen/inspector/studio-panel";
+import { miniDocument } from "./helpers/mini-dom";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { NATIVE_SCREEN_ENTRIES, nativeHostScripts, renderNativeHost, type NativePage } from "../src/admin/leadgen/inspector/native-host";
@@ -28,16 +31,65 @@ function boundOf(entry: string): [string, Binding][] {
 }
 
 describe("FULL-FN: offer screens on their own pages (C-27)", () => {
-  it("the Studio's screen list no longer holds the six; it links each to its own page", () => {
+  it("opens each owner page from an icon and label in the Studio funnel menu", () => {
     for (const id of MOVED) expect(STUDIO_SCREEN_ENTRIES as readonly string[], id).not.toContain(id);
     expect(STUDIO_OFFER_PAGE_LINKS.map(link => link.entry).sort()).toEqual([...MOVED].sort());
     const nav = renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks());
     for (const id of MOVED) expect(nav).not.toContain(`data-insp-screen="${id}"`);
     expect(nav.match(/data-offer-page-link="/g)).toHaveLength(MOVED.length);
+    const labels = {
+      offersList: "Offers", offer: "Lead offer", auction: "Auction", rules: "Offer rules",
+      productOffer: "Product offer", productSplit: "Product split", quote: "Build checklist",
+    };
+    const doc = miniDocument(nav);
+    expect(doc.querySelectorAll("a")).toHaveLength(0);
     for (const link of STUDIO_OFFER_PAGE_LINKS) {
-      expect(nav).toContain(`>${CATALOGUE.find(entry => entry.id === link.entry)!.name} ›</a>`);
-      expect(nav).toContain(`href="${link.list.replace(/&/g, "&amp;")}"`);
+      const row = doc.querySelector(`button[data-funnel-row][data-offer-page-link="${link.kind}"]`)!;
+      expect(row.querySelector("[aria-hidden]")?.textContent).toBeTruthy();
+      expect(row.querySelector("[data-funnel-label]")?.textContent).toBe(labels[link.kind]);
+      expect(row.getAttribute("data-panel-url")).toBe(link.list);
     }
+  });
+
+  it("opens the right inspector on demand, ignores a late result and retains the mounted editor", async () => {
+    const nav = renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks());
+    const document = miniDocument(nav + "<aside>" + studioPanel + "</aside>");
+    const get = (selector: string) => document.querySelector(selector)!;
+    const panel = get("aside [data-funnel-panel]");
+    let resolve!: (ids: object) => void;
+    const ids = new Promise<object>(done => { resolve = done; });
+    const inspector = {
+      offerViewIds: () => ids,
+      m08: { funnels: async () => [{ public_id: "first", name: "One" }, { public_id: "second", name: "Two" }] },
+    };
+    runInNewContext(studioPanelScript, { document, window: { __LG_INSPECTOR__: inspector, location: { search: "" } }, URLSearchParams });
+    expect(document.querySelector("iframe")).toBeNull();
+    get('[data-offer-page-link="auction"]').click();
+    get('[data-offer-page-link="offersList"] [data-funnel-label]').click();
+    resolve({ auction: "linked" });
+    await ids;
+    expect(panel.hidden).toBe(false);
+    expect(panel.querySelectorAll("iframe").map(frame => frame.getAttribute("src"))).toEqual(["/admin/leadgen/offers"]);
+    get('[data-offer-page-link="rules"]').click();
+    await ids;
+    const rules = get('aside iframe[title="Offer rules"]');
+    expect(rules.getAttribute("src")).toBe("/admin/leadgen/auction/linked/edit?tab=rules&screen=scr-funnel-offer-rules");
+    get('[data-fo-screen-link="scr-event-plan"]').click();
+    await Promise.resolve();
+    const picker = get("[data-panel-quote]");
+    expect(picker.hidden).toBe(false);
+    picker.value = "second";
+    picker.fire("change");
+    expect(get("[data-panel-open]").getAttribute("href")).toBe("/admin/leadgen/quotes/second/edit?screen=scr-event-plan#tab=dyn-connectors");
+    expect(rules.hidden).toBe(true);
+    get('[data-offer-page-link="rules"]').click();
+    await ids;
+    expect(panel.querySelectorAll('iframe[title="Offer rules"]')).toHaveLength(1);
+    expect(rules.hidden).toBe(false);
+    get("[data-panel-close]").click();
+    expect(panel.hidden).toBe(true);
+    expect(rules.hidden).toBe(true);
+    expect(get('[data-offer-page-link="rules"]').focused).toBe(true);
   });
 
   it("each native page hosts its screens; together with the funnel editor's build path they are the seven", () => {

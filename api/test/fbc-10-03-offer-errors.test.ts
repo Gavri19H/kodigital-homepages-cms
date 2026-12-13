@@ -34,7 +34,7 @@ function seedOffer() {
 }
 
 async function editor(id: string) {
-  const document = miniDocument(await page(db, offers + "/" + id));
+  const document = miniDocument(await page(db, offers + "/" + id + "?inspector=1"));
   const form = document.getElementById("l8-offer")!;
   const status = document.getElementById("l8-offer-status")!;
   const responses: Response[] = [];
@@ -71,8 +71,8 @@ it("links the reporting tabs to the product offers list and marks the tab curren
     ["Product offers", offers],
   ]);
   const list = miniDocument(await page(db, tabs[4]!.getAttribute("href")!));
-  expect(list.querySelector(".l8-header h1")?.textContent).toBe("Product offers");
-  const create = miniDocument(await page(db, list.querySelector(".l8-header a")!.getAttribute("href")!));
+  expect(list.querySelector(".builder-head h1")?.textContent).toBe("Product offers");
+  const create = miniDocument(await page(db, list.querySelector(".builder-head a")!.getAttribute("href")!));
   for (const doc of [list, create]) {
     expect(doc.querySelectorAll('.leadgen-tabs [aria-current="page"]').map(tab => tab.textContent)).toEqual(["Product offers"]);
   }

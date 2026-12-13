@@ -88,7 +88,7 @@ describe("empty admin registries", () => {
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
-    const html = path === "templates" ? renderTemplatesTabPanel(true, []) : await page(path);
+    const html = path === "templates" ? renderTemplatesTabPanel(true, [], false) : await page(path + "?inspector=1");
     expect(createHash("sha256").update(html).digest("hex")).toBe(digest);
   });
 });
@@ -138,7 +138,7 @@ function browser(doc: MiniDocument) {
 describe("theme editor tabs", () => {
   it.each([false, true])("preserves the editor order and initial subtab visibility with registered slots = %s", async populated => {
     if (populated) registerThemeSlots();
-    const doc = miniDocument(await page("themes?embed=1"));
+    const doc = miniDocument(await page("themes?embed=1&inspector=1"));
     const [strip, row] = doc.querySelector('[data-pin="8.4-center-pane"]')!.children;
     expect(strip!.className).toBe("tm-tabs");
     expect(row!.children.map(column => column.getAttribute("data-pin"))).toEqual(["8.4-editor-controls", "8.4-live-canvas"]);
@@ -192,7 +192,7 @@ describe("theme editor tabs", () => {
 
   it("swaps dynamic panels and jumps back to each group in the full editor", async () => {
     registerThemeSlots();
-    const doc = miniDocument(await page("themes?embed=1"));
+    const doc = miniDocument(await page("themes?embed=1&inspector=1"));
     const ctx = browser(doc);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     runInNewContext(THEME_MGR_SCRIPT, { ...ctx, window: { ...ctx.window, setTimeout, clearTimeout } });
@@ -225,7 +225,7 @@ describe("theme editor tabs", () => {
     registerThemeSlots();
     const prior = { motion: { duration: 25, easing: "linear" }, visuals: { enabled: true } };
     await bindings.CACHE.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: { ...theme, dyn: prior } }));
-    const doc = miniDocument(await page("themes?embed=1"));
+    const doc = miniDocument(await page("themes?embed=1&inspector=1"));
     const ctx = browser(doc);
     const script = doc.querySelectorAll("script").find(el => el.textContent.includes(THEME_MGR_SCRIPT))!.textContent;
     runInNewContext(script.slice(script.indexOf(THEME_MGR_SCRIPT)), ctx);
@@ -307,7 +307,7 @@ it("offers and saves only built-in winner logic for an auction with old Split se
   expect(editor.winner.querySelectorAll("option").map(el => el.value)).toEqual(["highest_bid", "average_bid", "sum_bids"]);
   expect(editor.winner.value).toBe("average_bid");
   expect(editor.document.querySelector("[data-dyn-winner]")).toBeNull();
-  expect(await page("auction")).toContain("<td>average_bid</td>");
+  expect(await page("auction")).toContain('<td data-column="Winner">average bid</td>');
   editor.winner.value = "sum_bids";
   editor.winner.fire("change");
   editor.save.click();

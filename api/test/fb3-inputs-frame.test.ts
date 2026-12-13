@@ -6,6 +6,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { delayField } from "../src/public/leadgen/dynamic/l4/continue-timing";
 import { progressArea } from "../src/public/leadgen/dynamic/l6/progress-area";
 import { dynProgressPreview } from "../src/public/leadgen/dynamic/l6/progress-preview";
+import { popupsThemeGroup } from "../src/public/leadgen/dynamic/l7/theme-popups";
 import { dynSectionFields } from "../src/public/leadgen/dynamic/registry";
 import { dynamicPageCss } from "../src/public/leadgen/serve";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
@@ -189,7 +190,24 @@ it.each([true, false])("P1.45 enables 600 ms from visible reveal on branch %s, w
   }
 });
 
-it("P3.24 opens and dismisses the authored sheet with its own motion and honours reduced motion", async () => {
+it("P3.24 validates optional sheet defaults and applies the theme font only to sheets without an override", () => {
+  expect(popupsThemeGroup.validate({ font: "lexend", enter_ms: 0, exit_ms: 5000, backdrop_ms: 200 })).toEqual([]);
+  for (const invalid of [{ font: "unsafe" }, { exit_ms: -1 }, { enter_ms: 9.4 }, { backdrop_ms: 5001 }]) {
+    expect(popupsThemeGroup.validate(invalid)).toHaveLength(1);
+  }
+  const section = { section_public_id: "demo", display_mode: "popup", components: [] };
+  const stored = (themes as unknown as Record<string, ThemeRecord>)["thm_new-theme-3"]!;
+  const css = (font?: string) => dynamicPageCss({ sections: [
+    section, { ...section, section_public_id: "override", dyn: { popup_sheet: { font: "roboto" } } },
+  ] } as unknown as LeadgenPublicConfig, { ...stored, dyn: { popups: { font } } }, resolveTokens(design).roles);
+  expect(css("lexend")).toContain("lexend-400");
+  expect(css("lexend")).toContain('.lg-dyn-popup--sheet > [data-lg-section-id="demo"]');
+  expect(css("lexend")).toContain('[data-lg-section-id="override"]');
+  expect(css("lexend")).not.toContain('.lg-dyn-popup--sheet > [data-lg-section-id="override"]');
+  expect(css()).not.toContain("lexend-400");
+});
+
+it.each(["section", "theme", "override"])("P3.24 opens and dismisses the authored sheet with %s motion and honours reduced motion", async source => {
   vi.useFakeTimers();
   const id = sections.find(row => row.id === 103)!.public_id;
   const doc = Object.assign(miniDocument(`<html><head></head><body><main id="lg-funnel-root"><section data-lg-section data-lg-section-id="${id}"></section></main></body></html>`),
@@ -211,12 +229,14 @@ it("P3.24 opens and dismisses the authored sheet with its own motion and honours
   vi.stubGlobal("document", doc);
   vi.stubGlobal("HTMLElement", MiniNode);
   vi.stubGlobal("CSS", { escape: (v: string) => v });
-  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (k: string) =>
-    k === "--lg-dyn-popups-shape" ? "sheet" : k === "--lg-dyn-popups-close-button" ? "none" : "" }));
+  const motion = { enter_ms: 350, exit_ms: 280, backdrop_ms: 200 };
+  const vars = popupsThemeGroup.cssVars({ shape: "sheet", close_button: "none",
+    ...(source === "section" ? {} : motion), ...(source === "override" && { exit_ms: 400 }) });
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (k: string) => vars[k] ?? "" }));
   const module = "../src/public/leadgen/dynamic/l7/client/popup";
   const { popupHooks, open, close } = await import(/* @vite-ignore */ module);
   const section = { section_public_id: id, display_mode: "popup", components: [],
-    dyn: { popup_sheet: { enter_ms: 350, exit_ms: 280, backdrop_ms: 200 } } };
+    dyn: { popup_sheet: source === "theme" ? undefined : source === "override" ? { exit_ms: 280 } : motion } };
   popupHooks.boot({ config: { sections: [section] }, current: () => 0, sectionEl: () => root, answers: () => ({}) });
   expect(open(id, "manual")).toBe(true);
   const host = root.parentNode!;

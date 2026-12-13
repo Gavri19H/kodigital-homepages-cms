@@ -237,9 +237,9 @@ it("P4.57 gives literal weights dark grey tags with one unit suffix each", () =>
     for (const tag of tags) expect(tag.querySelector("rect")!.getAttribute("fill")).toBe("#464e57");
   }
 });
-it("P4.58 anchors literal ticks to the points across dates, overriding the old weeks axis", () => {
+it.each(["Dec\nJan\nFeb\nMar", "Dec, Jan, Feb, Mar"])("P4.58 anchors literal ticks %s to the points across dates, overriding the old weeks axis", ticks => {
   const ui = projection();
-  ui.edit("content/fixed-bottom-labels", "Dec\nJan\nFeb\nMar");
+  ui.edit("content/fixed-bottom-labels", ticks);
   ui.edit("style/smooth-through-evenly-spaced-values", true);
   ui.edit("style/point-tag-colour", "own_464e57");
   ui.edit("content/point-unit", "kg");
@@ -257,6 +257,17 @@ it("P4.58 anchors literal ticks to the points across dates, overriding the old w
       }
     }
   } finally { vi.useRealTimers(); }
+});
+
+it("P4.58 applies the length limit per label and keeps commas in multiline captions", () => {
+  const labels = ["December forecast", "January forecast", "February forecast", "March forecast"];
+  for (const separator of [", ", "\n"]) {
+    const ui = projection();
+    const expected = separator === "\n" ? labels.map(label => label + ", 2026") : labels;
+    ui.edit("content/fixed-bottom-labels", expected.join(separator));
+    const { root } = draw(ui.save(), 390);
+    expect(root.querySelectorAll("text").slice(-4).map(t => t.textContent)).toEqual(expected);
+  }
 });
 
 it.each([[115, 7.2], [88, 8.1]])("P2.09 applies both picks within the single loader in section %i over %f s", (id, duration) => {

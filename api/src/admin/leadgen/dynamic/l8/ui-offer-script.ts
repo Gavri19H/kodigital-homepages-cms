@@ -1,9 +1,10 @@
-import { VAR_PICKER_SCRIPT } from "../var-picker";
+import { varPickerScript } from "../var-picker";
 
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
-const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
-export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
+function offerEditorScript(searchIds: boolean): string {
+  const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  return pickerScript + String.raw`
 (function () {
   var form = document.getElementById('l8-offer');
   if (!form) return;
@@ -806,3 +807,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   });
 }());
 `;
+}
+
+export const OFFER_EDITOR_SCRIPT = offerEditorScript(false);
+export const OFFER_EDITOR_SCRIPT_V2 = offerEditorScript(true);

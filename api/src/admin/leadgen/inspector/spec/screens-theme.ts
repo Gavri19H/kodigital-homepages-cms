@@ -167,6 +167,9 @@ const fillStyles = choices({ Filled: "fill", Outline: "outline", Soft: "soft" })
 function savedField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
   return { kind: "scalar", owner: "theme", key: "existing:" + path, path, ...options };
 }
+function sheetDuration(key: string): ScalarBinding {
+  return savedField("dyn.popups." + key, { absentOption: "", pruneEmpty: true, number: { min: 0, max: 5000, step: 1 } });
+}
 function inlineField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
   return { ...savedField(path, options), owner: "funnel-theme" };
 }
@@ -237,6 +240,12 @@ const themeDetailBindings: Record<string, Binding> = {
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
   [popupTab + "width-on-desktop"]: savedKey("K7b-29", { number: { min: 280, max: 720, step: 1 } }),
+  [popupTab + "sheet-font"]: savedField("dyn.popups.font", {
+    absentOption: "Theme", pruneEmpty: true, valueMap: choices({ Lexend: "lexend", Roboto: "roboto", Poppins: "poppins" }),
+  }),
+  [popupTab + "backdrop-fade"]: sheetDuration("backdrop_ms"),
+  [popupTab + "sheet-slides-up"]: sheetDuration("enter_ms"),
+  [popupTab + "sheet-slides-down"]: sheetDuration("exit_ms"),
   ...Object.fromEntries(Object.entries(chartTokens).map(([id, token]) => [chartTab + id, savedField("dyn.visuals." + token, { absentOption: "" })])),
   [thisFunnel + "theme"]: act("assign-saved-theme"),
   [thisFunnel + "applies-to"]: act("theme-assignment-scope"),
@@ -673,7 +682,8 @@ const themeTablesScript = `(function () {
         } else if (typeof fetch === 'function' && typeof DOMParser === 'function') {
           cached = id;
           var version = ++sequence;
-          fetch('/admin/leadgen/themes?theme=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (res) {
+          // Only the classic manager renders the source tables. Read its HTML without navigating away.
+          fetch('/admin/leadgen/themes?theme=' + encodeURIComponent(id) + '&inspector=1', { credentials: 'same-origin' }).then(function (res) {
             if (!res.ok) throw new Error('Could not load the theme.');
             return res.text();
           }).then(function (html) {

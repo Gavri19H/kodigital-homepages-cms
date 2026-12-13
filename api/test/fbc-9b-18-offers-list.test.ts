@@ -88,7 +88,7 @@ function href(node: MiniNode) {
   return node.getAttribute("href")!;
 }
 
-it("renders one seven-column list, opens each real editor and create flow, and only reads", async () => {
+it("renders one list with inline metrics, opens each real editor and create flow, and only reads", async () => {
   const { quote, lead, product, split } = await catalogue();
   const paths = ["/offers", "/dyn/l8/offers", "/auctions", "/offers/" + lead.public_id + "/usage",
     "/auctions/" + split.public_id + "/usage", "/dyn/l8/offers/ready"];
@@ -99,19 +99,22 @@ it("renders one seven-column list, opens each real editor and create flow, and o
   vi.stubGlobal("fetch", network);
   const { doc, table, rows, names } = await screen();
   expect(doc.querySelectorAll('input[type="search"]')).toHaveLength(1);
-  expect(doc.querySelector('label[for="lg-find-offer"]')?.textContent).toBe("Find an offer");
-  expect(table.querySelectorAll("th").map(n => n.textContent)).toEqual(["Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check"]);
+  expect(doc.querySelector("#lg-find-offer")?.getAttribute("aria-label")).toBe("Search offers");
+  expect(table.querySelectorAll("th").map(n => n.textContent)).toEqual([
+      "Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check",
+      "Impressions", "Clicks", "Redirect clicks", "CTR", "Conversions", "CVR", "Revenue", "RPC", "RPM",
+    ]);
   expect(names).toEqual(["Business lender", "Club <membership>", "Club split"]);
   const [lender, membership, traffic] = rows;
   const cells = membership!.querySelectorAll("td");
   expect(cells.slice(1, 4).map(n => n.textContent)).toEqual(["Product offer", "Stripe", "Live"]);
   expect(cells[4]!.textContent).toContain("Returning members");
   expect(href(cells[4]!.querySelector("a")!)).toBe(root + "/quotes/" + quote.public_id + "/edit?variant=" + quote.funnels[0]!.variants[0]!.public_id);
-  expect(cells[6]!.textContent).toBe(JSON.parse(before[5]!).items[0].check);
-  expect(cells[6]!.textContent).toContain("Stripe secret key");
+  expect(cells[6]!.getAttribute("data-check")).toBe(JSON.parse(before[5]!).items[0].check);
+  expect(cells[6]!.textContent).toBe("Missing · Stripe secret key");
   expect(lender!.querySelector('[data-offer-eligibility="blocked"]')!.textContent).toBe("No active payload schema");
   expect(lender!.querySelector("[data-offer-test-status]")!.textContent).toBe("Untested");
-  expect(lender!.querySelectorAll("details [data-metric]").map(n => n.getAttribute("data-metric"))).toEqual([
+  expect(lender!.querySelectorAll("td[data-metric]").map(n => n.getAttribute("data-metric"))).toEqual([
     "offer_impressions", "clicks", "redirect_clicks", "ctr", "conversions", "cvr", "revenue", "rpc", "rpm",
   ]);
   const splitUse = JSON.parse(before[4]!).usage.kinds[0].items[0];

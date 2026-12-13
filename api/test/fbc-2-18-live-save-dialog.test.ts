@@ -90,7 +90,9 @@ async function open(id: string, search: string) {
   expect(reply.status).toBe(200);
   const html = await reply.text();
   const outline = '<div data-studio-module-region="left" data-studio-module="outline">';
-  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<p class="studio-maps-banner"') +
+  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div data-studio-module-region="top"') +
+    region(html, '<button type="button" class="studio-chip-fit" data-studio-validation-chip', '<div class="builder-grid">') +
+    region(html, '<details class="builder-fields"', '<p class="studio-maps-banner"') +
     region(html, outline, "</section>") + "</section></div>" +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
     region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
@@ -157,15 +159,15 @@ it("lists the three live funnels in Used in and asks before Save; Cancel writes 
   await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Car · this funnel", "Home · live", "Life · live"]));
   const notice = ui.el("[data-insp-live-notice]");
   expect(notice.hidden).toBe(false);
-  expect(ui.el("[data-insp-live-text]").textContent).toMatch(/^This section is used in 3 live funnels: /);
-  expect(ui.el("[data-insp-edit-copy]").textContent).toBe("Edit a copy for this funnel only");
+  expect(ui.el("[data-insp-live-text]").textContent).toBe("Used in 3 live funnels");
+  expect(ui.el("[data-insp-edit-copy]").textContent).toBe("Edit a copy");
   const before = sectionRow(s.id), writesBefore = totalChanges();
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Changed everywhere?");
   ui.save.click();
   // Save asks first, in the catalogue's words, and nothing has been sent.
   expect(ui.el("[data-insp-save-all]").hidden).toBe(false);
-  expect(ui.el("[data-insp-save-all]").textContent).toBe("Change it everywhere");
+  expect(ui.el("[data-insp-save-all]").textContent).toBe("Save for all");
   expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false);
   expect(ui.el("[data-insp-save-cancel]").textContent).toBe("Cancel");
   ui.el("[data-insp-save-cancel]").click();

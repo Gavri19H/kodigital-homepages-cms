@@ -382,7 +382,7 @@ describeDb("Rework P4 S4.2 — §8.4 Themes tab live canvas (ui-theme-manager.ts
   it("a brand-new, unassigned theme falls straight to the Appendix A-9 fixture (no quote/funnel exists to pick a section from)", async () => {
     const { env } = newHarness();
     const theme = await createTheme(env, "Fresh Preset");
-    const { status, html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { status, html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     expect(status).toBe(200);
     expect(html).toContain('data-pin="8.4-live-canvas"');
     expect(html).toContain("Sample section (add sections to preview your own).");
@@ -495,7 +495,7 @@ describeDb("Rework R2 P2 S2b — three-pane tab, no duplicate canvas (supersedes
     await attachToVariant(env, variantId, section.id);
 
     // The exact URL themes.ts's iframe src carries (embed=1, theme selected).
-    const { status, html } = await getHtml(env, `/admin/leadgen/themes?embed=1&theme=${theme.id}`);
+    const { status, html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&embed=1&theme=${theme.id}`);
     expect(status).toBe(200);
     expect(html).toContain('data-pin="8.4-live-canvas"');
     expect(html).toContain('class="tm-canvas-frame"');
@@ -541,7 +541,7 @@ describeDb("Rework P4 S4.2 — §8.8 follow-up: siteSettingsHref through the liv
       .prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES (?, ?, 1, NULL)")
       .run("site-canvas-1", quote.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     expect(doc).toContain("Open Site settings");
     expect(doc).toContain('href="/admin/settings?site_id=site-canvas-1"');
@@ -557,7 +557,7 @@ describeDb("Rework P4 S4.2 — §8.8 follow-up: siteSettingsHref through the liv
     const section = seedSection(sdb, "Unactivated headline");
     await attachToVariant(env, variantId, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     expect(doc).toContain("Unactivated headline"); // the canvas itself still works
     expect(doc).not.toContain("Open Site settings");
@@ -597,7 +597,7 @@ describeDb("Rework P4 S4.2 — §6.6 ✓-in-selected reaches the canvas (existin
     const section = seedSection(sdb, "Marker headline");
     await attachToVariant(env, variantId, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     expect(doc).toContain("lg-check-hollow");
     expect(doc).toContain("lg-check-badge");
@@ -613,7 +613,7 @@ describeDb("Rework P4 S4.2 — §6.6 ✓-in-selected reaches the canvas (existin
     const section = seedSection(sdb, "Wash headline");
     await attachToVariant(env, variantId, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     expect(doc).not.toContain("lg-check-hollow");
     expect(doc).not.toContain("lg-check-badge");
@@ -630,7 +630,7 @@ describeDb("Rework P4 S4.2 — §8.4 follow-up: 'Card' Answer-layout axis", () =
   it("the Answer-layout segmented control exposes Grid/List/Card (three options, not two)", async () => {
     const { env } = newHarness();
     const theme = await createTheme(env, "Layout Options");
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     expect(html).toContain('data-group="layout"');
     expect(html).toContain('data-value="grid"');
     expect(html).toContain('data-value="list"');
@@ -651,7 +651,7 @@ describeDb("Rework P4 S4.2 — §8.4 follow-up: 'Card' Answer-layout axis", () =
     );
     expect(refetched.item.button_style?.layout).toBe("card");
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     // segmentedControl's active-segment style is the ONLY visual differentiator
     // (data-value carries the value regardless of active state) — assert the
     // "card" segment specifically got the ACTIVE style block (segActiveText),
@@ -672,7 +672,7 @@ describeDb("Rework P4 S4.2 — §8.4 follow-up: 'Card' Answer-layout axis", () =
     const section = seedButtonGroupSection(sdb, "Card layout headline");
     await attachToVariant(env, variantId, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     // presets.ts buttonInnerContent's exact tscard anatomy (verified by direct
     // read: lg-tscard on the button, lg-tscard-title / lg-tscard-subtitle
@@ -695,7 +695,7 @@ describeDb("Rework P4 S4.2 — §8.4 follow-up: 'Card' Answer-layout axis", () =
     const section = seedButtonGroupSection(sdb, "Grid layout headline");
     await attachToVariant(env, variantId, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     const doc = extractCanvasSrcdoc(html) as string;
     expect(doc).not.toContain("lg-tscard");
     expect(doc).not.toContain('data-btn-layout="card"');
@@ -783,7 +783,7 @@ describeDb("Rework P4 S4.2 — L-196 rendered-string scan", () => {
     const section = seedSection(sdb, "Scan headline");
     await attachToVariant(env, quote.funnels[0]!.variants[0]!.public_id, section.id);
 
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${theme.id}`);
     expect(html).not.toMatch(/\$\{[^}]*\}/);
     // contract C6, L8b-09: the inline client script compares against undefined (ui-theme-manager.ts:1635); painted markup must still never show it
     const painted = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");

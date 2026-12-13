@@ -112,7 +112,7 @@ function expectNavigation(ui: ReturnType<typeof screen>, question: MappedQuestio
     expect(href).toBe(action + (quoteId === null ? "" : "&quote_id=" + quoteId));
     const url = new URL(href, "https://cms.example");
     expect(url.pathname).toBe("/admin/leadgen/sections/" + question.section_public_id + "/edit");
-    expect(url.searchParams.get("inspector")).toBe("2");
+    expect(url.searchParams.get("inspector")).toBeNull();
     expect(url.searchParams.get("q")).toBe(question.question_id);
     expect(link.click().defaultPrevented).toBe(false);
   }

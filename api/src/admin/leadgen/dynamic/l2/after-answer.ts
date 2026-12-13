@@ -64,7 +64,7 @@ function html(): string {
     </template>`;
 }
 
-// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 const scriptFor = (v2: boolean) => `
 ${MESSAGE_CHIPS_SCRIPT}
   function control(root, name) {

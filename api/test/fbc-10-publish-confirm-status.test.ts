@@ -81,7 +81,7 @@ function sites() {
 
 async function openEditor(inspect = false) {
   const editPath = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
-  const html = await page(db, editPath);
+  const html = await page(db, editPath + "?inspector=1");
   expect(html.includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
   const document = miniDocument(html);
   const get = (id: string) => document.getElementById(id)!;

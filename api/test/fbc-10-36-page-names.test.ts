@@ -23,7 +23,7 @@ const pages = () => db.prepare("SELECT * FROM leadgen_funnel_pages WHERE variant
 const writes = () => (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
 
 async function openBoard() {
-  const path = "/admin/leadgen/quotes/" + ids.quote + "/edit";
+  const path = "/admin/leadgen/quotes/" + ids.quote + "/edit?inspector=1";
   const read = await admin.request(path, {}, bindings);
   expect(read.status).toBe(200);
   const html = await read.text();

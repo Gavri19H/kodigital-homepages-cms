@@ -70,7 +70,7 @@ async function rule(offer: string, conditions: LeadgenRuleConditions, action = "
 }
 
 async function html() {
-  const response = await admin.request(pagePath, {}, bindings);
+  const response = await admin.request(pagePath + "?inspector=1", {}, bindings);
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   return response.text();

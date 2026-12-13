@@ -245,7 +245,7 @@ function extractScripts(html: string): string[] {
 }
 
 async function studioPage(env: Env, publicId: string): Promise<string> {
-  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit`);
+  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit?inspector=1`);
 }
 
 // DEV-66: the SSR canvas document rides the canvas iframe's srcdoc attribute
@@ -378,7 +378,7 @@ describeDb("section studio SSR — §8.1 layout regions", () => {
     // §5.2: /new seeds bound QuestionHeadline + Subheadline as nodes 1–2 —
     // components are non-empty and validator-CLEAN (bound nodes waive text),
     // so the chip is 0 and the canvas empty-state is hidden.
-    const fresh = await getHtml(env, "/admin/leadgen/sections/new");
+    const fresh = await getHtml(env, "/admin/leadgen/sections/new?inspector=1");
     expect(fresh).toContain('data-issue-count="0"');
     expect(fresh).toMatch(/data-studio-canvas-empty[^>]*hidden/);
     expect(html).toMatch(/data-studio-canvas-empty[^>]*hidden/);
@@ -4214,7 +4214,7 @@ describeDb("v3.1 §4.2 SSR — the Question strip", () => {
 
   it("/new seeds BOUND QuestionHeadline + Subheadline as nodes 1–2 in BOTH the blob and the SSR canvas; v3.1 §5.4 — neither is a palette tile (the strip's hidden-chip owns re-insertion instead)", async () => {
     const { env } = newHarness();
-    const html = await getHtml(env, "/admin/leadgen/sections/new");
+    const html = await getHtml(env, "/admin/leadgen/sections/new?inspector=1");
     const data = extractJsonBlob(html, "lg-section-data");
     const content = data["content"] as { components: Array<Record<string, unknown>> };
     expect(content.components).toHaveLength(2);
@@ -7890,7 +7890,7 @@ describeDb("review FIX 8 — §5.5 defaults + the AI media-picker affordance", (
     expect(html).toMatch(/data-media-ai-generate[^>]*data-ai-image-available="false"[^>]*hidden/);
     // availability flips the SAME markup on (the SSR stamps the signal)
     const keyedEnv = { ...env, OPENAI_API_KEY: "test-key" } as Env;
-    const htmlKeyed = await getHtml(keyedEnv, `/admin/leadgen/sections/${section.public_id}/edit`);
+    const htmlKeyed = await getHtml(keyedEnv, `/admin/leadgen/sections/${section.public_id}/edit?inspector=1`);
     expect(htmlKeyed).toMatch(/data-media-ai-generate[^>]*data-ai-image-available="true"/);
     expect(htmlKeyed).not.toMatch(/data-media-ai-generate[^>]*data-ai-image-available="true"[^>]*hidden/);
     expect(htmlKeyed).toContain('id="lg-media-ai-generate"');

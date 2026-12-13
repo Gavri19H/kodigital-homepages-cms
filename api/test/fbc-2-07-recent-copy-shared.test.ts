@@ -126,7 +126,7 @@ describe("fn-add-part · Recent and keyboard additions", () => {
     expect(ui.get("[data-part-groups]").children[0]).toBe(ui.get("[data-part-recent-group]"));
     ui.get("#lg-add-parts-tab").fire("keydown", { key: "ArrowRight" });
     expect(ui.get("#lg-add-recent-panel").hidden).toBe(false);
-    expect(ui.get("#lg-add-recent-panel h3").textContent).toBe("Recent parts (this editor)");
+    expect(ui.get("#lg-add-recent-panel h3").textContent).toBe("Recent parts");
     expect(ui.recent()).toEqual(ui.recent(false));
     ui.get('#lg-add-recent-panel [data-part-id="part-text"]').click();
     expect(ui.recent()).toEqual(["part-text", "part-button"]);

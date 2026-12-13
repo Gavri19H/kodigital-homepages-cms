@@ -50,8 +50,8 @@ let db: SqliteDb;
 let fixture: Awaited<ReturnType<typeof seed>>;
 
 function editorPage(query: Record<string, string> = {}) {
-  const params = new URLSearchParams(query).toString();
-  return page(db, fixture.editor + (params ? "?" + params : ""));
+  const params = new URLSearchParams({ ...query, inspector: "1" }).toString();
+  return page(db, fixture.editor + "?" + params);
 }
 
 // Render the same D1 rows through the real UI router with the two pre-link

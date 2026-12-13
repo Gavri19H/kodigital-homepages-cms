@@ -148,7 +148,7 @@ describe("row 3 - the Type tab offers the two pickers and saves numbers", () => 
       async delete(k: string) { store.delete(k); },
       async list() { return { keys: [], list_complete: true, cursor: "" }; },
     } as unknown as KVNamespace;
-    const res = await admin.request("/admin/leadgen/themes?theme=thm_gapg_walk", { method: "GET" }, { ...sqliteEnv(sdb), CACHE: kv });
+    const res = await admin.request("/admin/leadgen/themes?inspector=1&theme=thm_gapg_walk", { method: "GET" }, { ...sqliteEnv(sdb), CACHE: kv });
     expect(res.status).toBe(200);
     const html = await res.text();
     const typePanel = html.slice(html.indexOf('id="tm-panel-type"'), html.indexOf('id="tm-panel-shapes"'));

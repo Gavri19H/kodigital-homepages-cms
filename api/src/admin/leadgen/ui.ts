@@ -1,3 +1,5 @@
+import { listScript, listStyles } from "./builder-list";
+import { builderContent, builderStyles } from "./builder-design";
 // LeadGen admin UI shell routes (contract 01 §5 / 03 §9).
 //
 // Registered on `leadgenUi` and mounted from src/admin/router.ts right next
@@ -168,6 +170,18 @@ export async function apiJsonAll<T>(env: Env, path: string): Promise<ApiResult<L
   return { ok: true, body: { items, paging } };
 }
 
+// Only an explicit opt-out opens the classic editor. Old bookmarks and unknown values use the default.
+export function useInspectorV2(c: UiContext): boolean {
+  return c.req.query("inspector") !== "1";
+}
+
+// Filters and date links copy the current query. Drop obsolete editor switches from bookmarked URLs.
+export function leadgenListQuery(c: UiContext): URLSearchParams {
+  const params = new URL(c.req.url).searchParams;
+  params.delete("inspector");
+  return params;
+}
+
 export function pageParam(c: UiContext): string {
   const raw = c.req.query("page") ?? "";
   const n = Number(raw);
@@ -190,16 +204,21 @@ const TABS: ReadonlyArray<{ key: LeadgenTab; href: string; label: string }> = [
 // F21: the list pages pass their date window ("?range=3d" / "?from=…&to=…",
 // date-window.ts dateWindowSuffix) between the four reporting tabs.
 export function renderLeadgenTabs(active: LeadgenTab, dateSuffix = ""): string {
-  const tabs = TABS.map(t => ({ ...t, href: t.href + dateSuffix }));
-  ensureDynamicRegistered();
-  const product = dynOfferKinds().find(kind => kind.key === "product");
-  if (product) tabs.push({ key: "product", href: product.href, label: product.label });
+  const tabs = leadgenDestinations(dateSuffix);
   const items = tabs.map((t) => {
     const cls = t.key === active ? "leadgen-tab active" : "leadgen-tab";
     const aria = t.key === active ? ' aria-current="page"' : "";
     return `<a href="${escapeHtml(t.href)}" class="${cls}"${aria}>${escapeHtml(t.label)}</a>`;
   }).join("");
-  return `<nav class="leadgen-tabs" aria-label="LeadGen sections"${product ? ' style="flex-wrap:wrap"' : ""}>${items}</nav>`;
+  return `<nav class="leadgen-tabs" aria-label="LeadGen sections"${tabs.some(t => t.key === "product") ? ' style="flex-wrap:wrap"' : ""}>${items}</nav>`;
+}
+
+export function leadgenDestinations(dateSuffix = "") {
+  const tabs = TABS.map(t => ({ ...t, href: t.href + dateSuffix }));
+  ensureDynamicRegistered();
+  const product = dynOfferKinds().find(kind => kind.key === "product");
+  if (product) tabs.push({ key: "product", href: product.href, label: product.label });
+  return tabs;
 }
 
 export const LEADGEN_STYLES = `
@@ -221,6 +240,8 @@ export const LEADGEN_STYLES = `
 // 7 of 10 selects (worst +53px), /sections 4 of 4 (+11px), /auction 2 of 3
 // (+17px), all with title=null and no way to read the rest.
 export function leadgenPageShell(options: {
+  list?: boolean;
+  builder?: boolean;
   activePath: string;
   userEmail?: string;
   conversionsUiEnabled: boolean;
@@ -228,14 +249,15 @@ export function leadgenPageShell(options: {
   styles?: string;
   scripts?: string;
 }): string {
+  const list = options.builder && options.list;
   return adminLayout({
     title: "LeadGen",
     activePath: options.activePath,
     userEmail: options.userEmail,
     conversionsUiEnabled: options.conversionsUiEnabled,
-    content: options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? ""),
-    scripts: LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
+    content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
+    scripts: LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }
 
@@ -252,14 +274,15 @@ export function leadgenPageShell(options: {
 // surface use, and the studio's own #lg-preview-theme was measured clipping an
 // operator-authored theme name by +35px at 1280 AND 375 with title=null.
 export function leadgenStandalonePageShell(options: {
+  builder?: boolean;
   content: string;
   styles?: string;
   scripts?: string;
 }): string {
   return adminStandalonePage({
     title: "LeadGen",
-    content: options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? ""),
+    content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : ""),
     scripts: LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
   });
 }

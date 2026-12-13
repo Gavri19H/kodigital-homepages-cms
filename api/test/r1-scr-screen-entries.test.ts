@@ -78,15 +78,15 @@ function startV2(document: MiniDocument, env: ReturnType<typeof buildEnv>, reque
 }
 
 describe("the Studio draws the screen entries (catalogue › Screens and sections)", () => {
-  it.skipIf(!hasSqlite)("renders screen-settings, section-settings and existing-funnels panels only under ?inspector=2", async () => {
+  it.skipIf(!hasSqlite)("renders screen-settings, section-settings and existing-funnels panels by default", async () => {
     const db = createDb();
     try {
-      const v2 = await page(db, "/admin/leadgen/sections/new?inspector=2");
+      const v2 = await page(db, "/admin/leadgen/sections/new");
       const drawn = panels(v2);
       for (const id of STUDIO_SCREEN_ENTRIES) expect(drawn, id).toContain(id);
       expect(drawn.filter(id => id.startsWith("part-")).length).toBe(CATALOGUE.filter(entry => entry.kind === "part").length);
       expect(v2).toContain("data-insp-screens");
-      const classic = await page(db, "/admin/leadgen/sections/new");
+      const classic = await page(db, "/admin/leadgen/sections/new?inspector=1");
       expect(panels(classic)).toEqual([]);
       expect(classic).not.toContain("data-insp-screens");
     } finally { db.close(); }
@@ -142,11 +142,11 @@ describe("the Studio draws the screen entries (catalogue › Screens and section
 });
 
 describe.skipIf(!haveSnapshot)("the Themes page draws the theme screens on the walk / walk-fit saved themes", () => {
-  it("draws every theme-* entry and Part and motion defaults only under ?inspector=2", async () => {
+  it("draws every theme-* entry and Part and motion defaults by default", async () => {
     for (const { themeId } of walkThemes()) {
-      const v2 = await themesPage(themeId, "&inspector=2");
+      const v2 = await themesPage(themeId, "");
       expect(panels(v2.html)).toEqual([...THEME_SCREEN_ENTRIES]);
-      const classic = await themesPage(themeId, "");
+      const classic = await themesPage(themeId, "&inspector=1");
       expect(panels(classic.html)).toEqual([]);
     }
     expect(walkThemes().length).toBe(2);
@@ -211,7 +211,7 @@ function seedFromSnapshot(db: ReturnType<typeof createDb>, table: string, keep: 
 }
 
 describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the theme screens", () => {
-  it("draws the theme-* entries and Part and motion defaults on the walk quotes only under ?inspector=2, editing the assigned saved theme", async () => {
+  it("draws the theme-* entries and Part and motion defaults on the walk quotes by default, editing the assigned saved theme", async () => {
     const db = createDb();
     try {
       // Only the walk rows are copied; rows they point at (designs, templates) are not needed to draw the tab.
@@ -222,7 +222,7 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
       expect(quotes.length).toBe(2);
       for (const quote of quotes) {
         const path = `/admin/leadgen/quotes/${quote.public_id}/edit`;
-        const v2 = await page(db, path + "?inspector=2");
+        const v2 = await page(db, path);
         const host = v2.slice(v2.indexOf("data-insp-templates-host"));
         expect(v2).toContain('<div class="lg-qpanel" data-panel="templates" data-insp-templates-host>');
         // FULL-FN (C-27): the build path is the funnel editor's own screen; FULL-FO (C-28): the same host also carries
@@ -238,7 +238,7 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
         expect(v2).not.toContain(inlineRewrite!);
         expect(rewrites(v2)).toEqual(rewrites(themeScreenClientScript("theme")));
         expect(v2).toContain("var updated = false;"); // the theme screen script is served
-        const classic = await page(db, path);
+        const classic = await page(db, path + "?inspector=1");
         expect(panels(classic)).toEqual([]);
         expect(classic).not.toContain("data-insp-templates-host");
       }

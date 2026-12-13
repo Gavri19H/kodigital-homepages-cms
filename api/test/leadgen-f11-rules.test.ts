@@ -397,7 +397,7 @@ interface Booted {
 }
 
 async function boot(s: Seeded): Promise<Booted> {
-  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit`, {}, s.env);
+  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit?inspector=1`, {}, s.env);
   expect(res.status).toBe(200);
   const html = await res.text();
   const doc = miniDocument(html);

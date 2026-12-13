@@ -85,7 +85,7 @@ function writes() { return (db.prepare("SELECT total_changes() AS count").get() 
 
 async function openPublish() {
   const path = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
-  const html = await page(db, path);
+  const html = await page(db, path + "?inspector=1");
   const document = miniDocument(html);
   const markup = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: ["fn-publish"] });
   for (const node of miniDocument(markup).root.children) document.getElementById("lg-quote-editor")!.appendChild(node);

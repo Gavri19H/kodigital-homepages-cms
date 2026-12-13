@@ -200,7 +200,7 @@ async function seed(): Promise<Seeded> {
 }
 
 async function editorHtml(s: Seeded): Promise<string> {
-  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit`, {}, s.env);
+  const res = await admin.request(`/admin/leadgen/auction/${s.auctionPub}/edit?inspector=1`, {}, s.env);
   expect(res.status).toBe(200);
   return res.text();
 }

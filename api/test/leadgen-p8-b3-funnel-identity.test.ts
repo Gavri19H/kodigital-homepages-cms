@@ -1403,7 +1403,7 @@ describeDb("P8 B3 FIX ROUND — assembled served page: carry identifiers never c
   it("every setTargetFunnel/lgHashParam/lgSetHashParam/honourPersistedTab/activate/root reference in a top-level scope of the REAL served page's non-JSON <script> block is defined in that SAME scope", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThreeFunnelBoard(env);
-    const page = await (await admin.request(`/admin/leadgen/quotes/${fx.quotePublicId}/edit`, {}, env)).text();
+    const page = await (await admin.request(`/admin/leadgen/quotes/${fx.quotePublicId}/edit?inspector=1`, {}, env)).text();
 
     const scriptTagRe = /<script([^>]*)>([\s\S]*?)<\/script>/g;
     const hostScripts: string[] = [];

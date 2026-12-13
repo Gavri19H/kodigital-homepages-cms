@@ -41,7 +41,7 @@ async function openEditor(record: ThemeRecord & ThemeRecordDyn = theme) {
   const env = { ...sqliteEnv(db), CACHE: kv };
   await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [record.id]: record }));
   async function readPage() {
-    const page = await admin.request("/admin/leadgen/themes?theme=" + record.id, {}, env);
+    const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + record.id, {}, env);
     expect(page.status).toBe(200);
     return miniDocument(await page.text());
   }

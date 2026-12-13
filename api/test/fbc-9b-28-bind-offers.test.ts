@@ -134,7 +134,10 @@ describe("saved offer and section bindings", () => {
       ["+ Traffic split", "/admin/leadgen/auction/new"],
     ]);
     const table = block("Columns");
-    expect(table.querySelectorAll("th").map(th => th.textContent)).toEqual(["Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check"]);
+    expect(table.querySelectorAll("th").map(th => th.textContent)).toEqual([
+      "Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check",
+      "Impressions", "Clicks", "Redirect clicks", "CTR", "Conversions", "CVR", "Revenue", "RPC", "RPM",
+    ]);
     expect(table.querySelector('tr[data-offer-kind="product"] a')?.getAttribute("href")).toBe("/admin/leadgen/" + route);
   });
 

@@ -88,7 +88,7 @@ it("mounts immediately before the old issues list only in V2 and preserves the f
   vi.stubGlobal("__LG_DYN_LANES_OFF__", true);
   __resetDynamicRegistryForTests();
   const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url));
-  expect(Buffer.from(await page(db, "/admin/leadgen/sections/new")).equals(golden)).toBe(true);
+  expect(Buffer.from(await page(db, "/admin/leadgen/sections/new?inspector=1")).equals(golden)).toBe(true);
 });
 
 function slice(script: string, start: string, end: string) {
@@ -140,7 +140,7 @@ it("opens a dead end’s exact part and Action tab, and links other screens with
   const link = ui.row("raw_code").querySelector("a")!;
   const target = new URL(link.getAttribute("href")!, "https://studio.test");
   expect(target.pathname).toBe("/admin/leadgen/sections/" + other.public_id + "/edit");
-  expect(Object.fromEntries(target.searchParams)).toEqual({ inspector: "2", q: "other", tab: "content", quote_id: quote.public_id });
+  expect(Object.fromEntries(target.searchParams)).toEqual({ q: "other", tab: "content", quote_id: quote.public_id });
   expect(link.fire("click").defaultPrevented).toBe(false);
   expect((await rows(dead, "")).every(row => row.section === dead.public_id)).toBe(true);
   expect(db.prepare("SELECT total_changes() AS n").get()).toEqual(writes);

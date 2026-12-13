@@ -46,22 +46,23 @@ export const module: StudioModule = {
   region: "left",
   html: ctx => `<section class="studio-outline" aria-label="Outline"${ctx.quoteId ? ` data-outline-quote="${Number(ctx.quoteId)}"` : ""}>
     <div data-outline-identity></div>
-    <header><h3><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Outline</button></h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
+    <header><h3><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Outline</button></h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip hidden role="status" title="Checking…">Checking…</span></header>
     <p data-outline-general hidden></p>
     <div class="studio-outline-tools" role="group" aria-label="Part">
-      <button type="button" data-outline-act="undo" aria-label="Undo">↶ Undo</button>
-      <button type="button" data-outline-act="redo" aria-label="Redo">↷ Redo</button>
+      <button type="button" data-outline-act="undo" aria-label="Undo" title="Undo">↶</button>
+      <button type="button" data-outline-act="redo" aria-label="Redo" title="Redo">↷</button>
+      <details class="builder-menu"><summary aria-label="Part actions" title="Part actions">⋯</summary><div class="builder-pop">
       <button type="button" data-outline-act="duplicate">Duplicate</button>
       <details data-outline-group><summary>Group</summary><fieldset><legend>Group as</legend>
-        <button type="button" data-outline-wrap="Stack">Stack</button>
-        <button type="button" data-outline-wrap="CardPanel">Card</button>
-        <button type="button" data-outline-wrap="GridContainer">Grid</button>
-        <button type="button" data-outline-wrap="Columns">Columns</button>
+        <button type="button" data-outline-wrap="Stack" title="Group → Stack">Stack</button>
+        <button type="button" data-outline-wrap="CardPanel" title="Group → Card panel">Card</button>
+        <button type="button" data-outline-wrap="GridContainer" title="Group → Grid">Grid</button>
+        <button type="button" data-outline-wrap="Columns" title="Group → Columns">Columns</button>
       </fieldset></details>
       <button type="button" data-outline-act="ungroup">Ungroup</button>
-      <select data-outline-move-into aria-label="Move into a group"><option value="">Move into a group</option></select>
+      <select data-outline-move-into aria-label="Move into a group" title="Move into… Choose a container"><option value="">Move into a group</option></select>
       <button type="button" data-outline-act="move-out">Move out of the group</button>
-      <button type="button" data-outline-act="delete">Delete</button>
+      <button type="button" data-outline-act="delete">Delete</button></div></details>
     </div>
     <div class="studio-outline-tools" data-outline-screen-tools role="group" aria-label="Screen" hidden>
       <label>Screen name <input class="form-input" type="text" data-outline-screen-name></label>
@@ -93,6 +94,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-row]{display:block;margin-inline-start:20px;max-width:calc(100% - 20px)}
     .studio-outline [data-outline-handle]{position:absolute;inset-inline-start:0;top:0;width:18px;line-height:24px;text-align:center;color:${STUDIO_COLOR.mutedLabel};user-select:none}
     .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
+    .studio-outline [data-outline-path] [data-outline-handle][draggable="true"]{touch-action:none}
     .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
@@ -137,7 +139,7 @@ export const module: StudioModule = {
     quoteId = quoteId || (editor && editor.getAttribute('data-lg-quote-id')) || parts.closest('.studio-outline').getAttribute('data-outline-quote');
     var structure = null;
     var drag = null, hint = null;
-    var screenContext = null, selectedPageId = null, screenWrite = null;
+    var screenContext = null, selectedPageId = null, screenWrite = null, sectionSelected = false;
     var screenTools = root.querySelector('[data-outline-screen-tools]');
     var screenName = screenTools.querySelector('[data-outline-screen-name]');
     ${outlineSettingsScript}
@@ -266,16 +268,39 @@ export const module: StudioModule = {
       el.setAttribute('title', text);
       return el;
     }
-    function addHandle(parent, label, kind, movable) {
+    // Use the type mark itself as the drag handle. Keep counts outside the
+    // editable name so renaming or refreshing a value never copies the count.
+    function typeMark(kind, node, label) {
+      if (kind === 'screen') return '▤';
+      if (kind === 'section') return '▭';
+      if (kind === 'view') return label.getAttribute('data-outline-view') === 'part-answers-table' ? '▦' : '◌';
+      var type = node.type;
+      var role = node.props && node.props.role;
+      if (role === 'heading' || type === 'QuestionHeadline' || node.bind === 'section_headline') return 'T';
+      if (type === 'Subheadline' || node.bind === 'section_subheadline') return 't';
+      if (role === 'legal' || type === 'LegalNote' || type === 'FooterBar') return '§';
+      if (Array.isArray(node.choices) || /Answer|Choice|Dropdown/.test(type)) return '▦';
+      if (/Image|Logo|Picture/.test(type)) return '▧';
+      if (/Button/.test(type)) return '→';
+      if (/Text|Label|Kicker|Note/.test(type)) return 't';
+      return node.children ? '▭' : '◇';
+    }
+    function addHandle(parent, label, kind, movable, node) {
       label.setAttribute('data-outline-row', kind);
       if (label.tagName === 'SPAN') label.setAttribute('tabindex', '0');
       var grip = document.createElement('span');
       grip.setAttribute('data-outline-handle', '');
       grip.setAttribute('aria-hidden', 'true');
       grip.setAttribute('draggable', movable ? 'true' : 'false');
-      if (movable) grip.setAttribute('title', 'Drag to move ' + label.textContent);
-      grip.textContent = '⋮⋮';
+      if (movable) grip.setAttribute('title', 'Drag to move ' + label.textContent + (kind === 'part' ? ' or press Alt + ↑ / ↓' : ''));
+      grip.textContent = typeMark(kind, node, label);
       parent.appendChild(grip);
+      if (node && Array.isArray(node.choices)) {
+        var count = document.createElement('span');
+        count.setAttribute('data-outline-count', '');
+        count.textContent = '· ' + node.choices.length;
+        parent.appendChild(count);
+      }
     }
     function offerPopup(content) {
       var found = false;
@@ -324,13 +349,13 @@ export const module: StudioModule = {
           paintValueWords(label, words, node);
           valueRows.push({ label: label, text: words, node: node });
         }
-        label.setAttribute('aria-keyshortcuts', 'Enter');
+        label.setAttribute('aria-keyshortcuts', entry && node.question_id ? 'Enter Alt+ArrowUp Alt+ArrowDown' : 'Enter');
         if (!entry) {
           row.setAttribute('data-outline-kept', '');
           label.setAttribute('aria-label', label.textContent + ' (kept, read-only settings)');
         }
         row.appendChild(label);
-        addHandle(row, label, 'part', entry && node.question_id);
+        addHandle(row, label, 'part', entry && node.question_id, node);
         (rowsByPath[path] || (rowsByPath[path] = [])).push(row);
         if (node.question_id) {
           row.setAttribute('data-outline-qid', node.question_id);
@@ -384,7 +409,8 @@ export const module: StudioModule = {
         } else {
           var link = document.createElement('a');
           link.textContent = name || 'Section';
-          link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(id) + '/edit?quote_id=' + encodeURIComponent(quoteId) + '&inspector=2');
+          link.setAttribute('title', link.textContent);
+          link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(id) + '/edit?quote_id=' + encodeURIComponent(quoteId));
           item.appendChild(link);
           addHandle(item, link, 'section', false);
         }
@@ -684,6 +710,7 @@ export const module: StudioModule = {
       return id && structure && structure.funnels.find(function (f) { return f.public_id === id; });
     }
     function selectScreenContext(row) {
+      sectionSelected = !!(row && row.hasAttribute('data-outline-current-section'));
       var screen = row && row.getAttribute('data-outline-row') === 'screen' && row.closest('[data-outline-screen]');
       selectedPageId = screen ? screen.getAttribute('data-outline-screen') : null;
       screenContext = screen ? funnelFor(row) : null;
@@ -695,6 +722,11 @@ export const module: StudioModule = {
       return screenContext ? screenContext.active_variant_pages.findIndex(function (p) { return p.page_id === selectedPageId; }) : -1;
     }
     function syncScreenControls() {
+      Array.prototype.forEach.call(parts.querySelectorAll('[data-outline-current-section]'), function (section) {
+        if (sectionSelected) section.setAttribute('data-outline-selected', '');
+        else section.removeAttribute('data-outline-selected');
+        section.setAttribute('aria-pressed', String(sectionSelected));
+      });
       var item = selectedScreen();
       var heading = item && item.querySelector('[data-outline-row="screen"]');
       var previous = parts.querySelector('[data-outline-row="screen"][data-outline-selected]');
@@ -1065,7 +1097,14 @@ export const module: StudioModule = {
       if (hint) hint.item.removeAttribute('data-outline-drop');
       hint = null;
     }
-    function clearDrag() { clearHint(); drag = null; }
+    function clearDrag() {
+      if (drag && drag.pointer != null && parts.hasPointerCapture(drag.pointer)) parts.releasePointerCapture(drag.pointer);
+      clearHint();
+      drag = null;
+    }
+    function partDrag(label) {
+      return { kind: 'part', id: label.parentNode.getAttribute('data-outline-qid'), path: label.closest('li').getAttribute('data-outline-path') };
+    }
     function landing(item, mode, y) {
       if (!item) return null;
       var label = item.querySelector('[data-outline-row]');
@@ -1104,6 +1143,7 @@ export const module: StudioModule = {
     }
     function dropItem(target) { return target.closest(drag.kind === 'screen' ? '[data-outline-screen]' : 'li'); }
     parts.addEventListener('dragstart', function (event) {
+      if (drag && drag.pointer != null) { event.preventDefault(); return; }
       clearDrag();
       var handle = event.target.closest('[data-outline-handle]');
       if (!handle || handle.getAttribute('draggable') !== 'true') { event.preventDefault(); return; }
@@ -1112,7 +1152,7 @@ export const module: StudioModule = {
         if (screenWrite) { event.preventDefault(); return; }
         drag = { kind: kind, id: item.getAttribute('data-outline-screen'), funnel: funnelFor(item) };
       } else {
-        drag = { kind: kind, id: label.parentNode.getAttribute('data-outline-qid'), path: item.getAttribute('data-outline-path') };
+        drag = partDrag(label);
       }
       selectRow(label);
       if (event.dataTransfer) {
@@ -1120,17 +1160,20 @@ export const module: StudioModule = {
         event.dataTransfer.setData('application/x-lg-outline', kind);
       }
     });
-    parts.addEventListener('dragover', function (event) {
-      if (!drag) return;
-      var place = landing(dropItem(event.target), null, event.clientY);
-      if (!place) { clearHint(); return; }
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    function preview(item, y) {
+      var place = landing(item, null, y);
+      if (!place) { clearHint(); return false; }
       if (!hint || hint.item !== place.item || hint.mode !== place.mode) {
         clearHint();
         hint = { item: place.item, mode: place.mode };
         hint.item.setAttribute('data-outline-drop', hint.mode);
       }
+      return true;
+    }
+    parts.addEventListener('dragover', function (event) {
+      if (!drag || !preview(dropItem(event.target), event.clientY)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     });
     parts.addEventListener('dragleave', function (event) {
       var next = event.relatedTarget;
@@ -1140,10 +1183,14 @@ export const module: StudioModule = {
     parts.addEventListener('drop', function (event) {
       if (!drag) return;
       event.preventDefault();
-      var item = dropItem(event.target);
+      dropAt(dropItem(event.target), event.clientY);
+    });
+    function dropAt(item, y) {
       // Recheck the displayed boundary on today's model. A drop without a
       // preview, or a drop on a different row, must never guess a destination.
-      var place = hint && item === hint.item && landing(item, hint.mode, event.clientY);
+      move(hint && item === hint.item && landing(item, hint.mode, y));
+    }
+    function move(place) {
       var source = drag;
       clearDrag();
       if (!place) return;
@@ -1160,7 +1207,42 @@ export const module: StudioModule = {
         dest.splice(place.to, 0, ref.node);
         changed(ref.node.question_id);
       }
+    }
+
+    // Keep part reordering inside the outline, without waiting for an OS drag
+    // session. Native drops still support screen handles and older browsers.
+    function pointerItem(event) {
+      var target = document.elementFromPoint(event.clientX, event.clientY);
+      return target && parts.contains(target) ? target.closest('[data-outline-path]') : null;
+    }
+    parts.addEventListener('pointerdown', function (event) {
+      if (drag || !event.isPrimary || event.button !== 0 || !parts.setPointerCapture) return;
+      var handle = event.target.closest('[data-outline-handle][draggable="true"]');
+      var label = handle && outlineRow(handle);
+      if (!label || label.getAttribute('data-outline-row') !== 'part') return;
+      event.preventDefault();
+      parts.setPointerCapture(event.pointerId);
+      drag = partDrag(label);
+      drag.pointer = event.pointerId;
     });
+    parts.addEventListener('pointermove', function (event) {
+      if (drag && drag.pointer === event.pointerId) preview(pointerItem(event), event.clientY);
+    });
+    parts.addEventListener('pointerup', function (event) {
+      if (drag && drag.pointer === event.pointerId) dropAt(pointerItem(event), event.clientY);
+    });
+    function cancelPointer(event) {
+      if (drag && drag.pointer === event.pointerId) clearDrag();
+    }
+    parts.addEventListener('pointercancel', cancelPointer);
+    parts.addEventListener('lostpointercapture', cancelPointer);
+    document.addEventListener('keydown', function (event) {
+      if (drag && drag.pointer != null && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        clearDrag();
+      }
+    }, true);
     tools.addEventListener('click', function (event) {
       var button = event.target.closest('[data-outline-act], [data-outline-wrap]');
       if (!button || button.disabled) return;
@@ -1236,6 +1318,20 @@ export const module: StudioModule = {
       }
       if (event.defaultPrevented) return;
       var row = outlineRow(target);
+      if (row && row === target && row.getAttribute('data-outline-row') === 'part' && !drag &&
+          event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+        event.preventDefault();
+        event.stopPropagation();
+        var item = row.closest('li'), up = key === 'ArrowUp';
+        var id = row.parentNode.getAttribute('data-outline-qid');
+        if (!id) return;
+        var occurrence = rowsById[id].indexOf(row.parentNode);
+        drag = partDrag(row);
+        move(landing(up ? item.previousElementSibling : item.nextElementSibling, up ? 'before' : 'after', 0));
+        var moved = rowsById[id] && rowsById[id][occurrence];
+        if (moved) moved.querySelector('[data-outline-row]').focus();
+        return;
+      }
       if (key === 'Enter' && row && row === target && row.getAttribute('data-outline-row') === 'part' &&
           !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();
@@ -1384,7 +1480,7 @@ export const module: StudioModule = {
     }
     function syncTopChip() {
       if (!topChip) return;
-      topChip.textContent = chip.textContent;
+      topChip.textContent = 'Check' + (Number(chip.getAttribute('data-issue-count')) ? ' · ' + chip.getAttribute('data-issue-count') : '');
       topChip.setAttribute('title', chip.textContent);
       topChip.setAttribute('data-issue-count', chip.getAttribute('data-issue-count'));
     }

@@ -66,7 +66,7 @@ async function openEditor(record: ThemeRecord & ThemeRecordDyn = theme) {
   const { kv } = makeKvStub();
   const bindings = { ...sqliteEnv(db), CACHE: kv };
   await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [record.id]: record }));
-  const page = await admin.request("/admin/leadgen/themes?theme=" + record.id, {}, bindings);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + record.id, {}, bindings);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const form = document.querySelector('form[data-tm-dyn="motion"]')!;

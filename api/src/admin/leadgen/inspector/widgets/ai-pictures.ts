@@ -64,7 +64,7 @@ export function renderAiPictures(aiImageAvailable = false): string {
   const entry = CATALOGUE.find(item => item.id === "fn-ai-pictures")!;
   const contents: Record<string, string> = {
     Create: `<label class="form-label" for="lg-media-ai-prompt">Describe the picture once</label>
-      <textarea class="form-input" id="lg-media-ai-prompt" rows="3" maxlength="1000" placeholder="For example, a waist-up portrait in soft studio light"${aiImageAvailable ? "" : " disabled"}></textarea>
+      <textarea class="form-input" id="lg-media-ai-prompt" rows="3" maxlength="1000" placeholder="Describe the image to generate…"${aiImageAvailable ? "" : " disabled"}></textarea>
       <div class="form-label">How many</div>
       <div role="group" aria-label="How many">
         <button type="button" class="btn btn-sm btn-outline" data-ai-one>One picture</button>
@@ -109,8 +109,8 @@ export function renderAiPictures(aiImageAvailable = false): string {
     "Size and crop": cropHtml,
     "Upload and library": `<div class="form-label">Add a picture</div>
       <div class="studio-pair" role="group" aria-label="Add a picture">
-        <button type="button" class="btn btn-sm btn-secondary" data-ai-upload>Upload</button>
-        <button type="button" class="btn btn-sm btn-secondary" data-picture-library>Library</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-ai-upload title="Upload an image">Upload</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-picture-library title="Choose from the Media library">Library</button>
         <button type="button" class="btn btn-sm btn-secondary" data-ai-create${aiImageAvailable ? "" : " disabled"}>Create with AI</button>
       </div>
       <input type="file" id="lg-media-upload-file" accept="image/*" multiple aria-label="Upload pictures" hidden>
@@ -1576,6 +1576,8 @@ registerInspectorWidget({
         return el.getAttribute('data-choice-field') === target;
       })[0];
       if (field && field !== event.target) {
+        var details = field.closest('[data-answer-more]');
+        if (details) details.open = true;
         field.focus();
         if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
       }

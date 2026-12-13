@@ -206,6 +206,18 @@ describe("Inspector binding", () => {
     expect(validateSectionContent({ components: [node(result.record as Part)] }).errors).toEqual([]);
   });
 
+  it("Inherit clears only Text alignment and prunes the look only when empty", () => {
+    const id = "part-text/style/alignment";
+    expect(spec.bindings[id]).toMatchObject({ owner: "part", path: "props.dyn.text_look.align", absentOption: "Inherit" });
+    expect(edit(body({ size: "large", align: "right" }), id, "Inherit")).toEqual({
+      changed: true, paths: ["props.dyn.text_look.align"], record: body({ size: "large" }),
+    });
+    expect(edit(body({ align: "center" }), id, "Inherit")).toEqual({
+      changed: true, paths: ["props.dyn", "props.dyn.text_look", "props.dyn.text_look.align"], record: body(),
+    });
+    expect(edit(body(), id, "Inherit")).toEqual({ changed: false, paths: [], record: body() });
+  });
+
   it("the absent option removes the stored value (Role, Extra small, Theme: Brand)", () => {
     expect(edit(body({ size: "large" }), "part-text/style/size", "Role").paths).toEqual(["props.dyn.text_look.size"]);
     expect(edit(body({ size: "large" }), "part-text/style/size", "Role").record).not.toHaveProperty("props.dyn.text_look.size");

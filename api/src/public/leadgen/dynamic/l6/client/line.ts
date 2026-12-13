@@ -1,3 +1,4 @@
+import { fixedPointLabels } from "../line-labels";
 import { registerDrawer, visualRoot, type VisualCtx } from "./core";
 import { drawLineExtras, drawPointBubble, linePointIndex, popIn, zoneStart } from "./line-extras";
 
@@ -413,7 +414,7 @@ registerDrawer("line", ctx => {
   const axis = ctx.chart?.axis_labels ?? (ctx.props.axis_ticks?.weeks ? "weeks" : "months");
   const fixed = ctx.chart?.fixed_labels;
   if (fixed?.trim()) {
-    const ticks = fixed.split(/\r?\n/);
+    const ticks = fixedPointLabels(fixed);
     points.forEach(({ x }, i) => {
       const caption = ctx.text(ticks[i]).trim();
       if (caption) label(x, axisBaseline, caption, i === 0 ? "start" : i === points.length - 1 ? "end" : "middle");
