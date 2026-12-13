@@ -80,6 +80,8 @@ function completedConfig(adapter: ConnectionAdapter): JsonObject {
     config.approved_origins = ["https://source.example.test"];
   } else if (adapter === "managed_email") {
     config.allowed_sender_domains = ["reports.example.test"];
+  } else if (adapter === "gmail_inbox") {
+    config.label_name = "Partner reports";
   } else if (adapter === "google_sheets") {
     config.spreadsheet_id = "spreadsheet-1";
     config.worksheet_id = "worksheet-1";
@@ -182,7 +184,7 @@ function runNativeCoreValidation(input: {
 // CONVERSIONS CORE CHECKOUT (Core is a separate repo; CI checks out only this
 // one). What those skips cost: each runs the CMS connection catalog against
 // Core's REAL generated admin-contracts.v1.json schema and Core's REAL
-// request/connection-repository validators in a child process — the 13 adapters
+// request/connection-repository validators in a child process — the 14 adapters
 // with their defaults and editable paths, every documented UI draft being
 // accepted by Core, and the write-only credential allowlist. Nothing in this
 // repo can substitute: the claim IS agreement with the other side. Assertions
@@ -191,15 +193,15 @@ function runNativeCoreValidation(input: {
 // pure in-repo catalog behaviour and is deliberately NOT guarded — it must keep
 // running everywhere.
 describe("Connections UI/Core closed-contract parity", () => {
-  it.skipIf(!HAS_CONVERSIONS_CORE)("keeps all 13 UI adapters, defaults, and editable paths inside the exact Core schema", () => {
+  it.skipIf(!HAS_CONVERSIONS_CORE)("keeps all 14 UI adapters, defaults, and editable paths inside the exact Core schema", () => {
     const contracts = JSON.parse(readFileSync(
       resolve(CORE_ROOT, "packages/contracts/generated/admin-contracts.v1.json"),
       "utf8",
     )) as AdminContractsFile;
     const createSchema = contracts.body_contracts["connections-create-request"];
     const branches = createSchema?.properties?.config?.oneOf;
-    expect(CONNECTION_ADAPTERS).toHaveLength(13);
-    expect(branches).toHaveLength(13);
+    expect(CONNECTION_ADAPTERS).toHaveLength(14);
+    expect(branches).toHaveLength(14);
 
     for (const definition of CONNECTION_ADAPTERS) {
       const branch = branches?.find(
@@ -246,7 +248,7 @@ describe("Connections UI/Core closed-contract parity", () => {
         currency: "USD",
       }));
     expect(runNativeCoreValidation({ bodies, credentials: [] })).toEqual({
-      bodyCount: 13,
+      bodyCount: 14,
       credentialCount: 0,
       result: "PASS",
     });
@@ -408,7 +410,7 @@ describe("Connections UI/Core closed-contract parity", () => {
     });
     expect(runNativeCoreValidation({ bodies: [], credentials })).toEqual({
       bodyCount: 0,
-      credentialCount: 78,
+      credentialCount: 84,
       result: "PASS",
     });
   });

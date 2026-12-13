@@ -800,7 +800,7 @@ export function publishChecklist(previews: Readonly<Record<string, Item | undefi
 
 // ---- Run now and schedule (pulled sources) ----
 
-const PULLED_ADAPTERS = new Set<string>(["generic_api", "managed_email", "google_sheets", "microsoft_excel", "internal_clickhouse"]);
+const PULLED_ADAPTERS = new Set<string>(["generic_api", "managed_email", "gmail_inbox", "google_sheets", "microsoft_excel", "internal_clickhouse"]);
 
 /** True for a source we fetch on a schedule (not one the partner pushes to us). */
 export function isPulledSource(connection: Item | undefined): boolean {
