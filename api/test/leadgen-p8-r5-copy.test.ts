@@ -1153,6 +1153,12 @@ describe("P8-6 Q10-A — a container-prop save error speaks the words the Studio
       what: "CardPanel padding",
       node: { type: "CardPanel", props: { padding: "enormous" } },
       path: ".props.padding",
+      list: "None, Small, Medium or Large",
+    },
+    {
+      what: "Stack padding",
+      node: { type: "Stack", props: { padding: "enormous" } },
+      path: ".props.padding",
       list: "Small, Medium or Large",
     },
     {
@@ -1182,7 +1188,7 @@ describe("P8-6 Q10-A — a container-prop save error speaks the words the Studio
   }
 
   it("every registered vocabulary is spoken — no driven sentence still dumps a bare token list", () => {
-    // The class-level assertion: across all 14 cases, no sentence may consist
+    // The class-level assertion: across all 15 cases, no sentence may consist
     // of the abbreviated storage tokens the operator never sees on screen.
     const TOKEN_DUMPS = [
       "xs, s, m, l or xl",
@@ -1195,18 +1201,19 @@ describe("P8-6 Q10-A — a container-prop save error speaks the words the Studio
       "none, sm, md, lg or xl",
       "sm, md, lg or xl",
       "s, m or l",
+      "none, s, m or l",
       "card, wash, ghost, page or primary",
       "primary, accent or wash",
       "gap or line",
     ];
     const spoken = CASES.map((c) => containerEnumSentenceList(c.node, c.path));
-    expect(spoken.length, "vocabularies driven through the real validator").toBe(14);
+    expect(spoken.length, "vocabularies driven through the real validator").toBe(15);
     const dumps = spoken.filter((s) => TOKEN_DUMPS.includes(s));
     expect(dumps, `raw token dump(s) still reaching the operator: ${dumps.join(" | ")}`).toEqual([]);
   });
 
   it("image_fit stays on the fallback ON PURPOSE — its control's words are the value plus an explanation", () => {
-    // The 15th vocabulary. renderImageFitControl DOES label its options, but
+    // The 16th vocabulary. renderImageFitControl DOES label its options, but
     // as "Cover — fill the card, may crop": the head word differs from the
     // stored value by CAPITALISATION only (the exclusion theme.ts/frames.ts
     // label maps already apply) and splicing the explanatory tail into a

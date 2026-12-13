@@ -6,4 +6,4 @@ export function isTextSizePx(value: unknown): value is number {
   return typeof value === "number" && value >= TEXT_SIZE_PX.min && value <= TEXT_SIZE_PX.max;
 }
 
-export const TEXT_WEIGHTS = { regular: 400, semi_bold: 600, bold: 700, extra_bold: 800, black: 900 } as const;
+export const TEXT_WEIGHTS = { light: 300, regular: 400, semi_bold: 600, bold: 700, extra_bold: 800, black: 900 } as const;

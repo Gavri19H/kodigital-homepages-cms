@@ -246,6 +246,41 @@ describe("inspector catalogue conformance", () => {
     expect(problems).toContainEqual(expect.objectContaining({ check: 7, message: expect.stringContaining("Section 81") }));
     expect(problems).toContainEqual(expect.objectContaining({ check: 2, lane: "3", control: extra }));
   });
+
+  it("Y2 checks the exact cleared paths on a Walk offer, picture and group, including optional parents", () => {
+    const rows: { id: number; content_json: string }[] = JSON.parse(readFileSync(
+      new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url), "utf8"));
+    const component = (id: number, type: string) =>
+      JSON.parse(rows.find(row => row.id === id)!.content_json).components.find((node: LeadgenComponentNode) => node.type === type);
+    const addon = component(102, "Checkout");
+    const group = component(113, "Stack");
+    const picture = component(94, "ImageBlock");
+    const offer = (look: object) => ({ ...addon, props: { ...addon.props, plan_cards_look: look } });
+    const input = real([offer({ badge_colour: "own_ffedd5" }), offer({ badge_colour: "own_ffedd5", hide_zero_decimals: true }),
+      { ...group, props: { ...group.props, gap_px: 59 } },
+      { ...picture, props: { ...picture.props, dyn: { picture: { desktop_height_px: 320 } } } },
+    ].map(node => ({ content_json: JSON.stringify({ components: [node] }) })));
+    expectGreen(input);
+
+    // A clear must report the empty parent when it goes away and leave a nonempty one intact.
+    const collect = binder.collect;
+    vi.spyOn(binder, "collect").mockImplementation((...args) => {
+      const result = collect(...args);
+      const key = "props.plan_cards_look";
+      if (!result.paths.includes(key + ".badge_colour")) return result;
+      if (result.paths.includes(key)) return { ...result, paths: result.paths.filter(path => path !== key) };
+      const node = result.record as LeadgenComponentNode;
+      const look = node.props?.plan_cards_look as Record<string, unknown> | undefined;
+      if (!look?.badge_colour && look?.hide_zero_decimals) {
+        return { ...result, record: { ...node, props: { ...node.props, plan_cards_look: {} } } };
+      }
+      return result;
+    });
+    expect(checkConformance(input)).toEqual([
+      expect.objectContaining({ check: 7, control: "part-addon-offer/style/badge-colour", message: expect.stringContaining("expected paths") }),
+      expect.objectContaining({ check: 7, control: "part-addon-offer/style/badge-colour", message: expect.stringContaining("expected record") }),
+    ]);
+  });
 });
 
 describe.skipIf(skipLiveCopy)("inspector conformance on the live section copy", () => {

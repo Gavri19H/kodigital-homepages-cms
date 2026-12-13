@@ -1,5 +1,12 @@
 import { ownColourHex, type OwnColour } from "../../designs/colour";
 
+export interface PopupSheet {
+  font?: "lexend" | "roboto" | "poppins";
+  backdrop_ms?: number;
+  enter_ms?: number;
+  exit_ms?: number;
+}
+
 export type PopupTrigger =
   | { kind: "after_answer"; question?: string; value?: string | number | boolean }
   | { kind: "leave" }

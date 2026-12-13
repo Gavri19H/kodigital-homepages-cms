@@ -1,5 +1,6 @@
 // Helpers shared by the parts-layout entries (moved verbatim from spec/parts-layout.ts by S0). Integrator-only:
 // a slice overrides a helper's output in its own spec/layout/<entry>.ts instead of editing this file.
+import { contentField, localColour } from "../content/fields";
 import { KEYS_6A } from "../../../../../public/leadgen/dynamic/keys/6a";
 import { L3_CONTAINER_TYPES } from "../../../../../public/leadgen/dynamic/l3/options";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
@@ -59,7 +60,7 @@ export const corners = {
 };
 
 // The display groups "Show the parts as" switches between (dynamic/l3/container.ts:777–783 turns the others off).
-export const rankedFields = ["ranked", "colour_by_position", "bar_behind_label", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
+export const rankedFields = ["ranked", "colour_by_position", "rank_colours", "bar_behind_label", "tap_order", "tap_rows"].map(field => "props.dyn.limit." + field);
 
 export const modeGroups: Record<string, readonly string[]> = {
   List: ["props.dyn.steps", "props.dyn.over_picture", "props.dyn.scratch", ...rankedFields],
@@ -120,6 +121,12 @@ export function containerBindings(entry: ContainerEntry, type: ContainerType): R
     : [entry + "/content/parts-inside"];
   const limit = { min: 1, max: 50, step: 1 };
   return {
+    ...Object.fromEntries([1, 2, 3, 4, 5].map(n => [
+      entry + "/content/settings-for-the-chosen-way/rank-" + n + "-colour",
+      contentField("1" + n, {
+        ...localColour, forTypes: [type],
+      }),
+    ])),
     [children[0]]: { kind: "widget", widget: "list", covers: children, owns: [], config: { mode: "children" } },
     [entry + "/content/settings-for-the-chosen-way/ranked-list-bar-behind-each-label"]: {
       kind: "scalar", owner: "part", forTypes: [type], key: "KR7-K7-29",

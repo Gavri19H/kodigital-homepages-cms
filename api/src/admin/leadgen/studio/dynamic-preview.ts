@@ -31,13 +31,13 @@ function productsFor(answer: OfferAnswer, props: Checkout) {
   return props.products ? [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []) : addons;
 }
 
-function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string) {
+function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part) {
   const products = productsFor(answer, props);
   const picked = pickedProduct(products, props, version, undefined);
   if (!picked) return;
-  const money = (cents: number) => formatMoney(cents, answer.currency);
+  const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
   return renderPricedCheckout(props, {
-    picked: picked.key, version,
+    picked: picked.key, version, theme, deferMedia,
     products: products.map(product => {
       const price = productPrice(answer, product);
       const unit = (cents: number) => money(perUnit(cents, product.interval, props.mode === "one_tap" ? "total" : props.price_shown));
@@ -106,10 +106,10 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
     return offers.get(id);
   }
   for (const props of checkouts) await load(props.source);
-  function checkout(part: Part) {
+  function checkout(part: Part, theme?: Part) {
     const { props } = projectCheckout(part);
     const answer = props.source && offers.get(key(props.source) ?? "");
-    return answer && pricedCheckout(props, answer, version);
+    return answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme);
   }
 
   const chartAnswers: Record<string, unknown> = Object.create(null);

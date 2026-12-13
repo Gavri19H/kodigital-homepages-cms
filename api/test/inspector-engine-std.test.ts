@@ -32,11 +32,11 @@ const width = "Width in its row";
 const nudge = "Fine-tune position (up to 48 px each way)";
 const pullUp = "Pull up over the part above";
 const space = "Space above and below (overrides the section gap)";
-const motion = ["How it appears", "Starts", "Extra wait before it starts", "Keeps drawing attention"];
+const motion = ["How it appears", "Starts", "Extra wait before it starts", "Keeps drawing attention", "Pulse period"];
 const counts: Record<string, number> = {
   // contract Button "Width in its row", L1-11r
   "Part id": 59, "Raw part data": 59, [width]: 59, [nudge]: 59, [pullUp]: 59, [space]: 59,
-  "How it appears": 56, "Starts": 56, "Extra wait before it starts": 56, "Keeps drawing attention": 55,
+  "How it appears": 56, "Starts": 56, "Extra wait before it starts": 56, "Keeps drawing attention": 55, "Pulse period": 1,
   "Show when": 59, "Name in reports": 59,
 };
 
@@ -69,13 +69,18 @@ function claimedIds(bindings: Readonly<Record<ControlId, Binding>>): string[] {
 }
 
 const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.readOnly && !entry.inside);
-// Choice draws the complete STD set, including the five-option appearance control.
+// Choice draws the shared controls. Only Button offers a custom Pulse period.
 const choice = parts.find(entry => entry.id === "part-choice")!;
-const sharedForms = new Map(fields(choice.controls)
+const button = parts.find(entry => entry.id === "part-button")!;
+const period = fields(button.controls).find(control => control.id === "part-button/animation/pulse-period")!;
+const sharedForms = new Map([...fields(choice.controls), period]
   .filter(control => Object.hasOwn(counts, control.label)).map(control => [control.label, control]));
 
 function matchesSharedForm(control: CatalogueControl): boolean {
   const form = sharedForms.get(control.label);
+  if (control.id === "part-create-account/animation/how-it-appears") {
+    return control.t === "chips" && JSON.stringify(options(control)) === JSON.stringify(options(form!).filter(label => label !== "Fade down"));
+  }
   return form?.t === control.t && JSON.stringify(options(form)) === JSON.stringify(options(control));
 }
 

@@ -65,6 +65,11 @@ function bubbleLook(ctx: VisualCtx) {
 
 export function drawPointBubble(ctx: VisualCtx, words: SVGElement, edge: string, pointY: number, labelY: number) {
   const look = bubbleLook(ctx);
+  const tag = ctx.effects?.lineColour(ctx.chart?.point_tag_colour);
+  if (tag) {
+    look.background = edge = tag;
+    look.radius = 4;
+  }
   const group = words.appendChild(ctx.svg("g", { "data-lg-dyn-line-point-bubble": "", fill: look.ink }));
   const body = group.appendChild(ctx.svg("rect", { rx: look.radius, fill: look.background, stroke: edge }));
   const arrow = group.appendChild(ctx.svg("path", { fill: look.background, stroke: edge, "stroke-linejoin": "round" }));

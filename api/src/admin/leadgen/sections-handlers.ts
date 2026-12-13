@@ -59,7 +59,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // the store — this handler only reads it, never writes).
 import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem, type ThemeRecord } from "../../public/leadgen/designs/theme";
 import {
-  dynRoleVarsCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
+  dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
 } from "../../public/leadgen/designs/theme-dyn";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
@@ -2732,7 +2732,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant);
   if (drawing) {
     nodes = drawing.nodes;
-    if (body.runtime !== true) sectionCtx.studio_checkout = drawing.checkout;
+    if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
   }
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
@@ -2973,7 +2973,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes)) +
-      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector),
+      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector) +
+      // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
+      (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
+        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : ""),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

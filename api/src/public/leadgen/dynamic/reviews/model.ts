@@ -1,3 +1,4 @@
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { isPendingMediaRef } from "../../../view-models/media-url";
 import { showAsOption, type ShowAsOptions } from "../l3/options";
 import { RATING_STARS } from "../l6/rating";
@@ -10,7 +11,7 @@ const OPTIONAL_TEXT_LIMITS = { date: 40, country: 80 } as const;
 const REVIEW_FIELDS = ["stars", "text", "name", "photo_letter", "date", "country", "verified_tag"] as const;
 // R6-P11 (keys/r6-p11.ts KR6-P11-01..04): show_at_most, long_text, corners and phone_swipe are absent by default.
 const PART_KEYS = new Set(["reviews", "fields", "order", "stars_shown", "layout", "name_place", "card", "columns_desktop", "dyn",
-  "show_at_most", "long_text", "corners", "phone_swipe"]);
+  "show_at_most", "long_text", "corners", "phone_swipe", "star_colour", "star_place", "star_style"]);
 // K7a-23: a review's own Show when rule (shared/part-rule.ts shape, checked like a Visual bar's rule).
 const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified", "conditional"]);
 export const REVIEW_CORNERS = ["square", "rounded", "pill"] as const;
@@ -38,6 +39,9 @@ export interface ReviewsProps {
   fields?: ReviewField[];
   order?: "as_listed" | "shuffled";
   stars_shown?: boolean;
+  star_colour?: FunnelColour;
+  star_place?: "inline";
+  star_style?: "unboxed";
   layout?: "stack" | "carousel" | "grid";
   name_place?: "under_text" | "above_photo";
   card?: "plain" | "outline" | "filled";
@@ -220,6 +224,12 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     if (order === "as_listed" || order === "shuffled") result.order = order;
     else issue("props.order", "Choose As listed or Shuffled for each visitor.");
   }
+  if (isFunnelColour(props.star_colour)) result.star_colour = props.star_colour;
+  else if (props.star_colour !== undefined) issue("props.star_colour", "Pick a colour for the stars.");
+  if (props.star_place === "inline") result.star_place = "inline";
+  else if (props.star_place !== undefined) issue("props.star_place", "Choose Separate row or Beside name.");
+  if (props.star_style === "unboxed") result.star_style = "unboxed";
+  else if (props.star_style !== undefined) issue("props.star_style", "Choose Boxed or Unboxed for the stars.");
   if (Object.hasOwn(props, "stars_shown")) {
     if (typeof props.stars_shown === "boolean") result.stars_shown = props.stars_shown;
     else issue("props.stars_shown", "Choose Shown or Hidden for the stars.");

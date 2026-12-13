@@ -1,5 +1,5 @@
 import { TEXT_LINE_HEIGHT_PCT } from "../../../../../public/leadgen/components/typography";
-import { exactTextSize, weightOptions } from "../typography";
+import { exactTextSize, bodyWeights } from "../typography";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { textLookField, textAlign, groupFields, countUpControls, partKey } from "./shared";
@@ -38,8 +38,10 @@ export const bindings: Record<ControlId, Binding> = {
     kind: "widget", owner: "part", widget: "r6-p06-3",
     covers: ["part-text/content/icon-before-the-text-reassurance-secure-badge"], owns: ["props.icon"], config: { mode: "glyph" },
   },
-  // public/leadgen/dynamic/l3/options.ts:682–707 accepts the two phrase lists and their theme colours.
-  ...groupFields("part-text", "highlight", ["content/highlight-words/btns-1", "content/highlight-words/highlighted"]),
+  "part-text/content/highlight-words/btns-1": {
+    kind: "widget", owner: "part", widget: "r6-p06", config: { mode: "highlight" }, owns: ["props.dyn.highlight"],
+    covers: ["part-text/content/highlight-words/btns-1", "part-text/content/highlight-words/highlighted"],
+  },
   // public/leadgen/dynamic/l2/tick-box.ts:32–69 and admin/leadgen/dynamic/l2/tick-box.ts:237–254:
   // each TextBlock phrase has either a URL or a pop-up. Clearing the list removes linked_words.
   ...groupFields("part-text", "linked_words", ["content/linked-words/links"]),
@@ -63,7 +65,7 @@ export const bindings: Record<ControlId, Binding> = {
   },
   "part-text/style/weight": textLookField("weight", {
     forTypes: ["TextBlock"], absentOption: "Role",
-    valueMap: weightOptions,
+    valueMap: bodyWeights, pruneEmpty: true,
   }),
   // content-schema.ts:215–217,2390 and presets.ts:5062. Keep a legacy hex until the operator picks a theme role.
   "part-text/style/text-colour": {

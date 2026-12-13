@@ -26,6 +26,9 @@ export type ChoiceLook = BaseChoiceLook & {
   no_border?: true;
   shadow?: "soft" | "none";
   corner_radius?: number;
+  min_height?: number;
+  picture_width?: number;
+  picture_height?: number;
   circle_size?: number;
 };
 

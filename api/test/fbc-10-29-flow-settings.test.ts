@@ -42,7 +42,7 @@ const labels = {
 };
 type Field = keyof typeof labels;
 type Area = keyof typeof routes;
-const owns = { flow: ["screens"], progress: ["sections.segments", "counter.hide_on", "sections.hide_on"] };
+const owns = { flow: ["screens"], progress: ["sections.segments", "counter.hide_on", "counter.bar_hide_on", "sections.hide_on"] };
 const controlId = (label: string) => entry.controls.find(control => control.label === label)!.id;
 const fields = Object.keys(labels) as Field[];
 // The consuming lanes supply these per-use bindings. Everything from rendering
@@ -449,6 +449,25 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     await ui.save("progress");
     expected.counter.hide_on.push(details);
     expect(stored("progress")).toBe(JSON.stringify(expected));
+  });
+
+  it("P4.09 saves each hide switch independently without requiring a named step", async () => {
+    const counter = { hide_on: [intro], place: "header", format: "number", total: 52 };
+    await put("progress", { counter });
+    const ui = await open();
+    expect(ui.client.collectOwners()).toEqual([]);
+    expect(ui.option("progress_hidden", "Hide on this screen").disabled).toBe(false);
+    ui.option("progress_hidden", "Hide on this screen").click();
+    await ui.save("progress");
+    expect(JSON.parse(stored("progress"))).toEqual({ counter: { ...counter, bar_hide_on: [intro, details] } });
+    const again = await open();
+    expect(again.client.collectOwners()).toEqual([]);
+    expect(again.option("progress_hidden", "Hide on this screen").getAttribute("aria-pressed")).toBe("true");
+    again.option("progress_hidden", "Theme").click();
+    again.option("counter_hidden", "Hide on this screen").click();
+    await again.save("progress");
+    expect(JSON.parse(stored("progress"))).toEqual({ counter: { ...counter, hide_on: [intro, details], bar_hide_on: [intro] } });
+    expect((await open()).client.collectOwners()).toEqual([]);
   });
 
   it("uses the existing hide lists for both counter and progress", async () => {

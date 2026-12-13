@@ -1,10 +1,10 @@
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED, EVENT_VISUAL_FINISHED } from "../../shared/actions";
-import { sectionTiming } from "../shared/timing-plan";
+import { revealDelay, sectionTiming } from "../shared/timing-plan";
 import { L4_KEYS, type ContinueTiming, type VisualTiming } from "../shared/types";
 
-type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown; dyn?: { [L4_KEYS.timing]?: unknown } };
+type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown; dyn?: { [L4_KEYS.timing]?: unknown; [L4_KEYS.delay]?: unknown } };
 interface Entry {
   index: number;
   sectionId: string;
@@ -137,7 +137,54 @@ function release(entry: Entry): void {
   entry.locked = undefined;
 }
 
+// Each branch starts its own clock when its button (or its containing
+// group) is shown. The token composes with valid answers and visual holds.
+const delays = new Map<number, { stop(): void; blocked(): boolean }>();
+function waitForReveal(index: number, el: HTMLElement, seconds: number): void {
+  const buttons = Array.from(el.querySelectorAll<HTMLElement>("[data-lg-continue]"));
+  if (!buttons.length) return;
+  const waiting = new Set(buttons);
+  const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+  const preventTap = (event: Event) => blockTap(event);
+  const visible = (button: HTMLElement) => !button.closest(
+    '[hidden],[inert],[data-lg-motion="pending"],[data-lg-reveal="wait"],[data-lg-stick-wait],[data-l4-answer-hidden],[data-l4-wait-hidden]');
+  const releaseButton = (button: HTMLElement) => {
+    waiting.delete(button);
+    timers.delete(button);
+    button.removeEventListener("click", preventTap, true);
+    hold([button], false, "reveal");
+    if (!waiting.size) observer?.disconnect();
+  };
+  const sync = () => {
+    for (const button of waiting) {
+      if (!visible(button)) {
+        clearTimeout(timers.get(button));
+        timers.delete(button);
+      } else if (!timers.has(button)) {
+        timers.set(button, setTimeout(() => releaseButton(button), seconds * 1000));
+      }
+    }
+  };
+  const observer = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(sync);
+  observer?.observe(el, { subtree: true, attributes: true,
+    attributeFilter: ["hidden", "inert", "data-lg-motion", "data-lg-reveal", "data-lg-stick-wait", "data-l4-answer-hidden", "data-l4-wait-hidden"] });
+  hold(buttons, true, "reveal");
+  buttons.forEach(button => button.addEventListener("click", preventTap, true));
+  delays.set(index, {
+    blocked: () => waiting.size > 0 && !buttons.some(button => !waiting.has(button) && visible(button)),
+    stop() {
+      observer?.disconnect();
+      timers.forEach(timer => clearTimeout(timer));
+      waiting.forEach(releaseButton);
+    },
+  });
+  // Allow the engine to apply conditions and mark pending entrances first.
+  void Promise.resolve().then(sync);
+}
+
 function stop(index: number): void {
+  delays.get(index)?.stop();
+  delays.delete(index);
   const entry = entries.get(index);
   if (!entry) return;
   entries.delete(index);
@@ -302,6 +349,7 @@ export const hooks: Partial<LgDynHooks> = {
       window.addEventListener?.(EVENT_SLIDES_FINISHED, event => finished("slides", event));
     }
     for (const index of entries.keys()) stop(index);
+    for (const index of delays.keys()) stop(index);
     finishedDecks = new WeakSet();
     if (answerGate) {
       answerGate.sections.clear();
@@ -319,6 +367,8 @@ export const hooks: Partial<LgDynHooks> = {
   screenEnter(index, section: TimedSection, el) {
     stop(index);
     const timing = sectionTiming(section);
+    const delay = revealDelay(section.dyn?.[L4_KEYS.delay]);
+    if (delay) waitForReveal(index, el, delay);
     if (answerGate) {
       answerGate.sections.set(index, { el, gated: timing?.mode === "valid_answers",
         hide: timing?.mode === "valid_answers" && timing.wait === "hidden" });
@@ -352,7 +402,7 @@ export const hooks: Partial<LgDynHooks> = {
   // Continue may start an asynchronous route before screenLeave is delivered.
   // A Continue still locked by its visual does not move on.
   beforeNext(index) {
-    if (answerGate?.sync() || entries.get(index)?.locked) return false;
+    if (answerGate?.sync() || delays.get(index)?.blocked() || entries.get(index)?.locked) return false;
     stop(index);
   },
   screenLeave(index) {

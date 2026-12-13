@@ -1,3 +1,4 @@
+import { contentField, exactSize, localColour, localWeight, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
 import { beforeAfter, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
@@ -24,6 +25,15 @@ export function answerValueBindings(id: string, owner: "part" | "section", path:
 
 export const bindings: Record<ControlId, Binding> = {
   ...std(beforeAfter),
+  [entry + "/style/exact-height"]: contentField("30", pixels(1, 2000)),
+  [entry + "/style/label-size"]: contentField("31", exactSize),
+  [entry + "/style/label-weight"]: contentField("32", localWeight),
+  [entry + "/style/caption-size"]: contentField("33", exactSize),
+  [entry + "/style/caption-weight"]: contentField("34", localWeight),
+  [entry + "/style/overlay-colour"]: contentField("35", localColour),
+  [entry + "/style/chip-position"]: contentField("36", {
+    absentOption: "Each side", valueMap: [{ option: "Bottom row", stored: "bottom" }],
+  }),
   ...answerValueBindings(entry, "part", "props.dyn.compare.spans"),
   [entry + "/content/rows-under-the-pictures"]: {
     kind: "widget", owner: "part", widget: "r6-p06-2", config: { mode: "comparison-rows" },

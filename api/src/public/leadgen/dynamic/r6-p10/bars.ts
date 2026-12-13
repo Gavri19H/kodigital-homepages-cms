@@ -8,6 +8,7 @@ export interface BarChartOptions {
   bar_answer?: string;
   bar_max?: number;
   bar_min?: number;
+  bar_gradient?: true;
   bar_colour?: "one" | "position" | "per_bar";
   bar_ends?: { first?: FunnelColour; last?: FunnelColour };
   bar_thickness?: "thin" | "medium" | "thick";
@@ -33,6 +34,7 @@ export const barFields = {
   bar_answer: { kinds: bars, valid: (v: unknown) => typeof v === "string" && v.startsWith("answer:") && !!parseVarRef(v) },
   bar_max: { kinds: bars, valid: barCount },
   bar_min: { kinds: bars, valid: barCount },
+  bar_gradient: { kinds: bars, valid: (v: unknown) => v === true },
   bar_colour: { kinds: bars, valid: (v: unknown) => v === "one" || v === "position" || v === "per_bar" },
   bar_ends: { kinds: bars, valid: colourEnds },
   bar_thickness: { kinds: bars, valid: (v: unknown) => v === "thin" || v === "medium" || v === "thick" },

@@ -1,4 +1,4 @@
-import { ownColourHex, ownColourInk } from "../../../designs/colour";
+import { funnelColourCss, ownColourHex, ownColourInk, type FunnelColour } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED } from "../../shared/actions";
@@ -9,7 +9,10 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // The server projects only validated slide options into the browser config.
 interface SlideOptions {
   mode: string;
-  nav?: "tabs" | "dots" | "arrows" | "swipe";
+  nav?: "tabs" | "dots" | "arrows" | "swipe" | "dashes";
+  tab_track_colour?: FunnelColour;
+  tab_border?: "none";
+  fade_rise_px?: number;
   peek?: boolean;
   autoplay_s?: number;
   labels?: string[];
@@ -58,6 +61,9 @@ const slideCss = `
 [data-lg-slide-change]>[data-lg-slide]{--lg-slide-d:var(--lg-slide-change-ms,var(--lg-dyn-motion-ms,.3s));transition:opacity var(--lg-slide-d) var(--lg-dyn-motion-ease,ease-out),transform var(--lg-slide-d) var(--lg-dyn-motion-ease,ease-out),visibility 0s var(--lg-slide-d)}
 [data-lg-slide-change]>[data-lg-slide-active]{transition-delay:0s}
 [data-lg-slide-change="fade"]>[data-lg-slide-active]{transition-delay:var(--lg-slide-d),0s,0s}
+[data-lg-slide-rise]:not([data-lg-motion-reduced]):not([data-lg-slide-still])>[data-lg-slide-active]{transition-delay:0s;animation:lg-slide-rise var(--lg-slide-d) var(--lg-dyn-motion-ease,ease-out)}
+@keyframes lg-slide-rise{from{transform:translateY(var(--lg-slide-rise))}to{transform:none}}
+[data-lg-slide-waiting]{visibility:hidden}
 [data-lg-slide-change="up"]>[data-lg-slide]{transform:translateY(-2rem) scale(.95)}
 [data-lg-slide-change="up"]>[data-lg-slide-next]{transform:translateY(2rem) scale(.95)}
 [data-lg-slide-change="up"]>[data-lg-slide-active]{transform:none}
@@ -74,6 +80,8 @@ const slideCss = `
 [data-lg-slide-dot]{padding:.5em .15em}
 [data-lg-slide-dot]::after{content:"";display:block;width:.5em;height:.5em;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-border, #d8dde6))}
 [data-lg-slide-dot][aria-current=true]::after{width:1.25em;background:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-brand_primary, #1b3a5c))}
+[data-lg-slide-nav=dashes] [data-lg-slide-dot]::after{width:1.5em;height:.375em;background:var(--lg-dyn-role-border,#d8dde6)}
+[data-lg-slide-nav=dashes] [data-lg-slide-filled]::after{background:var(--lg-slide-colour,var(--lg-dyn-role-brand_primary,#1b3a5c))}
 [data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-brand_primary, #1b3a5c))}
 [data-lg-slide-nav=arrows] button:disabled{opacity:.45;cursor:default}`;
 
@@ -98,10 +106,16 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   const track = document.createElement("div");
   const peek = options.peek === true;
   const nav = options.nav ?? "dots";
+  // Only Reviews can opt into the initial wait with peek. Other peeking decks keep native scrolling.
+  const phased = peek && !!options.start_s;
   track.dataset.lgSlideTrack = peek ? "peek" : "stack";
   if (options.transition && !peek) {
     track.dataset.lgSlideChange = options.transition;
     if (options.transition_s) track.setAttribute("style", "--lg-slide-change-ms:" + options.transition_s * 1000 + "ms");
+    if (options.transition === "fade" && options.fade_rise_px !== undefined) {
+      track.setAttribute("data-lg-slide-rise", "");
+      track.style.setProperty("--lg-slide-rise", options.fade_rise_px + "px");
+    }
   }
   el.dataset.lgShowAs = "slides";
   el.appendChild(track);
@@ -183,6 +197,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     updateLabel();
     if (still) track.setAttribute("data-lg-slide-still", "");
     track.toggleAttribute("data-lg-motion-reduced", reducedMotion());
+    if (phased) track.toggleAttribute("data-lg-slide-waiting", waiting);
     items.forEach((item, i) => {
       const active = !waiting && i === index;
       item.toggleAttribute("data-lg-slide-active", active);
@@ -195,6 +210,9 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
       else if (nav === "tabs") {
         button.setAttribute("aria-selected", String(i === index));
         button.tabIndex = i === index ? 0 : -1;
+      } else if (nav === "dashes") {
+        button.setAttribute("aria-current", String(!waiting && i === index));
+        button.toggleAttribute("data-lg-slide-filled", !waiting && i <= index);
       } else button.setAttribute("aria-current", String(i === index));
     });
     if (!still) return;
@@ -225,10 +243,23 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     } else if (delay) timer = window.setTimeout(() => move(index + 1, false), delay);
   }
 
+  // Move the whole visible row, including the sliver of the next card. The interval runs
+  // from the start of the change, independently of the duration of the animation.
+  function animatePeek(offset = 0): void {
+    if (!options.transition || reducedMotion()) return;
+    const across = options.transition === "across";
+    const transform = across ? `translateX(${offset}px)` : options.transition === "up" ? "translateY(2rem)" : "none";
+    for (const item of items) {
+      item.animate?.([{ transform, opacity: across && offset ? 1 : 0 }, { transform: "none", opacity: 1 }],
+        { duration: (options.transition_s ?? 0.3) * 1000, easing: "ease-out" });
+    }
+  }
+
   function show(next: number, visitor: boolean): void {
     destination = next;
     if (index !== next || waiting) {
       const moved = index !== next;
+      if (phased && waiting) animatePeek();
       waiting = false;
       index = next;
       paint();
@@ -291,6 +322,9 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
 
   function scrolling(): void {
     if (!visible || !visibleNow()) return;
+    // A programmatic snap may post a scroll event after the new interval has begun.
+    const current = items[index];
+    if (phased && !visitorScroll && destination === index && current && Math.abs(distance(current, viewportEdge())) < 1) return;
     window.clearTimeout(timer);
     window.clearTimeout(scrollTimer);
     // Also handles browsers without scrollend.
@@ -304,6 +338,14 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     destination = next;
     if (peek) {
       const offset = distance(item, viewportEdge());
+      if (phased && options.transition && !waiting) {
+        clearTimers();
+        visitorScroll = false;
+        track.scrollTo({ left: track.scrollLeft + offset, behavior: "instant" });
+        animatePeek(offset);
+        show(next, visitor);
+        return;
+      }
       const smooth = Math.abs(offset) >= 1 && !reducedMotion();
       visitorScroll = visitor;
       scrolling();
@@ -322,6 +364,8 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     const bar = document.createElement("div");
     bar.dataset.lgSlideNav = nav;
     if (nav === "tabs") {
+      if (options.tab_track_colour) bar.style.background = funnelColourCss(options.tab_track_colour);
+      if (options.tab_border === "none") bar.style.border = "0";
       bar.setAttribute("role", "tablist");
       bar.setAttribute("aria-label", "Slides");
       el.insertBefore(bar, track);
@@ -439,7 +483,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
       visible = false;
       finished = false;
       index = destination = 0;
-      waiting = !peek && (options.start_s ?? 0) > 0;
+      waiting = (options.start_s ?? 0) > 0;
       paint(true);
       // A conditional or an inactive outer slide can hide a deck within an
       // entered section. Only changes on its own ancestor chain affect it.

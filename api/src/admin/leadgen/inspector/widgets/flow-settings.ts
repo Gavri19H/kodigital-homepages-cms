@@ -629,9 +629,8 @@ const progressScript = `
     if (!view.field) return;
     var sections = record.sections;
     var segments = sections && sections.segments;
-    if (view.key !== 'counter_hidden' && (!segments || !segments.length)) {
+    if (view.key === 'in_steps' && (!segments || !segments.length)) {
       view.note.textContent = 'Add a progress step first.';
-      if (view.key === 'progress_hidden') chips(view, undefined, ['', 'hide']);
       Array.prototype.forEach.call(view.field.querySelectorAll('input, button'), function (el) { el.disabled = true; });
       return;
     }
@@ -639,8 +638,11 @@ const progressScript = `
       view.sessionKey = positionKey(ctx, view.id);
       view.input.checked = segments.some(function (segment) { return segment.screens.indexOf(view.id) !== -1; });
     } else {
-      view.group = view.key === 'counter_hidden' ? 'counter' : 'sections';
-      var hidden = record[view.group] && record[view.group].hide_on || [];
+      view.separate = !segments || !segments.length;
+      view.group = view.key === 'counter_hidden' || view.separate ? 'counter' : 'sections';
+      view.list = view.key === 'progress_hidden' && view.separate ? 'bar_hide_on' : 'hide_on';
+      var group = record[view.group] || {};
+      var hidden = group[view.list] || group.hide_on || [];
       chips(view, hidden.indexOf(view.id) === -1 ? '' : 'hide', ['', 'hide']);
     }
     view.ready = true;
@@ -650,14 +652,13 @@ const progressScript = `
     if (!view || !view.ready) return;
     if (view.key !== 'in_steps') {
       var group = record[view.group];
-      var hidden = group && group.hide_on || [];
-      var at = hidden.indexOf(view.id);
-      if (view.value === 'hide' && at < 0) {
-        if (!group) group = record[view.group] = {};
-        group.hide_on = hidden.concat([view.id]);
-      } else if (view.value !== 'hide' && at >= 0) {
-        group.hide_on = hidden.filter(function (id) { return id !== view.id; });
-      }
+      var hidden = group && (group[view.list] || group.hide_on) || [];
+      if ((hidden.indexOf(view.id) !== -1) === (view.value === 'hide')) return;
+      if (!group) group = record[view.group] = { hide_on: [] };
+      // The first separate edit retains the bar visibility of every other screen.
+      if (view.separate && !group.bar_hide_on) group.bar_hide_on = group.hide_on.slice();
+      group[view.list] = view.value === 'hide' ? hidden.concat([view.id]) :
+        hidden.filter(function (id) { return id !== view.id; });
       return;
     }
     var segments = record.sections.segments;
@@ -698,7 +699,7 @@ registerInspectorWidget({
 registerInspectorWidget({
   id: "progress-steps",
   lane: "10",
-  owns: ["sections.segments", "counter.hide_on", "sections.hide_on"],
+  owns: ["sections.segments", "counter.hide_on", "counter.bar_hide_on", "sections.hide_on"],
   source: {
     kind: "script",
     html: () => renderedControls(progressControls),

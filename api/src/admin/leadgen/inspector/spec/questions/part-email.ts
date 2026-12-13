@@ -2,7 +2,7 @@ import { fieldInk, fieldLook, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
-import { drawnLabel, type EntrySpecPart } from "./shared";
+import { boxSettings, drawnLabel, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-email";
@@ -28,6 +28,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    ...boxSettings(control),
+    [control("link-the-label-to-the-email-box")]: {
+      kind: "scalar", owner: "part", key: "K6a-50", pruneEmpty: true, path: "props.dyn.label_for_input",
+    },
     [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
     [control("emails-that-are-never-accepted")]: questionField(control("emails-that-are-never-accepted"), "domains", ["props.dyn.email_check.blocked_domains"]),

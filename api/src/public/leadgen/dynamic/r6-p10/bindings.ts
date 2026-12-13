@@ -1,4 +1,17 @@
+import { KEYS_FB3_VISUALS } from "../keys/fb3-visuals";
 import type { ScalarBinding, WidgetBinding } from "../../../../admin/leadgen/inspector/types";
+
+export function visualSettings(entry: string, settings: Record<string, Partial<ScalarBinding>>): Record<string, ScalarBinding> {
+  const bindings: Record<string, ScalarBinding> = {};
+  for (const [suffix, options] of Object.entries(settings)) {
+    const id = entry + "/" + suffix;
+    const key = KEYS_FB3_VISUALS.find(item => item.backs.includes(id));
+    if (!key) throw new Error("Missing visual setting " + id);
+    bindings[id] = { kind: "scalar", owner: "part", forTypes: [key.record.slice("part-type:".length)],
+      key: key.id, path: key.path, pruneEmpty: true, ...options };
+  }
+  return bindings;
+}
 
 export const pullUpBinding: ScalarBinding = {
   kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:props.dyn.pull_up",

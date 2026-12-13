@@ -50,7 +50,9 @@ function unexpected(control: string): never {
 }
 
 it("claims every Email catalogue row once and preserves the shared controls and their option labels", () => {
-  expect(ids).toHaveLength(47);
+  expect(ids).toHaveLength(57);
+  expect(ids).toContain("part-email/style/exact-box-height");
+  expect(ids).toContain("part-email/style/box-fill");
   expect(controls.map(control => control.id)).toEqual(ids);
   const claimed = Object.entries(bindings).flatMap(([id, binding]) => {
     if (binding.kind !== "widget") return [id];

@@ -64,8 +64,9 @@ registerInspectorWidget({
   }
 
   function previewFont(select) {
-    select.style.fontFamily = stacks[select.value] || '';
-    select.inspectorFontNote.hidden = fallbackFonts.indexOf(select.value) === -1;
+    var value = select.value === 'same_as_headings' ? select.inspectorHeading.value : select.value;
+    select.style.fontFamily = stacks[value] || '';
+    select.inspectorFontNote.hidden = fallbackFonts.indexOf(value) === -1;
   }
 
   function fillSelect(select, fonts, stored) {
@@ -114,6 +115,7 @@ registerInspectorWidget({
       var heading = fontSelect(slot, ctx, 'heading', 'theme-fonts/fonts/all-heading-fonts');
       var body = fontSelect(slot, ctx, 'body', 'theme-fonts/fonts/body-font');
       slot.inspectorFontFields = { heading: heading, body: body };
+      body.inspectorHeading = heading;
       slot.addEventListener('click', function (event) {
         var picture = event.target.closest('[data-font-picture]');
         if (!picture || picture.disabled || heading.value === picture.value) return;
@@ -127,7 +129,10 @@ registerInspectorWidget({
         select.inspectorPickedFont = select.value;
         var kept = select.querySelector('[data-insp-custom-kept]');
         if (kept) select.removeChild(kept);
-        if (select === heading) showHeading(slot, heading);
+        if (select === heading) {
+          showHeading(slot, heading);
+          if (body.value === 'same_as_headings') previewFont(body);
+        }
       }
       [heading, body].forEach(function (select) {
         select.addEventListener('input', edited);
@@ -145,7 +150,10 @@ registerInspectorWidget({
         var key = format && format[field];
         select.inspectorFontKey = key;
         select.disabled = !format;
-        fillSelect(select, fonts, format ? typography[key] : undefined);
+        var inherits = field === 'body' && format && ctx.config.inheritBody;
+        var options = inherits ? Object.assign({ 'Same as headings': 'same_as_headings' }, fonts) : fonts;
+        var stored = inherits && typography.body_follows_heading === true ? 'same_as_headings' : format && typography[key];
+        fillSelect(select, options, stored);
       });
       Array.prototype.forEach.call(slot.querySelectorAll('[data-font-picture]'), function (button) {
         button.value = fonts[button.getAttribute('data-font-picture')] || '';
@@ -160,6 +168,16 @@ registerInspectorWidget({
         var picked = select.inspectorPickedFont;
         if (picked === undefined) return;
         var key = select.inspectorFontKey;
+        if (field === 'body') {
+          if (picked === 'same_as_headings') {
+            if (select.inspectorStoredFont !== picked) {
+              if (!scratch.typography) scratch.typography = {};
+              scratch.typography.body_follows_heading = true;
+            }
+            return;
+          }
+          if (scratch.typography) delete scratch.typography.body_follows_heading;
+        }
         // A full scratch can carry a newly saved value. A sparse PATCH starts empty.
         var current = scratch.typography && scratch.typography[key];
         if (current === undefined) current = select.inspectorStoredFont;

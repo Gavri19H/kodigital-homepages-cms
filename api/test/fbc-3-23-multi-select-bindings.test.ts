@@ -85,11 +85,12 @@ function open(node: LeadgenComponentNode) {
   return { client, panel, field: (label: string, tab?: string) => panel.querySelector(`[data-insp-control="${id(label, tab)}"]`)! };
 }
 
-it("accounts for the 77 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
+it("accounts for the 80 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
   const ids = allControlsOf([entry.id]);
   const prefix = entry.id + "/";
   expect(ids).toEqual(controls.map(control => control.id));
-  expect(ids).toHaveLength(77); // R7 X3 adds Corner radius.
+  expect(ids).toHaveLength(80);
+  expect(ids).toContain("part-multi-select/style/minimum-answer-height");
   expect(ids).toContain("part-multi-select/style/corner-radius");
   expect(ids).toContain("part-multi-select/style/card-shadow");
   expect(ids).toContain("part-multi-select/style/circle-size");

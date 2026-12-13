@@ -672,6 +672,7 @@ export function readFieldDefaults(design: FunnelDesign | EffectiveFunnelDesign):
 //   • body    — the PARAGRAPH family (`body`) + the overall/body ramp
 //               (`size`, uniform).
 export interface ThemeTypography {
+  body_follows_heading?: boolean;
   display?: ThemeFontId;
   body?: ThemeFontId;
   size?: ThemeSizeScale;
@@ -1303,6 +1304,7 @@ export const THEME_RECORD_LINE_HEIGHTS = ["tight", "normal", "airy"] as const;
 export const THEME_RECORD_SMALL_LABELS = ["as_written", "capitals_spaced"] as const;
 
 export interface ThemeRecordTypography {
+  body_follows_heading?: boolean;
   headline_font: ThemeRecordFontName;
   body_font: ThemeRecordFontName;
   base_px: number;
@@ -1351,11 +1353,15 @@ function parseFontMedia(ref: unknown) {
 }
 
 export function validateThemeTypographyExtras(raw: unknown) {
-  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels" | "size"> = {};
+  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels" | "size" | "body_follows_heading"> = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
     errors.typography = "Choose the font settings under Typography.";
     return { value, errors };
+  }
+  if (raw.body_follows_heading != null) {
+    if (typeof raw.body_follows_heading === "boolean") value.body_follows_heading = raw.body_follows_heading;
+    else errors["typography.body_follows_heading"] = "Choose Same as headings or a body font.";
   }
   if (raw.font_media != null) {
     const font = parseFontMedia(raw.font_media);
@@ -1837,8 +1843,9 @@ export function resolveTokens(
   const displaySizeScale: ThemeDisplaySizeScale = theme.typography?.display_size ?? "m";
   const ownFont = parseFontMedia(record?.typography.font_media);
   const displayId = ownFont ? undefined : theme.typography?.display;
-  const bodyId = ownFont ? undefined : theme.typography?.body;
+  const bodyId = ownFont || theme.typography?.body_follows_heading === true ? undefined : theme.typography?.body;
   if (displayId !== undefined) applyDisplayFont(design, THEME_FONT_STACKS[displayId]);
+  if (theme.typography?.body_follows_heading === true) applyBodyFont(design, design.page.fontDisplay);
   if (bodyId !== undefined) applyBodyFont(design, THEME_FONT_STACKS[bodyId]);
   if (THEME_SIZE_FACTORS[sizeScale] !== 1) {
     scaleFontSizes(design as unknown as Record<string, unknown>, THEME_SIZE_FACTORS[sizeScale]);
@@ -1859,7 +1866,8 @@ export function resolveTokens(
     // validation record can never inject through this path either.
     if (ownFont) Object.defineProperty(design, FONT_MEDIA_STASH, { value: ownFont.ref });
     applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font, !!ownFont));
-    applyBodyFont(design, safeThemeRecordFontStack(record.typography.body_font, !!ownFont));
+    applyBodyFont(design, record.typography.body_follows_heading === true
+      ? design.page.fontDisplay : safeThemeRecordFontStack(record.typography.body_font, !!ownFont));
 
     // R5 SEAM-1 (base_px consumer): record.typography.base_px was validated
     // at write time (themes-handlers.ts: finite number, 10-24) and round-
@@ -3214,6 +3222,7 @@ export function validateTheme(raw: unknown): ThemeValidation {
       push("error", "theme.typography", "Typography settings must be a group of settings.");
     } else {
       for (const key of Object.keys(typography)) {
+        if (key === "body_follows_heading" && typeof typography[key] === "boolean") continue;
         if (key !== "display" && key !== "body" && key !== "size" && key !== "display_size") {
           push("error", `theme.typography.${key}`, `'${key}' isn't a recognised typography setting.`);
         }

@@ -20,6 +20,9 @@ export interface AfterAnswer {
 export interface Units { pair: "kg_lbs" | "cm_ftin" | "custom"; custom?: { a: string; b: string; factor: number };
   start: "a" | "b" | "country"; b_countries?: string[];                        // stored unit = a (kg, cm, custom a)
   follow?: string;                      // internal field of another number question whose unit choice this one shares
+  height_input?: "inches";
+  switch_order?: "ba";
+  switch_label_b?: string;
   switch_look?: "hidden" | "segmented" | "text_links" }
 // Choice answers keep their stored values. Each label is the text in the second unit, keyed by String(choice.value).
 export const CHOICE_UNITS_KEY = "choice_units";

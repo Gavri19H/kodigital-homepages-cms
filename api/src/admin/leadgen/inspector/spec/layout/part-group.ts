@@ -29,9 +29,14 @@ export const bindings: Record<ControlId, Binding> = {
     showIf: { control: "part-group/style/direction", equals: ["Side by side"] },
   },
   // content-schema.ts:1998 and presets.ts:5281–5289. Absent and explicit m draw the same gap.
-  "part-group/style/space-between-parts": existing("Stack", "props.gap", {
-    absentOption: "Medium", valueMap: gapChoices,
-  }),
+  "part-group/style/space-between-parts": {
+    ...existing("Stack", "props.gap", { absentOption: "Medium", valueMap: gapChoices }),
+    clears: ["props.gap_px"],
+  },
+  "part-group/style/exact-gap": {
+    kind: "scalar", owner: "part", forTypes: ["Stack"], path: "props.gap_px", key: "KR7-Y2-02",
+    absentOption: "", number: { min: 0, max: 160, step: 1 },
+  },
   // content-schema.ts:1999 and presets.ts:5389–5391
   "part-group/style/align-parts": existing("Stack", "props.align", {
     absentOption: "Stretch", valueMap: alignChoices,

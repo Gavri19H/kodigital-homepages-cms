@@ -381,3 +381,23 @@ it("X4 A46 Walk keeps the saved desktop Card's inset on phones without a second 
     expect(paint(page, 1280).bg.pseudos.get("::after")?.get("max-width")?.value).toBe("430px");
   }
 });
+
+it("Y2 Walk frame removes Width on desktop when cleared, keeping the Card and untouched saves clean", async () => {
+  const app = fixture(16);
+  const width = '[data-insp-control="' + area + 'width-on-desktop"] input';
+  const original = (await app.frame()).frame_config;
+  await app.put({ ...original, section_slot: { card: "card", max_width_px: 430 } });
+  const ui = await app.editor();
+  expect(ui.field(width).value).toBe("430");
+  ui.edit(ui.field(width), "");
+  const saved = await ui.save("[data-insp-host-save]");
+  expect(saved).toEqual({ ...original, section_slot: { card: "card" } });
+  for (const page of await app.pages()) {
+    expect(paint(page, 1280).slot.get("max-width")?.value, page.name).not.toBe("430px");
+  }
+  const reload = await app.editor();
+  expect(reload.field(width).value).toBe("");
+  const writes = app.writes.length;
+  await reload.save("[data-insp-host-save]");
+  expect(app.writes).toHaveLength(writes);
+});

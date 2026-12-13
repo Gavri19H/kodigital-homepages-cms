@@ -45,6 +45,7 @@ const zonesConfig = {
     { key: "label", label: "Label", kind: "text" },
     { key: "tone", label: "Colour", kind: "choice", optional: true, options: [
       { label: "Good", stored: "good" }, { label: "Middle", stored: "mid" }, { label: "Bad", stored: "bad" },
+      { label: "Highlight", stored: "highlight" },
     ] },
   ] },
 } as const satisfies ListConfig;

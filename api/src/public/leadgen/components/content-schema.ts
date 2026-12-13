@@ -1831,6 +1831,7 @@ export const LEADGEN_CARD_PANEL_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "ou
 export const LEADGEN_PANEL_SHADOWS = ["none", "sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_RADII = ["sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_PADDINGS = ["s", "m", "l"] as const;
+const CARD_PANEL_PADDINGS = ["none", ...LEADGEN_PANEL_PADDINGS] as const;
 export const LEADGEN_BG_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "page", "primary"] as const;
 export const LEADGEN_BG_PANEL_GRADIENTS = ["primary", "accent", "wash"] as const;
 // v2.5 05 §5.5 (A6 placement decision): `image_fit` is a COMPONENT prop on
@@ -1903,7 +1904,7 @@ const intSpec = (min: number, max: number): IntPropSpec => ({ kind: "int", min, 
 // this sentence still said "wash". The justification is corrected rather than
 // left standing, because a false in-file reason is what kept the seam dead.)
 //
-// 14 of the 15 vocabularies are registered below. The words are the SAME ones
+// Cards also offer None in the inspector. The other labels are the same ones
 // the operator picks from — converged VERBATIM with ui-section-studio.ts's Q9
 // maps (GAP_SIZE_LABELS, STACK_DIRECTION_LABELS, STACK_ALIGN_LABELS,
 // GRID_SIZING_LABELS, COLUMN_RATIO_LABELS, COLUMN_MOBILE_LABELS,
@@ -2027,6 +2028,7 @@ const CONTAINER_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<stri
   [LEADGEN_PANEL_SHADOWS, PANEL_SHADOW_LABELS],
   [LEADGEN_PANEL_RADII, PANEL_RADIUS_LABELS],
   [LEADGEN_PANEL_PADDINGS, PANEL_PADDING_LABELS],
+  [CARD_PANEL_PADDINGS, { none: "None", ...PANEL_PADDING_LABELS }],
   [LEADGEN_BG_PANEL_BACKGROUNDS, BG_PANEL_BACKGROUND_LABELS],
   [LEADGEN_BG_PANEL_GRADIENTS, BG_PANEL_GRADIENT_LABELS],
   [LEADGEN_SPACER_VARIANTS, SPACER_VARIANT_LABELS],
@@ -2063,6 +2065,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     direction: enumSpec(LEADGEN_STACK_DIRECTIONS),
     mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
+    gap_px: intSpec(0, 160),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
     background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
@@ -2087,7 +2090,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
     radius: enumSpec(LEADGEN_PANEL_RADII),
     round_corners: enumSpec(["top"]),
-    padding: enumSpec(LEADGEN_PANEL_PADDINGS),
+    padding: enumSpec(CARD_PANEL_PADDINGS),
   },
   BackgroundPanel: {
     background: enumSpec(LEADGEN_BG_PANEL_BACKGROUNDS),

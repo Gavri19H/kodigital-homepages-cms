@@ -92,7 +92,7 @@ const modeScript = String.raw`
     if (choice !== 'Scratch to reveal') delete dyn.scratch;
     if (choice !== 'Steps') delete dyn.steps;
     if (choice !== 'Ranked list' && dyn.limit) {
-      ['ranked', 'colour_by_position', 'bar_behind_label', 'tap_order', 'tap_rows'].forEach(function (key) { delete dyn.limit[key]; });
+      ['ranked', 'colour_by_position', 'rank_colours', 'bar_behind_label', 'tap_order', 'tap_rows'].forEach(function (key) { delete dyn.limit[key]; });
       clean(record, 'limit');
     }
     if (choice === 'Ranked list') group(record, 'limit').ranked = true;
@@ -110,6 +110,10 @@ const modeScript = String.raw`
     if (entry === 'part-slides') {
       var stepped = readControl(entry + '/animation/slides-move') === 'One at a time';
       var transition = readControl(entry + '/animation/slide-change');
+      var tabs = stepped && readControl(entry + '/style/move-between-slides-with') === 'Tabs';
+      toggle('style/tab-track-colour', tabs);
+      toggle('style/tab-track-border', tabs);
+      toggle('animation/fade-rise', stepped && transition === 'Fade' && !readControl(entry + '/style/next-slide-peeks-in'));
       toggle('animation/time-for-one-full-round-continuous-scroll', !stepped);
       toggle('animation/time-on-each-slide-optional', stepped);
       toggle('animation/slide-change-takes', stepped && !!transition && transition !== 'Funnel default');
@@ -120,9 +124,11 @@ const modeScript = String.raw`
       toggle('animation/wait-before-the-first-slide', stepped && !readControl(entry + '/style/next-slide-peeks-in'));
       return;
     }
-    if (entry !== 'part-grid' && entry !== 'part-columns') return;
     var mode = readControl(entry + '/content/show-the-parts-as');
     var prefix = 'content/settings-for-the-chosen-way/';
+    var colours = mode === 'Ranked list' && readControl(entry + '/' + prefix + 'ranked-list-colour-by-position');
+    for (var rank = 1; rank <= 5; rank++) toggle(prefix + 'rank-' + rank + '-colour', colours);
+    if (entry !== 'part-grid' && entry !== 'part-columns') return;
     toggle(prefix + 'steps-line-between-the-steps', mode === 'Steps');
     toggle(prefix + 'scratch-cover', mode === 'Scratch to reveal');
     toggle(prefix + 'scratch-when-revealed-open', mode === 'Scratch to reveal');
@@ -442,7 +448,7 @@ const timingScript = String.raw`
 `;
 
 const stepFields = ["nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition",
-  "transition_s", "start_s", "space_between_slides", "dot_tab_colour", "pause_while_touched"];
+  "transition_s", "start_s", "fade_rise_px", "tab_track_colour", "tab_border", "space_between_slides", "dot_tab_colour", "pause_while_touched"];
 
 const canvasScript = `
   var editFrame = document.getElementById('lg-studio-canvas-frame');

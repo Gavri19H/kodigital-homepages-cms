@@ -2,7 +2,7 @@ import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { BACK_ARROW_SVG } from "../back-arrow";
-import { headerCount, type HeaderScreen, type ProgressSettings } from "../progress-types";
+import { headerCount, progressVisibility, type HeaderScreen, type ProgressSettings } from "../progress-types";
 import { progressColours, stepLabelColours } from "../progress-colours";
 import { themeColor } from "./core";
 import type { VisualFormatters } from "./pack-text";
@@ -39,10 +39,11 @@ function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"
   });
   const fill = append(track);
   Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: fillColour });
-  return (done: number, total: number, reduced: boolean) => {
+  const update = (done: number, total: number, reduced: boolean) => {
     fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
     fill.style.width = `${total ? done / total * 100 : 0}%`;
   };
+  return Object.assign(update, { track });
 }
 
 // "Hide on these screens": the frame's own display rules (e.g. the back-beside-progress
@@ -121,7 +122,7 @@ function sectionsProgress(
 }
 
 function counterProgress(
-  host: HTMLElement, region: HTMLElement, screens: Screen[], hideOn: string[], stepSettings: ProgressSettings["sections"],
+  host: HTMLElement, region: HTMLElement, screens: Screen[], settings: ProgressSettings | undefined, stepSettings: ProgressSettings["sections"],
   numbering: (position: number) => ReturnType<typeof headerCount>,
 ): Draw {
   const steps = stepSettings?.segments.map(segment => screenPositions(screens, segment.screens)) ?? [];
@@ -136,9 +137,15 @@ function counterProgress(
   suffix.style.color = themeColor("labels");
   suffix.textContent = ` / ${total}`;
   const fill = bar(host, "6px", progressFillColour(region));
+  const header = settings?.counter?.place === "header" && (settings?.counter.bar_hide_on || settings?.sections)
+    ? document.querySelector<HTMLElement>(".lg-frame-header-counter") : null;
   host.setAttribute("aria-valuemax", String(total));
   return (position, screenId, reduced) => {
-    hide(region, position < 0 || hideOn.includes(screenId));
+    const { hideCount, hideBar, hideRow } = progressVisibility(settings, screenId);
+    if (header) header.style.display = hideCount || position < 0 ? "none" : "inline";
+    counter.hidden = hideCount;
+    fill.track.hidden = hideBar;
+    hide(region, position < 0 || hideRow);
     if (position < 0) return;
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
@@ -292,7 +299,7 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
           updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
         } else {
           const stepSettings = bySteps ? settings?.sections : undefined;
-          updates.push(counterProgress(host, region, screens, counter?.hide_on ?? [], stepSettings, numbering));
+          updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
         region.style.width = "100%";

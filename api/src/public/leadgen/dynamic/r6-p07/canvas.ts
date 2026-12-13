@@ -117,21 +117,35 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       return;
     }
     style(host, "display:grid;grid-template-columns:minmax(0,1fr);gap:" + gap);
+    var peek = show.peek && show.start_s;
+    var tabs = show.nav === "tabs" && (show.tab_track_colour || show.tab_border);
+    var dashes = show.nav === "dashes";
+    var rise = show.transition === "fade" && show.fade_rise_px !== undefined;
+    if (peek) style(host, "overflow:hidden");
     var colour = role(show.dot_tab_colour, "var(--lg-primary,currentColor)");
     var nav = show.nav !== "swipe" ? add(host, "div", "slide-nav") : null;
     if (nav) style(nav, "grid-row:2;display:flex;align-items:center;justify-content:center;gap:.4em;color:" + colour);
+    if (nav && tabs) style(nav, "grid-row:1;padding:.2em;border-radius:999px;background:" +
+      role(show.tab_track_colour, "var(--lg-dyn-ink-wash,var(--lg-card))") +
+      (show.tab_border === "none" ? ";border:0" : ";border:1px solid var(--lg-border)"));
     var buttons: CanvasElement[] = [];
     var active = 0, held = false, timer: number | undefined;
     var win = doc.defaultView;
     function schedule() {
       if (win) win.clearTimeout(timer);
-      var delay = Number((show.times && show.times[active]) || show.autoplay_s || 0);
+      var delay = active < 0 ? Number(show.start_s) : Number((show.times && show.times[active]) || show.autoplay_s || 0);
       if (!held && delay > 0 && active + 1 < items.length && win) timer = win.setTimeout(function () { select(active + 1); }, delay * 1000);
     }
-    function select(index: number) {
-      active = Math.max(0, Math.min(index, items.length - 1));
-      items.forEach(function (el, i) { el.setAttribute("data-studio-layout-slide", i === active ? "current" : i < active ? "before" : "after"); });
-      buttons.forEach(function (el, i) { el.setAttribute("aria-current", String(i === active)); });
+    function select(index: number, waiting = false) {
+      active = waiting ? -1 : Math.max(0, Math.min(index, items.length - 1));
+      items.forEach(function (el, i) {
+        el.setAttribute("data-studio-layout-slide", i === active ? "current" :
+          peek && active >= 0 && i === active + 1 ? "next" : i < active ? "before" : "after");
+      });
+      buttons.forEach(function (el, i) {
+        el.setAttribute("aria-current", String(i === active));
+        if (dashes) el.setAttribute("data-studio-filled", String(i <= active));
+      });
       schedule();
     }
     function button(label: string, click: () => void) {
@@ -145,14 +159,33 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     }
     var transition = show.transition === "up" ? "translateY(2rem)" : show.transition === "across" ? "translateX(100%)" : "none";
     items.forEach(function (el, i) {
-      style(el, "grid-area:1/1;min-width:0;transition:opacity " + Number(show.transition_s || .3) + "s,transform " + Number(show.transition_s || .3) + "s");
-      style(el, "opacity:0;visibility:hidden;transform:" + transition, ":not([data-studio-layout-slide=current])");
+      var duration = Number(show.transition_s || .3) + "s";
+      style(el, "grid-area:" + (tabs ? 2 : 1) + "/1;min-width:0;transition:opacity " + duration +
+        ",transform " + duration + (rise || peek ? ",visibility 0s " + duration : ""));
+      if (rise || peek) style(el, "transition-delay:0s", "[data-studio-layout-slide=current]");
+      if (peek) {
+        style(el, "width:85%;box-sizing:border-box");
+        style(el, "transform:translateX(102.353%);transition-delay:0s", "[data-studio-layout-slide=next]");
+        style(el, "opacity:0;visibility:hidden;transform:" + transition, ":is([data-studio-layout-slide=after],[data-studio-layout-slide=before])");
+      } else {
+        style(el, "opacity:0;visibility:hidden;transform:" + transition, ":not([data-studio-layout-slide=current])");
+        if (rise) style(el, "--studio-rise:" + Number(show.fade_rise_px) + "px;animation:studio-layout-rise " +
+          duration + " ease-out", "[data-studio-layout-slide=current]");
+      }
       if (nav && show.nav !== "arrows") {
         var tab = show.nav === "tabs";
-        var choice = button(tab ? String((show.labels && show.labels[i]) || i + 1) : "●", function () { select(i); })!;
+        var choice = button(tab ? String((show.labels && show.labels[i]) || i + 1) : dashes ? "" : "●", function () { select(i); })!;
         choice.setAttribute("aria-label", "Slide " + (i + 1));
         style(choice, "background:none;border:0;color:inherit;opacity:.5");
         style(choice, "font-weight:700;opacity:1", "[aria-current=true]");
+        if (tabs) {
+          style(choice, "flex:1 1 0;padding:.4em .25em;border-radius:inherit;opacity:1;color:inherit");
+          style(choice, "background:" + colour + ";color:var(--lg-dyn-role-button_primary_text,white)", "[aria-current=true]");
+        }
+        if (dashes) {
+          style(choice, "width:1.5em;height:.375em;padding:0;border-radius:999px;background:var(--lg-dyn-role-border,#d8dde6)");
+          style(choice, "opacity:1;background:" + colour, "[data-studio-filled=true]");
+        }
         buttons.push(choice);
       }
     });
@@ -166,14 +199,37 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
           cleanup.push(function () { host.removeEventListener(pair[0], pair[1]); });
         });
     }
-    select(0);
+    select(0, !!((peek || rise || dashes) && show.start_s && win));
     cleanup.push(function () { if (win) win.clearTimeout(timer); items.forEach(function (el) { el.removeAttribute("data-studio-layout-slide"); }); });
   }
   function visit(node: Part) {
     if (node.children) node.children.forEach(visit);
     var dyn = node.props && node.props.dyn;
     var host = hosts.get(node.question_id);
-    if (!dyn || !host || ["GridContainer", "Columns", "CardPanel", "Stack"].indexOf(node.type || "") === -1) return;
+    if (!dyn || !host) return;
+    var motion = dyn.motion;
+    if (motion) {
+      var animations = [];
+      var delay = Number(motion.delay_s || 0);
+      if (motion.enter === "fade_down") {
+        animations.push("studio-layout-down var(--lg-dyn-motion-ms,.4s) ease-out " + delay + "s backwards");
+        delay += .4;
+      }
+      if (motion.loop === "pulse" && motion.pulse_s) {
+        animations.push("studio-layout-pulse " + Number(motion.pulse_s) + "s ease-in-out " + delay + "s infinite");
+      }
+      if (animations.length) style(host, "animation:" + animations.join(","));
+    }
+    if (node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
+      var reviews = Array.from(host.querySelectorAll("[data-lg-review-card]")).filter(function (card) {
+        return card.getAttribute("hidden") === null;
+      });
+      if (node.props && node.props.card === "outline") reviews.forEach(function (card) {
+        style(card, "background:none!important;border:1px solid var(--lg-dyn-role-border,var(--lg-border))");
+      });
+      deck(host, reviews, dyn.show_as);
+    }
+    if (["GridContainer", "Columns", "CardPanel", "Stack"].indexOf(node.type || "") === -1) return;
     if (preview.timer === node.question_id) sampleText(node);
     var box = host;
     var children = node.children || [];
@@ -240,6 +296,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       if (limit.bar_behind_label) {
         host.setAttribute("data-lg-rank-bars", "");
         cleanup.push(function () { host!.removeAttribute("data-lg-rank-bars"); });
+      }
+      if (limit.bar_behind_label || limit.rank_colours) {
         shown = shown.filter(function (item) { return item.el.getAttribute("hidden") === null; });
         if (limit.max) {
           shown.slice(limit.max).forEach(function (item) { style(item.slot, "display:none!important"); });
@@ -266,8 +324,9 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
         var picked = palette ? palette.getPropertyValue("--lg-dyn-visuals-" + tones[tone]).trim() : "";
         var token = picked && /^(?:[a-z][a-z0-9_-]*|#[a-fA-F0-9]{3,8})$/.test(picked) ? picked : defaults[tone]!;
         var colour = token === "text" ? "currentColor" : token.indexOf("#") === 0 ? token : "var(--lg-" + token + ")";
-        style(el, "--lg-dyn-visual-line:" + colour + (limit.bar_behind_label ? ";--lg-rank-colour:" + colour : ""));
-        style(el, "color:" + colour + "!important", " :is(.lg-text-hl,[data-lg-var])");
+        var rankColour = limit.rank_colours ? role(limit.rank_colours["p" + (i + 1)], colour) : colour;
+        style(el, "--lg-dyn-visual-line:" + colour + (limit.bar_behind_label ? ";--lg-rank-colour:" + rankColour : ""));
+        style(el, "color:" + rankColour + "!important", " :is(.lg-text-hl,[data-lg-var])");
       });
     }
     if (dyn.limit && dyn.limit.reveal === "one_by_one") {
@@ -281,7 +340,9 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       var details = dyn.display_details;
       slots.forEach(function (slot, i) {
         var title = slot.querySelector('[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]');
-        if (title && size[details.title_size]) style(title, "font-size:" + size[details.title_size] + "!important");
+        if (title && details.title_size_px) style(title, "font-size:var(--lg-fold-title-size)!important");
+        else if (title && size[details.title_size]) style(title, "font-size:" + size[details.title_size] + "!important");
+        if (title && details.title_weight) style(title, "font-weight:var(--lg-fold-title-weight)!important");
         if (details.line_colour && (i || show.fold_look === "cards")) style(slot, "border-block-start:1px solid " + role(details.line_colour, "var(--lg-border)"));
       });
     }
@@ -320,6 +381,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var sheet = add(doc.head, "style", "styles");
     sheet.textContent = rules.join("\n") + "@keyframes studio-layout-round{from{transform:translateX(var(--studio-layout-from))}to{transform:translateX(var(--studio-layout-to))}}" +
       "@keyframes studio-layout-hint{to{transform:translateX(.5em) rotate(10deg)}}@keyframes studio-layout-appear{from{opacity:0}}" +
+      "@keyframes studio-layout-down{from{opacity:0;transform:translateY(-16px)}}@keyframes studio-layout-pulse{50%{transform:scale(1.04)}}" +
+      "@keyframes studio-layout-rise{from{transform:translateY(var(--studio-rise))}}" +
       "@media(prefers-reduced-motion:reduce){[data-studio-layout-node]{animation:none!important;transition:none!important}}";
   }
   return function () {

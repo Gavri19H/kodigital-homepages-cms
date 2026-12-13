@@ -86,11 +86,12 @@ function readSections(value: unknown, issues: Issue[]): ProgressSettings["sectio
 }
 
 function readCounter(value: unknown, issues: Issue[]): ProgressSettings["counter"] {
-  if (!checkRecord(value, "counter", ["hide_on", "place", "format", "side", "total", "start_offset"], "the counter settings", issues)) {
+  if (!checkRecord(value, "counter", ["hide_on", "bar_hide_on", "place", "format", "side", "total", "start_offset"], "the counter settings", issues)) {
     return undefined;
   }
   const counter: NonNullable<ProgressSettings["counter"]> = {
     hide_on: readScreens(value.hide_on, "counter.hide_on", issues),
+    ...(value.bar_hide_on !== undefined && { bar_hide_on: readScreens(value.bar_hide_on, "counter.bar_hide_on", issues) }),
   };
   for (const key of ["total", "start_offset"] as const) {
     const n = value[key];

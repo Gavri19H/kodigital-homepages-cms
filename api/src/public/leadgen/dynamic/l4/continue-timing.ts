@@ -1,5 +1,5 @@
 import type { DynSectionFieldDef } from "../registry";
-import { checkTiming, parseTiming } from "./shared/timing-plan";
+import { checkTiming, parseTiming, revealDelay } from "./shared/timing-plan";
 import { L4_KEYS } from "./shared/types";
 
 const problems = {
@@ -25,4 +25,14 @@ export const field: DynSectionFieldDef = {
     return [{ ...problem, path, code: "invalid_continue_timing" }];
   },
   project: value => parseTiming(value) ?? undefined,
+};
+
+// This delay holds the button only. Navigation remains owned by continue_timing.
+export const delayField: DynSectionFieldDef = {
+  lane: "l4", key: L4_KEYS.delay, packs: ["l4-timing"],
+  validate(value) {
+    return revealDelay(value) === undefined ? [{ code: "invalid_continue_delay", path: "",
+      message: "Enter a delay of 0 to 120 seconds with at most one decimal place." }] : [];
+  },
+  project: revealDelay,
 };

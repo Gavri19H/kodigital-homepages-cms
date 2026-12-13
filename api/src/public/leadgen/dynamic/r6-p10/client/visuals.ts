@@ -24,6 +24,9 @@ export const visualEffects = {
       // A legacy ring inherits its number size. Large is the catalogue default.
       count.style.fontSize = { medium: "0.8em", large: "1em", extra_large: "1.5em" }[chart.number_size];
     }
+    if (count && chart.number_px) count.style.fontSize = chart.number_px + "px";
+    if (count && chart.number_weight) count.style.fontWeight = String(chart.number_weight);
+    if (count && chart.number_colour) count.style.color = funnelColourCss(chart.number_colour);
     const text = chart.ring_caption && ctx.text(chart.ring_caption);
     let caption = ctx.host.querySelector<HTMLElement>("[data-lg-ring-caption]");
     if (!text) {

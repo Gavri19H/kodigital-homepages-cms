@@ -5,7 +5,7 @@ import type { DynIssue } from "../registry";
 import type { FieldAppearancePart } from "../shared/field-appearance";
 import { numberAppearance } from "../l2/shared/number-appearance";
 import { questionPreview } from "./preview";
-import { appearanceCss, fieldLooks, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance } from "./appearance";
+import { appearanceCss, fieldLooks, whole, textWeight, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance } from "./appearance";
 
 const textInputs: readonly string[] = textInputTypes;
 const supportsColour = ["EmailInputQuestion", "PhoneInputQuestion", "NumberRangeQuestion"];
@@ -23,6 +23,26 @@ function appearance(raw: unknown, node: Record<string, unknown>, issues: DynIssu
       const look = fieldLooks.find(item => item === value);
       if (look && (textInputs.includes(type) || (type === "NumberInputQuestion" && (look === "box" || look === "label_above" || look === "underline")))) result.look = look;
       else invalid(key, "Choose a look available for this question.");
+    } else if (textInputs.includes(type) && (key === "box_fill" || key === "border_colour" || key === "label_colour") && isFunnelColour(value)) {
+      result[key] = value;
+    } else if (textInputs.includes(type) && key === "box_height" && whole(value, 32, 320)) {
+      result.box_height = value;
+    } else if (textInputs.includes(type) && key === "box_radius" && whole(value, 0, 64)) {
+      result.box_radius = value;
+    } else if (textInputs.includes(type) && key === "border_width" && whole(value, 0, 12)) {
+      result.border_width = value;
+    } else if (textInputs.includes(type) && key === "border_opacity" && whole(value, 0, 100)) {
+      result.border_opacity = value;
+    } else if (textInputs.includes(type) && key === "label_weight" && textWeight(value)) {
+      result.label_weight = value;
+    } else if (textInputs.includes(type) && key === "label_size" && whole(value, 8, 48)) {
+      result.label_size = value;
+    } else if (type === "NumberInputQuestion" && (key === "switch_fill" || key === "switch_active") && isFunnelColour(value)) {
+      result[key] = value;
+    } else if (type === "NumberInputQuestion" && key === "switch_weight" && textWeight(value)) {
+      result.switch_weight = value;
+    } else if (type === "NumberInputQuestion" && key === "switch_size" && whole(value, 8, 48)) {
+      result.switch_size = value;
     } else if (type === "NumberInputQuestion" && (key === "unit_colour" || key === "underline_colour") && isFunnelColour(value)) {
       result[key] = value;
     } else if (type === "NumberInputQuestion" && key === "unit_position" && (value === "beside" || value === "below")) {

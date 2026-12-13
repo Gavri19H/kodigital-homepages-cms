@@ -92,7 +92,7 @@ describe("registered L3 options on existing parts", () => {
     // contract part-divider, L6a-16. A line divider can pick a theme colour.
     // contract K6a-04, L6a-20. Headline looks render through server attributes.
     // contract K6a-07, L6a-30. Words appear (Typed out) is its own Text part group.
-    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing", "divider_look", "text_look", "text_motion"].sort());
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "picture_radius_px", "highlight", "icon_list", "label_for_input", "spacing", "divider_look", "text_look", "text_motion"].sort());
   });
 
   for (const { key, pack, types, additionalTypes = [], value } of fixtures) {

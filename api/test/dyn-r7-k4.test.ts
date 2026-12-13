@@ -304,3 +304,69 @@ it.each([undefined, "arrow"])("A14 Walk 16 filled Medium overrides the inline 38
   expect(drawn.preview).toMatch(/:not\([^{}]*aria-invalid[^{}]*\)\s*\{\s*border-color:transparent!important/);
   expect(draw(question(78)).canvasCss).not.toContain("width:200px!important");
 });
+
+it("Y2 A6 WF 03 left-aligned words stay vertically centred next to a right picture", () => {
+  const part = question(130, { choice_look: { look: "picture_right" }, answer_media: { place: "right", size: "xl", bleed: true } });
+  Object.assign(part.props, { choice_text: { align: "left", emphasis: "strong" } });
+  part.design_overrides = { columns: 1, size: { height: "large" } };
+  const view = draw(part);
+  for (const html of [view.visitor, view.preview]) {
+    expect(html).toContain('data-l2-look="picture_right"');
+    expect(html).toContain("text-align:left");
+    expect(html).toContain("Regular");
+  }
+  for (const css of [view.css, view.canvasCss]) {
+    // choice_text supplies inline align-items:flex-start for a column card. This look uses a row.
+    expect(css).toMatch(/\[data-l2-look="picture_right"\][^{}]*button\[data-lg-choice\]\{[^}]*align-items:center!important/);
+  }
+  const individual = question(130, { choice_look: { look: "picture_right" } });
+  expect(draw(individual).canvasCss).toBe(choiceLookCss());
+  individual.choices![0]!.style = { align: "right" };
+  const right = draw(individual);
+  expect(right.visitor).toContain("text-align:right");
+  for (const css of [right.css, right.canvasCss]) expect(css).toContain("align-items:center!important");
+});
+
+it("Y2 A6 WF 01 a focused rising tile keeps all 170px for the photo and pill", () => {
+  const part = question(119, { answer_style: { look: "round_pop" }, answer_media: { tile_size: "large" }, choice_look: { phone_cols: 2 } });
+  Object.assign(part.props, { choice_text: { align: "center" } });
+  const view = draw(part);
+  for (const css of [view.css, view.canvasCss]) {
+    const rule = css.split("}").find(r => r.includes('data-r6-answer-look="round_pop"') && r.includes("border-width:0!important"));
+    expect(rule).toBeTruthy();
+    expect(rule).not.toMatch(/:focus|outline:none/);
+    expect(rule).toContain(":not(.lg-error)");
+    expect(rule).toContain('aria-checked="false"');
+  }
+});
+
+it.each([[undefined, 52], ["small", 48], ["medium", 56], ["large", 64]] as const)(
+  "Y2 A13 Walk 13 Small width and %s box height size every underlined unit field", (height, px) => {
+    const part = question(71, { field_appearance: { look: "underline", unit_position: "beside", unit_size: 20,
+      underline_weight: 3, underline_colour: "own_0f1f3d", unit_colour: "own_7a90ab" }, input_look: { text_box: "centre" } });
+    Reflect.deleteProperty(part.props.dyn, "number_look");
+    part.design_overrides = { size: { width: "s", ...(height && { height }) } };
+    const view = draw(part);
+    expect(view.preview).toContain("--lg-line-weight:3px");
+    for (const css of [view.css, view.canvasCss]) {
+      const rule = css.split("}").find(r => r.includes(part.question_id) && r.includes(".l2-digits input.lg-input{"));
+      expect(rule).toContain("height:" + px + "px");
+      expect(rule).toContain("padding-block:0");
+      expect(rule).toContain("line-height:1");
+      expect(rule).toContain("box-sizing:border-box");
+    }
+    expect(draw(question(71)).canvasCss).not.toContain(".l2-digits input.lg-input{");
+  });
+
+it("Y2 A14 Walk 16 centres the year inside the 78px touch picker without changing the native picker", () => {
+  const part = question(78, { field_appearance: { box_fill: "own_f0f4f8", text_size: 28, text_weight: 700 },
+    input_look: { text_box: "centre" } });
+  part.design_overrides = { size: { width: "m", height: "large" }, corners: "rounded" };
+  const view = draw(part);
+  expect(view.visitor).toContain("Year");
+  expect(view.visitor).toContain("2008");
+  for (const css of [view.css, view.canvasCss]) {
+    expect(css).toMatch(/@media\s*\(pointer:coarse\)[^{]*\{[^}]*appearance:base-select[^}]*select[^{}]+data-lg-box-size[^{}]*\{[^}]*display:flex;align-items:center/);
+    expect(css).toContain("min-height:calc(1em + 50px)");
+  }
+});

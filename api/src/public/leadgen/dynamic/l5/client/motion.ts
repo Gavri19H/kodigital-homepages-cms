@@ -12,6 +12,7 @@ type Part = LgComponentConfig & {
       enter?: SchedulePart["enter"];
       start?: SchedulePart["start"];
       delay_s?: number;
+      pulse_s?: number;
       loop?: "pulse" | "shine" | "float";
       turns?: "none" | TurnOn;
       hidden_question_appears?: "none" | QuestionReveal;
@@ -28,6 +29,7 @@ type MotionSection = LgDynSection & { dyn?: { reveal?: { reveal: "one_by_one"; g
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
   fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+  fade_down: "translateY(-16px)",
   fade_up: "translateY(16px)", // Same starting transform as theme-motion.ts:22.
 };
 const stateAttribute = "data-lg-motion";
@@ -396,6 +398,11 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
       const finish = () => {
         el.setAttribute(stateAttribute, "done");
         if (motion?.loop) el.setAttribute(loopAttribute, motion.loop);
+        if (motion?.loop === "pulse" && motion.pulse_s) {
+          const prior = el.style.animationDuration;
+          el.style.animationDuration = motion.pulse_s + "s";
+          cleanup.push(() => { el.style.animationDuration = prior; });
+        }
         afterDone[index]?.();
       };
       const start = () => {

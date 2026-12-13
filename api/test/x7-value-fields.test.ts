@@ -17,7 +17,7 @@ describe("X7 value text box classification", () => {
   it("classifies every catalogue text row exactly once", () => {
     const textRows = CATALOGUE.flatMap(entry => flat(entry.controls).filter(c => c.t === "text" || c.t === "area").map(c => c.id));
     expect(rows.map(row => row.control).sort()).toEqual([...textRows].sort());
-    expect(rows.length).toBe(534);
+    expect(rows.length).toBe(537);
     expect(rows.every(row => ["value", "internal", "screen", "attribute"].includes(row.class.kind))).toBe(true);
   });
 
@@ -35,6 +35,7 @@ describe("X7 value text box classification", () => {
   it("gives + Value to the visitor words of parts (headlines, labels, answers, buttons, messages, placeholders)", () => {
     const value = new Set(rows.filter(row => row.class.kind === "value").map(row => row.control));
     for (const id of [
+      "part-number/style/second-unit-switch-label", "part-line-chart/content/point-unit", "part-line-chart/content/fixed-bottom-labels",
       "part-headline/content/headline", "part-subheadline/content/subheadline", "part-text/content/text", "part-trust/content/text",
       "part-button/content/label", "part-button/content/small-line-under-the-label", "part-name/content/first-name/label",
       "part-phone/content/help-line-under-the-box", "part-choice/action/if-it-is-not-answered-say",

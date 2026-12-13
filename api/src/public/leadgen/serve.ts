@@ -50,6 +50,7 @@
 import type { Context } from "hono";
 import type { Env } from "../../env";
 import { answerCardCss, photoCardCss } from "./dynamic/l2/answer-cards";
+import { sheetFontCss } from "./dynamic/l7/sheet";
 import { parseNumber } from "../../env";
 import { VITALS_BEACON } from "../../edge/vitals";
 import type { PublicSiteVariables } from "../middleware";
@@ -1159,6 +1160,7 @@ export function dynamicPageCss(
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
+    sheetFontCss(config.sections) +
     photoCardCss(dyn?.card_look) + answerCardCss(config.sections.flatMap(section => section.components)) +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.

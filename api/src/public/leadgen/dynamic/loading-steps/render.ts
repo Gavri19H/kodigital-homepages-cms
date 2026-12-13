@@ -1,19 +1,22 @@
 import { escapeHtml } from "../../../../editor/sanitize";
+import { funnelColourCss } from "../../designs/colour";
 import type { LoadingStepsProps, StepsLook } from "./types";
 
 const success = "var(--lg-step-success)";
 const track = "var(--lg-dyn-role-border,var(--lg-border))";
 const fill = "var(--lg-step-fill,0%)";
 
-function stepTrack(look: StepsLook, ends: LoadingStepsProps["bar_ends"], thickness?: "thin" | "medium" | "thick"): string {
+function stepTrack(look: StepsLook, ends: LoadingStepsProps["bar_ends"], thickness?: "thin" | "medium" | "thick",
+  end?: LoadingStepsProps["bar_end_colour"]): string {
   const height = thickness === "thin" ? ".25rem" : thickness === "thick" ? ".625rem" : ".375rem";
   const stroke = thickness === "thin" ? "1px" : thickness === "thick" ? "4px" : "2px";
   const hole = thickness === "thin" ? 82 : thickness === "thick" ? 54 : 70;
   const attrs = 'data-lg-step-track aria-hidden="true"';
   if (look === "bar_under_label") {
+    const paint = end ? `linear-gradient(to right, ${success}, ${funnelColourCss(end)})` : success;
     const radius = ends === "square" ? "0" : "999px";
     return `<span ${attrs} style="display:block;height:${height};margin-top:.375rem;background:${track};border-radius:${radius};overflow:hidden">` +
-      `<span style="display:block;height:100%;width:${fill};border-radius:inherit;background:${success}"></span></span>`;
+      `<span style="display:block;height:100%;width:${fill};border-radius:inherit;background:${paint}"></span></span>`;
   }
   if (look === "checklist") {
     return `<span ${attrs} style="flex:none;box-sizing:border-box;width:1em;height:1em;border-radius:50%;border:${stroke} solid ${track};` +
@@ -26,7 +29,7 @@ function stepTrack(look: StepsLook, ends: LoadingStepsProps["bar_ends"], thickne
 export function renderLoadingSteps(props: Partial<LoadingStepsProps>, colour?: string): string {
   if (!props.steps?.length) return "";
   const look = props.look ?? "bar_under_label";
-  const marker = stepTrack(look, props.bar_ends, props.bars?.thickness);
+  const marker = stepTrack(look, props.bar_ends, props.bars?.thickness, props.bar_end_colour);
   const bar = look === "bar_under_label";
   const hideWaiting = props.bars?.order !== "together" && props.steps_not_started === "hidden_until_their_turn";
   const gap = ".875rem";

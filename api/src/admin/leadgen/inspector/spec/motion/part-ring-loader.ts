@@ -1,5 +1,5 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
-import { chartField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
+import { visualSettings, chartField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -31,6 +31,14 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    ...visualSettings(entry, {
+      "style/exact-number-size": { absentOption: "", number: { min: 8, max: 128, step: 1 } },
+      "style/number-weight": { absentOption: "Inherit", valueMap: [
+        { option: "Regular", stored: 400 }, { option: "Bold", stored: 700 },
+        { option: "Extra bold", stored: 800 }, { option: "Black", stored: 900 },
+      ] },
+      "style/number-colour": { colour: "theme-role", absentOption: "Theme: Labels" },
+    }),
     // dynamic/l6/visual-model.ts:260–265 requires both mode and show on every stored fill.
     [entry + "/content/fills"]: existing("props.fill.mode", { valueMap: [
       { option: "Over a set time", stored: "time" }, { option: "To a value", stored: "value" },

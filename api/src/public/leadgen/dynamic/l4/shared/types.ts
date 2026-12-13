@@ -1,6 +1,7 @@
 // copy_secret: a hidden answer ref copied by a "Copy a value" button, shown as dots with an eye (own pack).
-export const L4_KEYS = { action: "button_action", look: "button_look", timing: "continue_timing", secret: "copy_secret" } as const;
+export const L4_KEYS = { action: "button_action", look: "button_look", timing: "continue_timing", delay: "continue_delay_s", secret: "copy_secret" } as const;
 export interface ButtonLook {
+  disabled_fill?: import("../../../designs/colour").FunnelColour;
   look?: "fill" | "outline" | "soft" | "text_link";
   sub_line?: string;
   letters?: "as_typed" | "caps_spaced";

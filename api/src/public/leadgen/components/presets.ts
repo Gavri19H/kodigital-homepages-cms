@@ -38,8 +38,8 @@ import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
-import { centerSectionCss, edgePictureCss } from "../dynamic/l3/section-layout";
-import { stickOption } from "../dynamic/l3/options";
+import { centerSectionCss, desktopPictureCss, edgePictureCss, emptyCardCss } from "../dynamic/l3/section-layout";
+import { isPictureRadius, stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { withPartHeight } from "../dynamic/r6-m04/height";
@@ -4780,8 +4780,12 @@ function renderQuestionCard(
 ): string {
   const centered = ctx?.design_overrides?.verticalAlign === "center";
   if (!ctx?.classic_studio) {
-    const edge = ctx?.picture_branding !== undefined && inner.includes(" data-lg-picture-edge=");
-    const css = (edge ? edgePictureCss : "") + (centered ? centerSectionCss : "");
+    // Picture-free Play requests still identify themselves as the V2 editor.
+    const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
+    const css = (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
+      (dynamic && inner.includes(" data-lg-picture-desktop=") ? desktopPictureCss : "") +
+      (dynamic && inner.includes('class="lg-card-panel"') ? emptyCardCss : "") +
+      (centered ? centerSectionCss : "");
     let reserve = "";
     if (centered) {
       const pin = nodes.find(node => node.type === "ContinueButton" && dynOption(node, "stick")?.to === "bottom");
@@ -5091,8 +5095,16 @@ function highlightedText(
         .map(word => ({ word, open: open(word), close }))
       : [];
   };
+  const styles = node.type === "TextBlock" && Array.isArray(picked?.word_styles) ? picked.word_styles : [];
   const words = [
-    ...phrases("words", word => `<strong class="lg-text-hl"${style({ color: boldColour(word), ...extra })}>`, "</strong>"),
+    ...phrases("words", word => `<strong class="lg-text-hl"${style({ color: boldColour(word), ...extra })}>`, "</strong>")
+      .map(match => {
+        const how = styles.find(item => item?.words === match.word)?.how;
+        if (how === "bold_underlined") return { ...match, open: "<strong><u>", close: "</u></strong>" };
+        if (how === "underlined") return { ...match, open: "<u>", close: "</u>" };
+        if (how === "bold") return { ...match, open: "<strong>" };
+        return match;
+      }),
     ...phrases("struck", () => `<s class="lg-text-strike"${style({ color: design.page.textSecondaryColor })}>`, "</s>"),
   ].sort((a, b) => b.word.length - a.word.length);
   if (!words.length) return esc(text);
@@ -5372,7 +5384,9 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   // W2-A: with no funnel Shapes corner, no sheet rule reads the variable above,
   // so a themed funnel's own Picture corners ride the element itself.
-  const ownCorner = !funnelPartShape(design)?.radius && followTheme(design) ? nodeCornersRadius(node) : undefined;
+  const radius = (node.props?.dyn as { picture_radius_px?: unknown } | undefined)?.picture_radius_px;
+  const ownCorner = isPictureRadius(radius)
+    ? radius + "px!important" : !funnelPartShape(design)?.radius && followTheme(design) ? nodeCornersRadius(node) : undefined;
   // OWNER RULING (2026-08-11): a logo slot the operator has not filled yet takes
   // this SAME labelled placeholder rather than a broken image. The studio seeds
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
@@ -5499,6 +5513,7 @@ function cardPanelRadiusValue(design: DefaultFunnelDesign, token: string | undef
   }
 }
 function cardPanelPaddingValue(design: DefaultFunnelDesign, token: string | undefined): string {
+  if (token === "none") return "0";
   const p = design.cardPanel;
   switch (token) {
     case "s": return p.paddingS;
@@ -5548,7 +5563,11 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
-  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const gap = propNum(node, "gap_px");
+  const stackStyle: Record<string, string> = {
+    gap: gap !== undefined && Number.isInteger(gap) && gap >= 0 && gap <= 160
+      ? gap + "px" : stackGapValue(design, propStr(node, "gap")),
+  };
   const keepRow = direction === "horizontal" && node.props?.mobile === "keep";
   if (keepRow) stackStyle["flex-flow"] = "row nowrap";
   const background = propStr(node, "background");

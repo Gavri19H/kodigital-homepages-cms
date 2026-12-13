@@ -15,6 +15,7 @@ export const MOTION_VALUE_MAP: Record<keyof typeof MOTION_ABSENT_OPTION, readonl
   appear: [
     { option: "None", stored: "none" },
     { option: "Fade up", stored: "fade_up" },
+    { option: "Fade down", stored: "fade_down" },
     { option: "Slide in", stored: "slide" },
     { option: "Pop", stored: "pop" },
   ],
@@ -33,14 +34,14 @@ export const MOTION_VALUE_MAP: Record<keyof typeof MOTION_ABSENT_OPTION, readonl
 // X1 (review B2): the part Animation rows. The widget's own row is "How it appears" (std() binds the first motion row of
 // every part entry, and every bound entry opens its Animation tab with it); "Starts", "Extra wait before it starts" and
 // "Keeps drawing attention" are its covered rows (the engine presses their chips and reports the edit to this widget).
-// All four read and write today's stored part motion, props.dyn.motion { enter, start, delay_s, loop }
+// These read and write today's stored part motion, props.dyn.motion { enter, start, delay_s, loop, pulse_s }
 // (public/leadgen/dynamic/l5/motion-option.ts); the existing l5 motion code draws it on the canvas, in Play and for
 // visitors. Absent = today: an absent field shows its absent option pressed (Funnel default, With the section timing,
 // 0 s, No) and picking that option removes the field again. A positive wait with section timing is start "delay"
 // (motion-option.ts accepts delay_s only with delay / after_prev / scroll).
 const APPEAR_LABEL = "How it appears";
 const APPEAR_OPTIONS = [MOTION_ABSENT_OPTION.appear, ...MOTION_VALUE_MAP.appear.map(entry => entry.option)];
-const ROWS = { starts: "starts", wait: "extra-wait-before-it-starts", attention: "keeps-drawing-attention" } as const;
+const ROWS = { starts: "starts", wait: "extra-wait-before-it-starts", attention: "keeps-drawing-attention", period: "pulse-period" } as const;
 
 /** C-31: the motion a NEW part of an entry starts with — its catalogue defaults, where they differ from the absent
  *  (today) meaning. Existing parts are never changed. Undefined = the defaults are today's behaviour. */
@@ -110,7 +111,9 @@ const script = `
   function tlRead(slot, ctx) {
     var starts = tlRow(ctx, 'starts'), wait = tlRow(ctx, 'wait'), attention = tlRow(ctx, 'attention');
     var input = wait && wait.querySelector('[data-insp-input]');
-    return { appear: tlPressed(slot), starts: tlPressed(starts), wait: input ? input.value : undefined, attention: tlPressed(attention) };
+    var period = tlRow(ctx, 'period');
+    var seconds = period && period.querySelector('[data-insp-input]');
+    return { appear: tlPressed(slot), period: seconds ? seconds.value : undefined, starts: tlPressed(starts), wait: input ? input.value : undefined, attention: tlPressed(attention) };
   }
   widget(TL_ID, {
     mount: function (slot, ctx) {
@@ -132,6 +135,18 @@ const script = `
       var input = wait && wait.querySelector('[data-insp-input]');
       if (input) input.value = typeof motion.delay_s === 'number' ? String(motion.delay_s) : '0';
       if (attention) press(attention, tlCaption(TL_ATTENTION, motion.loop));
+      var period = tlRow(ctx, 'period');
+      if (period) {
+        var seconds = period.querySelector('[data-insp-input]');
+        seconds.min = '0.5'; seconds.max = '30'; seconds.step = '0.1';
+        seconds.value = typeof motion.pulse_s === 'number' ? String(motion.pulse_s) : '';
+        function syncPeriod() { period.hidden = tlPressed(attention) !== 'Pulse'; }
+        syncPeriod();
+        if (!period.tlBound) {
+          period.tlBound = true;
+          attention.addEventListener('click', function () { Promise.resolve().then(syncPeriod); });
+        }
+      }
       slot.tlShown = tlRead(slot, ctx);
     },
     collect: function (scratch, slot, ctx) {
@@ -146,6 +161,14 @@ const script = `
       }
       if (now.appear !== undefined && now.appear !== shown.appear) set('enter', TL_APPEAR[now.appear]);
       if (now.attention !== undefined && now.attention !== shown.attention) set('loop', TL_ATTENTION[now.attention]);
+      if (motion.loop === 'pulse' && now.period !== undefined && now.period !== shown.period) {
+        var seconds = Number(now.period);
+        if (now.period !== '' && (!isFinite(seconds) || seconds < 0.5 || seconds > 30)) {
+          throw new Error('Enter a pulse period from 0.5 to 30 seconds.');
+        }
+        set('pulse_s', now.period === '' ? undefined : seconds);
+      }
+      if (now.attention !== shown.attention && motion.loop !== 'pulse') delete motion.pulse_s;
       var waitChanged = now.wait !== undefined && now.wait !== shown.wait && now.wait.trim() !== '' && isFinite(Number(now.wait));
       var startsChanged = now.starts !== undefined && now.starts !== shown.starts;
       if (waitChanged || startsChanged) {

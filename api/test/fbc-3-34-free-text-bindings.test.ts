@@ -44,9 +44,11 @@ function unexpected(control: string): never {
   throw new Error(`Unexpected binder callback for ${control}`);
 }
 
-it("accounts for all 53 catalogue controls once, including widget covers and local pending reasons", () => {
+it("accounts for all 62 catalogue controls once, including widget covers and local pending reasons", () => {
   const ids = engine.allControlsOf([entry.id]);
-  expect(ids).toHaveLength(53);
+  expect(ids).toHaveLength(62);
+  expect(ids).toContain("part-free-text/style/exact-box-height");
+  expect(ids).toContain("part-free-text/style/box-fill");
   expect(ids).toEqual(catalogue.map(control => control.id));
   const prefix = entry.id + "/";
   const claims = Object.entries(spec.bindings).filter(([key]) => key.startsWith(prefix)).flatMap(([key, binding]) => {

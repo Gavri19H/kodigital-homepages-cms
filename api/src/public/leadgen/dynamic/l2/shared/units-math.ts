@@ -23,13 +23,34 @@ export function unitLabels(units: Pick<Units, "pair"> & { custom?: { a: string; 
   return { a, b };
 }
 
+// Only the drawing changes. The unit member keys, stored cm and follow links
+// continue to use the native pair and its original labels.
+export function switchUnits(units: Pick<Units, "switch_order">): Unit[] {
+  return units.switch_order === "ba" ? ["b", "a"] : ["a", "b"];
+}
+
+export function splitHeight(units: Pick<Units, "pair" | "height_input">): boolean {
+  return units.pair === "cm_ftin" && units.height_input !== "inches";
+}
+
+export function switchLabel(units: Pick<Units, "pair" | "height_input" | "switch_label_b">,
+  names: Record<Unit, string>, unit: Unit, compact: boolean): string {
+  if (unit === "a") return names.a;
+  if (units.switch_label_b) return units.switch_label_b;
+  if (units.pair === "cm_ftin") {
+    if (!splitHeight(units)) return "in";
+    if (compact) return "ft";
+  }
+  return names.b;
+}
+
 // Ready value with the name of the unit the visitor chose for a number question.
 export const UNIT_CHOSEN_PREFIX = "ready:unitlabel_";
 export const UNIT_EXACT_PREFIX = "ready:exact_";
 
 // The feet-and-inches unit is named ft, as the live funnel records it.
 export function unitName(units: Units, unit: Unit): string {
-  return units.pair === "cm_ftin" && unit === "b" ? "ft" : unitLabels(units)[unit];
+  return units.pair === "cm_ftin" && unit === "b" ? (splitHeight(units) ? "ft" : "in") : unitLabels(units)[unit];
 }
 
 // L1 uses plain inches as its conversion factor and formats feet itself.
@@ -52,7 +73,8 @@ export function roundToStep(value: number, step = 1, base = 0): number {
 export function toExact(units: Units, unit: Unit, parts: number[]): number {
   const [first = NaN, inches = 0] = parts;
   if (unit !== "b") return first;
-  return units.pair === "cm_ftin" ? first * 30.48 + inches * CM_PER_INCH : first / alternatePerBase(units);
+  if (units.pair === "cm_ftin") return splitHeight(units) ? first * 30.48 + inches * CM_PER_INCH : first * CM_PER_INCH;
+  return first / alternatePerBase(units);
 }
 
 export function toStored(units: Units, unit: Unit, parts: number[], step = 1, base = 0): number {
@@ -63,6 +85,7 @@ export function fromStored(units: Units, unit: Unit, stored: number): number[] {
   if (unit === "a") return [stored];
   if (units.pair === "cm_ftin") {
     const inches = Math.round(stored / CM_PER_INCH);
+    if (!splitHeight(units)) return [inches];
     const feet = Math.floor(inches / 12);
     return [feet, inches - feet * 12];
   }
@@ -78,7 +101,8 @@ export function startUnit(units: Pick<Units, "start" | "b_countries">, country?:
 
 export function convertNumbersInText(text: string, units: Units, unit: Unit): string {
   if (unit === "a") return text;
-  const { a, b } = unitLabels(units);
+  const { a } = unitLabels(units);
+  const b = unitName(units, "b");
   // Consume an authored base-unit suffix too. Labels may contain punctuation.
   const suffix = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const number = /[+-]?(?:(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/;

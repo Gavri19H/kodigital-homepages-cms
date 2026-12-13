@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../../../editor/sanitize";
-import { avatarLetter, RATING_DEFAULTS, renderRating } from "../l6/rating";
+import { avatarLetter, RATING_DEFAULTS, renderRating, unboxedStars } from "../l6/rating";
 import { LG_DYN_PACKS } from "../packs.generated";
 import type { ReviewsProps } from "./model";
 
@@ -20,7 +20,7 @@ function renderAvatar(photo: string | undefined, name: string | undefined): stri
 }
 
 export function renderReviews({
-  reviews, fields: selectedFields, layout = "stack", name_place, order, stars_shown, dyn, show_at_most, long_text, corners,
+  reviews, fields: selectedFields, layout = "stack", name_place, order, stars_shown, star_place, star_colour, star_style, dyn, show_at_most, long_text, corners,
 }: ReviewsProps): string {
   const fields = selectedFields ?? ["stars", "text", "name"];
   const showStars = stars_shown !== false && fields.includes("stars");
@@ -44,14 +44,23 @@ export function renderReviews({
     const avatar = showAvatar ? renderAvatar(photo, name) : "";
     const nameAbove = name_place === "above_photo" && fields.includes("name") && !!name;
     // The caption belongs at an edge of the figure, including when it groups a photo and name.
-    const nameTag = details || nameAbove ? "span" : "figcaption";
+    const colour = star_colour ?? RATING_DEFAULTS.colour;
+    const rating = !showStars || stars === undefined ? "" : star_style === "unboxed" ? unboxedStars(stars, colour)
+      : renderRating({ stars, colour, show: "stars" });
+    const inline = star_place === "inline" && fields.includes("name") && !!name && !!rating;
+    const nameTag = details || nameAbove || inline ? "span" : "figcaption";
     const byline = name ? `<${nameTag} data-lg-review-name style="font-weight:600;white-space:pre-wrap">${escapeHtml(name)}</${nameTag}>` : "";
+    const caption = inline
+      ? `<figcaption style="display:flex;align-items:center;gap:var(--lg-space-sm);min-width:0">${avatar}${byline}` +
+        `<span style="margin-inline-start:auto;flex:none">${rating}</span></figcaption>`
+      : nameAbove ? `<figcaption style="display:flex;align-items:center;gap:var(--lg-space-sm)">${avatar}${byline}</figcaption>` : byline;
     const content = [
-      nameAbove ? `<figcaption style="display:flex;align-items:center;gap:var(--lg-space-sm)">${avatar}${byline}</figcaption>` : avatar,
-      showStars && stars !== undefined ? renderRating({ stars, colour: RATING_DEFAULTS.colour, show: "stars" }) : "",
+      nameAbove ? caption : inline ? "" : avatar,
+      inline ? "" : rating,
       fields.includes("text") ? quote : "",
-      !nameAbove && fields.includes("name") ? byline : "",
+      !nameAbove && fields.includes("name") && !inline ? byline : "",
       details,
+      !nameAbove && inline ? caption : "",
     ].join("") || quote || byline;
     if (!content) continue;
     const spacing = layout === "stack" && cards.length > 0 ? ";margin-block-start:var(--lg-space-sm)" : "";

@@ -4,7 +4,7 @@ import type { Env } from "../../../../env";
 import { resolvePickedLegalPageLinks } from "../../../../leadgen/branding";
 import type { PublicSiteVariables } from "../../../middleware";
 import { SAFE_HREF_RE } from "../../designs/frames";
-import { ownColourHex } from "../../designs/colour";
+import { funnelColourCss } from "../../designs/colour";
 import { escapeHtml } from "../../../../editor/sanitize";
 import { sanitizeFrameInlineHtml } from "../../../../lib/inline-sanitizer";
 import { isSafeLinkUrl, splitLinked } from "../l2/shared/linked-words";
@@ -83,8 +83,11 @@ export function register(): void {
       if ("code" in result) return html;
       // Legal notes can have inline links, linked words from an older TextBlock,
       // or disclosures. The script-free canvas does not load the links pack.
-      if (ownColourHex(result.link_colour)) {
-        html += '<style>.lg-legal[data-legal-link-colour^="own_"] :is(a,.lg-legal-link,[data-l2-link]){color:var(--lg-legal-link-colour)}</style>';
+      if (result.link_colour || result.decoration) {
+        const links = " :is(a,.lg-legal-link,[data-l2-link])";
+        const plain = ".lg-legal[data-legal-decoration=none]" + links;
+        html += "<style>.lg-legal[data-legal-link-colour]" + links + "{color:var(--lg-legal-link-colour)}" +
+          plain + "{text-decoration:none}" + plain + ":focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>";
       }
       if (node.type !== "LegalNote" || !hasLegalMarkup(raw)) return html;
       const inner = noteInner(html);
@@ -95,23 +98,32 @@ export function register(): void {
       const result = settings(value, node);
       return "code" in result ? undefined : result;
     },
-    previewMarkup(value, node, html) {
+    previewMarkup(value, node, html, preview) {
       const result = settings(value, node);
-      if ("code" in result || !result.links?.some(link => link.to === "text_popup")) return html;
+      if ("code" in result) return html;
+      const styled = !preview?.runtime && !!(result.link_colour || result.decoration);
+      const links = result.links ?? [];
+      if (!styled && !links.some(link => link.to === "text_popup")) return html;
       const raw = legalRaw(node);
       if (typeof raw !== "string") return html;
       const inner = noteInner(html);
       if (!inner) return html;
       const { start, end } = inner;
-      const links = result.links;
       if (node.type === "LegalNote" && hasLegalMarkup(raw) && html.slice(start, end) === sanitizeFrameInlineHtml(raw)) {
         return html.slice(0, start) + richPreview(html.slice(start, end), links) + html.slice(end);
       }
       if (html.slice(start, end) !== escapeHtml(raw)) return html;
-      const marked = splitLinked(raw, links.map(link => ({ words: link.label }))).map(part => {
-        const link = part.link && links.find(row => row.label === part.text);
-        if (link?.to !== "text_popup") return escapeHtml(part.text);
-        return disclosureMarkup(escapeHtml(part.text), link.text);
+      const words = links.map(link => ({ words: link.label }));
+      const legacy = (node.props as { dyn?: { linked_words?: { links?: { words: string }[] } } })?.dyn?.linked_words;
+      if (styled && Array.isArray(legacy?.links)) {
+        for (const row of legacy.links) if (typeof row?.words === "string") words.push({ words: row.words });
+      }
+      const marked = splitLinked(raw, words).map(part => {
+        const text = escapeHtml(part.text);
+        if (!part.link) return text;
+        const link = links.find(row => row.label === part.text);
+        if (link?.to === "text_popup") return disclosureMarkup(text, link.text);
+        return styled ? '<span class="lg-legal-link" data-lg-legal-preview>' + text + "</span>" : text;
       }).join("");
       return html.slice(0, start) + marked + html.slice(end);
     },
@@ -120,8 +132,8 @@ export function register(): void {
       const attrs: Record<string, string> = {};
       if ("code" in result) return attrs;
       if (result.link_colour) attrs["data-legal-link-colour"] = result.link_colour;
-      const hex = ownColourHex(result.link_colour);
-      if (hex) attrs.style = "--lg-legal-link-colour:" + hex;
+      if (result.decoration) attrs["data-legal-decoration"] = result.decoration;
+      if (result.link_colour) attrs.style = "--lg-legal-link-colour:" + funnelColourCss(result.link_colour, "inherit");
       if (result.links?.some(row => "url" in row)) {
         // frames.ts also imports the Worker registry. Send its canonical expression
         // with URL-bearing notes so the pack can run the same check in the browser.

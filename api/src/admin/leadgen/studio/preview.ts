@@ -138,6 +138,30 @@ export const module: StudioModule = {
     if (editor) editor.parentNode.appendChild(surface);
     else edit.hidden = true;
 
+    // The scriptless canvas never gets L5's entrance completion or the measurements
+    // from L3 stick.layout. Match the visitor's section box, before iframe scaling.
+    function layoutPins(doc) {
+      Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-pin="bottom"]'), function (pin) {
+        if (pin.getAttribute('data-lg-motion') === 'pending') pin.removeAttribute('data-lg-motion');
+        var section = pin.closest('[data-lg-section]') || pin.closest('.lg-preview');
+        if (!section) return;
+        var rect = section.getBoundingClientRect();
+        if (!rect.width) return;
+        section.style.setProperty('--lg-stick-left', rect.left + 'px');
+        section.style.setProperty('--lg-stick-width', rect.width + 'px');
+        if (pin.hasAttribute('data-lg-pin-fade')) {
+          var bottom = parseFloat(doc.defaultView.getComputedStyle(pin).bottom) || 0;
+          section.style.setProperty('--lg-fade-height', (pin.getBoundingClientRect().height + bottom) + 'px');
+        }
+      });
+    }
+    function editImages(doc) {
+      if (editor.hidden) return;
+      Array.prototype.forEach.call(doc.querySelectorAll('[data-l9-priced] img[data-l9-src]'), function (image) {
+        image.setAttribute('src', image.getAttribute('data-l9-src'));
+        image.removeAttribute('data-l9-src');
+      });
+    }
     function fitCanvas() {
       var frame = surface.hidden ? editorFrame : canvas;
       if (!frame || !frame.offsetWidth) return;
@@ -159,6 +183,7 @@ export const module: StudioModule = {
         var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
         region.style.maxWidth = Math.max(0, available) + 'px';
       }
+      layoutPins(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
       if (frame === canvas) {
@@ -179,6 +204,11 @@ export const module: StudioModule = {
       style.textContent = ${JSON.stringify(canvasContentCss)} +
         '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}';
       doc.head.appendChild(style);
+      if (window.MutationObserver) {
+        new window.MutationObserver(function () {
+          if (!editor.hidden) { editImages(doc); layoutPins(doc); }
+        }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
+      }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
       if (!editor.hidden) fitCanvas();
     }
@@ -199,6 +229,7 @@ export const module: StudioModule = {
     function showPreview(on) {
       surface.hidden = !on;
       if (editor) editor.hidden = on;
+      if (!on && editorFrame && editorFrame.contentDocument) editImages(editorFrame.contentDocument);
       edit.textContent = on ? 'Edit on canvas' : 'Preview';
       edit.setAttribute('title', edit.textContent);
       fitCanvas();
@@ -328,6 +359,8 @@ export const module: StudioModule = {
           canvas.chartRequest = { runtime: true, section_public_id: id, content_json: body.content_json,
             viewport: viewport, headline: body.headline, subheadline: body.subheadline,
             studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
+          // The chart pack reads Visuals from the helper document's :root.
+          if (body.frame_context) canvas.chartRequest.theme_from = body.frame_context;
           return reply;
         });
       }).then(function (reply) {

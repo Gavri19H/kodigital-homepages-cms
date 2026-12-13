@@ -26,22 +26,47 @@ export function linePoints(ctx: VisualCtx, baseline = plotBaseline(ctx)): Array<
   const verticalSpan = Math.sign(from - to) * (bottom - top);
   return Array.from({ length: count }, (_, i) => {
     const x = i / (count - 1);
-    const fraction = (line?.shape ?? "ease_out") === "ease_out" ? 1 - (1 - x) ** 3 : x;
+    const fraction = !ctx.chart?.smooth_values && (line?.shape ?? "ease_out") === "ease_out" ? 1 - (1 - x) ** 3 : x;
     return {
       x: padding + span * x,
       y: middle + verticalSpan * (fraction - 0.5),
-      value: from === to ? from : from * (1 - fraction) + to * fraction,
+      value: from === to ? from : ctx.chart?.smooth_values
+        ? from + (to - from) * i / (count - 1) : from * (1 - fraction) + to * fraction,
     };
   });
 }
 
+type PlotPoint = { x: number; y: number };
+
+// Ease into and out of the fixed samples without changing their values. Adjacent
+// cubic segments share the same tangent at a join and stay between the samples.
+function smoothSegments(points: readonly PlotPoint[]) {
+  return points.slice(1).map((end, i) => {
+    const start = points[i]!;
+    const dx = (end.x - start.x) / 3;
+    const dy = (end.y - start.y) / 3;
+    const a = { x: start.x + dx, y: start.y + dy * (i === 0 ? 1.8 : 0.75) };
+    const b = { x: end.x - dx, y: end.y - dy * (i === points.length - 2 ? 0 : 0.75) };
+    return { start, a, b, end };
+  });
+}
+
 // W2-G: the drawn line as a polyline in plot units, so a rider can follow the stroke's dash progress by length.
-function lineTrack(shape: string, points: ReadonlyArray<{ x: number; y: number }>): Array<{ x: number; y: number; at: number }> {
+function lineTrack(shape: string, points: readonly PlotPoint[], segments?: ReturnType<typeof smoothSegments>): Array<{ x: number; y: number; at: number }> {
   const first = points[0]!;
   const last = points[points.length - 1]!;
   const span = last.x - first.x;
-  let track: Array<{ x: number; y: number }>;
-  if (shape === "ease_out") {
+  let track: PlotPoint[];
+  if (segments) {
+    track = [first];
+    for (const { start, a, b, end } of segments) {
+      for (let i = 1; i <= 32; i++) {
+        const t = i / 32, u = 1 - t;
+        track.push({ x: start.x + (end.x - start.x) * t,
+          y: u ** 3 * start.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t ** 3 * end.y });
+      }
+    }
+  } else if (shape === "ease_out") {
     // The same cubic as the drawn path (control x's at thirds, both control y's at the end).
     track = Array.from({ length: 65 }, (_, i) => {
       const s = i / 64;
@@ -156,8 +181,11 @@ registerDrawer("line", ctx => {
     ? zonePoint.y + zoneHeight + 16 : undefined;
   const axisBaseline = Math.max(baseline + 23, (stackedGoalY ?? 0) + 36);
   const height = axisBaseline + 9;
+  const segments = ctx.chart?.smooth_values ? smoothSegments(points) : undefined;
   let d = `M${first.x} ${first.y}`;
-  if (shape === "ease_out") {
+  if (segments) {
+    for (const { a, b, end } of segments) d += ` C${a.x} ${a.y} ${b.x} ${b.y} ${end.x} ${end.y}`;
+  } else if (shape === "ease_out") {
     // With equally spaced control x's and both control y's at the end,
     // this cubic traces exactly the same easing function as the sampled points.
     d += ` C${first.x + span / 3} ${last.y} ${last.x - span / 3} ${last.y} ${last.x} ${last.y}`;
@@ -171,7 +199,8 @@ registerDrawer("line", ctx => {
   if (ctx.props.height === "short") root.style.minHeight = `${height}px`;
   // The numeric endpoint already labels the last dot. Keep a separate count when it supplies other information.
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
-  if (count) count.hidden = ctx.props.fill.show === "number" && (!!running_value || labels === "ends" || labels === "every");
+  if (count) count.hidden = (!!running_value && ctx.chart?.running_position === "below") ||
+    (ctx.props.fill.show === "number" && (!!running_value || labels === "ends" || labels === "every"));
   // The callout's containing block ends with the chart, above shared captions.
   let frame = root;
   if (calloutIndex >= 0 || hasSideLabel) {
@@ -238,10 +267,12 @@ registerDrawer("line", ctx => {
     return `url(#${fragment})`;
   }
   const defs = chart.appendChild(svg("defs", {}));
-  function paint(name: string, attrs: Record<string, string | number>, start: string, end: string, fromOpacity = 1, toOpacity = 1) {
+  function paint(name: string, attrs: Record<string, string | number>, start: string, end: string,
+    fromOpacity = 1, toOpacity = 1, middle?: string) {
     const id = `${prefix}-${name}`;
     const grad = defs.appendChild(svg("linearGradient", { id, ...attrs }));
     grad.appendChild(svg("stop", { offset: 0, "stop-color": start, "stop-opacity": fromOpacity }));
+    if (middle) grad.appendChild(svg("stop", { offset: 0.5, "stop-color": middle }));
     grad.appendChild(svg("stop", { offset: 1, "stop-color": end, "stop-opacity": toOpacity }));
     return localUrl(id);
   }
@@ -254,11 +285,15 @@ registerDrawer("line", ctx => {
   const endMarker = ctx.effects?.lineColour(ctx.chart?.line_end_marker_colour) ?? endColour;
   const stroke = gradient ? paint("stroke", {
     gradientUnits: "userSpaceOnUse", x1: gradientX(first.x), x2: gradientX(last.x), y1: 0, y2: 0,
-  }, startColour ?? color("bad"), endColour ?? color("good")) : startColour ?? color("line");
+  }, startColour ?? color("bad"), endColour ?? color("good"), 1, 1, ctx.effects?.lineColour(ctx.chart?.line_middle_colour)) : startColour ?? color("line");
   let clipRect: SVGElement | undefined;
   if (area) {
     const fill = color("fill");
-    const areaPaint = paint("fill", { x1: 0, x2: 0, y1: 0, y2: 1 }, fill, fill, 0.35, 0.02);
+    const left = ctx.effects?.lineColour(ctx.chart?.fill_start_colour);
+    const right = ctx.effects?.lineColour(ctx.chart?.fill_end_colour);
+    const areaPaint = left || right
+      ? paint("fill", { x1: 0, x2: 1, y1: 0, y2: 0 }, left ?? fill, right ?? fill)
+      : paint("fill", { x1: 0, x2: 0, y1: 0, y2: 1 }, fill, fill, 0.35, 0.02);
     const id = `${prefix}-clip`;
     const clip = defs.appendChild(svg("clipPath", { id }));
     clipRect = clip.appendChild(svg("rect", { x: 0, y: 0, width: 0, height }));
@@ -276,7 +311,7 @@ registerDrawer("line", ctx => {
   }));
   const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
   // The rider sits above the point markers. Paint its final state in the end colour too.
-  const track = travelling_dot || running_value ? lineTrack(shape, points) : undefined;
+  const track = travelling_dot || running_value ? lineTrack(shape, points, segments) : undefined;
   const riderColour = startColour ?? color("line");
   const halo = travelling_dot && endMarker ? words.appendChild(svg("circle", {
     r: 10, fill: riderColour, "fill-opacity": .15,
@@ -290,20 +325,30 @@ registerDrawer("line", ctx => {
   const runningRef = ctx.props.end && "var" in ctx.props.end ? ctx.props.end
     : ctx.props.start && "var" in ctx.props.start ? ctx.props.start : undefined;
   const runningWhole = Number.isInteger(runningFrom) && Number.isInteger(runningTo);
+  const followsDot = rider && ctx.chart?.running_position !== "below";
+  const hideAt = running_value && ctx.chart?.running_hide_s;
+  // The shared frame clock starts on screen entry. Reserve any authored entry
+  // delay and hold the last value until the handoff, on that same pausable clock.
+  const motion = (ctx.comp.dyn as { motion?: { start?: string; delay_s?: number } } | undefined)?.motion;
+  const delay = hideAt && motion?.start === "delay" ? motion.delay_s ?? 0 : 0;
+  const drawSeconds = ctx.props.fill.seconds;
+  const drawEnd = delay + drawSeconds;
+  const seconds = hideAt ? Math.max(hideAt, drawEnd) : drawSeconds;
   let running: HTMLElement | undefined;
   if (running_value) {
-    running = (rider ? frame : root).appendChild(document.createElement("div"));
+    running = (followsDot ? frame : root).appendChild(document.createElement("div"));
     running.setAttribute("data-lg-dyn-line-running", "");
     running.setAttribute("aria-hidden", "true");
     Object.assign(running.style, {
       color: riderColour, fontWeight: "700", lineHeight: "1.2", textAlign: "center", fontVariantNumeric: "tabular-nums",
-      ...(rider ? { position: "absolute", pointerEvents: "none", fontSize: "1em", width: "min(8em,100%)",
+      ...(followsDot ? { position: "absolute", pointerEvents: "none", fontSize: "1em", width: "min(8em,100%)",
         transform: "translate(-50%,-100%)", textShadow: "0 0 3px " + color("card_background") }
         : { marginTop: "var(--lg-space-xs)", fontSize: "1.75em" }),
     });
+    if (ctx.chart?.running_px) running.style.fontSize = ctx.chart.running_px + "px";
   }
   let runningShown: number | undefined;
-  function ride(progress: number) {
+  function ride(progress: number, time: number) {
     if (!track) return;
     const at = pointAlong(track, progress);
     const x = `${100 * at.x / width}%`;
@@ -314,8 +359,8 @@ registerDrawer("line", ctx => {
     if (rider && endMarker) rider.setAttribute("fill", progress >= 1 ? endMarker : riderColour);
     goal?.setAttribute("visibility", progress >= 1 ? "visible" : "hidden");
     if (!running) return;
-    running.hidden = progress >= 1;
-    if (rider) {
+    running.hidden = hideAt ? time >= hideAt : progress >= 1;
+    if (followsDot) {
       running.style.left = `clamp(min(4em,50%),${x},max(50%,100% - 4em))`;
       running.style.top = `${Math.max(20, at.y - 10)}px`;
     }
@@ -338,6 +383,8 @@ registerDrawer("line", ctx => {
   }
   const { start, end } = ctx.props;
   const seriesRef = start && "var" in start ? start : end;
+  const unit = ctx.chart?.point_unit && start && "num" in start && end && "num" in end
+    ? ctx.text(ctx.chart.point_unit).trim() : undefined;
   const marks = points.map(({ x, y, value }, i) => {
     const ends = i === 0 || i === points.length - 1;
     const endpointColour = i === 0 ? startColour : i === points.length - 1 ? endColour : undefined;
@@ -358,12 +405,20 @@ registerDrawer("line", ctx => {
     if (labelled) {
       const caption = labels === "words" ? ctx.text(i ? end_word : start_word)
         : ctx.nonnumericLabel(endpoint) ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1))));
-      text = label(x, valueY, caption, anchor, point_labels === "bubble" ? { y, paint: pointPaint } : undefined);
+      const withUnit = unit && !wordLabels ? caption + " " + unit : caption;
+      text = label(x, valueY, withUnit, anchor, point_labels === "bubble" ? { y, paint: pointPaint } : undefined);
     }
     return { x, dot, text };
   });
   const axis = ctx.chart?.axis_labels ?? (ctx.props.axis_ticks?.weeks ? "weeks" : "months");
-  if (axis === "weeks") {
+  const fixed = ctx.chart?.fixed_labels;
+  if (fixed?.trim()) {
+    const ticks = fixed.split(/\r?\n/);
+    points.forEach(({ x }, i) => {
+      const caption = ctx.text(ticks[i]).trim();
+      if (caption) label(x, axisBaseline, caption, i === 0 ? "start" : i === points.length - 1 ? "end" : "middle");
+    });
+  } else if (axis === "weeks") {
     // "Weeks (Week 1...N)": one tick under each point; set start/goal labels still name the ends.
     // The operator's week word replaces "Week"; empty keeps it.
     const { start_label, goal_label, week_word } = ctx.props.axis_ticks ?? {};
@@ -458,9 +513,17 @@ registerDrawer("line", ctx => {
   const calloutWithLine = calloutIndex >= 0 && ctx.props.line?.callout_timing === "with_line";
   let pointsShownAtEnd = false;
   return {
-    frame(t, refreshing = false) {
+    seconds,
+    frame(t, refreshing = false, elapsed = t) {
+      const time = elapsed * seconds;
+      if (hideAt) {
+        const fraction = time >= drawEnd ? 1 : Math.max(0, (time - delay) / drawSeconds);
+        t = ctx.ease?.(fraction) ?? fraction;
+      }
       if ((allAtEnd || calloutWithLine) && ctx.reduced) t = 1;
-      const progress = zonePoint ? Math.min(1, t / zoneStart) : t;
+      // With an explicit handoff, use the hold for the maintenance band.
+      // The stroke then gets its full authored duration.
+      const progress = zonePoint && !hideAt ? Math.min(1, t / zoneStart) : t;
       const edge = zonePoint ? first.x + progress * span : progress * width;
       path.setAttribute("stroke-dashoffset", String(1 - progress));
       clipRect?.setAttribute("width", String(edge));
@@ -477,8 +540,11 @@ registerDrawer("line", ctx => {
         }
       }
       pointsShownAtEnd = showAtEnd;
-      extras.frame(t, refreshing, edge);
-      ride(progress);
+      const extrasTime = zonePoint && hideAt && seconds > drawEnd
+        ? zoneStart * t + (1 - zoneStart) * Math.max(0, (time - drawEnd) / (seconds - drawEnd))
+        : t;
+      extras.frame(extrasTime, refreshing, edge);
+      ride(progress, time);
     },
   };
 });

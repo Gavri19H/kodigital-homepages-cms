@@ -54,7 +54,7 @@ registerInspectorWidget({
   }
   function savedPhrases(dyn) {
     var highlight = dyn.highlight || {};
-    var styles = new Map((dyn.title_appearance && dyn.title_appearance.word_styles || []).map(function (style) {
+    var styles = new Map((highlight.word_styles || dyn.title_appearance && dyn.title_appearance.word_styles || []).map(function (style) {
       return [style.words, style.how];
     }));
     var entries = new Map();
@@ -90,7 +90,7 @@ registerInspectorWidget({
       var words = element('td', tr, {}, word);
       var remove = element('button', words, { type: 'button', 'class': 'btn btn-sm btn-outline', 'aria-label': 'Remove ' + word }, 'Remove');
       remove.addEventListener('click', function () { changePhrase(slot, word, null); });
-      var how = picker(element('td', tr), kinds, 'data-p06-row-how', 'How to highlight ' + word, current.how);
+      var how = picker(element('td', tr), state.kinds, 'data-p06-row-how', 'How to highlight ' + word, current.how);
       var cell = element('td', tr);
       var colour = picker(cell, colourNames, 'data-p06-row-colour', 'Colour for ' + word, current.colour);
       colour.hidden = current.how !== 'colour';
@@ -100,6 +100,11 @@ registerInspectorWidget({
       how.addEventListener('change', changeStyle);
       colour.addEventListener('change', changeStyle);
     });
+    if (state.wordList) {
+      var bold = [];
+      rows.forEach(function (row, word) { if (row.how !== 'struck') bold.push(word); });
+      state.wordList.value = JSON.stringify(bold);
+    }
     return rows;
   }
   function changePhrase(slot, word, next) {
@@ -118,13 +123,22 @@ registerInspectorWidget({
     var list = ctx.covered[entry + '/content/highlight-words/highlighted'];
     var table = list.querySelector('tbody');
     var empty = element('p', list, { 'class': 'form-help' }, 'Select words in the text, then Highlight');
-    var how = picker(slot, kinds, 'data-p06-highlight-how', 'How to highlight the selected words', 'bold');
+    var body = entry === 'part-text';
+    var choices = body ? Object.assign({}, kinds, { bold_underlined: 'Bold and underlined' }) : kinds;
+    var how = picker(slot, choices, 'data-p06-highlight-how', 'How to highlight the selected words', body ? 'colour' : 'bold');
     var colour = picker(slot, colourNames, 'data-p06-highlight-colour', 'Highlight colour', 'accent');
-    colour.hidden = true;
+    colour.hidden = !body;
     how.addEventListener('change', function () { colour.hidden = how.value !== 'colour'; });
     var add = element('button', slot, { type: 'button', 'class': 'btn btn-secondary btn-sm', 'data-p06-highlight-add': '' }, 'Highlight selected words');
     var hint = element('p', slot, { 'class': 'form-hint', role: 'status' });
-    slot.p06Phrases = { table: table, empty: empty, saved: new Map(), edits: new Map(), id: ctx.controlId, hint: hint };
+    slot.p06Phrases = { kinds: choices, table: table, empty: empty, saved: new Map(), edits: new Map(), id: ctx.controlId, hint: hint };
+    // Retain Text's selection hooks and its ordered word list for existing Studio integrations.
+    if (body) {
+      add.setAttribute('data-l3-highlight-add', '');
+      how.setAttribute('data-l3-highlight-style', '');
+      colour.setAttribute('data-l3-highlight-colour', '');
+      slot.p06Phrases.wordList = element('input', slot, { type: 'hidden', 'data-l3-highlight-words': '' });
+    }
     add.addEventListener('click', function () {
       var field = panel.querySelector('[data-insp-control="' + textId + '"] textarea');
       var word = selection(field);
@@ -151,7 +165,8 @@ registerInspectorWidget({
     var dyn = record.props.dyn = record.props.dyn || {};
     var highlight = Object.assign({}, dyn.highlight);
     var appearance = dyn.title_appearance;
-    var styles = (appearance && appearance.word_styles || []).slice();
+    var body = record.type === 'TextBlock';
+    var styles = (body ? highlight.word_styles || [] : appearance && appearance.word_styles || []).slice();
     changes.forEach(function (next, word) {
       setMember(highlight, 'words', word, !!next && next.how !== 'struck');
       setMember(highlight, 'struck', word, !!next && next.how === 'struck');
@@ -163,12 +178,16 @@ registerInspectorWidget({
         if (!Object.keys(highlight.colours).length) delete highlight.colours;
       }
       var index = styles.findIndex(function (style) { return style.words === word; });
-      if (next && (next.how === 'bold' || next.how === 'underlined')) {
+      if (next && (next.how === 'bold' || next.how === 'underlined' || (body && next.how === 'bold_underlined'))) {
         var style = { words: word, how: next.how };
         if (index >= 0) styles[index] = style; else styles.push(style);
       } else if (index >= 0) styles.splice(index, 1);
     });
+    if (body) {
+      if (styles.length) highlight.word_styles = styles; else delete highlight.word_styles;
+    }
     if (Object.keys(highlight).length) dyn.highlight = highlight; else delete dyn.highlight;
+    if (body) return;
     if (styles.length) {
       dyn.title_appearance = appearance || {};
       dyn.title_appearance.word_styles = styles;

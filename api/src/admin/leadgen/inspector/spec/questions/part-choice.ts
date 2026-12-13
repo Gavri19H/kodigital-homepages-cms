@@ -133,7 +133,7 @@ const choiceBindings: Record<ControlId, Binding> = {
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }),
   }),
   [choiceId("more-style/icon-colour")]: choiceField("design_overrides.iconColor", "components/presets.ts:1958", {
-    colour: "theme-role", absentOption: "Theme: Brand", forTypes: ["IconCardAnswerGrid"],
+    colour: "theme-role", absentOption: "Theme: Brand", forTypes: ["IconCardAnswerGrid", "ButtonAnswerGroup"],
   }),
   [choiceId("more-style/alignment")]: choiceField("layout.align", "components/content-schema.ts:2476", {
     valueMap: choices({ Left: "start", Centre: "center", Right: "end" }),

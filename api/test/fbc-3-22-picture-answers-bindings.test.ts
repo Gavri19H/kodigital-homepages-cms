@@ -89,10 +89,11 @@ function openStudio(copy = copiedGrid()) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 93 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 96 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(93); // R7 X3 adds Corner radius.
+  expect(ids).toHaveLength(96);
+  expect(ids).toContain("part-picture-answers/style/minimum-answer-height");
   expect(ids).toContain("part-picture-answers/style/corner-radius");
   expect(ids).toContain("part-picture-answers/style/card-shadow");
   for (const row of ["place", "size", "picture-reaches-the-card-edge"]) {
