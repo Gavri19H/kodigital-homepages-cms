@@ -38,7 +38,7 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   GMAIL_STABLE_ID_COLUMN_MISSING: "The newest file has no column with the stable record ID name set here.",
   GMAIL_STABLE_ID_EMPTY: "Some rows in the newest file have an empty stable record ID.",
   GMAIL_DUPLICATE_ROW_ID: "Two rows in the newest file have the same stable record ID.",
-  GMAIL_BACKLOG_TOO_LARGE: "Too many new report emails are waiting to be read in order, so reading did not start. Ask an engineer to help it catch up.",
+  GMAIL_BACKLOG_TOO_LARGE: "Too many new report emails are waiting to be read in order, so reading did not start. Remove the Gmail label from the older emails you do not need, or change the label or sender to start again from the newest email.",
   GMAIL_ATTACHMENT_INVALID: "The attachment could not be downloaded from Gmail. It is tried again on the next check.",
   GMAIL_PULL_FAILED: "Reading the mailbox failed. It is tried again on the next check.",
   GMAIL_PULL_REQUEST_INVALID: "Something went wrong on our side while reading the mailbox. If it keeps happening, ask an engineer to check the Gmail source.",
