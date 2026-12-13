@@ -31,6 +31,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The default editor moves the settings host beside the active funnel panel.
+Object.defineProperties(MiniNode.prototype, {
+  contains: { value(this: MiniNode, node: MiniNode) { return node === this || this.all().includes(node); } },
+  nextSibling: { get(this: MiniNode) {
+    const siblings = this.parentNode?.childNodes;
+    return siblings?.[siblings.indexOf(this) + 1] ?? null;
+  } },
+  insertBefore: { value(this: MiniNode, node: MiniNode, reference: MiniNode | null) {
+    if (!reference) return this.appendChild(node);
+    if (node === reference) return node;
+    node.parentNode?.removeChild(node);
+    const index = this.childNodes.indexOf(reference);
+    if (index < 0) throw new Error("Missing insertion reference");
+    this.childNodes.splice(index, 0, node);
+    node.parentNode = this;
+    return node;
+  } },
+});
+
 async function runEditor(html: string, path: string) {
   const document = miniDocument(html);
   // The editor defers the tools tabs at startup using a CSS prefix selector.
@@ -43,12 +62,20 @@ async function runEditor(html: string, path: string) {
   document.querySelector = selector => document.querySelectorAll(selector)[0] ?? null;
   const location = new URL(path, "http://localhost");
   const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+  const elements = new Map<string, new () => MiniNode>();
+  const customElements = { get: elements.get.bind(elements), define: elements.set.bind(elements) };
+  const create = document.createElement;
+  document.createElement = tag => {
+    const Element = elements.get(tag);
+    return Element ? Object.assign(new Element(), { tagName: tag.toUpperCase() }) : create(tag);
+  };
+  class HTMLElement extends MiniNode { constructor() { super("unknown"); } }
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env(db)));
   const window = Object.assign(new MiniNode("window"), {
-    location, document, fetch, localStorage: storage, sessionStorage: storage, setTimeout, clearTimeout,
+    location, document, fetch, localStorage: storage, sessionStorage: storage, setTimeout, clearTimeout, HTMLElement, customElements,
   });
   const MutationObserver = class { observe() {} disconnect() {} };
-  const context = { document, window, location, URL, fetch, MutationObserver, setTimeout, clearTimeout };
+  const context = { document, window, location, URL, URLSearchParams, fetch, MutationObserver, setTimeout, clearTimeout };
   for (const script of document.querySelectorAll("script")) {
     if (!script.getAttribute("type")) runInNewContext(script.textContent, context);
   }
@@ -78,8 +105,10 @@ it("mounts nine steps between the publish verdict and spacer and shows the publi
   expect(editor.getAttribute("data-quote-id")).toBe(String(quote.id));
   expect(slot.getAttribute("data-checklist-host")).toBe(editor.getAttribute("data-quote-public-id"));
   const index = head.children.indexOf(slot);
-  expect(index).toBeGreaterThan(head.children.indexOf(head.querySelector("#lg-publish-badge")!));
-  expect(head.children[index + 1]?.className).toBe("lg-editor-spacer");
+  expect(head.querySelector(".builder-context #lg-publish-badge")).toBeTruthy();
+  expect(head.children[index - 1]?.id).toBe("lg-site-chip");
+  expect(slot.querySelector("[data-checklist-show]")!.textContent).toBe("Check");
+  expect(head.children[index + 1]?.id).toBe("lg-variant-save");
   expect(head.querySelector("#lg-publish-badge")?.getAttribute("data-publish-verdict")).toBe("blocked");
   const rows = slot.querySelectorAll("[data-checklist-step]");
   expect(rows.map(row => row.getAttribute("data-checklist-step"))).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);

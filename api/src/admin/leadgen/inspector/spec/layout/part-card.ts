@@ -39,10 +39,10 @@ export const bindings: Record<ControlId, Binding> = {
   }),
   [entry + "/style/border-width"]: contentField("07", pixels(1, 24)),
   ...layoutScratchBindings(entry, "CardPanel", containerBindings(entry, "CardPanel")),
-  // content-schema.ts:1901–1910,2019. Faint fill (ghost) has no matching catalogue picture.
+  // content-schema.ts:1901–1910,2019.
   "part-card/style/background": {
     ...layoutKey("K6a-51"), absentOption: "Card",
-    valueMap: choices({ Card: "card", "Soft wash": "wash", "Outline only": "outline", None: "transparent" }),
+    valueMap: choices({ Card: "card", "Soft wash": "wash", "Outline only": "outline", None: "transparent", "Faint fill": "ghost" }),
   },
   "part-card/style/border": {
     kind: "scalar", owner: "part", key: "KR6-P08-01", path: "props.dyn.card_border", forTypes: ["CardPanel"],

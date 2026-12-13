@@ -1,4 +1,4 @@
-// X5 — M5 red line: the flag-off editor (no ?inspector=2) serves exactly the bytes 18a31ccb (live) serves.
+// X5 — M5 red line: the flag-off editor (?inspector=1) serves exactly the bytes 18a31ccb (live) serves.
 // Every pin below was computed on 18a31ccb with the same code (B/R6/X5/tools/groups.mts, pins.mts, bundle.mjs).
 // A full-editor change belongs behind the flag: slots.ts v2Script / v2Only / classicDefaultProps, or a
 // renderSectionStudio branch on `inspector`. Never re-pin these to make a change pass.
@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
 import { dynInspectorGroupsFor, studioDynClient, studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
+import { createDb, page } from "./helpers/x06-a2-sqlite";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 
 const short = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16) + " " + s.length;
@@ -114,6 +115,21 @@ describe("X5 flag-off editor bytes (M5 red line)", () => {
       return [view.public_id, sha(html), html.length, sha(SECTION_STUDIO_SCRIPT), SECTION_STUDIO_SCRIPT.length];
     });
     expect(rendered).toEqual(PAGES);
+  });
+
+  it("serves the pinned Studio script at the explicit ?inspector=1 fallback", async () => {
+    const db = createDb();
+    try {
+      const html = await page(db, "/admin/leadgen/sections/new?inspector=1");
+      expect(html.includes(SECTION_STUDIO_SCRIPT)).toBe(true);
+      // The route also provides rule fields. Its dynamic client is the exact one pinned above.
+      const client = studioDynClient(false)!.script;
+      expect(CLASSIC).toContain(`client ${short(client)}`);
+      expect(html.includes(client)).toBe(true);
+      expect(html.includes('<div class="lg-insp" data-insp-root')).toBe(false);
+    } finally {
+      db.close();
+    }
   });
 
   it("keeps the functions classic pages embed as the Worker bundle printed them on 18a31ccb", async () => {

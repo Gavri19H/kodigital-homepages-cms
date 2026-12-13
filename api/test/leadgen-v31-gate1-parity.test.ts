@@ -709,10 +709,10 @@ describe("Gate 1a parity — inspector scope header shell (Appendix D)", () => {
 // ===========================================================================
 
 describeDb("Gate 1a parity — themes manager top bar + theme-list swatches (Appendix D, D1+KV)", () => {
-  it("top bar title + subtitle + New-theme button match golden verbatim", async () => {
+  it("classic fallback · top bar title + subtitle + New-theme button match golden verbatim", async () => {
     const { env } = newHarness();
     await seedThemesFixture(env);
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(status).toBe(200);
     expect(GOLDEN_THEMES_TOPBAR).toContain(">Themes</span>");
     expect(GOLDEN_THEMES_TOPBAR).toContain("one look &amp; feel per funnel · A/B-testable in a quote");

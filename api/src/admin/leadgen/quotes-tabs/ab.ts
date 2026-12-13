@@ -56,7 +56,7 @@ function variantVariesLine(primary: VariantNode | null, variant: VariantNode): s
 // preview. Scoped to the SELECTED variant's funnel (its arms). No control
 // label anywhere; the funnel's single active variant with no running test is
 // just its one arm.
-export function renderAbPanel(structure: StructureBody, selected: VariantNode): string {
+export function renderAbPanel(structure: StructureBody, selected: VariantNode, builder = false): string {
   const funnel =
     structure.funnels.find((f) => f.funnel_id === selected.funnel_id) ?? structure.funnels[0] ?? null;
   const variants = funnel?.variants ?? [];
@@ -83,7 +83,11 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
         : activeTest !== null
           ? "not-running" // a test exists but is draft/stopped — start it first
           : "no-test"; // the pre-A/B state — create the test first
-  const ADD_VARIANT_REASONS: Record<string, string> = {
+  const ADD_VARIANT_REASONS: Record<string, string> = builder ? {
+    "no-test": "Create A/B test → Start A/B test → Add variant",
+    "not-running": "Start A/B test → Add variant",
+    "arms-frozen": `${activeVariants.length} variants locked · Stop A/B test to edit`,
+  } : {
     "no-test":
       'a second variant exists only as an arm of a RUNNING A/B test, and this funnel has no test yet — press "Create A/B test", then "Start A/B test", then add the variant.',
     "not-running": `a second variant exists only as an arm of a RUNNING A/B test, and this funnel's test is ${activeTest?.status ?? "not running"} — press "Start A/B test" first, then add the variant.`,
@@ -97,7 +101,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
   const addVariantWhy =
     addVariantState === "ready"
       ? ""
-      : `\n    <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="${escapeHtml(addVariantState)}" role="status">&#9888; <strong>Add variant is unavailable:</strong> ${escapeHtml(addVariantReason)}</p>`;
+      : `\n    <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="${escapeHtml(addVariantState)}" role="status">${builder ? "" : "&#9888; <strong>Add variant is unavailable:</strong> "}${escapeHtml(addVariantReason)}</p>`;
 
   const colours = ["#1B3A5C", "#2E6BB0", "#186A3B", "#8A5300", "#B23A2C"];
   const totalBp = variants.reduce((sum, v) => sum + v.traffic_allocation_bp, 0);
@@ -168,7 +172,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
   </style>
   <div class="card">
     <h3>Traffic allocation</h3>
-    <p class="form-help">Test this funnel against variants of itself — a different template, theme, sections, or rules. Add a variant, change what you want on it, then split the traffic below (must sum to <strong>100%</strong>) before a test can start. Every variant is treated the same — none of them is a baseline.</p>
+    ${builder ? "" : `<p class="form-help">Test this funnel against variants of itself — a different template, theme, sections, or rules. Add a variant, change what you want on it, then split the traffic below (must sum to <strong>100%</strong>) before a test can start. Every variant is treated the same — none of them is a baseline.</p>`}
     ${segments ? `<div data-alloc-bar role="group" aria-label="Traffic split by version">${segments}</div>` : ""}
     <div id="lg-ab-variant-list" class="lg-alloc-list">${allocRows || `<p class="form-help">No variants.</p>`}</div>
     <p class="lg-alloc-summary" role="status">Total <strong data-alloc-sum>${totalBp / 100} %</strong> <span data-alloc-sum-note class="form-help">${totalBp === 10000 ? "✓" : "(must equal 100 % to start)"}</span></p>
@@ -177,7 +181,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
     </div>
-    <p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>${addVariantWhy}
+    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>`}${addVariantWhy}
   </div>
   ${preview}
 </div>`;

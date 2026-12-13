@@ -116,7 +116,7 @@ it("renders proportional shares and updates them on input and Make shares equal 
   ]);
   const before = stored();
   db.prepare("PRAGMA query_only = ON").run();
-  const doc = miniDocument(await page(db, editorPath));
+  const doc = miniDocument(await page(db, editorPath + "?inspector=1"));
   const bar = doc.getElementById("l8-share-bar")!;
   const segments = () => bar.children.map(span => [span.textContent, span.style.width ?? span.getAttribute("style")?.replace("width:", "")]);
   const siblings = bar.parentNode!.children;
@@ -144,7 +144,7 @@ it("renders proportional shares and updates them on input and Make shares equal 
 
 it("renders the empty states and refreshes the bar after adding and removing an offer", async () => {
   seedOffer("lgpo_single", "Single plan");
-  const doc = miniDocument(await page(db, editorPath));
+  const doc = miniDocument(await page(db, editorPath + "?inspector=1"));
   const bar = doc.getElementById("l8-share-bar")!;
   expect(bar.children).toHaveLength(0);
   expect(doc.querySelector('[aria-labelledby="l8-checkouts-title"] p')?.textContent).toBe("No checkout uses this split.");

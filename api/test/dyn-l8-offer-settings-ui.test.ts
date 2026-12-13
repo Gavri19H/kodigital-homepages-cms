@@ -46,7 +46,7 @@ async function seed(provider: OfferDoc["provider"] = "stripe", mode: OfferDoc["m
 }
 
 async function page(id: string) {
-  const response = await admin.request(offers + "/" + id, {}, bindings);
+  const response = await admin.request(offers + "/" + id + "?inspector=1", {}, bindings);
   expect(response.status).toBe(200);
   return response.text();
 }

@@ -74,7 +74,7 @@ it("warns on card contrast at 4.48:1, links to the nested Timer's Style tab, and
   expect(await rows()).toEqual([row]);
   expect((await checkQuoteProblems(env.DB, quote)).filter(p => p.path.startsWith("activation.check.timer_unreadable."))).toEqual([{
     path: "activation.check." + row.key, scope: "component", severity: "warning", message: row.message,
-    fix_url: `/admin/leadgen/sections/${clock.public_id}/edit?inspector=2&q=clock&tab=style`,
+    fix_url: `/admin/leadgen/sections/${clock.public_id}/edit?q=clock&tab=style`,
   }]);
 
   const repaired = (await saveTheme({ ...palette, text_primary: "#767676" })).effective_tokens;

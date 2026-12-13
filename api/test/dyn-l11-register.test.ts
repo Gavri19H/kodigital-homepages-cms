@@ -142,7 +142,7 @@ it.each([
 });
 
 it("mounts the Connectors event plan and picker, and signs test links only from the Flow control", async () => {
-  const html = await page(sql, "/admin/leadgen/quotes/" + quote + "/edit");
+  const html = await page(sql, "/admin/leadgen/quotes/" + quote + "/edit?inspector=1");
   const doc = miniDocument(html);
   expect(doc.querySelector('[data-tab="dyn-connectors"]')?.textContent).toBe("Connectors");
   const panel = doc.querySelector('[data-panel="dyn-connectors"]');

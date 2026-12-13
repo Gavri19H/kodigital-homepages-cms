@@ -1,4 +1,5 @@
 import { isFunnelColour } from "../../designs/colour";
+import { fixedPointLabels } from "../l6/line-labels";
 
 const line = ["line"] as const;
 const ring = ["ring"] as const;
@@ -14,7 +15,7 @@ function numberSize(v: unknown): v is number {
 }
 function fixedLabels(v: unknown): v is string {
   if (typeof v !== "string" || v.length > 744) return false;
-  const labels = v.split(/\r?\n/);
+  const labels = fixedPointLabels(v);
   return labels.length <= 12 && labels.every(label => label.length <= 60);
 }
 

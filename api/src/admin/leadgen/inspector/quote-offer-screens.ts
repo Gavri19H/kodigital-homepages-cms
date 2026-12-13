@@ -1,10 +1,9 @@
 // FULL-FO (conductor ruling C-28, item 2): "Funnel connections" (scr-connections) and "Test links" (scr-test-links),
-// group "Connections and events", are hosted on the quote editor with the new inspector (?inspector=2), where the
+// group "Connections and events", are hosted on the quote editor with the new inspector, where the
 // connector editor (picker, presets, key vault: dynamic/l11/connectors-ui.ts) and the test-link inputs (Flow tab,
 // dynamic/l12/flow-tab.ts) live. The quote editor's single screen host (screen-host.ts, also the Templates tab's theme
 // screens) moves to the Connectors tab for Funnel connections and to the Flow tab for Test links; opening one of these
-// screens switches to its tab, and opening the tab opens its screen. In the Studio these screens are plain links to
-// this page (studio-screen-actions.ts).
+// screens switches to its tab, and opening the tab opens its screen. The Studio mounts these screens in the right inspector.
 //
 // This client script (quote editor, flag-on only, after the engine, studioRecordsScript and before the screen host):
 //   - owner "quote-area:connectors": the Connectors tab's own editable area (window.__L11_AREA__). An inspector Save
@@ -186,8 +185,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     } };
   }
   inspector.records('site', nothingToWrite('Site settings'));
-  // The P16 page edits Test email endings, API version and App internal key in its own frame (widgets/r6/p16.ts,
-  // owner "section", no stored paths); on this page that frame needs no section record.
+  // The P16 panel edits Test email endings, API version and App internal key (widgets/r6/p16.ts,
+  // owner "section", no stored paths); on this page those controls need no section record.
   inspector.records('section', nothingToWrite('Section settings'));
   function measurementRows() {
     var template = document.querySelector('[data-l11-measurement-ids]');
@@ -537,6 +536,40 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var nav = host && host.querySelector('[data-insp-screens]');
   if (!host || !nav) return;
   var home = host.parentNode;
+  var settingsSave = host.querySelector('[data-insp-host-save]');
+  if (settingsSave) settingsSave.textContent = 'Save settings';
+  // The Templates theme and viewport replace the site picker only while
+  // that canvas is visible. Retain the original select and its listeners.
+  var preview = home.querySelector('[data-template-preview]');
+  var site = document.getElementById('lg-site-chip');
+  if (site && preview) site.parentNode.insertBefore(preview, site);
+  var actions = document.querySelector('.lg-editor-head .builder-context');
+  if (actions) {
+    document.addEventListener('click', function (event) {
+      if (!actions.contains(event.target) || event.target.closest('[data-goto-tab],.lg-publish-why-fix')) actions.open = false;
+    });
+    actions.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { actions.open = false; actions.querySelector('summary').focus(); }
+    });
+  }
+  var verdict = document.querySelector('.builder-why');
+  if (verdict) {
+    document.addEventListener('click', function (event) {
+      if (event.target.closest('.builder-why') !== verdict || event.target.closest('.lg-publish-why-fix')) verdict.open = false;
+    });
+    verdict.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { verdict.open = false; verdict.querySelector('summary').focus(); }
+    });
+  }
+  function templateView(mode) {
+    home.setAttribute('data-template-mode', mode);
+    Array.prototype.forEach.call(home.querySelectorAll('[data-template-view]'), function (button) {
+      button.setAttribute('aria-pressed', String(mode === button.getAttribute('data-template-view')));
+    });
+  }
+  Array.prototype.forEach.call(home.querySelectorAll('[data-template-view]'), function (button) {
+    button.addEventListener('click', function () { templateView(button.getAttribute('data-template-view')); });
+  });
   function panelOf(tab) { return document.querySelector('.lg-qpanel[data-panel="' + tab + '"]'); }
   function activeTab() {
     var tabs = MINE.map(function (id) { return HOMES[id]; }).concat(['templates']);
@@ -546,10 +579,15 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     }
     return null;
   }
-  function showButtons(mine) {
+  function showButtons(tab) {
+    var count = 0;
     Array.prototype.forEach.call(nav.querySelectorAll('[data-insp-screen]'), function (button) {
-      button.hidden = (MINE.indexOf(button.getAttribute('data-insp-screen')) !== -1) !== mine;
+      var id = button.getAttribute('data-insp-screen');
+      button.hidden = tab === 'templates' ? MINE.indexOf(id) !== -1 : HOMES[id] !== tab;
+      if (!button.hidden) count++;
     });
+    if (count === 1) nav.setAttribute('data-single-screen', '');
+    else nav.removeAttribute('data-single-screen');
   }
   function place(tab) {
     var target = tab === 'templates' ? home : panelOf(tab);
@@ -560,8 +598,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       // Templates tab's own blocks stay first in document order for its scripts' lookups); the screen then moves the
       // tab's panel into the host.
       if (host.previousSibling !== home) home.parentNode.insertBefore(host, home.nextSibling);
-    } else if (host.parentNode !== target) target.insertBefore(host, target.firstChild);
-    showButtons(tab !== 'templates');
+    } else if (host.parentNode !== target) {
+      if (target === home) target.appendChild(host);
+      else target.insertBefore(host, target.firstChild);
+    }
+    showButtons(tab);
     return true;
   }
   function open(id) {
@@ -596,6 +637,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (!button) return;
     var id = button.getAttribute('data-insp-screen');
     var tab = HOMES[id] || 'templates';
+    if (tab === 'templates') templateView('settings');
     if (activeTab() === tab) return;
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');
     if (tabButton) tabButton.click();
@@ -608,10 +650,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       });
     });
   }
-  showButtons(false);
+  showButtons('templates');
   // ?screen=scr-connections / scr-test-links (the Studio's links) opens that screen's tab.
   var requested = window.location && window.location.search ? new URLSearchParams(window.location.search).get('screen') : null;
   Promise.resolve().then(function () {
+    if (requested && !HOMES[requested]) templateView('settings');
     if (requested && HOMES[requested]) {
       var button = document.querySelector('.lg-qtab[data-tab="' + HOMES[requested] + '"]');
       if (button && activeTab() !== HOMES[requested]) button.click();

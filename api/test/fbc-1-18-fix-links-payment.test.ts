@@ -210,8 +210,8 @@ it("links real section, part and payment findings on the same saved quote", asyn
   const findings = [...await deadEnds(model, ctx), ...await hiddenScreens(model, ctx), ...await check(model)];
   expect(findings.map(f => [f.rule, fixUrl(f, model)])).toEqual([
     ["dead_end", `/admin/leadgen/sections/${target.public_id}/edit`],
-    ["hidden_screen", `/admin/leadgen/sections/${target.public_id}/edit?inspector=2&q=own&tab=action`],
-    ["payment_keys", `/admin/leadgen/sections/${payment.public_id}/edit?inspector=2&q=pay-A_1&tab=content`],
+    ["hidden_screen", `/admin/leadgen/sections/${target.public_id}/edit?q=own&tab=action`],
+    ["payment_keys", `/admin/leadgen/sections/${payment.public_id}/edit?q=pay-A_1&tab=content`],
   ]);
 });
 
@@ -220,7 +220,7 @@ it("keeps all four tab words and falls back to the nearest valid editor for inco
   const f: CheckFinding = { rule: "example", level: "warning", message: "Review this part", key: "example",
     section: "S_1-a", qid: "Q_2-b" };
   const sectionEdit = "/admin/leadgen/sections/S_1-a/edit";
-  const partEdit = sectionEdit + "?inspector=2&q=Q_2-b";
+  const partEdit = sectionEdit + "?q=Q_2-b";
   const quoteEdit = `/admin/leadgen/quotes/${quote.public_id}/edit`;
   for (const tab of ["content", "style", "animation", "action"] as const) {
     expect(fixUrl({ ...f, tab }, model)).toBe(partEdit + "&tab=" + tab);

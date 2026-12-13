@@ -68,7 +68,7 @@ describe("ImageBlock Compare inspector", () => {
   it("serves the studio picker with a + Variable button after each compare caption and label", async () => {
     const db = createDb();
     onTestFinished(() => db.close());
-    const document = miniDocument(await page(db, "/admin/leadgen/sections/new"));
+    const document = miniDocument(await page(db, "/admin/leadgen/sections/new?inspector=1"));
     const root = document.querySelector('[data-dyn-group="compare"]')!;
     const buttons = root.querySelectorAll("button[data-dyn-var-target]");
     // R5 N-12: three chips per side follow the captions and labels.

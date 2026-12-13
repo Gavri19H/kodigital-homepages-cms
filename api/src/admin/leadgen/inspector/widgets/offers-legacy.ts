@@ -248,7 +248,7 @@ registerInspectorWidget({
       var link = document.createElement('a');
       if (window.location && window.location.href) {
         var url = new URL(window.location.href);
-        url.searchParams.delete('inspector');
+        url.searchParams.set('inspector', '1');
         link.setAttribute('href', url.pathname + url.search + url.hash);
       }
       link.textContent = 'open the old editor';

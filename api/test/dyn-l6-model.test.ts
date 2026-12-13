@@ -335,10 +335,13 @@ describe("Visual registration and first paint", () => {
     expect(studioMeta.types.Visual.produces).toBeFalsy();
   });
 
-  it("offers one Visual tile in the Studio Dynamic group with valid Line insert data", async () => {
+  it("offers a Line tile in Add part and the original Visual tile in the classic library", async () => {
     const db = createDb("0084");
     try {
-      const doc = miniDocument(await page(db, "/admin/leadgen/sections/new"));
+      const current = miniDocument(await page(db, "/admin/leadgen/sections/new"));
+      const line = current.querySelector('[data-part-id="part-line-chart"]')!;
+      expect(JSON.parse(line.getAttribute("data-part-seed")!)).toMatchObject({ type: "Visual", defaultProps: defaultVisualProps("line") });
+      const doc = miniDocument(await page(db, "/admin/leadgen/sections/new?inspector=1"));
       const tiles = doc.querySelectorAll('[data-library-group="dynamic"] [data-add-component="Visual"]');
       expect(tiles).toHaveLength(1);
       const tile = tiles[0]!;

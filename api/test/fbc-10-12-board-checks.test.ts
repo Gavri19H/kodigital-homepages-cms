@@ -60,7 +60,7 @@ async function request(path: string, init: RequestInit) {
 }
 
 async function openEditor() {
-  const html = await page(db, editorPath);
+  const html = await page(db, editorPath + "?inspector=1");
   const document = miniDocument(html);
   // contract fn-publish, L10-47: exercise the island served with this editor.
   const script = document.getElementById("lg-publish-status") ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT;

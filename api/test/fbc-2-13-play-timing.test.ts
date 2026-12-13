@@ -208,15 +208,18 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(runtime.head!.textContent).toContain("[data-lg-back][hidden]+[data-play-back-preview]{display:inline-flex!important}");
   });
 
-  it("serves Play only in the new Studio and leaves the editor frames in place", async () => {
+  it("serves Play only in the new Studio and uses only its device for the visible preview", async () => {
     const section = await saveSection("Studio controls");
     const path = "/admin/leadgen/sections/" + section.public_id + "/edit";
-    const classic = await page(db, path);
+    const classic = await page(db, path + "?inspector=1");
     expect(classic).not.toContain("data-play-controls");
     expect(classic).not.toContain("lg-play-document");
     const inspector = miniDocument(await page(db, path + "?inspector=2"));
-    expect(inspector.querySelector('[data-studio-module-region="top"] [data-play-screen]')).not.toBeNull();
-    expect(inspector.getElementById("lg-preview-frame")).not.toBeNull();
+    expect(inspector.querySelector('[data-studio-module-region="canvas"] [data-play-screen]')).not.toBeNull();
+    expect(inspector.querySelector('[data-studio-topbar] [data-play-screen]')).toBeNull();
+    expect(inspector.getElementById("lg-preview-frame")).toBeNull();
+    expect(inspector.querySelectorAll("iframe.studio-preview-canvas")).toHaveLength(1);
+    expect(inspector.getElementById("lg-events-probe-frame")!.hidden).toBe(true);
     expect(inspector.getElementById("lg-events-probe-frame")).not.toBeNull();
     const script = inspector.querySelectorAll("script").find(tag => tag.textContent.includes("lg-play-document"));
     expect(() => new Script(script!.textContent)).not.toThrow();
@@ -489,9 +492,10 @@ it("keeps the events list local to the active frame and replaces its running scr
   const view = mountPlay(null, { content }, async () => Response.json({ preview: { events_html: samplePage } }));
   // contract fn-preview "Answers while playing", L2-12
   expect(view.document.querySelectorAll("[data-play-controls] button").map(button => button.textContent))
-    .toEqual(["▶ Play this screen", "Play from the start", "Pause", "Ask me", "Use sample answers"]);
-  expect(view.document.querySelector("[data-play-controls] p")!.textContent)
-    .toBe("Play runs animations, timers, pop-ups and Continue rules exactly as visitors see them. No events are sent.");
+    .toEqual(["Play from the start", "Ask me", "Use sample answers"]);
+  expect(view.document.querySelector("[data-play-screen]")!.textContent).toBe("▶ Play");
+  expect(view.document.querySelector("[data-play-pause]")!.textContent).toBe("Pause");
+  expect(view.document.querySelector("[data-play-controls] p")).toBeNull();
   view.click("screen");
   const { sender, html } = await view.receiveFrame();
   const outer = view.frame()!;

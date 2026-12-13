@@ -217,6 +217,11 @@ export function registerRatingWidget(): void {
         if (!button) return;
         var view = slot.ratingView;
         view.mode = button.getAttribute('data-p10-mode');
+        if (view.kind === 'colour' && view.mode !== 'custom') {
+          var select = field(slot, 'colour');
+          widget.setColour(select, '');
+          if (select.inspectorColours) select.inspectorColours.sync();
+        }
         paint(slot);
         // Returning to an originally empty source restores the absent setting.
         if (!completeValue(slot) && view.mode === view.initialMode && view.stored === undefined) {
@@ -231,6 +236,7 @@ export function registerRatingWidget(): void {
       });
       function edited(event) {
         if (event.target.tagName !== 'SELECT' && event.target.tagName !== 'INPUT') return;
+        if (event.target.hasAttribute('data-p10-rating-colour')) slot.ratingView.mode = 'custom';
         completeValue(slot);
         paint(slot);
       }

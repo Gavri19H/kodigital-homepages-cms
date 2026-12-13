@@ -81,7 +81,7 @@ async function createTheme() {
     stored: () => getThemeRecord(kv, theme.id),
     patch: (popups: Record<string, unknown>) => write(themesUrl + "/" + theme.id, "PATCH", { dyn: { popups } }),
     async open() {
-      const response = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+      const response = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
       expect(response.status).toBe(200);
       const document = miniDocument(await response.text());
       const form = document.querySelector('#tm-panel-popups form[data-tm-dyn="popups"]')!;

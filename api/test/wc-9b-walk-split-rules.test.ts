@@ -57,7 +57,7 @@ afterEach(() => { vi.restoreAllMocks(); db.close(); });
 
 async function openSplit() {
   const members = (await call(db, "GET", "/api/admin/leadgen" + splitPath + "/members")).json as Fields;
-  const document = miniDocument(await page(db, "/admin/leadgen" + splitPath));
+  const document = miniDocument(await page(db, "/admin/leadgen" + splitPath + "?inspector=1"));
   const host = document.getElementById("l8-auction")!;
   // The small DOM treats ">" as an extra ancestor; resolve "#id > tag" by hand (as fbc-9b-34 does).
   const query = document.querySelector;

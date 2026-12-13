@@ -229,3 +229,18 @@ it.each([card, group])("removes the whole stick setting from a $type when the op
   }));
   valid(saved.record);
 });
+
+it("lets an operator reselect Faint fill on the Card without touching its other settings", () => {
+  const { client, field } = open(card);
+  const background = field("style/background");
+  const faint = background.querySelector('[data-insp-option="Faint fill"]')!;
+  expect(faint.getAttribute("aria-pressed")).toBe("true");
+  background.querySelector('[data-insp-option="Soft wash"]')!.click();
+  expect(client.changes().map(change => change.path)).toEqual(["props.background"]);
+  faint.click();
+  expect(client.collect(card)).toMatchObject({ changed: false, record: card });
+  const fresh = { ...card, props: { background: "card" } };
+  const edit = open(fresh);
+  edit.field("style/background").querySelector('[data-insp-option="Faint fill"]')!.click();
+  expect(edit.client.collect(fresh).record).toEqual({ ...fresh, props: { background: "ghost" } });
+});

@@ -1,10 +1,10 @@
 import type { InspectorWidgetDef } from "../../../../admin/leadgen/inspector/types";
-import { LEADGEN_ICONS } from "../../components/icons.generated";
+import { ICON_LIST_ICONS } from "../iconlist/icons";
 import { iconListCss } from "../iconlist/client/css";
 import { iconlistStyleCss } from "./iconlist-styles";
 
 const itemsPath = "props.dyn.icon_list.items";
-const iconNames = Object.keys(LEADGEN_ICONS).filter(name => name !== "none");
+const iconNames = Object.keys(ICON_LIST_ICONS).filter(name => name !== "none");
 const itemsTable = `<table style="width:100%;table-layout:fixed"><thead><tr><th scope="col">Icon</th><th scope="col">Title</th><th scope="col">Line under</th></tr></thead><tbody data-p05-items></tbody></table>
 <button type="button" class="btn btn-sm btn-outline" data-p05-add-item>+ Add item</button>
 <button type="button" class="btn btn-sm btn-outline" data-p05-toggle-paste>Paste a list</button>
@@ -21,7 +21,7 @@ export const iconlistWidget: InspectorWidgetDef = {
     html: () => "",
     script: String.raw`
   var path = ${JSON.stringify(itemsPath)};
-  var glyphs = ${JSON.stringify(LEADGEN_ICONS)};
+  var glyphs = ${JSON.stringify(ICON_LIST_ICONS)};
   var icons = ${JSON.stringify(iconNames)};
 
   // Canvas markup is replaced by the section preview endpoint. Rich items

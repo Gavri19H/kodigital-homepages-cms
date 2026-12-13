@@ -297,15 +297,15 @@ describeDb("P3b board SSR — real /structure projection -> renderBuilderPanel (
     expect(html).toContain("data-board-guard");
   });
 
-  it("Appendix A strings A-1 / A-2 / A-3 render VERBATIM (L-196)", () => {
+  it("shows empty, add and default states without routing prose", () => {
     // A-1: the SECOND (empty) funnel column shows the empty-state hint.
-    expect(html).toContain("No pages yet — drag a section here or click + Add page.");
+    expect(html).toContain("No pages yet");
     // A-2: the trailing "+ Add funnel" stub.
     expect(html).toContain("+ Add funnel");
-    expect(html).toContain("Visitors reach it through routing rules.");
+    expect(html).not.toContain("Visitors reach it through routing rules.");
     // A-3: the Default chip + its tooltip copy.
     expect(html).toContain(">Default<");
-    expect(html).toContain("Visitors who match no rule see this funnel.");
+    expect(html).toContain("No matching rule");
   });
 
   it("Default chip renders on the default funnel column", () => {

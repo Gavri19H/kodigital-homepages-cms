@@ -405,9 +405,9 @@ function renderBoardPageCard(page: BoardPage, index: number): string {
 }
 
 
-function renderDefaultChip(): string {
+function renderDefaultChip(builder: boolean): string {
   // Appendix A-3 (verbatim): chip label "Default" + tooltip copy.
-  return `<span class="lg-badge-default" data-default-chip data-pin="4.3-default-chip" tabindex="0" aria-label="Default funnel">Default<span class="lg-tip" role="tooltip" data-pin="A-3-tooltip">Visitors who match no rule see this funnel.</span></span>`;
+  return `<span class="lg-badge-default" data-default-chip data-pin="4.3-default-chip" tabindex="0" aria-label="Default funnel">Default<span class="lg-tip" role="tooltip" data-pin="A-3-tooltip">${builder ? "No matching rule" : "Visitors who match no rule see this funnel."}</span></span>`;
 }
 
 
@@ -477,6 +477,7 @@ function renderFunnelColumn(
   funnel: FunnelNode,
   structure: StructureBody,
   templates: FrameTemplateItem[],
+  builder: boolean,
 ): string {
   const isDefault = structure.quote.default_funnel_id !== null && structure.quote.default_funnel_id !== undefined && funnel.id === structure.quote.default_funnel_id;
   const pages = funnel.active_variant_pages ?? [];
@@ -490,13 +491,13 @@ function renderFunnelColumn(
     ? pages.map((p, i) => renderBoardPageCard(p, i)).join("") +
       `<div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div>`
     // Appendix A-1 (verbatim): empty funnel column.
-    : `<div class="lg-empty-col-body"><div class="lg-empty-hint" data-pin="A-1-empty-funnel">No pages yet — drag a section here or click + Add page.</div><div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div></div>`;
+    : `<div class="lg-empty-col-body"><div class="lg-empty-hint" data-pin="A-1-empty-funnel">${builder ? "No pages yet" : "No pages yet — drag a section here or click + Add page."}</div><div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div></div>`;
 
   return `<div class="lg-col lg-col-funnel${isDefault ? " is-default" : ""}" data-funnel-col data-funnel-public-id="${escapeHtml(funnel.public_id)}" data-funnel-id="${funnel.id}" data-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-pin="8.2-funnel-column">
     <div class="lg-col-head" data-pin="8.2-funnel-header">
       <div class="lg-col-title-row">
         <span class="lg-col-title" data-funnel-name data-pin="8.2-inline-rename" tabindex="0" role="textbox" aria-label="Funnel name (click to rename)" title="${escapeHtml(funnel.funnel_name)}">${escapeHtml(funnel.funnel_name)}</span>
-        ${isDefault ? renderDefaultChip() : ""}
+        ${isDefault ? renderDefaultChip(builder) : ""}
         <span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options">${BOARD_ICON.kebab}</span>
       </div>
       <div class="lg-col-meta">
@@ -765,6 +766,7 @@ export function renderBuilderPanel(
   templates: FrameTemplateItem[],
   sites: PreviewSiteOption[],
   railData: QuoteRulesRailData,
+  builder = false,
 ): string {
   void variant; void sites;
   const funnels = structure.funnels
@@ -781,7 +783,7 @@ export function renderBuilderPanel(
   const currentSettingsVariant = currentFunnel === null
     ? null
     : (currentFunnel.variants.find((v) => v.public_id === (currentFunnel.active_variant_public_id ?? "")) ?? primaryVariantOf(currentFunnel.variants));
-  const funnelCols = funnels.map((f) => renderFunnelColumn(f, structure, templates)).join("");
+  const funnelCols = funnels.map((f) => renderFunnelColumn(f, structure, templates, builder)).join("");
   // The library cards and page pickers share these choices. Existing slots come from structure.
   const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
@@ -798,7 +800,7 @@ export function renderBuilderPanel(
       </div>
     </div>
     <div class="lg-board-right" data-rules-rail>
-      ${renderQuoteRulesRail(railData)}
+      ${renderQuoteRulesRail(railData, builder)}
     </div>
   </div>
   ${renderBoardMenus()}
@@ -1069,7 +1071,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       why.id = 'lg-publish-why';
       why.setAttribute('role', 'group');
       why.setAttribute('aria-label', 'Why this funnel cannot be published');
-      if (badge.parentNode) { badge.parentNode.insertBefore(why, badge.nextSibling); }
+      ${inspectorHost ? `var host = badge.closest('.builder-why');
+      if (host) { host.appendChild(why); } else ` : ""}if (badge.parentNode) { badge.parentNode.insertBefore(why, badge.nextSibling); }
     }
     why.className = 'lg-publish-why';
     why.setAttribute('data-publish-why-count', String(reasons.length));
@@ -1077,7 +1080,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var title = document.createElement('span');
     title.className = 'lg-publish-why-title';
     title.appendChild(document.createTextNode(
-      'To publish, fix ' + (reasons.length === 1 ? 'this' : 'these ' + reasons.length) + ':',
+      ${inspectorHost ? "'Publish issues'" : `'To publish, fix ' + (reasons.length === 1 ? 'this' : 'these ' + reasons.length) + ':'`},
     ));
     why.appendChild(title);
     var list = document.createElement('ol');
@@ -5174,8 +5177,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
-    // Brief step 33: the settings host (?inspector=2) saves its own edits (its Save button); they never arm this guard.
-    if (closestAttr(el, 'data-insp-host')) { return; }` : ""}
+    // Brief step 33: the settings host saves its own edits (its Save button); they never arm this guard.
+    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
@@ -7797,7 +7800,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
 
 export const QUOTE_EDITOR_SCRIPT = quoteEditorScript(false);
 export const PUBLISH_EDITOR_SCRIPT = quoteEditorScript(true);
-// The same islands for the ?inspector=2 page (flag-off pages keep the two above byte for byte).
+// The same islands for the default editor (the classic fallback keeps the two above byte for byte).
 export const QUOTE_EDITOR_SCRIPT_V2 = quoteEditorScript(false, true);
 export const PUBLISH_EDITOR_SCRIPT_V2 = quoteEditorScript(true, true);
 

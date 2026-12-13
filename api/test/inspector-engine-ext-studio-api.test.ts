@@ -26,7 +26,7 @@ it("serves the complete flag-off Studio byte for byte", async () => {
   const db = createDb();
   try {
     const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url));
-    expect(Buffer.from(await page(db, "/admin/leadgen/sections/new")).equals(golden)).toBe(true);
+    expect(Buffer.from(await page(db, "/admin/leadgen/sections/new?inspector=1")).equals(golden)).toBe(true);
   } finally { db.close(); }
 });
 

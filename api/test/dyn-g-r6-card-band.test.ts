@@ -119,7 +119,7 @@ async function storedTheme() {
 }
 
 async function cardLookForm(env: Env) {
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const form = document.getElementById("tm-panel-shapes")!.querySelector('form[data-tm-dyn="card_look"]')!;

@@ -50,7 +50,7 @@ export const bindings: Record<ControlId, Binding> = {
     "content/shorten-long-text/shorten-with-more-less", "content/shorten-long-text/shorten-after",
     "content/shorten-long-text/count-by", "content/shorten-long-text/more-label", "content/shorten-long-text/less-label",
   ]),
-  "part-text/style/alignment": textAlign,
+  "part-text/style/alignment": { ...textAlign, absentOption: "Inherit", pruneEmpty: true },
   "part-text/style/size": textLookField("size", {
     forTypes: ["TextBlock"], absentOption: "Role",
     valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" }],

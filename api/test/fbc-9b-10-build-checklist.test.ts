@@ -167,7 +167,10 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const state = (number: number) => row(number).querySelector("[data-checklist-state]")!.textContent;
   const open = (number: number) => row(number).querySelectorAll("a").find(a => a.textContent === "Open step")!;
   function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
-    expect(document.querySelectorAll("[data-checklist-step]")).toHaveLength(steps.length);
+    // The default quote editor has both the top bar and the inspector checklist.
+    const lists = document.querySelectorAll(".lg-build-checklist");
+    expect(lists).toHaveLength(editorHtml ? 2 : 1);
+    for (const list of lists) expect(list.querySelectorAll("[data-checklist-step]")).toHaveLength(steps.length);
     steps.forEach((label, i) => {
       expect(row(i).textContent).toContain(label);
       expect(open(i).getAttribute("href")).toBeTruthy();
@@ -284,6 +287,9 @@ describe("Build checklist", () => {
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const { MutationObserver, repainted } = mutationDelivery();
     const ui = openChecklist("topbar", quote.public_id, html, { MutationObserver });
+    expect(ui.get("[data-checklist-body]").hidden).toBe(true);
+    ui.get("[data-checklist-show]").click();
+    expect(ui.get("[data-checklist-body]").hidden).toBe(false);
     const status = ui.get("[data-l11-status]");
     await vi.waitFor(() => expect(ui.state(6)).toBe("Not needed"));
     runInNewContext(CONNECTORS_SCRIPT, { document: ui.document, window: ui.window, fetch: request, crypto });
@@ -312,6 +318,9 @@ describe("Build checklist", () => {
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const { MutationObserver, repainted } = mutationDelivery();
     const ui = openChecklist("topbar", quote.public_id, html, { MutationObserver });
+    expect(ui.get("[data-checklist-body]").hidden).toBe(true);
+    ui.get("[data-checklist-show]").click();
+    expect(ui.get("[data-checklist-body]").hidden).toBe(false);
     const panel = ui.get("#lg-preflight-panel");
     expect(panel.getAttribute("data-preflight-state")).toBe("pass");
     expect(panel.querySelector("[data-preflight-code]")).toBeNull();
@@ -424,6 +433,7 @@ describe("Build checklist", () => {
     expect(ui.open(3).click().defaultPrevented).toBe(false);
     const address = new URL(ui.open(3).getAttribute("href")!, "http://localhost");
     expect(address.pathname).toBe(mode === "placed" ? "/admin/leadgen/sections/" + details!.public_id + "/edit" : "/admin/leadgen/sections/new");
+    expect(address.searchParams.has("inspector")).toBe(false);
     expect(address.searchParams.get("quote_id")).toBe(quote.public_id);
     expect(address.searchParams.get("q")).not.toBe("visitor-id");
     const document = miniDocument(await page(db, address.pathname + address.search));

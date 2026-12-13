@@ -163,6 +163,31 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
   }).join("");
 }
 
+// Catalogue labels include parenthetical author notes. Store keys, option
+// values and action captions stay unchanged when shortening the field name.
+const shortLabels: Record<string, string> = {
+  "Show (today’s status and type filters, as chips)": "Show",
+  "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
+  "Keep on top while scrolling (this screen overrides the funnel’s \"Stays on top\")": "Keep on top",
+  "Readability check (every text on its background)": "Readability",
+  "Warn me while I pick a colour (same check as the publish check)": "Check colours as I edit",
+  "Parts, in order (drag here or in the outline)": "Parts",
+  "Show where each setting comes from (theme, template or the part)": "Show setting sources",
+  "Button fills while it waits; a tap skips the wait": "Fill while waiting · Tap to skip",
+  "Build checklist (in the funnel editor’s top bar; reads the publish check)": "Build checklist",
+  "Brand name (from site settings; override here)": "Brand name",
+  "Screen counter (today’s progress counter, shown in the header)": "Screen counter",
+  "Trust strip (logos from Site settings, or this funnel)": "Trust logos",
+  "Start fresh (clear saved progress, answers and timers)": "Reset progress, answers & timers",
+  "Send a Facebook event on every click of this offer": "Facebook event per click",
+  "Value list (opens from \"Open the value list\")": "Value list",
+  "This version uses split (set in Funnel settings, read-only here)": "Current split",
+  "Advanced: a link of your own (straight away only)": "Immediate redirect link",
+  "If the visitor’s answers match (all of these)": "Match all answers",
+  "Also show fixed-price offers next to the winner": "Include fixed-price offers",
+  "What Allstate receives": "What the partner receives",
+};
+
 function renderFieldBody(control: CatalogueControl, binding: Binding | undefined, disabled: string, covered: boolean): string {
   const type = control.t;
   if (binding?.kind === "widget" || type === "table" || type === "list" || type === "rule") {
@@ -307,16 +332,22 @@ function renderControlRow(
   control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined, tableLink?: (typeof questionAnswersLinks)[string],
 ): string {
   if (control.t === "group") return createControlRenderer()(control);
+  if ((binding || coveredBy) && Object.hasOwn(shortLabels, control.label)) {
+    control = { ...control, label: shortLabels[control.label]! };
+  }
   const id = escapeHtml(control.id);
   const label = escapeHtml(control.label);
-  if (control.t === "note") return `<p class="form-help lg-insp-note">${label}</p>`;
+  if (control.t === "note") return "";
 
   const pending = !binding && !coveredBy;
   const readOnly = binding?.kind === "readonly";
   const pendingState = tableLink ? " data-insp-pending" : ' data-insp-pending aria-disabled="true"';
   const state = coveredBy ? ` data-insp-covered-by="${escapeHtml(coveredBy)}"` : pending ? pendingState
     : readOnly ? " data-insp-readonly" : "";
-  let caption = `<span class="form-label">${label}</span>`;
+  // These widgets bring their own labels, including the price group’s legend.
+  const labelled = binding?.kind === "widget" && (control.id.startsWith("scr-offers-list/")
+    || binding.widget === "r6-p16" || control.id === "scr-lead-offer/partner/how-it-gets-a-price");
+  let caption = labelled ? "" : `<span class="form-label">${label}</span>`;
   let footer = "";
   const link = binding?.kind === "link" ? binding : tableLink;
   if (link) {
@@ -551,8 +582,8 @@ const inspectorStyles = `
   --insp-tint: #EAF0F6;
   --insp-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-[data-insp-root] .studio-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--insp-line); padding-bottom: 6px; margin-bottom: 8px; flex-wrap: wrap; }
-[data-insp-root] [data-insp-tab-btn] { font: 600 11px var(--insp-font); padding: 3px 8px; border-radius: 6px; color: var(--insp-faint); background: none; border: 0; cursor: pointer; }
+[data-insp-root] .studio-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--insp-line); padding-bottom: 6px; margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; }
+[data-insp-root] [data-insp-tab-btn] { font: 600 11px var(--insp-font); padding: 4px 6px; border-radius: 999px; white-space: nowrap; flex: none; color: var(--insp-faint); background: none; border: 0; cursor: pointer; }
 [data-insp-root] [data-insp-tab-btn][aria-selected="true"] { background: var(--insp-tint); color: var(--insp-navy); }
 [data-insp-root] :is([data-insp-tab-btn], [data-insp-option], [role="switch"], [data-insp-action]):focus-visible { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
 [data-insp-root] .studio-segmented:is(.lg-insp-chips, .lg-insp-pics) { width: 100%; padding: 0; margin: 0; background: none; border-radius: 0; }

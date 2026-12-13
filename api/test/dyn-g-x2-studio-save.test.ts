@@ -76,7 +76,7 @@ function picker(html: string) {
 }
 
 it("saves a typed comparison on a calculation as a number and keeps a date or timer value as before", async () => {
-  const ui = picker(await page(db, "/admin/leadgen/sections/new?quote_id=17"));
+  const ui = picker(await page(db, "/admin/leadgen/sections/new?inspector=1&quote_id=17"));
   const question = { ...target };
   ui.nodes.push(question);
   ui.select(question);
@@ -120,7 +120,7 @@ it("saves a typed comparison on a calculation as a number and keeps a date or ti
 });
 
 it("keeps the timer's has-ended rule a Yes / No choice saved as true or false", async () => {
-  const ui = picker(await page(db, "/admin/leadgen/sections/new?quote_id=17"));
+  const ui = picker(await page(db, "/admin/leadgen/sections/new?inspector=1&quote_id=17"));
   const question = { ...target };
   ui.nodes.push(question);
   ui.select(question);

@@ -29,7 +29,7 @@ type Studio = {
 // Run the real page's bootstrap, offer data and save collector, as in the
 // L10-05b sweep. All page and API requests go to the in-process admin router.
 async function openStudio(db: SqliteDb) {
-  const path = "/admin/leadgen/sections/" + publicId + "/edit";
+  const path = "/admin/leadgen/sections/" + publicId + "/edit?inspector=1";
   const document = miniDocument(await page(db, path));
   const offers = await call(db, "GET", route + "/offers");
   expect(offers.status).toBe(200);

@@ -22,7 +22,7 @@ async function bootEditor(db: SqliteDb) {
     expect(section.status).toBe(201);
   }
   const quoteUrl = api + "/quotes/" + created.json.public_id;
-  const path = "/admin/leadgen/quotes/" + created.json.public_id + "/edit";
+  const path = "/admin/leadgen/quotes/" + created.json.public_id + "/edit?inspector=1";
   const html = await page(db, path);
   expect(html.includes(QUOTE_EDITOR_SCRIPT)).toBe(true);
   const doc = miniDocument(html);

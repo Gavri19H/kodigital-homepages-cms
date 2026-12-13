@@ -2687,7 +2687,7 @@ describeDb("payload builder §6.12 — Test tab", () => {
     expect(html).toMatch(/data-test-ctx="city" value="Los Angeles"/);
     expect(html).toMatch(/data-test-ctx="postalCode" value="90001"/);
     expect(html).toMatch(/data-test-ctx="timezone" value="America\/Los_Angeles"/);
-    expect(html).toContain("feed the SAME runtime context builder");
+    expect(html).toContain("Live auction defaults");
   });
 
   it("placement picker: visible with >1 placements (default pre-selected); hidden for a single placement", async () => {
@@ -2779,10 +2779,9 @@ describeDb("payload builder §6.12 — X11 review 1: a Staging Test says it chan
     expect(start).toBeGreaterThan(-1);
     const group = html.slice(start, html.indexOf("</div>", start));
     expect(group).toContain(
-      '<p class="form-help" data-test-env-help>Only a production run changes whether this Offer can enter the live auction.</p>',
+      '<p class="form-help" data-test-env-help>Live eligibility · Production only</p>',
     );
-    // the existing sentence stays
-    expect(group).toContain("Production runs ask for an explicit confirmation.");
+    expect(group).toContain("Confirmation required");
     // the result area carries the (empty, hidden) note the script fills
     expect(html).toContain('<p id="lg-test-saved-note" class="form-help" data-test-saved-note role="status" hidden></p>');
   });

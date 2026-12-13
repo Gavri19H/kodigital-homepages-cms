@@ -94,6 +94,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
+import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 
 // ---------------------------------------------------------------------------
 // Types + operator metadata (single source for SSR, island mirror, and tests)
@@ -2940,8 +2941,6 @@ function qrPresentOnlyWarning(rule: QuoteRulesRailRule, data: QuoteRulesRailData
 // a checkpoint rule only takes effect when it switches funnel (resolver.ts
 // evaluateQuoteCheckpointRouting) — without a Target funnel it never applies.
 // Unreachable rules already carry the A-6 callout, so they are left to it.
-const QR_NEEDS_FUNNEL_TEXT =
-  "Rules on answers only take effect when they also pick a Target funnel. As saved, this rule never applies.";
 // The modal's wording (the rule is not saved yet).
 const QR_NEEDS_FUNNEL_MODAL_TEXT =
   "Rules on answers only take effect when they also pick a Target funnel. Without one, this rule will never apply.";
@@ -2979,7 +2978,7 @@ function qrMatchWord(rule: QuoteRulesRailRule): string {
   return rule.match_mode === "any" ? "any" : "all";
 }
 
-function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData): string {
+function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData, builder: boolean): string {
   const cp = qrDeriveCheckpoint(rule, data);
   const cpLabel = qrCheckpointLabel(cp, data);
   const unreachable = cp.unreachable === true;
@@ -3001,10 +3000,10 @@ function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData)
       : `<span class="lg-qr-chip">No actions yet</span>`;
 
   const a6 = unreachable
-    ? `<div class="lg-qr-callout warn" role="note" data-pin="A-6-inline"><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>This rule can never apply before a visitor enters a funnel that asks these questions.</span></div>`
+    ? `<div class="lg-qr-callout warn" role="note" data-pin="A-6-inline"><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>`
     : "";
   const needsFunnel = qrNeedsFunnelWarning(rule, cp)
-    ? `<div class="lg-qr-callout warn" role="note" data-qr-needs-funnel><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${escapeHtml(QR_NEEDS_FUNNEL_TEXT)}</span></div>`
+    ? `<div class="lg-qr-callout warn" role="note" data-qr-needs-funnel><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_TEXT)}</span></div>`
     : "";
   const presentOnlyText = qrPresentOnlyWarning(rule, data);
   const presentOnly =
@@ -3143,7 +3142,7 @@ function renderConditionsHelpText(): string {
 }
 
 // The single modal DOM instance (pack 8.2-rule-modal / restyle of Image42).
-function renderQuoteRuleModal(data: QuoteRulesRailData): string {
+function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): string {
   return (
     `<div class="lg-qr-overlay" id="lg-qr-modal" data-pin="8.2-rule-modal" role="dialog" aria-modal="true" aria-label="Routing rule" hidden>` +
     `<div class="lg-qr-modal card">` +
@@ -3158,8 +3157,8 @@ function renderQuoteRuleModal(data: QuoteRulesRailData): string {
     `<div data-pin="4.3-3-checkpoint"><label class="lg-qr-label">Checkpoint <span class="lg-qr-opt">· read-only</span></label>` +
     `<div class="lg-qr-readonly" data-qr-modal-checkpoint>Entry</div>` +
     `<div class="lg-qr-help">Derived from the conditions — where this rule can first apply.</div>` +
-    `<div class="lg-qr-callout warn" data-qr-modal-a6 data-pin="A-6-inline" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>This rule can never apply before a visitor enters a funnel that asks these questions.</span></div>` +
-    `<div class="lg-qr-callout warn" data-qr-modal-needs-funnel role="note" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${escapeHtml(QR_NEEDS_FUNNEL_MODAL_TEXT)}</span></div></div>` +
+    `<div class="lg-qr-callout warn" data-qr-modal-a6 data-pin="A-6-inline" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>` +
+    `<div class="lg-qr-callout warn" data-qr-modal-needs-funnel role="note" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_MODAL_TEXT)}</span></div></div>` +
     `<div data-pin="8.2-rule-priority"><label class="lg-qr-label" for="lg-qr-priority">Priority</label>` +
     `<input class="form-input" id="lg-qr-priority" type="number" min="1" max="100" step="1" value="100" data-qr-modal-priority />` +
     `<div class="lg-qr-help">1 = highest priority, 100 = lowest.</div></div>` +
@@ -3175,7 +3174,7 @@ function renderQuoteRuleModal(data: QuoteRulesRailData): string {
     // actions
     renderQuoteRuleActions(data) +
     // A-11 error
-    `<div class="lg-qr-errmsg" data-pin="A-11-validation" data-qr-action-error hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span>Pick at least one action for this rule.</div>` +
+    `<div class="lg-qr-errmsg" data-pin="A-11-validation" data-qr-action-error hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span>${builder ? "At least one action required" : "Pick at least one action for this rule."}</div>` +
     `<p class="alert alert-error lg-qr-error" data-qr-modal-error role="alert" hidden></p>` +
     // sentence
     `<div class="lg-qr-sentence" data-pin="8.2-rule-sentence"><span class="lg-qr-sentlab">In plain language</span> <span data-qr-sentence></span></div>` +
@@ -3274,9 +3273,9 @@ const QUOTE_RULES_STYLES = `<style>
 
 // FROZEN INTERFACE — quotes-tabs/funnel.ts mounts exactly this at the pack's
 // 344px right-rail mount point.
-export function renderQuoteRulesRail(data: QuoteRulesRailData): string {
+export function renderQuoteRulesRail(data: QuoteRulesRailData, builder = false): string {
   const cards = qrSortedRules(data.rules)
-    .map((r) => renderQuoteRuleCard(r, data))
+    .map((r) => renderQuoteRuleCard(r, data, builder))
     .join("");
   const blob = {
     quote_public_id: data.quote_public_id,
@@ -3301,7 +3300,7 @@ export function renderQuoteRulesRail(data: QuoteRulesRailData): string {
     `<div data-qr-cards>${cards}</div>` +
     `<div class="lg-qr-newbtn" data-pin="8.2-new-rule-btn" role="button" tabindex="0" data-qr-new>+ New rule</div>` +
     `</div>` +
-    renderQuoteRuleModal(data) +
+    renderQuoteRuleModal(data, builder) +
     `<script id="lg-qr-data" type="application/json">${blobJson}</script>` +
     `</div>`
   );
@@ -3557,7 +3556,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   }
   var RULE_GONE_TEXT = 'That rule no longer exists \\u2014 it may have been deleted in another tab. The list is up to date.';
   var PRESENT_ONLY_WITH_REDIRECT_TEXT = 'Present only this offer keeps visitors in the funnel, so it can\\'t share a rule with a Redirect. Turn Redirect % and Redirect target off, or use a separate rule.';
-  var NEEDS_FUNNEL_TEXT = 'Rules on answers only take effect when they also pick a Target funnel. As saved, this rule never applies.';
+  var NEEDS_FUNNEL_TEXT = '${QR_NEEDS_FUNNEL_TEXT}';
   function needsFunnelWarning(rule, cp) { return cp.plane !== 'entry' && cp.unreachable !== true && rule.target_funnel_id == null; }
   // The Traffic tag's stored form (the feed_name column's own charset): an
   // operator types "Fundera - Tier 1", the rule stores "Fundera-Tier-1".
@@ -3626,7 +3625,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     if (unreachable) {
       var call = el('div', 'lg-qr-callout warn'); call.setAttribute('data-pin', 'A-6-inline'); call.setAttribute('role', 'note');
       var wi = el('span', 'lg-qr-warnico'); wi.setAttribute('aria-hidden', 'true'); txt(wi, '\\u26a0'); call.appendChild(wi);
-      call.appendChild(txt(el('span'), 'This rule can never apply before a visitor enters a funnel that asks these questions.'));
+      call.appendChild(txt(el('span'), '${QR_UNREACHABLE_TEXT}'));
       card.appendChild(call);
     }
     if (needsFunnelWarning(rule, cp)) { card.appendChild(warnCallout('data-qr-needs-funnel', NEEDS_FUNNEL_TEXT)); }
@@ -3954,8 +3953,6 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   renderList();
 })();
 `;
-
-
 
 // ===========================================================================
 // §13-D5 WIRING ROUND — the relocated four-type editor bound to REAL data.

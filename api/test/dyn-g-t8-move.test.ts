@@ -145,11 +145,10 @@ it("never offers the part's own children or a container the depth limit refuses"
 
 it("serves the two actions in the selected part's More menu", async () => {
   const s = await studio(tree);
-  const panel = s.document.querySelector("[data-studio-more-panel]")!;
-  const field = panel.querySelector("[data-studio-move-into-field]")!;
-  expect(field.textContent).toContain("Move into");
-  expect(field.querySelector("select[data-studio-move-into]")).not.toBeNull();
-  expect(panel.querySelector('[data-studio-act="move-out"]')!.textContent).toBe("Move out of this container");
+  const panel = s.document.querySelector(".studio-outline-tools .builder-pop")!;
+  const field = panel.querySelector("select[data-outline-move-into]")!;
+  expect(field.getAttribute("aria-label")).toBe("Move into a group");
+  expect(panel.querySelector('[data-outline-act="move-out"]')!.textContent).toBe("Move out of the group");
   const script = s.document.querySelectorAll("script").at(-1)!.textContent;
   expect(script).toContain("if (moveOutOfContainer(selectedQuestionId)) { selectComponent(selectedQuestionId); }");
   expect(script).toContain("if (moveIntoContainer(selectedQuestionId, into)) { selectComponent(selectedQuestionId); }");

@@ -370,7 +370,7 @@ function studioFix(finding: LinkedFinding, model: CheckModel, screen?: CheckScre
   const target = { ...finding, qid };
   let href = fixUrl(target, model);
   if (href.startsWith("/admin/leadgen/sections/")) {
-    href += (href.includes("?") ? "&" : "?inspector=2&") + "quote_id=" + encodeURIComponent(model.quote.public_id);
+    href += (href.includes("?") ? "&" : "?") + "quote_id=" + encodeURIComponent(model.quote.public_id);
   }
   return { ...target, fix_url: href };
 }

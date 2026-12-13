@@ -29,9 +29,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("serves the three Studio panes and the real engine only for inspector=2 on a saved section", async () => {
+it("serves the three Studio panes and the real engine by default on a saved section", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
-  const classic = await page(db, edit);
+  const classic = await page(db, edit + "?inspector=1");
   const classicMarkup = classic.replace(/(<script\b[^>]*>)[\s\S]*?(<\/script\s*>)/gi, "$1$2");
   expect(classicMarkup.includes("data-insp-root")).toBe(false); // contract fn-values-picker, L1-INT3-2
   expect(classicMarkup.includes("data-insp-entry")).toBe(false); // contract fn-values-picker, L1-INT3-2
@@ -42,7 +42,8 @@ it("serves the three Studio panes and the real engine only for inspector=2 on a 
   expect(classicDoc.querySelector("[data-insp-root]")).toBeNull(); // contract fn-values-picker, L1-INT3
   expect(classicDoc.querySelector("[data-insp-entry]")).toBeNull(); // contract fn-values-picker, L1-INT3
 
-  const doc = miniDocument(await page(db, edit + "?inspector=2"));
+  const current = await page(db, edit);
+  const doc = miniDocument(current);
   expect(doc.getElementById("lg-section-editor")!.getAttribute("data-section-public-id")).toBe(publicId);
   expect(doc.querySelector('.studio-cell-library [data-studio-module="outline"]')).not.toBeNull();
   expect(doc.querySelector(".studio-cell-canvas #lg-studio-canvas-frame")).not.toBeNull();
@@ -66,14 +67,14 @@ it("serves the three Studio panes and the real engine only for inspector=2 on a 
     expect(script.includes(registration), def.id).toBe(false);
   }
 
-  for (const suffix of ["", "?inspector=1", "?inspector=02"]) {
-    expect((await page(db, edit + suffix)) === classic, edit + suffix).toBe(true);
+  for (const suffix of ["?inspector=2", "?inspector=02", "?inspector=0", "?inspector=", "?inspector=01"]) {
+    expect((await page(db, edit + suffix)) === current, edit + suffix).toBe(true);
   }
 });
 
 it("requests variables with only the quote ID when the classic Studio picker opens", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
-  const document = miniDocument(await page(db, edit + "?quote_id=17"));
+  const document = miniDocument(await page(db, edit + "?inspector=1&quote_id=17"));
   const studioScript = document.querySelectorAll("script").at(-1)!.textContent;
   const start = studioScript.indexOf(VAR_PICKER_SCRIPT);
   expect(start, "value picker in the served Studio script").toBeGreaterThanOrEqual(0);
@@ -92,7 +93,7 @@ it("requests variables with only the quote ID when the classic Studio picker ope
 
 it("serves the complete flag-off new-section page from the a1019481 Studio golden", async () => {
   const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url));
-  expect(Buffer.from(await page(db, sections + "/new")).equals(golden)).toBe(true);
+  expect(Buffer.from(await page(db, sections + "/new?inspector=1")).equals(golden)).toBe(true);
 });
 
 function between(script: string, start: string, end: string): string {
@@ -146,8 +147,8 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   }
   const destination = new URL(location.href, "https://cms.test");
   expect(destination.pathname).toBe(`${sections}/${state.public_id}/edit`);
-  expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? { inspector: "2" }
-    : { inspector: "2", quote_id: "17", q: question.question_id, tab: "style" });
+  expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? {}
+    : { quote_id: "17", q: question.question_id, tab: "style" });
   const reopened = miniDocument(await page(db, location.href));
   expect(reopened.querySelector("[data-insp-root]")).not.toBeNull(); // contract fn-values-picker, L1-INT3
 });

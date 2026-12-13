@@ -96,7 +96,8 @@ async function open(id: string, transport = read) {
   const script = SECTION_STUDIO_SCRIPT;
   // Use the actual form, V2 inspector, data, and boot-time Save listeners.
   // Preview iframes, the library and the check panel have independent requests.
-  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<p class="studio-maps-banner"') +
+  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
+    region(html, '<details class="builder-fields"', '<p class="studio-maps-banner"') +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
     region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
     ["lg-inspector-bootstrap", "lg-section-data", "lg-studio-meta"].map(key => {
@@ -139,10 +140,10 @@ liveCopyIt("sends zero requests for Save on every section in the W0 copy", async
   for (const row of rows) {
     const ui = await open(row.public_id);
     await ui.ready;
-    // INT-M18b ruling: an untouched Save is truly disabled; "No changes to save" is its status line.
+    // INT-M18b ruling: an untouched Save is disabled and the status line stays quiet.
     expect(ui.save.disabled, row.public_id).toBe(true);
-    expect(ui.el("[data-insp-save-status]").textContent, row.public_id).toBe("No changes to save");
-    expect(ui.el("[data-insp-save-status]").hidden, row.public_id).toBe(false);
+    expect(ui.el("[data-insp-save-status]").textContent, row.public_id).toBe("");
+    expect(ui.el("[data-insp-save-status]").hidden, row.public_id).toBe(true);
     const used = !ui.el("[data-insp-live-notice]").hidden;
     if (used) live++;
     // An untouched binder must never read an input or run a widget on the saved content.
@@ -155,7 +156,7 @@ liveCopyIt("sends zero requests for Save on every section in the W0 copy", async
     expect(ui.client.changes(), row.public_id).toEqual([]);
     expect(ui.save.getAttribute("aria-disabled")).toBe("true");
     ui.save.click();
-    expect(ui.el("[data-insp-save-status]").textContent).toBe("No changes to save");
+    expect(ui.el("[data-insp-save-status]").textContent).toBe("");
     expect(ui.fetch.mock.calls, row.public_id).toEqual([]);
   }
   expect(db.prepare("SELECT total_changes() AS n").get()).toEqual(writesBefore);
@@ -295,8 +296,9 @@ it("uses the distinct live count, excludes a disabled site, and waits for Save f
   for (const name of ["Car B", "Home A", "Unpublished"]) await placement(name, intro, s, name !== "Unpublished");
   const ui = await open(s.public_id);
   await ui.ready;
-  expect(ui.el("[data-insp-no-changes]").textContent).toBe("Opened as live. Nothing has been changed, so Save is off and nothing will be written.");
-  expect(ui.el("[data-insp-live-text]").textContent).toBe("This section is used in 3 live funnels: Car A, Car B, Home A. Changes reach all 3.");
+  expect(ui.el("[data-insp-no-changes]").textContent).toBe("No changes");
+  expect(ui.el("[data-insp-live-text]").textContent).toBe("Used in 3 live funnels");
+  expect(ui.el("[data-insp-live-text]").getAttribute("title")).toBe("Car A, Car B, Home A");
   expect(ui.el("[data-insp-copy-variants]").children.map(button => button.textContent))
     .toEqual(["Car A · A", "Car A · B", "Car B · A", "Home A · A"]);
   ui.fetch.mockClear();
@@ -337,7 +339,8 @@ it("duplicates once for the chosen variant and opens the copy in that funnel", a
   expect(copy.public_id).not.toBe(s.public_id);
   const target = new URL(ui.location.href, "https://studio.test");
   expect(target.pathname).toBe("/admin/leadgen/sections/" + copy.public_id + "/edit");
-  expect(Object.fromEntries(target.searchParams)).toMatchObject({ inspector: "2", funnel: f.public_id, quote_id: q.public_id });
+  expect(target.searchParams.has("inspector")).toBe(false);
+  expect(Object.fromEntries(target.searchParams)).toMatchObject({ funnel: f.public_id, quote_id: q.public_id });
   expect(db.prepare("SELECT headline_text FROM leadgen_sections WHERE id=?").get(s.id)).toEqual({ headline_text: "Original" });
 });
 

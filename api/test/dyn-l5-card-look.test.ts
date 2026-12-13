@@ -168,7 +168,7 @@ async function storedTheme() {
 }
 
 async function shapesEditor(env: Env) {
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const panel = document.getElementById("tm-panel-shapes")!;
