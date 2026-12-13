@@ -111,13 +111,13 @@ describe("+ Value / Format of a value… pair", () => {
     return { document, mutate };
   }
 
-  it("turns Format of a value… off with + Value, with the same reason, and back on with it", async () => {
+  it("turns Format off with {+}, with the same reason, and back on with it", async () => {
     const ui = page();
     await ui.mutate();
     const value = ui.document.querySelector("[data-dyn-var-target]")!;
-    expect(value.textContent).toBe("+ Value");
+    expect(value.textContent).toBe("{+}");
     const format = value.parentNode!.childNodes[value.parentNode!.childNodes.indexOf(value) + 1]!;
-    expect(format.textContent).toBe("Format of a value…");
+    expect(format.textContent).toBe("Format");
     expect(format.disabled).toBe(false);
     expect(format.hasAttribute("title")).toBe(false);
 

@@ -123,7 +123,7 @@ describe("split price lists (C8)", () => {
     const a = await addOffer("Offer A", "sale", "timer-sale");
     const b = await addOffer("Offer B", "sale");
     await putMembers([{ offer: a.offer, share: 60 }, { offer: b.offer, share: 40 }]);
-    const html = await page(sqlite, pagePath);
+    const html = await page(sqlite, pagePath + "?inspector=1");
     const doc = miniDocument(html);
     const warnings = doc.getElementById("l8-price-list-gaps")!;
     const message = "Offer B has no price list timer-sale. Visitors sent to Offer B will not get that price.";

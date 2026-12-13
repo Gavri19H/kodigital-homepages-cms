@@ -70,7 +70,10 @@ it("puts the outline badge in flow and gives chip rows and labels room to fit", 
 it("fits every rendered preview action, including Retry", () => {
   const document = miniDocument(preview.html(ctx));
   const actions = document.querySelectorAll("button");
-  expect(actions.map(el => el.textContent)).toEqual(["Phone", "Desktop", "Play", "Edit on canvas", "Retry"]);
+  expect(actions.map(el => el.textContent)).toEqual(["Edit on canvas", "Mapping on canvas", "Refresh", "Open in a new tab", "Phone", "Desktop", "Retry"]);
+  expect(document.querySelector(".studio-preview-in select")!.id).toBe("lg-preview-theme");
+  expect(document.querySelectorAll(".builder-menu")).toHaveLength(1);
+  expect(document.querySelector(".builder-menu [data-preview-in]")).toBeTruthy();
   for (const action of actions) {
     expectFit(action);
     expect(action.getAttribute("title")?.trim()).toBeTruthy();
@@ -84,6 +87,18 @@ it("moves the actual new-section badge above Outline and keeps complete part and
   const db = createDb();
   try {
     const document = miniDocument(await page(db, newSection + "?inspector=2"));
+    const header = document.querySelector("[data-studio-topbar]")!;
+    expect(header.querySelectorAll(".builder-menu")).toHaveLength(1);
+    for (const selector of [".studio-back", "[data-studio-mapping-badge]", ".studio-preview-edit", "[data-studio-tools]"]) {
+      expect(header.querySelector(".builder-menu " + selector), selector).toBeTruthy();
+    }
+    expect(header.querySelector("[data-play-screen]")).toBeNull();
+    expect(document.querySelector(".builder-desk [data-play-screen]")).toBeTruthy();
+    const groups = document.querySelector(".studio-funnel")!.children;
+    expect(groups.map(group => group.querySelector("summary")!.textContent.trim())).toEqual([
+      "◐Theme · Funnel theme", "→Flow and screens", "$Offers and checkout", "⇄Connections and events",
+    ]);
+    expect(groups.every(group => !group.hasAttribute("open"))).toBe(true);
     const styles = document.querySelector("style[data-studio-modules]")!.textContent;
     expect(styles.includes(outline.css) && styles.includes(preview.css)).toBe(true);
     const badge = document.querySelector(".lg-editor-pubid")!;
@@ -92,7 +107,10 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     };
     const text = "A long part label that might need an ellipsis";
     const problem = "Review the answer " + "a".repeat(120);
-    state.content.components.push({ type: "TextBlock", question_id: "note", props: { text } });
+    state.content.components.push(
+      { type: "TextBlock", question_id: "note", props: { text, role: "heading" } },
+      { type: "ImageCardAnswerGrid", question_id: "pictures", choices: ["A", "B", "C", "D"].map(label => ({ label, value: label, analytics_id: label })) },
+    );
     const issues = [{ qid: "note", message: problem }];
     const studio = { state: () => state, issues: () => issues, on() {} };
     const root = mount(outline, document, studio);
@@ -103,6 +121,10 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     expectFit(root.querySelector("[data-outline-issue-chip]")!, "1 issue");
     expectFit(document.querySelector("[data-studio-validation-chip]")!, "1 issue");
     const row = root.querySelector('[data-outline-qid="note"]')!;
+    expect(row.querySelector("[data-outline-handle]")!.textContent).toBe("T");
+    const answers = root.querySelector('[data-outline-qid="pictures"]')!;
+    expect(answers.querySelector("[data-outline-handle]")!.textContent).toBe("▦");
+    expect(answers.querySelector("[data-outline-count]")!.textContent).toBe("· 4");
     expectFit(row.querySelector(".studio-outline-name")!, text);
     expectFit(row.querySelector("[data-outline-issue]")!, problem);
   } finally {
@@ -182,7 +204,7 @@ it("fits the picture in both canvases and shrinks the device preview for a short
 it("serves the byte-identical classic new-section page when the inspector is off", async () => {
   const db = createDb();
   try {
-    const classic = Buffer.from(await page(db, newSection));
+    const classic = Buffer.from(await page(db, newSection + "?inspector=1"));
     const golden = readFileSync(new URL("./fixtures/dyn-f-studio-golden.html", import.meta.url));
     expect(classic.equals(golden)).toBe(true);
   } finally {

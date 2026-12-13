@@ -43,7 +43,7 @@ beforeAll(() => {
 afterAll(() => vi.restoreAllMocks());
 
 async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = {}) {
-  const search = classic ? "" : "?inspector=2";
+  const search = classic ? "?inspector=1" : "";
   const path = "/admin/leadgen/sections/" + (newDraft ? "new" : publicId + "/edit") + search;
   const document = miniDocument(await page(db, path));
   const data = document.getElementById("lg-section-data")!;

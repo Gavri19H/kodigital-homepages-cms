@@ -7,15 +7,8 @@
 // Studio control they drive. A command the Studio cannot run right now (no screen selected, nothing playing) shows
 // the reason in the row instead of doing something else.
 //
-// FULL-FO (C-28): Funnel connections and Test links moved to the quote editor (quote-offer-screens.ts); here they are
-// plain links in the screen switcher to that page.
-//
 // Runs inside the Studio inspector client only (ui-section-studio.ts studioInspectorClient), after the Studio
 // modules: the flag-off Studio never includes it.
-
-import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { CATALOGUE } from "./catalogue.generated";
-import { STUDIO_SCREEN_LINKS } from "./screen-entries";
 
 export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
 (function () {
@@ -542,68 +535,6 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
       new MutationObserver(function () { decorate(describe); }).observe(row, { childList: true, subtree: true });
     });
   });
-
-  // ---- FULL-FO (C-28): Funnel connections and Test links are plain links to the quote editor that hosts them ----
-  // (quote-offer-screens.ts): the funnel being edited, or on the Sections list path each funnel that uses the section.
-  var screenNav = one('[data-insp-screens]');
-  var LINKS = ${jsonForScriptTag(STUDIO_SCREEN_LINKS.map(link => ({ ...link, name: CATALOGUE.find(entry => entry.id === link.id)!.name })))};
-  function linkTo(quoteRef, link) {
-    return '/admin/leadgen/quotes/' + encodeURIComponent(quoteRef) + '/edit?inspector=2&screen=' + encodeURIComponent(link.id)
-      + '#tab=' + link.tab;
-  }
-  function drawLinks(quotes) {
-    if (!screenNav) return;
-    all('[data-fo-screen-link]').forEach(function (old) { old.parentNode.removeChild(old); });
-    LINKS.forEach(function (link) {
-      if (!quotes.length) {
-        var none = document.createElement('span');
-        none.className = 'form-help';
-        none.setAttribute('data-fo-screen-link', link.id);
-        none.textContent = link.name + ': no funnel uses this section yet.';
-        screenNav.appendChild(none);
-        return;
-      }
-      quotes.forEach(function (q) {
-        var a = document.createElement('a');
-        a.className = 'btn btn-secondary btn-sm';
-        a.setAttribute('data-fo-screen-link', link.id);
-        if (q.ref === null) a.setAttribute('data-fo-resolve', '');
-        a.setAttribute('href', q.ref === null ? '#' : linkTo(q.ref, link));
-        a.textContent = link.name + (quotes.length > 1 ? ' · ' + q.name : '') + ' ›';
-        screenNav.appendChild(a);
-      });
-    });
-  }
-  var pageQuote = window.location && window.location.search ? new URLSearchParams(window.location.search).get('quote_id') : null;
-  if (pageQuote) drawLinks([{ ref: pageQuote, name: '' }]);
-  else if (inspector.m08 && typeof inspector.m08.funnels === 'function' && screenNav) {
-    // Sections list path: the funnels that use the section are read when the operator reaches for a link (the
-    // Studio's opening requests stay as they were).
-    drawLinks([{ ref: null, name: '' }]);
-    var resolving = null;
-    var resolveLinks = function () {
-      if (!resolving) resolving = inspector.m08.funnels().then(function (quotes) {
-        drawLinks(quotes.map(function (q) { return { ref: q.public_id, name: q.name }; }));
-        return quotes;
-      });
-      return resolving;
-    };
-    ['pointerover', 'focusin'].forEach(function (type) {
-      screenNav.addEventListener(type, function (event) {
-        if (event.target.closest && event.target.closest('[data-fo-resolve]')) resolveLinks();
-      });
-    });
-    screenNav.addEventListener('click', function (event) {
-      var pending = event.target.closest && event.target.closest('[data-fo-resolve]');
-      if (!pending) return;
-      event.preventDefault();
-      var id = pending.getAttribute('data-fo-screen-link');
-      resolveLinks().then(function (quotes) {
-        var links = all('[data-fo-screen-link="' + id + '"][href]');
-        if (quotes.length === 1 && links.length === 1) window.location.href = links[0].getAttribute('href');
-      });
-    });
-  } else drawLinks([]);
 
   if (typeof inspector.on === 'function') inspector.on('populate', function () { later(sync); });
   document.addEventListener('click', function (event) {

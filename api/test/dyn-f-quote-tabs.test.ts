@@ -33,7 +33,7 @@ it("renders the pre-slot quote editor byte-for-byte with an empty registry", asy
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
   // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
   // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
-  expect(await page(sql, editorPath)).toBe(golden);
+  expect(await page(sql, editorPath + "?inspector=1")).toBe(golden);
 });
 
 it("appends the registered buttons, async panels and scripts in quote-tab order", async () => {
@@ -53,7 +53,7 @@ it("appends the registered buttons, async panels and scripts in quote-tab order"
       script: `window.quoteTabReady("${key === "extra" ? "flow" : key}");`,
     });
   }
-  const html = await page(sql, editorPath);
+  const html = await page(sql, editorPath + "?inspector=1");
   const doc = miniDocument(html);
   const ordered = ["variables", "popups", "connectors", "flow", "extra"] as const;
   const allKeys = [...builtInTabs, ...ordered.map(key => "dyn-" + key)];
@@ -78,7 +78,7 @@ it("appends the registered buttons, async panels and scripts in quote-tab order"
 
 it("renders a single registered tab without requiring a script or filling absent slots", async () => {
   registerDynQuoteTab({ lane: "f", key: "flow", label: "Flow", render: async () => "<p>Flow settings</p>" });
-  const doc = miniDocument(await page(sql, editorPath));
+  const doc = miniDocument(await page(sql, editorPath + "?inspector=1"));
   expect(doc.querySelectorAll(".lg-qtab").map(button => button.getAttribute("data-tab"))).toEqual([...builtInTabs, "dyn-flow"]);
   expect(doc.querySelectorAll(".lg-qpanel").map(panel => panel.getAttribute("data-panel"))).toEqual([...builtInTabs, "dyn-flow"]);
   expect(doc.querySelector('[data-panel="dyn-flow"] p')?.textContent).toBe("Flow settings");
@@ -92,7 +92,7 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate with its own screens", "Usage"]);
   const withScreens = menuItems[1]!;
   // contract C28, L10-02
-  expect(withScreens.getAttribute("title")).toBe("The copy gets its own screens, so editing it never changes this funnel");
+  expect(withScreens.getAttribute("title")).toBe("Independent screens");
   expect(doc.querySelector("#lg-quote-duplicate-dialog")).toBeNull();
 
   const script = doc.querySelector("script")!.textContent;

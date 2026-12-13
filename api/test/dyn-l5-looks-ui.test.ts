@@ -32,7 +32,7 @@ async function themeEnv(dyn?: ThemeRecordDyn["dyn"]) {
 }
 
 async function openEditor(env: Env) {
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   const toast = document.querySelector('#tm-panel-popups form[data-tm-dyn="toast"]')!;

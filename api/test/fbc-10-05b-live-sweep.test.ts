@@ -87,7 +87,7 @@ type Fixture = ReturnType<typeof seed>;
 
 type StudioBody = { headline_text: string; answer_maps: LeadgenSectionAnswerMapApi[]; selected_offers: number[] };
 async function openStudio(fixture: Fixture, publicId: string, inspector = false) {
-  const path = "/admin/leadgen/sections/" + publicId + "/edit" + (inspector ? "?inspector=2" : "");
+  const path = "/admin/leadgen/sections/" + publicId + "/edit" + (inspector ? "?inspector=2" : "?inspector=1");
   const response = await admin.request(path, {}, fixture.bindings);
   expect(response.status, path).toBe(200);
   const offers = await admin.request("/api/admin/leadgen/sections/" + publicId + "/offers", {}, fixture.bindings);

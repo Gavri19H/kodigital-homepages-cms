@@ -400,7 +400,7 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     expect(form).toContain('<label class="form-label" for="lg-bk-name">Bucket name</label>');
     expect(form).toContain("IF the visitor's answers match (all of these)");
     expect(form).toContain('id="lg-bk-cond-mount"');
-    expect(form).toContain("The same condition builder as today's rules. Leave empty to take every visitor who reaches this Bucket.");
+    expect(form).toContain(`<input type="hidden" id="lg-bk-conditions" value='{"groups":[]}' />`);
     expect(form).toContain("Shares (must add up to 100%)");
     expect(form).toContain(">+ Add share</button>");
     expect(form).toContain('data-bk-total>Total 100%</span>');
@@ -555,8 +555,8 @@ describeDb("F27 — Bucket and share names render escaped everywhere", () => {
     const evil = "<img src=x onerror=1>";
     const bucket = await addBucket(s, { name: evil, shares: [{ name: `${evil} share`, share_pct: 100 }] });
     const share = bucket.shares[0]!;
-    const list = await getHtml(s.env, s.editPath);
-    const shareView = await getHtml(s.env, `${s.editPath}?share=${share.public_id}`);
+    const list = await getHtml(s.env, s.editPath + "?inspector=1");
+    const shareView = await getHtml(s.env, `${s.editPath}?inspector=1&share=${share.public_id}`);
     for (const html of [list, shareView]) {
       expect(html).not.toContain(evil);
       expect(html).not.toContain("<img src=x");

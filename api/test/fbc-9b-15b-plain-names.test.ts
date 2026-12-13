@@ -19,7 +19,7 @@ async function editorHtml(): Promise<string> {
     { path: "count", name: "count", type: "number", source: "static", value: 2 },
   ] } } });
   expect(schema.status).toBe(201);
-  return page(db, path + "/edit");
+  return page(db, path + "/edit?inspector=1");
 }
 
 // [catalogue word, today's word] pairs, each drawn in 70-auction.js scr-lead-offer.

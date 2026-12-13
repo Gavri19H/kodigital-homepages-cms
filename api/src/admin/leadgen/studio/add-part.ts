@@ -263,6 +263,11 @@ const placements = {
 function renderParts(ctx: InspectorContext): string {
   ensureDynamicRegistered();
   const groups = new Map<string, string[]>();
+  // Name the insert action explicitly, including the older search terms.
+  const addNames: Record<string, string> = {
+    "part-free-text": "Short text", "part-choice": "Buttons", "part-button": "Continue",
+    "part-picture": "Image / Logo", "part-line-chart": "Visual · Line chart",
+  };
   const registered = new Set([...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)]);
   for (const entry of parts) {
     const seed = ADD_PART_TYPES[entry.id];
@@ -280,22 +285,22 @@ function renderParts(ctx: InspectorContext): string {
         ? `<button type="button" data-part-id="${id}" data-part-account data-part-hint="${escapeHtml(CREATE_ACCOUNT_ADDED)}">${name}</button>`
         : entry.id === "part-answer-toast"
         ? `<button type="button" data-part-id="${id}" data-part-toast aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
-        : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
+        : `<button type="button" data-part-id="${id}" ${action} title="Add ${escapeHtml(addNames[entry.id] ?? entry.name)}">${name}</button>`;
     if (!groups.has(entry.group)) groups.set(entry.group, []);
     groups.get(entry.group)!.push(button);
   }
   const sections = Array.from(groups, ([group, buttons]) =>
     `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
   const chips = Object.entries(placements).map(([where, label]) =>
-    `<button type="button" class="studio-chip" data-part-where="${where}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
-  return `<section class="studio-parts" aria-label="+ Add part">
+    `<button type="button" class="studio-chip" data-part-where="${where}" title="+ ${label}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
+  return `<section class="studio-parts" aria-label="Component library · + Add part">
     <div role="tablist" aria-label="+ Add part" class="studio-add-tabs">
       <button type="button" role="tab" id="lg-add-parts-tab" aria-controls="lg-add-parts-panel" aria-selected="true">Parts</button>
       <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
       <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">From the library</button>
     </div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
-    <input class="form-input" type="search" aria-label="Search parts" placeholder="Search parts…" data-part-search>
+    <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
     <small data-part-count role="status">${parts.length} parts</small>
     <details open><summary>Where it goes</summary>
       <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
@@ -303,14 +308,22 @@ function renderParts(ctx: InspectorContext): string {
     <div data-part-results role="region" aria-label="Search results" hidden></div>
     <div data-part-groups>
       <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
+      <details open><summary>Quick add</summary><div class="studio-part-tiles">
+        <button type="button" data-part-id="part-icon-cards" draggable="true" data-part-seed='{"type":"IconCardAnswerGrid"}' title="Add Cards">Icon cards</button>
+        <button type="button" data-part-id="part-spacer" draggable="true" data-part-seed='{"type":"Spacer"}' title="Add Spacer">Spacer</button>
+      </div></details>
       ${sections.join("")}
+      <div data-studio-frame-callout>
+        <a href="/admin/leadgen/quotes" data-studio-callout-open>Funnels › Layout</a>
+        <button type="button" data-studio-callout-dismiss aria-label="Dismiss">×</button>
+      </div>
     </div>
     </div>
     <div role="tabpanel" id="lg-add-recent-panel" aria-labelledby="lg-add-recent-tab" hidden>
-      <h3>Recent parts (this editor)</h3>
-      <p>The last six parts you added, newest first.</p>
+      <h3>Recent parts</h3>
+
       <div class="studio-part-tiles" data-part-recent-list></div>
-      <p data-part-recent-empty>No recent parts yet.</p>
+      <p data-part-recent-empty>No recent parts</p>
     </div>
     <div role="tabpanel" id="lg-add-library-panel" aria-labelledby="lg-add-library-tab" hidden></div>
     <dialog data-part-card-confirm aria-labelledby="lg-add-card-notice">
@@ -327,8 +340,8 @@ export const module: StudioModule = {
   region: "left",
   html: renderParts,
   css: `.studio-add-tabs{display:flex;gap:2px;margin-bottom:8px}
-    .studio-parts dialog{max-width:min(24rem,90vw);padding:20px;border:1px solid var(--c-border,#ccc);border-radius:12px}
-    .studio-parts dialog::backdrop{background:rgb(0 0 0 / .35)}
+    [data-part-card-confirm]{max-width:min(24rem,90vw);padding:20px;border:1px solid var(--c-border,#ccc);border-radius:12px}
+    [data-part-card-confirm]::backdrop{background:rgb(0 0 0 / .35)}
     .studio-add-tabs button{flex:1;min-width:0;font:inherit;cursor:pointer;padding:6px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     .studio-add-tabs [aria-selected="true"]{border-color:var(--c-primary);font-weight:600}
     .studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
@@ -592,7 +605,7 @@ export const module: StudioModule = {
       if (spec.ref) target.ref = spec.ref;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
       if (node) { studio.select(node.question_id); remember(id); }
-      if (node && node.type === 'CardPanel') count.textContent = 'Card added. Choose Inside to add parts to this card.';
+      if (node && node.type === 'CardPanel') count.textContent = 'Card added';
     }
     function pickRightPicture(use) {
       var picture = document.createElement('input');
@@ -621,6 +634,9 @@ export const module: StudioModule = {
       return check;
     }
     var dialog = root.querySelector('[data-part-card-confirm]');
+    // Both Add part and Group as can request confirmation with the palette closed.
+    var palette = dialog && dialog.closest('[data-part-palette]');
+    if (palette) palette.parentNode.appendChild(dialog);
     var pendingCard;
     function finishCard(accept) {
       var pending = pendingCard;

@@ -43,7 +43,7 @@ async function activate(site: string, overrides?: Record<string, unknown>) {
 }
 
 async function openEditor(hash = "") {
-  const html = await page(db, editorPath);
+  const html = await page(db, editorPath + "?inspector=1");
   const document = miniDocument(html);
   for (const menu of document.querySelectorAll("[data-board-menu]")) {
     Object.assign(menu, { contains: (node: MiniNode) => menu === node || menu.all().includes(node) });
@@ -144,7 +144,7 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
   it("does not ask 'leave the page?' for an edit in the inspector settings host (?inspector=2)", async () => {
     const html = await page(db, editorPath + "?inspector=2");
     expect(html.includes(PUBLISH_EDITOR_SCRIPT_V2)).toBe(true);
-    expect((await page(db, editorPath)).includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
+    expect((await page(db, editorPath + "?inspector=1")).includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
     const document = miniDocument(html);
     for (const menu of document.querySelectorAll("[data-board-menu]")) {
       Object.assign(menu, { contains: (node: MiniNode) => menu === node || menu.all().includes(node) });

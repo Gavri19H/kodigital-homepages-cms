@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkOfferIds, type OfferIdCheck } from "../src/admin/leadgen/dynamic/l8/offers-handlers";
-import { OFFER_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l8/ui-offer-script";
+import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/dynamic/l8/ui-offer-script";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { vaultPut } from "../src/leadgen/dyn-vault";
@@ -108,14 +108,15 @@ function expectRows(result: OfferIdCheck, expected: Record<string, Partial<Offer
   for (const row of result.rows) expect(row, row.path).toMatchObject(expected[row.path]!);
 }
 
-async function openEditor(id: string) {
+async function openEditor(id: string, mode: string) {
+  const editorScript = mode === "classic" ? OFFER_EDITOR_SCRIPT : OFFER_EDITOR_SCRIPT_V2;
   const callCount = calls.length;
-  const page = await admin.request(editor + "/" + id, {}, bindings);
+  const page = await admin.request(editor + "/" + id + (mode === "classic" ? "?inspector=1" : ""), {}, bindings);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
-  expect(document.querySelectorAll("script").some(script => script.textContent.includes(OFFER_EDITOR_SCRIPT))).toBe(true);
+  expect(document.querySelectorAll("script").some(script => script.textContent.includes(editorScript))).toBe(true);
   const send = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
-  runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch: send, Event, window: { location: { assign: vi.fn() }, addEventListener: vi.fn() } });
+  runInNewContext(editorScript, { document, fetch: send, Event, window: { location: { assign: vi.fn() }, addEventListener: vi.fn() } });
   expect(send).not.toHaveBeenCalled();
   expect(calls).toHaveLength(callCount);
   return { document, form: document.getElementById("l8-offer")!, send };
@@ -207,7 +208,7 @@ describe("product-offer provider ID checks", () => {
     expect(storage()).toEqual(before);
   });
 
-  it("picks a first Stripe intro price with the retained key after switching to PayPro and checks the saved choice", async () => {
+  it.each(["default", "classic"])("%s editor picks a first Stripe intro price with the retained key after switching to PayPro and checks the saved choice", async mode => {
     const offer = await create([product("guide", "price_regular", { app_plan_id: plan._id })], {
       payment_settings: { app_api_base: appBase },
       price_lists: [{ name: "Sale", kind: "sale", items: [{ product: "guide", price_cents: 100, provider_ref: "sale" }] }],
@@ -223,7 +224,7 @@ describe("product-offer provider ID checks", () => {
     reply(stripeBase + "/v1/prices", { data: [intro] });
     reply(plansUrl, plans);
     const beforePick = storage();
-    const { document, form } = await openEditor(offer.id);
+    const { document, form } = await openEditor(offer.id, mode);
     const guide = form.querySelector('[data-l8-product][data-row-key="guide"]')!;
     const introField = guide.querySelector('[name="intro_provider_ref"]')!;
     expect(introField.value).toBe("");
@@ -353,7 +354,7 @@ describe("product-offer provider ID checks", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("shows the result on the matching editor rows and keeps picked and typed IDs in the form until Save", async () => {
+  it.each(["default", "classic"])("%s editor shows the result on the matching editor rows and keeps picked and typed IDs in the form until Save", async mode => {
     const offer = await create([product("monthly", "price_wrong"), product("guide")], {
       payment_settings: { app_api_base: appBase },
       price_lists: [{ name: "Sale", kind: "extra", items: [{ product: "guide", price_cents: 100, provider_ref: "club" }] }],
@@ -365,7 +366,7 @@ describe("product-offer provider ID checks", () => {
     reply(stripeBase + "/v1/coupons", { data: [{ id: "club", name: "Members", valid: true }] });
     reply(plansUrl, plans);
     const before = storage();
-    const { document, form, send } = await openEditor(offer.id);
+    const { document, form, send } = await openEditor(offer.id, mode);
     expect(calls).toHaveLength(0);
 
     const monthly = form.querySelector('[data-l8-product][data-row-key="monthly"]')!;

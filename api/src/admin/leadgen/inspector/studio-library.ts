@@ -6,7 +6,7 @@
 // same row actions (Duplicate, Delete, Archive, Reactivate, Usage — the list's document listener, here listening inside
 // the panel and redrawing the list instead of reloading the page) and the same "Copy into a funnel" dialog.
 //
-// Served only by the flag-on Studio (ui-sections.ts sectionEditorHtml, ?inspector=2), after the Studio script, so the
+// Served only by the full Studio (ui-sections.ts sectionEditorHtml), after the Studio script, so the
 // inspector client (window.__LG_INSPECTOR__) exists. The Sections list page and the flag-off Studio are unchanged.
 import { sectionListScript, sectionPlacementScript } from "../sections-list-shared";
 
@@ -301,8 +301,8 @@ const LIBRARY = String.raw`
     say('row/actions', '');
     if (caption === 'Open') {
       if (picked.public_id === current) return say('row/actions', 'This section is already open.');
-      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(picked.public_id) + '/edit?inspector=2'
-        + (quoteParam ? '&quote_id=' + encodeURIComponent(quoteParam) : '');
+      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(picked.public_id) + '/edit'
+        + (quoteParam ? '?quote_id=' + encodeURIComponent(quoteParam) : '');
       return;
     }
     if (caption === 'Copy into a funnel') return trigger('place');

@@ -535,10 +535,10 @@ async function buildPages(): Promise<PageCorpus[]> {
   expect(putFrame.status, `frame put: ${await putFrame.clone().text()}`).toBe(200);
 
   const pageDefs: Array<{ label: string; path: string }> = [
-    { label: "studio-edit", path: `/admin/leadgen/sections/${section.public_id}/edit` },
-    { label: "studio-new", path: "/admin/leadgen/sections/new" },
+    { label: "studio-edit", path: `/admin/leadgen/sections/${section.public_id}/edit?inspector=1` },
+    { label: "studio-new", path: "/admin/leadgen/sections/new?inspector=1" },
     { label: "sections-list", path: "/admin/leadgen/sections" },
-    { label: "quotes-edit", path: `/admin/leadgen/quotes/${quote.public_id}/edit` },
+    { label: "quotes-edit", path: `/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1` },
     { label: "quotes-list", path: "/admin/leadgen/quotes" },
   ];
 

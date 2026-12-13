@@ -327,7 +327,7 @@ const ANALYTICS_METRICS = [
 // ---------------------------------------------------------------------------
 
 describeDb("leadgen offers list page (03 §9.2)", () => {
-  it("renders seeded lead offers in the seven catalogue columns with their reports, badges and actions", async () => {
+  it("renders seeded lead offers in the catalogue columns with inline reports, badges and actions", async () => {
     const { env } = newHarness();
     const staticOffer = await createOffer(env, "static_no_request", {
       offer_name: "Pure Static Offer",
@@ -347,7 +347,10 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     // contract scr-offers-list#A1, L9b-18
     const doc = miniDocument(html);
     const headers = doc.querySelectorAll(".leadgen-offers-list thead th");
-    expect(headers.map(th => th.textContent)).toEqual(["Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check"]);
+    expect(headers.map(th => th.textContent)).toEqual([
+      "Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check",
+      "Impressions", "Clicks", "Redirect clicks", "CTR", "Conversions", "CVR", "Revenue", "RPC", "RPM",
+    ]);
     expect(headers.every(th => th.getAttribute("scope") === "col")).toBe(true);
 
     for (const [offer, placement, provider, mode, cap] of [
@@ -357,7 +360,7 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
       const row = leadOfferRow(doc, offer);
       expect(row.getAttribute("data-entity-name")).toBe(offer.offer_name);
       const cells = row.querySelectorAll("td");
-      expect(cells).toHaveLength(7);
+      expect(cells).toHaveLength(7 + ANALYTICS_METRICS.length);
       const name = cells[0]!.querySelector("a")!;
       expect([name.textContent, name.getAttribute("href")]).toEqual([offer.offer_name, `/admin/leadgen/offers/${offer.public_id}/edit`]);
       expect(cells.slice(1, 4).map(td => td.textContent)).toEqual(["Lead offer", provider, "—"]);
@@ -383,7 +386,7 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     const search = doc.querySelectorAll('form[role="search"] input[type="search"]');
     expect(search).toHaveLength(1);
     expect(search[0]!.getAttribute("name")).toBe("search");
-    expect(doc.querySelector(`label[for="${search[0]!.id}"]`)?.textContent).toBe("Find an offer");
+    expect(search[0]!.getAttribute("aria-label")).toBe("Search offers");
 
     const filters = doc.querySelector("details.lg-offer-filters")!;
     expect(filters.querySelector("summary")?.textContent).toBe("Filters");
@@ -409,7 +412,7 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
 
     // contract scr-offers-list#A1, L9b-18
     const dates = "from=2020-03-01&to=2020-03-02";
-    const html = await getHtml(env, "/admin/leadgen/offers?" + dates);
+    const html = await getHtml(env, "/admin/leadgen/offers?inspector=1&" + dates);
     const document = miniDocument(html);
     const table = document.querySelector("table[data-lg-analytics]")!;
     expect(table.getAttribute("data-analytics-url-prefix")).toBe(API + "/offers/");
@@ -450,7 +453,7 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     const { env } = newHarness();
     // contract scr-offers-list#A1, L9b-18
     const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
-    expect(doc.querySelector(".leadgen-offers-list .empty-state")?.textContent).toBe("No offers yet.");
+    expect(doc.querySelector(".leadgen-offers-list .empty-state")?.textContent).toBe("No offers");
     const create = doc.querySelector('.lg-offer-create a[href="/admin/leadgen/offers/new"]')!;
     expect(create.textContent).toBe("+ Lead offer");
     expect(create.closest("[hidden]")).toBeNull();
@@ -1101,7 +1104,7 @@ describeDb("leadgen offer editor eligibility banner (05 §5.1 site 1)", () => {
   it("static offer: NO banner (outside the gate)", async () => {
     const { env } = newHarness();
     const offer = await createOffer(env, "static_no_request", { offer_name: "No Banner" });
-    const html = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit?inspector=1`);
     expect(html).not.toContain("data-eligibility-banner");
   });
 
@@ -1208,7 +1211,7 @@ describeDb("X11 — banner, Offers list and Test tab agree on where a failure ca
     const { sdb, env } = newHarness();
     const offer = await seedEligibleDynamicOffer(env, sdb);
     setVerdict(sdb, offer.public_id, "failed", FAILED_AT, "test");
-    const html = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit`);
+    const html = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit?inspector=1`);
     const line = "Last provider test failed · from the Test tab at 2026-11-05 09:41 UTC";
     expect(html).toContain('data-eligibility-banner="blocked"');
     expect(html).toContain(`<li data-eligibility-reason="test_failed">${line}</li>`);
@@ -1237,7 +1240,7 @@ describeDb("X11 — banner, Offers list and Test tab agree on where a failure ca
     setVerdict(sdb, offer.public_id, "failed", 1_793_800_800, "auction");
 
     // the Offer editor (375px and 1280px render the same server markup)
-    const editor = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit`);
+    const editor = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit?inspector=1`);
     expect(editor).toContain('data-eligibility-banner="eligible"');
     expect(editor).toContain("Eligible for live auction");
     expect(editor).not.toContain('data-eligibility-banner="blocked"');

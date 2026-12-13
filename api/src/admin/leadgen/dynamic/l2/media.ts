@@ -60,7 +60,7 @@ function html(): string {
 // The picture-answer row starts at Large. Use the same fallback on read
 // and collect so choosing Medium is an edit and opening the part isn't.
 const defaultSize = (v2: boolean) => v2 ? "(node.type === 'ImageCardAnswerGrid' ? 'l' : 'm')" : "'m'";
-// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 const scriptFor = (v2: boolean) => String.raw`
   function control(root, name) {
     return root.querySelector('[data-l2="media-' + name + '"]');

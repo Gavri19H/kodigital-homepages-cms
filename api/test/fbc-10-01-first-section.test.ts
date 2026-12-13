@@ -21,7 +21,7 @@ beforeEach(async () => {
 afterEach(() => sql.close());
 
 async function openBoard() {
-  const path = "/admin/leadgen/quotes/" + quoteId + "/edit";
+  const path = "/admin/leadgen/quotes/" + quoteId + "/edit?inspector=1";
   const html = await page(sql, path);
   const doc = miniDocument(html);
   // mini-dom handles attribute selectors but not :not(), used by the board's load guard.

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { showAsGroup } from "../src/admin/leadgen/dynamic/l7/show-as";
 import * as slots from "../src/admin/leadgen/dynamic/slots";
 import admin from "../src/admin/router";
@@ -11,7 +12,7 @@ import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 // R1 b2: "The editor never writes a value you did not change" (open + save without edits = no write;
 // one edit = one path), and a save made over another operator's newer save is refused, never
-// overwrites it. Driven on the real served Studio island (?inspector=2) against the real admin API
+// overwrites it. Driven on the default Studio island against the real admin API
 // on walk / walk-fit section rows from the read-only production snapshot.
 const snapshot = PROD_CONFIG_DIR + "/leadgen_sections.json";
 type Row = Record<string, string | number | null> & { public_id: string; section_name: string };
@@ -47,9 +48,10 @@ function stored(publicId: string) {
   return db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(publicId) as Record<string, unknown>;
 }
 
-async function openStudio(publicId: string, groups: string, inspector = true) {
+async function openStudio(publicId: string, groups: string, inspector = true, withOffers = false) {
   if (groups !== "every lane group") vi.spyOn(slots, "dynInspectorGroups").mockReturnValue([showAsGroup]);
-  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + publicId + "/edit" + (inspector ? "?inspector=2" : "")));
+  const search = inspector ? "" : "?inspector=1";
+  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + publicId + "/edit" + search));
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env(db)));
   const save = document.getElementById("lg-section-save")!;
   const clicks = new EventTarget();
@@ -67,10 +69,12 @@ async function openStudio(publicId: string, groups: string, inspector = true) {
   const start = script.indexOf("(function () {\n  var dataEl =");
   const end = script.indexOf("  renderDirtyIndicator();\n  updatePendingUi();", start);
   if (start < 0 || end < 0) throw new Error("Missing Studio bootstrap");
-  const location = { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" };
+  // Keep the initial href distinct so done() waits for the redirect after Save.
+  const location = { search, href: "https://admin.test/admin/leadgen/sections/s/edit" + search };
   // FULL-X11: the new editor's widget chunk file runs first, as in the browser (it also fills #lg-inspector-bootstrap).
   const chunk = inspector ? await servedWidgetChunk(document, env(db)) + "\n;" : "";
-  runInNewContext(chunk + script.slice(start, end) + "}());", {
+  const loaders = withOffers ? "loadActivities(); loadVerticals(); loadOffers(); loadUsage();" : "";
+  runInNewContext(chunk + script.slice(start, end) + loaders + "}());", {
     document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
     window: { location, addEventListener() {} },
   });
@@ -289,3 +293,65 @@ describe.skipIf(rows.length === 0).each(cases)("classic Studio save on %s (%s)",
     expect(stored(row().public_id)).toMatchObject({ section_name: name + " renamed", headline_text: "Another operator's headline" });
   });
 });
+
+it("drives the saved offer set and payload preview from both visible Section details pickers", async () => {
+  (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
+  const row = rows.find(item => item.section_name === picks[0])!;
+  const offer = db.prepare(`SELECT id, public_id, activity, vertical FROM leadgen_offers
+    WHERE status = 'active' AND activity <> ? AND vertical <> ? ORDER BY id LIMIT 1`)
+    .get(row.activity, row.vertical) as { id: number; public_id: string; activity: string; vertical: string };
+  const studio = await openStudio(row.public_id, "every lane group", true, true);
+  const { document, fetch } = studio;
+  const layout = document.querySelector("[data-section-layout]")!;
+  const callout = document.querySelector("[data-studio-frame-callout]")!;
+  expect(callout.querySelector("a")!.getAttribute("href")).toBe("/admin/leadgen/quotes");
+  callout.querySelector("[data-studio-callout-dismiss]")!.click();
+  expect(callout.hidden).toBe(true);
+  await vi.waitFor(() => expect(layout.textContent).toMatch(/· \d+ funnels?/));
+  layout.click();
+  if (document.querySelector("[data-frame-pill-pick]")) document.querySelector("[data-frame-pill-pick]")!.click();
+  expect(studio.location.href).toContain("/admin/leadgen/quotes/");
+  document.querySelector("[data-section-auction]")!.click();
+  await vi.waitFor(() => expect(studio.location.href).toContain("/admin/leadgen/auction"));
+  const picker = (key: string) => {
+    expect(document.querySelectorAll("#lg-section-" + key)).toHaveLength(1);
+    const details = document.querySelector("details.builder-fields[open]")!;
+    expect(details.querySelector("[data-studio-new-" + key + "]")).toBeTruthy();
+    return details.querySelector("select[data-studio-" + key + "]")!;
+  };
+  const activity = picker("activity"), vertical = picker("vertical");
+  const options = (select: typeof activity) => select.querySelectorAll("option").map(option => option.value);
+  await vi.waitFor(() => expect(options(activity)).toContain(offer.activity));
+  expect([activity.value, vertical.value]).toEqual([row.activity, row.vertical]);
+  await studio.clickSave();
+  expect(studio.writes()).toEqual([]);
+  activity.value = offer.activity;
+  activity.fire("change");
+  expect(vertical.value).toBe("");
+  expect(options(vertical)).toEqual([""]);
+  await vi.waitFor(() => expect(options(vertical)).toContain(offer.vertical));
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/verticals?activity=" + encodeURIComponent(offer.activity)))).toBe(true);
+  vertical.value = offer.vertical;
+  vertical.fire("change");
+  expect(document.querySelector("[data-studio-offers-note]")?.textContent).toContain("Save to refresh offers");
+  await studio.clickSave();
+  const pair = { activity: offer.activity, vertical: offer.vertical };
+  await vi.waitFor(() => expect(stored(row.public_id)).toMatchObject(pair));
+  expect(studio.writes()).toHaveLength(1);
+  expect(JSON.parse(studio.writes()[0]![1]!.body as string)).toEqual(pair);
+  const previews = () => document.querySelectorAll("[data-studio-offer-payload]");
+  const expected = db.prepare("SELECT id FROM leadgen_offers WHERE status = 'active' AND activity = ? AND vertical = ?")
+    .all(offer.activity, offer.vertical) as { id: number }[];
+  await vi.waitFor(() => expect(previews().map(button => Number(button.getAttribute("data-studio-offer-payload"))).sort())
+    .toEqual(expected.map(item => item.id).sort()));
+  const preview = previews().find(button => button.getAttribute("data-studio-offer-payload") === String(offer.id))!;
+  preview.click();
+  const request = fetch.mock.calls.find(([url]) => url.endsWith("/validate-payload"));
+  expect(JSON.parse(request![1]!.body as string).offers).toEqual([offer.public_id]);
+  await vi.waitFor(() => expect(document.querySelector("[data-studio-payload-preview]")?.textContent).toContain('"payload"'));
+  activity.value = String(row.activity);
+  activity.fire("change");
+  preview.click();
+  expect(document.querySelector("[data-studio-payload-preview-wrap]")?.hidden).toBe(true);
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith("/validate-payload"))).toHaveLength(1);
+}, 30_000);

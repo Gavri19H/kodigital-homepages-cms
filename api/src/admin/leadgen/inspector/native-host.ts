@@ -1,7 +1,7 @@
 // FULL-FN (conductor ruling C-27, approved catalogue 60-offers.js + 70-auction.js group "Offers and auction (their own
 // CMS tabs)"): the lead offer, traffic split (with the funnel's eligibility and redirect rules), product offer and
-// product-offer split screens live on their OWN CMS pages, not in the funnel Studio. With ?inspector=2 (the same switch
-// as the Sections tab) each of those pages draws the new inspector over its own records, with the page's existing
+// product-offer split screens live on their OWN CMS pages, not in the funnel Studio. By default each
+// of those pages draws the new inspector over its own records, with the page's existing
 // editor (the "legacy DOM") still on the page: the offers-legacy blocks move that editor's own forms into the panel, the
 // offer screens' record owners read and write the page's own record (widgets/r6/p17.ts providers, ruling C-22), and
 // this module adds what only a native page has:
@@ -12,8 +12,9 @@
 //     the page's own form was edited, that form's own save (its own checks and messages),
 //   - after an inspector write, the page's own (now hidden) inputs for that key are set to the saved value, so a later
 //     save of the page's own form never sends an older value back.
-// Without ?inspector=2 none of this is rendered: every page is byte-identical to today.
+// The emergency fallback (?inspector=1) omits this host.
 import { escapeHtml } from "../../templates/layout";
+import { builderCount } from "../builder-design";
 import { inspectorClientScript } from "./engine";
 import { renderScreenHost, screenHostScript } from "./screen-host";
 
@@ -48,29 +49,27 @@ const NATIVE_FORMS: Readonly<Record<NativePage, string | null>> = {
   "offers-list": null,
 };
 
-export function nativeInspectorRequested(query: string | undefined): boolean {
-  return query === "2";
-}
-
 const NATIVE_STYLE = `<style>
 .lg-insp-native{margin:0 0 16px;min-width:0;max-width:100%}
 .lg-insp-native .lg-insp-host{min-width:0}
 .lg-insp-native [data-insp-widget-slot]{min-width:0;max-width:100%;overflow-x:auto}
 [data-insp-native-hidden]{display:none!important}
-@media (max-width:640px){
-[data-insp-native="offers-list"] [data-insp-widget-slot] table,[data-insp-native="offers-list"] [data-insp-widget-slot] tbody,
-[data-insp-native="offers-list"] [data-insp-widget-slot] tr,[data-insp-native="offers-list"] [data-insp-widget-slot] td{display:block;width:auto;min-width:0}
-[data-insp-native="offers-list"] [data-insp-widget-slot] thead{display:none}
-[data-insp-native="offers-list"] [data-insp-widget-slot] tr{padding:8px 0;border-bottom:1px solid var(--c-border,#e2e8f0)}
-[data-insp-native="offers-list"] [data-insp-widget-slot] td{padding:2px 0;border:0;overflow-wrap:anywhere;white-space:normal}
-[data-insp-native="offers-list"] [data-insp-widget-slot] td[data-x4-label]::before{content:attr(data-x4-label) ": ";font-weight:600}
-}
 </style>`;
 
-/** The inspector host drawn on the page (only with ?inspector=2). */
-export function renderNativeHost(page: NativePage): string {
+/** The inspector host drawn on the page. */
+export function renderNativeHost(page: NativePage, title?: string, total: number | null = null): string {
+  const [list, href] = {
+    "lead-offer": ["Offers", "offers"], "traffic-split": ["Auctions", "auction"],
+    "product-offer": ["Product offers", "dyn/l8/offers"], "product-split": ["Auctions", "auction"],
+    "offers-list": ["Offers", "offers"],
+  }[page];
+  const back = `<a class="builder-crumb" href="/admin/leadgen/${href}">‹ ${list}</a>`;
+  const context = page === "lead-offer" ? `<details class="builder-menu builder-context">
+    <summary title="Offer actions">Offer ⋯</summary><div class="builder-pop">${back}</div>
+  </details>` : back;
+  const heading = title ? `<b>${escapeHtml(title)}</b>${context}` : `<h1>${list}</h1>${builderCount(total)}`;
   return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}`
-    + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page]) + `</section>`;
+    + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page], { heading }) + `</section>`;
 }
 
 /** The scripts that follow the page's own scripts: the engine, this page's owners and actions, the host, then the rest. */
@@ -153,7 +152,7 @@ function nativeOwnersScript(page: NativePage): string {
     if (!(quote > 0)) return Promise.reject(new Error('New split: pick the quote it belongs to.'));
     return request(api + '/auctions', 'POST', { auction_name: name, quote_id: quote, auction_type: record.auction_type || 'static' })
       .then(function (created) {
-        if (created && created.public_id) go('/admin/leadgen/auction/' + encodeURIComponent(created.public_id) + '/edit?inspector=2');
+        if (created && created.public_id) go('/admin/leadgen/auction/' + encodeURIComponent(created.public_id) + '/edit');
       });
   }
   inspector.records('offer', {
@@ -413,8 +412,8 @@ function nativeOwnersScript(page: NativePage): string {
     inspector.action('auction-offer-buttons', function (ctx) {
       var text = caption(ctx);
       if (text.indexOf('Traffic splits') !== -1) return go('/admin/leadgen/auction');
-      if (text.indexOf('Product offers') === 0) return go('/admin/leadgen/dyn/l8/auctions/' + encodeURIComponent(ids.auction) + '?inspector=2');
-      if (!press('#lg-a-participating-save')) status(ctx.controlId, 'Nothing to save here.');
+      if (text.indexOf('Product offers') === 0) return go('/admin/leadgen/dyn/l8/auctions/' + encodeURIComponent(ids.auction));
+      return inspector.hostSave();
     });
     inspector.action('auction-bucket-buttons', function (ctx) {
       var form = document.getElementById('lg-bk-form');
@@ -478,6 +477,26 @@ function nativeAfterHostScript(page: NativePage): string {
   var formSelector = ${JSON.stringify(NATIVE_FORMS[page])};
   var rootSelector = ${JSON.stringify(NATIVE_ROOTS[page])};
   var legacyDirty = false;
+  var root = document.querySelector(rootSelector);
+  var participation = root && root.participation;
+  function offersChanged() { return !!participation && participation.changed(); }
+  if (participation) {
+    // The page header is the single Save for these three records. Keep the
+    // remaining navigation, search and independent rule/bucket actions.
+    var offersButton = host.querySelector('[data-insp-action="auction-offer-buttons"]');
+    if (offersButton) offersButton.remove();
+    ['lg-a-save', 'lg-a-banner-save'].forEach(function (key) {
+      var button = host.querySelector('[data-insp-action="' + key + '"]');
+      if (button) button.closest('[data-insp-control]').hidden = true;
+    });
+    var list = document.getElementById('lg-a-participating-list');
+    function refreshOffers() { if (inspector.refreshChanges) inspector.refreshChanges(true); }
+    if (list) {
+      list.addEventListener('input', refreshOffers);
+      list.addEventListener('change', refreshOffers);
+      if (typeof MutationObserver === 'function') new MutationObserver(refreshOffers).observe(list, { childList:true });
+    }
+  }
   // The moved blocks of the page's own form, as their fields now stand (every input, select and text box in them, and
   // how many there are, so an added or removed row counts). It differs from the opening state only after a real edit:
   // opening a picker or a window, or undoing an edit, leaves Save off.
@@ -534,6 +553,7 @@ function nativeAfterHostScript(page: NativePage): string {
     if (!summary) return;
     Array.prototype.forEach.call(summary.querySelectorAll('[data-insp-legacy-change]'), function (row) { row.remove(); });
     var extra = legacyChanges();
+    if (offersChanged()) extra.push('Offers in this split');
     var last = summary.lastElementChild;
     extra.forEach(function (label) {
       var row = document.createElement('li');
@@ -560,7 +580,7 @@ function nativeAfterHostScript(page: NativePage): string {
     document.addEventListener(type, function () { window.setTimeout(legacyCheck, 0); }, true);
   });
   var canSave = inspector.canSave;
-  inspector.canSave = function () { return legacyDirty || (canSave ? canSave() : false); };
+  inspector.canSave = function () { return offersChanged() || legacyDirty || (canSave ? canSave() : false); };
   function legacySave() {
     if (formSelector === '#lg-editor-form') return document.getElementById('lg-editor-save');
     if (formSelector === '#lg-a-fieldmap') return document.getElementById('lg-a-banner-save');
@@ -578,19 +598,20 @@ function nativeAfterHostScript(page: NativePage): string {
         button.click();
         if (inspector.refreshChanges) inspector.refreshChanges(true);
       }
-      return report;
+      if (report.failed.length || !offersChanged()) return report;
+      return participation.save().then(function (message) {
+        report.saved.push('participating-offers');
+        if (hostStatus) hostStatus.textContent = message || 'Saved.';
+      }, function (error) {
+        report.failed.push({ owner:'participating-offers', message:error.message });
+        if (hostStatus) hostStatus.textContent = 'Could not save offers: ' + error.message;
+      }).then(function () {
+        if (hostStatus) hostStatus.hidden = false;
+        if (inspector.refreshChanges) inspector.refreshChanges(true);
+        return report;
+      });
     });
   };
-  // A link of the page's own editor that reopens this page (a tab, a share's rules) keeps the new inspector on.
-  document.addEventListener('click', function (event) {
-    var link = event.target && event.target.closest && event.target.closest('a[href]');
-    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    var url;
-    try { url = new URL(link.getAttribute('href'), window.location.href); } catch (e) { return; }
-    if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || url.searchParams.get('inspector') === '2') return;
-    url.searchParams.set('inspector', '2');
-    link.setAttribute('href', url.pathname + url.search + url.hash);
-  }, true);
   // A window of the page's own editor (moved into the panel) opened from any tab, e.g. a list row's Delete: show the
   // tab and the groups that hold it, so it is never opened out of sight.
   if (typeof MutationObserver === 'function') {
@@ -616,21 +637,69 @@ function nativeAfterHostScript(page: NativePage): string {
       hostStatus.hidden = false;
     }).observe(ownStatus, { childList: true, characterData: true, subtree: true });
   }
-  // FIX-X4: on a phone the offers table stacks each row; every cell carries its column name.
+  // Keep the mounted controls and their listeners together in the list toolbar.
   if (${JSON.stringify(page)} === 'offers-list') {
-    Array.prototype.forEach.call(host.querySelectorAll('table'), function (table) {
-      var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return String(th.textContent || '').trim(); });
-      Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
-        Array.prototype.forEach.call(tr.children, function (td, i) { if (heads[i]) td.setAttribute('data-x4-label', heads[i]); });
-      });
+    var create = host.querySelector('.lg-offer-create');
+    var title = host.querySelector('.builder-head');
+    if (create && title) {
+      var field = create.closest('[data-insp-control]');
+      var add = document.createElement('details');
+      add.className = 'builder-menu builder-create';
+      var addLabel = document.createElement('summary');
+      addLabel.textContent = '+ New offer';
+      var choices = document.createElement('div');
+      choices.className = 'builder-pop';
+      choices.appendChild(create);
+      add.appendChild(addLabel);
+      add.appendChild(choices);
+      title.appendChild(add);
+      if (field) field.hidden = true;
+    }
+    var bar = document.querySelector('.lg-offers-toolbar');
+    var extras = document.querySelector('[data-offer-filters]');
+    var table = host.querySelector('[data-builder-rows]');
+    var search = host.querySelector('form.toolbar-search');
+    var show = host.querySelector('[aria-label="Show"]');
+    if (bar && extras && table && search && show) {
+      bar.className = 'builder-filters';
+      bar.appendChild(search.closest('[data-insp-control]'));
+      bar.appendChild(show.closest('[data-insp-control]'));
+      bar.appendChild(extras.querySelector('[data-lg-dw]'));
+      bar.appendChild(extras.querySelector('.lg-offer-filters'));
+      var columns = table.closest('[data-insp-control]');
+      columns.parentNode.insertBefore(bar, columns);
+      extras.hidden = true;
+      var oldCard = document.querySelector('#lg-offers-root > .card');
+      if (oldCard) oldCard.hidden = true;
+    }
+  }
+  // Retain the existing action owners and expose their commands in the context menu.
+  var menu = host.querySelector('.builder-head .builder-context');
+  var pageActions = host.querySelector('[data-insp-control="scr-lead-offer/partner/page-buttons"]');
+  if (menu && pageActions) {
+    var pop = menu.querySelector('.builder-pop');
+    Array.prototype.forEach.call(pageActions.querySelectorAll('[data-insp-action]'), function (button) {
+      if (button.textContent === 'Save' || button.textContent === '← Offers') return;
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.textContent = button.textContent;
+      item.addEventListener('click', function () { menu.open = false; button.click(); });
+      pop.appendChild(item);
     });
+    pageActions.hidden = true;
+  }
+  // Answer mapping opens the real offer Test controls, with the same
+  // visibility check as the editor's own navigation.
+  if (pageActions && window.location && new URLSearchParams(window.location.search).get('tab') === 'test') {
+    var test = host.querySelector('[data-insp-tab-btn="Test"]') || document.querySelector('[data-lg-tab-btn="test"]');
+    if (test && !test.hidden) test.click();
+    else if (hostStatus) { hostStatus.textContent = 'No provider test panel'; hostStatus.hidden = false; }
   }
   // Enter in a field never submits the page's own form as a page load.
   var form = formSelector && document.querySelector(formSelector);
   if (form && form.tagName === 'FORM' && form.id === 'lg-editor-form') form.addEventListener('submit', function (event) { event.preventDefault(); });
   // Only the inspector shows: every other part of the page's editor is hidden (its blocks are in the panel now);
   // messages and windows stay where the page's own scripts show them.
-  var root = document.querySelector(rootSelector);
   function keep(el) {
     return typeof el.matches !== 'function' || el.matches('script, style, template, dialog, [role="dialog"], [role="alert"], [role="status"], .alert, .modal, [data-native-keep]');
   }

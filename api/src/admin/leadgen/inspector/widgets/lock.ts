@@ -386,7 +386,7 @@ registerInspectorWidget({
     var sectionId = state && state.public_id;
     var quoteId = context.quoteId;
     var selected = currentSelection();
-    var host = view ? view.host : document.body || root;
+    var host = view ? view.host : document.querySelector('[data-builder]') || document.body || root;
     var trigger = view ? view.button : document.activeElement;
     var status = view && view.status;
     if (!status) {
@@ -608,6 +608,10 @@ registerInspectorWidget({
     },
     populate: function (record, field, ctx) {
       if (ctx.config && ctx.config.view === 'offer-map') {
+        field.selectMapping = function (selected) {
+          populateOfferMap({ section_public_id:selected.section, question_id:selected.question, quote_id:selected.quote },
+            field, { quoteId:selected.quote });
+        };
         populateOfferMap(record, field, ctx);
         return;
       }

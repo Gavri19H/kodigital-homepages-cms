@@ -70,7 +70,7 @@ async function openBoard() {
   const placed = await call(sql, "PUT", "/api/admin/leadgen/variants/" + quote.funnels[0]!.variants[0]!.id,
     { pages: [{ slots: [{ kind: "fixed", section_id: section.id }] }] });
   expect(placed.status).toBe(200);
-  const path = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
+  const path = "/admin/leadgen/quotes/" + quote.public_id + "/edit?inspector=1";
   const html = await page(sql, path);
   const start = QUOTE_EDITOR_SCRIPT.lastIndexOf("(function () {\n  'use strict';\n  var board = document.querySelector('[data-board]');");
   expect(start).toBeGreaterThan(0);

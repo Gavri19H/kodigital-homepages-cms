@@ -1,10 +1,10 @@
-import { embedFn } from "../../../../admin/leadgen/embed-fn";
+import { ruleFormScript } from "../../../../admin/leadgen/inspector/widgets/r6/p16-bindings";
 import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { RULES_BUILDER_SCRIPT, type RulesBuilderField } from "../../../../admin/leadgen/ui-rules-builder";
 import { apiJsonAll, type UiContext } from "../../../../admin/leadgen/ui";
 import { funnelRuleFields } from "../../../../admin/leadgen/inspector/spec/offer-screens/scr-funnel-offer-rules";
 import { control, enc, field, h, linkHere, read, screens, type PageBody, type Scope } from "./context";
-import { rulePatch, type RuleValues } from "./rule-edit";
+import { type RuleValues } from "./rule-edit";
 
 const screen = screens[0];
 const rule = (label: string) => control(screen, "Rule", label);
@@ -61,106 +61,10 @@ function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], varia
     + '<p id="p16-rule-status" role="status"></p>'
     + field(actions, `<div class="table-actions"><button class="btn btn-primary" type="submit">${h(labels[0])}</button><a class="btn btn-secondary" href="${h(returnUrl)}">${h(labels[1])}</a>`
       + (r.public_id ? `<button class="btn btn-secondary" type="button" data-delete>${h(labels[2])}</button>` : "") + "</div>") + "</form>";
-  return { html, script: RULES_BUILDER_SCRIPT + `
-(function () {
-  var form = document.getElementById('p16-rule'), status = document.getElementById('p16-rule-status');
-  var saved = ${jsonForScriptTag(r)}, fields = ${jsonForScriptTag(fields)}, offers = ${jsonForScriptTag(offers)};
-  var patch = ${embedFn(rulePatch)}, url = form.getAttribute('data-api'), id = form.getAttribute('data-rule-id');
-  var builder = window.lgRulesBuilder.mount(document.getElementById('lg-frr-cond-mount'), JSON.stringify(saved.conditions_json),
-    document.getElementById('p16-condition-value'), {fields:fields, match:saved.match_mode || 'all'});
-  var initialConditions = builder.serialize();
-  var conditionFields = ${jsonForScriptTag(conditionFields.map(([label,selector]) => ({id:rule(label).id,label,selector})))};
-  function identifyConditions() {
-    conditionFields.forEach(function (field) {
-      form.querySelectorAll(field.selector).forEach(function (node) {
-        node.setAttribute('data-insp-control',field.id);
-        if (!node.hasAttribute('aria-label') || node.classList.contains('lg-rb-field')) node.setAttribute('aria-label',field.label);
-      });
-    });
-  }
-  var touched = new Set(), busy = false;
-  function input(key) { return form.elements.namedItem(key); }
-  function after() { return input('timing').value === 'after'; }
-  function candidate() {
-    var next = Object.assign({}, saved);
-    touched.forEach(function (key) {
-      var inputEl = input(key);
-      if (key === 'timing' || !inputEl) return;
-      if (key === 'redirect_url_allowlisted') next[key] = inputEl.checked;
-      else if (['priority','redirect_show_seconds','target_offer_id','redirect_pct'].includes(key)) next[key] = inputEl.value === '' ? null : Number(inputEl.value);
-      else next[key] = inputEl.value || null;
-    });
-    if (touched.has('timing')) {
-      next.redirect_show_seconds = after() ? Number(input('redirect_show_seconds').value) : null;
-      if (after() && saved.redirect_show_seconds == null) next.redirect_display = input('redirect_display').value;
-    }
-    if (builder.serialize() !== initialConditions) next.conditions_json = JSON.parse(builder.serialize());
-    return next;
-  }
-  function refresh() {
-    var redirect = input('rule_type').value === 'redirect_direct_offer';
-    form.querySelector('[data-redirect]').hidden = !redirect;
-    form.querySelector('[data-after]').hidden = !after();
-    form.querySelector('[data-immediate]').hidden = after();
-    input('redirect_show_seconds').disabled = !redirect || !after();
-    Array.from(input('target_offer_id').options).forEach(function (option) {
-      var item = offers.find(function (o) { return String(o.id) === option.value; });
-      if (!item) return;
-      var noLink = !after() && item.has_own_click_url === false;
-      option.disabled = !!item.send_only || noLink;
-      option.textContent = item.offer_name + (item.send_only ? ' (sends the lead only)' : noLink ? ' (no link of its own)' : '');
-    });
-    var sentence = form.querySelector('.lg-rb-sentence');
-    var target = offers.find(function (o) { return String(o.id) === input('target_offer_id').value; });
-    var who = sentence ? sentence.textContent + ' ' : '';
-    var timing = after() ? ' after ' + input('redirect_show_seconds').value + ' seconds (' + (input('redirect_display').value === 'animation' ? 'only the animation' : 'the redirect banner') + ')' : ' straight away';
-    var actions = {eligibility:'Matching visitors can get offers.',disqualification:'Matching visitors are turned away.',auction_entry:'Matching visitors enter the auction.'};
-    document.getElementById('p16-sentence').textContent = (input('status').value === 'disabled' ? 'This rule is off. ' : '') + who +
-      (redirect ? (input('redirect_pct').value || '0') + '% of matching visitors go to ' + (target ? target.offer_name : input('redirect_url').value || 'the selected offer') + timing + '.' : actions[input('rule_type').value]);
-  }
-  function change(event) {
-    if (event.target.name) touched.add(event.target.name);
-    if (event.target.name === 'match_mode' && builder.setMatch) builder.setMatch(input('match_mode').value);
-    refresh();
-  }
-  form.addEventListener('input',change);
-  form.addEventListener('change',change);
-  form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
-  function write(method, body) {
-    if (busy) return;
-    busy = true; form.inert = true; status.textContent = 'Saving…';
-    fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
-      headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)})
-      .then(async function (reply) {
-        var result = await reply.json();
-        if (!reply.ok) {
-          Object.entries(result.fields || {}).forEach(function (entry) {
-            var control = form.querySelector('[name="' + entry[0] + '"]');
-            if (!control) return;
-            control.setAttribute('aria-invalid','true');
-            var message=document.createElement('p'); message.className='p16-error'; message.textContent=entry[1];
-            control.closest('.form-group').appendChild(message);
-          });
-          throw new Error(Object.values(result.fields || {}).join(' ') || result.error || 'Could not save the rule.');
-        }
-        if (method === 'DELETE') { window.location.assign(${jsonForScriptTag(returnUrl)}); return; }
-        var savedUrl = new URL(window.location.href);
-        savedUrl.searchParams.set('rule', result.public_id);
-        window.location.replace(savedUrl.pathname + savedUrl.search);
-      }).catch(function (error) { status.textContent = error.message; busy = false; form.inert = false; });
-  }
-  form.addEventListener('submit',function (event) {
-    event.preventDefault();
-    form.querySelectorAll('.p16-error').forEach(function (message) { message.remove(); });
-    form.querySelectorAll('[aria-invalid]').forEach(function (control) { control.removeAttribute('aria-invalid'); });
-    var next = candidate(), body = patch(saved,next);
-    if (id && !Object.keys(body).length) { status.textContent = 'No changes to save.'; return; }
-    write(id ? 'PATCH' : 'POST', id ? body : Object.assign({},saved,body));
-  });
-  var remove = form.querySelector('[data-delete]');
-  if (remove) remove.addEventListener('click',function () { if (window.confirm('Delete this rule?')) write('DELETE'); });
-  identifyConditions(); refresh();
-}());` };
+  const conditions = conditionFields.map(([label,selector]) => ({id:rule(label).id,label,selector}));
+  return { html, panel: { saved:r, fields, offers, conditions, returnUrl },
+    script: RULES_BUILDER_SCRIPT + ruleFormScript(jsonForScriptTag(r), jsonForScriptTag(fields),
+      jsonForScriptTag(offers), jsonForScriptTag(conditions), jsonForScriptTag(returnUrl)) };
 }
 
 export async function rulesPage(c: UiContext, scope: Scope, only?: string): Promise<PageBody> {
@@ -172,7 +76,7 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
     variant.auction_id ? read<{ auction_name: string; public_id: string }>(c, "auctions/" + variant.auction_id) : null,
   ]);
   if (!allOffers.ok) throw new Error(allOffers.error);
-  const settings = "/admin/leadgen/quotes/" + enc(quote.public_id) + "/edit?inspector=2&variant=" + enc(variant.public_id);
+  const settings = "/admin/leadgen/quotes/" + enc(quote.public_id) + "/edit?variant=" + enc(variant.public_id);
   const splitControl = list("This version uses split (set in Funnel settings, read-only here)");
   const also = list("Also opens from the funnel (same rules)");
   const go = split ? "/admin/leadgen/auction/" + enc(split.public_id) + "/edit?" + new URLSearchParams({
@@ -197,5 +101,5 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
   const offers = allOffers.body.items.map(({ id, offer_name, has_own_click_url, send_only }) =>
     ({ id, offer_name, has_own_click_url, send_only }));
   const editor = form(selected,offers,fields,variant.public_id,linkHere(c,{rule:null}));
-  return { html:(only === "rule" ? "" : intro) + '<h2>Rule · ' + h(scope.funnel?.funnel_name) + ' · ' + h(variant.variant_label) + '</h2>' + editor.html, script:editor.script };
+  return { html:(only === "rule" ? "" : intro) + '<h2>Rule · ' + h(scope.funnel?.funnel_name) + ' · ' + h(variant.variant_label) + '</h2>' + editor.html, script:editor.script, panel:editor.panel };
 }

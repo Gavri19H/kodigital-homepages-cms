@@ -1,6 +1,6 @@
 import { isTextSizePx, TEXT_LINE_HEIGHT_PCT, TEXT_WEIGHTS } from "../../components/typography";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
-import { LEADGEN_ICONS } from "../../components/icons.generated";
+import { ICON_LIST_ICONS } from "../iconlist/icons";
 import { funnelColourCss, isFunnelColour, ownColourHex, ownColourInk, type FunnelColour } from "../../designs/colour";
 import { isChoiceType } from "../l2/shared/answer-label";
 import type { PublicMediaItem } from "../l2/shared/media-markup";
@@ -1087,7 +1087,7 @@ function iconListMedia(value: unknown, path: string, report: Report): PublicMedi
       report(`${path}.emoji`, "Enter an emoji of up to 16 characters.");
       break;
     case "icon": {
-      const svg = typeof icon === "string" && Object.hasOwn(LEADGEN_ICONS, icon) && LEADGEN_ICONS[icon];
+      const svg = typeof icon === "string" && Object.hasOwn(ICON_LIST_ICONS, icon) && ICON_LIST_ICONS[icon];
       if (svg) return { kind, svg };
       report(`${path}.icon`, "Choose an icon from the library.");
       break;

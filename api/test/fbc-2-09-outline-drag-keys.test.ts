@@ -174,7 +174,7 @@ function grip(row: MiniNode) {
   const item = row.closest("li")!;
   const handle = item.querySelector("[data-outline-handle]")!;
   expect(handle?.closest("li")).toBe(item);
-  expect(handle.textContent).toBe("⋮⋮");
+  expect(handle.textContent).toMatch(/^[▤▭▦◌Tt§▧→◇]$/u);
   return handle;
 }
 
@@ -399,6 +399,7 @@ describe("fn-outline — drag placement and keyboard, L2-09", () => {
     expect(key(ui.active(), "Delete").defaultPrevented).toBe(true);
     expect(ui.content()).toEqual(section.content_json);
     pick(heading());
+    expect(heading().hasAttribute("data-outline-selected")).toBe(true);
     expect(ui.studio.selected()).toBeNull();
     expect(key(ui.active(), "Delete").defaultPrevented).toBe(false);
   });

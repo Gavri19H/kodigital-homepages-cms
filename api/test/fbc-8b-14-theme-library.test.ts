@@ -73,7 +73,7 @@ describe.skipIf(!hasSqlite)("theme-library A1–A3", () => {
   it("copies every accepted field through POST and renames only the new record", async () => {
     const h = harness();
     const original = await h.seedTheme();
-    const path = manager + "?theme=" + original.id;
+    const path = manager + "?inspector=1&theme=" + original.id;
     const doc = await h.page(path);
     const copy = h.drive(doc, path);
     expect(copy.fetch).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe.skipIf(!hasSqlite)("theme-library A1–A3", () => {
     expect(copy.fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
       [themesPath + "/" + original.id, "GET"], [themesPath, "POST"],
     ]);
-    const library = await h.page(copy.location.href);
+    const library = await h.page(copy.location.href + "&inspector=1");
     const rename = h.drive(library, copy.location.href);
     const input = library.querySelector("#tm-theme-name")!;
     Object.assign(input, { select: vi.fn() });

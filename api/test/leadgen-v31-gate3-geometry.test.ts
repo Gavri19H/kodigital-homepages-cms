@@ -592,7 +592,7 @@ describeDb("Gate 3 geometry — themes manager SSR (leadgenThemeManagerPage, D1+
   it("theme list width 300 and A/B panel width 320 render (Appendix B: 'Themes list / A-B panel width 300 / 320')", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { status, html } = await getHtml(env, "/admin/leadgen/themes");
+    const { status, html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(status).toBe(200);
     expect(STUDIO_GEOMETRY.themesListWidth).toBe(300);
     expect(STUDIO_GEOMETRY.themesAbPanelWidth).toBe(320);
@@ -603,7 +603,7 @@ describeDb("Gate 3 geometry — themes manager SSR (leadgenThemeManagerPage, D1+
   it("theme swatch radius 10 renders (Appendix B radii: 'swatches 10')", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(STUDIO_RADIUS.swatch).toBe(10);
     // the CENTER editor's role swatches are the big 40x40 radius-10 squares
     expect(html).toContain(`width:40px;height:40px;border-radius:${STUDIO_RADIUS.swatch}px`);
@@ -612,7 +612,7 @@ describeDb("Gate 3 geometry — themes manager SSR (leadgenThemeManagerPage, D1+
   it("active theme-card border matches the §3 navy token (2px solid)", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${fx.navy.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.navy.id}`);
     expect(html).toContain(`border:2px solid ${STUDIO_COLOR.navy}`);
   });
 });

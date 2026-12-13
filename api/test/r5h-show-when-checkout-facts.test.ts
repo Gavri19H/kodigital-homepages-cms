@@ -72,7 +72,7 @@ it("the new editor opened from the Sections list offers the funnel's checkout fa
 });
 
 it("keeps the classic editor and an explicit quote link exactly as before", async () => {
-  const classic = await editor("");
+  const classic = await editor("?inspector=1");
   expect(classic.fields).toEqual([["dyn:l11:already_customer", "Email is already a customer"]]);
   expect(classic.quote).toBeNull();
   // An explicit quote_id wins, even when it names no quote.

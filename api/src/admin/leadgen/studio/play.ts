@@ -383,18 +383,19 @@ window.parent.postMessage({ type: 'lg-play-ready' }, '*');
 
 export const module: StudioModule = {
   key: "play",
-  region: "top",
-  html: () => `<div data-play-controls id="lg-play-panel" role="tabpanel" aria-labelledby="lg-play-tab">
-    <button type="button" class="btn btn-sm btn-primary" data-play-screen>▶ Play this screen</button>
-    <button type="button" class="btn btn-sm btn-secondary" data-play-start>Play from the start</button>
-    <button type="button" class="btn btn-sm btn-secondary" data-play-pause disabled>Pause</button>
+  region: "canvas",
+  html: () => `<button type="button" data-play-screen title="Play this screen">▶ Play</button>
+  <button type="button" data-play-pause disabled>Pause</button>
+  <details class="builder-menu">
+  <summary aria-label="Play options and test tools" title="Play options and test tools">Test tools ▴</summary>
+  <div class="builder-pop">
+  <div data-play-controls id="lg-play-panel" role="tabpanel" aria-labelledby="lg-play-tab">
+    <button type="button" data-play-start>Play from the start</button>
     <div data-play-answers role="group" aria-label="Answers while playing">
       <span>Answers while playing</span>
       <button type="button" class="btn btn-sm" data-play-mode="ask" aria-pressed="false">Ask me</button>
       <button type="button" class="btn btn-sm" data-play-mode="sample" aria-pressed="true">Use sample answers</button>
     </div>
-    <span data-play-status role="status"></span>
-    <p class="form-help">Play runs animations, timers, pop-ups and Continue rules exactly as visitors see them. No events are sent.</p>
   </div>
   <div data-play-tabs role="tablist" aria-label="Preview and Play">
     <button type="button" role="tab" id="lg-play-tab" aria-controls="lg-play-panel" aria-selected="true">Play</button>
@@ -402,8 +403,8 @@ export const module: StudioModule = {
   </div>
   <span data-sample-error role="alert"></span>
   <section id="lg-test-tools" role="tabpanel" aria-labelledby="lg-test-tools-tab" hidden>
-    <fieldset><legend>Show the part as</legend>${LEADGEN_PREVIEW_SIM_STATES.map(state =>
-      `<button type="button" class="btn btn-sm" data-play-state="${state}" aria-pressed="${state === "default"}">${stateLabels[state]}</button>`).join("")}</fieldset>
+    <fieldset aria-label="State simulator"><legend>Show the part as</legend>${LEADGEN_PREVIEW_SIM_STATES.map(state =>
+      `<button type="button" class="btn btn-sm" data-play-state="${state}"${state === "validation_success" ? ' title="Validation success"' : ""} aria-pressed="${state === "default"}">${stateLabels[state]}</button>`).join("")}</fieldset>
     <table><caption>Sample answers</caption><thead><tr><th scope="col">Question</th><th scope="col">Answer</th></tr></thead>
       <tbody data-sample-questions></tbody><tbody data-sample-extra></tbody>
     </table>
@@ -411,7 +412,21 @@ export const module: StudioModule = {
     <button type="button" class="btn btn-sm" data-sample-add>+ Add an answer</button>
     <button type="button" class="btn btn-sm btn-primary" data-sample-apply>Apply sample answers</button>
     <span data-sample-status role="status"></span>
-  </section>`,
+    <details><summary>Advanced</summary>
+      <label>Sample answers (JSON)<textarea id="lg-dependency-answers" rows="3" data-dependency-answers aria-label="Sample answers for the state sims" placeholder='{ "currently_insured": true }'></textarea></label>
+      <button type="button" data-json-apply>Apply JSON</button>
+      <div data-dependency-answers-error role="alert" hidden></div>
+      <div data-dependency-status role="status"></div>
+    </details>
+  </section>
+  <details data-screen-timeline><summary>Screen timeline · <span data-timing-speed>Normal</span></summary><div data-timing-rows></div></details>
+  <details data-studio-events-panel><summary>Events</summary>
+    <button type="button" data-studio-events-clear>Clear</button>
+    <iframe id="lg-events-probe-frame" title="Test events" sandbox="allow-scripts" tabindex="-1" hidden></iframe>
+    <ol class="studio-events-list" data-studio-events-list aria-live="polite"></ol>
+  </details>
+  </div></details>
+  <span data-play-status role="status"></span>`,
   css: `[data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
     [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     [data-play-mode][aria-pressed="true"],[data-play-state][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
@@ -468,7 +483,10 @@ export const module: StudioModule = {
       return Object.keys(answers).length ? answers : null;
     }
 
+    var probe = root.querySelector('#lg-events-probe-frame');
+    var events = root.querySelector('[data-studio-events-panel]');
     function stop() {
+      if (probe && probe.hasAttribute('srcdoc')) probe.removeAttribute('srcdoc');
       if (request) request.abort();
       request = null;
       frame = null;
@@ -549,6 +567,10 @@ export const module: StudioModule = {
       var site = preview && preview.querySelector('[data-preview-site]');
       var body = buildBody({ content: model.content, designOverrides: model.design_overrides, viewport: device, funnelPublicId: inFrame && picker ? picker.value : null,
         variantPublicId: inFrame && version ? version.value : null, siteId: inFrame && site ? site.value : null });
+      var theme = preview && preview.querySelector('[data-studio-preview-theme]');
+      var design = document.getElementById('lg-preview-design');
+      if (theme && theme.value) body.theme_id = theme.value;
+      if (design && design.value) body.design_id = design.value;
       if (id) body.section_public_id = id;
       body.headline = model.headline_text;
       body.subheadline = model.subheadline_text;
@@ -603,6 +625,20 @@ export const module: StudioModule = {
       });
       return found;
     }
+    // A still simulation uses the event-only document when the operator opens Events.
+    function testEvents(model, sim, controller) {
+      if (!probe || !events.open) return;
+      var body = sectionBody(studio.state().public_id, model, viewport(), false);
+      body.runtime = true;
+      body.sim = sim;
+      read('/sections/preview', controller.signal, body).then(function (reply) {
+        if (request === controller && events.open && reply.preview.events_html) probe.setAttribute('srcdoc', reply.preview.events_html);
+      }).catch(function () { if (request === controller) sampleStatus.textContent = 'Events unavailable'; });
+    }
+    if (events) events.addEventListener('toggle', function () {
+      if (!events.open) probe.removeAttribute('srcdoc');
+      else if (!toolsPanel.hidden) simulate(false);
+    });
     function simulate(refreshQuestions) {
       stop();
       var model = studio.draftSection();
@@ -633,6 +669,11 @@ export const module: StudioModule = {
       sampleStatus.textContent = 'Loading preview…';
       result.then(function (reply) {
         if (request !== controller) return;
+        testEvents(model, sim, controller);
+        var statusBox = root.querySelector('[data-dependency-status]');
+        var dep = reply.dependencies;
+        if (statusBox) statusBox.textContent = dep ? (dep.visible_question_ids || []).length + ' visible · ' +
+          (dep.continue_blocked ? 'Required · ' + (dep.blocking_question_ids || []).join(', ') : 'Continue enabled') : '';
         if (host) showFrame('Test tools preview', '', '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;overflow-wrap:anywhere}</style><style>' +
           reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>');
         sampleStatus.textContent = '';
@@ -673,6 +714,13 @@ export const module: StudioModule = {
         Array.prototype.forEach.call(states, function (item) { item.setAttribute('aria-pressed', String(item === button)); });
         simulate(false);
       });
+    });
+    root.querySelector('[data-json-apply]').addEventListener('click', function () {
+      var parsed = appliedAnswers();
+      if (sampleError.textContent) return;
+      applied = parsed;
+      shape = undefined;
+      simulate(true);
     });
     root.querySelector('[data-sample-apply]').addEventListener('click', function () {
       applied = collectSamples(toolsPanel);
@@ -919,6 +967,7 @@ export const module: StudioModule = {
       return Object.assign({}, model, { dyn: Object.assign({}, dyn, { popup_part: part }) });
     }
     function start(fromStart) {
+      if (!toolsPanel.hidden) tabs[0].click();
       stop();
       if (!host) return;
       var funnel = picker && picker.value;
@@ -1103,11 +1152,6 @@ export const module: StudioModule = {
       frame.contentWindow.postMessage('lg-play-pause', '*');
     });
     if (preview) {
-      var launch = preview.querySelector('.studio-preview-play');
-      if (launch) launch.addEventListener('click', function (event) {
-        event.stopImmediatePropagation();
-        start(false);
-      }, true);
       var edit = preview.querySelector('.studio-preview-edit');
       if (edit) edit.addEventListener('click', stop);
       function contextChanged() {
@@ -1117,7 +1161,7 @@ export const module: StudioModule = {
         if (toolsPanel.hidden) stop();
         else simulate(true);
       }
-      Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-in],[data-preview-version],[data-preview-site],[data-preview-frame]'),
+      Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-in],[data-preview-version],[data-preview-site],[data-preview-frame],[data-studio-preview-theme]'),
         function (control) { control.addEventListener('change', contextChanged); });
       Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-device]'), function (device) { device.addEventListener('click', contextChanged); });
     }

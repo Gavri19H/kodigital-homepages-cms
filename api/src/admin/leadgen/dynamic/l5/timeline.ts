@@ -22,7 +22,13 @@ export const timelineInspectorGroup: DynInspectorGroup = {
       .lg-l5-scale span:last-child{transform:translateX(-100%)}
     </style><div data-l5-timeline></div><p class="studio-muted-note" data-l5-timeline-speed>Times at Normal speed.</p>`;
   },
-  script: `
+  script: timelineScript(false),
+  v2Script: timelineScript(true),
+};
+
+// Both presentations share the scheduler, speed and preview-theme reader.
+function timelineScript(builder: boolean): string {
+  return `
 (function () {
   'use strict';
   var speeds = ${JSON.stringify(MOTION_SPEED_MS)};
@@ -95,7 +101,7 @@ export const timelineInspectorGroup: DynInspectorGroup = {
   function draw(node, root) {
     selected = node;
     group = root;
-    var host = root.querySelector('[data-l5-timeline]');
+    var host = root.querySelector('${builder ? "[data-timing-rows]" : "[data-l5-timeline]"}');${builder ? "\n    if (!host) { return; }" : ""}
     var parts = [], nodes = [], leafIndex = 0;
     walkTree(state.content.components, 1, function (item) {
       var container = isContainerType(item.type) || isQuestionGroupType(item.type);
@@ -113,7 +119,31 @@ export const timelineInspectorGroup: DynInspectorGroup = {
     var total = rows.reduce(function (end, row) {
       return row.end === null ? end : Math.max(end, Math.ceil(row.end));
     }, 1);
-    var strip = document.createElement('div');
+    ${builder ? `var strip = document.createElement('div');
+    rows.forEach(function (timing, index) {
+      var row = document.createElement('div');
+      if (nodes[index] === node) row.setAttribute('aria-current', 'true');
+      var label = document.createElement('span');
+      label.textContent = labels[index];
+      var range = document.createElement('span');
+      range.textContent = timing.start === null ? 'On scroll' : timing.start + ' s to ' + timing.end + ' s';
+      row.appendChild(label);
+      row.appendChild(range);
+      if (timing.start !== null) {
+        var track = document.createElement('div');
+        track.setAttribute('data-timing-track', '');
+        var bar = document.createElement('i');
+        bar.style.left = timing.start / total * 100 + '%';
+        bar.style.width = (timing.end - timing.start) / total * 100 + '%';
+        if (timing.start === total) bar.style.transform = 'translateX(-100%)';
+        track.appendChild(bar);
+        row.appendChild(track);
+      }
+      strip.appendChild(row);
+    });
+    var scale = document.createElement('footer');
+    scale.textContent = '0 s – ' + total + ' s';
+    strip.appendChild(scale);` : `var strip = document.createElement('div');
     strip.className = 'lg-l5-strip';
     strip.style.minWidth = total * (String(total).length + 5) + 'ch';
     rows.forEach(function (timing, index) {
@@ -155,7 +185,7 @@ export const timelineInspectorGroup: DynInspectorGroup = {
       time.textContent = tick + ' s';
       scale.appendChild(time);
     }
-    strip.appendChild(scale);
+    strip.appendChild(scale);`}
     host.textContent = '';
     host.appendChild(strip);
     drawn = { key: key, strip: strip };
@@ -174,14 +204,14 @@ export const timelineInspectorGroup: DynInspectorGroup = {
   // Studio preview for both the entrance label and the timeline.
   var picker = document.getElementById('lg-preview-theme');
   var followTheme = document.querySelector('#lg-l5-motion-enter option[value="theme"]');
-  var speedNote = document.querySelector('[data-l5-timeline-speed]');
+  var speedNote = document.querySelector('${builder ? "[data-timing-speed]" : "[data-l5-timeline-speed]"}');
   var requestNumber = 0;
   function showTheme(motion, status) {
     var speed = Object.prototype.hasOwnProperty.call(speeds, motion.speed) ? motion.speed : '${MOTION_THEME_DEFAULTS.speed}';
     var enter = ${JSON.stringify(MOTION_THEME_OPTIONS.enter)}.indexOf(motion.enter) >= 0 ? motion.enter : '${MOTION_THEME_DEFAULTS.enter}';
     enterMs = speeds[speed];
     followTheme.textContent = status ? 'Follow theme' : 'Follow theme (' + enter.replace('_', ' ') + ')';
-    speedNote.textContent = (status ? status + ' ' : '') + 'Times at ' + speed.charAt(0).toUpperCase() + speed.slice(1) + ' speed.';
+    speedNote.textContent = ${builder ? `(status ? 'Preview · ' : '') + speed.charAt(0).toUpperCase() + speed.slice(1)` : `(status ? status + ' ' : '') + 'Times at ' + speed.charAt(0).toUpperCase() + speed.slice(1) + ' speed.'`};
     redraw();
   }
   function readPreviewTheme() {
@@ -210,5 +240,5 @@ export const timelineInspectorGroup: DynInspectorGroup = {
     inspector.addEventListener('input', redraw);
     inspector.addEventListener('change', redraw);
   }
-}());`,
-};
+}());`;
+}

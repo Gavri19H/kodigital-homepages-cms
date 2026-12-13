@@ -12,7 +12,7 @@ export const SCREEN_HOST_OWNER = "screen";
 
 // INT-M19 gate fix: defined in the import-free leaf ./screen-entries (see there).
 export { STUDIO_SCREEN_ENTRIES } from "./screen-entries";
-import { STUDIO_OFFER_PAGE_LINKS } from "./screen-entries";
+import { STUDIO_OFFER_PAGE_LINKS, STUDIO_SCREEN_LINKS } from "./screen-entries";
 export const THEME_SCREEN_ENTRIES = [
   "theme-colours", "theme-fonts", "theme-header", "theme-progress", "theme-frame",
   "theme-templates", "theme-popups", "theme-charts", "theme-library", "part-defaults",
@@ -21,84 +21,74 @@ export const THEME_SCREEN_ENTRIES = [
 function entryName(id: string): string {
   const entry = CATALOGUE.find(item => item.id === id);
   if (!entry || entry.kind !== "screen") throw new Error(`Not a catalogue screen entry: ${id}`);
-  return entry.name;
+  const names: Record<string, string> = {
+    "existing-funnels": "Usage & locks", "scr-answer-offer-map": "Answer mapping", "scr-lead-offers-split": "Offers & traffic",
+    "fn-routing": "Routing", "fn-library": "Library", "fn-preview": "Preview settings", "fn-add-part": "Part settings",
+    "scr-build-path": "Build checklist", "scr-offers-list": "Offers", "scr-lead-offer": "Lead offer",
+    "scr-traffic-split": "Auction", "scr-funnel-offer-rules": "Offer rules", "scr-product-offer": "Product offer",
+    "scr-product-offer-split": "Product split",
+  };
+  return names[id] ?? entry.name.replace(/^Theme · /, "");
 }
 
-/** The screen switcher: one button per entry, labelled with the catalogue entry's own name. */
-export function renderScreenNav(entryIds: readonly string[], links = ""): string {
-  const buttons = entryIds.map(id =>
-    `<button type="button" class="btn btn-secondary btn-sm" data-insp-screen="${escapeHtml(id)}" aria-pressed="false">${escapeHtml(entryName(id))}</button>`,
-  ).join("");
-  return `<nav class="lg-insp-screens" data-insp-screens aria-label="Settings">${buttons}${links}</nav>`;
+function screenButton(id: string): string {
+  return `<button type="button" class="btn btn-secondary btn-sm" data-insp-screen="${escapeHtml(id)}" aria-pressed="false">${escapeHtml(entryName(id))}</button>`;
 }
 
-/**
- * FULL-FN (ruling C-27): the Studio's plain link per offer screen to its own CMS page. Each starts as that kind's list
- * page; a click opens the record of the funnels in view instead (offerPageLinksScript), with the new inspector on.
- */
+export function renderStudioTools(): string {
+  return ["fn-add-part", "fn-library", "fn-preview"].map(screenButton).join("");
+}
+
+function funnelRow(icon: string, label: string, attrs: string): string {
+  return `<button type="button" data-funnel-row ${attrs} aria-pressed="false">
+    <span aria-hidden="true">${icon}</span><span data-funnel-label>${escapeHtml(label)}</span></button>`;
+}
+
+function localRow(id: string, icon: string): string {
+  return funnelRow(icon, entryName(id), `data-insp-screen="${id}"`);
+}
+
+export function renderScreenNav(entryIds: readonly string[], links = "", themeHref = "/admin/leadgen/themes"): string {
+  if (links) {
+    const connections = STUDIO_SCREEN_LINKS.map(link => funnelRow(
+      { "scr-connections": "⇄", "scr-event-plan": "▦", "scr-test-links": "↗" }[link.id],
+      entryName(link.id), `data-fo-screen-link="${link.id}" data-panel-tab="${link.tab}"`,
+    )).join("");
+    return `<nav class="studio-funnel" data-insp-screens aria-label="Funnel">
+      <details data-studio-theme><summary><span aria-hidden="true">◐</span>Theme <span data-theme-name>· Funnel theme</span></summary>
+        ${funnelRow("◐", "Manage themes", `data-panel-url="${escapeHtml(themeHref)}"`)}
+      </details>
+      <details><summary><span aria-hidden="true">→</span>Flow and screens</summary>
+        ${localRow("screen-settings", "▣")}${localRow("section-settings", "▤")}
+        ${localRow("fn-routing", "⑂")}${localRow("existing-funnels", "◎")}
+      </details>
+      <details><summary><span aria-hidden="true">$</span>Offers and checkout</summary>
+        ${localRow("scr-answer-offer-map", "⇆")}${localRow("scr-lead-offers-split", "⑂")}${links}
+      </details>
+      <details data-studio-connections><summary><span aria-hidden="true">⇄</span>Connections and events</summary>${connections}</details>
+    </nav>`;
+  }
+  return `<nav class="lg-insp-screens" data-insp-screens aria-label="Settings">${entryIds.map(screenButton).join("")}</nav>`;
+}
+
 export function renderOfferPageLinks(): string {
-  const links = STUDIO_OFFER_PAGE_LINKS.map(link =>
-    `<a class="btn btn-ghost btn-sm" href="${escapeHtml(link.list)}" data-offer-page-link="${escapeHtml(link.kind)}">${escapeHtml(entryName(link.entry))} ›</a>`,
-  ).join("");
-  return `<span class="lg-insp-page-links" data-offer-page-links>${links}</span>`;
+  const icons = { offersList: "☷", offer: "▤", auction: "$", rules: "⑂", productOffer: "□", productSplit: "◫", quote: "✓" };
+  return STUDIO_OFFER_PAGE_LINKS.map(link => funnelRow(icons[link.kind], entryName(link.entry),
+    `data-offer-page-link="${link.kind}" data-panel-url="${escapeHtml(link.list)}"`)).join("");
 }
 
-// ES5. A click resolves the record of the funnels in view (the open funnel, or per C-9 the funnels that use the open
-// section: widgets/r6/p17.ts offerViewIds) and opens its own page with ?inspector=2; with none it keeps the list link.
-export function offerPageLinksScript(): string {
-  return `
-(function () {
-  var links = document.querySelector('[data-offer-page-links]');
-  var inspector = window.__LG_INSPECTOR__;
-  if (!links || !inspector) return;
-  function quoteOf() {
-    var params = window.location && typeof URLSearchParams !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    var quote = params && params.get('quote_id');
-    if (quote) return Promise.resolve(quote);
-    var editor = document.getElementById('lg-section-editor');
-    var section = editor && editor.getAttribute('data-section-public-id');
-    if (!section) return Promise.resolve(null);
-    return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', { credentials: 'same-origin' })
-      .then(function (res) { return res.ok ? res.json() : null; }).then(function (body) {
-        var usage = body && body.usage || {};
-        var row = (usage.variants || []).concat(usage.rules || []).filter(function (item) { return item && (item.quote_public_id || item.quote_id); })[0];
-        return row ? String(row.quote_public_id || row.quote_id) : null;
-      }, function () { return null; });
-  }
-  function target(kind, ids, quote) {
-    var e = encodeURIComponent;
-    if (kind === 'offer' && ids.offer) return '/admin/leadgen/offers/' + e(ids.offer) + '/edit?inspector=2';
-    if (kind === 'auction' && ids.auction) return '/admin/leadgen/auction/' + e(ids.auction) + '/edit?inspector=2';
-    if (kind === 'rules' && ids.auction) return '/admin/leadgen/auction/' + e(ids.auction) + '/edit?inspector=2&tab=rules&screen=scr-funnel-offer-rules';
-    if (kind === 'productOffer' && ids.productOffer) return '/admin/leadgen/dyn/l8/offers/' + e(ids.productOffer) + '?inspector=2';
-    if (kind === 'productSplit' && ids.productSplit) return '/admin/leadgen/dyn/l8/auctions/' + e(ids.productSplit) + '?inspector=2';
-    if (kind === 'quote' && quote) return '/admin/leadgen/quotes/' + e(quote) + '/edit?inspector=2&screen=scr-build-path#tab=templates';
-    return null;
-  }
-  links.addEventListener('click', function (event) {
-    var link = event.target.closest('[data-offer-page-link]');
-    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    var kind = link.getAttribute('data-offer-page-link');
-    var fallback = link.getAttribute('href');
-    var ids = kind === 'quote' || !inspector.offerViewIds ? Promise.resolve({}) : inspector.offerViewIds().catch(function () { return {}; });
-    Promise.all([ids, kind === 'quote' ? quoteOf() : null]).then(function (found) {
-      var url = target(kind, found[0] || {}, found[1]) || fallback;
-      link.setAttribute('href', url);
-      window.location.assign(url);
-    });
-  });
-}());`;
+export function hostSave(): string {
+  return `<div class="lg-insp-host-save"><p data-insp-host-status role="status" hidden></p>
+    <button type="button" class="btn btn-primary" data-insp-host-save disabled>Save</button>
+  </div>`;
 }
 
-/** A standalone host page: switcher + the entries' panels + a Save that writes only changed owners. */
-export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[]): string {
-  return `<div class="lg-insp-host" data-insp-host>${renderScreenNav(entryIds)}`
-    + renderInspectorV2(ctx, { entries: entryIds })
-    // Z2: an off Save looks off, so it matches the pane's "Nothing has been changed, so Save is off".
-    + `<style>[data-insp-host-save]:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}</style>`
-    + `<div class="lg-insp-host-save"><button type="button" class="btn btn-primary" data-insp-host-save disabled>Save</button>`
-    + `<p data-insp-host-status role="status" hidden></p></div></div>`;
+/** Standalone hosts share a single Save. Themes puts it in the page header above the preview. */
+export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[], options: { heading?: string; externalSave?: boolean } = {}): string {
+  return `<div class="lg-insp-host" data-insp-host><div class="builder-head">
+    ${options.heading ?? ""}${renderScreenNav(entryIds)}
+    ${options.externalSave ? "" : `<span class="builder-spacer"></span>${hostSave()}`}
+  </div>${renderInspectorV2(ctx, { entries: entryIds })}</div>`;
 }
 
 // ES5. Runs after the engine client and any records() providers the page registers.
@@ -112,6 +102,12 @@ export function screenHostScript(inStudio: boolean): string {
   var hostRecord = {};
   var current = null;
   var buttons = Array.prototype.slice.call(nav.querySelectorAll('[data-insp-screen]'));
+  ${inStudio ? `// Keep Screen settings first, even though the tools precede it in the header.
+  var tools = document.querySelector('[data-studio-tools]');
+  if (tools) {
+    buttons = buttons.concat(Array.prototype.slice.call(tools.querySelectorAll('[data-insp-screen]')));
+    tools.addEventListener('click', switchScreen);
+  }` : ""}
   var screens = buttons.map(function (button) { return button.getAttribute('data-insp-screen'); });
   function press(id) {
     buttons.forEach(function (button) {
@@ -126,10 +122,17 @@ export function screenHostScript(inStudio: boolean): string {
     press(id);
     nav.hidden = false;
   }
-  nav.addEventListener('click', function (event) {
+  function switchScreen(event) {
     var button = event.target.closest('[data-insp-screen]');
-    if (button) open(button.getAttribute('data-insp-screen'));
-  });
+    if (!button) return;
+    var selected = button.getAttribute('data-insp-screen');
+    var studio = inspector.studio;
+    var part = studio && studio.selected && studio.selected();
+    if (selected === 'scr-answer-offer-map') inspector.mappingQuestion = part && part.question_id;
+    if (part && studio.select) studio.select(null);
+    open(selected);
+  }
+  nav.addEventListener('click', switchScreen);
   inspector.screens = { open: open, current: function () { return current; }, record: hostRecord };
   ${inStudio ? `
   // The Studio calls select(null) when the screen itself is selected (no part).
@@ -138,7 +141,7 @@ export function screenHostScript(inStudio: boolean): string {
     if (node) {
       current = null;
       press(null);
-      nav.hidden = true;
+      nav.hidden = !nav.closest || !nav.closest('.studio-cell-library');
       return selectPart(node);
     }
     // Same as the adapter's select: a part that could not be collected keeps its panel and
@@ -147,12 +150,21 @@ export function screenHostScript(inStudio: boolean): string {
       if (!error || error.name !== 'InspectorSaveError') throw error;
     }
   };
-  nav.hidden = true;
+  nav.hidden = !nav.closest || !nav.closest('.studio-cell-library');
   // After the Studio boots: a page opened with no part selected shows the screen's settings.
   Promise.resolve().then(function () {
     var studio = inspector.studio;
     if (current === null && studio && typeof studio.selected === 'function' && !studio.selected()) open(screens[0]);
   });` : `
+  document.addEventListener('click', function (event) {
+    var menu = document.querySelector('.builder-head .builder-menu[open]');
+    if (menu && (!menu.contains(event.target) || event.target.closest('#tm-new-theme'))) menu.open = false;
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var menu = document.querySelector('.builder-head .builder-menu[open]');
+    if (menu) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
   var save = document.querySelector('[data-insp-host-save]');
   var status = document.querySelector('[data-insp-host-status]');
   function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }

@@ -182,16 +182,16 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
     filled = servedPanelsMemo.html;
   } else filled = renderPanels(requested);
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
-  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><p data-insp-live-text></p>`
-    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy for this funnel only</button> `
-    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Change it everywhere</button> `
+  const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><button type="button" data-insp-live-text aria-description="Open usage and locks"></button>`
+    + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy</button> `
+    + `<button type="button" class="btn btn-sm btn-primary" data-insp-save-all hidden>Save for all</button> `
     + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
-    + `<fieldset data-insp-copy-picker hidden><legend>Which funnel?</legend><div data-insp-copy-variants></div></fieldset></div>`
+    + `<fieldset data-insp-copy-picker hidden><legend>Funnel</legend><div data-insp-copy-variants></div></fieldset></div>`
     + `<p data-insp-save-status role="status" hidden></p>`;
-  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
+  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes</h3>`
     + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
     + `<output data-insp-save-label>Save 0 changes</output>`
-    + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
+    + `<p data-insp-no-changes>No changes</p></section>`;
   // X11: the served page's bootstrap JSON rides in the cached widget chunk file, which fills this element before the
   // inline script reads it (lazyBootstrapFill).
   return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
@@ -213,7 +213,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined): string {
       return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${body}</div>`;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
@@ -280,7 +280,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     [entry, targets.map(target => target.from)]));
   const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
   const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
-  const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
+  const sourceSection = sourceSwitch && renderControl({ ...sourceSwitch, label: "Show setting sources" }, undefined);
   const whatYouSeeControl = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls
     .find(c => bindings[c.id]?.kind === "readonly" && (bindings[c.id] as { describe?: string }).describe === EXISTING_WHAT_YOU_SEE);
   const whatYouSeeDrawn = whatYouSeeControl?.drawn as { items?: unknown[] } | undefined;
@@ -405,12 +405,22 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     try { window.localStorage.setItem(sourceKey, sourcesOn ? '1' : '0'); } catch (_) {}
     Object.keys(sources).forEach(paintSource);
   }
+  // Screen hosts without a Usage & locks tab put the preference in the
+  // active card. Keep the same switch and storage listener across tab changes.
+  function placeSourceSwitch() {
+    var section = root.querySelector('[data-insp-sources]');
+    if (!section || !panel) return;
+    var destination = panel.querySelector('[data-insp-tab="Funnel settings"]:not([hidden])')
+      || (root.closest('[data-insp-native]') ? panel : root);
+    if (section.parentNode !== destination) destination.appendChild(section);
+  }
   function mountSourceSwitch() {
     var row = root.querySelector('[data-insp-control="${sourceSwitchId}"]');
     // The section Studio requests part panels only. Put the same catalogue
     // control beside its shared save summary when its own tab is absent.
     if (!row && changeList && labels['${sourceSwitchId}']) {
       var section = document.createElement('section');
+      section.setAttribute('data-insp-sources', '');
       section.innerHTML = ${jsonForScriptTag(sourceSection ?? "")};
       root.appendChild(section);
       root.appendChild(changeList.closest('section'));
@@ -1163,6 +1173,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var focused = document.activeElement;
       if ((record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
       if (state.touched.size) {
+        primary.previewError = null;
         applyEdits(primary, activeRecord, edits(primary));
         if (navigation || views.length) primary.owner.pendingViewEdits = primary.owner.paths.size > 0;
       }
@@ -1230,6 +1241,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     try {
       each(panel, '[data-insp-control]', function (field) {
         var id = field.getAttribute('data-insp-control');
+        if (id === '${sourceSwitchId}' && field.closest('[data-insp-sources]')) return;
         fields[id] = field;
         var covering = field.getAttribute('data-insp-covered-by');
         if (covering) {
@@ -1246,6 +1258,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         showField(id, session, session === primary ? shown : session && session.owner.record);
       });
       updateVisibility();
+      placeSourceSwitch();
     } finally { populating = wasPopulating; }
     finishPopulate(restored);
   }
@@ -1313,6 +1326,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;
+    session.previewError = null;
     refreshLocks.forEach(function (control) {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
@@ -1523,8 +1537,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           part: part });
       });
     }
+    // A change listener can be the first reader of the selected part. Keep a
+    // failed draft for Save instead of retrying it while painting the summary.
+    if (primary && primary.previewError) return [];
+    var current;
     try {
-      var current = primary && draftRecord(primary);
+      current = primary && draftRecord(primary);
       opened.forEach(function (visited) {
         if (!visited.paths.size) return;
         var record = visited.record;
@@ -1541,7 +1559,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) add(owner, owner.record, providerDraft(owner));
       });
     } catch (error) {
-      if (error && error.name === 'InspectorSaveError') return [];
+      if (error && error.name === 'InspectorSaveError') {
+        if (primary && primaryOwner === 'part' && current === undefined) primary.previewError = error;
+        return [];
+      }
       throw error;
     }
     var studio = window.__LG_INSPECTOR__.studio;
@@ -1881,6 +1902,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var name = tab.getAttribute('data-insp-tab-btn');
       each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
       each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
+      placeSourceSwitch();
       return;
     }
     var field = event.target.closest('[data-insp-control]');
@@ -2018,7 +2040,7 @@ export function inspectorBootstrapJson(): string {
     name: entry.name,
     tabs: entry.tabs,
     controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
-      // The hidden value store is named like the catalogue's own row in "Changes waiting to save".
+      // The hidden value store is named like the catalogue's own row in "Changes".
       .concat(anchors[entry.id + VALUE_ANCHOR_SUFFIX] ? [{ id: entry.id + VALUE_ANCHOR_SUFFIX, t: "group", label: "Values from answers", options: [] }] : []),
   }]));
   const widgets = inspectorWidgets().map(({ id, owns, source }) => ({

@@ -188,7 +188,7 @@ function paintOnlyThis(record, slot) {
     box.inspectorSaved = box.checked;
     label.appendChild(box);
     label.appendChild(document.createTextNode(' Clears the others'));
-    row.appendChild(label);
+    (row.querySelector('[data-answer-more]') || row).appendChild(label);
   });
 }
 function populateMultiAnswers(record, slot) {

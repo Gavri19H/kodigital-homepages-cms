@@ -68,6 +68,7 @@
 //      `#lg-tpl-canvas-status` (R6), and the dead static preview chip
 //      is gone (B6).
 
+import { builderDevices, builderDeviceScript } from "../builder-design";
 import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
@@ -932,8 +933,9 @@ function toggleControl(
   key: string,
   help?: string,
   attribute: "data-frame-key" | "data-header-toggle" = "data-frame-key",
+  helpAsTitle = false,
 ): string {
-  return `<label class="lg-tpl2-toggle-row">
+  return `<label class="lg-tpl2-toggle-row"${helpAsTitle && help ? ` title="${escapeHtml(label)} ${escapeHtml(help)}"` : ""}>
     <span class="lg-tpl2-toggle-copy">
       <span class="lg-tpl2-toggle-title">${escapeHtml(label)}</span>
       ${help === undefined ? "" : `<span class="lg-tpl2-toggle-help">${escapeHtml(help)}</span>`}
@@ -1081,7 +1083,7 @@ function redirectSegmented(label: string, key: string, labels: Readonly<Record<s
   return frameControl(label, `<div class="lg-tpl2-seg${extraClass}" role="radiogroup" aria-label="${escapeHtml(label)}">${items}</div>`, help);
 }
 
-function renderTplBoxRedirect(): string {
+function renderTplBoxRedirect(builder: boolean): string {
   const sizes = { s: "S", m: "M", l: "L" } as const;
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="redirect">
   <h3>L &middot; Redirect</h3>
@@ -1116,7 +1118,7 @@ function renderTplBoxRedirect(): string {
     ${frameControl("Track", renderRoleStrip("redirect.track_role"))}
   </div>
   ${redirectSegmented("Size", "animation_size", sizes, "The animation-only screen shows it one size larger.")}
-  ${toggleControl("Show the seconds", "redirect.show_seconds", "Inside the ring, or beside the bar.")}
+  ${toggleControl("Show the seconds", "redirect.show_seconds", "Inside the ring, or beside the bar.", "data-frame-key", builder)}
 
   <div class="lg-tpl2-divider"></div>
   <div class="lg-tpl2-eyebrow">Animation only</div>
@@ -1225,7 +1227,7 @@ function renderElementsList(): string {
 }
 
 
-function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[]): string {
+function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[], builder: boolean): string {
   return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">
     <p class="form-help" id="lg-tplbox-hint" hidden>Choose a box above to edit it.</p>
     ${renderTplBoxBackground()}
@@ -1238,7 +1240,7 @@ function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[]
     ${renderTplBoxBack()}
     ${renderTplBoxProgress(styles)}
     ${renderTplBoxFooter()}
-    ${renderTplBoxRedirect()}
+    ${renderTplBoxRedirect(builder)}
   </div>`;
 }
 
@@ -1264,12 +1266,15 @@ function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[]
 // own "…from the Themes manager…" register.
 // ---------------------------------------------------------------------------
 
-function renderCanvas(): string {
+function renderCanvas(builder: boolean): string {
   return `<div class="lg-tpl2-canvas-shell">
     <div class="lg-tpl2-canvas-toolbar" id="lg-tpl-canvas-toolbar">
-      <select class="form-select form-select-sm" id="lg-tpl-theme-select" aria-label="Theme switcher" style="max-width:180px">
+      ${builder ? `<div data-template-preview>
+        <label class="studio-preview-in">Preview in: <select id="lg-tpl-theme-select" aria-label="Theme switcher"><option value="">Current theme</option></select></label>
+        ${builderDevices("desktop")}
+      </div>` : `<select class="form-select form-select-sm" id="lg-tpl-theme-select" aria-label="Theme switcher" style="max-width:180px">
         <option value="">Current theme</option>
-      </select>
+      </select>`}
       <button type="button" class="btn btn-sm btn-outline" id="lg-tpl-theme-create" title="Open the Themes tab to design this funnel's theme">Themes tab &#8594;</button>
       <select class="form-select form-select-sm" id="lg-tpl-section-select" aria-label="Section picker" style="max-width:240px">
         <option value="">Loading sections&#8230;</option>
@@ -1296,14 +1301,14 @@ function renderCanvas(): string {
 // inline script.
 // ---------------------------------------------------------------------------
 
-function renderTemplateBar(): string {
+function renderTemplateBar(builder: boolean): string {
   // P8-1 F1 (B3/R6-1 round 2): this panel says WHICH funnel it is editing and
   // lets the operator change it. Name + options are filled by TPL_SCRIPT from
   // the board's own #lg-board-data funnel rows (no new endpoint; this
   // function's signature is fixed by its renderTemplatesTabPanel call site).
   // Copy mirrors quotes-tabs/shared.ts's own scopeHead sentence.
   return `<div class="lg-panel-card" id="lg-tpl-bar">
-  <div class="lg-scope-head">Editing: <strong id="lg-tpl-target-name" data-lg-target-funnel-name>this funnel</strong> · Funnel layout template · affects every section of this funnel<select class="form-select form-select-sm" id="lg-tpl-target-select" data-lg-target-funnel aria-label="Funnel this template edits" style="margin-left:8px;max-width:200px;vertical-align:middle"></select></div>
+  <div class="lg-scope-head">${builder ? "" : "Editing: "}<strong id="lg-tpl-target-name" data-lg-target-funnel-name>this funnel</strong>${builder ? " · All sections" : " · Funnel layout template · affects every section of this funnel"}<select class="form-select form-select-sm" id="lg-tpl-target-select" data-lg-target-funnel aria-label="Funnel this template edits" style="margin-left:8px;max-width:200px;vertical-align:middle"></select></div>
   <div class="lg-tpl2-bar-row">
     <span class="lg-tpl2-eyebrow">Saved templates</span>
     <div id="lg-tpl-list" class="lg-tpl2-chip-row"><span class="form-help">Loading templates&#8230;</span></div>
@@ -1506,7 +1511,7 @@ const TPL_STYLES = `
 // either half of that pairing disappears.
 // ---------------------------------------------------------------------------
 
-function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2 = false): string {
+function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
   const hasControls = styles.some(style => style.controlsHtml);
   return `
@@ -1782,7 +1787,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var seq = ++previewSeq;
     var body = {
       mode: 'section',
-      viewport: 'desktop'
+      viewport: ${inspectorV2 ? `byId('lg-tpl-canvas-iframe').getAttribute('data-builder-viewport') || 'desktop'` : "'desktop'"}
     };
     // An absent draft lets the server compose the saved funnel, including a
     // theme preset's minimal frame. Navigation also arms the list readers.
@@ -2408,7 +2413,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   function onPanelEdit(ev) {
     var el = ev.target;
     if (!el || !el.closest) { return; }
-    if (!el.closest('.lg-qpanel[data-panel="templates"]')) { return; }
+    if (!el.closest('.lg-qpanel[data-panel="templates"]')) { return; }${inspectorV2 ? `
+    if (el.closest('[data-template-preview]')) { return; }` : ""}
     arraysArmed = true;
     // The shared island (funnel.ts) repopulates every [data-frame-key] control
     // when a tab activates or the target funnel changes, and a programmatic
@@ -3575,7 +3581,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     wireTargetPicker();
     if (boot && targetFunnelPublicId() !== boot.funnel_public_id) { syncFrameToTargetFunnel(); }
 
-    populateThemeSwitcher();
+    populateThemeSwitcher();${inspectorV2 ? builderDeviceScript : ""}
     wireThemeCreateAffordance();
     populateSiteSelect();
     populateSectionPicker(); // triggers the first canvas render on resolve
@@ -3596,7 +3602,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
 ${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
 }
 
-const TPL_SCRIPT = templatesScript([]);
+const TPL_SCRIPT = templatesScript([], false);
 
 
 // Round-4 P5b: before this rebuild, the Templates tab was the retired v2.x
@@ -3606,21 +3612,25 @@ const TPL_SCRIPT = templatesScript([]);
 // embedded in the Funnel builder tab (`renderTemplatePicker`, quotes-tabs/
 // shared.ts — unchanged, out of this slice); `#lg-template-btn` keeps its own
 // unchanged inline toggle into that canvas-embedded card.
-export function renderTemplatesTabPanel(isControl: boolean, answerFields: readonly QuoteRulesRailAnswerField[], inspectorV2 = false): string {
+export function renderTemplatesTabPanel(isControl: boolean, answerFields: readonly QuoteRulesRailAnswerField[], inspectorV2 = true, host = ""): string {
   void isControl; // reserved: no per-arm override switch on the box-picker element groups (funnel-wide only) — see the section header doc comment.
   ensureDynamicRegistered();
   const styles = dynFrameProgressStyles().filter(style => !Object.hasOwn(PROGRESS_STYLE_LABELS, style.key));
-  return `<div class="lg-qpanel" data-panel="templates">
+  const switcher = host ? `<div class="builder-workbar" role="group" aria-label="Templates">
+    <button type="button" data-template-view="layout" aria-pressed="true">Layout</button>
+    <button type="button" data-template-view="settings" aria-pressed="false">Settings</button>
+  </div><div data-template-layout>` : "";
+  return `<div class="lg-qpanel" data-panel="templates"${host ? ' data-insp-templates-host' : ""}>${switcher}
   <style>${TPL_STYLES}</style>
-  ${renderTemplateBar()}
+  ${renderTemplateBar(!!host)}
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${renderElementsList()}</div>
-    <div class="lg-tpl2-center">${renderCanvas()}</div>
-    <div class="lg-tpl2-right">${renderSettingsColumn(answerFields, styles)}</div>
-  </div>
+    <div class="lg-tpl2-center">${renderCanvas(!!host)}</div>
+    <div class="lg-tpl2-right">${renderSettingsColumn(answerFields, styles, !!host)}</div>
+  </div>${host ? "</div>" : ""}
   ${renderApplyDialog()}
   ${renderAbTemplatesDialog()}
   ${renderFooterLinkModal()}
-  <script>${styles.length || inspectorV2 ? templatesScript(styles, inspectorV2) : TPL_SCRIPT}</script>
+  <script>${styles.length || inspectorV2 ? templatesScript(styles, inspectorV2) : TPL_SCRIPT}</script>${host}
 </div>`;
 }

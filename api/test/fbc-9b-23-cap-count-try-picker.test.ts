@@ -29,7 +29,7 @@ async function addFunnel(db: SqliteDb, auctionId: number, name: string, componen
 // Run the served editor script, with each request routed in process. Passing
 // the raw body through also lets the test compare the two POSTs as strings.
 async function mount(db: SqliteDb, id: string, beforeRead?: (url: string) => Promise<void>) {
-  const document = miniDocument(await page(db, editor(id)));
+  const document = miniDocument(await page(db, editor(id) + "?inspector=1"));
   const script = document.querySelectorAll("script").find(el => el.textContent.includes("getElementById('lg-auction-editor')"));
   if (!script) throw new Error("Missing auction editor script");
   const requests: { url: string; method: string; body: RequestInit["body"] }[] = [];

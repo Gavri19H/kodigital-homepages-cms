@@ -156,7 +156,7 @@ const shared = String.raw`
     p17ViewLoad.catch(function () { p17ViewLoad = null; });
     return p17ViewLoad;
   }
-  // FULL-FN: the Studio's links to the offer screens' own pages (screen-host.ts offerPageLinksScript) open these records.
+  // FULL-FN: the Studio inspector resolves its native offer panels to these records.
   inspector.offerViewIds = p17ViewIds;
   // The first checkout source among the sections of the funnels in view (GET /quotes/:id/structure, GET /sections/:id).
   function p17CheckoutSource(quotes) {

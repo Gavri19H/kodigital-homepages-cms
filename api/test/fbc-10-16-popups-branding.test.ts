@@ -192,7 +192,7 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     const panels = block.parentNode!.children;
     expect(panels[panels.indexOf(block) - 1]!.getAttribute("data-panel")).toBe("activation");
     expect(block.querySelector("h3")!.textContent).toBe("Branding read from the site");
-    expect(block.textContent).toContain("Branding is edited in the site’s settings; the preview reads it.");
+    expect(block.querySelectorAll("[data-branding-site] a").filter(link => link.textContent === "Open site settings ›")).toHaveLength(2);
     const sites = block.querySelectorAll("[data-branding-site]");
     expect(sites.map(site => site.getAttribute("data-branding-site"))).toEqual(["members", "paused"]);
     for (const site of sites) {

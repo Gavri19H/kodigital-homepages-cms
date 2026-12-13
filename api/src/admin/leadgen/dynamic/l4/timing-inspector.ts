@@ -33,7 +33,7 @@ function html(): string {
   </div>`;
 }
 
-// X5: v2 = the full editor (?inspector=2); the classic Studio keeps its bytes (slots.ts v2Script).
+// X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 const scriptFor = (v2: boolean) => `(function () {
   // The question's Behavior buttons can be used before the section detail
   // arrives. Remember the click until the section group receives that detail.

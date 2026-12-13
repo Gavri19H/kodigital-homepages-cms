@@ -64,6 +64,18 @@ const NAV_ENTRIES: ReadonlyArray<NavEntry> = [
 ];
 
 const BRAND_TEXT = "KoDigital CMS";
+const CONVERSION_LINKS = [
+  { href: "/admin/conversions/flows", label: "Flows" },
+  { href: "/admin/conversions/connections", label: "Connections" },
+  { href: "/admin/conversions/activity", label: "Activity" },
+  { href: "/admin/conversions/controls", label: "Controls" },
+];
+
+export function adminDestinations(conversionsUiEnabled: boolean) {
+  const links: { href: string; label: string }[] = [...NAV_ENTRIES];
+  if (conversionsUiEnabled) links.splice(6, 0, ...CONVERSION_LINKS, { href: "/admin/reporting", label: "Reporting" });
+  return links;
+}
 
 const LOGO_BADGE = `<svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="28" height="28" rx="4" fill="#2563eb"/><text x="16" y="22" text-anchor="middle" font-size="12" font-weight="bold" fill="white">KD</text></svg>`;
 
@@ -316,12 +328,7 @@ function renderSidebar(activePath: string | undefined, conversionsUiEnabled = fa
   };
   const before = NAV_ENTRIES.slice(0, 6).map(renderEntry).join("");
   const after = NAV_ENTRIES.slice(6).map(renderEntry).join("");
-  const conversionLinks = [
-    { href: "/admin/conversions/flows", label: "Flows" },
-    { href: "/admin/conversions/connections", label: "Connections" },
-    { href: "/admin/conversions/activity", label: "Activity" },
-    { href: "/admin/conversions/controls", label: "Controls" },
-  ].map((item) => {
+  const conversionLinks = CONVERSION_LINKS.map((item) => {
     const active = isActive(activePath, item.href);
     const cls = active ? "nav-item nav-subitem active" : "nav-item nav-subitem";
     const current = active ? ' aria-current="page"' : "";

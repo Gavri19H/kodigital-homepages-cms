@@ -26,7 +26,8 @@ export function renderVarPickerButton(targetInputId: string, quoteId?: string): 
   return `<button type="button" class="btn btn-secondary btn-sm" data-dyn-var-target="${escapeHtml(targetInputId)}"${quote} aria-haspopup="dialog" aria-controls="${dialogId}" aria-expanded="false">+ Variable</button>`;
 }
 
-export const VAR_PICKER_SCRIPT = `(function () {
+export function varPickerScript(searchIds = false): string {
+  return `(function () {
   function init() {
     if (document.getElementById('${dialogId}')) return;
     var style = document.createElement('style');
@@ -331,7 +332,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
           if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
           // A saved question may have moved below the text in the open draft.
           if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
-          return groupMatches || item.label.toLowerCase().indexOf(query) !== -1 ||
+          return groupMatches || ${searchIds ? "item.id.toLowerCase().indexOf(query) !== -1 || " : ""}item.label.toLowerCase().indexOf(query) !== -1 ||
             (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });
         if (!matches.length) return;
@@ -464,3 +465,6 @@ export const VAR_PICKER_SCRIPT = `(function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();`;
+}
+
+export const VAR_PICKER_SCRIPT = varPickerScript();

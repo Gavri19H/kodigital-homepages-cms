@@ -72,7 +72,7 @@ async function savedStudio() {
   });
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   const id = created.json.public_id;
-  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + id + "/edit?quote_id=17"));
+  const document = miniDocument(await page(db, "/admin/leadgen/sections/" + id + "/edit?inspector=1&quote_id=17"));
   return { db, id, document };
 }
 

@@ -1,7 +1,7 @@
 import { APPLE_PAY_FILE_PATH, FILE_CONTENT_TYPE } from "../../../../public/leadgen/dynamic/l10/server/site-file";
 import { escapeHtml } from "../../../templates/layout";
 import type { AdminContext } from "../../offers-handlers";
-import { branding, leadgenPageShell, type UiContext } from "../../ui";
+import { branding, leadgenPageShell, useInspectorV2, type UiContext } from "../../ui";
 
 const maxFileLength = 20_000;
 type Site = { siteId: string; name: string; hosts: string[]; enabled: boolean };
@@ -69,11 +69,17 @@ export async function saveSiteFiles(c: AdminContext): Promise<Response> {
   return c.json({ saved: true });
 }
 
-const scripts = String.raw`
+const scripts = (builder: boolean) => String.raw`
 (function () {
   var form = document.getElementById('l10-apple-pay');
   var text = document.getElementById('l10-file-text');
-  var savedBody = text.textContent;
+  var savedBody = text.textContent;${builder ? `
+  function selection() {
+    return Array.prototype.filter.call(form.querySelectorAll('input[name="site_ids"]'), function (box) {
+      return box.checked;
+    }).map(function (box) { return box.value; });
+  }
+  var savedSites = JSON.stringify(selection());` : ""}
   var save = form.querySelector('button');
   var status = form.querySelector('[role="status"]');
   var failed = 'The file could not be saved. Try again.';
@@ -85,17 +91,21 @@ const scripts = String.raw`
       text.focus();
       return;
     }
-    var selected = Array.prototype.filter.call(form.querySelectorAll('input[name="site_ids"]'), function (box) {
+    var selected = ${builder ? "selection();" : `Array.prototype.filter.call(form.querySelectorAll('input[name="site_ids"]'), function (box) {
       return box.checked;
-    }).map(function (box) { return box.value; });
+    }).map(function (box) { return box.value; });`}
     var body = text.value === savedBody.replace(/\r\n?/g, '\n') ? savedBody : text.value;
-    save.disabled = true;
+    ${builder ? `if (body === savedBody && JSON.stringify(selected) === savedSites) {
+      status.textContent = 'No changes';
+      return;
+    }
+    ` : ""}save.disabled = true;
     status.textContent = 'Saving...';
     fetch(form.getAttribute('action'), {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: body, site_ids: selected })
     }).then(function (res) {
-      if (res.ok) { savedBody = body; status.textContent = 'Saved'; return; }
+      if (res.ok) { savedBody = body; ${builder ? "savedSites = JSON.stringify(selected); " : ""}status.textContent = 'Saved'; return; }
       return res.json().then(function (reply) {
         status.textContent = typeof reply.error === 'string' ? reply.error : failed;
       });
@@ -127,5 +137,6 @@ ${textareaBody}</textarea></div>
       <p role="status"></p>
     </form>
   </section>`;
-  return c.html(leadgenPageShell({ ...branding(c), activePath: c.req.path, content, scripts }));
+  const builder = useInspectorV2(c);
+  return c.html(leadgenPageShell({ ...branding(c), builder, activePath: c.req.path, content, scripts: scripts(builder) }));
 }

@@ -116,7 +116,7 @@ describe("studio: the canvas and the issues list", () => {
 
   it("without a button lane the Studio neither paints nor asks for hidden buttons", async () => {
     const id = await twoButtonSection();
-    const html = await page(db, `/admin/leadgen/sections/${id}/edit`);
+    const html = await page(db, `/admin/leadgen/sections/${id}/edit?inspector=1`);
     expect(html).not.toContain("data-lg-studio-hidden-button");
     expect(html).not.toContain("studio_hidden_buttons");
     expect(html).not.toContain("firstButtonSeen");
@@ -125,7 +125,7 @@ describe("studio: the canvas and the issues list", () => {
   it("with a button lane the first paint, the re-render request and the issues list show the hidden button", async () => {
     registerDynInspectorGroup(buttonGroup);
     const id = await twoButtonSection();
-    const html = await page(db, `/admin/leadgen/sections/${id}/edit`);
+    const html = await page(db, `/admin/leadgen/sections/${id}/edit?inspector=1`);
     // SSR first paint (inside the canvas iframe's srcdoc).
     expect(html).toContain("data-lg-studio-hidden-button");
     const script = SECTION_STUDIO_SCRIPT;

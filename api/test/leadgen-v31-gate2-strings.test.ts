@@ -700,7 +700,7 @@ describeDb("Gate 2 strings — Themes manager (Appendix A, D1+KV)", () => {
   it("top bar + shell strings render verbatim", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     assertAllPresent(
       html,
       ["Back to section", "Themes", "one look &amp; feel per funnel · A/B-testable in a quote", "New theme", "Your themes"],
@@ -712,7 +712,7 @@ describeDb("Gate 2 strings — Themes manager (Appendix A, D1+KV)", () => {
   it("CENTER editor strings render verbatim", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     assertAllPresent(
       html,
       [
@@ -786,7 +786,7 @@ describeDb("Gate 2 strings — Themes manager (Appendix A, D1+KV)", () => {
   it("RIGHT A/B panel strings render verbatim (Navy selected — has an A/B box + cross-funnel reference)", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     assertAllPresent(
       html,
       [
@@ -808,7 +808,7 @@ describeDb("Gate 2 strings — Themes manager (Appendix A, D1+KV)", () => {
   it("60% / 40% fixture-value split renders (contract §10.5: 'fixture data, not hardcodes')", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(html).toContain("60%");
     expect(html).toContain("40%");
   });
@@ -816,7 +816,7 @@ describeDb("Gate 2 strings — Themes manager (Appendix A, D1+KV)", () => {
   it("selecting Navy shows 'Home Insurance · Variant A' is NOT asserted here (out of THIS fixture's scope — proven by leadgen-theme-manager-ui.test.ts's own 2-funnel fixture); 'No others yet.' renders for a theme with no cross-funnel usage", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${fx.minimal.id}`);
+    const { html } = await getHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.minimal.id}`);
     expect(html).toContain("Not assigned to a funnel yet");
     expect(html).toContain("No others yet.");
   });
@@ -844,7 +844,7 @@ describeDb("Gate 2 strings — forbidden vocabulary on Themes manager (extends l
   it("no raw ComponentType identifier (COMPONENT_CATALOG key) appears on the themes normal surface", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes");
+    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes?inspector=1");
     const leaked = Object.keys(COMPONENT_CATALOG).filter((type) => normal.includes(`>${type}<`));
     expect(leaked, `raw type identifier(s) leaked: ${leaked.join(", ")}`).toEqual([]);
   });
@@ -852,7 +852,7 @@ describeDb("Gate 2 strings — forbidden vocabulary on Themes manager (extends l
   it("no FUNNEL_TOKEN_ROLES key (the 14-role admin vocabulary, e.g. 'brand_primary') appears as VISIBLE text outside Advanced", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes");
+    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes?inspector=1");
     const leaked = FUNNEL_TOKEN_ROLES.filter((role) => normal.includes(`>${role}<`));
     expect(leaked, `raw role key(s) leaked as visible text outside Advanced: ${leaked.join(", ")}`).toEqual([]);
   });
@@ -860,21 +860,21 @@ describeDb("Gate 2 strings — forbidden vocabulary on Themes manager (extends l
   it("the word 'JSON' never appears on the themes normal surface (Advanced excluded — contract's own allowlist)", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes");
+    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(normal).not.toMatch(/\bJSON\b/);
   });
 
   it("the word 'slide' never appears on the themes normal surface (C6: banned Section-Builder synonym)", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes");
+    const normal = await normalSurfaceHtml(env, "/admin/leadgen/themes?inspector=1");
     expect(normal).not.toMatch(/\bslide\b/i);
   });
 
   it("public-id prefixes (lgs_/lgn_/lgq_/lgf_/lgo_/thm_) never appear in normal-mode visible text (outside Advanced)", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThemesFixture(sdb, env);
-    const normal = await normalSurfaceHtml(env, `/admin/leadgen/themes?theme=${fx.navy.id}`);
+    const normal = await normalSurfaceHtml(env, `/admin/leadgen/themes?inspector=1&theme=${fx.navy.id}`);
     // the ?theme=thm_xxx QUERY STRING itself legitimately carries the
     // prefix (a URL, not operator-facing copy) — scoped out by only
     // scanning text between '>' and '<' (a visible text-node heuristic).
@@ -886,7 +886,7 @@ describeDb("Gate 2 strings — forbidden vocabulary on Themes manager (extends l
   it("calibration — stripping Advanced actually removed the 7 role-key data-role hooks (else the checks above would trivially pass on an already-empty page)", async () => {
     const { sdb, env } = newHarness();
     await seedThemesFixture(sdb, env);
-    const { html } = await getHtml(env, "/admin/leadgen/themes");
+    const { html } = await getHtml(env, "/admin/leadgen/themes?inspector=1");
     const tmShell = extractBalancedDivRegion(html, '<div class="tm-shell">');
     const stripped = stripThemesAdvanced(tmShell);
     // contract C6, L8b-01

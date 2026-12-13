@@ -32,7 +32,7 @@ function seedSection(name: string, displayMode: string | null, vertical = "life"
 }
 
 async function openBoard() {
-  const html = await page(db, "/admin/leadgen/quotes/" + quoteId + "/edit");
+  const html = await page(db, "/admin/leadgen/quotes/" + quoteId + "/edit?inspector=1");
   const doc = miniDocument(html);
   // Supply the DOM features used by the board's load guard and slot dialog.
   for (const col of doc.querySelectorAll("[data-funnel-col]")) {

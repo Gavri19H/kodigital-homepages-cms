@@ -36,7 +36,7 @@ async function openSizes() {
   const env = buildEnv(makeFakeDb().db, kv);
   await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: theme }));
   const write = vi.spyOn(kv, "put");
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const html = await page.text();
   expect(html).toContain(THEME_MGR_SCRIPT);

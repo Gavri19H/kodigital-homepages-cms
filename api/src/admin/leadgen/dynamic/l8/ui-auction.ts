@@ -1,6 +1,6 @@
 import { embedFn } from "../../embed-fn";
 import { escapeHtml } from "../../../templates/layout";
-import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
+import { branding, leadgenPageShell, renderLeadgenTabs, useInspectorV2, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
 import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, checkoutsUsingSplit, readAuction, type AuctionMember, type PriceListGap, type SplitCheckout } from "./auction-handlers";
@@ -350,19 +350,20 @@ export async function auctionPage(c: UiContext): Promise<Response> {
   const auction = await readAuction(db, c.req.param("id")!);
   const shell = { ...branding(c), activePath: "/admin/leadgen/auction" };
   const tabs = renderLeadgenTabs("auction");
-  if (!auction) return c.html(leadgenPageShell({ ...shell, content: tabs + '<p class="card">Auction not found.</p>' }), 404);
+  if (!auction) return c.html(leadgenPageShell({ ...shell, builder: useInspectorV2(c), content: tabs + '<p class="card">Auction not found.</p>' }), 404);
   const [offers, checkouts] = await Promise.all([
     db.prepare(`SELECT public_id AS id, name FROM leadgen_dyn_product_offers
     WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>(),
     checkoutsUsingSplit(db, auction.id),
   ]);
   const page = editor(auction, offers.results, checkouts);
-  // FULL-FN (C-27): with ?inspector=2 the Product-offer split screen is drawn on this page, over its own forms.
-  if (c.req.query("inspector") === "2") {
+  // FULL-FN (C-27): the Product-offer split screen is drawn on this page, over its own forms.
+  if (useInspectorV2(c)) {
     const native = await import("../../inspector/native-host");
     const opening = page.indexOf(">") + 1;
     return c.html(leadgenPageShell({
-      ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split") + page.slice(opening), styles,
+      builder: true,
+      ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening), styles,
       scripts: auctionScript + native.nativeHostScripts("product-split"),
     }));
   }

@@ -138,7 +138,7 @@ it.each([
   { name: "fully styled", record: { ...theme, dyn: { checkout: authored } }, selected: authored },
 ])("shows five labelled Checkout selects for the $name theme", async ({ record, selected }) => {
   const env = await storedTheme(record);
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const doc = parseHtml(await page.text());
   const tab = doc.querySelector('[role="tab"][data-tm-tab="checkout"]')!;
@@ -160,7 +160,7 @@ it.each([
 
 it("submits all five selects through the theme manager and saves their flat values in KV", async () => {
   const env = await storedTheme();
-  const page = await admin.request("/admin/leadgen/themes?theme=" + theme.id, {}, env);
+  const page = await admin.request("/admin/leadgen/themes?inspector=1&theme=" + theme.id, {}, env);
   expect(page.status).toBe(200);
   const document = miniDocument(await page.text());
   expect(document.querySelectorAll("script").some(node => node.textContent.includes(THEME_MGR_SCRIPT))).toBe(true);

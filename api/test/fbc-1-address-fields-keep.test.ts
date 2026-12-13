@@ -27,7 +27,7 @@ async function open(props?: Props) {
   });
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   const id = created.json.public_id as string;
-  const document = miniDocument(await page(db, `/admin/leadgen/sections/${id}/edit`));
+  const document = miniDocument(await page(db, `/admin/leadgen/sections/${id}/edit?inspector=1`));
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   function between(start: string, end: string) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);

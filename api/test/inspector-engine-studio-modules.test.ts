@@ -10,7 +10,7 @@ const cases = [
   { mod: addPart, key: "add-part", region: "left", root: /^<section\b[^>]*\sclass="studio-parts"/ },
   { mod: preview, key: "preview", region: "top" },
   // contract fn-preview#A2, L2-13
-  { mod: play, key: "play", region: "top", root: /^<div\b[^>]*\sdata-play-controls\b/ },
+  { mod: play, key: "play", region: "canvas", root: /^<button\b[^>]*\sdata-play-screen\b/ },
 ];
 
 describe("Studio modules", () => {

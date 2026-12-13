@@ -104,7 +104,7 @@ async function createTestTheme() {
   });
   expect(create.status).toBe(201);
   async function editor() {
-    const response = await request("/admin/leadgen/themes?theme=" + theme.id);
+    const response = await request("/admin/leadgen/themes?inspector=1&theme=" + theme.id);
     expect(response.status).toBe(200);
     return miniDocument(await response.text());
   }

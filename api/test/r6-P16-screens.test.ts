@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import admin from "../src/admin/router";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
+import { P16_FORMS } from "../src/admin/leadgen/inspector/widgets/r6/p16-es5.generated";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { miniDocument } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
@@ -142,6 +143,49 @@ afterAll(() => db?.close());
 const rules = "scr-funnel-offer-rules";
 const mapping = "scr-answer-offer-map";
 const connections = "scr-connections";
+
+async function panel(screen: string, options: string) {
+  const response = await admin.request(prefix + screen + "?panel=1&section=" + section + options, {}, env(db));
+  expect(response.status).toBe(200);
+  const { html, data } = await response.json() as { html: string; data: Record<string, unknown> };
+  expect(html).not.toMatch(/<(?:iframe|script|h1|nav)\b|data-insp-control=/);
+  return { doc: miniDocument(html), data };
+}
+
+it("keeps the mapping and sample preview in the inspector with a label for every destination value", async () => {
+  db.prepare("PRAGMA query_only = ON").run();
+  try {
+    const { doc, data } = await panel(mapping, "&tab=Mapping&question=" + question);
+    for (const key of ["quote_id", "funnel", "variant", "mapped", "question", "map"]) {
+      expect(doc.querySelector('[data-picker="' + key + '"]')?.getAttribute("class")).toBe("form-select");
+    }
+    const columns = CATALOGUE.find(e => e.id === mapping)!.controls.find(c => c.label === "Where this answer goes")!.cols;
+    expect(doc.querySelectorAll("dt").map(node => node.textContent)).toEqual(columns);
+    expect(doc.querySelectorAll("dd").map(node => node.textContent)).toContain("company.business_inception");
+    expect(data).toMatchObject({ section, question, offer:"Fundera - Tier 1", values:[["2+ Years","2","2"],["Haven't started yet","0","0"]] });
+    const result = await panel(mapping, "&tab=Preview&map=lgm_01M84DB7JVE8KB0EV5SB7W5657");
+    expect(result.doc.querySelector('[name="sample"]')?.value).toBe("p16-local-visit");
+    expect(result.doc.querySelector("[data-p16-offer-test]")?.getAttribute("href")).toBe("/admin/leadgen/offers/lgo_01KY1ZZ1H28G54TW2BKXRJX6GX/edit?tab=test");
+    expect(result.data).toEqual({ endpoint:"/api/admin/leadgen/sections/" + section + "/validate-payload",
+      body:{ answers:{[internal]:"2"}, offers:["lgo_01KY1ZZ1H28G54TW2BKXRJX6GX"] }, offerId:5 });
+  } finally { db.prepare("PRAGMA query_only = OFF").run(); }
+});
+
+it("binds the connection inside its own panel and submits only the edited setting", async () => {
+  const { doc, data } = await panel(connections, "&tab=Amplitude");
+  const form = doc.querySelector("[data-p16-connection]")!;
+  const setting = form.querySelector('[name="setting"]')!;
+  Object.defineProperty(form, "elements", {value:{setting}});
+  const fetcher = vi.fn(async () => new Response(null, {status:204}));
+  runInNewContext(P16_FORMS + "\nbindForms(slot, data);", {slot:doc, data, fetch:fetcher});
+  form.fire("submit");
+  expect(fetcher).not.toHaveBeenCalled();
+  setting.value = "@sample.example";
+  setting.fire("input");
+  form.fire("submit");
+  expect(fetcher).toHaveBeenCalledWith("/api/admin/leadgen/dyn/r6-p16/quotes/" + quote + "/connectors/" + amp,
+    expect.objectContaining({method:"PATCH", body:JSON.stringify({test_address_pattern:"@sample.example"})}));
+});
 const steps = "scr-build-path";
 const controls = CATALOGUE.filter(e => [rules, mapping, connections, steps].includes(e.id))
   .flatMap(e => e.controls.flatMap(c => c.items ?? [c]))
@@ -214,13 +258,15 @@ it.each([["Amplitude",amp,"test_address_pattern","@p16.example"],["Facebook",fb,
 });
 
 it("previews the saved visit using the section's internal field, and opens the selected offer's own Test tab", async () => {
-  const preview = await page(db,prefix + mapping + "?section=" + section + "&tab=Preview");
+  const preview = await page(db,prefix + mapping + "?section=" + section + "&tab=Preview&inspector=2");
   expect(preview).toContain("p16-local-visit");
   expect(preview).toContain(JSON.stringify({answers:{[internal]:"2"},offers:["lgo_01KY1ZZ1H28G54TW2BKXRJX6GX"]}));
   const link = miniDocument(preview).querySelector("[data-p16-offer-test]")!.getAttribute("href")!;
+  expect(link).not.toContain("inspector=");
   const testPanel = await page(db,link);
   expect(testPanel).toContain("lgo_01KY1ZZ1H28G54TW2BKXRJX6GX/edit");
   expect(testPanel).toContain('[data-lg-tab-btn="test"]');
+  expect(testPanel).toContain('[data-insp-tab-btn="Test"]');
   const payload = await call(db,"POST","/api/admin/leadgen/sections/" + section + "/validate-payload",
     {answers:{[internal]:"2"},offers:[5]});
   expect(payload.json.offers).toMatchObject([{offer_id:5,payload:{company:{business_inception:"2"}}}]);

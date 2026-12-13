@@ -93,7 +93,7 @@ const emailMessage = "This offer pays with the visitor’s email, but no earlier
 
 function problem(key: string, severity: Problem["severity"], message: string, section: Id, qid?: string): Problem {
   return { path: "activation.check." + key, scope: qid ? "component" : "section", severity, message,
-    fix_url: "/admin/leadgen/sections/" + section.public_id + "/edit" + (qid ? "?inspector=2&q=" + qid + "&tab=content" : "") };
+    fix_url: "/admin/leadgen/sections/" + section.public_id + "/edit" + (qid ? "?q=" + qid + "&tab=content" : "") };
 }
 
 beforeAll(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));

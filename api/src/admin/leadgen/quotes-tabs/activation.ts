@@ -150,11 +150,14 @@ function preflightStateAttr(preflight: ActivationPreflight | null): string {
 // The head publish chip (05 §5.2 advisory → authoritative verdict, re-labeled
 // per v2.5 14 §14.2 with counts: "Blocked (2 errors)" / "Ready (3 warnings)").
 // Same id + data-publish-verdict contract the ES5 re-renderer updates.
-export function renderPublishBadge(preflight: ActivationPreflight | null): string {
+export function renderPublishBadge(preflight: ActivationPreflight | null, builder = false): string {
   if (preflight === null) return "";
   const counts = publishChipCounts(preflight);
   const verdict = preflight.ok && counts.errors === 0 ? "ok" : "blocked";
-  return `<span id="lg-publish-badge" class="lg-chip lg-publish-chip" data-publish-verdict="${verdict}" data-publish-errors="${counts.errors}" data-publish-warnings="${counts.warnings}">${escapeHtml(publishChipLabel(counts))}</span>${renderPublishReasons(preflight)}`;
+  const chip = `<span id="lg-publish-badge" class="lg-chip lg-publish-chip" data-publish-verdict="${verdict}" data-publish-errors="${counts.errors}" data-publish-warnings="${counts.warnings}">${escapeHtml(publishChipLabel(counts))}</span>`;
+  const reasons = renderPublishReasons(preflight, builder);
+  if (builder) return `<details class="builder-menu builder-why"><summary>${chip}</summary>${reasons}</details>`;
+  return chip + reasons;
 }
 
 
@@ -297,13 +300,13 @@ export function renderPublishReasonFix(r: { fixUrl: string; target: PublishFixTa
 }
 
 
-function renderPublishReasons(preflight: ActivationPreflight): string {
+function renderPublishReasons(preflight: ActivationPreflight, builder: boolean): string {
   const reasons = publishBlockingReasons(preflight);
   if (reasons.length === 0) return "";
   const rows = reasons
     .map((r) => `<li data-publish-reason>${escapeHtml(r.text)}${renderPublishReasonFix(r)}</li>`)
     .join("");
-  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this funnel cannot be published"><span class="lg-publish-why-title">To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
+  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this funnel cannot be published"><span class="lg-publish-why-title">${builder ? "Publish issues" : `To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:`}</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
 }
 
 
