@@ -130,6 +130,11 @@ const bindings: Record<ControlId, Binding> = {
   },
   [control("can-be-tapped")]: buttonGate.canBeTapped,
   [control("which-part")]: buttonGate.whichPart,
+  [control("wait-after-the-button-appears")]: buttonGate.delay,
+  [control("disabled-fill")]: {
+    kind: "scalar", owner: "part", key: "existing:props.dyn.button_look.disabled_fill (l4/button-action.ts)",
+    path: "props.dyn.button_look.disabled_fill", pruneEmpty: true, colour: "theme-role", absentOption: "Theme",
+  },
   [control("until-then")]: buttonGate.untilThen,
 };
 

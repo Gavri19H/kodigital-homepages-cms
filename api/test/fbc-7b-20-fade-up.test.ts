@@ -25,13 +25,13 @@ it("accepts and projects Fade up on the part", () => {
 it("refuses an unknown entrance and names the valid choices", () => {
   const motion = { enter: "bounce" };
   expect(validatePartMotion(motion)).toStrictEqual([{
-    path: "enter", code: "invalid_motion_setting", message: "Choose Follow theme, Fade, Fade up, Slide, Pop or None.",
+    path: "enter", code: "invalid_motion_setting", message: "Choose Follow theme, Fade, Fade up, Fade down, Slide, Pop or None.",
   }]);
   expect(projectPartMotion(motion)).toBeUndefined();
 });
 
-it("schedules Fade up for the same enter time as Fade", () => {
-  for (const enter of ["fade_up", "fade"] as const) {
+it("schedules Fade up and Fade down for the same enter time as Fade", () => {
+  for (const enter of ["fade_up", "fade_down", "fade"] as const) {
     expect(scheduleParts([
       { id: "first", enter, start: "show", delay: 0 },
       { id: "next", enter: "none", start: "after_prev", delay: 0 },

@@ -44,7 +44,7 @@ function openMotion(node: LeadgenComponentNode) {
 
 const animation = CATALOGUE.find(entry => entry.id === "part-button")!.controls.filter(c => c.tab === "Animation");
 it.each([
-  { label: "How it appears", group: "appear", key: "enter", stored: ["none", "fade_up", "slide", "pop"] },
+  { label: "How it appears", group: "appear", key: "enter", stored: ["none", "fade_up", "fade_down", "slide", "pop"] },
   { label: "Starts", group: "starts", key: "start", stored: ["after_prev", "scroll"] },
   { label: "Keeps drawing attention", group: "attention", key: "loop", stored: ["pulse", "shine", "float"] },
 ] as const)("maps the catalogue choices for $label to validated part motion", ({ label, group, key, stored }) => {

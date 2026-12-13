@@ -4,7 +4,7 @@ import type { Appearance } from "../r6-p03/appearance";
 import { numberAppearance, unitCss, unitLinksCss } from "./shared/number-appearance";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "./shared/types";
-import { alternatePerBase, UNIT_COUNTRIES, unitLabels } from "./shared/units-math";
+import { alternatePerBase, UNIT_COUNTRIES, unitLabels, splitHeight, switchLabel, switchUnits } from "./shared/units-math";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -28,6 +28,22 @@ function readUnits(value: unknown, node: Record<string, unknown>): Units | DynIs
     return invalid("start", "Start in the first unit, the second unit, or choose by country.");
   }
   const units: Units = { pair, start };
+  if (node.type === "NumberInputQuestion") {
+    if (value.height_input !== undefined) {
+      if (value.height_input !== "inches") return invalid("height_input", "Choose Feet and inches or Inches only.");
+      if (pair === "cm_ftin") units.height_input = "inches";
+    }
+    if (value.switch_order !== undefined) {
+      if (value.switch_order !== "ba") return invalid("switch_order", "Choose which unit goes on the left.");
+      units.switch_order = "ba";
+    }
+    if (value.switch_label_b !== undefined) {
+      if (typeof value.switch_label_b !== "string" || !value.switch_label_b.trim() || [...value.switch_label_b].length > 24) {
+        return invalid("switch_label_b", "Enter a switch label of 1 to 24 characters.");
+      }
+      units.switch_label_b = value.switch_label_b;
+    }
+  }
   if (pair === "custom" || custom !== undefined) {
     if (!isRecord(custom)) return invalid("custom", "Enter both unit labels and their conversion factor.");
     const { a, b, factor } = custom;
@@ -119,18 +135,19 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
   if ("code" in units || !isRecord(node.props) || !isRecord(node.props.dyn)) return html;
   const dyn = node.props.dyn;
   const appearance = fieldAppearanceP03.project(dyn.field_appearance, node) as Appearance | undefined;
-  if (!appearance && !Object.keys(unitAlignment(node)).length) return html;
+  if (!appearance && !Object.keys(unitAlignment(node)).length &&
+      !units.switch_label_b && !units.switch_order && !units.height_input) return html;
   const big = isRecord(dyn.number_look) && dyn.number_look.look === "big";
   const active = units.start === "b" ? "b" : "a";
   const names = unitLabels(units);
-  const split = units.pair === "cm_ftin" && active === "b";
-  const labels = split ? ["ft", "in"] : [names[active]];
+  const split = splitHeight(units) && active === "b";
+  const labels = split ? ["ft", "in"] : [units.height_input && active === "b" ? "in" : names[active]];
   const style = { ...numberAppearance(appearance ?? {}), ...unitAlignment(node) };
   if (big) style["data-l2-look"] = "big";
   const attributes = Object.entries(style).map(([key, attr]) => ` ${key}="${escapeHtml(attr)}"`).join("");
   const compact = appearance?.look === "underline" && units.pair === "cm_ftin";
-  const buttons = (["a", "b"] as const).map(unit =>
-    `<button type="button" data-l2-unit="${unit}" aria-pressed="${active === unit}">${escapeHtml(compact && unit === "b" ? "ft" : names[unit])}</button>`);
+  const buttons = switchUnits(units).map(unit =>
+    `<button type="button" data-l2-unit="${unit}" aria-pressed="${active === unit}">${escapeHtml(switchLabel(units, names, unit, compact))}</button>`);
   const links = units.switch_look === "text_links";
   const toggle = units.switch_look === "hidden" ? "" :
     `<span data-l2-units="${links ? "text_links" : ""}">${buttons.join(links ? " · " : "")}</span>`;
@@ -152,11 +169,17 @@ export const groups: DynOptionGroupDef[] = [
     forTypes: ["NumberInputQuestion"],
     packs: ["l1", "l2-units"],
     serverAttrs: (value, node) => "code" in readUnits(value, node) ? {} : unitAlignment(node),
-    previewMarkup: previewUnits,
+    previewMarkup(value, node, html, preview) {
+      // Play mounts its own switch and proxies next to the original field.
+      return preview?.studio && preview.runtime ? html : previewUnits(value, node, html);
+    },
     validate(value, node) {
       // The unit-switch preference can precede a unit pair; the projector waits for the pair.
-      if (isRecord(value) && Object.keys(value).length === 1 &&
-          ["hidden", "segmented", "text_links"].includes(String(value.switch_look))) return [];
+      if (isRecord(value) && Object.keys(value).length &&
+          Object.keys(value).every(key => ["switch_look", "switch_label_b", "switch_order", "height_input"].includes(key))) {
+        const preferences = readUnits({ pair: "cm_ftin", start: "a", ...value }, node);
+        return "code" in preferences ? [preferences] : [];
+      }
       const result = readUnits(value, node);
       return "code" in result ? [result] : [];
     },

@@ -3,6 +3,8 @@ import { mediaUrl } from "../../../../view-models/media-url";
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { CompareOptions } from "../content-types";
+import { overlayCss, shade } from "../compare-overlay";
 import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { fillSpans, type VarSpan } from "../../shared/variables";
@@ -12,23 +14,6 @@ declare const window: Window & {
   [GLOBAL_TEXT]?: { fill(text: string, spans: Record<string, VarSpan>): string };
 };
 
-type CompareOptions = {
-  right: string;
-  look?: "slider" | "side_by_side";
-  start?: number;
-  left_caption?: string;
-  left_label?: string;
-  right_caption?: string;
-  right_label?: string;
-  left_chips?: string[];
-  right_chips?: string[];
-  gradient?: true;
-  spans?: Record<string, VarSpan>;
-  rows_under_pictures?: { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" }[];
-  shape?: "square" | "4_3" | "tall_3_4";
-  handle_colour?: FunnelColour;
-  handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
-};
 type CompareComponent = LgComponentConfig & { dyn?: { compare?: CompareOptions } };
 
 export function clampPos(x: number): number {
@@ -38,10 +23,6 @@ export function clampPos(x: number): number {
 export function posFromPointer(clientX: number, rect: { left: number; width: number }): number {
   return rect.width > 0 ? clampPos((clientX - rect.left) / rect.width * 100) : 50;
 }
-
-// R5 N-12: the dark of the theme's text colour behind the captions and chips
-// (live screen 29: 45 % at the top and bottom, clear in the middle).
-const shade = "color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 45%,transparent)";
 
 const compareStyle = `
 [data-lg-compare]{position:relative;display:inline-block;max-width:100%;vertical-align:top;overflow:hidden;border-radius:inherit;touch-action:pan-y;user-select:none;cursor:ew-resize}
@@ -114,7 +95,9 @@ function addLabel(box: HTMLElement, side: "left" | "right", options: CompareOpti
   if (!caption && !value) return;
   const group = document.createElement("div");
   group.setAttribute("data-lg-compare-label", side);
-  for (const [tag, text] of [["small", caption], ["strong", value]] as const) {
+  // Older comparisons used the caption as the small line. Explicit type settings use the editor's label-first order.
+  const custom = options.label_size_px || options.caption_size_px || options.label_weight || options.caption_weight;
+  for (const [tag, text] of [["small", custom ? value : caption], ["strong", custom ? caption : value]] as const) {
     if (!text) continue;
     const line = document.createElement(tag);
     labelSources.set(line, { text, spans: options.spans ?? {} });
@@ -125,8 +108,8 @@ function addLabel(box: HTMLElement, side: "left" | "right", options: CompareOpti
 }
 
 // R5 N-12: a row of chips at the bottom of one side, in the picked order.
-function addChips(box: HTMLElement, side: "left" | "right", options: CompareOptions): void {
-  const chips = options[`${side}_chips`];
+function addChips(box: HTMLElement, side: "left" | "right" | "bottom", options: CompareOptions): void {
+  const chips = side === "bottom" ? [...options.left_chips ?? [], ...options.right_chips ?? []] : options[`${side}_chips`];
   if (!chips?.length) return;
   const row = document.createElement("div");
   row.setAttribute("data-lg-compare-chips", side);
@@ -145,10 +128,12 @@ function addOverlays(box: HTMLElement, options: CompareOptions, sides: readonly 
     shadeLayer.setAttribute("data-lg-compare-shade", "");
     box.appendChild(shadeLayer);
   }
+  const bottom = options.chip_position === "bottom" && sides.length === 2;
   for (const side of sides) {
     addLabel(box, side, options);
-    addChips(box, side, options);
+    if (!bottom) addChips(box, side, options);
   }
+  if (bottom) addChips(box, "bottom", options);
 }
 
 function addRows(host: HTMLElement, rows: NonNullable<CompareOptions["rows_under_pictures"]>, spans: Record<string, VarSpan>): void {
@@ -309,7 +294,7 @@ export const compareHooks: Partial<LgDynHooks> = {
     const left = el.querySelector<HTMLImageElement>("img.lg-image-block-img");
     const path = mediaUrl(options.right);
     if (!left || left.parentNode !== el || !path) return;
-    installStyle("lg-l3-compare", compareStyle);
+    installStyle("lg-l3-compare", compareStyle + overlayCss);
     const box = document.createElement("div");
     const sideBySide = options.look === "side_by_side";
     box.setAttribute("data-lg-compare", sideBySide ? "side_by_side" : "");
@@ -317,7 +302,12 @@ export const compareHooks: Partial<LgDynHooks> = {
     right.className = left.className;
     right.style.objectFit = left.style.objectFit;
     right.style.objectPosition = left.style.objectPosition;
-    if (options.shape) {
+    if (options.height_px) {
+      box.style.width = "100%";
+      box.style.height = options.height_px + "px";
+      left.style.width = left.style.height = "100%";
+      left.style.objectFit = right.style.objectFit = "cover";
+    } else if (options.shape) {
       const ratio = { square: "1 / 1", "4_3": "4 / 3", tall_3_4: "3 / 4" }[options.shape];
       box.style.aspectRatio = ratio;
       if (!sideBySide) {

@@ -98,4 +98,10 @@ function barTiming(opts: BarChartOptions, count: number) {
   };
 }
 
-export const barEffects = { selectBars, barColour, roleColour, sizeTrack, barTiming };
+function barGradient(opts: BarChartOptions, up: boolean): string {
+  const first = roleColour(opts.bar_ends?.first ?? "brand_primary");
+  const last = roleColour(opts.bar_ends?.last ?? "success");
+  return `linear-gradient(to ${up ? "top" : "right"}, ${first}, ${last})`;
+}
+
+export const barEffects = { selectBars, barColour, barGradient, roleColour, sizeTrack, barTiming };

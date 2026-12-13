@@ -139,6 +139,11 @@ export const checkoutReadyVariables: (DynReadyVariable & { example?: string })[]
   ([name, label, valueType, example]) => ({ lane: "l9", id: "ready:" + name, label, valueType, group: "Checkout", example }),
 );
 
+// Only the final add-on decision supplies this value. There is no plan-picker example.
+checkoutReadyVariables.push({
+  lane: "l9", id: "ready:final_predicted_value", label: "Final predicted value after add-ons", valueType: "money", group: "Checkout",
+});
+
 // The shared dialog owns filtering, keyboard navigation and insertion. Its
 // quote-scoped API cannot see an unsaved product selection in the Studio.
 export const checkoutPickerExamples = `(function () {

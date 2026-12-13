@@ -1,3 +1,5 @@
+import { overlayCss } from "../l3/compare-overlay";
+
 // Both Studio canvases render static HTML. Play runs the normal comparison and table packs.
 export const valueCanvasScript = String.raw`
   var frame = document.getElementById('lg-studio-canvas-frame');
@@ -112,10 +114,11 @@ export const valueCanvasScript = String.raw`
           '[data-lg-compare-rows]>li>strong{grid-column:1/-1}[data-lg-compare-value=right]{justify-self:end;text-align:end}' +
           '[data-lg-compare-value][role=img]:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.15em;width:min(100%,5em)}' +
           '[data-lg-compare-value]>i{height:.4em;border-radius:1em;background:var(--lg-dyn-role-border,#bbb)}' +
-          '[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary,currentColor)}';
+          '[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary,currentColor)}' + ${JSON.stringify(overlayCss)};
       }
       function paintComparison(host, comparison) {
-        if (!comparison || !comparison.right || !comparison.spans && !comparison.rows_under_pictures) return;
+        var custom = host.hasAttribute('data-lg-compare-custom');
+        if (!comparison || !comparison.right || !custom && !comparison.spans && !comparison.rows_under_pictures) return;
         var left = host.querySelector('img.lg-image-block-img');
         if (!left) return;
         css();
@@ -129,14 +132,20 @@ export const valueCanvasScript = String.raw`
           if (comparison.look !== 'side_by_side') {
             right.style.clipPath = 'inset(0 0 0 ' + (comparison.start === undefined ? 50 : comparison.start) + '%)';
           }
-          if (comparison.shape) box.style.aspectRatio = { square: '1 / 1', '4_3': '4 / 3', tall_3_4: '3 / 4' }[comparison.shape];
+          if (custom && comparison.gradient) add(box, 'div', 'data-p06-compare-shade');
+          if (custom && comparison.look !== 'side_by_side') {
+            var handle = add(box, 'div', 'data-p06-compare-handle');
+            handle.style.left = (comparison.start === undefined ? 50 : comparison.start) + '%';
+          }
+          if (comparison.shape && !comparison.height_px) box.style.aspectRatio = { square: '1 / 1', '4_3': '4 / 3', tall_3_4: '3 / 4' }[comparison.shape];
         }
         var spans = comparison.spans || {};
         Array.from(box.querySelectorAll('[data-lg-compare-label], [data-lg-compare-chips]')).forEach(function (label) { label.parentNode.removeChild(label); });
         ['left', 'right'].forEach(function (side) {
-          var values = comparison[side + '_chips'];
+          var bottom = comparison.chip_position === 'bottom' && comparison.look !== 'side_by_side';
+          var values = bottom ? (side === 'left' ? (comparison.left_chips || []).concat(comparison.right_chips || []) : []) : comparison[side + '_chips'];
           if (values && values.length) {
-            var chips = add(box, 'div', 'data-lg-compare-chips', side);
+            var chips = add(box, 'div', 'data-lg-compare-chips', bottom ? 'bottom' : side);
             values.forEach(function (raw) {
               var chip = add(chips, 'span');
               sampleText(raw, spans, function (value) { chip.textContent = value; });
@@ -144,8 +153,10 @@ export const valueCanvasScript = String.raw`
           }
           if (!comparison[side + '_label'] && !comparison[side + '_caption']) return;
           var label = add(box, 'div', 'data-lg-compare-label', side);
-          ['caption', 'label'].forEach(function (key) {
-            var line = add(label, key === 'caption' ? 'small' : 'strong');
+          var typed = comparison.label_size_px || comparison.caption_size_px || comparison.label_weight || comparison.caption_weight;
+          (typed ? ['label', 'caption'] : ['caption', 'label']).forEach(function (key, i) {
+            if (custom && !comparison[side + '_' + key]) return;
+            var line = add(label, i === 0 ? 'small' : 'strong');
             sampleText(comparison[side + '_' + key], spans, function (text) { line.textContent = text; });
           });
         });

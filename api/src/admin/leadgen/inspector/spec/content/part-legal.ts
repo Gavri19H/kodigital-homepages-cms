@@ -1,3 +1,4 @@
+import { contentField, localColour } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { textLookField, legal, partKey } from "./shared";
@@ -8,6 +9,13 @@ export const entry = "part-legal";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std(legal),
+  [entry + "/style/link-decoration"]: contentField("43", {
+    forTypes: ["TextBlock", "LegalNote"], absentOption: "Underlined", valueMap: [{ option: "None", stored: "none" }],
+  }),
+  [entry + "/style/link-colour"]: {
+    kind: "scalar", owner: "part", key: "existing:props.dyn.legal.link_colour", path: "props.dyn.legal.link_colour",
+    forTypes: ["TextBlock", "LegalNote"], ...localColour, pruneEmpty: true,
+  },
   // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
   // A legal TextBlock (the walk and walk-fit legal lines) reads props.text (presets.ts:5104).
   [legal + "/content/text"]: {

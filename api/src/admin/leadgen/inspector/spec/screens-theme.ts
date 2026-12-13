@@ -417,7 +417,7 @@ const pageFrameBindings: Record<string, Binding> = {
   [background + "colour"]: roleField("background.role", "Theme: Page"),
   [background + "style"]: frameField("background.style", { valueMap: choices({ Flat: "flat", Brand: "brand", "Brand gradient": "brand_gradient" }) }),
   [bgImage]: frameWidget(bgImage, ["background.image_media_id"]),
-  [contentArea + "width-on-desktop"]: keyedField("K8a-10", "frame", { number: { min: 1, step: 1 } }),
+  [contentArea + "width-on-desktop"]: keyedField("K8a-10", "frame", { absentOption: "", number: { min: 1, step: 1 }, pruneEmpty: true }),
   [contentArea + "side-margin-on-phones"]: keyedField("K8a-11", "frame", { number: { min: 0, step: 1 } }),
   [contentArea + "alignment"]: { kind: "readonly", owner: "frame", source: "computed", path: "section_slot.align", describe: "Page frame content alignment" },
   [cardControl]: frameField("section_slot.card", { valueMap: choices({ None: "bare", Card: "card" }) }),
@@ -583,8 +583,9 @@ function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Bi
       ],
     },
     [fontControls[0]]: {
-      kind: "widget", widget: "font", owner, config, covers: fontControls,
-      owns: inline ? ["typography.display", "typography.body"] : ["typography.headline_font", "typography.body_font"],
+      kind: "widget", widget: "font", owner, config: { ...config, inheritBody: true }, covers: fontControls,
+      owns: [...(inline ? ["typography.display", "typography.body"] : ["typography.headline_font", "typography.body_font"]),
+        "typography.body_follows_heading"],
     },
     "theme-fonts/sizes/heading-size": {
       kind: "scalar", owner, key: "existing:typography.display_size", path: "typography.display_size",

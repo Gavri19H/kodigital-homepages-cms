@@ -55,7 +55,8 @@ function edit(node: LeadgenComponentNode, fields: Record<string, unknown>, live 
 }
 
 it("accounts for every Number catalogue row exactly once and keeps the shared and Units bindings", () => {
-  expect(ids).toHaveLength(65);
+  expect(ids).toHaveLength(72);
+  expect(ids).toContain("part-number/style/switch-order");
   for (const row of ["underline-weight", "underline-colour", "unit-label-position", "unit-label-size", "unit-label-colour"]) {
     expect(ids).toContain("part-number/style/" + row);
   }

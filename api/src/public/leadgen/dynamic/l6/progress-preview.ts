@@ -5,7 +5,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { progressColours, stepLabelColours } from "./progress-colours";
 import { fillSpans } from "../shared/variables";
-import { headerCount, type ProgressSettings } from "./progress-types";
+import { headerCount, progressVisibility, type ProgressSettings } from "./progress-types";
 
 // client/core.ts themeColor: the computed `--lg-dyn-visuals-<token>`, or its palette default when the page
 // declares none. A palette name reads its funnel variable, "text" is currentColor, a colour is used as is.
@@ -92,15 +92,16 @@ export function dynProgressPreview(
   const authored = headerCount(settings?.counter, position + 1, screens.length, counterNumber);
   const total = authored?.total ?? (steps.length || screens.length);
   const countCurrent = bySteps && settings?.sections?.count_current ? 1 : 0;
-  const hidden = position < 0 || (settings?.counter?.hide_on ?? []).includes(current);
+  const { hideCount, hideBar, hideRow } = progressVisibility(settings, current);
+  const hidden = position < 0 || hideRow;
   const n = authored?.current ?? (steps.length ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length : position + 1);
   attrs["aria-valuemax"] = String(total);
   attrs["aria-label"] = "Progress";
   attrs["aria-valuenow"] = String(n);
-  const inner = `<div data-lg-dyn-counter style="text-align:right;margin-bottom:4px">` +
+  const inner = (hideCount ? "" : `<div data-lg-dyn-counter style="text-align:right;margin-bottom:4px">` +
     `<span style="font-weight:700">${n}</span>` +
-    `<span style="${escapeHtml(css({ color: colour("labels", colours) }))}"> / ${total}</span></div>` +
-    bar("6px", n, total, colours);
+    `<span style="${escapeHtml(css({ color: colour("labels", colours) }))}"> / ${total}</span></div>`) +
+    (hideBar ? "" : bar("6px", n, total, colours));
   return { inner, attrs, hidden };
 }
 
@@ -143,6 +144,11 @@ export function withDynProgressPreview(
     tag = /\sstyle="/.test(tag) ? tag.replace(/\sstyle="/, ` style="${regionStyle};`) : tag + ` style="${regionStyle}"`;
     if (drawn.hidden) tag += " hidden";
     html = html.slice(0, open) + tag + html.slice(close);
+  }
+  if (style === "dyn_counter" && (settings?.counter?.bar_hide_on || settings?.sections)) {
+    // The original frame's CSS ties the header to the entire progress region.
+    const display = progressVisibility(settings, current).hideCount ? "none" : "inline";
+    html = html.replace('<span class="lg-frame-header-counter ', `<span style="display:${display}" class="lg-frame-header-counter `);
   }
   return html;
 }

@@ -9,7 +9,29 @@ function oneOf<T extends string>(...values: T[]) {
   return (value: unknown): value is T => values.some(item => item === value);
 }
 
+function numberSize(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 8 && v <= 128;
+}
+function fixedLabels(v: unknown): v is string {
+  if (typeof v !== "string" || v.length > 744) return false;
+  const labels = v.split(/\r?\n/);
+  return labels.length <= 12 && labels.every(label => label.length <= 60);
+}
+
 export const visualFields = {
+  smooth_values: { kinds: line, valid: (v: unknown): v is true => v === true },
+  running_position: { kinds: line, valid: oneOf("below") },
+  running_px: { kinds: line, valid: numberSize },
+  running_hide_s: { kinds: line, valid: (v: unknown): v is number => typeof v === "number" && v >= 0.1 && v <= 120 },
+  point_unit: { kinds: line, valid: (v: unknown): v is string => typeof v === "string" && v.length <= 24 },
+  fixed_labels: { kinds: line, valid: fixedLabels },
+  line_middle_colour: { kinds: line, valid: isFunnelColour },
+  fill_start_colour: { kinds: line, valid: isFunnelColour },
+  fill_end_colour: { kinds: line, valid: isFunnelColour },
+  point_tag_colour: { kinds: line, valid: isFunnelColour },
+  number_px: { kinds: ring, valid: numberSize },
+  number_weight: { kinds: ring, valid: (v: unknown): v is 400 | 700 | 800 | 900 => v === 400 || v === 700 || v === 800 || v === 900 },
+  number_colour: { kinds: ring, valid: isFunnelColour },
   axis_labels: { kinds: line, valid: oneOf("months", "weeks", "none") },
   line_start_colour: { kinds: line, valid: isFunnelColour },
   line_end_colour: { kinds: line, valid: isFunnelColour },

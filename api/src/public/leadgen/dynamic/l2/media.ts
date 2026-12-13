@@ -5,6 +5,7 @@ import { handFocusCss, isCropTo, pictureCropOptions, picturePosition, type CropT
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
 import { L3_IMAGE_TYPES } from "../l3/options";
 import { layoutFitCss, usesLayoutFit } from "../l3/layout-css";
+import { picturePixels, PICTURE_PX_MAX } from "../r6-p05/picture-size";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
 import { trustPreviewCss } from "../trust/preview-css";
@@ -162,7 +163,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
 
 type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: PictureFocus };
 type AnswerPicture = { answer: string; value: string | number | boolean; src: string; alt: string };
-type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
+type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; desktop_height_px?: number; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
 
 function fraction(n: unknown): n is number {
   return typeof n === "number" && n >= 0 && n <= 1;
@@ -246,8 +247,13 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
     issues.push({ path: "", code: "invalid_picture", message: "Choose picture settings or clear them." });
     return undefined;
   }
-  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "shadow", "picture_changes", "per_answer"], "", issues);
+  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "desktop_height_px", "shadow", "picture_changes", "per_answer"], "", issues);
   const picture: Picture = {};
+  if (value.desktop_height_px !== undefined) {
+    const height = picturePixels({ custom_px: value.desktop_height_px }, {});
+    if (height) picture.desktop_height_px = height;
+    else pictureIssue(issues, "desktop_height_px", `Choose a whole height from 1 to ${PICTURE_PX_MAX} pixels.`);
+  }
   if (isCropTo(value.crop_to)) picture.crop_to = value.crop_to;
   else if (value.crop_to !== undefined) pictureIssue(issues, "crop_to", "Choose Keep the face in frame, Centre or Top.");
   if (value.crop !== undefined) {
@@ -392,6 +398,10 @@ function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<str
     }
   }
   if (picture.edge_to_edge) attrs["data-lg-picture-edge"] = "";
+  if (picture.desktop_height_px) {
+    attrs["data-lg-picture-desktop"] = "";
+    vars.push(`--lg-picture-desktop-height:${picture.desktop_height_px}px`);
+  }
   if (picture.shadow === "soft") vars.push("box-shadow:var(--lg-shadow-sm,none)");
   if (vars.length) attrs.style = vars.join(";");
   return attrs;

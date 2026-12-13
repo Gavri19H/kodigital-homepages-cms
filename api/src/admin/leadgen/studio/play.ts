@@ -567,7 +567,7 @@ export const module: StudioModule = {
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
       if (themeFrom) body.theme_from = themeFrom;
-      if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional)"/.test(body.content_json)) {
+      if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional|units)"/.test(body.content_json)) {
         body.studio_play = true;
         if (sampleScreen) body.studio_answers = answers || {};
         if (themeFrom) {
@@ -682,19 +682,10 @@ export const module: StudioModule = {
       }
       simulate(false);
     });
-    // The runtime preview renders bare sections. Copy the selected frame's colour classes onto an empty
-    // host and let the visitor pack draw it, including previously completed steps when playing from here.
-    function colouredProgress(reply) {
-      var html = reply.preview && reply.preview.html;
-      if (!html || !/lg-frame-progress--(active-|upcoming-|role-own_)/.test(html)) return null;
-      var page = new DOMParser().parseFromString(html, 'text/html');
-      var host = page.querySelector('[data-lg-dyn-progress]');
-      var region = host && host.closest('[data-frame-region="progress"]');
-      if (!region) return null;
-      return { classes: region.getAttribute('class'), style: host.getAttribute('data-lg-dyn-progress'), before: [] };
-    }
-    function assemble(units, quote, openPopup, answers, others, progress, headerPreview) {
+    function assemble(units, quote, openPopup, answers, others, before, headerPreview) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
+      // The outer sandbox and the played document each have their own body.
+      doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:0;overflow-wrap:anywhere}';
       var banners = mount.querySelector('[data-lg-banners]');
       var dynamicEngine, packs = new Map(), styles = new Set(), offers = Object.create(null);
       function addPack(name) {
@@ -729,20 +720,6 @@ export const module: StudioModule = {
         });
         return unit.section;
       });
-      if (progress) {
-        var region = doc.createElement('div'), host = doc.createElement('div');
-        region.setAttribute('class', progress.classes);
-        region.setAttribute('data-frame-region', 'progress');
-        host.setAttribute('class', 'lg-progress');
-        host.setAttribute('data-lg-dyn-progress', progress.style);
-        region.appendChild(host);
-        // The visitor centres the content slot independently of the progress row.
-        var shell = doc.getElementById('lg-funnel-root');
-        shell.appendChild(region);
-        shell.appendChild(mount);
-        if (progress.before.length) first.config.preview_progress_before = progress.before;
-        ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
-      }
       if (headerPreview) {
         // Reuse the composed header, its associated progress and Back controls.
         // Keep the safe preview root and the draft section mount built above.
@@ -752,17 +729,29 @@ export const module: StudioModule = {
         css.textContent = headerPreview.css;
         // Play this screen omits the preceding screens. Show the chosen look
         // without inventing a history entry or a second navigation control.
-        var back = first.previewBack && frame.querySelector('.lg-frame-back');
+        if (before.length) {
+          first.config.preview_progress_before = before;
+          // Opt the header into the progress pack's full count. The engine
+          // only knows about the screens included in this Play session.
+          var counter = quote.progress && quote.progress.counter;
+          if (counter && counter.place === 'header' && counter.start_offset === undefined) counter.start_offset = 0;
+        }
+        var back = before.length && frame.querySelector('.lg-frame-back');
         if (back) {
-          var arrow = doc.createElement('span');
-          arrow.className = 'lg-back';
-          arrow.setAttribute('data-play-back-preview', '');
-          arrow.setAttribute('aria-hidden', 'true');
-          arrow.innerHTML = ${jsonForScriptTag(BACK_ARROW_SVG)};
-          back.appendChild(arrow);
+          var button = back.querySelector('[data-lg-back]');
+          var still = doc.createElement('span');
+          still.className = 'lg-back';
+          still.setAttribute('data-play-back-preview', '');
+          still.setAttribute('aria-hidden', 'true');
+          if (button.hasAttribute('style')) still.setAttribute('style', button.getAttribute('style'));
+          var arrow = quote.flow && quote.flow.screens.some(function (row) {
+            return row.section === first.section.section_public_id && row.back_button === 'arrow_only';
+          });
+          still.innerHTML = arrow ? ${jsonForScriptTag(BACK_ARROW_SVG)} : button.innerHTML;
+          back.appendChild(still);
           css.textContent += '[data-play-back-preview]{display:none!important;pointer-events:none}' +
-            '#lg-funnel-root .lg-frame-back--arrow_only:has(>[data-play-back-preview])>[data-lg-back][hidden]{display:none!important}' +
-            '#lg-funnel-root .lg-frame-back--arrow_only>[data-lg-back][hidden]+[data-play-back-preview]{display:inline-flex!important}';
+            '#lg-funnel-root .lg-frame-back:has(>[data-play-back-preview])>[data-lg-back][hidden]{display:none!important}' +
+            '#lg-funnel-root .lg-frame-back>[data-lg-back][hidden]+[data-play-back-preview]{display:inline-flex!important}';
         }
         doc.head.appendChild(css);
         shell.className += ' ' + frame.className;
@@ -782,7 +771,7 @@ export const module: StudioModule = {
             if (footerBack) shell.appendChild(footerBack);
           }
         });
-        ['l6-text', 'l6-progress'].forEach(addPack);
+        ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
       }
       if (Object.keys(quote).length) {
         first.config.dyn = { quote: quote };
@@ -979,33 +968,23 @@ export const module: StudioModule = {
           var ids = sections.filter(function (s) {
             return (s.section_public_id === editedId ? draft.display_mode : s.display_mode) !== 'popup';
           }).map(function (s) { return s.section_public_id; });
-          // R7-INT: a composed Play header (K5) already carries the coloured progress row (K1); draw it once.
-          var progress = reply.play_header ? null : colouredProgress(reply);
+          var before = [];
           if (!fromStart) {
             var at = ids.indexOf(editedId);
-            if (progress && at > 0) progress.before = ids.slice(0, at);
-            if (at < 0) progress = null;
+            if (at > 0) before = ids.slice(0, at);
             ids = at < 0 ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
             read('/dyn/l1/variables?quote_id=' + quoteId, signal),
-            funnelPopupLook(reply.config.quote_id, editedId, signal),
-            progress && read('/dyn/l6/progress?quote=' + quoteId, signal)]).then(function (settings) {
+            funnelPopupLook(reply.config.quote_id, editedId, signal)]).then(function (settings) {
             popupLook = settings[2];
             // Rules and target content come from the same quote as the preview.
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
-            if (progress) quote.progress = settings[3].settings || {};
-            if (reply.play_header) {
-              Object.assign(quote, reply.play_header);
-              // Play this screen slices away earlier screens. Preserve their contribution.
-              var counter = quote.progress && quote.progress.counter;
-              if (counter && counter.place === 'header' && at > 0) {
-                counter.start_offset = (counter.start_offset || 0) + at;
-              }
-            }
+            // The progress pack counts the omitted screens once for both the bar and counter.
+            if (reply.play_header) Object.assign(quote, reply.play_header);
             if (reply.play_backgrounds) {
               var flow = quote.flow || (quote.flow = { screens: [] });
               reply.play_backgrounds.forEach(function (paint) {
@@ -1062,11 +1041,6 @@ export const module: StudioModule = {
                 if (signal.aborted || cursor === ids.length) return;
                 var index = cursor++;
                 return unit(ids[index]).then(function (loaded) {
-                  if (!index && at > 0 && quote.flow && quote.flow.screens) {
-                    loaded.previewBack = quote.flow.screens.some(function (row) {
-                      return row.section === ids[0] && row.back_button === 'arrow_only';
-                    });
-                  }
                   if (!index && reply.play_frame && (!frameToggle || frameToggle.checked)) {
                     loaded.frameLayout = reply.preview;
                   }
@@ -1076,7 +1050,7 @@ export const module: StudioModule = {
               }
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
-                return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, progress,
+                return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_header && reply.preview);
               });
             });

@@ -1,12 +1,12 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
-export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up"] as const;
+export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up", "fade_down"] as const;
 export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
 export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
 
 const choices = {
-  enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Slide, Pop or None." },
+  enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Fade down, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
@@ -24,7 +24,11 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
   const start = "start" in value ? value.start : undefined;
   const motion: Record<string, unknown> = {};
   for (const [path, setting] of Object.entries(value)) {
-    if (path === "delay_s") {
+    if (path === "pulse_s") {
+      if (!("loop" in value) || value.loop !== "pulse" || typeof setting !== "number" || !(setting >= 0.5 && setting <= 30)) {
+        issues.push({ path, code: "invalid_motion_period", message: "Choose Pulse and enter a period from 0.5 to 30 seconds." });
+      } else motion.pulse_s = setting;
+    } else if (path === "delay_s") {
       if (typeof setting !== "number" || !Number.isFinite(setting) || setting < 0 || setting > 30) {
         issues.push({ path, code: "invalid_motion_delay", message: "Enter a delay from 0 to 30 seconds." });
       } else if (start !== "delay" && start !== "after_prev" && start !== "scroll") {

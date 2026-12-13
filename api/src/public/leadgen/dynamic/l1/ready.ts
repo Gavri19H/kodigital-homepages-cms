@@ -43,7 +43,7 @@ const readyDefaults: Record<string, Sample> = {
   regular_price: 36.25, discount_pct: 20, offer_status: "available", offer_arm: "fixed",
   link_code: "SOURCE20", link_code_kind: "discount", payment_provider: "stripe",
   transaction_id: "sub_plan", charged_amount: 29, charged_currency: "USD", first_purchase: "first",
-  addon_name: "Move Club Coaching", addon_amount: 14.95, predicted_value: 93,
+  addon_name: "Move Club Coaching", addon_amount: 14.95, predicted_value: 93, final_predicted_value: 112,
   payment_method: "card", payment_error: "Card declined", card_funding: "credit", checkout_coupon_id: "Z4OV52SU",
 };
 const adExamples: Record<string, string> = {

@@ -2083,12 +2083,14 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     }, L3_CONTAINER_TYPES), { None: ["props.dyn.pull_up"] }),
     "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
       "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
-    "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up", "Slide in", "Pop"], binding: timeline },
+    "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up",
+      ...(entryId === "part-create-account" ? [] : ["Fade down"]), "Slide in", "Pop"], binding: timeline },
     "Starts": {
       t: "chips", options: ["With the section timing", "When the part above finishes", "When scrolled into view"],
       binding: timeline,
     },
     "Extra wait before it starts": { t: "num", binding: timeline },
+    "Pulse period": { t: "num", binding: timeline },
     "Keeps drawing attention": { t: "chips", options: ["No", "Pulse", "Shine", "Float"], binding: timeline },
     "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"], config: { use: "show-when" } } }, // contract ENGINE-EXT C7, L3-08
     "Name in reports": {

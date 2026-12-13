@@ -1,3 +1,4 @@
+import { isFunnelColour } from "../../designs/colour";
 import type { DynIssue } from "../registry";
 import { loadingBars, loadingFill } from "../r6-p12/settings";
 
@@ -57,6 +58,9 @@ export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = 
       const look = looks.find(choice => choice === value);
       if (look) result.look = look;
       else issue("props.look", "Choose Checklist, Bar under label or Ring.");
+    } else if (key === "bar_end_colour") {
+      if (isFunnelColour(value)) result.bar_end_colour = value;
+      else issue("props.bar_end_colour", "Choose a bar end colour.");
     } else if (key === "bar_ends") {
       if (value === "round" || value === "square") result.bar_ends = value;
       else issue("props.bar_ends", "Choose Round or Square for the bar ends.");

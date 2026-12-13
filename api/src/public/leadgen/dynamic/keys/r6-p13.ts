@@ -11,7 +11,7 @@ export const KEYS_R6_P13: readonly KeyDef[] = [
   { id: "KR6-P13-03", record: checkout, path: "props.plan_cards_look.crossed_colour", type: "theme role (absent = the theme's Crossed price colour)",
     owner: "9a", status: "new", backs: ["part-plan-cards/style/old-price-colour"] },
   { id: "KR6-P13-04", record: checkout, path: "props.plan_cards_look.badge_colour", type: "theme role (absent = the theme's Badge colour)",
-    owner: "9a", status: "new", backs: ["part-plan-cards/style/badge-colour"] },
+    owner: "9a", status: "new", backs: ["part-plan-cards/style/badge-colour", "part-addon-offer/style/badge-colour"] },
   { id: "KR6-P13-05", record: checkout, path: "props.plan_cards_look.plans_in", type: "enum: together / one_by_one (absent = together)",
     owner: "9a", status: "new", backs: ["part-plan-cards/animation/plans-come-in"] },
   { id: "KR6-P13-06", record: checkout, path: "props.addon_look.under_button", type: "string (≤ 200), shown under the one-tap button",

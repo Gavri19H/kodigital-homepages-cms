@@ -106,8 +106,7 @@ registerInspectorWidget({
     html: () => `<div class="studio-segmented lg-insp-chips" role="group" aria-label="Slides">` +
       `<button type="button" data-r6-deck-slides="off" aria-pressed="false">Off</button>` +
       `<button type="button" data-r6-deck-slides="on" aria-pressed="false">Every 4 s</button></div>` +
-      `<p class="form-help" data-r6-deck-note hidden>Slide settings are used when Layout is Carousel.</p>` +
-      `<p class="form-help" role="status" data-r6-deck-status></p>`,
+      `<p class="form-help" data-r6-deck-note hidden>Slide settings are used when Layout is Carousel.</p>`,
     script: `
   var deckIds = ${JSON.stringify(REVIEWS_DECK_COVERS)};
   var deckTimes = { change: ${JSON.stringify(SLIDE_CHANGE_TIMES)}, scroll: ${JSON.stringify(SCROLL_TIMES)}, start: ${JSON.stringify(SLIDE_START_TIMES)} };
@@ -159,7 +158,6 @@ registerInspectorWidget({
   function deckRead(slot) {
     var view = slot.reviewsDeck;
     var deck = cloneRecord(view.deck);
-    var status = [];
     var seconds = Number(deckInput(deckRow(view, 0)).value);
     var slides = slot.querySelector('[data-r6-deck-slides][aria-pressed="true"]');
     var playing = slides && slides.getAttribute('data-r6-deck-slides') === 'on';
@@ -180,15 +178,12 @@ registerInspectorWidget({
       if (deckInput(deckRow(view, 6)).checked) deck.peek = true; else delete deck.peek;
       var wait = Number(deckInput(deckRow(view, 7)).value);
       if (deckInput(deckRow(view, 7)).value !== '' && isFinite(wait) && wait > 0) {
-        if (deck.peek) status.push('The wait before the first slide is not used while the next card peeks in.');
-        else deck.start_s = nearest(deckTimes.start, wait);
+        deck.start_s = nearest(deckTimes.start, wait);
       } else delete deck.start_s;
       var nav = { Arrows: 'arrows', 'Swipe only': 'swipe' }[deckPressed(deckRow(view, 8))];
       if (nav) deck.nav = nav; else delete deck.nav;
       if (deckInput(deckRow(view, 9)).checked) deck.pause_while_touched = true; else delete deck.pause_while_touched;
-      if (deck.peek) delete deck.start_s;
     }
-    slot.querySelector('[data-r6-deck-status]').textContent = status.join(' ');
     return { deck: deck, swipe: deckInput(deckRow(view, 1)).checked };
   }
   window.__LG_INSPECTOR__.widget('r6-p11', {

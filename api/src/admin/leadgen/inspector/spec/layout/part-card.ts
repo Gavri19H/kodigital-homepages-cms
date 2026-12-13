@@ -1,4 +1,5 @@
 import { layoutScratchBindings } from "../../../../../public/leadgen/dynamic/r6-p08/scratch-editor";
+import { contentField, localColour, pixels } from "../content/fields";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { spaces, cardSizes, choices, existing, layoutKey, containerBindings } from "./shared";
@@ -29,6 +30,14 @@ export function cardColourBinding(part: "part-card" | "part-group"): Binding {
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-card"),
+  [entry + "/style/gradient-end-colour"]: contentField("02", localColour),
+  [entry + "/style/exact-width"]: contentField("03", pixels(1, 2000)),
+  [entry + "/style/exact-height"]: contentField("04", pixels(1, 2000)),
+  [entry + "/style/border-colour"]: contentField("05", localColour),
+  [entry + "/style/border-edge"]: contentField("06", {
+    absentOption: "All", valueMap: choices({ Left: "left", Right: "right", Top: "top", Bottom: "bottom" }),
+  }),
+  [entry + "/style/border-width"]: contentField("07", pixels(1, 24)),
   ...layoutScratchBindings(entry, "CardPanel", containerBindings(entry, "CardPanel")),
   // content-schema.ts:1901–1910,2019. Faint fill (ghost) has no matching catalogue picture.
   "part-card/style/background": {
@@ -52,7 +61,7 @@ export const bindings: Record<ControlId, Binding> = {
   }),
   // content-schema.ts:2022 and presets.ts:5349–5355
   "part-card/style/inner-space": existing("CardPanel", "props.padding", {
-    absentOption: "Medium", valueMap: choices(spaces),
+    absentOption: "Medium", valueMap: choices({ None: "none", ...spaces }),
   }),
   // content-schema.ts:2018 and presets.ts:5464
   "part-card/style/width": existing("CardPanel", "props.width", {

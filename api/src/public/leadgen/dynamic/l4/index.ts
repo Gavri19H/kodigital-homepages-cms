@@ -3,13 +3,14 @@ import { registerDynCloneStep, registerDynOptionGroup, registerDynSectionField }
 import { buttonLookGroup, group } from "./button-action";
 import { step } from "./clone";
 import { secretGroup } from "./copy-secret";
-import { field } from "./continue-timing";
+import { delayField, field } from "./continue-timing";
 
 export function register(): void {
   registerDynOptionGroup(group);
   registerDynOptionGroup(buttonLookGroup);
   registerDynOptionGroup(secretGroup);
   registerDynSectionField(field);
+  registerDynSectionField(delayField);
   registerDynCloneStep(step);
   registerL4Admin();
 }

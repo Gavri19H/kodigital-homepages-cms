@@ -1,3 +1,4 @@
+import { isFunnelColour } from "../../designs/colour";
 import { THEME_BUTTON_STYLES } from "../../designs/theme";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
@@ -208,7 +209,7 @@ function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefi
     return undefined;
   }
   for (const key of Object.keys(value)) {
-    if (!["look", "sub_line", "letters", "width", "label_weight", "fade"].includes(key) &&
+    if (!["look", "sub_line", "letters", "width", "label_weight", "fade", "disabled_fill"].includes(key) &&
       !Object.hasOwn(buttonPixelLimits, key)) invalid(key, "This setting is unavailable for the button look.");
   }
   const result: ButtonLook = {};
@@ -222,6 +223,10 @@ function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefi
   if (value.label_weight !== undefined) {
     if (value.label_weight === 400 || value.label_weight === 600 || value.label_weight === 700) result.label_weight = value.label_weight;
     else invalid("label_weight", "Choose a label weight.");
+  }
+  if (value.disabled_fill !== undefined) {
+    if (isFunnelColour(value.disabled_fill)) result.disabled_fill = value.disabled_fill;
+    else invalid("disabled_fill", "Choose a theme colour or a custom colour.");
   }
   if (value.fade !== undefined) {
     if (typeof value.fade === "boolean") result.fade = value.fade;

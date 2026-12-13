@@ -4,7 +4,7 @@ import { clearFieldErrors, setFieldError } from "../../../runtime/render";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings } from "../popups-model";
+import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings, type PopupSheet } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -13,6 +13,7 @@ const gate = { when: gateField, op: "eq", value: true } as const;
 
 export interface PopupSection extends LgSectionConfig {
   display_mode?: string;
+  dyn?: { popup_sheet?: PopupSheet };
   lgPopupConditions?: Map<string, LgConditional | undefined>;
   lgPopupOpened?: boolean;
 }
@@ -32,6 +33,7 @@ interface Popup {
   placeholder: Comment;
   host: HTMLElement;
   closeTarget: HTMLElement;
+  sheetExitMs?: number;
   closeButton?: HTMLButtonElement;
   tapOutsideCloses: boolean;
   focus: Element | null;
@@ -115,6 +117,8 @@ const styles = `
 }
 .lg-dyn-popup-closing { animation:lg-dyn-l7-out var(--lg-dyn-motion-ms, ${closeMs}ms) ease-in both; pointer-events:auto; }
 .lg-dyn-popup-closing > [data-lg-section], .lg-dyn-popup-closing > .lg-dyn-popup-backdrop { pointer-events:none; }
+@keyframes lg-dyn-l7-sheet-out { to { transform:translateY(100%); } }
+@keyframes lg-dyn-l7-shade-in { from { opacity:0; } }
 @keyframes lg-dyn-l7-sheet-in { from { transform:translateY(100%); } }
 @keyframes lg-dyn-l7-card-in { from { opacity:0; transform:scale(.96); } }
 @keyframes lg-dyn-l7-out { to { opacity:0; } }
@@ -147,7 +151,7 @@ function dialog(level: number): HTMLElement {
     if (select && active?.host === host && isOpen()) submit(active, select, select.value);
   });
   host.addEventListener("animationend", event => {
-    if (event.target === active?.closeTarget && event.animationName === "lg-dyn-l7-out") finishClose();
+    if (active?.sheetExitMs === undefined && event.target === active?.closeTarget && event.animationName === "lg-dyn-l7-out") finishClose();
   });
   return host;
 }
@@ -192,6 +196,28 @@ function panelStyle(popup: Popup, declarations: string, media?: string): void {
   if (media) style.setAttribute("media", media);
   const section = CSS.escape(popup.section.section_public_id);
   style.textContent = `.lg-dyn-popup-host[role=dialog] > [data-lg-section][data-lg-section-id="${section}"]{${declarations}}`;
+  popup.host.appendChild(style);
+}
+
+// The host is reused, but its children (including these rules) are removed on
+// close. Scope them to the specific sheet so stacked dialogs stay independent.
+function sheetMotion(popup: Popup, sheet: PopupSheet): void {
+  const { backdrop_ms, enter_ms, exit_ms } = sheet;
+  if (backdrop_ms === undefined && enter_ms === undefined && exit_ms === undefined) return;
+  const section = `[data-lg-section-id="${CSS.escape(popup.section.section_public_id)}"]`;
+  const host = `.lg-dyn-popup-host.lg-dyn-popup--sheet:has(> ${section})`;
+  const opened = host + "[data-lg-dyn-popup-open]";
+  const closing = host + ".lg-dyn-popup-closing";
+  let css = "";
+  if (enter_ms !== undefined) css += `${opened} > ${section}{animation-duration:${enter_ms}ms}`;
+  if (backdrop_ms !== undefined) css += `${opened} > .lg-dyn-popup-backdrop{animation:lg-dyn-l7-shade-in ${backdrop_ms}ms ease-out}`;
+  if (exit_ms !== undefined) {
+    css += `${closing}{animation:none}${closing} > ${section}{animation:lg-dyn-l7-sheet-out ${exit_ms}ms ease-in both}` +
+      `${closing} > .lg-dyn-popup-backdrop{animation:lg-dyn-l7-out ${backdrop_ms ?? exit_ms}ms ease-in both}`;
+    popup.sheetExitMs = Math.max(exit_ms, backdrop_ms ?? 0);
+  }
+  const style = document.createElement("style");
+  style.textContent = "@media (prefers-reduced-motion:no-preference){" + css + "}";
   popup.host.appendChild(style);
 }
 
@@ -266,6 +292,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   host.setAttribute("data-lg-dyn-popup-open", "");
   host.setAttribute("aria-label", section.headline || "Pop-up");
   host.hidden = false;
+  if (shape === "sheet" && section.dyn?.popup_sheet) sheetMotion(popup, section.dyn.popup_sheet);
   if (shape !== "toast") {
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";
@@ -495,6 +522,11 @@ export function close(reason: string): void {
   if (reason === "screen" || reason === "replaced" || window.matchMedia?.(reducedMotion).matches) {
     finishClose();
   } else if (starting) {
+    if (popup.sheetExitMs !== undefined) {
+      if (!popup.sheetExitMs) finishClose();
+      else popup.timer = window.setTimeout(finishClose, popup.sheetExitMs);
+      return;
+    }
     // CSSOM serializes the resolved animation duration in seconds.
     const seconds = parseFloat(getComputedStyle(popup.closeTarget).animationDuration);
     popup.timer = window.setTimeout(finishClose, Number.isFinite(seconds) ? seconds * 1000 : closeMs);

@@ -2,7 +2,7 @@ import { liveCalculation, liveText, questionField } from "../../widgets/r6/p03-i
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets";
-import type { EntrySpecPart } from "./shared";
+import { switchSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-number";
@@ -43,6 +43,7 @@ export const part: EntrySpecPart = {
   bindings: {
     [pair]: { kind: "widget", widget: "units", owns: ["props.dyn.units"], covers: [pair, ...Object.keys(rows)], config: { rows } },
     ...std(entry),
+    ...switchSettings(control),
     [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
     [control("shows")]: liveCalculation(control("shows"), "shows"),

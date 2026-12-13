@@ -36,6 +36,10 @@ import { KEYS_R6_P16 } from "./r6-p16";
 import { KEYS_R6_P17 } from "./r6-p17";
 import { KEYS_R7_K2 } from "./r7-k2";
 import { KEYS_R7_K5 } from "./r7-k5";
+import { KEYS_R7_Y2 } from "./r7-y2";
+import { KEYS_FB3_INPUTS } from "./fb3-inputs";
+import { KEYS_FB3_CONTENT } from "./fb3-content";
+import { KEYS_FB3_VISUALS } from "./fb3-visuals";
 
 export type ExecLane = "1"|"2"|"3"|"4"|"5a"|"5b"|"6a"|"6b"|"7a"|"7b"|"8a"|"8b"|"9a"|"9b"|"10";
 
@@ -70,4 +74,8 @@ export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_2, KEYS_5A, KEYS_5B,
   KEYS_R6_P10, KEYS_R6_P11, KEYS_R6_P12, KEYS_R6_P13, KEYS_R6_P14, KEYS_R6_P15, KEYS_R6_P16, KEYS_R6_P17,
   KEYS_R7_K2,
   KEYS_R7_K5,
+  KEYS_R7_Y2,
+  KEYS_FB3_INPUTS,
+  KEYS_FB3_CONTENT,
+  KEYS_FB3_VISUALS,
 ]);

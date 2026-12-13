@@ -6212,7 +6212,7 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (frame.header.brand_name_mode || frame.header.row_height_px ||
+    const customHeader = frame && (framePacks.length || frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
       counter?.total || counter?.start_offset !== undefined || screens.some(s => s.logo_align || s.counter_number || s.back_button === "arrow_only"));

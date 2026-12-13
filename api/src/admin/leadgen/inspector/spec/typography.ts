@@ -16,3 +16,4 @@ export const textWeights = {
   Regular: "regular", "Semi-bold": "semi_bold", Bold: "bold", "Extra bold": "extra_bold", Black: "black",
 };
 export const weightOptions = Object.entries(textWeights).map(([option, stored]) => ({ option, stored }));
+export const bodyWeights = [{ option: "Light", stored: "light" }, ...weightOptions];

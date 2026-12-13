@@ -82,6 +82,13 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
     if (card && (raw.shadow === "none" || raw.shadow === "soft")) look.shadow = raw.shadow;
     else issues.push(invalid("shadow", "Choose None or Soft for the card shadow."));
   }
+  for (const key of ["min_height", "picture_width", "picture_height"] as const) {
+    const px = raw[key];
+    if (px === undefined) continue;
+    const min = key === "min_height" ? 24 : 8;
+    if (card && typeof px === "number" && Number.isInteger(px) && px >= min && px <= 320) look[key] = px;
+    else issues.push(invalid(key, `Enter a whole size from ${min} to 320 pixels.`));
+  }
   if (raw.corner_radius !== undefined) {
     const px = raw.corner_radius;
     if (card && typeof px === "number" && Number.isInteger(px) && px >= 0 && px <= 48) look.corner_radius = px;

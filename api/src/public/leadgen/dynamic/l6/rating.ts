@@ -208,6 +208,19 @@ function square(fill: "full" | "half", inkRole: FunnelColour, animated: boolean)
     `<svg width="50%" height="50%" viewBox="0 0 14 14" style="position:relative" aria-hidden="true"><path d="${STAR_PATH}" fill="${ink}"/></svg></span>`;
 }
 
+// Reviews can draw the same star path without a tile. Retain fractional scores.
+export function unboxedStars(stars: number, colour: FunnelColour): string {
+  const shapes = Array.from({ length: Math.ceil(stars) }, (_, i) => {
+    const half = i >= Math.floor(stars);
+    const path = (fill: string) => `<path d="${STAR_PATH}" fill="${fill}"/>`;
+    return `<svg data-lg-rating-star="${half ? "half" : "full"}" aria-hidden="true" width="1em" height="1em" viewBox="0 0 14 14">` +
+      (half ? path(role("border", "border")) + '<svg width="7" height="14" overflow="hidden">' : "") +
+      path(starColour(colour)) + (half ? "</svg>" : "") + "</svg>";
+  });
+  return `<span data-lg-rating-stars role="img" aria-label="${stars} out of 5 stars" style="display:inline-flex;flex:none;gap:2px">` +
+    shapes.join("") + "</span>";
+}
+
 function starSquares(stars: number, colour: FunnelColour, animated: boolean): string {
   const full = Math.floor(stars);
   const squares = Array.from({ length: full }, () => square("full", colour, animated));

@@ -4,6 +4,7 @@ import { ACTION_APPLY_PRICE_LIST, DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../..
 import type { applyExtraList } from "./offer";
 import type { buildPurchaseProps, mountPayment, paymentState, PaymentSuccess, recordPurchase } from "./pay";
 import type { CheckoutProps } from "./plans";
+import { decideAddon, storedAddonValues, type AddonValues, type AddonValueSettings } from "../addon-value";
 import { saleEnd, type productPrice, type OfferAnswer, type OfferCurrency, type OfferPriceList, type OfferProduct } from "./price";
 
 declare const window: Window & { [DYN_READY_GLOBAL]?: Record<string, unknown> };
@@ -15,9 +16,10 @@ type Mode = "buy" | "one_tap";
 type Facts = Record<string, unknown>;
 type Pending = {
   quote: string; sectionIndex: number; pageEnd?: number; mode?: Mode; planId?: string; offerId?: string; planKey?: string;
-  facts?: Facts; selection?: Facts;
+  facts?: Facts; selection?: Facts; addonPart?: string;
 };
 type Progress = {
+  addonValues?: AddonValues;
   sectionIndex?: number; history: number[]; transactionIds: string[];
   mode?: Mode; selection?: Facts; primaryCharge?: Charge;
 };
@@ -234,6 +236,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       plan_type: hasPurchased ? planType : selectedPlanType, first_purchase: firstPurchase,
       payment_method: paymentMethod, card_funding: cardFunding,
       predicted_value: predictedValue ?? latestAmount, payment_error: services.state.lastError,
+      ...(purchase?.addonValues?.final !== undefined && { final_predicted_value: purchase.addonValues.final }),
     };
     const ids: string[] = [];
     const keys = Object.keys(values);
@@ -313,6 +316,35 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (possible.size === 1) return Array.from(possible)[0];
   }
 
+  // Snapshot unrounded inputs once, with the primary receipt's plan and card
+  // facts in scope. Add-on receipts will replace the current payment facts.
+  function snapshotValues(record: Purchase): void {
+    const offers: AddonValues["offers"] = [];
+    let published = false;
+    for (const section of engine.config.sections) {
+      for (const part of section.components) {
+        if (part.type !== "Checkout") continue;
+        const props = part.props as Partial<CheckoutProps> & AddonValueSettings;
+        const id = (part as { dyn_id?: string }).dyn_id;
+        if (!id || props.mode !== "one_tap" || (!props.value_multiplier && !props.final_value_base)) continue;
+        const offer: AddonValues["offers"][number] = { id: section.section_public_id + ":" + id, multiplier: props.value_multiplier };
+        const ref = props.final_value_base;
+        if (ref) {
+          if (!published) {
+            publish();
+            published = true;
+          }
+          try {
+            const raw = "num" in ref ? ref.num : runtime.vars(ref.var) ?? window[DYN_READY_GLOBAL]?.[ref.var];
+            if (typeof raw === "number" && Number.isFinite(raw)) offer.base = raw;
+          } catch { /* An unavailable calculation must never interrupt payment. */ }
+        }
+        offers.push(offer);
+      }
+    }
+    if (offers.some(offer => offer.base !== undefined)) record.addonValues = { offers };
+  }
+
   function paid(): void {
     const receipt = services.state.purchase;
     if (receipt && services.state.lastError === undefined) {
@@ -333,8 +365,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       const charge = mode === "one_tap" ? primaryCharge() : undefined;
       purchase = {
         ...receipt, sectionIndex, history: purchase?.history ?? [], transactionIds, mode, selection: selected,
+        ...((mode === "one_tap" || !newCharge) && purchase?.addonValues && {
+          addonValues: purchase.addonValues,
+        }),
         primaryCharge: charge && { transactionId: charge.transactionId, amount: charge.amount, currency: charge.currency },
       };
+      if (newCharge && mode === "buy") snapshotValues(purchase);
+      if (newCharge && pending?.addonPart) decideAddon(purchase.addonValues, pending.addonPart, true);
       onReload = undefined;
       persistPurchase(purchase, newCharge);
       if (pending) clearPending(pending);
@@ -367,6 +404,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         transactionIds: Array.isArray(saved.transactionIds) ? saved.transactionIds : [saved.transactionId],
         selection,
       };
+      if (purchase.addonValues) {
+        purchase.addonValues = storedAddonValues(purchase.addonValues);
+        // Restore a completed value silently. Only the live decision announces it.
+        if (purchase.addonValues?.final !== undefined) {
+          (window[DYN_READY_GLOBAL] ??= {})["ready:final_predicted_value"] = purchase.addonValues.final;
+        }
+      }
       if (memory?.save) persistPurchase(purchase);
     }
     services.state.subscribers.add(paid);
@@ -566,6 +610,10 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       const list = req.priceListId && state.answer?.price_lists.find(list => list.id === req.priceListId)?.key;
       const selected = req.mode === "buy" ? selection(state.answer, product, list) : currentSelection();
       const pending: Pending = { quote, sectionIndex, offerId: req.offerId, planId: req.planId, planKey: req.productKey, mode: req.mode, facts, selection: selected };
+      if (req.mode === "one_tap" && purchase?.addonValues) {
+        const part = args[0].closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
+        if (part) pending.addonPart = engine.config.sections[sectionIndex]!.section_public_id + ":" + part;
+      }
       args[1] = { ...hostRuntime, payment: { mount(el, request, callbacks) {
         mounted = pending;
         if (engine.sectionEl(sectionIndex)?.hidden === false) pending.pageEnd = services.pageEnd(sectionIndex);
@@ -663,6 +711,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   };
   return {
     boot, enter, back, observe, mount,
+    decline(index: number, part?: string) {
+      if (!part || !purchase?.addonValues || purchase.addonValues.final !== undefined) return;
+      decideAddon(purchase.addonValues, engine.config.sections[index]!.section_public_id + ":" + part, false);
+      if (purchase.addonValues.final === undefined) return;
+      persistPurchase(purchase);
+      publish();
+    },
     leave(index: number) {
       rememberPaymentPage();
       restoredPaymentPage();

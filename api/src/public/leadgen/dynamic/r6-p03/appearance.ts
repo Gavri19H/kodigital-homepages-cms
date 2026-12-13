@@ -1,4 +1,4 @@
-import { FUNNEL_TOKEN_ROLES, ownColourHex, type FunnelColour } from "../../designs/colour";
+import { funnelColourCss, isFunnelColour, FUNNEL_TOKEN_ROLES, ownColourHex, type FunnelColour } from "../../designs/colour";
 
 export const fieldLooks = ["label_above", "label_inside", "box", "underline"] as const;
 // The part types whose props.dyn.field_appearance P03 validates and draws (P04 owns the group's other types).
@@ -7,6 +7,9 @@ export const p03FieldTypes: readonly string[] = [...textInputs, "NumberInputQues
 export type Appearance = {
   look?: typeof fieldLooks[number]; icon_colour?: string; live_line_icon?: string;
   underline_weight?: number; underline_colour?: FunnelColour;
+  box_fill?: FunnelColour; box_height?: number; box_radius?: number; border_width?: number; border_colour?: FunnelColour; border_opacity?: number;
+  label_size?: number; label_weight?: number; label_colour?: FunnelColour;
+  switch_size?: number; switch_weight?: number; switch_fill?: FunnelColour; switch_active?: FunnelColour;
   unit_position?: "beside" | "below"; unit_size?: number; unit_colour?: FunnelColour;
 };
 
@@ -82,4 +85,49 @@ function iconCss(role: string, ink: string): string {
 ${marker} :is(.lg-range-handle,.lg-range-radial-handle) { background:${ink} !important }
 ${marker} :is(.lg-range-stepper-btn,.lg-range-currency,.lg-range-handle svg) { color:${ink} }
 `;
+}
+
+// Studio also renders unsaved records. Only bounded dimensions and allowlisted
+// colours can reach the dynamic page sheet, even before server validation.
+export function whole(n: unknown, min: number, max: number): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+}
+
+export function textWeight(n: unknown): n is number {
+  return n === 400 || n === 500 || n === 600 || n === 700;
+}
+
+function typeCss(size: unknown, weight: unknown) {
+  return (whole(size, 8, 48) ? `font-size:${size}px!important;` : "") +
+    (textWeight(weight) ? `font-weight:${weight}!important;` : "");
+}
+
+export function inputCss(root: string, style: Record<string, unknown>): string {
+  // Outrank boxedFieldCss even when the visitor loads that pack last.
+  const input = ".lg-input[data-lg-input]" + root;
+  const { box_fill, box_radius, border_width, border_colour, border_opacity, label_colour } = style;
+  let box = isFunnelColour(box_fill) ? `background-color:${funnelColourCss(box_fill)}!important;` : "";
+  if (whole(style.box_height, 32, 320)) box += `height:${style.box_height}px!important;min-height:0!important;`;
+  if (whole(box_radius, 0, 64)) box += `border-radius:${box_radius}px!important;`;
+  if (whole(border_width, 0, 12)) box += `border-style:solid!important;border-width:${border_width}px!important;`;
+  let css = box ? `${input}{box-sizing:border-box;${box}}` : "";
+  const border = isFunnelColour(border_colour) ? funnelColourCss(border_colour) : "var(--lg-field-border,var(--lg-border))";
+  if (isFunnelColour(border_colour) || whole(border_opacity, 0, 100)) {
+    const ink = whole(border_opacity, 0, 100) ? `color-mix(in srgb,${border} ${border_opacity}%,transparent)` : border;
+    css += `${input}:not(:focus):not([aria-invalid="true"]){border-color:${ink}!important}`;
+  }
+  const label = typeCss(style.label_size, style.label_weight) +
+    (isFunnelColour(label_colour) ? `color:${funnelColourCss(label_colour)}!important` : "");
+  if (label) css += `.lg-field-boxed:has(${input}) > .lg-label{${label}}`;
+  return css;
+}
+
+export function switchCss(root: string, style: Record<string, unknown>): string {
+  const { switch_fill, switch_active } = style;
+  const toggle = root + " + .l2-number [data-l2-units]:not([data-l2-units=text_links])";
+  const base = typeCss(style.switch_size, style.switch_weight) +
+    (isFunnelColour(switch_fill) ? `background:${funnelColourCss(switch_fill)}!important` : "");
+  let css = base ? `${toggle}{${base}}` : "";
+  if (isFunnelColour(switch_active)) css += `${toggle} [data-l2-unit][aria-pressed=true]{background:${funnelColourCss(switch_active)}!important}`;
+  return css;
 }

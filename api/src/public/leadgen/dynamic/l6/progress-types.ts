@@ -7,6 +7,8 @@ export type ProgressSettings = {
   sections?: { segments: ProgressSegment[]; hide_on: string[]; hide_unmapped: boolean; count_current?: boolean };
   counter?: {
     hide_on: string[];
+    // No named steps. Older Counter + bar settings used hide_on for the whole row.
+    bar_hide_on?: string[];
     place?: "header";
     format?: "number" | "step_words";
     side?: "left" | "right";
@@ -46,4 +48,14 @@ export function headerCount(counter: ProgressSettings["counter"], step: number, 
   const offset = counter.start_offset ?? 0;
   const total = counter.total ?? Math.max(count + offset, number ?? 1);
   return { current: Math.min(number ?? step + offset, total), total };
+}
+
+// Preserve the combined row on legacy screens. Named steps have their own
+// hide list. A header counter must survive when only its separate bar hides.
+export function progressVisibility(settings: ProgressSettings | undefined, screen: string) {
+  const counter = settings?.counter;
+  const hideCount = counter?.hide_on.includes(screen) ?? false;
+  const barScreens = settings?.sections?.hide_on ?? counter?.bar_hide_on;
+  const hideBar = barScreens ? barScreens.includes(screen) : hideCount;
+  return { hideCount, hideBar, hideRow: hideBar && (hideCount || counter?.place === "header" && !!counter.format) };
 }

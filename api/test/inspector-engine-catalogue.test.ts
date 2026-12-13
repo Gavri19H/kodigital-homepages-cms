@@ -39,7 +39,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R5-A4: owner-approved "Circle side" row + its note on Choice and Multi-select (2026-12-10): +2 notes, +2 new controls.
   // R7-K4 adds a relative date hint and the answer media group on Picture answers.
   // R7-K6 turns two layout notes into controls (Card colour on Group, On phones on Columns): -2 notes.
-  expect(notes).toHaveLength(878);
+  // R7 V1 documents the additional signal icons.
+  // R7 V3 explains when the separate final value becomes available.
+  expect(notes).toHaveLength(880);
   expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   const groups = nodes.filter(c => c.t === "group");
@@ -58,12 +60,23 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7-INT: the slices together add 66 controls (63 new-marked) to the approved catalogue.
   // R7 X2 adds two text settings, thirteen shared badge settings and one end marker colour.
   // R7-X3 adds Corner radius on three answer parts and Compare-at price on Add-on offer.
-  expect(controls).toHaveLength(3475);
+  // R7 Y2 adds desktop picture height, exact group gap and three add-on display controls.
+  // R7 V1 adds 42 opt-in question, button and pop-up controls.
+  // R7 V2 adds a Button pulse period, 20 rank colours and 24 other local overrides.
+  // R7 V3 adds 15 chart and loader settings and 9 add-on settings.
+  expect(controls).toHaveLength(3591);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(514);
+  expect(added).toHaveLength(630);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
+    "part-button/style/disabled-fill", "part-number/style/switch-order", "screen-settings/look/sheet-font",
+    "part-button/animation/pulse-period", "part-reviews/style/more-style/star-colour",
+    "part-ring-loader/style/exact-number-size", "part-line-chart/content/fixed-bottom-labels",
+    "part-bars-chart/style/gradient-inside-each-bar", "part-loading-steps/style/bar-end-colour",
+    "part-addon-offer/action/value-multiplier-if-bought", "part-addon-offer/action/finalize-here-from-raw-plan-value",
     "part-choice/style/corner-radius", "part-picture-answers/style/corner-radius",
     "part-multi-select/style/corner-radius", "part-addon-offer/content/compare-at-price",
+    "part-picture/style/height-on-desktop", "part-group/style/exact-gap",
+    "part-addon-offer/style/badge-colour", "part-addon-offer/style/badge-text-colour", "part-addon-offer/style/whole-amounts",
   ]));
   expect(controls.filter(c => c.label === "")).toHaveLength(58);
 }
@@ -132,13 +145,46 @@ function changeLabel(file: string, before: string, after: string): void {
   writeFileSync(file, updated);
 }
 
+// Extend the staged expectation in place. The order, metadata and options of every
+// pre-existing row must still match exactly, including the nested settings.
+function withContentAdditions(control: CatalogueControl): CatalogueControl {
+  const { id } = control;
+  const choice = id.endsWith("/animation/how-it-appears") &&
+    !/^part-(answer-toast|popup|exit-offer|create-account)\//.test(id) && control.options?.some(o => o.label === "Fade up")
+    ? [3, "Fade down"] as const
+    : ["part-text/style/weight", "part-trust/style/weight"].includes(id) ? [1, "Light"] as const
+    : id === "part-card/style/inner-space" ? [0, "None"] as const
+    : id === "part-slides/style/move-between-slides-with" ? [1, "Progress dashes"] as const : undefined;
+  if (choice && control.options && !control.options.some(o => o.label === choice[1])) {
+    const options = [...control.options];
+    options.splice(choice[0], 0, { label: choice[1], isNew: choice[1] === "Progress dashes" });
+    return { ...control, options };
+  }
+  if (!control.items) return control;
+  const items = [...control.items];
+  function row(label: string, ...choices: string[]): CatalogueControl {
+    return { id: id + "/" + label.toLowerCase().replaceAll(" ", "-"), label, groupPath: [control.label],
+      tab: control.tab, isNew: true, ...(choices.length
+        ? { t: "chips" as const, drawn: choices[0], options: choices.map(label => ({ label, isNew: false })) }
+        : { t: "color" as const, drawn: "Automatic", swatch: "#FFFFFF" }) };
+  }
+  if (/^part-(card|group|columns|grid)\/content\/settings-for-the-chosen-way$/.test(id) &&
+      !items.some(item => item.label === "Rank 1 colour")) {
+    items.splice(5, 0, ...[1, 2, 3, 4, 5].map(i => row("Rank " + i + " colour")));
+  }
+  if (id === "part-reviews/style/more-style" && !items.some(item => item.label === "Star colour")) {
+    items.splice(2, 0, row("Star colour"), row("Star position", "Separate row", "Beside name"), row("Star style", "Boxed", "Unboxed"));
+  }
+  return { ...control, items };
+}
+
 describe.skipIf(stagedSpecs === undefined && !readable(specsDir))("approved catalogue sources", () => {
   it("reproduces the shipped bytes and hashes all nine chapters in load order", () => {
     const { entries, sha, text } = generateCatalogue(specsDir);
     assertCatalogue(entries);
     if (specsDir !== approvedDir && readable(approvedDir)) {
       // The pending additions must preserve every approved row in its original order.
-      const approved = generateCatalogue(approvedDir).entries;
+      const approved = generateCatalogue(approvedDir).entries.map(entry => ({ ...entry, controls: entry.controls.map(withContentAdditions) }));
       const ids = new Set(approved.flatMap(entry => entry.controls.map(control => control.id)));
       expect(entries.map(entry => ({ ...entry, controls: entry.controls.filter(control => ids.has(control.id)) }))).toEqual(approved);
     }

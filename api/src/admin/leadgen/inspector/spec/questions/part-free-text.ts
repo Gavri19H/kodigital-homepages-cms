@@ -2,7 +2,7 @@ import { fieldLook, questionField } from "../../widgets/r6/p03-ids";
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
-import type { EntrySpecPart } from "./shared";
+import { boxSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-free-text";
@@ -29,6 +29,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    ...boxSettings(control),
     [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
     [control("allowed")]: {

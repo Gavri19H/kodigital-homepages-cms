@@ -1,6 +1,6 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
-import { cardBinding, chartField as authoredField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
+import { visualSettings, cardBinding, chartField as authoredField, chartWidget, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -83,6 +83,18 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    ...visualSettings(entry, {
+      "content/point-unit": { absentOption: "" },
+      "content/fixed-bottom-labels": { absentOption: "" },
+      "style/smooth-through-evenly-spaced-values": { presence: { on: true } },
+      "style/middle-colour": { colour: "theme-role", absentOption: "Blend start and end" },
+      "style/fill-start-colour": { colour: "theme-role", absentOption: "Theme: Fill" },
+      "style/fill-end-colour": { colour: "theme-role", absentOption: "Theme: Fill" },
+      "style/point-tag-colour": { colour: "theme-role", absentOption: "Theme: Highlight" },
+      "style/running-value-position": { absentOption: "Follow dot", valueMap: [{ option: "Below chart", stored: "below" }] },
+      "style/running-value-size": { absentOption: "", number: { min: 8, max: 128, step: 1 } },
+      "animation/hide-running-value-after": { absentOption: "", number: { min: 0.1, max: 120, step: 0.1 } },
+    }),
     // dynamic/l6/visual-model.ts:198–216,400–401 accepts a literal number or a picked, optionally formatted value.
     [start]: valueRef(start, "props.start"),
     [end]: valueRef(end, "props.end"),

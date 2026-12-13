@@ -362,7 +362,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const add = host.querySelector<HTMLElement>("[data-l9-add]");
     const skip = host.querySelector<HTMLElement>("[data-l9-skip]");
     if (!add || !skip || !addonPicker.answer) return;
-    renderPlans(host, props, addonPicker, variantLabel, format, { ...planOptions, preserveControlsBefore: add });
+    renderPlans(host, props, addonPicker, variantLabel, format, { ...planOptions, preserveControlsBefore: props.addon_look?.skip_position === "above" ? skip : add });
     add.textContent = formatLabel(props.texts?.button, "Add to my plan");
     skip.textContent = formatLabel(props.texts?.skip, "No thanks");
   }
@@ -539,7 +539,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       addon.render(host, { ...props, texts }, state!, picker, addons.products, addons.picked, price ?? undefined,
         runtime, engine, format, current, once, facts, receivedAt, index, {
           renderPlans: (el, settings, plans, label, format) => renderPlans(el, settings, plans, label, format, planOptions),
-          mountPayment: mount, allowNext: () => payment.allowAddon(host),
+          mountPayment: mount, allowNext: () => payment.allowAddon(host), decline: () => guards?.decline(index, host.dataset.lgDynId),
         });
     }
   }

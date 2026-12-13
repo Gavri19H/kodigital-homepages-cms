@@ -12,6 +12,10 @@ export const buttonGate = {
       { option: "When a part finishes", stored: { mode: "visual", after: "unlock" } },
     ],
   },
+  delay: {
+    kind: "scalar", owner: "section", path: "dyn.continue_delay_s", key: "existing:dyn.continue_delay_s (l4/continue-timing.ts)",
+    absentOption: "", pruneEmpty: true, number: { min: 0, max: 120, step: 0.1 },
+  },
   whichPart: {
     kind: "scalar", owner: "section", path: "continue_timing.part", key: "K5b-43", absentOption: "",
   },

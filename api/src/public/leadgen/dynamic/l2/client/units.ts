@@ -8,7 +8,7 @@ import { indexQuestions } from "../../l1/client/resolve";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
 import { CHOICE_UNITS_KEY, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "../shared/types";
 import {
-  convertNumbersInText, fromStored, roundToStep, startUnit, toExact, UNIT_CHOSEN_PREFIX, UNIT_EXACT_PREFIX, unitLabels, unitName, type Unit,
+  convertNumbersInText, fromStored, splitHeight, switchLabel, switchUnits, roundToStep, startUnit, toExact, UNIT_CHOSEN_PREFIX, UNIT_EXACT_PREFIX, unitLabels, unitName, type Unit,
 } from "../shared/units-math";
 
 declare const window: Window & {
@@ -98,18 +98,18 @@ function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Un
   if (toggle) mark(toggle, "units", textLinks ? "text_links" : "");
   if (textLinks) installTextLinkStyle();
   let current: Unit;
-  const buttons = toggle ? (["a", "b"] as const).map(unit => {
+  const buttons = toggle ? switchUnits(units).map((unit, index) => {
     const button = element("button");
     button.type = "button";
     mark(button, "unit", unit);
-    button.textContent = compact && unit === "b" ? "ft" : labels[unit];
+    button.textContent = switchLabel(units, labels, unit, compact);
     button.addEventListener("click", () => {
       if (current === unit) return;
       window.removeEventListener(EVENT_DYN_VARS, byCountry);
       select(unit, true);
       clicked?.();
     });
-    if (textLinks && unit === "b") toggle.append(" · ");
+    if (textLinks && index > 0) toggle.append(" · ");
     toggle.append(button);
     return button;
   }) : [];
@@ -265,8 +265,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   });
 
   function show(unit: Unit): void {
-    const label = labels[unit];
-    const split = units.pair === "cm_ftin" && unit === "b";
+    const label = units.height_input === "inches" && unit === "b" ? "in" : labels[unit];
+    const split = splitHeight(units) && unit === "b";
     row.textContent = "";
     proxies = (split ? ["ft", "in"] : [label]).map(part => {
       const proxy = element("input");

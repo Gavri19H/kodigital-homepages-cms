@@ -38,6 +38,10 @@ import { KEYS_R6_P16 } from "../src/public/leadgen/dynamic/keys/r6-p16";
 import { KEYS_R6_P17 } from "../src/public/leadgen/dynamic/keys/r6-p17";
 import { KEYS_R7_K2 } from "../src/public/leadgen/dynamic/keys/r7-k2";
 import { KEYS_R7_K5 } from "../src/public/leadgen/dynamic/keys/r7-k5";
+import { KEYS_R7_Y2 } from "../src/public/leadgen/dynamic/keys/r7-y2";
+import { KEYS_FB3_INPUTS } from "../src/public/leadgen/dynamic/keys/fb3-inputs";
+import { KEYS_FB3_CONTENT } from "../src/public/leadgen/dynamic/keys/fb3-content";
+import { KEYS_FB3_VISUALS } from "../src/public/leadgen/dynamic/keys/fb3-visuals";
 
 // contract fn-outline "Hidden on this screen", L2-41: lane 2's keys file joins the registry first.
 const lanes = [
@@ -62,7 +66,10 @@ it("concatenates all eleven lane arrays in lane order, then the R6 and R7 slice 
   for (const [owner, keys] of lanes) expect(Array.isArray(keys), owner).toBe(true);
   for (const keys of r6) expect(Array.isArray(keys)).toBe(true);
   expect(KEYS_R7_K5.map(key => key.id)).toEqual(["KR7-K5-01", "KR7-K5-02", "KR7-K5-03", "KR7-K5-04"]);
-  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat(), ...KEYS_R7_K2, ...KEYS_R7_K5]);
+  expect(KEYS_R7_Y2.map(key => key.id)).toEqual(["KR7-Y2-01", "KR7-Y2-02", "KR7-Y2-03", "KR7-Y2-04"]);
+  expect(KEYS_FB3_VISUALS.map(key => key.id)).toEqual(Array.from({ length: 24 }, (_, i) => "KFB3-V-" + String(i + 1).padStart(2, "0")));
+  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat(), ...KEYS_R7_K2, ...KEYS_R7_K5, ...KEYS_R7_Y2,
+    ...KEYS_FB3_INPUTS, ...KEYS_FB3_CONTENT, ...KEYS_FB3_VISUALS]);
 });
 
 it("assigns each key to the lane that exports it", () => {

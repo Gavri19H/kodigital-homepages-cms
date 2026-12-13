@@ -68,3 +68,7 @@ export function sectionTiming(section: { continue_timing?: unknown; dyn?: { cont
   }
   return direct;
 }
+
+export function revealDelay(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value * 10) && value >= 0 && value <= 120 ? value : undefined;
+}

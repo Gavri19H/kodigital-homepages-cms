@@ -1,3 +1,4 @@
+import { contentField, localColour, pixels } from "../content/fields";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { slideChange, choices, displayField, layoutKey } from "./shared";
@@ -16,6 +17,11 @@ const finish = entry + "/action/when-the-slides-finish";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-slides"),
+  [entry + "/style/tab-track-colour"]: contentField("20", localColour),
+  [entry + "/style/tab-track-border"]: contentField("21", {
+    absentOption: "Theme", valueMap: choices({ None: "none" }),
+  }),
+  [entry + "/animation/fade-rise"]: contentField("22", pixels(0, 200)),
   [move]: layoutWidget(move, "r6-p07", "move", ["show_as", "display_details"]),
   [round]: layoutWidget(round, "r6-p07-3", "round", ["show_as.scroll_s"]),
   [times]: layoutWidget(times, "r6-p07-3", "times", ["show_as.times"]),
@@ -52,7 +58,7 @@ export const bindings: Record<ControlId, Binding> = {
   "part-slides/content/continue-label-on-the-last-slide": displayField("props.dyn.show_as.last_label", { absentOption: "" }),
   // dynamic/l3/options.ts:461–463 and dynamic/l3/client/slides.ts:81. An explicit dots also opens as Dots.
   "part-slides/style/move-between-slides-with": displayField("props.dyn.show_as.nav", {
-    absentOption: "Dots", valueMap: choices({ Dots: "dots", Tabs: "tabs", Arrows: "arrows", "Swipe only": "swipe" }),
+    absentOption: "Dots", valueMap: choices({ Dots: "dots", "Progress dashes": "dashes", Tabs: "tabs", Arrows: "arrows", "Swipe only": "swipe" }),
   }),
   // dynamic/l3/options.ts:464,470–472,465
   "part-slides/style/next-slide-peeks-in": displayField("props.dyn.show_as.peek"),

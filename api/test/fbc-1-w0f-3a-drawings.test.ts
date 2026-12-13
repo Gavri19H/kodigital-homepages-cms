@@ -53,6 +53,7 @@ describe("shipped catalogue control drawings", () => {
       ["part-choice/style/picked-answer-colour", "Theme: Brand", "#A00101"],
       ["part-choice/style/more-style/icon-colour", "Theme: Brand", "#A00101"],
       ["part-choice/style/more-style/answer-text-colour", "Theme: Text", "#FFFFFF"],
+      ["part-button/style/disabled-fill", "Theme", "#F9B3B0"],
       ["part-button/style/colour", "Theme: Button", "#A00101"],
     ]);
   });

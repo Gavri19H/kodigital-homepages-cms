@@ -1626,6 +1626,8 @@ function paintedForInlineKey(spec: KeySpec, value: unknown): SweepPage {
 
 function paintedForRecordKey(spec: KeySpec, value: unknown): SweepPage {
   const record = setDotted(SWEEP_RECORD_BASE() as unknown as Record<string, unknown>, spec.key, value);
+  // Two Inter defaults would hide the effect of linking the two styles.
+  if (spec.key === "typography.body_follows_heading") setDotted(record, "typography.headline_font", "Roboto");
   let nodes: LeadgenComponentNode[] | undefined;
   if (spec.key === "controls.field_label") nodes = PROBE_NODES;
   // contract theme-fonts#N4, L8a-10
@@ -1955,10 +1957,10 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       field_defaults: 4, // contract dead-controls guard, L8a-INT6-1
       palette: 14,
       scales: 3,
-      typography: 4,
+      typography: 5,
     });
     // FULL-Y3: 46 -> 57 with the 11 C-34 inline dyn keys.
-    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(59); // contract dead-controls guard, L8a-INT6-1
+    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(60); // contract dead-controls guard, L8a-INT6-1
     // The one member deliberately not a key is still DECLARED and still has
     // exactly one legal value — if `version` ever widens, this fails.
     expect(THEME_JSON_NON_KEYS.map((n) => n.member)).toEqual(["version"]);
@@ -1990,11 +1992,11 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       spacing: 1,
       // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
       // FULL-Z2 (ruling C-35): 9 -> 10 with typography.size (Fonts › Body text size).
-      typography: 10, // contract theme-fonts#A4, L8a-10
+      typography: 11, // contract theme-fonts#A4, L8a-10
     });
     // FULL-Y3: 42 -> 52 with the 10 record button_defaults keys.
     // FULL-Z2: 52 -> 63 with the 11 record card_defaults / scales / typography.size keys.
-    expect(RECORD_KEYS.length).toBe(65 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
+    expect(RECORD_KEYS.length).toBe(66 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
     // FULL-Z2: each new key is in the swept record universe (never exempt), with at least two probe values, so the
     // "THEME RECORDS — the classic record fields paint a visible element" leg proves it moves a visible paint.
     const z2Keys = [
@@ -2018,7 +2020,10 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
     // FULL-Y3: 88 -> 109 = +11 inline dyn (C-34) +10 record button_defaults (FULL-X3 3b).
     // FULL-Z2: 109 -> 120 = +11 record card_defaults (8) / scales (2) / typography.size (1), ruling C-35.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(124 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    for (const keys of [INLINE_KEYS, RECORD_KEYS]) {
+      expect(new Set(keys.find(k => k.key === "typography.body_follows_heading")?.values)).toEqual(new Set([false, true]));
+    }
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(126 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -2090,7 +2095,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // classic record leg).
     // K1 adds hover and swatches on both theme paths, plus two progress label controls.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
-    expect(ENUMERATED_TOTAL).toBe(207 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    expect(ENUMERATED_TOTAL).toBe(209 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -3524,7 +3529,20 @@ describe("R2 P8-3 F6 — a control moves the element its OWN LABEL names (the MI
     expect(carriedWithoutControl.sort()).toEqual([ // contract dead-controls guard, L8a-INT6-1
       "field_defaults.focus_role", "field_defaults.label", "field_defaults.look",
     ]);
+    // The v2 Body font picker links whole-page typography. Compare every
+    // visible coordinate with an explicit body choice for two heading fonts.
+    const linkedKey = "typography.body_follows_heading";
+    expect(CATALOGUE.find(e => e.id === "theme-fonts")?.controls.find(c => c.id === "theme-fonts/fonts/body-font")?.label)
+      .toBe("Body font");
+    for (const display of ["roboto", "lexend"] as const) {
+      const page = (body: "roboto" | "lexend" | "poppins", linked?: boolean) => visibleFingerprint(sweepPage({
+        theme: { version: 1, typography: { display, body, body_follows_heading: linked } },
+      }));
+      expect(page("poppins", true)).toBe(page(display));
+      expect(page("poppins", true)).not.toBe(page("poppins", false));
+    }
     const accounted = new Set<string>([
+      linkedKey,
       ...LABEL_TARGET_KEYS.map((k) => k.key),
       ...LABEL_TARGET_OUT_OF_COVERAGE.map((o) => o.key),
       ...ROLE_PAGES.filter((p) => p.unreachable !== undefined).map((p) => `palette.${p.role}`),

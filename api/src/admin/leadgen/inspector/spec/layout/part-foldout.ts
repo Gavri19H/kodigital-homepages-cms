@@ -1,3 +1,4 @@
+import { contentField, exactSize, localWeight } from "../content/fields";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { choices, displayField, layoutKey } from "./shared";
@@ -7,6 +8,8 @@ export const entry = "part-foldout";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-foldout"),
+  [entry + "/style/exact-title-size"]: contentField("23", exactSize),
+  [entry + "/style/title-weight"]: contentField("24", localWeight),
   [entry + "/style/title-size"]: {
     ...displayField("props.dyn.display_details.title_size", {
       absentOption: "Medium", valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),

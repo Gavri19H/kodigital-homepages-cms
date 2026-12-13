@@ -7,10 +7,10 @@ declare const window: Window & { __LG_DYN__?: LgDynRuntime };
 // releases Continue or moves on). This pack only styles fold-out titles and lines.
 const hooks: Partial<LgDynHooks> = {
   decorateComponent(comp) {
-    const node = comp as typeof comp & { dyn?: { display_details?: { title_size?: string; line_colour?: string } } };
+    const node = comp as typeof comp & { dyn?: { display_details?: { title_size_px?: number; title_weight?: string; title_size?: string; line_colour?: string } } };
     const settings = node.dyn?.display_details;
     if (!settings) return;
-    if ((settings.title_size || settings.line_colour) && !document.getElementById("lg-fold-details")) {
+    if ((settings.title_size || settings.title_size_px || settings.title_weight || settings.line_colour) && !document.getElementById("lg-fold-details")) {
       const style = document.createElement("style");
       style.id = "lg-fold-details";
       style.textContent = foldStyle;

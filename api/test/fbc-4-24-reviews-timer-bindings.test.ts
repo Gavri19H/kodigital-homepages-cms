@@ -35,7 +35,7 @@ const reviewsNode = (): Part => ({ type: "Reviews", question_id: "reviews", prop
 const timerNode = (props: Record<string, unknown> = {}): Part =>
   ({ type: "Timer", question_id: "offer_timer", props: { timer_id: "t1", ...props } });
 const entries = [
-  { entry: "part-reviews", type: "Reviews", node: reviewsNode, count: 40 },
+  { entry: "part-reviews", type: "Reviews", node: reviewsNode, count: 43 },
   { entry: "part-timer", type: "Timer", node: timerNode, count: 36 },
 ];
 const timerScalars: Record<string, { key: string; path: string; absent: string; options: Record<string, string> }> = {

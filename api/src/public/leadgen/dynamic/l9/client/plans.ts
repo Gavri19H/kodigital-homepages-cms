@@ -29,6 +29,8 @@ export type CheckoutProps = {
     crossed?: string;
     crossed_colour?: FunnelColour;
     badge_colour?: FunnelColour;
+    badge_text_colour?: FunnelColour;
+    hide_zero_decimals?: true;
     plans_in?: "together" | "one_by_one";
   };
   products?: string[];
@@ -99,7 +101,9 @@ export function renderPlans(
   const products = shownPlans(answer.products, props);
   const picked = pickedProduct(products, props, variantLabel, chosenPlan(state));
   const items = keyedValues(props.items);
-  const money = (cents: number) => formatMoney(cents, answer.currency);
+  const addon = props.mode === "one_tap";
+  const cardLook = props.plan_cards_look;
+  const money = (cents: number) => formatMoney(cents, answer.currency, addon && cardLook?.hide_zero_decimals);
   const extra = extraFor(props);
   const look = host.dataset.l9Look;
   const badgeLook = props.plan_cards_look?.badge_look;
@@ -109,7 +113,6 @@ export function renderPlans(
   if (unpickedColour) host.setAttribute("data-l9-unpicked-badge-colour", unpickedColour);
   else host.removeAttribute("data-l9-unpicked-badge-colour");
   if (badgeLook || unpickedColour) installPlanBadgeStyle();
-  const cardLook = props.plan_cards_look;
   // Intl's hanidec digits are not all in Unicode's decimal digit class.
   const digits = "\\p{Nd}〇一二三四五六七八九";
   const fractionPattern = cardLook?.price_look === "big_digits_small_cents" && answer.currency.decimals > 0
@@ -132,7 +135,6 @@ export function renderPlans(
     code: answer.applied.code?.kind === "discount",
   };
   const tabs = look === "tabs";
-  const addon = props.mode === "one_tap";
   // A single add-on has no choice to make. Its existing payment button
   // and the shared plan layouts keep their original markup.
   const radioGroup = addon && !tabs && products.length > 1 ? state.radioGroup : undefined;

@@ -1,4 +1,4 @@
-import { cardBinding, chartField, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
+import { visualSettings, cardBinding, chartField, pullUpBinding } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
@@ -52,6 +52,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    ...visualSettings(entry, { "style/gradient-inside-each-bar": { presence: { on: true } } }),
     [order]: {
       ...barKey("K7a-24"), absentOption: "As built", parent: barsConfig.parent,
       valueMap: [

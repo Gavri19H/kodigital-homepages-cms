@@ -1,3 +1,5 @@
+import { funnelColourCss } from "../../../designs/colour";
+import type { LimitOptions } from "../content-types";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
@@ -8,10 +10,6 @@ import { rankBarCss, rankBarWidth } from "../rank-bar";
 
 declare const window: Window & { __LG_DYN__?: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
 
-type LimitOptions = {
-  max?: number; min?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
-  bar_behind_label?: true; tap_order?: string; tap_rows?: Record<string, string>;
-};
 type LimitComponent = LgComponentConfig & { dyn?: { limit?: LimitOptions } };
 
 export function overIndexes(passing: boolean[], max?: number): number[] {
@@ -376,9 +374,10 @@ function eligibleItems(el: HTMLElement, options: LimitOptions, authored: Map<Ele
       if (position) target.setAttribute(RANK, String(position));
       if (!options.colour_by_position) continue;
       if (position) {
-        const colour = rankColour(position);
-        style.setProperty("--lg-rank-colour", colour);
-        style.setProperty("--lg-dyn-visual-line", colour);
+        const local = options.rank_colours?.["p" + position];
+        const chartColour = rankColour(position);
+        style.setProperty("--lg-rank-colour", local ? funnelColourCss(local) : chartColour);
+        style.setProperty("--lg-dyn-visual-line", chartColour);
         target.setAttribute(RANK_COLOUR, "");
       } else {
         style.removeProperty("--lg-rank-colour");

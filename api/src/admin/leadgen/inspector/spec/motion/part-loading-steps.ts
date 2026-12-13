@@ -1,3 +1,4 @@
+import { visualSettings } from "../../../../../public/leadgen/dynamic/r6-p10/bindings";
 import { ALL_KEYS } from "../../../../../public/leadgen/dynamic/keys";
 import { std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
@@ -33,6 +34,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    ...visualSettings(entry, { "style/bar-end-colour": { colour: "theme-role", absentOption: "Same as bar colour" } }),
     [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
       config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
     [values]: partWidget(values, "r6-p12-3", "messages", ["props.dyn.vars"]),

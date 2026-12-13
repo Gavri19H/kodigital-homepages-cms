@@ -148,7 +148,9 @@ registerDrawer("bars", ctx => {
   const root = visualRoot(ctx.host);
   const showPercent = fill.show === "percent";
   const showTip = fill.show !== "none";
-  const position = showTip ? bars?.value_position : undefined;
+  // A moving percent beside the fill otherwise reserves 5ch of the track, even on a single loader.
+  const fullLoader = options.bar_gradient && loading && count === 1 && !up && !behindLabel;
+  const position = showTip ? bars?.value_position ?? (fullLoader ? "end_row" : undefined) : undefined;
   const aboveColumn = up && position === "above_bar";
   const columnGrid = aboveColumn || (up && position === "inside_bar");
   const numbers = fill.show === "number" ? new Intl.NumberFormat(document.documentElement.lang || undefined) : undefined;
@@ -236,7 +238,8 @@ registerDrawer("bars", ctx => {
         : ctx.color(tones[rank % tones.length]!),
     });
     const pickedColour = effects?.barColour(options, source.item, rank, count);
-    if (pickedColour) bar.style.backgroundColor = pickedColour;
+    if (options.bar_gradient && effects) bar.style.backgroundImage = effects.barGradient(options, up);
+    else if (pickedColour) bar.style.backgroundColor = pickedColour;
     else if (loading) ensureLoaderContrast(bar, track);
     else if (count === 1 && fractions[index]! > 0 && !ctx.host.closest("[data-lg-rank-colour]")) {
       // A kept theme fill can be as pale as the track (walk 27: wash on a light track), so the value never shows.

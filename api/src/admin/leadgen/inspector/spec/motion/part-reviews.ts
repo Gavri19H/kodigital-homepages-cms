@@ -1,6 +1,7 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { KEYS_R6_P11 } from "../../../../../public/leadgen/dynamic/keys/r6-p11";
 import { REVIEWS_DECK_COVERS, REVIEWS_DECK_ROW, REVIEWS_ROWS, REVIEWS_RULES } from "../../widgets/r6/p11-ids";
+import { contentField, localColour } from "../content/fields";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
@@ -49,6 +50,13 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/style/more-style/star-colour"]: contentField("40", localColour),
+    [entry + "/style/more-style/star-position"]: contentField("41", {
+      absentOption: "Separate row", valueMap: [{ option: "Beside name", stored: "inline" }],
+    }),
+    [entry + "/style/more-style/star-style"]: contentField("42", {
+      absentOption: "Boxed", valueMap: [{ option: "Unboxed", stored: "unboxed" }],
+    }),
     // KEYS.md saved-reviews-library: no new stored key. The list widget saves to and picks from the section library
     // through today's GET/POST /sections (router.ts); only a pick writes this part's props.reviews.
     [savedReviews]: {

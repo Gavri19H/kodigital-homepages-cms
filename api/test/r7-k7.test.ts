@@ -424,3 +424,24 @@ it("X2 A27 Walk 18 sets a separate end marker with no point markers or gradient"
   expect(custom.host.querySelector("[data-lg-dyn-line-dot]")?.getAttribute("fill")).toBe("#48bb78");
   expect(custom.host.querySelectorAll("line").some(line => line.getAttribute("stroke") === "var(--lg-dyn-role-error)")).toBe(true);
 });
+
+it("Y2 A27 Walk 18 exposes an Off theme end marker without changing the theme or line", () => {
+  const part = walk(107).find(n => n.props?.kind === "line")!;
+  const ui = open("part-line-chart", part);
+  const field = "style/end-marker-colour";
+  expect(ui.field(field).querySelector("[data-insp-own]")?.hasAttribute("open")).toBe(true);
+  const input = ui.field(field).querySelector("[data-insp-hex]")!;
+  expect(input).toBeTruthy();
+  input.value = "#2FA66A";
+  input.fire("change");
+  ui.change("animation/a-dot-travels-along-the-line", true);
+  const saved = ui.save().record;
+  expect(saved.props.dyn.chart).toEqual({ line_end_marker_colour: "own_2fa66a" });
+  expect(validateSectionContent({ components: [saved] }).errors).toEqual([]);
+  const again = open("part-line-chart", saved);
+  expect(again.field(field).querySelector("[data-insp-hex]")?.value).toBe("#2FA66A");
+  const page = mount(saved, charts, { [part.props.start.var]: 80, [part.props.end.var]: 65 });
+  page.frame(2000);
+  expect(page.host.querySelector("[data-lg-dyn-line-dot]")?.getAttribute("fill")).toBe("#2fa66a");
+  expect(again.field(field).querySelector("[data-insp-own]")?.hasAttribute("open")).toBe(true);
+});

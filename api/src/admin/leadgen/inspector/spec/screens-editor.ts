@@ -65,17 +65,34 @@ function sectionScalar(path: string, options: { absentOption?: string; number?: 
   return { kind: "scalar", owner: "section", path, key: "existing:" + path + " (ui-section-studio.ts:20881–20894)", ...options };
 }
 
+const onPopup = { control: look("Show as"), equals: ["A pop-up"] };
+function sheetDuration(key: string): Binding {
+  return { absentOption: "", pruneEmpty: true,
+    kind: "scalar", owner: "section", path: "dyn.popup_sheet." + key, key: "existing:dyn.popup_sheet (l7)",
+    showIf: onPopup, number: { min: 0, max: 5000, step: 1 } };
+}
+
 const bindings: Record<ControlId, Binding> = {
   [look("Show as")]: {
     kind: "scalar", owner: "section", path: "display_mode", key: "existing:display_mode (sections-handlers.ts:855)",
     absentOption: "A screen", valueMap: [{ option: "A pop-up", stored: "popup" }],
   },
 
+  [look("Sheet font")]: {
+    kind: "scalar", owner: "section", path: "dyn.popup_sheet.font", key: "existing:dyn.popup_sheet (l7)",
+    showIf: onPopup, absentOption: "Theme", pruneEmpty: true, valueMap: [
+      { option: "Lexend", stored: "lexend" }, { option: "Roboto", stored: "roboto" }, { option: "Poppins", stored: "poppins" },
+    ],
+  },
+  [look("Backdrop fade")]: sheetDuration("backdrop_ms"),
+  [look("Sheet slides up")]: sheetDuration("enter_ms"),
+  [look("Sheet slides down")]: sheetDuration("exit_ms"),
   [timing("Vertical position")]: {
     kind: "scalar", owner: "section", path: "design_overrides.verticalAlign", key: "KR7-K2-05",
     absentOption: "Top", valueMap: [{ option: "Centre", stored: "center" }],
   },
   [timing("Can be tapped")]: buttonGate.canBeTapped,
+  [timing("Wait after the button appears")]: buttonGate.delay,
   [timing("Which part")]: buttonGate.whichPart,
   [timing("Until then")]: buttonGate.untilThen,
   [timing("Parts, in order (drag here or in the outline)")]: studio("outline:arrange"),
@@ -180,7 +197,7 @@ function flowScreen(id: ControlId, field: string, ...covered: ControlId[]) {
 function progressSteps(id: ControlId, field: string) {
   bindings[id] = {
     kind: "widget", widget: "progress-steps", owner: "quote-area:progress",
-    covers: [id], owns: ["sections.segments", "counter.hide_on", "sections.hide_on"], config: { field },
+    covers: [id], owns: ["sections.segments", "counter.hide_on", "counter.bar_hide_on", "sections.hide_on"], config: { field },
   };
 }
 

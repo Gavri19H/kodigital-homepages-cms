@@ -69,6 +69,8 @@ export const ownColoursScript = `
       var cell = select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');
+      // Show the marker's independent colour alongside “Follow the line” and the theme roles.
+      if (id === 'part-line-chart/style/end-marker-colour') host.setAttribute('open', '');
       var summary = document.createElement(cell ? 'button' : 'summary');
       summary.textContent = 'Off theme';
       host.appendChild(summary);

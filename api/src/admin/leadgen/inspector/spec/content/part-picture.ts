@@ -1,9 +1,11 @@
+import { contentField, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, WidgetBinding } from "../../types";
 import { alignment, picture, imageKey, imageField, imageAlt, imageCorners, mediaPicker, pictureMedia } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 import { pictureWidthBinding } from "../std/M05";
 import { HEIGHT_OWNS, HEIGHT_WIDGET } from "../std/M04";
+import { PICTURE_PX_MAX } from "../../../../../public/leadgen/dynamic/r6-p05/picture-size";
 
 export const entry = "part-picture";
 
@@ -14,6 +16,7 @@ function pictureControl(mode: string, id: string, owns: string[]): WidgetBinding
 
 export const bindings: Record<ControlId, Binding> = {
   ...std(picture),
+  [picture + "/style/corner-radius"]: contentField("01", pixels(0, 200)),
   [picture + "/content/show"]: pictureControl("show", "content/show", ["props.source", "props.dyn.media"]),
   // The picture's own Height reuses M04's Height widget (Auto / Small / Medium / Large / Custom (drag the edge): the
   // canvas bottom-edge handle), stored at design_overrides.size.height like Style › More placement › Height. The
@@ -71,6 +74,9 @@ export const bindings: Record<ControlId, Binding> = {
   // The corresponding size widget owns the value for both the chips and number.
   [picture + "/style/exact-width"]: pictureControl("width", "style/exact-width", []),
   [picture + "/style/exact-height"]: pictureControl("height", "style/exact-height", []),
+  [picture + "/style/height-on-desktop"]: imageField("props.dyn.picture.desktop_height_px", {
+    key: "KR7-Y2-01", forTypes: ["ImageBlock"], absentOption: "", number: { min: 1, max: PICTURE_PX_MAX, step: 1 }, pruneEmpty: true,
+  }),
   [picture + "/animation/picture-motion"]: {
     ...imageKey("K7b-03"), absentOption: "None",
     valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],

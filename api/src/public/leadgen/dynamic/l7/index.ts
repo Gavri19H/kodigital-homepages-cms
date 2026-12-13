@@ -10,6 +10,7 @@ import {
 } from "../registry";
 import { popupsCloneStep } from "./clone";
 import { projectPopups, validatePopups, type PopupsSettings } from "./popups-model";
+import { sheetField } from "./sheet";
 import { popupsThemeGroup } from "./theme-popups";
 
 export function register(): void {
@@ -27,6 +28,7 @@ export function register(): void {
     ],
     project: value => value,
   });
+  registerDynSectionField(sheetField);
   registerDynThemeGroup(popupsThemeGroup);
   registerDynThemeTab(popupsThemeTab);
   registerDynInspectorGroup(showAsGroup);

@@ -4,12 +4,13 @@ import type { OfferState } from "./offer";
 import { buildPaymentRequest, buildPurchaseProps, PAYMENT_READY, type mountPayment, type PaymentSuccess } from "./pay";
 import { pickedProduct, type renderPlans, type CheckoutProps } from "./plans";
 import type { OfferAnswer, OfferProduct, productPrice } from "./price";
+import { addonActionStyles, type AddonActionLook } from "../plan-css";
 import { appendElement, checkoutPart, installAddonLookStyle, installAddonRadioStyle } from "./style";
 
 const PAYMENT_READY_ALIAS = "lg-dyn-payment-ready";
 export type AddonSettings = {
-  addon_look?: {
-    steps_shown?: "hidden" | "shown"; under_button?: string; lines_look?: "boxed" | "plain"; skip_as?: "text_link" | "button";
+  addon_look?: AddonActionLook & {
+    steps_shown?: "hidden" | "shown"; under_button?: string; lines_look?: "boxed" | "plain";
     after_buy?: string; after_skip?: string;
   };
   texts?: { button?: string; skip?: string; load_error?: string };
@@ -107,7 +108,7 @@ export function renderOneTap(
   host: HTMLElement, props: CheckoutProps & AddonSettings, state: OfferState, picker: OfferState, products: OfferProduct[],
   product: OfferProduct | undefined, price: Price | undefined, runtime: LgDynRuntime, engine: LgDynEngineApi,
   format: (text: string) => string, active: () => boolean, once: EmitOnce, facts: Facts, receivedAt: number, index: number,
-  shared: { renderPlans: typeof renderPlans; mountPayment: typeof mountPayment; allowNext: () => void },
+  shared: { renderPlans: typeof renderPlans; mountPayment: typeof mountPayment; allowNext: () => void; decline?: () => void },
 ): void {
   const answer = state.answer!;
   if (props.addon_look?.steps_shown === "shown") renderAddonSteps(host);
@@ -124,7 +125,11 @@ export function renderOneTap(
     el.textContent = format(text);
     return el;
   }
+  const actions = addonActionStyles(props.addon_look);
+  const makeSkip = () => button("skip", props.texts?.skip ?? "No thanks");
+  const before = actions.above ? makeSkip() : undefined;
   const add = button("add", props.texts?.button ?? "Add to my plan");
+  if (actions.add) add.setAttribute("style", actions.add);
   add.className = "lg-btn";
   // P13 (R6): the line under the button, Price lines look and Skip as (absent = today's look).
   const own = props.addon_look;
@@ -135,7 +140,8 @@ export function renderOneTap(
     line.textContent = format(own.under_button);
   }
   if (own?.lines_look === "plain") host.setAttribute("data-l9-addon-lines", "plain");
-  const skip = button("skip", props.texts?.skip ?? "No thanks");
+  const skip = before ?? makeSkip();
+  if (actions.skip) skip.setAttribute("style", actions.skip);
   if (own?.skip_as === "button") skip.setAttribute("data-l9-skip-button", "");
   const controls = host.querySelectorAll<HTMLButtonElement>("button");
   const lock = (disabled: boolean) => {
@@ -152,6 +158,7 @@ export function renderOneTap(
     if (!current() || skip.disabled) return;
     cancelWait?.();
     lock(true);
+    shared.decline?.();
     once("addon_declined", identity);
     advance(own?.after_skip);
     // A required answer elsewhere on this page can still need attention.
