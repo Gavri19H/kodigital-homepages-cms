@@ -166,11 +166,13 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     const at = when(lastPull.message_received_at);
     const problem = errorText(lastPull.error_code).replace(/\.$/u, "");
     const advice = typeof lastPull.error_code !== "string" || !GMAIL_PERMANENT_CODES.has(lastPull.error_code)
-      ? "Google or our system kept failing for this email; it keeps retrying."
-      : (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
-        ? "Fix the problem (for example raise the file size limit) and it is retried, "
-        : "Fix the problem and it is retried, ")
-        + "or remove the Gmail label from that email to continue without it.";
+      ? "It keeps retrying. If this goes on for more than a day, contact support."
+      : lastPull.error_code === "GMAIL_FILE_TOO_MANY_PAGES" || lastPull.error_code === "GMAIL_ROW_LIMIT"
+        ? "No setting can fix this. Ask the partner for a smaller file, or remove the Gmail label from that email to continue without it."
+        : (lastPull.error_code === "GMAIL_FILE_TOO_LARGE"
+          ? "Fix the problem (for example raise the file size limit) and it is retried, "
+          : "Fix the problem and it is retried, ")
+          + "or remove the Gmail label from that email to continue without it.";
     detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}. ${advice}`;
   } else if (lastPull.status === "failed") {
     tone = "failed";

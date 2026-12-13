@@ -266,14 +266,19 @@ describe("Gmail inbox latest file panel", () => {
     expect(view.detail).not.toContain("—");
     const bare = gmailLastFileView({ status: "blocked" });
     expect(bare.detail).toBe("Reading stopped at the email received at an unknown time: The last file could not be read. It is tried again on the next check; if this keeps happening, contact support. "
-      + "Google or our system kept failing for this email; it keeps retrying.");
+      + "It keeps retrying. If this goes on for more than a day, contact support.");
     const csv = gmailLastFileView({ status: "blocked", error_code: "GMAIL_CSV_UNREADABLE" }).detail;
     expect(csv).not.toContain("file size limit");
     expect(csv.endsWith("Fix the problem and it is retried, or remove the Gmail label from that email to continue without it.")).toBe(true);
+    for (const code of ["GMAIL_FILE_TOO_MANY_PAGES", "GMAIL_ROW_LIMIT"]) {
+      const fixed = gmailLastFileView({ status: "blocked", error_code: code }).detail;
+      expect(fixed, code).toContain("No setting can fix this. Ask the partner for a smaller file");
+      expect(fixed, code).not.toContain("Fix the problem");
+    }
     // Not on the engine's permanent list (known or unknown): retried, no label advice.
     for (const code of ["PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE", "GMAIL_ATTACHMENT_INVALID", "SOURCE_PULL_TIME_BUDGET", "SOMETHING_NEW"]) {
       const retried = gmailLastFileView({ ...healthy, status: "blocked", error_code: code }).detail;
-      expect(retried.endsWith(". Google or our system kept failing for this email; it keeps retrying."), code).toBe(true);
+      expect(retried.endsWith(". It keeps retrying. If this goes on for more than a day, contact support."), code).toBe(true);
       expect(retried, code).not.toContain("remove the Gmail label");
     }
     expect(panel).toContain('<span class="ko-health-pill ko-health-pill--blocked" role="alert">');
