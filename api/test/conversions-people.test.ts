@@ -283,17 +283,25 @@ describe("People routes: listed people managers (CONVERSIONS_PEOPLE_MANAGERS)", 
     expect(added.status).toBe(403);
   });
 
-  it("a listed person who is only a reporter gets 403", async () => {
-    const { env } = setup({ CONVERSIONS_PEOPLE_MANAGERS: "elsewhere@kodigital.io" } as Partial<Env>);
-    expect((await call(env, "GET", PATH, undefined, ["elsewhere@kodigital.io", `deployment-held:${ELSEWHERE}`])).status).toBe(403);
+  it("a listed person who is only a reporter in the same workspace gets 403", async () => {
+    const { db, env } = setup({ CONVERSIONS_PEOPLE_MANAGERS: "admin@kodigital.io" } as Partial<Env>);
+    db.prepare("UPDATE conversion_workspace_memberships SET role='reporter',capabilities_json=? WHERE principal_id=?").run(REPORTER_CAPABILITIES, ADMIN);
+    const before = counts(db);
+    expect((await call(env, "GET", PATH, undefined, AS_ADMIN)).status).toBe(403);
+    expect((await add(env, { email: "r@kodigital.io", display_name: "R", role: "reporter" }, AS_ADMIN)).status).toBe(403);
+    expect(counts(db)).toEqual(before);
   });
 
-  it("an administrator who was demoted can no longer write", async () => {
+  it("the save re-checks the role: an administrator demoted after the request check writes nothing", async () => {
     const { db, env } = setup(MANAGERS);
-    db.prepare("UPDATE conversion_workspace_memberships SET role='reporter' WHERE principal_id=?").run(ADMIN);
+    const batch = env.DB.batch.bind(env.DB);
+    env.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      db.prepare("UPDATE conversion_workspace_memberships SET role='reporter',capabilities_json=? WHERE principal_id=?").run(REPORTER_CAPABILITIES, ADMIN);
+      return batch(statements);
+    }) as D1Database["batch"];
     const before = counts(db);
     const added = await add(env, { email: "late@kodigital.io", display_name: "Late", role: "reporter" }, AS_ADMIN);
-    expect(added.status).not.toBe(201);
+    expect(added.status).toBe(409);
     expect(counts(db)).toEqual(before);
   });
 });

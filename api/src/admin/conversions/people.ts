@@ -1,4 +1,5 @@
-// Conversions "People" (FIXES-NEEDED #14): the accountable owner adds, lists
+// Conversions "People" (FIXES-NEEDED #14): the accountable owner (or, when
+// CONVERSIONS_PEOPLE_MANAGERS is set, the listed owner/administrators) adds, lists
 // and disables Conversions team members. This replaces the hand-run
 // scripts/db/conversions-enroll-principal.sql and keeps every rule it carries:
 //   - a new principal's access_subject is the 'deployment-held:<principal_id>'
@@ -147,7 +148,7 @@ export function canManagePeople(authority: Pick<PermanentConversionsAuthority, "
   return (authority.role === "accountable_owner" || authority.role === "administrator") && managers.has(authority.canonicalEmail.toLowerCase());
 }
 
-async function requireOwner(c: PeopleContext): Promise<PermanentConversionsAuthority> {
+async function requirePeopleManager(c: PeopleContext): Promise<PermanentConversionsAuthority> {
   let authority: PermanentConversionsAuthority;
   try {
     authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
@@ -161,7 +162,8 @@ async function requireOwner(c: PeopleContext): Promise<PermanentConversionsAutho
   return authority;
 }
 
-/** The new person's account scope: the owner's own canonical scope, re-checked. */
+/** The new person's account scope: the acting manager's own canonical scope, re-checked.
+ * ponytail: a manager can never grant more than they hold; all memberships share one scope today. */
 function ownerScopeJson(authority: PermanentConversionsAuthority): string {
   const json = JSON.stringify(authority.accountScope.map((item) => ({ account_id: item.account_id, currency: item.currency })));
   if (parseCanonicalAccountScope(json, authority.reportingCurrency) === undefined) throw new PeopleError(503, "unavailable");
@@ -428,7 +430,7 @@ async function handle(c: PeopleContext, work: () => Promise<Response>): Promise<
 }
 
 conversionPeople.get("/api/admin/conversions/people", (c) => handle(c, async () => {
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   return c.json({
     schema_version: "cms_conversion_people.v1",
     workspace_id: authority.workspaceId,
@@ -440,14 +442,14 @@ conversionPeople.get("/api/admin/conversions/people", (c) => handle(c, async () 
 
 conversionPeople.post("/api/admin/conversions/people", (c) => handle(c, async () => {
   requireSameOriginJson(c);
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   const outcome = await addPerson(c.env, authority, await readJsonObject(c));
   return c.json({ result: outcome.result, person: outcome.person }, outcome.status);
 }));
 
 conversionPeople.post("/api/admin/conversions/people/:principal_id/disable", (c) => handle(c, async () => {
   requireSameOriginJson(c);
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   await readJsonObject(c);
   return c.json(await disablePerson(c.env, authority, c.req.param("principal_id")));
 }));
