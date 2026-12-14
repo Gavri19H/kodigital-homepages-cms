@@ -5,11 +5,11 @@
   },
   "ALL /admin": {
     "effect": "none",
-    "reason": "Checks Cloudflare Access for the admin shell (src/admin/router.ts:27)."
+    "reason": "Checks Cloudflare Access for the admin shell (src/admin/router.ts:28)."
   },
   "ALL /admin/*": {
     "effect": "none",
-    "reason": "Checks Cloudflare Access for admin routes (src/admin/router.ts:28)."
+    "reason": "Checks Cloudflare Access for admin routes (src/admin/router.ts:29)."
   },
   "ALL /admin/conversions/*": {
     "effect": "none",
@@ -41,7 +41,7 @@
   },
   "ALL /api/admin/*": {
     "effect": "none",
-    "reason": "Checks Cloudflare Access for the admin API (src/admin/router.ts:29)."
+    "reason": "Checks Cloudflare Access for the admin API (src/admin/router.ts:30)."
   },
   "POST /api/admin/ai/article": {
     "effect": "none",
@@ -683,7 +683,7 @@
   },
   "ALL /assets/admin/conversions/*": {
     "effect": "none",
-    "reason": "Checks Cloudflare Access for Conversions assets (src/admin/router.ts:30)."
+    "reason": "Checks Cloudflare Access for Conversions assets (src/admin/router.ts:31)."
   },
   "HEAD /assets/admin/conversions/:fileName": {
     "effect": "none",
@@ -691,7 +691,7 @@
   },
   "ALL /assets/admin/reporting/*": {
     "effect": "none",
-    "reason": "Checks Cloudflare Access for Reporting assets (src/admin/router.ts:31)."
+    "reason": "Checks Cloudflare Access for Reporting assets (src/admin/router.ts:32)."
   },
   "HEAD /assets/admin/reporting/:fileName": {
     "effect": "none",
