@@ -33,6 +33,9 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   GMAIL_SIGN_IN_EXPIRED: "Google sign-in expired or was removed. Click Sign in with Google again.",
   GMAIL_SIGN_IN_REJECTED: "Google refused the sign-in. Sign in with Google again and allow reading mail.",
   GMAIL_CREDENTIAL_INVALID: "The saved Google sign-in can't be used. Sign in with Google again.",
+  GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED: "The company Google account is not set up yet. Contact support.",
+  GMAIL_SERVICE_ACCOUNT_DENIED: "Google refused access to this mailbox through the company account. Check the address, or ask the Google admin to allow it.",
+  GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: "This mailbox is not a company address, so it cannot be read without sign-in.",
   GMAIL_CONFIG_INVALID: "Some settings are not valid. Check the settings above and save again.",
   GMAIL_LABEL_NOT_FOUND: "This Gmail label was not found in the mailbox. Check the label name.",
   GMAIL_NO_MATCHING_EMAIL: "No email under this label matches the sender and subject set here.",
@@ -133,7 +136,8 @@ function when(value: unknown): string {
 export const GMAIL_PERMANENT_CODES: ReadonlySet<string> = new Set([
   "GMAIL_BACKLOG_TOO_LARGE", "GMAIL_CONFIG_INVALID", "GMAIL_CREDENTIAL_INVALID", "GMAIL_CSV_UNREADABLE",
   "GMAIL_DUPLICATE_ROW_ID", "GMAIL_FILE_TOO_LARGE", "GMAIL_FILE_TOO_MANY_PAGES", "GMAIL_LABEL_NOT_FOUND",
-  "GMAIL_ROW_LIMIT", "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
+  "GMAIL_ROW_LIMIT", "GMAIL_SERVICE_ACCOUNT_DENIED", "GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED",
+  "GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED", "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
 ]);
 
 function errorText(value: unknown): string {

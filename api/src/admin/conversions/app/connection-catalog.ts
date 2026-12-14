@@ -665,8 +665,9 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   gmail_inbox: [
     {
       title: "Which emails to read",
-      description: "After saving, connect the mailbox with \"Sign in with Google\" in Authentication.",
+      description: "After saving, connect the mailbox with \"Sign in with Google\" in Authentication, or enter a company mailbox to read it without sign-in.",
       fields: [
+        { path: "mailbox_email", label: "Company mailbox (read without Google sign-in)", kind: "text", help: "A kodigital.io address. The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead." },
         { path: "label_name", label: "Gmail label", kind: "text", help: "Only emails under this label are read." },
         { path: "sender_email", label: "Sender email", kind: "text", nullable: true, help: "Only read emails from this address. Leave blank for any sender." },
         { path: "subject_contains", label: "Subject contains", kind: "text", nullable: true, help: "Only read emails whose subject has this text. Leave blank for any subject." },
@@ -945,7 +946,34 @@ export function connectionConfigForSave(adapter: ConnectionAdapter, config: Reco
     if (trimmed === "" && key === "attachment_name_pattern") delete next[key];
     else next[key] = trimmed === "" && GMAIL_NULLABLE_FIELDS.has(key) ? null : trimmed;
   }
+  // The company mailbox is saved trimmed and lowercased; an empty one is left out (Sign in with Google is used).
+  if (typeof next.mailbox_email === "string") {
+    const mailbox = next.mailbox_email.trim().toLowerCase();
+    if (mailbox === "") delete next.mailbox_email;
+    else next.mailbox_email = mailbox;
+  } else if (next.mailbox_email === null) delete next.mailbox_email;
   return next;
+}
+
+/** The saved company mailbox a Gmail inbox reads through the company Google account, or null when it uses Sign in with Google. */
+export function gmailCompanyMailbox(adapter: ConnectionAdapter, config: Record<string, unknown> | null): string | null {
+  if (adapter !== "gmail_inbox" || config === null || typeof config.mailbox_email !== "string") return null;
+  const mailbox = config.mailbox_email.trim().toLowerCase();
+  return mailbox === "" ? null : mailbox;
+}
+
+/**
+ * What Authentication shows: a connection reading a company mailbox already has its access, so no sign-in is
+ * asked for. showSignIn false hides "Sign in with Google"; otherwise the adapter's own sign-in rules apply.
+ */
+export function connectionAccessView(
+  adapter: ConnectionAdapter,
+  savedConfig: Record<string, unknown> | null,
+  credentialPresent: boolean,
+): { hasAccess: boolean; showSignIn: boolean; companyMailboxLine: string } {
+  const mailbox = gmailCompanyMailbox(adapter, savedConfig);
+  if (mailbox !== null) return { hasAccess: true, showSignIn: false, companyMailboxLine: `Reads ${mailbox} through the company Google account.` };
+  return { hasAccess: credentialPresent, showSignIn: true, companyMailboxLine: "" };
 }
 
 export function adapterDefinition(value: string): AdapterDefinition | undefined {

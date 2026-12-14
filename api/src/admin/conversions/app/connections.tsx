@@ -8,6 +8,7 @@ import {
   CONNECTION_CONFIG_SECTIONS,
   connectionConfigForSave,
   generatePostbackToken,
+  connectionAccessView,
   credentialTypesForAdapter,
   defaultConnectionConfig,
   isConfigFieldShown,
@@ -362,6 +363,8 @@ function CredentialPanel(props: {
   adapter: ConnectionAdapter;
   credentialPresent: boolean;
   credentialVersion: number | null;
+  /** The saved settings: a Gmail inbox with a company mailbox needs no sign-in. */
+  savedConfig: Item | null;
   canManageCredentials: boolean;
   linkToken: boolean;
   onSaved: () => void;
@@ -441,6 +444,13 @@ function CredentialPanel(props: {
   const oauthAdapter = OAUTH_ADAPTERS.has(props.adapter);
   const googleSignIn = GOOGLE_SIGN_IN_ADAPTERS.has(props.adapter);
   const signInLabel = googleSignIn ? "Sign in with Google" : "Connect with provider";
+  const access = connectionAccessView(props.adapter, props.savedConfig, props.credentialPresent);
+  if (access.companyMailboxLine !== "") return (
+    <section class="ko-config-section" aria-labelledby="connection-credentials-heading">
+      <h3 id="connection-credentials-heading">Authentication</h3>
+      <p>{access.companyMailboxLine}</p>
+    </section>
+  );
   return (
     <section class="ko-config-section" aria-labelledby="connection-credentials-heading">
       <h3 id="connection-credentials-heading">Authentication</h3>
@@ -450,7 +460,7 @@ function CredentialPanel(props: {
           : "No credential is stored. Saving one is separate from the non-secret Connection configuration."}
       </p>
       {!props.canManageCredentials && <p>You do not have the connections.credentials capability.</p>}
-      {oauthAdapter && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>{props.credentialPresent && googleSignIn ? "Sign in with Google again" : signInLabel}</button>}
+      {oauthAdapter && access.showSignIn && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>{props.credentialPresent && googleSignIn ? "Sign in with Google again" : signInLabel}</button>}
       {props.adapter === "google_data_manager" && <p>Signing in lets us send conversions to Google for this account. The key is saved encrypted and can never be viewed.</p>}
       {props.adapter === "gmail_inbox" && <p>The mailbox owner signs in once. KODigital can read mail, never send or delete.</p>}
       {types.length > 0 && (
@@ -928,6 +938,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                 adapter={model.adapter}
                 credentialPresent={resource.credential_present === true}
                 credentialVersion={typeof resource.credential_version === "number" ? resource.credential_version : null}
+                savedConfig={savedConfig}
                 canManageCredentials={canManageCredentials}
                 linkToken={model.adapter === "inbound_webhook" && isTokenInLink(model.config)}
                 onSaved={() => void load()}

@@ -10,6 +10,7 @@ import {
   adapterDefinition,
   adaptersForDirection,
   CONNECTION_CONFIG_SECTIONS,
+  connectionAccessView,
   connectionConfigForSave,
   credentialTypesForAdapter,
   defaultConnectionConfig,
@@ -52,12 +53,18 @@ describe("Gmail inbox connection", () => {
 
   it("shows the exact form fields", () => {
     expect(fields.map((item) => item.path)).toEqual([
-      "label_name", "sender_email", "subject_contains", "attachment_name_pattern", "file_choice",
+      "mailbox_email", "label_name", "sender_email", "subject_contains", "attachment_name_pattern", "file_choice",
       "delimiter", "header_row", "stable_row_id_fields",
       "schedule.type", "schedule.timezone", "schedule.catch_up_policy", "schedule.interval_minutes",
       "schedule.local_time", "schedule.day_of_week", "schedule.day_of_month",
       "timezone", "max_file_bytes", "late_after_minutes",
     ]);
+    expect(field("mailbox_email")).toEqual({
+      path: "mailbox_email",
+      label: "Company mailbox (read without Google sign-in)",
+      kind: "text",
+      help: "A kodigital.io address. The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead.",
+    });
     expect(field("label_name")).toMatchObject({ label: "Gmail label", kind: "text", help: "Only emails under this label are read." });
     expect(field("label_name")?.nullable).toBeUndefined();
     expect(field("sender_email")).toMatchObject({ label: "Sender email", kind: "text", nullable: true, help: "Only read emails from this address. Leave blank for any sender." });
@@ -150,6 +157,61 @@ describe("Gmail inbox connection", () => {
     const sheets = defaultConnectionConfig("google_sheets", "UTC");
     expect(connectionConfigForSave("google_sheets", sheets)).toBe(sheets);
     expect(connections).toContain("config: connectionConfigForSave(model.adapter, model.config),");
+  });
+
+  it("saves the company mailbox trimmed and lowercased, and leaves it out when empty", () => {
+    const config = { ...defaultConnectionConfig("gmail_inbox", "UTC"), label_name: "Reports" };
+    expect(config).not.toHaveProperty("mailbox_email");
+    expect(connectionConfigForSave("gmail_inbox", { ...config, mailbox_email: "  Reports@KODigital.io " }))
+      .toMatchObject({ mailbox_email: "reports@kodigital.io", label_name: "Reports" });
+    for (const empty of ["", "   ", null]) {
+      expect(connectionConfigForSave("gmail_inbox", { ...config, mailbox_email: empty }), String(empty)).not.toHaveProperty("mailbox_email");
+    }
+    expect(connectionConfigForSave("gmail_inbox", config)).not.toHaveProperty("mailbox_email");
+    // A form edit that clears the field leaves it out too.
+    const cleared = normalizeConnectionConfigField({ ...config, mailbox_email: "a@kodigital.io" }, "mailbox_email", "");
+    expect(connectionConfigForSave("gmail_inbox", cleared)).not.toHaveProperty("mailbox_email");
+  });
+
+  it("reads a company mailbox without Sign in with Google", () => {
+    const saved = { ...defaultConnectionConfig("gmail_inbox", "UTC"), mailbox_email: "reports@kodigital.io" };
+    expect(connectionAccessView("gmail_inbox", saved, false)).toEqual({
+      hasAccess: true,
+      showSignIn: false,
+      companyMailboxLine: "Reads reports@kodigital.io through the company Google account.",
+    });
+    // The Authentication section shows only that line: no sign-in button, no "no credential" text.
+    expect(connections).toContain("const access = connectionAccessView(props.adapter, props.savedConfig, props.credentialPresent);");
+    expect(connections).toMatch(/if \(access\.companyMailboxLine !== ""\) return \([\s\S]*?<p>\{access\.companyMailboxLine\}<\/p>\s*<\/section>\s*\);/u);
+    expect(connections).toContain("{oauthAdapter && access.showSignIn && <button");
+    expect(connections).toContain("savedConfig={savedConfig}");
+  });
+
+  it("still offers Sign in with Google when no company mailbox is set", () => {
+    const config = defaultConnectionConfig("gmail_inbox", "UTC");
+    for (const saved of [config, { ...config, mailbox_email: "   " }, { ...config, mailbox_email: null }, null]) {
+      expect(connectionAccessView("gmail_inbox", saved, false)).toEqual({ hasAccess: false, showSignIn: true, companyMailboxLine: "" });
+    }
+    expect(connectionAccessView("gmail_inbox", config, true)).toMatchObject({ hasAccess: true, showSignIn: true });
+    // Only the Gmail inbox reads a company mailbox.
+    expect(connectionAccessView("google_data_manager", { mailbox_email: "reports@kodigital.io" }, false))
+      .toEqual({ hasAccess: false, showSignIn: true, companyMailboxLine: "" });
+  });
+
+  it("does not block testing or turning on a company-mailbox connection for a missing credential", () => {
+    const saved = { ...defaultConnectionConfig("gmail_inbox", "UTC"), mailbox_email: "reports@kodigital.io" };
+    expect(connectionAccessView("gmail_inbox", saved, false).hasAccess).toBe(true);
+    // The connection test (which turns a source on) is never gated on a stored credential.
+    expect(connections).toContain('<button class="ko-button" type="button" disabled={saving || !canManage} onClick={() => void testConnection()}>Run side-effect-free test</button>');
+    // The editor's only missing-credential gates are in the Meta sending panel (and the ad-platform sending panel file), never the Gmail inbox.
+    const start = connections.indexOf("function MetaLivePanel(");
+    const end = connections.indexOf("\nfunction ", start + 1);
+    expect(start).toBeGreaterThan(0);
+    const outsideMeta = connections.slice(0, start) + connections.slice(end);
+    expect(connections.slice(start, end)).toContain("!props.credentialPresent");
+    expect(outsideMeta).not.toContain("!props.credentialPresent");
+    expect(connections).toContain('{model.adapter === "meta" && model.direction === "destination" && (');
+    expect(connections).toContain("{isPlatformSendingAdapter(model.adapter) && model.direction === \"destination\" && (");
   });
 
   it("builds the config the engine expects from form edits", () => {
@@ -248,6 +310,20 @@ describe("Gmail inbox latest file panel", () => {
       expect(gmailLastFileView({ status: "failed", error_code: code }).statusText, code).not.toBe(fallback);
     }
     for (const text of Object.values(GMAIL_PULL_ERROR_MESSAGES)) expect(text).not.toMatch(/GMAIL_|_/u);
+  });
+
+  it("explains the company Google account codes, which the engine treats as permanent", () => {
+    const sentences: Record<string, string> = {
+      GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED: "The company Google account is not set up yet. Contact support.",
+      GMAIL_SERVICE_ACCOUNT_DENIED: "Google refused access to this mailbox through the company account. Check the address, or ask the Google admin to allow it.",
+      GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: "This mailbox is not a company address, so it cannot be read without sign-in.",
+    };
+    for (const [code, sentence] of Object.entries(sentences)) {
+      expect(GMAIL_PULL_ERROR_MESSAGES[code], code).toBe(sentence);
+      expect(gmailLastFileView({ status: "failed", error_code: code }).statusText, code).toBe(sentence);
+      expect(GMAIL_PERMANENT_CODES.has(code), code).toBe(true);
+      expect(gmailLastFileView({ status: "blocked", error_code: code }).detail, code).toContain("or remove the Gmail label from that email");
+    }
   });
 
   it("asks for Google sign-in when no mailbox is connected, and says when a service is down", () => {
@@ -362,6 +438,16 @@ describe("Gmail inbox save and publish refusals", () => {
     const reasons = [...config.matchAll(/return '([a-z0-9_]+)'/gu)].map((match) => match[1]!);
     expect(reasons).toContain("label_name_invalid");
     for (const reason of reasons) expect(Object.keys(ERROR_REASON_MESSAGES), reason).toContain(reason);
+  });
+
+  it("explains a refused company mailbox", async () => {
+    expect(ERROR_REASON_MESSAGES.mailbox_email_invalid).toBe("Use a kodigital.io email address.");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      error: { code: "validation_failed", message: "Request validation failed.", reason: "mailbox_email_invalid" },
+    }), { status: 422, headers: { "content-type": "application/json" } })));
+    await expect(requestConversionsApi("connection.create:gmail-mailbox", "/api/admin/conversions/v1/connections", { method: "POST", body: {} }))
+      .rejects.toMatchObject({ status: 422, message: "Use a kodigital.io email address." });
+    vi.unstubAllGlobals();
   });
 
   it("reads the latest file again after a save", () => {
