@@ -225,7 +225,7 @@ describe("People routes: owner only", () => {
       expect((await call(env, "GET", PATH, undefined, who)).status).toBe(403);
       const added = await add(env, { email: "new@kodigital.io", display_name: "New", role: "reporter" }, who);
       expect(added.status).toBe(403);
-      expect(await added.json()).toMatchObject({ error: { code: "forbidden", message: "Only the owner can add or remove people." } });
+      expect(await added.json()).toMatchObject({ error: { code: "forbidden", message: "You don't have permission to add or remove people." } });
       expect((await disable(env, ELSEWHERE, who)).status).toBe(403);
     }
     expect(counts(db)).toEqual(before);
@@ -247,6 +247,62 @@ describe("People routes: owner only", () => {
     expect(counts(db)).toEqual(before);
     // Same-origin browser writes are fine.
     expect((await call(env, "POST", PATH, body, AS_OWNER, { Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" })).status).toBe(201);
+  });
+});
+
+describe("People routes: listed people managers (CONVERSIONS_PEOPLE_MANAGERS)", () => {
+  const MANAGERS = { CONVERSIONS_PEOPLE_MANAGERS: "owner@kodigital.io, Admin@kodigital.io" } as Partial<Env>;
+
+  it("a listed administrator can list, add and disable, and the log names them as the actor", async () => {
+    const { db, env } = setup(MANAGERS);
+    const listed = await call(env, "GET", PATH, undefined, AS_ADMIN);
+    expect(listed.status).toBe(200);
+    expect((await listed.json() as { can_manage: boolean }).can_manage).toBe(true);
+    const added = await add(env, { email: "new@kodigital.io", display_name: "New", role: "reporter" }, AS_ADMIN);
+    expect(added.status).toBe(201);
+    const id = person(db, "new@kodigital.io")[0]!.principal_id as string;
+    expect((await disable(env, id, AS_ADMIN)).status).toBe(200);
+    const actors = log(db).map((row) => (row as { actor_email: string }).actor_email);
+    expect(actors).toEqual(["admin@kodigital.io", "admin@kodigital.io"]);
+  });
+
+  it("a listed administrator still cannot disable the owner or themselves", async () => {
+    const { db, env } = setup(MANAGERS);
+    const before = counts(db);
+    expect((await disable(env, OWNER, AS_ADMIN)).status).toBe(409);
+    expect((await disable(env, ADMIN, AS_ADMIN)).status).toBe(409);
+    expect(counts(db)).toEqual(before);
+  });
+
+  it("when the list is set, only listed people may manage: an unlisted owner or administrator gets 403", async () => {
+    const onlyAdmin = setup({ CONVERSIONS_PEOPLE_MANAGERS: "admin@kodigital.io" } as Partial<Env>);
+    expect((await call(onlyAdmin.env, "GET", PATH)).status).toBe(403);
+    const onlyOwner = setup({ CONVERSIONS_PEOPLE_MANAGERS: "owner@kodigital.io" } as Partial<Env>);
+    expect((await call(onlyOwner.env, "GET", PATH, undefined, AS_ADMIN)).status).toBe(403);
+    const added = await add(onlyOwner.env, { email: "x@kodigital.io", display_name: "X", role: "reporter" }, AS_ADMIN);
+    expect(added.status).toBe(403);
+  });
+
+  it("a listed person who is only a reporter in the same workspace gets 403", async () => {
+    const { db, env } = setup({ CONVERSIONS_PEOPLE_MANAGERS: "admin@kodigital.io" } as Partial<Env>);
+    db.prepare("UPDATE conversion_workspace_memberships SET role='reporter',capabilities_json=? WHERE principal_id=?").run(REPORTER_CAPABILITIES, ADMIN);
+    const before = counts(db);
+    expect((await call(env, "GET", PATH, undefined, AS_ADMIN)).status).toBe(403);
+    expect((await add(env, { email: "r@kodigital.io", display_name: "R", role: "reporter" }, AS_ADMIN)).status).toBe(403);
+    expect(counts(db)).toEqual(before);
+  });
+
+  it("the save re-checks the role: an administrator demoted after the request check writes nothing", async () => {
+    const { db, env } = setup(MANAGERS);
+    const batch = env.DB.batch.bind(env.DB);
+    env.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      db.prepare("UPDATE conversion_workspace_memberships SET role='reporter',capabilities_json=? WHERE principal_id=?").run(REPORTER_CAPABILITIES, ADMIN);
+      return batch(statements);
+    }) as D1Database["batch"];
+    const before = counts(db);
+    const added = await add(env, { email: "late@kodigital.io", display_name: "Late", role: "reporter" }, AS_ADMIN);
+    expect(added.status).toBe(409);
+    expect(counts(db)).toEqual(before);
   });
 });
 

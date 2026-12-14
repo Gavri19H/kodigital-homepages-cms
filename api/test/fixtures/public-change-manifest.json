@@ -735,11 +735,11 @@
   },
   "ALL /api/admin/conversions/people": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:406 is an access guard for the CMS-only Conversions team list (D1 conversion people tables); it changes no public page or cached asset."
+    "reason": "src/admin/conversions/people.ts:433 is an access guard for the CMS-only Conversions team list (D1 conversion people tables); it changes no public page or cached asset."
   },
   "ALL /api/admin/conversions/people/*": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:145 is an access guard for the CMS-only Conversions team routes; it changes no public page or cached asset."
+    "reason": "src/admin/conversions/people.ts:161 is an access guard for the CMS-only Conversions team routes; it changes no public page or cached asset."
   },
   "POST /api/admin/conversions/double-count-check": {
     "effect": "none",
@@ -751,11 +751,11 @@
   },
   "POST /api/admin/conversions/people": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:416 adds a Conversions team member in the CMS D1 only; no public page or cached asset changes."
+    "reason": "src/admin/conversions/people.ts:443 adds a Conversions team member in the CMS D1 only; no public page or cached asset changes."
   },
   "POST /api/admin/conversions/people/:principal_id/disable": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:423 disables a Conversions team member in the CMS D1 only; no public page or cached asset changes."
+    "reason": "src/admin/conversions/people.ts:450 disables a Conversions team member in the CMS D1 only; no public page or cached asset changes."
   },
   "POST /api/admin/conversions/test-postback": {
     "effect": "none",

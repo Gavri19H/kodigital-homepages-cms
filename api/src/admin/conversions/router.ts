@@ -293,7 +293,7 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   }
 });
 
-// People (FIXES-NEEDED #14): owner-only list/add/disable of Conversions team
+// People (FIXES-NEEDED #14): owner (or listed manager) list/add/disable of Conversions team
 // members. CMS-local JSON routes, never proxied to Core.
 conversionsUi.route("/", conversionPeople);
 

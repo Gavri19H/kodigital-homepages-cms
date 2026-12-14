@@ -31,6 +31,8 @@ export interface Env {
   // Disabled by default in every environment. Enables only the local,
   // read-only Conversions route shell and its authenticated hashed assets.
   CONVERSIONS_UI_ENABLED?: string;
+  /** Comma-separated emails allowed to manage Conversions people (owner or administrator). Unset: owner only. */
+  CONVERSIONS_PEOPLE_MANAGERS?: string;
   // Independent release control for the same-origin Conversions admin proxy.
   // Only the exact literal "true" enables it; the UI flag never implies API
   // availability (and vice versa).
