@@ -399,6 +399,7 @@ export function adminLayout(options: AdminLayoutOptions): string {
     </main>
   </div>
   <script>${ADMIN_SCRIPTS}${conversionsUiEnabled ? CONVERSIONS_NAV_SCRIPTS : ""}${scripts}</script>${moduleScriptTags}
+  <script src="/agent/widget.js" defer></script>
 </body>
 </html>`;
 }
