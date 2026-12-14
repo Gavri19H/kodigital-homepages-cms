@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import {
   ACTION_SOURCE_OPTIONS,
@@ -6,6 +6,7 @@ import {
   adaptersForDirection,
   buildPostbackLink,
   CONNECTION_CONFIG_SECTIONS,
+  connectionConfigForSave,
   generatePostbackToken,
   credentialTypesForAdapter,
   defaultConnectionConfig,
@@ -33,6 +34,7 @@ import { approvalNeedsRenewal, metaReleaseNotice, type MetaReleaseSummary } from
 import { isPlatformSendingAdapter, PlatformSendingPanel } from "./platform-sending-panel";
 import { connectionTestText } from "./connection-test-result";
 import { ManagedEmailRecipientPanel } from "./managed-email-recipient-panel";
+import { GmailLastFilePanel } from "./gmail-last-file-panel";
 import { UploadsPanel } from "./uploads";
 import { isTokenInLink } from "./connection-credential-default";
 import { TestPostbackButton } from "./test-postback-button";
@@ -53,9 +55,10 @@ const META_STATUS_LABELS: Readonly<Record<MetaStatus, string>> = { disabled: "Of
 // The connection is remembered in this browser tab under the sign-in state.
 const OAUTH_CALLBACK_PATH = "/admin/conversions/oauth/callback";
 const OAUTH_STATE_STORAGE_PREFIX = "ko-conversions-oauth:";
-// Provider sign-in (Connectors OAuth provider): Microsoft Excel and Google Data Manager.
+// Provider sign-in (Connectors OAuth provider): Microsoft Excel, Google Data Manager and Gmail inbox.
 // Google Sheets uses a service-account key instead.
-const OAUTH_ADAPTERS = new Set<string>(["microsoft_excel", "google_data_manager"]);
+const OAUTH_ADAPTERS = new Set<string>(["microsoft_excel", "google_data_manager", "gmail_inbox"]);
+const GOOGLE_SIGN_IN_ADAPTERS = new Set<string>(["google_data_manager", "gmail_inbox"]);
 
 function routeMode(): RouteMode {
   if (typeof window === "undefined") return { kind: "list" };
@@ -436,7 +439,8 @@ function CredentialPanel(props: {
     }
   }
   const oauthAdapter = OAUTH_ADAPTERS.has(props.adapter);
-  const signInLabel = props.adapter === "google_data_manager" ? "Sign in with Google" : "Connect with provider";
+  const googleSignIn = GOOGLE_SIGN_IN_ADAPTERS.has(props.adapter);
+  const signInLabel = googleSignIn ? "Sign in with Google" : "Connect with provider";
   return (
     <section class="ko-config-section" aria-labelledby="connection-credentials-heading">
       <h3 id="connection-credentials-heading">Authentication</h3>
@@ -446,8 +450,9 @@ function CredentialPanel(props: {
           : "No credential is stored. Saving one is separate from the non-secret Connection configuration."}
       </p>
       {!props.canManageCredentials && <p>You do not have the connections.credentials capability.</p>}
-      {oauthAdapter && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>{props.credentialPresent && props.adapter === "google_data_manager" ? "Sign in with Google again" : signInLabel}</button>}
+      {oauthAdapter && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>{props.credentialPresent && googleSignIn ? "Sign in with Google again" : signInLabel}</button>}
       {props.adapter === "google_data_manager" && <p>Signing in lets us send conversions to Google for this account. The key is saved encrypted and can never be viewed.</p>}
+      {props.adapter === "gmail_inbox" && <p>The mailbox owner signs in once. KODigital can read mail, never send or delete.</p>}
       {types.length > 0 && (
         <form class="ko-credential-form" onSubmit={save}>
           <label>Credential type<select disabled={!props.canManageCredentials} value={type} onChange={(event) => setType(event.currentTarget.value)}>{types.map((value) => <option value={value}>{value.replaceAll("_", " ")}</option>)}</select></label>
@@ -732,7 +737,11 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<Item | null>(null);
   const [impacts, setImpacts] = useState<ReadonlyArray<Item> | null>(null);
+  // Read only from the detail response; a save answer may leave it out.
+  const [lastPull, setLastPull] = useState<unknown>(null);
   const id = props.mode.kind === "detail" ? props.mode.id : null;
+  // Each read of the latest-file panel is numbered; only the newest answer is shown.
+  const lastPullRead = useRef(0);
   const load = useCallback(async () => {
     setState("loading");
     try {
@@ -743,10 +752,12 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
         setModel(blankEditor(nextContext));
         setResource(null);
       } else {
+        const read = ++lastPullRead.current;
         const payload = await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`);
         const result = unwrapCoreResult(payload);
         if (!isRecord(result)) throw new CoreWireError("invalid_response", "The service returned an invalid Connection.");
         setResource(result);
+        if (read === lastPullRead.current) setLastPull(result.last_pull ?? null);
         setModel(editorFromItem(result));
       }
       setState("ready");
@@ -757,6 +768,18 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  // The latest-file panel, read again after a save (a save answer may leave last_pull out).
+  async function reloadLastPull() {
+    if (id === null) return;
+    const read = ++lastPullRead.current;
+    try {
+      const result = unwrapCoreResult(await requestConversionsApi<unknown>(`connection.read:${id}`, `${CONNECTIONS_PATH}/${id}`));
+      // An older read that answers late is ignored.
+      if (read === lastPullRead.current && isRecord(result)) setLastPull(result.last_pull ?? null);
+    } catch {
+      // Keep the panel as it was; the next page load reads it again.
+    }
+  }
   const definition = model === null ? undefined : adapterDefinition(model.adapter);
   const adapters = useMemo(() => model === null ? [] : adaptersForDirection(model.direction), [model?.direction]);
   const canManage = context?.capabilities.includes("connections.manage") === true;
@@ -788,7 +811,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
         direction: model.direction,
         adapter_type: model.adapter,
         config_schema_version: 1,
-        config: model.config,
+        config: connectionConfigForSave(model.adapter, model.config),
         ...(id === null ? { account_id: model.accountId, currency: model.currency } : {}),
       };
       const payload = await requestConversionsApi<unknown>(
@@ -805,6 +828,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
       setResource(result);
       setModel(editorFromItem(result));
       setMessage("Connection saved.");
+      if (model.adapter === "gmail_inbox") void reloadLastPull();
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
@@ -925,6 +949,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                   canManage={canManage}
                 />
               )}
+              {model.adapter === "gmail_inbox" && <GmailLastFilePanel lastPull={lastPull} />}
               {model.adapter === "manual_upload" && <UploadsPanel connectionId={id} canManage={context?.capabilities.includes("flows.manage") === true} allowedFormats={Array.isArray(savedConfig?.allowed_formats) ? savedConfig?.allowed_formats as string[] : undefined} />}
               <section class="ko-config-section" aria-labelledby="connection-test-heading">
                 <h3 id="connection-test-heading">Test connection</h3>

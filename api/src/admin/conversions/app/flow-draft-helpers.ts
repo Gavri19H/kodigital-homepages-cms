@@ -1,5 +1,6 @@
 // Pure Flow-draft helpers for the "Find our visitor" box and the destination value field.
 // Kept free of UI code so they can be unit tested.
+import { GMAIL_IDENTITY_SENTENCE } from "./api-client";
 
 type Item = Record<string, unknown>;
 
@@ -589,6 +590,7 @@ const PUBLISH_REVIEW_SENTENCES: Readonly<Record<string, string>> = Object.freeze
   identity_uniqueness_bounded_sample_only: "Duplicate checks used only the preview sample, not all past data.",
   sample_contains_invalid_rows: "Some rows in the preview sample were not valid. Check the field mapping and rules.",
   sample_contains_duplicate_commands: "The preview sample contains repeated rows. Repeats are counted once.",
+  gmail_row_id_not_event_identity: GMAIL_IDENTITY_SENTENCE,
 });
 
 const SAMPLE_RECORD_REASONS: Readonly<Record<string, string>> = Object.freeze({
@@ -800,7 +802,7 @@ export function publishChecklist(previews: Readonly<Record<string, Item | undefi
 
 // ---- Run now and schedule (pulled sources) ----
 
-const PULLED_ADAPTERS = new Set<string>(["generic_api", "managed_email", "google_sheets", "microsoft_excel", "internal_clickhouse"]);
+const PULLED_ADAPTERS = new Set<string>(["generic_api", "managed_email", "gmail_inbox", "google_sheets", "microsoft_excel", "internal_clickhouse"]);
 
 /** True for a source we fetch on a schedule (not one the partner pushes to us). */
 export function isPulledSource(connection: Item | undefined): boolean {
@@ -808,10 +810,14 @@ export function isPulledSource(connection: Item | undefined): boolean {
 }
 
 const SCHEDULE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  every_15_minutes: "every 15 minutes",
+  every_30_minutes: "every 30 minutes",
+  every_45_minutes: "every 45 minutes",
   hourly: "every hour",
   daily: "every day",
   weekly: "every week",
   monthly: "every month",
+  custom: "on a custom interval",
   interval: "on a custom interval",
   manual: "only when someone presses Run now",
 });
@@ -822,7 +828,8 @@ export function scheduleLine(connection: Item | undefined): string {
   const schedule = config !== null && isRecord(config.schedule) ? config.schedule : null;
   if (schedule === null || typeof schedule.type !== "string") return "Runs on the source's schedule.";
   const words = SCHEDULE_WORDS[schedule.type] ?? "on a schedule";
-  const interval = schedule.type === "interval" && typeof schedule.interval_minutes === "number"
+  // The connection form saves "custom"; "interval" is the older name.
+  const interval = (schedule.type === "custom" || schedule.type === "interval") && typeof schedule.interval_minutes === "number"
     ? `every ${describeSeconds(schedule.interval_minutes * 60)}` : words;
   const at = typeof schedule.local_time === "string" && schedule.local_time !== "" ? ` at ${schedule.local_time}` : "";
   const zone = typeof schedule.timezone === "string" && schedule.timezone !== "" ? ` (${schedule.timezone})` : "";

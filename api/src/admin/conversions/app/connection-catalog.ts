@@ -2,6 +2,7 @@ export type ConnectionDirection = "source" | "destination";
 export type ConnectionAdapter =
   | "generic_api"
   | "managed_email"
+  | "gmail_inbox"
   | "google_sheets"
   | "microsoft_excel"
   | "inbound_webhook"
@@ -73,6 +74,7 @@ const CATCH_UP_OPTIONS = [
 export const CONNECTION_ADAPTERS: ReadonlyArray<AdapterDefinition> = Object.freeze([
   { value: "generic_api", label: "Generic API", direction: "source", purpose: "Pull rows from a defined HTTPS endpoint." },
   { value: "managed_email", label: "Managed email", direction: "source", purpose: "Receive a recurring report at a generated KODigital email address." },
+  { value: "gmail_inbox", label: "Gmail inbox", direction: "source", purpose: "Read the newest report file from a Gmail label every few minutes." },
   { value: "google_sheets", label: "Google Sheets", direction: "source", purpose: "Read a stable worksheet range with provider revision tracking." },
   { value: "microsoft_excel", label: "Microsoft Excel", direction: "source", purpose: "Read an Excel table or worksheet range from OneDrive or SharePoint." },
   { value: "inbound_webhook", label: "Inbound webhook", direction: "source", purpose: "Accept authenticated partner postbacks at a generated KODigital URL." },
@@ -185,6 +187,29 @@ export function defaultConnectionConfig(
     patch_match_field: null,
     expected_cadence: { schedule: schedule(timeZone), timezone: timeZone, late_threshold_minutes: 120 },
     max_mime_bytes: 20_971_520,
+  };
+  // Same defaults as the engine (kodigital-conversions packages/source-gmail/config.mjs).
+  if (adapter === "gmail_inbox") return {
+    adapter_type: adapter,
+    label_name: "",
+    sender_email: null,
+    subject_contains: null,
+    attachment_name_pattern: "*.csv",
+    file_choice: "newest_only",
+    delimiter: ",",
+    header_row: 1,
+    stable_row_id_fields: ["id"],
+    schedule: {
+      type: "every_15_minutes",
+      timezone: "UTC",
+      catch_up_policy: "skip_and_issue",
+      local_time: null,
+      day_of_week: null,
+      day_of_month: null,
+    },
+    timezone: "UTC",
+    max_file_bytes: 41_943_040,
+    late_after_minutes: 180,
   };
   if (adapter === "google_sheets") return {
     adapter_type: adapter,
@@ -637,6 +662,32 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       ],
     },
   ],
+  gmail_inbox: [
+    {
+      title: "Which emails to read",
+      description: "After saving, connect the mailbox with \"Sign in with Google\" in Authentication.",
+      fields: [
+        { path: "label_name", label: "Gmail label", kind: "text", help: "Only emails under this label are read." },
+        { path: "sender_email", label: "Sender email", kind: "text", nullable: true, help: "Only read emails from this address. Leave blank for any sender." },
+        { path: "subject_contains", label: "Subject contains", kind: "text", nullable: true, help: "Only read emails whose subject has this text. Leave blank for any subject." },
+        { path: "attachment_name_pattern", label: "Attachment name", kind: "text", help: "Use * as a wildcard." },
+        { path: "file_choice", label: "Which file to process", kind: "select", options: [{ value: "newest_only", label: "Newest file only (for month-to-date reports)" }], help: "Each check reads only the newest matching file." },
+      ],
+    },
+    {
+      title: "File and schedule",
+      description: "How the report file is laid out and how often the mailbox is checked.",
+      fields: [
+        { path: "delimiter", label: "CSV delimiter", kind: "text", help: "The character between values, usually a comma." },
+        { path: "header_row", label: "Header row", kind: "number", minimum: 1, maximum: 1_000, help: "The row number that holds the column names." },
+        { path: "stable_row_id_fields", label: "Stable record ID columns", kind: "csv", help: "The same row in a later file is counted once (for example click_id)." },
+        ...scheduleFields(),
+        { path: "timezone", label: "Source time zone", kind: "text", help: "Time zone used for dates in the file." },
+        { path: "max_file_bytes", label: "Largest file (bytes)", kind: "number", minimum: 1, maximum: 41_943_040, help: "A bigger file is not read and is shown as a problem." },
+        { path: "late_after_minutes", label: "Warn if no new report for (minutes)", kind: "number", minimum: 15, maximum: 10_080, help: "Shows a warning when no new report email has arrived for this long." },
+      ],
+    },
+  ],
   google_sheets: [{
     title: "Spreadsheet and schedule",
     description: "Use stable provider IDs; formulas may be read, but no macro or formula is executed by KODigital.",
@@ -879,6 +930,24 @@ export function isConfigFieldShown(adapter: ConnectionAdapter, field: ConfigFiel
   return !(adapter === "inbound_webhook" && readConfigPath(config, "auth.mode") === "query_token" && HMAC_ONLY_FIELDS.has(field.path));
 }
 
+const GMAIL_TRIMMED_FIELDS = ["label_name", "sender_email", "subject_contains", "attachment_name_pattern"] as const;
+const GMAIL_NULLABLE_FIELDS = new Set<string>(["sender_email", "subject_contains"]);
+
+/** Settings as they are sent on save: Gmail text settings lose leading and trailing spaces (the engine refuses them). */
+export function connectionConfigForSave(adapter: ConnectionAdapter, config: Record<string, unknown>): Record<string, unknown> {
+  if (adapter !== "gmail_inbox") return config;
+  const next = { ...config };
+  for (const key of GMAIL_TRIMMED_FIELDS) {
+    const value = next[key];
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    // An empty attachment name is left out, so the engine uses its default (*.csv).
+    if (trimmed === "" && key === "attachment_name_pattern") delete next[key];
+    else next[key] = trimmed === "" && GMAIL_NULLABLE_FIELDS.has(key) ? null : trimmed;
+  }
+  return next;
+}
+
 export function adapterDefinition(value: string): AdapterDefinition | undefined {
   return CONNECTION_ADAPTERS.find((adapter) => adapter.value === value);
 }
@@ -891,7 +960,7 @@ export function credentialTypesForAdapter(adapter: ConnectionAdapter): ReadonlyA
   if (adapter === "generic_api") return ["bearer_token", "api_key", "basic"];
   if (adapter === "inbound_webhook") return ["hmac", "bearer_token", "basic"];
   if (adapter === "google_sheets") return ["service_account"];
-  // Google Data Manager connects only through "Sign in with Google" (Part B L8).
+  // Google Data Manager and Gmail inbox connect only through "Sign in with Google" (Part B L8).
   // Taboola, Outbrain and NewsBreak take no credential (their engine credential policy).
   if (adapter === "meta") return ["provider_token"];
   if (adapter === "generic_https") return ["bearer_token", "api_key", "basic", "hmac"];
