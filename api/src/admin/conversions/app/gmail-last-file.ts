@@ -21,6 +21,7 @@ export interface GmailLastFileView {
 const NOTICE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   stopped_email_no_longer_matches: "The stopped email no longer matches your settings, so it was passed over.",
   no_new_report_email: "No new report email has arrived for a while. Check the sender, subject or file name.",
+  mailbox_changed: "The mailbox changed, so reading starts from its newest report email.",
 });
 
 const OUR_SIDE_RETRY = "A problem on our side; it is tried again on the next check.";
@@ -33,6 +34,9 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   GMAIL_SIGN_IN_EXPIRED: "Google sign-in expired or was removed. Click Sign in with Google again.",
   GMAIL_SIGN_IN_REJECTED: "Google refused the sign-in. Sign in with Google again and allow reading mail.",
   GMAIL_CREDENTIAL_INVALID: "The saved Google sign-in can't be used. Sign in with Google again.",
+  GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED: "The company Google account is not set up yet. Contact support.",
+  GMAIL_SERVICE_ACCOUNT_DENIED: "Google refused access to this mailbox through the company account. Check the address, or ask the Google admin to allow it.",
+  GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: "This mailbox and sender are not on the approved list, so it cannot be read. Contact support.",
   GMAIL_CONFIG_INVALID: "Some settings are not valid. Check the settings above and save again.",
   GMAIL_LABEL_NOT_FOUND: "This Gmail label was not found in the mailbox. Check the label name.",
   GMAIL_NO_MATCHING_EMAIL: "No email under this label matches the sender and subject set here.",
@@ -101,6 +105,25 @@ export const GMAIL_PULL_ERROR_MESSAGES: Readonly<Record<string, string>> = Objec
   DUPLICATE_RECORD_ID: "Two rows in the file have the same stable record ID.",
 });
 
+const COMPANY_ACCOUNT_REFUSED = "Google refused the company account for this mailbox. Contact support.";
+
+// With a company mailbox no one signs in, so every sentence that points to
+// "Sign in with Google" is replaced here.
+const COMPANY_MAILBOX_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  GMAIL_SIGN_IN_EXPIRED: COMPANY_ACCOUNT_REFUSED,
+  GMAIL_SIGN_IN_REJECTED: COMPANY_ACCOUNT_REFUSED,
+  GMAIL_CREDENTIAL_INVALID: COMPANY_ACCOUNT_REFUSED,
+  PROVIDER_ACCESS_DENIED: COMPANY_ACCOUNT_REFUSED,
+  SPREADSHEET_CREDENTIAL_MISSING: COMPANY_ACCOUNT_REFUSED,
+  SPREADSHEET_CREDENTIAL_UNAVAILABLE: COMPANY_ACCOUNT_REFUSED,
+  SOURCE_PULL_CONNECTION_NOT_READY: "This connection is not ready to be read yet. Run the connection test.",
+});
+
+/** Company Google account codes: on a stopped email only support can help, so no label advice. */
+const SERVICE_ACCOUNT_CODES: ReadonlySet<string> = new Set([
+  "GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED", "GMAIL_SERVICE_ACCOUNT_DENIED", "GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED",
+]);
+
 const FAILED_FALLBACK = "The last file could not be read. It is tried again on the next check; if this keeps happening, contact support.";
 
 function text(value: unknown): string | null {
@@ -133,16 +156,19 @@ function when(value: unknown): string {
 export const GMAIL_PERMANENT_CODES: ReadonlySet<string> = new Set([
   "GMAIL_BACKLOG_TOO_LARGE", "GMAIL_CONFIG_INVALID", "GMAIL_CREDENTIAL_INVALID", "GMAIL_CSV_UNREADABLE",
   "GMAIL_DUPLICATE_ROW_ID", "GMAIL_FILE_TOO_LARGE", "GMAIL_FILE_TOO_MANY_PAGES", "GMAIL_LABEL_NOT_FOUND",
-  "GMAIL_ROW_LIMIT", "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
+  "GMAIL_PULL_REQUEST_INVALID", "GMAIL_ROW_LIMIT", "GMAIL_SERVICE_ACCOUNT_DENIED", "GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED",
+  "GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED", "GMAIL_STABLE_ID_COLUMN_MISSING", "GMAIL_STABLE_ID_EMPTY",
 ]);
 
-function errorText(value: unknown): string {
+function errorText(value: unknown, companyMailbox: boolean): string {
   const code = text(value);
+  if (code !== null && companyMailbox && Object.hasOwn(COMPANY_MAILBOX_MESSAGES, code)) return COMPANY_MAILBOX_MESSAGES[code] as string;
   if (code !== null && Object.hasOwn(GMAIL_PULL_ERROR_MESSAGES, code)) return GMAIL_PULL_ERROR_MESSAGES[code] as string;
   return code !== null && code.endsWith("_UNAVAILABLE") ? TEMPORARILY_UNAVAILABLE : FAILED_FALLBACK;
 }
 
-export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
+/** companyMailbox: the connection reads a company mailbox (mailbox_email is saved), so no message asks for a sign-in. */
+export function gmailLastFileView(lastPull: unknown, companyMailbox = false): GmailLastFileView {
   if (!isRecord(lastPull)) return { empty: true, rows: [], tone: "unknown", statusText: "No file read yet.", detail: "", notice: "" };
   const name = text(lastPull.attachment_name);
   const size = fileSize(lastPull.file_bytes);
@@ -164,8 +190,10 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
     tone = "blocked";
     statusText = "Stopped at one email";
     const at = when(lastPull.message_received_at);
-    const problem = errorText(lastPull.error_code).replace(/\.$/u, "");
-    const advice = typeof lastPull.error_code !== "string" || !GMAIL_PERMANENT_CODES.has(lastPull.error_code)
+    const problem = errorText(lastPull.error_code, companyMailbox).replace(/\.$/u, "");
+    const advice = typeof lastPull.error_code === "string" && SERVICE_ACCOUNT_CODES.has(lastPull.error_code)
+      ? (problem.endsWith("Contact support") ? "" : "Contact support.")
+      : typeof lastPull.error_code !== "string" || !GMAIL_PERMANENT_CODES.has(lastPull.error_code)
       ? "It keeps retrying. If this goes on for more than a day, contact support."
       : lastPull.error_code === "GMAIL_FILE_TOO_MANY_PAGES" || lastPull.error_code === "GMAIL_ROW_LIMIT"
         ? "No setting can fix this. Ask the partner for a smaller file, or remove the Gmail label from that email to continue without it."
@@ -173,10 +201,10 @@ export function gmailLastFileView(lastPull: unknown): GmailLastFileView {
           ? "Fix the problem (for example raise the file size limit) and it is retried, "
           : "Fix the problem and it is retried, ")
           + "or remove the Gmail label from that email to continue without it.";
-    detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}. ${advice}`;
+    detail = `Reading stopped at the email received ${at === "—" ? "at an unknown time" : at}${name === null ? "" : ` (${name})`}: ${problem}.${advice === "" ? "" : ` ${advice}`}`;
   } else if (lastPull.status === "failed") {
     tone = "failed";
-    statusText = errorText(lastPull.error_code);
+    statusText = errorText(lastPull.error_code, companyMailbox);
   }
   return {
     empty: false,

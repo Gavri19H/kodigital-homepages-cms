@@ -1,6 +1,9 @@
 // Plain-English text for the Connection test result codes the engine returns
 // (POST /v1/connections/:id/test and last_test_code). Unknown codes fall back
 // to the service's own message, then to "Other reason (code: …)".
+import { ERROR_REASON_MESSAGES } from "./api-client";
+import { GMAIL_PULL_ERROR_MESSAGES } from "./gmail-last-file";
+
 type Item = Record<string, unknown>;
 
 export const CONNECTION_TEST_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -8,6 +11,13 @@ export const CONNECTION_TEST_MESSAGES: Readonly<Record<string, string>> = Object
   connection_archived: "This connection is archived, so it cannot be tested.",
   test_mode_unsupported: "This kind of test is not available for this connection.",
   connection_config_invalid: "Some settings are not valid. Check the settings above and save again.",
+  mailbox_email_invalid: ERROR_REASON_MESSAGES.mailbox_email_invalid as string,
+  // A Gmail inbox that reads a company mailbox: the test asks Google for access through the company account.
+  gmail_service_account_token_issued: "Google accepted the company account for this mailbox.",
+  gmail_service_account_check_unavailable: "The company Google account could not be checked right now. Try again.",
+  GMAIL_SERVICE_ACCOUNT_DENIED: GMAIL_PULL_ERROR_MESSAGES.GMAIL_SERVICE_ACCOUNT_DENIED as string,
+  GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED: GMAIL_PULL_ERROR_MESSAGES.GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED as string,
+  GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: GMAIL_PULL_ERROR_MESSAGES.GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED as string,
   connection_credential_missing: "No sign-in details are saved. Save them in Authentication first.",
   connection_credential_resave_required: "The saved sign-in details do not fit this sign-in method. Save the credential again.",
   generic_api_template_invalid: "A request setting is not allowed. Keep keys and tokens out of the address, headers and query fields (they belong in Authentication), and use only the listed template words.",
