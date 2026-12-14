@@ -1,11 +1,16 @@
 import { leadgenIconSvg } from "../../components/icons.generated";
 import { LEADGEN_FIELD_LEADING_ICONS } from "../../components/content-schema";
-import { isFunnelColour } from "../../designs/colour";
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import type { DynIssue } from "../registry";
 import type { FieldAppearancePart } from "../shared/field-appearance";
 import { numberAppearance } from "../l2/shared/number-appearance";
 import { questionPreview } from "./preview";
-import { appearanceCss, fieldLooks, whole, textWeight, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance } from "./appearance";
+import { appearanceCss, fieldLooks, whole, textWeight, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance as FieldAppearance } from "./appearance";
+
+// The server emits the live value rules with the resolved design.
+type Appearance = FieldAppearance & {
+  live_value_size?: number; live_value_colour?: FunnelColour; live_value_above?: number; live_value_below?: number;
+};
 
 const textInputs: readonly string[] = textInputTypes;
 const supportsColour = ["EmailInputQuestion", "PhoneInputQuestion", "NumberRangeQuestion"];
@@ -37,6 +42,12 @@ function appearance(raw: unknown, node: Record<string, unknown>, issues: DynIssu
       result.label_weight = value;
     } else if (textInputs.includes(type) && key === "label_size" && whole(value, 8, 48)) {
       result.label_size = value;
+    } else if (type === "NumberInputQuestion" && key === "live_value_size" && whole(value, 8, 160)) {
+      result[key] = value;
+    } else if (type === "NumberInputQuestion" && key === "live_value_colour" && isFunnelColour(value)) {
+      result[key] = value;
+    } else if (type === "NumberInputQuestion" && (key === "live_value_above" || key === "live_value_below") && whole(value, 0, 320)) {
+      result[key] = value;
     } else if (type === "NumberInputQuestion" && (key === "switch_fill" || key === "switch_active") && isFunnelColour(value)) {
       result[key] = value;
     } else if (type === "NumberInputQuestion" && key === "switch_weight" && textWeight(value)) {

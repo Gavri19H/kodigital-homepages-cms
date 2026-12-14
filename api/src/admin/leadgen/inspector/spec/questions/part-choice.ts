@@ -116,7 +116,7 @@ const choiceBindings: Record<ControlId, Binding> = {
     absentOption: "Funnel default", valueMap: choices({ Square: "sharp", Rounded: "rounded", Pill: "pill" }),
   }),
   [choiceId("style/gap-between-answers")]: choiceField("design_overrides.gridGap", "ui-section-studio.ts:1849", {
-    valueMap: choices({ "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
+    valueMap: choices({ None: "0px", "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
   }),
   ...answerEdges(choiceId, true),
   [choiceId("picked-answer-colour")]: choiceField("design_overrides.buttonBackground", "components/presets.ts:1714", {

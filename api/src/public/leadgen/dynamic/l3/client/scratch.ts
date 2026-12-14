@@ -23,6 +23,7 @@ interface Card {
   part: string;
   questionId: string;
   options: ScratchOptions;
+  caption?: () => string;
   canvas: HTMLCanvasElement;
   image?: HTMLImageElement;
   cells: boolean[];
@@ -182,6 +183,14 @@ function paintPattern(
 function paint(card: Card): void {
   if (card.done) return;
   const { width, height } = card.host.getBoundingClientRect();
+  const caption = card.caption?.();
+  // Freeze the drawn cover once scratching starts. Repainting a partly
+  // cleared canvas would replace the visitor's strokes.
+  if (caption !== undefined && caption !== card.options.text && !card.count) {
+    card.options = { ...card.options, text: caption };
+    card.canvas.setAttribute("aria-label", caption || "Scratch to reveal");
+    card.width = 0;
+  }
   if (!width || !height || (width === card.width && height === card.height)) return;
   const ctx = context(card);
   if (!ctx) return;
@@ -401,6 +410,9 @@ export const scratchHooks: Partial<LgDynHooks> = {
     const card: Card = {
       host, part: comp.dyn_id || comp.question_id, questionId, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
     };
+    if (options.text?.includes("{{")) {
+      card.caption = () => window.__LG_DYN__.c("formatText", options.text!, comp) ?? options.text!;
+    }
     let coverPicture: HTMLElement | undefined;
     if (options.cover === "picture") {
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
@@ -472,6 +484,9 @@ export const scratchHooks: Partial<LgDynHooks> = {
     }
     if (typeof ResizeObserver === "function") new ResizeObserver(() => paint(card)).observe(host);
     paint(card);
+  },
+  answer() {
+    for (const card of cards) if (card.caption) paint(card);
   },
   screenEnter(_index, _section, el) {
     for (const card of cards) if (el.contains(card.host)) paint(card);

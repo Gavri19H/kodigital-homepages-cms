@@ -1229,11 +1229,36 @@ registerInspectorWidget({
       if (!config) return;
       if (config.mode === 'children') children(record, host, slot, ctx);
       if (config.mode === 'link') {
-        var link = document.createElement('a');
-        var control = ctx.controlId.split('/').pop();
-        link.textContent = control === 'pause-and-ask' ? 'Pop-up rules' : control === 'events-it-sends' ? 'Event plan' : config.to;
-        link.setAttribute('href', config.to);
-        host.appendChild(link);
+        var target = config.to === '#popups' ? 'dyn-popups' : config.to === '#event-plan' ? 'dyn-connectors' : '';
+        var caption = target === 'dyn-popups' ? 'Pop-up rules' : 'Event plan';
+        function addLink(label, href) {
+          var link = document.createElement('a');
+          link.textContent = label;
+          link.setAttribute('href', href);
+          host.appendChild(link);
+        }
+        if (!target) { addLink(config.to, config.to); return; }
+        var lookup = window.__LG_INSPECTOR__.m08;
+        var ticket = host.linkRequest = {};
+        // Standalone inspector panels use their local anchors. Only a funnel
+        // or a saved section can resolve links to the owning editor.
+        if (!ctx.quoteId && !(lookup && lookup.section && lookup.section())) {
+          addLink(caption, config.to);
+          return;
+        }
+        function loadLinks() {
+          var quotes = lookup && lookup.funnels ? lookup.funnels() :
+            Promise.resolve(ctx.quoteId ? [{ public_id: ctx.quoteId }] : []);
+          quotes.then(function (rows) {
+            if (host.linkRequest !== ticket) return;
+            host.textContent = rows.length ? '' : 'Add this screen to a funnel first.';
+            rows.forEach(function (row) {
+              addLink(caption + (rows.length > 1 ? ' (' + row.name + ')' : ''),
+                '/admin/leadgen/quotes/' + encodeURIComponent(row.public_id) + '/edit#tab=' + target);
+            });
+          }, function () { if (host.linkRequest === ticket) host.textContent = 'Could not load the funnels for this screen.'; });
+        }
+        if (lookup && lookup.whenShown) lookup.whenShown(slot, loadLinks); else loadLinks();
       }
     },
     collect: function (scratch, slot, ctx) {

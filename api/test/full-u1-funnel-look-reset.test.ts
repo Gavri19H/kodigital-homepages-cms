@@ -10,6 +10,7 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { KEYS_R6_P10 } from "../src/public/leadgen/dynamic/keys/r6-p10";
 import {
   LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor, type LookControl,
 } from "../src/public/leadgen/dynamic/r6-m02/look-units";
@@ -75,6 +76,8 @@ describe.skipIf(!sections.length)("FULL-U1 B1 — Back to the funnel default kee
   it("Bars chart (Walk 33, components[2]): its bars and direction stay; only the look settings go; Save is valid", () => {
     const { row, node } = storedPart("lgs_01M99EPEG3219STT43EY89CPZA", 2);
     const props = node.props as any;
+    expect(props.bars.items[0]).not.toHaveProperty("colour");
+    expect(KEYS_R6_P10.find(key => key.path === "props.bars.items[].colour")?.backs).toEqual(["part-bars-chart/style/colour"]);
     // The sweep's earlier Style edits (stored by the editor's own Save) plus a colour per bar.
     const edited = structuredClone(node) as any;
     Object.assign(edited.props.bars, { value_position: "inside_bar", icon: "plain" });
@@ -85,12 +88,27 @@ describe.skipIf(!sections.length)("FULL-U1 B1 — Back to the funnel default kee
     expect(errorsWith(row, 2, reset)).toEqual([]);
     expect(reset).toEqual(node);
     expect((reset.props as any).bars.items).toEqual(props.bars.items);
-    // Before FULL-U1 the reset cleared every look path, content included: the exact 400 the sweep saw.
-    const before = clearThroughBinder(edited, lookPaths(lookUnitsFor("part-bars-chart", controlsOf("part-bars-chart"), bindings)));
+    // Reproduce the original 400 using the colour picker's unfiltered ownership.
+    // LIVEFIX-3 excludes the list from the paths shared with other charts.
+    const paths = lookPaths(lookUnitsFor("part-bars-chart", controlsOf("part-bars-chart"), bindings));
+    expect(paths).not.toContain("props.bars.items");
+    const before = clearThroughBinder(edited, [...new Set([...paths, ...bindings["part-bars-chart/style/colour"].owns])]);
     expect(errorsWith(row, 2, before)).toEqual([
       "components[2].props.bars.direction: Choose a supported bar direction.",
       "components[2].props.bars.items: Bars need between 1 and 8 items.",
     ]);
+  });
+
+  it("clears local colours even without a chart-wide colour mode and preserves every bar's content", () => {
+    const items = [
+      { label: "First", value: { num: 20 }, tap_value: "a" },
+      { label: "Second", value: { num: 30 } },
+      { label: "Third", value: { num: 50 }, icon: "⭐" },
+    ];
+    const bars = { direction: "up", shares: true, items };
+    const edited = [{ ...items[0], colour: "success" }, items[1], { ...items[2], colour: "brand_primary" }];
+    const part = { type: "Visual", props: { kind: "bars", bars: { ...bars, items: edited } } };
+    expect(resetLook("part-bars-chart", part)).toEqual({ ...part, props: { ...part.props, bars } });
   });
 
   it("Scratch card (WF P2, components[2]): its cover stays; pattern and size go; Save is valid", () => {

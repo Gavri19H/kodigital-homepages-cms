@@ -46,4 +46,11 @@ export const KEYS_FB3_INPUTS: readonly KeyDef[] = [
     backs: ["theme-fonts/fonts/body-font"] },
   { id: "KFB3-I-27", record: "quote-area:progress", owner: "6a", path: "counter.bar_hide_on", type: "section ids", status: "new",
     backs: ["screen-settings/look/progress", "screen-settings/look/counter"] },
+  part("28", ["number"], "live_value", "true", "show-live-value-above-the-number-field"),
+  part("29", ["picture-answers"], "answer_media.tile_width", "8–640 px", "exact-tile-width"),
+  part("30", ["picture-answers"], "answer_media.tile_height", "8–640 px", "exact-tile-height"),
+  part("31", ["number"], "field_appearance.live_value_size", "8–160 px", "live-value-size"),
+  part("32", ["number"], "field_appearance.live_value_colour", colour, "live-value-colour"),
+  part("33", ["number"], "field_appearance.live_value_above", "0–320 px", "space-above-live-value"),
+  part("34", ["number"], "field_appearance.live_value_below", "0–320 px", "space-below-live-value"),
 ];

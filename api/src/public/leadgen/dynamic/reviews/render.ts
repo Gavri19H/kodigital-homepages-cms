@@ -3,7 +3,7 @@ import { avatarLetter, RATING_DEFAULTS, renderRating, unboxedStars } from "../l6
 import { LG_DYN_PACKS } from "../packs.generated";
 import type { ReviewsProps } from "./model";
 
-const cardStyle = "display:grid;min-width:0;box-sizing:border-box;margin:0;overflow-wrap:anywhere;" +
+const cardStyle = "min-width:0;box-sizing:border-box;margin:0;overflow-wrap:anywhere;" +
   "gap:var(--lg-space-sm);padding:var(--lg-space-md);border-radius:var(--lg-radius-lg);" +
   "background:var(--lg-dyn-role-card_background,var(--lg-card));" +
   "color:var(--lg-dyn-ink-on-card_background,var(--lg-dyn-role-text_primary,inherit))";
@@ -69,7 +69,7 @@ export function renderReviews({
     const ruled = conditional ? ` data-lg-review-rule="${index}"` : "";
     const over = show_at_most !== undefined && !conditional && shown >= show_at_most ? " hidden" : "";
     if (!conditional) shown++;
-    cards.push(`<figure data-lg-review-card${deck}${shuffle}${ruled}${over} style="${cardStyle}${spacing}${radius}">${content}</figure>`);
+    cards.push(`<figure data-lg-review-card${deck}${shuffle}${ruled}${over} style="display:${over ? "none" : "grid"};${cardStyle}${spacing}${radius}">${content}</figure>`);
   }
   if (layout === "grid" && cards.length > 0) {
     return `<div class="lg-grid-container" style="--lg-gc-cols-d:2;--lg-gc-cols-m:1;gap:var(--lg-space-sm);margin:0">${cards.join("")}</div>`;

@@ -588,6 +588,7 @@ function renderFunnelSettingsDialog(
   auctions: AuctionListItem[],
   current: VariantNode | null,
   currentMetaPixel = "",
+  builder = false,
 ): string {
   const currentDesignId = current !== null ? getFunnelDesign(current.funnel_design_id).id : null;
   const designOptions = designs
@@ -607,7 +608,8 @@ function renderFunnelSettingsDialog(
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-funnel-settings-title">Funnel settings</h3></div>
       <div class="lg-fsettings-body">
-        <label class="lg-check"><input type="checkbox" id="lg-lander-enabled"${current !== null && current.lander_enabled ? " checked" : ""} /> Enable opening lander</label>
+        <label class="lg-check"><input type="checkbox" id="lg-lander-enabled"${current !== null && current.lander_enabled ? " checked" : ""} /> Enable opening lander</label>${builder ? `
+        <label class="lg-check"><input type="checkbox" id="lg-lander-popup"${current?.lander_cta_json?.dynamic_popup === true ? " checked" : ""} /> Show lander as a pop-up on dynamic pages</label>` : ""}
         <div class="form-group"><label class="form-label" for="lg-lander-headline">Lander headline</label><input id="lg-lander-headline" class="form-input" value="${escapeHtml(current?.lander_headline ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-lander-sub">Lander subheadline</label><input id="lg-lander-sub" class="form-input" value="${escapeHtml(current?.lander_subheadline ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-lander-hero">Lander hero image URL</label><input id="lg-lander-hero" class="form-input" value="${escapeHtml(current?.lander_hero_media_url ?? "")}" /></div>
@@ -679,7 +681,7 @@ function renderSharedSlotRuledDialog(): string {
 // The active-variant scalars the relocated "Funnel settings" dialog edits, per
 // funnel, so the island can re-populate the shared dialog on open. Mirrors the
 // funnel.active_variant_public_id resolution the board projection uses.
-function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
+function funnelSettingsForBlob(f: FunnelNode, builder: boolean): Record<string, unknown> | null {
   const vs = f.variants ?? [];
   const activePub = f.active_variant_public_id ?? (primaryVariantOf(vs)?.public_id ?? null);
   const av = vs.find((v) => v.public_id === activePub) ?? primaryVariantOf(vs);
@@ -687,6 +689,7 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
   return {
     variant_public_id: av.public_id,
     lander_enabled: av.lander_enabled,
+    ...(builder && { lander_popup: av.lander_cta_json?.dynamic_popup === true }),
     lander_headline: av.lander_headline ?? "",
     lander_subheadline: av.lander_subheadline ?? "",
     lander_hero_media_url: av.lander_hero_media_url ?? "",
@@ -698,7 +701,7 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
 }
 
 
-function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[], templates: FrameTemplateItem[]): string {
+function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[], templates: FrameTemplateItem[], builder: boolean): string {
   const data = {
     quote_public_id: structure.quote.public_id,
     activity: structure.quote.activity,
@@ -730,7 +733,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
       // P3b relocation: the active-variant scalars the kebab "Funnel settings"
       // dialog edits (opening-lander / base design / auction), so the island
       // re-populates the shared dialog per-funnel on open.
-      settings: funnelSettingsForBlob(f),
+      settings: funnelSettingsForBlob(f, builder),
       pages_tag: boardPagesTag((f.active_variant_pages ?? []).map(p => [
         p.page_id, p.name, p.slots.map(s => [s.slot_id, s.slot_revision]),
       ])),
@@ -804,10 +807,10 @@ export function renderBuilderPanel(
     </div>
   </div>
   ${renderBoardMenus()}
-  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel))}
+  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), builder)}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
-  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates)}</script>
+  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates, builder)}</script>
 </div>`;
 }
 
@@ -5961,7 +5964,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
-    var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }
+    var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }${inspectorHost ? `
+    var popup = fsById('lg-lander-popup'); if (popup) { popup.checked = !!s.lander_popup; }` : ""}
     var hl = fsById('lg-lander-headline'); if (hl) { hl.value = s.lander_headline || ''; }
     var sub = fsById('lg-lander-sub'); if (sub) { sub.value = s.lander_subheadline || ''; }
     var hero = fsById('lg-lander-hero'); if (hero) { hero.value = s.lander_hero_media_url || ''; }
@@ -6007,7 +6011,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   function collectFunnelSettings() {
     var payload = {};
-    var en = fsById('lg-lander-enabled'); if (en) { payload.lander_enabled = en.checked; }
+    var en = fsById('lg-lander-enabled'); if (en) { payload.lander_enabled = en.checked; }${inspectorHost ? `
+    var popup = fsById('lg-lander-popup'); if (popup) { payload.lander_popup = popup.checked; }` : ""}
     var hl = fsById('lg-lander-headline'); if (hl) { payload.lander_headline = hl.value; }
     var sub = fsById('lg-lander-sub'); if (sub) { payload.lander_subheadline = sub.value; }
     var hero = fsById('lg-lander-hero'); if (hero) { payload.lander_hero_media_url = hero.value; }

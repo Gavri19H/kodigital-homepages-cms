@@ -292,6 +292,8 @@ it("exposes the section id and the six real members when viewing or editing raw 
   const ui = panel();
   await ui.open();
   expect(ui.field("content/advanced/part-id").querySelector("output")!.textContent).toBe(row.public_id);
+  await ui.api.saveOwners();
+  expect(ui.fetch.mock.calls.filter(([,init]) => init?.method === "PATCH")).toEqual([]);
   const raw = ui.field("content/advanced/raw-part-data");
   const buttons = raw.querySelectorAll("button");
   buttons.find(b => b.textContent === "View")!.click();

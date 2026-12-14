@@ -233,13 +233,17 @@ it("changes just one line of a kept success message", () => {
   }
 });
 
-it("moves the selected older part and honours cancellation before deleting it", () => {
+it("moves the selected older part and honours cancellation before deleting it", async () => {
   const node: Node = { ...badge, type: "SuccessState", props: { message: badge.props!.text } };
   const ui = open(node, "part-older");
   const row = ui.field("action/in-the-outline");
   row.querySelector('[data-p06-outline="move"]')!.click();
   row.querySelector('[data-p06-outline="up"]')!.click();
   expect(ui.siblings[0]).toBe(node);
+  const { savedParts } = await import("./helpers/catalogue-saved-parts");
+  const result = await savedParts(ui.siblings);
+  expect(result.nodes.map(part => part.type)).toEqual(ui.siblings.map(part => part.type));
+  expect(result.html).not.toEqual((await savedParts([...ui.siblings].reverse())).html);
   expect(ui.changed).toHaveBeenCalledTimes(1);
   ui.confirm.mockReturnValue(false);
   row.querySelector('[data-p06-outline="delete"]')!.click();

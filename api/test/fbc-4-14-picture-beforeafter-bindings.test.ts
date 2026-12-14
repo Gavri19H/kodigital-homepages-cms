@@ -113,7 +113,7 @@ function press(field: MiniNode, label: string) {
 }
 
 // R7 A5 adds Exact width and Exact height (K6), then Height on desktop (Y2).
-describe.each([[picture, 44], [comparison, 43]] as const)("%s", (entry, count) => {
+describe.each([[picture, 45], [comparison, 43]] as const)("%s", (entry, count) => {
   it("accounts for the catalogue once, including widget coverage, standard bindings and pending reasons", () => {
     const drawn = leaves(CATALOGUE.find(part => part.id === entry)!.controls);
     const claims: string[] = [];
@@ -125,7 +125,7 @@ describe.each([[picture, 44], [comparison, 43]] as const)("%s", (entry, count) =
       const key = ALL_KEYS.find(def => def.id === binding.key);
       expect(key, id).toBeDefined();
       expect(binding.path, id).toBe(key!.path);
-      const imageKey = binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") || binding.key === "KR7-Y2-01"
+      const imageKey = binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") || binding.key === "KR7-Y2-01" || binding.key === "KR7-Y2-05"
         || /^KFB3-C-(01|3[0-6])$/.test(binding.key);
       expect(key!.record).toBe(imageKey ? "part-type:ImageBlock" : binding.owner);
       if (binding.key === "KR7-Y2-01") expect(id).toBe("part-picture/style/height-on-desktop");

@@ -54,10 +54,11 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
     form.querySelector('[data-after]').hidden = !after();
     form.querySelector('[data-immediate]').hidden = after();
     input('redirect_show_seconds').disabled = !redirect || !after();
+    var fallback = input('redirect_url_allowlisted').checked && input('redirect_url').value.trim();
     Array.from(input('target_offer_id').options).forEach(function (option) {
       var item = offers.find(function (o) { return String(o.id) === option.value; });
       if (!item) return;
-      var noLink = !after() && item.has_own_click_url === false;
+      var noLink = !after() && !fallback && item.has_own_click_url === false;
       option.disabled = !!item.send_only || noLink;
       option.textContent = item.offer_name + (item.send_only ? ' (sends the lead only)' : noLink ? ' (no link of its own)' : '');
     });
@@ -67,7 +68,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
     var timing = after() ? ' after ' + input('redirect_show_seconds').value + ' seconds (' + (input('redirect_display').value === 'animation' ? 'only the animation' : 'the redirect banner') + ')' : ' straight away';
     var actions = {eligibility:'Matching visitors can get offers.',disqualification:'Matching visitors are turned away.',auction_entry:'Matching visitors enter the auction.'};
     document.getElementById('p16-sentence').textContent = (input('status').value === 'disabled' ? 'This rule is off. ' : '') + who +
-      (redirect ? (input('redirect_pct').value || '0') + '% of matching visitors go to ' + (target ? target.offer_name : input('redirect_url').value || 'the selected offer') + timing + '.' : actions[input('rule_type').value]);
+      (redirect ? (input('redirect_pct').value || '0') + '% of matching visitors go to ' + (!after() && fallback && target && target.has_own_click_url === false ? fallback : target ? target.offer_name : 'the selected offer') + timing + '.' : actions[input('rule_type').value]);
   }
   function change(event) {
     if (event.target.name) touched.add(event.target.name);

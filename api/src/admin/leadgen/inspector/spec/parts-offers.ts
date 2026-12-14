@@ -276,9 +276,20 @@ export function offerFieldsScript(): string {
       return item;
     }
     var accounts = widgets[${jsonForScriptTag(ACCOUNT_MESSAGES_WIDGET_ID)}], existingId = ${jsonForScriptTag(accountExisting)};
+    // Email reads the same registration cells as Create account. A missing rule sends a reset.
+    var existingPath = ${jsonForScriptTag(accountExistingPath)};
+    api.readonly(existingPath, function (record) {
+      var values = readPath(record, existingPath) || [];
+      if (!values.length) return 'No app account sign-up in Funnel connections.';
+      return values.map(function (value, index) {
+        var row = record.rows && record.rows[index];
+        var label = values.length > 1 && row ? (row.label || row.key) + ': ' : '';
+        return label + (value === 'none' ? 'Go on without sending an email'
+          : !value || value === 'reset_password' ? 'Send a set-password email and go on' : 'Custom (kept)');
+      }).join(' · ');
+    });
     if (accounts && data.bindings[existingId]) {
       var populateAccounts = accounts.populate, collectAccounts = accounts.collect;
-      var existingPath = ${jsonForScriptTag(accountExistingPath)};
       accounts.populate = function (record, slot, ctx) {
         if (ctx.controlId !== existingId) return populateAccounts(record, slot, ctx);
         slot.textContent = '';

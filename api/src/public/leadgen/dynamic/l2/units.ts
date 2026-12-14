@@ -135,7 +135,7 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
   if ("code" in units || !isRecord(node.props) || !isRecord(node.props.dyn)) return html;
   const dyn = node.props.dyn;
   const appearance = fieldAppearanceP03.project(dyn.field_appearance, node) as Appearance | undefined;
-  if (!appearance && !Object.keys(unitAlignment(node)).length &&
+  if (dyn.live_value !== true && !appearance && !Object.keys(unitAlignment(node)).length &&
       !units.switch_label_b && !units.switch_order && !units.height_input) return html;
   const big = isRecord(dyn.number_look) && dyn.number_look.look === "big";
   const active = units.start === "b" ? "b" : "a";
@@ -157,9 +157,15 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
       ? `<span class="l2-unit-label">${escapeHtml(label)}</span>` : escapeHtml(label);
     return `<input class="lg-input" type="number" data-l2-proxy="${split ? label : "value"}" placeholder="${escapeHtml(placeholder)}">${suffix}`;
   }).join("");
+  const display = dyn.live_value === true ? previewValue(labels) : "";
   return html.replace(/<input\b[^<>]*data-lg-input[^<>]*>/, input =>
-    input.replace("<input ", '<input data-l2-source="" ') + `<span class="l2-number"${attributes}>${toggle}<span class="l2-digits">${digits}</span></span>`) +
+    input.replace("<input ", '<input data-l2-source="" ') + `<span class="l2-number"${attributes}>${toggle}${display}<span class="l2-digits">${digits}</span></span>`) +
     `<style>[data-l2-source]{display:none!important}${unitCss}${links ? unitLinksCss : ""}</style>`;
+}
+
+function previewValue(labels: string[]): string {
+  const parts = labels.map(label => label ? `0<small> ${escapeHtml(label)}</small>` : "0");
+  return `<span data-l2-live-value aria-hidden="true">${parts.join(" ")}</span>`;
 }
 
 export const groups: DynOptionGroupDef[] = [
@@ -188,6 +194,16 @@ export const groups: DynOptionGroupDef[] = [
       if ("code" in units) return undefined;
       const { a, b } = unitLabels(units);
       return { ...units, base: a, alt: units.pair === "cm_ftin" ? "in" : b, factor: alternatePerBase(units) };
+    },
+  },
+  {
+    lane: "l2", key: "live_value", forTypes: ["NumberInputQuestion"], packs: ["l2-units"],
+    validate: value => value === true ? [] : [{ path: "", code: "invalid_live_value", message: "Turn on the live value or clear it." }],
+    project: value => value === true ? true : undefined,
+    previewMarkup(value, _node, html, preview) {
+      // A unit switch draws the display between its buttons and the converted inputs.
+      if (value !== true || preview?.runtime || html.includes("data-l2-source")) return html;
+      return html.replace(/<input\b[^<>]*data-lg-input[^<>]*>/, input => previewValue([""]) + input);
     },
   },
   {

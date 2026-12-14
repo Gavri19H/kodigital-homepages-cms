@@ -193,9 +193,15 @@ function arrange(order: Element[]): void {
   const parent = order[0]?.parentNode as Element | null | undefined;
   if (!parent) return;
   const children = Array.from(parent.children);
-  if (children.length !== order.length || children.some(child => !order.includes(child))) return;
-  if (children.every((child, index) => child === order[index])) return;
-  for (const target of order) parent.appendChild(target);
+  // Scratch covers, hints and other decorations share a host with the
+  // ranked slots. Keep each decoration in its own position. Never move a
+  // slot across containers (for instance between separate fold bodies).
+  if (order.some(slot => slot.parentNode !== parent)) return;
+  const slots = new Set(order);
+  let next = 0;
+  const arranged = children.map(child => slots.has(child) ? order[next++]! : child);
+  if (children.every((child, index) => child === arranged[index])) return;
+  for (const target of arranged) parent.appendChild(target);
 }
 
 // The item variables are read per element: the text being filled (l1/client/fill.ts)

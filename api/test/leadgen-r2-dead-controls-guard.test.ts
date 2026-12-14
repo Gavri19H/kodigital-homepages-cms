@@ -113,6 +113,7 @@ import { renderSectionComponents } from "../src/public/leadgen/components/preset
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { DEFAULT_FUNNEL_SCOPE, funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { dynFrameCss } from "../src/public/leadgen/designs/dyn-frame";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { withDynProgressPreview } from "../src/public/leadgen/dynamic/l6/progress-preview";
@@ -1163,6 +1164,7 @@ function sweepPage(opts: {
   record?: ThemeRecord | null;
   template?: string;
   frame?: Record<string, unknown>;
+  dynamicFrame?: boolean;
   /** A section containing the surface under test, such as a labelled field. */
   nodes?: LeadgenComponentNode[];
   focusedInput?: boolean;
@@ -1187,6 +1189,12 @@ function sweepPage(opts: {
     problems.filter((p) => p.severity === "error"),
     `the probe frame config validates: ${JSON.stringify(problems)}`,
   ).toEqual([]);
+  if (opts.dynamicFrame) {
+    // serve.ts places the dynamic sheet before the chrome. The row rules apply at
+    // every width. Give the sweep one base rule per line, outside the mobile block.
+    const sheet = parseCss(dynFrameCss(frame, defaultFunnelDesign.breakpoints, tokens.design));
+    css = sheet.nodes.filter(node => node.type === "rule").join("\n") + "\n" + css;
+  }
   const sections = renderSectionComponents(opts.nodes ?? SWEEP_NODES, tokens.design as typeof defaultFunnelDesign, {
     headline_text: "Probe headline",
     subheadline_text: "Probe subheadline",
@@ -1305,6 +1313,13 @@ const FOOTER_TWO_BLOCKS = {
   },
 };
 
+// Use heights above the bar's intrinsic height and check zero as well as nonzero spacing.
+const STICKY_ROW_PROBES = [
+  { key: "progress.row_height_px", property: "min-height", values: [64, 96] },
+  { key: "progress.row_margin_top_px", property: "margin-top", values: [0, 16] },
+  { key: "progress.row_padding_px", property: "padding-block", values: [0, 12] },
+] as const;
+
 // `values` (R2 P8 F1) is the second half of the SAME idea: a probe context can
 // also declare WHICH two values put the key in use, for a key whose generic
 // vocabulary cannot. It is never a shortcut to a green — the key must still
@@ -1321,6 +1336,7 @@ const FOOTER_TWO_BLOCKS = {
 const FRAME_PROBE_CONTEXT: ReadonlyArray<{
   key: string;
   patch?: Record<string, unknown>;
+  dynamicFrame?: boolean;
   /** Dotted paths deleted from FRAME_PROBE_BASE before this key is probed. */
   omit?: readonly string[];
   reason: string;
@@ -1354,6 +1370,10 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
     reason:
       "A SIBLING control that out-ranks it in the cascade, the same precedence shape as LOGO_PROBE_OMITS' media_id-over-url. This key emits `.lg-frame-trust--{wrap|scroll}` (frame.ts:600) and its only rule is `.lg-frame-trust--scroll .lg-logo-strip` (specificity 0,2,0) inside the sole @media block; styles.ts ALSO ships `.lg-frame--m-trust-{wrap|scroll} .lg-frame-trust .lg-logo-strip` (0,3,0, later in source), emitted by frame.ts:252 whenever mobile.trust_strip_mobile is set — which FRAME_PROBE_BASE pins. Measured with the sibling pinned: 0 coordinates; with it omitted (the state of any funnel whose operator has not opened the Mobile panel): 4 coordinates — @mobile .lg-logo-strip flex-wrap wrap->nowrap, overflow-x visible->auto, justify-content center->flex-start. The SHADOWING is a real defect in a file this slice does not own and is REPORTED as one, not exempted here: two offered controls for one surface, the Mobile one silently winning.",
   },
+  ...STICKY_ROW_PROBES.map(({ key, property, values }) => ({
+    key, values, patch: { progress: { sticky: true } }, dynamicFrame: true,
+    reason: `Only the dynamic frame stylesheet sets ${property} for a visible sticky progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
+  })),
   ...["progress.label_active", "progress.label_upcoming"].map(key => ({
     key, patch: { progress: { style: "dyn_sections" } },
     reason: "Step labels are present on the named sections style. Draw three steps on the second screen so that a completed, active and upcoming label are all visible in the probe.",
@@ -1684,7 +1704,7 @@ function paintedForFrameKey(spec: KeySpec, value: unknown): SweepPage {
       restoreLanes();
     }
   }
-  return sweepPage({ frame: setDotted(base, spec.key, value) });
+  return sweepPage({ frame: setDotted(base, spec.key, value), dynamicFrame: ctx?.dynamicFrame });
 }
 
 /**
@@ -2095,7 +2115,8 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // classic record leg).
     // K1 adds hover and swatches on both theme paths, plus two progress label controls.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
-    expect(ENUMERATED_TOTAL).toBe(209 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
+    expect(ENUMERATED_TOTAL).toBe(212 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2312,7 +2333,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // FULL-Y3: 80 -> 81 with `header.logo_alt` (FULL-FB P15 H3 logo description).
     // K1 adds the active/completed and upcoming label colours to the V2 progress panel.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(85); // contract theme-frame#N1/#N2, L8a-11a
+    // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(88); // contract theme-frame#N1/#N2, L8a-11a
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -2581,6 +2603,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.icon_media_id",
       "progress.label_active",
       "progress.label_upcoming",
+      "progress.row_height_px",
+      "progress.row_margin_top_px",
+      "progress.row_padding_px",
       "template",
       "trust_strip.mobile",
     ]);
@@ -2640,6 +2665,15 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       paintedForFrameKey,
     );
     expect(dead, "frame group keys that move nothing a visitor can see").toEqual([]);
+
+    for (const { key, property, values } of STICKY_ROW_PROBES) {
+      const spec = FRAME_KEYS.keys.find(k => k.key === key)!;
+      for (const value of values) {
+        const { css, html } = paintedForFrameKey(spec, value);
+        const row = visiblePage(css, html).visible.find(el => el.classes.includes("lg-frame-progress--sticky"));
+        expect(row?.style.get(property)?.value, `${key} sets the visible row's ${property}`).toBe(`${value}px`);
+      }
+    }
 
     const card = FRAME_KEYS.keys.find(k => k.key === "section_slot.card")!;
     const changes = visibleDiffCoords(paintedForFrameKey(card, "bare"), paintedForFrameKey(card, "card"));

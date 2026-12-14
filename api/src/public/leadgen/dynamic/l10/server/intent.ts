@@ -14,7 +14,7 @@ import {
 } from "./first-time";
 import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
-import { checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
+import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
@@ -634,10 +634,12 @@ async function createSubscription(
   const idempotencyId = buyer.userId ?? await emailIdempotencyId(buyer.email);
   checkout.site_host = new URL(request.url).hostname.toLowerCase();
   if (offer.ab_variant_var) checkout.ab_variant ??= "unset";
-  const metadata = customerMetadata({
+  const facts = { ...checkout, account_user_id: buyer.userId, attempt_id: attemptId,
+    terms_accepted_at: input.termsAcceptedAt, signup_ip: request.headers.get("cf-connecting-ip") ?? undefined };
+  const metadata = purchaseMetadata(offer, product, "customer", facts, customerMetadata({
     userId: buyer.userId, static: settings, checkout, termsAcceptedAt: input.termsAcceptedAt,
     clientIp: request.headers.get("cf-connecting-ip") ?? undefined,
-  });
+  }));
   const customerParams = { email: buyer.email, metadata };
   let legacyCustomer: LegacyStripeMetadata | undefined;
   if (previous && settings.funnel_source === undefined && metadata.funnel_source === "join") {
@@ -716,7 +718,8 @@ async function createSubscription(
   // A typed email cannot authorize use of a previous customer's saved payment method.
   customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
   const { subscription, isReplay } = await createWithRecovery(api, {
-    ...params, customer, metadata: { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId },
+    ...params, customer, metadata: purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
+      { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId }),
   }, idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
     operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
     note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",

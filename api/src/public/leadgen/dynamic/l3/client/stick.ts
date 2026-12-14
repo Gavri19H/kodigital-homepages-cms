@@ -400,7 +400,7 @@ export const stickHooks: Partial<LgDynHooks> = {
       const screen = flow.screens.find(row => row.section === section.section_public_id);
       if (screen?.background || screen?.keep_on_top) {
         frameVisit = { index, leave: applyScreenFrame(screen, root) };
-        if (screen.keep_on_top === "timer_bar") timer = root.querySelector('[data-component-type="Timer"]');
+        if (screen.keep_on_top === "timer_bar") timer = root.querySelector('[data-lg-dyn="Timer"],[data-component-type="Timer"]');
       }
     }
     const parts = Array.from(root.querySelectorAll<HTMLElement>("[data-lg-stick]"));

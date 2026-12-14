@@ -312,6 +312,9 @@ export interface FrameProgressConfig {
   // every stored config renders byte-identically; frame.ts emits its rule
   // only when it is true.
   sticky?: boolean;
+  row_height_px?: number;
+  row_margin_top_px?: number;
+  row_padding_px?: number;
 }
 
 // Behaviour is fixed (§3.3): previous Section per Variant order, hidden on the
@@ -1288,6 +1291,9 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       align: oneOf(FRAME_PROGRESS_ALIGNS), // Round-4 P5a (10D)
       icon: oneOf(FRAME_PROGRESS_ICONS), // R2 P7 — which mark rides the track
       sticky: bool, // Gap-fix G2 row 2 — "Stick progress row"
+      row_height_px: { kind: "pixels", minimum: 1, label: "Sticky row minimum height" },
+      row_margin_top_px: { kind: "pixels", minimum: 0, label: "Space above sticky row" },
+      row_padding_px: { kind: "pixels", minimum: 0, label: "Sticky row vertical padding" },
       // R2 P8 F1 — the operator's own image behind icon:"custom". Same spec as
       // header.logo_media_id / background.image_media_id: a media id or empty.
       icon_media_id: { kind: "media_id_or_null" },

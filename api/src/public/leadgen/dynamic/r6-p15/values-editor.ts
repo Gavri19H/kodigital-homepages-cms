@@ -192,7 +192,53 @@ export const VALUES_WIDGET_SCRIPT = `
       initialRound = inputValue(calcEditor, 'Round to');
       initialCalc = calcForm();
     }
+    // Reuse the two Timer part reads. A response for a previously selected timer must
+    // never overwrite the current timer or the unsaved Variables draft.
+    var usesVersion = 0, usesRows = [['Select a timer to see its uses.']];
+    function paintUses() {
+      if (inspector.readonly) inspector.readonly('Timer uses in pop-ups and price lists', function () {
+        return { rows: usesRows };
+      });
+    }
+    paintUses();
+    function showUses(timer) {
+      var version = ++usesVersion;
+      if (!inspector.readonly || !hostPanel) return;
+      usesRows = [[timer ? 'Checking timer uses…' : 'Save the new timer to use it in a pop-up or price list.']];
+      paintUses();
+      if (!timer) return;
+      var quote = encodeURIComponent(root.getAttribute('data-quote-id'));
+      function read(path) {
+        return fetch('/api/admin/leadgen/dyn/' + path, { method: 'GET', credentials: 'same-origin' })
+          .then(function (response) {
+            if (!response.ok) throw new Error('Missing timer details');
+            return response.json();
+          });
+      }
+      Promise.all([read('l7/settings?quote=' + quote),
+        read('r6-p12/timer-prices?quote=' + quote + '&timer=' + encodeURIComponent(timer.id))])
+        .then(function (data) {
+          if (version !== usesVersion) return;
+          var pop = data[0];
+          usesRows = (pop.rules || []).filter(function (rule) {
+            return rule.trigger && rule.trigger.kind === 'timer_end' && rule.trigger.timer === 'timer:' + timer.id;
+          }).map(function (rule) {
+            var target = (pop.popups || []).find(function (p) { return p.section_public_id === rule.popup; });
+            return ['Pop-up', target ? target.name : rule.popup];
+          });
+          (data[1].prices || []).forEach(function (price) {
+            usesRows.push(['Price list', price.offer_name, price.list_name]);
+          });
+          if (!usesRows.length) usesRows.push(['No pop-up or price list uses this timer.']);
+          paintUses();
+        }, function () {
+          if (version !== usesVersion) return;
+          usesRows = [['Could not load timer uses.']];
+          paintUses();
+        });
+    }
     function openTimer(timer) {
+      showUses(timer);
       selectedTimer = timer;
       initialTimerName = inputValue(timerEditor, 'Timer name');
       var start = timerEditor.querySelector('[aria-label="Starts when"]');

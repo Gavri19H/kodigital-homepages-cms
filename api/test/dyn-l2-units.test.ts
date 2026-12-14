@@ -161,6 +161,7 @@ describe("number option validation and public projection", () => {
 
 interface VisitorHooks {
   boot(api: { config: LeadgenPublicConfig; answers(): Record<string, string | number> }): void;
+  answer(key: string, value: string): void;
   decorateComponent(comp: PublicSectionComponent, el: MiniNode): void;
   screenEnter(i: number, section: { components: PublicSectionComponent[] }, el: MiniNode): void;
   formatText(text: string, comp: PublicSectionComponent): string | undefined;
@@ -189,6 +190,11 @@ function mountNumbers(nodes: LeadgenComponentNode[], language = "en", theme = "f
   const writes: Array<[string, string, string]> = [];
   for (const input of inputs) {
     Object.assign(input, {
+      before(box: MiniNode) {
+        const parent = input.parentNode!;
+        parent.childNodes.splice(parent.childNodes.indexOf(input), 0, box);
+        box.parentNode = parent;
+      },
       after(box: MiniNode) {
         const parent = input.parentNode!;
         parent.childNodes.splice(parent.childNodes.indexOf(input) + 1, 0, box);
@@ -241,6 +247,72 @@ function mountNumbers(nodes: LeadgenComponentNode[], language = "en", theme = "f
 }
 
 describe("the built number controls", () => {
+  it("mirrors a plain number on restore, input, stepper changes and clear without a unit switch", () => {
+    const node = { ...question, props: { ...question.props, dyn: { live_value: true } } };
+    const { section, inputs, writes, hooks, packNames } = mountNumbers([node], "en", "field", { saved_size: 42 }, { fetch: vi.fn() });
+    expect(packNames).toEqual(["l2-units"]);
+    const display = section.querySelector("[data-l2-live-value]")!;
+    expect(display.getAttribute("aria-hidden")).toBe("true");
+    expect(display.textContent).toBe("42");
+    expect(section.querySelector("[data-l2-proxy]")).toBeNull();
+    expect(writes).toEqual([]);
+    const input = inputs[0]!;
+    input.value = "43.50";
+    input.fire("input");
+    expect(display.textContent).toBe("43.50");
+    input.value = "44";
+    hooks.answer("size", "44");
+    expect(display.textContent).toBe("44");
+    input.value = "";
+    input.fire("input");
+    expect(display.textContent).toBe("0");
+    expect(writes).toEqual([["input", "saved_size", "43.50"], ["input", "saved_size", ""]]);
+  });
+
+  it("WF 35 mirrors the displayed unit and exact input without writing a zero answer", () => {
+    const node = authored({ ...height, start: "a", height_input: "inches", switch_order: "ba" });
+    const { section, inputs, button, proxy, writes, enter } = mountNumbers([
+      { ...node, props: { ...node.props, step: 1, dyn: { ...node.props!.dyn as object, live_value: true } } },
+    ]);
+    const read = () => section.querySelector("[data-l2-live-value]")?.textContent;
+    expect(read()).toBe("0 cm");
+    expect(inputs[0]!.value).toBe("");
+    expect(writes).toEqual([]);
+    proxy().value = "178";
+    proxy().fire("input");
+    expect(read()).toBe("178 cm");
+    button("b").click();
+    expect(read()).toBe("70 in");
+    proxy().value = "70.5";
+    proxy().fire("input");
+    expect(inputs[0]!.value).toBe("179");
+    expect(read()).toBe("70.5 in");
+    enter();
+    expect(read()).toBe("70.5 in");
+    expect(section.querySelectorAll("[data-l2-live-value]")).toHaveLength(1);
+    proxy().value = "";
+    proxy().fire("input");
+    expect(read()).toBe("0 in");
+    expect(inputs[0]!.value).toBe("");
+    expect(writes).toEqual([["input", "saved_size", "178"], ["change", "saved_size", "178"],
+      ["input", "saved_size", "179"], ["input", "saved_size", ""]]);
+  });
+
+  it("restores both parts of feet and inches and leaves neighbouring numbers alone", () => {
+    const node = authored(height);
+    const { section, proxy, writes } = mountNumbers([
+      { ...node, props: { ...node.props, dyn: { units: height, live_value: true } } },
+      { ...question, internal_field: "other", question_id: "other", question_key: "other" },
+    ], "en", "field", { saved_size: 171 });
+    const display = section.querySelectorAll("[data-l2-live-value]");
+    expect(display).toHaveLength(1);
+    expect(display[0]!.textContent).toBe("5 ft 7 in");
+    expect(writes).toEqual([]);
+    proxy("in").value = "10";
+    proxy("in").fire("input");
+    expect(display[0]!.textContent).toBe("5 ft 10 in");
+  });
+
   it.each([
     ["de-DE", "US", "kg", "lbs"],
     ["en-US", "DE", "lbs", "kg"],

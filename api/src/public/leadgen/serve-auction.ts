@@ -26,12 +26,17 @@ import { readEnvSecret, type Env } from "../../env";
 import { D1Timing, elapsedMs, sessionReadDb, timingNow } from "../../db/read-session";
 import type { PublicSiteVariables } from "../middleware";
 import { readCookie } from "../listicle/experiment-pick";
+import { usesDynamic } from "./dynamic/registry";
+import { buildPublicConfig } from "./config-dto";
+import { getFunnelDesign } from "./designs/registry";
+import { frameSourceOf, leadgenNoStoreHeaders, resolveThemeRecordFor } from "./serve";
+import { fillFromSource, prepareBackfill, presentCards, wantsDynamicCards } from "./dynamic/auction-presentation";
 import { resolveActivatedFunnelByVariant, type ResolvedActivatedFunnel } from "./resolver";
-import { leadgenNoStoreHeaders } from "./serve";
 import {
   loadAuctionBundle,
   persistAuctionResult,
   runAuction,
+  type AuctionBundle,
   type AntiTamperInput,
 } from "./auction/engine";
 import { emitLeadgenRecords, type LeadgenEvent } from "../../analytics/leadgen-events";
@@ -316,6 +321,26 @@ export async function applyVehicleAnswerCheck(
   return checked.rawAnswers as LeadgenRawAnswers;
 }
 
+// Only opted-in splits need to identify the runtime. A resolved quote
+// payload is already sufficient for usesDynamic. Look up the theme only
+// when neither the quote nor any public component answers that question.
+export function dynamicCardBundle(env: Env, resolved: ResolvedActivatedFunnel, bundle: AuctionBundle) {
+  return wantsDynamicCards(bundle.auction) ? prepareDynamicCards(env, resolved, bundle) : null;
+}
+
+async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel, bundle: AuctionBundle) {
+  try {
+    if (!resolved.dyn || !Object.keys(resolved.dyn).length) {
+      const config = buildPublicConfig(resolved, getFunnelDesign(resolved.variant.funnel_design_id), {});
+      if (!usesDynamic(config) && !usesDynamic(config, (await resolveThemeRecordFor(env, frameSourceOf(resolved)))?.dyn)) return null;
+    }
+    return prepareBackfill(bundle);
+  } catch {
+    // Return the untouched auction input. Never retry an auction or partner bid.
+    return null;
+  }
+}
+
 // POST /lg/auction — the §19 runtime. no-store (§8.3). Non-blocking writes on
 // ctx.waitUntil (§28). Never throws into the router.
 export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
@@ -410,11 +435,13 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   // F18: drop vehicle answers whose id isn't in the visitor's vehicle list.
   const checkedAnswers = await applyVehicleAnswerCheck(env, resolved, maps.rawAnswers);
 
-  const result = await runAuction(
+  const pendingCards = dynamicCardBundle(env, resolved, bundle);
+  const dynamicCards = pendingCards && await pendingCards;
+  let result = await runAuction(
     env,
     {
       resolved,
-      bundle,
+      bundle: dynamicCards?.bundle ?? bundle,
       environment: RUNTIME_ENVIRONMENT,
       binding,
       session_id: sessionId,
@@ -438,6 +465,14 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422);
   }
 
+  let bannersHtml = result.banners_html;
+  if (dynamicCards) {
+    if (dynamicCards.source) {
+      result = await fillFromSource(env.DB, dynamicCards.source, result, clicked, c.req.raw, resolved);
+    }
+    bannersHtml = presentCards(auction, result);
+  }
+
   // F11 — "Redirect to offer" → "After the offer is shown": the engine set
   // the open instruction (the first matching "After" rule whose Offer has a
   // card here, visitor inside its "Redirect %" draw). The normal cards are wrapped into the
@@ -451,7 +486,6 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   // the two redirect events are not sent (nothing opened). The result-log
   // record keeps "opened" — the visitor was assigned to that half — so the
   // read-out stays an honest comparison of the two halves as assigned.
-  let bannersHtml = result.banners_html;
   if (result.redirect_after !== undefined) {
     let look: RedirectLook | null = null;
     try {
@@ -464,8 +498,8 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     }
     let screen: string | null = null;
     try {
-      const out = renderRedirectScreen({ banners_html: result.banners_html, instruction: result.redirect_after, look });
-      if (out !== result.banners_html) screen = out;
+      const out = renderRedirectScreen({ banners_html: bannersHtml, instruction: result.redirect_after, look });
+      if (out !== bannersHtml) screen = out;
     } catch (err) {
       console.warn(
         JSON.stringify({ event: "leadgen_redirect_screen_failed", error: err instanceof Error ? err.message : String(err) }),

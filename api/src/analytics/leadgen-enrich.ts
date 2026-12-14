@@ -399,6 +399,8 @@ function contactKindOf(node: LeadgenComponentNode, role: string | null, key: str
       // every DateQuestion answer as hashed if you cannot tell").
       return "db";
     case "AddressAutocompleteQuestion":
+      // The optional address privacy switch also covers the locality
+      // fields. Keep their individual contact kinds for the auction.
       if (role === "city") return "ct";
       if (role === "state") return "st";
       if (role === "zip") return "zp";
@@ -508,7 +510,8 @@ export function buildSectionFacts(row: {
         question_label: key !== own && word !== undefined ? `${base} — ${word}` : base,
         choices,
         contact,
-        hashed: contact !== null && HASHED_KINDS.has(contact),
+        hashed: contact !== null && (HASHED_KINDS.has(contact) ||
+          (leaf.type === "AddressAutocompleteQuestion" && leaf.props?.["pii"] === true)),
         component_type: typeof leaf.type === "string" ? leaf.type : "",
         dob_hint: dobHint,
       };

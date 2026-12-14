@@ -103,3 +103,23 @@ export function paymentIntentMetadata(subscriptionMetadata: Record<string, strin
   }
   return labels;
 }
+
+// Metadata is additive. Configuration must never replace a purchase identity,
+// a server-calculated value or a retry marker (including on guest purchases).
+export function purchaseMetadata(
+  offer: import("../../registry").DynPaymentOffer, product: import("../../shared/product-offer").Product,
+  target: "customer" | "subscription" | "payment", facts: Record<string, string | undefined>, system: Record<string, string>,
+): Record<string, string> {
+  const result = { ...system };
+  function add(name: string, value: string | undefined) {
+    if (!value || !/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(name) || name in result ||
+        /^(?:ltv13_|userId$|planId$|attempt|category$|origin$|appPlatform$|discountPercent$|signupIp$|termsAcceptedAt$)/i.test(name) ||
+        Object.keys(result).length >= 50) return;
+    result[name] = value.slice(0, METADATA_VALUE_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, "");
+  }
+  if (target !== "customer") for (const { name, text } of product.labels ?? []) add(name, text);
+  for (const label of offer.purchase_labels ?? []) {
+    if (label.on.includes(target)) add(label.name, "text" in label.source ? label.source.text : facts[label.source.fact]);
+  }
+  return result;
+}

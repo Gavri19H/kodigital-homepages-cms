@@ -143,6 +143,27 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
     expect(warnings.length).toBeGreaterThan(0);
     const shown = panel.querySelector('[data-insp-control="' + check + 'warnings/shown-but-publishing-is-allowed"]')!;
     for (const warning of warnings) expect(shown.textContent).toContain(warning.message);
+    // Pass a payment block and a timer warning through the same live preflight listener.
+    const source = document.querySelector("#lg-preflight-panel")!;
+    for (const [path, severity, message] of [
+      ["payment_keys", "error", "Missing provider settings"],
+      ["timer_waiting", "warning", "Waiting for a sale timer"],
+    ] as const) {
+      const issue = document.createElement("li");
+      issue.setAttribute("data-problem-path", "activation.check." + path);
+      issue.setAttribute("data-problem-severity", severity);
+      issue.textContent = message;
+      source.appendChild(issue);
+    }
+    window.__LG_INSPECTOR__.populate("fn-check", {}, { owner: "screen" }, true);
+    await nextTurn();
+    const group = (id: string) => panel.querySelector('[data-insp-control="' + check + id + '"]')!.textContent;
+    for (const id of ["blocks/publishing-is-blocked-by", "blocks/payment-checks"]) {
+      expect(group(id), id).toContain("Missing provider settings");
+      expect(group(id), id).not.toContain("Waiting for a sale timer");
+    }
+    expect(group("warnings/also-warned")).toContain("Waiting for a sale timer");
+    expect(group("warnings/also-warned")).not.toContain("Missing provider settings");
     const live = panel.querySelector('[data-insp-control="' + check + 'live-funnels/also-shown-before-publishing-a-live-funnel"]')!;
     expect(live.textContent).toContain("live funnel");
     expect(await window.__LG_INSPECTOR__.hostSave()).toMatchObject({ saved: [], failed: [] });

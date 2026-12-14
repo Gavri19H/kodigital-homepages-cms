@@ -890,8 +890,8 @@ export async function listOffersHandler(c: AdminContext): Promise<Response> {
     {
       when: search !== "",
       clause:
-        "(offer_name LIKE ? ESCAPE '\\' OR provider LIKE ? ESCAPE '\\' OR vertical LIKE ? ESCAPE '\\' OR activity LIKE ? ESCAPE '\\')",
-      params: [like, like, like, like],
+        "(offer_name LIKE ? ESCAPE '\\' OR provider LIKE ? ESCAPE '\\' OR vertical LIKE ? ESCAPE '\\' OR activity LIKE ? ESCAPE '\\' OR tag LIKE ? ESCAPE '\\')",
+      params: [like, like, like, like, like],
     },
     { when: provider !== "", clause: "provider = ?", params: [provider] },
     { when: vertical !== "", clause: "vertical = ?", params: [vertical] },

@@ -108,7 +108,7 @@ const bindings: Record<ControlId, Binding> = {
     absentOption: "Funnel default", valueMap: choices({ Square: "sharp", Rounded: "rounded", Pill: "pill" }),
   }),
   [control("style/gap-between-answers")]: field("design_overrides.gridGap", "ui-section-studio.ts:1849", {
-    valueMap: choices({ "Extra small": space.xs, Small: space.sm, Medium: space.md, Large: space.lg, "Extra large": space.xl }),
+    valueMap: choices({ None: "0px", "Extra small": space.xs, Small: space.sm, Medium: space.md, Large: space.lg, "Extra large": space.xl }),
   }),
   ...answerEdges(control, false),
   [control("answer-text")]: field("props.choice_text.align", "components/content-schema.ts:839", {
@@ -127,6 +127,12 @@ const bindings: Record<ControlId, Binding> = {
   },
   [control("tile-size")]: field("props.dyn.answer_media.tile_size", "K6b-01", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large", "Fill the row": "fill_row" }), seed: "drawn",
+  }),
+  [control("exact-tile-width")]: field("props.dyn.answer_media.tile_width", "KFB3-I-29", {
+    number: { min: 8, max: 640, step: 1 }, absentOption: "", pruneEmpty: true,
+  }),
+  [control("exact-tile-height")]: field("props.dyn.answer_media.tile_height", "KFB3-I-30", {
+    number: { min: 8, max: 640, step: 1 }, absentOption: "", pruneEmpty: true,
   }),
   [control("style/picture-shape")]: field("dyn.card_look.picture", "dynamic/l5/card-look.ts:5", {
     owner: "theme", absentOption: "Square",

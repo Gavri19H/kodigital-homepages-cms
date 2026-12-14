@@ -700,6 +700,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         : stored === true || (stored === undefined && field.inspectorDefaultOn === true);
     } else if (input && type === 'color' && ownHex(value)) setColour(input, value);
     else if (input) input.value = value == null ? '' : String(value);
+    // Email, phone and name answers are always hashed in reports, including
+    // older records with pii:false. Do not offer a switch the visitor service
+    // cannot honour. Free text and address locality fields remain optional.
+    if (input && path === 'props.pii' && ['EmailInputQuestion', 'PhoneInputQuestion', 'NameFieldsGroup'].includes(record.type)) {
+      input.checked = true;
+      input.disabled = true;
+      input.title = 'Always hashed in reports';
+      if (!field.querySelector('[data-always-hashed]')) {
+        var note = document.createElement('small');
+        note.setAttribute('data-always-hashed', '');
+        note.textContent = input.title;
+        field.appendChild(note);
+      }
+    }
     if (custom) showCustom(id, field, record, stored);
     if (lockPath) {
       each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
@@ -1956,6 +1970,18 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var studioSave = document.getElementById('lg-section-save');
     if (studioSave) studioSave.click();
     else if (typeof inspector.hostSave === 'function') inspector.hostSave();
+  });
+  // The child questions have separate answer keys and requirements.
+  readonly('Each question has its own — set it in Questions in this group', function (record, ctx) {
+    var questions = record.children || [];
+    if (!questions.length) return 'Add a question in Questions in this group.';
+    var required = ctx.controlId.endsWith('/must-be-answered');
+    return questions.map(function (question) {
+      var label = question.props && question.props.label || question.question_id;
+      var conditional = (question.props && question.props.requiredWhen) || (record.props && record.props.requiredWhen);
+      var status = conditional ? 'Conditional' : question.required ? 'Required' : 'Optional';
+      return label + ': ' + (required ? status : question.internal_field || 'No saved answer');
+    }).join(' · ');
   });
   var whatYouSeeRows = ${jsonForScriptTag(whatYouSee)};
   readonly('${EXISTING_WHAT_YOU_SEE}', function () { return { rows: whatYouSeeRows }; });

@@ -16,7 +16,7 @@ bind({
 });
 bind({
   kind: "widget", widget: "funnel-board", config: { selector: "[data-funnel-settings]" }, owns: [],
-  covers: board("Funnel settings", "Auction", "Facebook pixel ID", "Opening lander", "Lander headline",
+  covers: board("Funnel settings", "Auction", "Facebook pixel ID", "Opening lander", "Show lander as a pop-up on dynamic pages", "Lander headline",
     "Lander subheadline", "Base visual design"),
 });
 bindings[board("Funnel", "Open in the editor")[0]!] = { kind: "action", action: "p15-board-navigation" };

@@ -11,7 +11,7 @@ import { embedFn } from "../../../embed-fn";
 import {
   LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
 } from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
-import { M02_LOOK_ENTRIES, M02_TYPE_MAP } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
+import { ACTION_LOOK_ENTRIES, M02_ENTRY_SET, PART_LOOK_TYPES } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../../public/leadgen/designs/theme";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../../adapter";
@@ -22,8 +22,8 @@ export const RESET_CAPTION = "Back to the funnel default";
 
 // FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
 // only their look fields (LOOK_RESET_KEEPS).
-const RESET_KEEPS = Object.fromEntries(M02_LOOK_ENTRIES.map(entry => [entry, {
-  keeps: lookResetKeeps(entry, M02_TYPE_MAP),
+const RESET_KEEPS = Object.fromEntries([...M02_ENTRY_SET].map(entry => [entry, {
+  keeps: lookResetKeeps(entry, PART_LOOK_TYPES),
   items: Object.fromEntries(Object.entries(LOOK_RESET_KEEPS[entry] ?? {}).filter(([, fields]) => fields.length)),
 }]));
 
@@ -44,6 +44,26 @@ registerInspectorWidget({
     kind: "script",
     html,
     script: `
+  // The original catalogue action stays available to standalone hosts.
+  // When Studio installs its record providers, give it the same independent
+  // look picker, confirmation and reset as the other part kinds.
+  window.__LG_INSPECTOR__.installPartLook = function (row, entry) {
+    if (${jsonForScriptTag(ACTION_LOOK_ENTRIES)}.indexOf(entry) === -1) return false;
+    var id = row.getAttribute('data-insp-control');
+    var binding = data.bindings[id];
+    if (!binding || binding.action !== 'look-funnel-default') return false;
+    var buttons = row.querySelector('[data-insp-action]');
+    if (!buttons) return false;
+    var slot = document.createElement('div');
+    slot.setAttribute('data-insp-widget-slot', 'r6-m02');
+    slot.setAttribute('data-insp-covers', id);
+    slot.innerHTML = ${jsonForScriptTag(html())};
+    var group = buttons.parentNode;
+    group.textContent = '';
+    group.appendChild(slot);
+    data.bindings[id] = { kind: 'widget', widget: 'r6-m02', covers: [id], owns: [] };
+    return true;
+  };
   var m02UnitsFor = ${embedFn(lookUnitsFor)};
   var m02PathsOf = ${embedFn(lookPaths)};
   var m02ResetPathsOf = ${embedFn(lookResetPaths)};

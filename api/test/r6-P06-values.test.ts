@@ -163,6 +163,15 @@ it.each(["part-text", "part-legal"])("uses the real existing %s value picker and
   const group = expected.props!.dyn as { vars: { spans: Record<string, unknown> } };
   group.vars.spans.s1 = { var: "ready:questions_answered" };
   expect(changed).toEqual(expected);
+  const { savedParts } = await import("./helpers/catalogue-saved-parts");
+  const client = "../src/public/leadgen/dynamic/l1/client/fill";
+  const { fillText } = await vi.importActual<{ fillText(raw:string, spans:unknown, resolve:(ref:string)=>unknown):string }>(client);
+  const { nodes } = await savedParts([changed]);
+  const props = nodes[0]!.props;
+  const render = (count: number) => fillText(props.text, nodes[0]!.dyn.vars.spans,
+    ref => ref === "ready:questions_answered" ? count : undefined);
+  expect(render(2)).toMatch(/2$/);
+  expect(render(8)).toBe(render(2).slice(0,-1) + "8");
   expect(validateSectionContent({ components: [{ ...node, props: { ...node.props, dyn: { vars: { spans: { s1: { var: false } } } } } }] }).errors.length).toBeGreaterThan(0);
 });
 

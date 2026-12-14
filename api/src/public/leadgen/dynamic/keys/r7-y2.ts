@@ -9,4 +9,6 @@ export const KEYS_R7_Y2: readonly KeyDef[] = [
     type: "theme or own colour", owner: "9a", status: "new", backs: ["part-addon-offer/style/badge-text-colour"] },
   { id: "KR7-Y2-04", record: "part-type:Checkout", path: "props.plan_cards_look.hide_zero_decimals",
     type: "true (absent = show decimals)", owner: "9a", status: "new", backs: ["part-addon-offer/style/whole-amounts"] },
+  { id: "KR7-Y2-05", record: "part-type:ImageBlock", path: "props.dyn.picture.extend_to_frame",
+    type: "true", owner: "6b", status: "new", backs: ["part-picture/style/allow-picture-past-padding"] },
 ];

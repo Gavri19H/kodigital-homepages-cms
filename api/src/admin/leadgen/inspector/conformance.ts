@@ -266,7 +266,7 @@ function mergeProps(base: Fields, overrides: Fields): Fields {
 
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
 // The section validator still decides acceptance.
-function sampleForType(type: string, mapKey: string, entry: string, tileProps?: Fields): Sample {
+export function sampleForType(type: string, mapKey: string, entry: string, tileProps?: Fields): Sample {
   let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
@@ -376,7 +376,7 @@ function objectColumn(row: Fields, column: string): Fields | undefined {
 }
 
 // The Themes manager's create body (ui-theme-manager.ts, wireNewTheme). Saved themes live in KV.
-const savedThemeSample = {
+export const savedThemeSample = {
   name: "New theme",
   roles: {
     brand_primary: "#1B3A5C", accent: "#2E6BB0", page_bg: "#FFFFFF", card: "#FFFFFF",
@@ -412,7 +412,7 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
 
 // A saved product offer of the editor's shape (model.ts:108–117). Its plan carries an
 // App plan ID so the App account choices are valid (model.ts:543–548).
-const productOfferSample = {
+export const productOfferSample = {
   name: "Conformance", provider: "stripe", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
   products: [{ key: "plan", name: "Four weeks", kind: "subscription", addon: false, regular_cents: 1800,
     interval: { unit: "week", count: 4 }, provider_ref: "price_conformance", app_plan_id: "plan_conformance", labels: [] }],
@@ -421,7 +421,7 @@ const productOfferSample = {
 
 // Versioned quote-area records of the saved shape. Each connector record holds one connector
 // at row 0, the row the editor selects (dynamic/l11/shared/model.ts:7–33).
-const quoteAreaSamples: Record<string, Fields[]> = {
+export const quoteAreaSamples: Record<string, Fields[]> = {
   flow: [{ v: 1 }],
   connectors: [
     { kind: "web", name: "Web address", web: { url: "https://example.com/collect", method: "POST", body: "json", headers: [] } },

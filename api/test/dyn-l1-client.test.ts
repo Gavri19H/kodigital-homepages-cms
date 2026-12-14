@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { toFunnelId, toFunnelVariantId, toQuoteId } from "../src/leadgen/funnel";
-import type { LeadgenPublicConfig, PublicSectionComponent } from "../src/public/leadgen/config-dto";
+import { flattenComponents } from "../src/public/leadgen/components/content-schema";
+import { toPublicComponent, type LeadgenPublicConfig, type PublicSectionComponent } from "../src/public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { sampleScope } from "../src/public/leadgen/dynamic/l1/samples";
@@ -10,6 +12,8 @@ import { packsFor } from "../src/public/leadgen/dynamic/registry";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../src/public/leadgen/dynamic/shared/actions";
 import type { CalcNode, VarSpan } from "../src/public/leadgen/dynamic/shared/variables";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { walk } from "./fixtures/prod-config-fixture/r7-render.json";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
 
 type Spans = Record<string, VarSpan>;
@@ -35,12 +39,16 @@ function textPart(id: string, spans: Spans): Part {
 
 async function openQuote(
   pages: Page[], answers: Record<string, unknown> = {}, calcs: Calculation[] = [], ready?: Record<string, unknown>,
-  latePack?: string,
+  latePack?: string, unit_from?: Record<string, string>,
 ) {
   const html = pages.map((page, i) => `<section${i ? " hidden" : ""}>${page.html}</section>`).join("");
-  const document = Object.assign(miniDocument(`<html lang="fr-FR"><body>${html}</body></html>`), {
+  const document = Object.assign(miniDocument(`<html lang="fr-FR"><head></head><body>${html}</body></html>`), {
     referrer: "https://example.test/start",
   });
+  // The real number and units packs install their own style sheets.
+  const create = document.createElement;
+  document.createElement = tag => tag === "style" ? Object.defineProperty(create(tag), "id", { writable: true }) : create(tag);
+  Object.assign(document.head!, { append: (el: MiniNode) => document.head!.appendChild(el) });
   Object.assign(document.documentElement, { lang: "fr-FR" });
   for (const el of document.root.all()) {
     Object.assign(el, {
@@ -65,7 +73,7 @@ async function openQuote(
   const navigator = { language: "en-GB", userAgent: "Mozilla/5.0 (iPad; CPU OS 17 like Mac OS X) Mobile" };
   const sandbox = createContext({
     window, document, navigator, fetch, Date, URL, CustomEvent, TextEncoder, Element: MiniNode, HTMLElement: MiniNode,
-    queueMicrotask,
+    queueMicrotask, getComputedStyle: () => ({ getPropertyValue: () => "" }),
     CSS: { escape: String }, Node: { TEXT_NODE: 3 }, console: { warn },
     location: { href: "https://example.test/quote?lg_test=fixture&keep=one&lg_screen=2&keep=two&lg_test=again#end" },
   });
@@ -81,7 +89,7 @@ async function openQuote(
     funnel_name: "Test", content_version: 1, funnel_design_id: "default", design_tokens: {}, section_order_hash: "",
     ga4_measurement_id: null, funnel_ab_test_id: "", funnel_ab_test_revision: 0, variant_label: "control",
     traffic_allocation_bp: 10000, assignment_reason: "single_control", sections,
-    ...(calcs.length > 0 && { dyn: { quote: { variables: { calcs } } } }),
+    ...(calcs.length > 0 && { dyn: { quote: { variables: { calcs, ...(unit_from && { unit_from }) } } } }),
   };
   ensureDynamicRegistered();
   const { first, later } = packsFor(config);
@@ -112,6 +120,57 @@ const height = question("height", "height_cm", {
 });
 
 describe("the built visitor variable pack", () => {
+  const rows: { section_name: string; content_json: string }[] =
+    JSON.parse(readFileSync(PROD_CONFIG_DIR + "/leadgen_sections.json", "utf8"));
+  function parts(screen: number) {
+    const raw = rows.find(row => row.section_name.startsWith("Walk " + screen + " "))!;
+    return flattenComponents(JSON.parse(raw.content_json).components);
+  }
+  it.each([
+    [18, "in {{v:s2}} months", "🎯 15 kg in 3 months"],
+    [18, "per month", "That's about 6 kg per month — a healthy, sustainable pace."],
+    [24, "Yo-yo weight cycle", "📉 Yo-yo weight cycle 11%"],
+    [26, "to lose", "15 kg to lose"],
+    [29, "-{{v:s1}}", "-15 kg"],
+  ] as const)("Walk %i keeps %s together on first draw and after answer changes", async (screen, contains, expected) => {
+    ensureDynamicRegistered();
+    const node = parts(screen).find(p => String(p.props?.text).includes(contains))!;
+    const input = toPublicComponent(parts(14).find(p => p.type === "NumberInputQuestion")!);
+    const html = `<p data-component-type="TextBlock" data-question-id="${node.question_id}">${node.props!.text}</p>`;
+    const answers = { currentWeightKg: 80 };
+    const { runtime, document } = await openQuote([{ html, components: [input, toPublicComponent(node)] }],
+      answers, [
+        { id: "c3", tree: { op: "sub", args: [{ var: walk.unit_from["calc:c3"] }, { num: 65 }] } },
+        { id: "c38", tree: { num: 3 } }, { id: "c39", tree: { num: 6 } },
+        { id: "c40", tree: { op: "sub", args: [{ var: walk.unit_from["calc:c3"] }, { num: 69 }] } },
+      ], undefined, undefined, walk.unit_from);
+    const p = document.querySelector("p")!;
+    function check(label: string) {
+      expect(p.textContent).toBe(label);
+      if (screen === 24) expect(p.querySelector("[data-lg-var]")!.textContent).toBe(label.split(" ").at(-1));
+      else expect(p.childNodes.map(child => child.textContent)).toEqual([label]);
+    }
+    check(expected);
+    answers.currentWeightKg++;
+    runtime.c("answer", "currentWeightKg", answers.currentWeightKg);
+    check(expected.replace("15 kg", "16 kg").replace("11%", "12%"));
+  });
+
+  it("keeps percent signs local to each occurrence, including values already formatted as percentages", async () => {
+    const spans = { value: { var: "answer:weight", format: "whole" }, fraction: { var: "calc:c1", format: "percent" } } as const;
+    const answers = { weight_kg: 11 };
+    const { runtime, document } = await openQuote([{
+      html: '<p data-question-id="label">{{v:value}}% / {{v:value}} / {{v:fraction}}%</p>',
+      components: [weight, textPart("label", spans)],
+    }], answers, [{ id: "c1", tree: { num: 0.27 } }]);
+    const values = () => document.querySelectorAll("[data-lg-var]").map(el => el.textContent);
+    expect(values()).toEqual(["11%", "11", "27%"]);
+    expect(document.querySelector("p")!.textContent).toBe("11% / 11 / 27%");
+    answers.weight_kg = 18;
+    runtime.c("answer", "weight_kg", answers.weight_kg);
+    expect(values()).toEqual(["18%", "18", "27%"]);
+  });
+
   it.each([
     ["q_ma1_8b", "answer:q_q_ma1_8b"],
     ["m6grid::homeowner", "answer:q_m6grid__homeowner_39aa48"],

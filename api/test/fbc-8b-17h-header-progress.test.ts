@@ -114,7 +114,7 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
   // K5 adds Brand name, Header row height, Counter total and Start offset. K1 adds two progress label colours.
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(21);
-  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(18);
+  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(21);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
   // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
   expect(pending).toEqual([]);
@@ -159,6 +159,36 @@ it.each(screens)("opens every copied frame on %s with zero edits or owner writes
   }
   expect(ui.writeProgress).not.toHaveBeenCalled();
   expect(ui.writeTheme).not.toHaveBeenCalled();
+});
+
+it("saves sticky row dimensions independently, accepts zero spacing and removes cleared overrides", () => {
+  const frame = { progress: { sticky: true } };
+  const rows = [["sticky-row-minimum-height", "73"], ["space-above-sticky-row", "0"], ["sticky-row-vertical-padding", "6"]] as const;
+  const ui = inspector();
+  ui.open("theme-progress", frame);
+  expect(ui.client.collect(frame)).toMatchObject({ changed: false, record: frame });
+  for (const [key, value] of rows) {
+    const field = ui.input(look + key);
+    expect(field.value).toBe("");
+    field.value = value;
+    field.fire("input");
+  }
+  const saved = ui.client.collect(frame).record;
+  expect(saved).toEqual({ progress: { sticky: true, row_height_px: 73, row_margin_top_px: 0, row_padding_px: 6 } });
+  expect(validateFrameConfig(saved).config).toEqual(saved);
+  const again = inspector();
+  again.open("theme-progress", saved);
+  expect(again.client.collect(saved).changed).toBe(false);
+  for (const [key, value] of rows) {
+    const field = again.input(look + key);
+    expect(field.value).toBe(value);
+    field.value = "";
+    field.fire("input");
+  }
+  expect(again.client.collect(saved).record).toEqual(frame);
+  for (const progress of [{ row_height_px: 0 }, { row_margin_top_px: -1 }, { row_padding_px: 0.5 }]) {
+    expect(validateFrameConfig({ progress }).problems.some(p => p.severity === "error")).toBe(true);
+  }
 });
 
 describe("header counter", () => {

@@ -90,6 +90,10 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
   }
 
   const allowed = answerValues(node);
+  // Vehicle choices come from the live picker. Messages, per-answer
+  // navigation and pop-up filters must all accept the same saved IDs.
+  const vehicle = typeof node.type === "string" ? readVehicleSource(node.type, node.props) : null;
+  const accepts = (key: string) => allowed.has(key) || (vehicle && isVehicleIdShaped(vehicle.asks, key));
   if (then === "go_to" && allowed.has("*")) {
     return invalid("go_to", 'This question already uses the saved value "*" reserved for Any answer.');
   }
@@ -100,7 +104,7 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
       const path = `go_to.${key}`;
       if (key !== "*") {
         if (typed || node.type === "MultiChoiceCardGroup") return invalid(path, "Choose one screen for Any answer.");
-        if (!allowed.has(key)) return invalid(path, `No answer on this question has the saved value "${key}".`);
+        if (!accepts(key)) return invalid(path, `No answer on this question has the saved value "${key}".`);
       }
       if (typeof target !== "string" || !SECTION_PUBLIC_ID.test(target)) return invalid(path, "Choose a screen.");
       targets[key] = target;
@@ -113,12 +117,10 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
   }
   if (messages !== undefined) {
     if (!isRecord(messages)) return invalid("messages", "Set messages by answer.");
-    // R6 M07 H2: a car-database question's answers are make ids, years or model ids (no stored choices).
-    const vehicle = typeof node.type === "string" ? readVehicleSource(node.type, node.props) : null;
     const entries: Record<string, SpanText> = Object.create(null);
     for (const [key, rawMessage] of Object.entries(messages)) {
       const path = `messages.${key}`;
-      if (!allowed.has(key) && !(vehicle && isVehicleIdShaped(vehicle.asks, key))) {
+      if (!accepts(key)) {
         return invalid(path, `No answer on this question has the saved value "${key}".`);
       }
       const message = readMessage(rawMessage, path);
@@ -139,7 +141,7 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
   if (popup_for !== undefined) {
     if (!Array.isArray(popup_for)) return invalid("popup_for", "Choose which answers open the pop-up.");
     for (const [i, value] of popup_for.entries()) {
-      if (typeof value !== "string" || !allowed.has(value)) {
+      if (typeof value !== "string" || !accepts(value)) {
         return invalid(`popup_for[${i}]`, "Choose an answer from this question.");
       }
     }

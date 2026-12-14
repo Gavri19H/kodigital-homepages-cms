@@ -172,7 +172,8 @@ describe("L8 payment offers", () => {
       id: saved.id!, name: input.name, provider, mode: input.mode,
       currency_display: input.settings.currency.code, wallets: input.settings.wallets,
       label_settings: input.label_settings!.static, ab_variant_var: input.label_settings!.ab_variant_var!,
-      payment_settings: input.payment_settings!,
+      payment_settings: input.payment_settings!, purchase_labels: input.settings.labels,
+      forecast: { cache_seconds: input.settings.ltv.cache_seconds, timeout_ms: input.settings.ltv.timeout_ms },
       products: plans.map((plan, index) => ({
         id: saved.products[index]!.id!, name: plan.name, ...plan.payment,
         kind: index < 2 ? "subscription" : "addon", regular_cents: plan.cents, provider_ref: input.products[index]!.provider_ref,
@@ -289,7 +290,7 @@ describe("L8 payment offers", () => {
     expect(await read(saved.id!)).toStrictEqual({
       id: saved.id, name: "Guide", provider: "stripe", mode: "live", currency_display: "CAD", wallets: legacy.settings.wallets,
       products: [{ id: saved.products[0]!.id, name: "Guide", kind: "addon", regular_cents: 0, provider_ref: "price_guide" }],
-      price_lists: [], label_settings: {},
+      price_lists: [], label_settings: {}, forecast: { cache_seconds: 60, timeout_ms: 400 },
       payment_settings: { plan_source: "offer", identity: "email", ltv: { enabled: true, url: legacy.settings.ltv.url } },
     });
     const updated = await request("PUT", "/" + saved.id, 200, { ...loaded, payment_settings: { ltv: { enabled: false } } });

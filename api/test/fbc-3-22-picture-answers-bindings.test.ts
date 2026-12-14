@@ -89,10 +89,10 @@ function openStudio(copy = copiedGrid()) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 96 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 98 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(96);
+  expect(ids).toHaveLength(98);
   expect(ids).toContain("part-picture-answers/style/minimum-answer-height");
   expect(ids).toContain("part-picture-answers/style/corner-radius");
   expect(ids).toContain("part-picture-answers/style/card-shadow");
@@ -136,6 +136,7 @@ it("uses registered part keys at their exact paths and assigns cross-record edit
     // R6 P01 answer looks (keys/r6-p01.ts).
     "KR6-P01-10": "props.dyn.answer_style.search", "KR6-P01-11": "props.dyn.answer_style.picked_colour",
     "KR6-P01-12": "props.dyn.answer_style.band_colour",
+    "KFB3-I-29": "props.dyn.answer_media.tile_width", "KFB3-I-30": "props.dyn.answer_media.tile_height",
     "KR7-K2-04": "props.choice_text.size_px",
   };
   for (const [id, path] of Object.entries(paths)) {

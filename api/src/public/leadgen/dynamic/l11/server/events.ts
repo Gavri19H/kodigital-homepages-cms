@@ -1,3 +1,5 @@
+import { loopsTestEndings } from "./test-endings";
+export { loopsTestEndings };
 import type { Context } from "hono";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import type { Env } from "../../../../../env";
@@ -27,7 +29,6 @@ interface EventBody {
 
 const BODY_LIMIT = 64 * 1024;
 const moments: ReadonlySet<string> = new Set(DYN_MOMENTS);
-const defaultTestEndings = ["@example.com", "@test.com"];
 const permanentFailureMessage = "A partner send failed and cannot be retried";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -152,19 +153,6 @@ async function metaRuleValue(connector: Connector, cell: Cell, ctx: EventContext
   // T3 omits an empty normalization and hashes a populated one. Only its
   // presence matters to the gate.
   return normalized === "" ? undefined : normalized;
-}
-
-// The existing setting stores comma-separated text. Old quotes can also hold
-// the original default or a single anchored domain with escaped dots.
-export function loopsTestEndings(setting: string | undefined): string[] {
-  if (setting === undefined || setting === "@(example|test)\\.com$") return defaultTestEndings;
-  return setting.split(",").map(entry => {
-    const ending = entry.trim().toLowerCase();
-    if (ending.startsWith("@") && ending.endsWith("$")) {
-      return ending.slice(0, -1).split("\\.").join(".");
-    }
-    return ending;
-  }).filter(Boolean);
 }
 
 async function checkLoopsAddress(

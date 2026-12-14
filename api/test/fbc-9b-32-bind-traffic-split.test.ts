@@ -27,7 +27,7 @@ const fieldMapId = entry + "/card-look/reply-card-field-card-slot";
 const answerValuesId = entry + "/who-goes-where/answer-values-the-buckets-read";
 
 it("claims each drawn control once and names the prerequisite for each outstanding binding", () => {
-  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 7, 23, 11, 22, 9, 4, 2]);
+  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 7, 23, 11, 23, 9, 4, 2]);
   expect(controls.filter(c => c.tab === "List")).toHaveLength(10);
   const claims = bindings.flatMap(([id, b]) => b.kind === "widget" ? [...new Set([id, ...b.covers])] : [id]);
   for (const c of controls.filter(c => tabs.includes(c.tab))) {

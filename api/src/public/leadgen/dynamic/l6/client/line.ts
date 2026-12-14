@@ -180,7 +180,11 @@ registerDrawer("line", ctx => {
   const stackedGoalY = zonePoint && zone?.label && labels !== "none" &&
     goalY + 4 > zonePoint.y && goalY - 14 < zonePoint.y + zoneHeight
     ? zonePoint.y + zoneHeight + 16 : undefined;
-  const axisBaseline = Math.max(baseline + 23, (stackedGoalY ?? 0) + 36);
+  // A callout can force both adjacent point badges below the line. Leave
+  // a full row for the fixed captions even at the low end of the plot.
+  const fixed = ctx.chart?.fixed_labels;
+  const axisGap = fixed?.trim() && point_labels === "bubble" && calloutIndex >= 0 ? 36 : 23;
+  const axisBaseline = Math.max(baseline + axisGap, (stackedGoalY ?? 0) + 36);
   const height = axisBaseline + 9;
   const segments = ctx.chart?.smooth_values ? smoothSegments(points) : undefined;
   let d = `M${first.x} ${first.y}`;
@@ -412,7 +416,6 @@ registerDrawer("line", ctx => {
     return { x, dot, text };
   });
   const axis = ctx.chart?.axis_labels ?? (ctx.props.axis_ticks?.weeks ? "weeks" : "months");
-  const fixed = ctx.chart?.fixed_labels;
   if (fixed?.trim()) {
     const ticks = fixedPointLabels(fixed);
     points.forEach(({ x }, i) => {

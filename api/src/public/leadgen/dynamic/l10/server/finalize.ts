@@ -6,7 +6,7 @@ import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, type StripeSubscriptionLike } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { finalizeCookieName, finalizeTokenKey, verifyFinalizeToken } from "./intent";
-import { paymentIntentMetadata } from "./labels";
+import { purchaseMetadata, paymentIntentMetadata } from "./labels";
 import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvEligible, readLtvPublication } from "./ltv";
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
 import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan } from "./offer";
@@ -171,8 +171,10 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
   }
 }
 
-async function stampPaymentIntent(api: StripeApi, sub: Subscription) {
-  const metadata = paymentIntentMetadata(sub.metadata);
+async function stampPaymentIntent(api: StripeApi, sub: Subscription, offer: DynPaymentOffer, attempt: PayAttempt) {
+  const metadata = purchaseMetadata(offer, findProduct(offer, attempt.productId), "payment", {
+    ...sub.metadata, attempt_id: attempt.attemptId, account_user_id: sub.metadata.userId,
+  }, paymentIntentMetadata(sub.metadata));
   let invoice = sub.latest_invoice;
   // Clover's payments list is expandable. Read the same invoice if the subscription omitted it.
   if (invoice.payments === undefined && !Object.hasOwn(invoice, "payment_intent") && idOf(invoice)) {
@@ -228,7 +230,7 @@ async function purchaseStamp(c: PaymentContext, attempt: PayAttempt, offer: DynP
   try {
     const plan = await resolveOfferPlan(c.env, offer, findProduct(offer, attempt.productId));
     if (!ltvEligible(plan, settings.ltv, settings.plan_source ?? "offer")) return undefined;
-    const publication = await readLtvPublication(settings.ltv.url ?? DEFAULT_LTV_PUBLICATION_URL, fetch, sub.metadata.ltv13_version);
+    const publication = await readLtvPublication(settings.ltv.url ?? DEFAULT_LTV_PUBLICATION_URL, fetch, sub.metadata.ltv13_version, offer.forecast);
     if (!publication) {
       report(c, attempt, "PUBLICATION_UNAVAILABLE", "ltv");
       return undefined;
@@ -342,7 +344,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
   const method = sub.default_payment_method;
   const cardFunding = typeof method === "object" ? method?.card?.funding ?? null : null;
   try {
-    await stampPaymentIntent(api, sub);
+    await stampPaymentIntent(api, sub, offer, attempt);
   } catch {
     report(c, attempt, "ANALYTICS_STAMP_FAILED");
   }

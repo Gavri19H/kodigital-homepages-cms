@@ -160,6 +160,7 @@ import {
   WINNER_CARD_MIN_CONTRAST,
 } from "../../public/leadgen/designs/theme";
 import type {
+  EffectiveFunnelDesign,
   FunnelTokenRole,
   Problem,
   ThemeJson,
@@ -4616,7 +4617,17 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   const landerHeadline = body["lander_headline"] !== undefined ? trimmedString(body["lander_headline"]) : variant.lander_headline;
   const landerSub = body["lander_subheadline"] !== undefined ? trimmedString(body["lander_subheadline"]) : variant.lander_subheadline;
   const landerBody = body["lander_body_json"] !== undefined ? jsonStringOrNull(body["lander_body_json"]) : variant.lander_body_json;
-  const landerCta = body["lander_cta_json"] !== undefined ? jsonStringOrNull(body["lander_cta_json"]) : variant.lander_cta_json;
+  let landerCta = body["lander_cta_json"] !== undefined ? jsonStringOrNull(body["lander_cta_json"]) : variant.lander_cta_json;
+  if (body.lander_popup !== undefined) {
+    const cta = landerCta === null ? {} : parseJsonColumn(landerCta);
+    if (typeof body.lander_popup !== "boolean" || !isRecord(cta)) {
+      errors.lander_popup = "Choose whether to show the lander as a pop-up with valid button settings.";
+    } else if (body.lander_popup !== (cta.dynamic_popup === true)) {
+      if (body.lander_popup) cta.dynamic_popup = true;
+      else delete cta.dynamic_popup;
+      landerCta = Object.keys(cta).length ? JSON.stringify(cta) : null;
+    }
+  }
   const landerHeroUrl = body["lander_hero_media_url"] !== undefined ? trimmedString(body["lander_hero_media_url"]) : variant.lander_hero_media_url;
 
   let designId = variant.funnel_design_id;
@@ -4870,7 +4881,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       // Offer's type, so any Offer may be its target.
       const redirectOfferIds = new Set(
         preparedRules
-          .filter((r) => r.ruleType === "redirect_direct_offer" && r.redirectShowSeconds === null)
+          .filter((r) => r.ruleType === "redirect_direct_offer" && r.redirectShowSeconds === null && !r.redirectUrl)
           .map((r) => r.targetOfferId),
       );
       // 0068: a send-only Offer never shows a card, so neither timing can
@@ -5509,12 +5520,13 @@ async function ruleTargetFkErrors(
     else if (opts.checkOwnUrl && rule.ruleType === "redirect_direct_offer" && isSendOnlyOffer(ex)) {
       errors["target_offer_id"] = describeSendOnlyRedirectTarget(ex.offer_name);
     }
-    // F11: skipped only for "After the offer is shown" (redirect_show_seconds
-    // set) — that rule opens the Offer's own card, so any Offer can be shown.
+    // prepareOneRule already checked the fallback flag, protocol and
+    // host against the server allowlist. redirectDestination can use this
+    // URL for an immediate rule targeting an offer without its own link.
     else if (
       opts.checkOwnUrl &&
       rule.ruleType === "redirect_direct_offer" &&
-      rule.redirectShowSeconds === null &&
+      rule.redirectShowSeconds === null && !rule.redirectUrl &&
       !offerHasOwnClickUrl(ex.banner_url_template)
     ) {
       errors["target_offer_id"] = describeNoOwnClickUrl(ex.offer_name);
@@ -5612,7 +5624,8 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   // F11: switching "When to redirect" back to "Straight away" re-chooses the
   // redirect's destination too, so it gets the own-URL check like a new target.
   const touchesTarget =
-    body["target_offer_id"] !== undefined || body["rule_type"] !== undefined || body["redirect_show_seconds"] !== undefined;
+    body["target_offer_id"] !== undefined || body["rule_type"] !== undefined || body["redirect_show_seconds"] !== undefined ||
+    body["redirect_url"] !== undefined || body["redirect_url_allowlisted"] !== undefined;
   const fkErrors = await ruleTargetFkErrors(c.env.DB, rule, { checkOwnUrl: touchesTarget });
   if (Object.keys(fkErrors).length > 0) return c.json({ error: "Validation failed", fields: fkErrors }, 400);
 
@@ -5768,6 +5781,21 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // branded funnel_id≠funnel_variant_id constructors on the preview path.
   const config: LeadgenPublicConfig = buildPublicConfig(resolved, design);
 
+  const classic = !usesDynamic(config);
+  let previewDesign: EffectiveFunnelDesign = design;
+  if (!classic) {
+    const { frame_config_json, theme_json } = owner.funnel;
+    const { frame_overrides_json } = variant;
+    const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
+    const themeRecord = themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId);
+    const saved_template_defaults = await loadSavedFrameTemplateDefaults(
+      c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
+    );
+    previewDesign = resolveFrameComposition(
+      { frame_config_json, theme_json, frame_overrides_json, saved_template_defaults }, design, themeRecord,
+    )?.effectiveTokens.design ?? design;
+  }
+
   const maxPosition = auctionEntryPosition(resolved.sections.map((s) => ({ position: s.position })));
   // F18: Vehicle database questions preview the real list (Year / Model with
   // the sample make). Reads nothing when no Section has one; a Section without
@@ -5805,7 +5833,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
     preview: {
       // The board's Preview tab runs no client script: answer-layout and
       // answer-media rules ride here ("" when no part uses them).
-      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), !usesDynamic(config)),
+      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), classic, previewDesign),
       desktop: wrap("desktop", design.header.contentMaxWidth),
       mobile: wrap("mobile", design.breakpoints.mobileMax),
       section_count: resolved.sections.length,
@@ -6155,9 +6183,9 @@ export function renderComposedVariantPreview(
   // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
-    (frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints) : "") +
+    (frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
-    (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage) : "");
+    (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
   // ONE body renderer for every mode: renderQuoteFrame when a frame resolves,
   // the byte-pinned legacy shell otherwise (the same §13.1 serve fork).

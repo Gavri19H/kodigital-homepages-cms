@@ -12,8 +12,13 @@ import { spec, themeScreenClientScript } from "../src/admin/leadgen/inspector/sp
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { validateThemeBody } from "../src/admin/leadgen/themes-handlers";
 import { mintPublicId } from "../src/leadgen/ids";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { validateFrameConfig, type StoredFrameConfig } from "../src/public/leadgen/designs/frames";
-import { FUNNEL_TOKEN_ROLE_LABELS, validateTheme, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
+import { dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
+import { FUNNEL_TOKEN_ROLE_LABELS, resolveTokens, validateTheme, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { toastGroup } from "../src/public/leadgen/dynamic/l5/looks";
@@ -22,7 +27,10 @@ import { visualsThemeGroup } from "../src/public/leadgen/dynamic/l6/theme-visual
 import { popupsThemeGroup } from "../src/public/leadgen/dynamic/l7/theme-popups";
 import { checkoutThemeGroup } from "../src/public/leadgen/dynamic/l9/theme";
 import localFunnels from "./fixtures/fbc-8a-live-themes.json";
+import { walkFit } from "./fixtures/prod-config-fixture/r7-render.json";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { visiblePage } from "./helpers/leadgen-visible-paint";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { createDb, env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -257,6 +265,50 @@ it("resolves the saved palette delivered by a secondary owner and uses roles.car
   expect(validateThemeBody(changed?.record).errors).toEqual({});
 });
 
+it("Walk-fit keeps the white cards on 05/07/12/20/21/42 when the pop-up frame is changed to Page background", () => {
+  const saved: ThemeRecord = JSON.parse(readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"))["thm_new-theme-3"];
+  const record = { ...saved, roles: { ...saved.roles, ...walkFit.roles }, button_defaults: walkFit.button_defaults };
+  const panel = ui("theme-popups", "theme");
+  const field = popups + "panel-colour";
+  panel.open(record);
+  unchanged(panel.client, record);
+  panel.edit(field, walkFit.panel_colour);
+  const edit = panel.client.collect(record);
+  expect(edit.changed).toBe(true);
+  expect(edit.record.roles).toEqual(record.roles);
+  expect(validateThemeBody(edit.record).errors).toEqual({});
+  const stored: ThemeRecord = JSON.parse(JSON.stringify(edit.record));
+  const reopened = ui("theme-popups", "theme");
+  reopened.open(stored);
+  expect(reopened.input(field).value).toBe(walkFit.panel_colour);
+  unchanged(reopened.client, stored);
+  const { design, roles } = resolveTokens(defaultFunnelDesign, { theme_id: saved.id }, null, stored);
+  const chrome = funnelChromeCss(design);
+  expect(chrome).toContain("--lg-card:#ffffff");
+  expect(chrome).toContain("var(--lg-answer-bg, #ffffff)");
+  expect(design.page.backgroundColor).toBe(walkFit.roles.page_bg);
+  // The stored snapshot predates the watch and setbacks pages. Exercise each
+  // captured answer layout, with its original choice look and two options.
+  for (const [screen, part] of Object.entries(walkFit.answers)) {
+    const html = renderSectionComponents([part as LeadgenComponentNode], design as typeof defaultFunnelDesign, {
+      picture_branding: null, headline_text: "", subheadline_text: null,
+    });
+    const view = visiblePage(chrome, `<div data-funnel-design="${design.id}">${html}</div>`, "mobile");
+    const answers = view.visible.filter(item => item.el.tag === "button" && item.el.attrs.has("data-lg-choice"));
+    expect(answers, screen).toHaveLength(2);
+    for (const answer of answers) expect(answer.style.get("background")?.value, screen).toBe("#ffffff");
+  }
+  const css = dynThemeCss(stored, roles);
+  expect(css).toContain("--lg-dyn-role-card_background:#ffffff");
+  expect(css).toMatch(/\.lg-dyn-popup-host[^{}]*>\[data-lg-section\]\{background-color:#f7f6f3\}/);
+  expect(popupsThemeGroup.validate({ panel_colour: "#fff;display:none" })).not.toEqual([]);
+  reopened.edit(field, "");
+  const reset = reopened.client.collect(stored).record;
+  expect(reset.roles.card).toBe("#ffffff");
+  expect(reset.dyn?.popups?.panel_colour).toBeUndefined();
+  expect(validateThemeBody(reset).errors).toEqual({});
+});
+
 it("reads the stored mark and writes the Motion tab's outline without replacing other button settings", () => {
   const record: ThemeRecord = { ...structuredClone(sample), button_style: { layout: "card", selected: "mark" }, dyn: { motion: { speed: "calm" } } };
   const panel = ui("part-defaults", "theme"), id = parts + "motion/picked-answer-motion-stored-read-by-question-parts";
@@ -323,6 +375,21 @@ it("reads template pointers and usage, previews before applying, and uses the nu
   expect(writes.at(-1)).toEqual({ url: "/quotes/q", body: { default_template_id: 7 } });
 });
 
+it("shows answer defaults and the selected frame's alignment without editing either record", () => {
+  const defaults = ui("part-defaults", "funnel-theme");
+  const theme = { button_defaults: { layout: "list", selected: "mark" }, dyn: { number_look: { look: "slider" } } };
+  defaults.open(theme);
+  const description = defaults.field(parts + "answers/stored-values-parts-start-from-kept-change-them-on-the-part");
+  expect(description.textContent).toMatch(/Answer layout.*list.*Picked answer.*mark.*Number answers.*slider/);
+  unchanged(defaults.client, theme);
+  const content = ui("theme-frame", "frame");
+  const frame = { section_slot: { align: "right" } };
+  content.open(frame);
+  const align = content.field("theme-frame/background/content-area/alignment");
+  expect(align.querySelector("[data-insp-input]")?.value || align.textContent).toContain("right");
+  unchanged(content.client, frame);
+});
+
 it("previews the open version with the picked funnel's theme, then assigns it while retaining the version frame", async () => {
   const other = { ...sample, id: "thm_other", name: "Other" };
   const overrides = { theme_id: sample.id, header: { brand_name: "Current brand" } };
@@ -356,6 +423,20 @@ it("previews the open version with the picked funnel's theme, then assigns it wh
   unchanged(panel.client, record);
   panel.press(library + "preview/btns-5", "Use this theme"); await nextTurn();
   expect(writes.at(-1)).toEqual({ url: "/variants/v", body: { frame_overrides_json: { ...overrides, theme_id: other.id } } });
+  panel.press(library + "this-funnel/applies-to", "All versions");
+  panel.edit(library + "this-funnel/theme", other.id); await nextTurn();
+  expect(writes.at(-1)).toEqual({ url: "/funnels/f/theme", body: { theme_json: { theme_id: other.id } } });
+  panel.press(library + "this-funnel/btns-3", "Test against another theme…");
+  await nextTurn();
+  const picker = panel.document.querySelector('[aria-label="Theme to test"]')!;
+  expect(picker.querySelectorAll("option").map(option => option.value)).toEqual(["", sample.id, other.id]);
+  const create = panel.document.createElement("button");
+  create.setAttribute("id", "tm-new-theme");
+  const clicked = vi.fn();
+  create.addEventListener("click", clicked);
+  panel.document.querySelector("body")!.appendChild(create);
+  panel.press(library + "library/btns-3", "New theme"); await nextTurn();
+  expect(clicked).toHaveBeenCalledOnce();
 });
 
 it.skipIf(!hasSqlite)("creates, renames, copies and deletes saved templates through the real routes while preserving every built-in", async () => {

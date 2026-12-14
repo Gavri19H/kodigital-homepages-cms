@@ -135,7 +135,23 @@ export function lookEntryOf(typeMap: Readonly<Record<string, string>>, node: { t
 
 const PATH_RE = /^(?:props|design_overrides|layout)(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){1,5}$/;
 const MAX_JSON_BYTES = 16384;
-export const M02_ENTRY_SET: ReadonlySet<string> = new Set(M02_LOOK_ENTRIES);
+// The original action rows for questions and checkout used to be hidden
+// because only Button and Card have targets in the theme. They share the
+// same per-kind store as the other parts, including its subtype resolution.
+const questionTypes: Readonly<Record<string, string>> = {
+  ButtonAnswerGroup: "part-choice", IconCardAnswerGrid: "part-choice", ImageCardAnswerGrid: "part-picture-answers",
+  MultiChoiceCardGroup: "part-multi-select", TwoButtonYesNo: "part-yes-no", "TwoButtonYesNo?props.dyn.tick_box": "part-tick-box",
+  DropdownQuestion: "part-dropdown", SearchableDropdownQuestion: "part-dropdown", NumberInputQuestion: "part-number",
+  NumberRangeQuestion: "part-slider", DateQuestion: "part-date", EmailInputQuestion: "part-email", PhoneInputQuestion: "part-phone",
+  NameFieldsGroup: "part-name", AddressAutocompleteQuestion: "part-address", ZIPInputQuestion: "part-zip",
+  FreeTextQuestion: "part-free-text", CurrencyInputQuestion: "part-amount", QuestionGrid: "part-question-group",
+  InPageProgress: "part-in-page-progress",
+  ...Object.fromEntries(["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "DropdownQuestion",
+    "SearchableDropdownQuestion"].map(type => [type + "?props.choice_source=vehicle", "part-car"])),
+};
+export const ACTION_LOOK_ENTRIES = [...new Set([...Object.values(questionTypes), "part-contact", "part-checkout", "part-plan-cards"])];
+export const PART_LOOK_TYPES = { ...M02_TYPE_MAP, ...questionTypes };
+export const M02_ENTRY_SET: ReadonlySet<string> = new Set([...M02_LOOK_ENTRIES, ...ACTION_LOOK_ENTRIES]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -219,7 +235,6 @@ const textBox = [
 // keeps its own choice for that control. test/r6-M02-looks.test.ts derives these from the bindings and compares.
 // FULL-INT: regenerated from the merged bindings (P06 headline/text, P10 bars, P11 reviews, P12 loading steps joined).
 export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[])[]>> = {
-  "part-bars-chart": [["props.dyn.chart.bar_colour", "props.bars.items"]],
   "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
   "part-legal": [["props.dyn.stick", "props.dyn.stick.to"]],
@@ -244,12 +259,25 @@ export function applyPartLooksToNode(
     const next = applyPartLooksToNodes(children, looks);
     if (next !== children) out = { ...out, children: next };
   }
-  const entry = lookEntryOf(M02_TYPE_MAP, node);
-  const look = entry && M02_ENTRY_SET.has(entry) ? looks[entry] : undefined;
+  const entry = lookEntryOf(PART_LOOK_TYPES, node);
+  // A scratch reveal on a grid or columns reopens in the layout panel.
+  // Keep that layout's own defaults and inherit the reveal's appearance too.
+  const base = entry && M02_ENTRY_SET.has(entry) ? looks[entry] : undefined;
+  const reveal = (entry === "part-grid" || entry === "part-columns") && holdsValue(node, "props.dyn.scratch.cover")
+    ? looks["part-scratch"] : undefined;
+  const look = reveal ? { ...reveal, ...base } : base;
   if (!look) return out;
   let copied = false;
   for (const [path, value] of Object.entries(look)) {
-    if (entry === "part-trust" && node.type !== "TextBlock" && path.startsWith("props.dyn.text_look.")) continue;
+    if (entry === "part-trust") {
+      if (node.type !== "TextBlock" && path.startsWith("props.dyn.text_look.")) continue;
+      if (node.type !== "TrustBar" && (path === "props.dyn.trust_look.badges_look" || path === "props.layout")) continue;
+      if (node.type !== "LogoStrip" && path === "props.dyn.trust_look.logos_motion") continue;
+    }
+    if (entry === "part-bars-chart" && path === "props.bars.items") continue;
+    if (entry === "part-car" && (node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion") &&
+        (path === "design_overrides.columns" || path.startsWith("props.choice_text."))) continue;
+    if (path === "props.dyn.units.switch_look" && !holdsValue(node, "props.dyn.units.pair")) continue;
     if (unitOf(entry!, path).some(unit => holdsValue(node, unit))) continue;
     if (!copied) {
       const { children: kept, ...rest } = out;

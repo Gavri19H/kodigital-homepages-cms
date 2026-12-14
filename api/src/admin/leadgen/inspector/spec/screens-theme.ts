@@ -235,8 +235,6 @@ const themeDetailBindings: Record<string, Binding> = {
   }),
   [popupTab + "shadow"]: savedField("dyn.popups.shadow", { valueMap: choices({ None: "none", Soft: "soft", Strong: "strong" }) }),
   [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { number: { min: 0, max: 90, step: 1 } }),
-  // popup.ts paints the panel with --lg-card. ThemeRecord roles.card supplies that colour.
-  [popupTab + "panel-colour"]: savedField("roles.card"),
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
   [popupTab + "width-on-desktop"]: savedKey("K7b-29", { number: { min: 280, max: 720, step: 1 } }),
@@ -562,6 +560,9 @@ const headerProgressBindings: Record<string, Binding> = {
   [look + "thickness"]: frameField("progress.thickness", { valueMap: choices({ Thin: "s", Medium: "m", Thick: "l" }) }),
   [look + "width"]: frameField("progress.width", { valueMap: choices({ "Content width": "content", "Full width": "full" }) }),
   [look + "stays-on-top-while-scrolling"]: frameField("progress.sticky", { absentOption: "Frame default" }),
+  [look + "sticky-row-minimum-height"]: keyedField("KR7-K5-05", "frame", { absentOption: "", number: { min: 1, step: 1 } }),
+  [look + "space-above-sticky-row"]: keyedField("KR7-K5-06", "frame", { absentOption: "", number: { min: 0, step: 1 } }),
+  [look + "sticky-row-vertical-padding"]: keyedField("KR7-K5-07", "frame", { absentOption: "", number: { min: 0, step: 1 } }),
 };
 
 // Z2 (ruling C-35): every theme-owned row edits the THEME record itself, whether or not a funnel uses it. On the
@@ -575,11 +576,15 @@ export const SAVED_THEME_DEFAULT_ROWS: Record<string, ScalarBinding> = Object.fr
   [bodyTextSize, savedField("typography.size", { valueMap: bodyTextSizes })],
 ]);
 
-// These three controls have the same markup for either owner, but different storage.
+// These controls have the same markup for either owner, but different storage.
 function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Binding> {
   const inline = owner === "funnel-theme";
   const config = { record: inline ? "inline" : "theme-record" };
   return {
+    // Keep the legacy secondary-owner palette. On a saved theme the
+    // panel may override the card colour without rewriting every answer.
+    [popupTab + "panel-colour"]: inline ? savedField("roles.card")
+      : savedField("dyn.popups.panel_colour", { absentOption: "", pruneEmpty: true }),
     [buttonDefaults + "default-look"]: inline ? inlineField("button_defaults.fill", { valueMap: fillStyles })
       : savedField("button_style.fill", { valueMap: fillStyles }),
     [buttonDefaults + "corners"]: inline ? inlineField("button_defaults.radius", { valueMap: radiusSteps, absentOption: "Medium" })
@@ -651,7 +656,7 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
       select.appendChild(option);
     });
   }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}
-  ${themeDefaultsClientScript()}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}`;
+  ${themeDefaultsClientScript(owner)}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}`;
 }
 
 // The saved-theme manager already produces both tables using the live token resolver and publish check.
@@ -861,7 +866,7 @@ function themeReadabilityClientScript(): string {
   }());`;
 }
 
-function themeDefaultsClientScript(): string {
+function themeDefaultsClientScript(owner: "theme" | "funnel-theme"): string {
   const base = Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTokenForRole(getFunnelDesign(), role)]));
   // theme-dyn.ts scaleFillRoles. primary-dark is derived by the design, not one of the 14 roles.
   const visualNames = { brand_primary: "primary", card_background: "card", accent: "accent", success: "success",
@@ -921,6 +926,7 @@ function themeDefaultsClientScript(): string {
         return option;
       }
       if (chart) add('', 'Theme default');
+      ${owner === "theme" ? "else add('', 'Card colour', hex(colours.card_background));" : ""}
       Object.keys(roles).forEach(function (role) {
         var rgb = hex(colours[role]);
         var value = chart && visualNames[role] || rgb;
@@ -964,7 +970,8 @@ function themeDefaultsClientScript(): string {
           colourChoices(${jsonForScriptTag(chartTab)} + suffix, colours, visuals[charts[suffix]], true);
         });
       } else if (entry === 'theme-popups') {
-        colourChoices(${jsonForScriptTag(popupTab + "panel-colour")}, colours, record.roles && record.roles.card, false);
+        var panel = ${owner === "theme" ? "record.dyn && record.dyn.popups && record.dyn.popups.panel_colour" : "record.roles && record.roles.card"};
+        colourChoices(${jsonForScriptTag(popupTab + "panel-colour")}, colours, panel, false);
       }
     }
     var registry = window.__LG_STUDIO_DYN__ || (window.__LG_STUDIO_DYN__ = {

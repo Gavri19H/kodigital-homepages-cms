@@ -608,7 +608,8 @@ function projectInSection(
   // Name subfields need the dynamic engine's group check even when the preset
   // is the only setting. An empty public dyn selects that engine without a pack.
   const groupPattern = node.type === "NameFieldsGroup" && node.props?.pattern_preset === LETTERS_HYPHEN_APOSTROPHE;
-  if (!node.props || (!Object.hasOwn(node.props, "dyn") && !groupPattern)) return component;
+  const gridRequired = node.type === "QuestionGrid" && !!node.props?.requiredWhen;
+  if (!node.props || (!Object.hasOwn(node.props, "dyn") && !groupPattern && !gridRequired)) return component;
 
   // Even a part that projects its props verbatim must publish options only
   // through their group. Copy the props before removing the authored bag.
@@ -625,7 +626,7 @@ function projectInSection(
       }
       return projected;
     }
-  }) ?? (groupPattern ? {} : undefined);
+  }) ?? (groupPattern || gridRequired ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
   return component;
@@ -958,7 +959,17 @@ function projectRuleBounds(component: PublicSectionComponent): void {
   if (component.conditional) component.conditional = numericBounds(component.conditional);
   const required = component.props?.requiredWhen;
   if (required && typeof required === "object") {
-    component.props = { ...component.props, requiredWhen: numericBounds(required as LeadgenComponentConditional) };
+    const rule = numericBounds(required as LeadgenComponentConditional);
+    component.props = { ...component.props, requiredWhen: rule };
+    // The engine validates the visible fields after flattening a question grid.
+    // Either the group or a child can independently require that answer.
+    if (component.type === "QuestionGrid" && component.children) {
+      component.children = component.children.map(child => {
+        const own = child.props?.requiredWhen;
+        const requiredWhen = own ? { match: "any", conditions: [own, rule] } : rule;
+        return { ...child, props: { ...child.props, requiredWhen } };
+      });
+    }
   }
   component.children?.forEach(projectRuleBounds);
 }

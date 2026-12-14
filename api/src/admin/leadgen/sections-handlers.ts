@@ -33,7 +33,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
-import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
+import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition } from "../../public/leadgen/serve";
 import {
@@ -2654,6 +2654,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // 13 §13.1 bullet 4 / §11.5: a composed frame owns the Continue placement —
     // thread the section_slot fields exactly like renderVariantSectionsHtml.
     if (frame.composition !== null) {
+      sectionCtx.custom_sticky_row = customStickyRow(frame.composition.frame);
       sectionCtx.continue_placement = frame.composition.frame.section_slot.continue_placement;
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
       if (body["match_live"] === true) {
@@ -2921,14 +2922,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
     const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
-      canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn) : "";
+      canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints,
+        (themeTokens ?? frame.composition?.effectiveTokens)?.design) + stuckLayoutResetCss(frame.design.breakpoints),
+      frame.funnelDyn, renderDesign) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(nodes, !dynPage) + previewDynRoleCss(nodes, canvasRoles, inspector) +
+      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign) + previewDynRoleCss(nodes, canvasRoles, inspector) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -2972,7 +2974,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
-      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes)) +
+      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes), unitDesign) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
@@ -3074,7 +3076,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn)
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>

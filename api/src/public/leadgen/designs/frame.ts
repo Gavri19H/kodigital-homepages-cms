@@ -830,7 +830,10 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
     surface = { backgrounds, roles: tokens.roles, cardFilled: back.style === "button" || back.style === "round_icon" };
   }
   const arrowOnly = back.style === "arrow_only" || (back.style === "icon_text" && !back.label.trim());
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, arrowOnly);
+  // Round icons already hide the original label via CSS. Only omit its
+  // markup when the operator explicitly cleared it, retaining an accessible name.
+  const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
+  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }

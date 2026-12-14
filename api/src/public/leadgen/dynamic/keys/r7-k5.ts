@@ -9,4 +9,10 @@ export const KEYS_R7_K5: readonly KeyDef[] = [
     owner: "8b", validator: "6a", status: "new", backs: ["theme-header/header/counter-total"] },
   { id: "KR7-K5-04", record: "quote-area:progress", path: "counter.start_offset", type: "whole screens, at least 0",
     owner: "8b", validator: "6a", status: "new", backs: ["theme-header/header/start-offset"] },
+  { id: "KR7-K5-05", record: "frame", path: "progress.row_height_px", type: "positive whole pixels",
+    owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/sticky-row-minimum-height"] },
+  { id: "KR7-K5-06", record: "frame", path: "progress.row_margin_top_px", type: "nonnegative whole pixels",
+    owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/space-above-sticky-row"] },
+  { id: "KR7-K5-07", record: "frame", path: "progress.row_padding_px", type: "nonnegative whole pixels",
+    owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/sticky-row-vertical-padding"] },
 ];

@@ -18,6 +18,8 @@ export interface PublicMediaItem extends Pick<AnswerMediaItem, "kind" | "emoji" 
 
 export interface PublicAnswerMedia extends Partial<Omit<AnswerMedia, "items">> {
   tile_size?: TileSize;
+  tile_width?: number;
+  tile_height?: number;
   items?: Record<string, PublicMediaItem>;
 }
 

@@ -91,6 +91,7 @@ export interface VariantNode {
   funnel_design_id: string;
   auction_id: number | null;
   lander_enabled: boolean;
+  lander_cta_json?: { dynamic_popup?: boolean } | null;
   lander_headline: string | null;
   lander_subheadline: string | null;
   lander_hero_media_url: string | null;

@@ -1,0 +1,104 @@
+{
+  "walk": {
+    "button_defaults": { "min_height_px": 62, "radius_px": 18 },
+    "shape": { "radius_px": 16 },
+    "section_slot": { "card": "card", "max_width_px": 430 },
+    "mobile": { "side_margin_px": 0 },
+    "large": { "size": { "height": "large" } },
+    "button_look": { "inset_px": 20, "bottom_px": 16, "max_width_px": 448, "label_px": 17, "label_weight": 700, "fade": true, "look": "fill", "width": "full" },
+    "label_only": { "label_px": 17, "label_weight": 700, "width": "full" },
+    "stack": { "type": "Stack", "question_id": "q_mxllzzel_5iq4", "props": { "background": "fade", "dyn": { "stick": { "to": "bottom" } } } },
+    "pictures": {
+      "27": { "width": { "custom_px": 350, "exact": true }, "height": { "custom_px": 280, "exact": true } },
+      "31": { "width": { "custom_px": 390, "exact": true }, "height": { "custom_px": 338, "exact": true } }
+    },
+    "age_media": { "tile_size": "small" },
+    "reward_size": { "height": "medium" },
+    "reward_look": { "label": "hidden", "picture_width": 72, "picture_height": 56, "min_height": 72 },
+    "unit_from": { "calc:c3": "answer:q_q_mxdwpvs3_d4dk", "calc:c39": "answer:q_q_mxdwpvs3_d4dk" }
+  },
+  "walkFit": {
+    "roles": { "page_bg": "#f7f6f3", "card": "#ffffff", "text": "#2d2d2d", "brand_primary": "#dc4b4b", "accent": "#dc4b4b" },
+    "button_defaults": { "min_height_px": 64, "radius_px": 14 },
+    "panel_colour": "#f7f6f3",
+    "answers": {
+      "05": {
+        "question_id": "q_mxh8hrjc_9hcq",
+        "type": "MultiChoiceCardGroup",
+        "answer_type": "array",
+        "internal_field": "field_mxh8hrjc_9hcq",
+        "required": true,
+        "design_overrides": {"size": {"height": "large"}, "columns": 1},
+        "props": {"dyn": {"choice_look": {"look": "list_circles", "no_border": true, "shadow": "none", "corner_radius": 12, "circle_size": 26}}},
+        "choices": [{"label": "Lose weight", "value": "lose_weight", "analytics_id": "lose_weight"}, {"label": "Get firm and toned", "value": "get_firm_and_toned", "analytics_id": "get_firm_and_toned"}]
+      },
+      "07": {
+        "question_id": "q_mxer8skg_dkm7",
+        "type": "ImageCardAnswerGrid",
+        "answer_type": "enum",
+        "internal_field": "body_type",
+        "required": true,
+        "design_overrides": {"columns": 1, "size": {"height": "large"}},
+        "props": {"dyn": {"choice_look": {"label": "hidden", "look": "picture_right", "no_border": true, "min_height": 96, "picture_width": 100, "picture_height": 92, "corner_radius": 12}}},
+        "choices": [{"label": "Regular", "value": "regular", "analytics_id": "regular", "imageMediaId": "fixture.png"}, {"label": "Flabby", "value": "flabby", "analytics_id": "flabby", "imageMediaId": "fixture.png"}]
+      },
+      "12": {
+        "question_id": "q_mxeqsctz_58zw",
+        "type": "ButtonAnswerGroup",
+        "answer_type": "enum",
+        "internal_field": "level",
+        "required": true,
+        "design_overrides": {"columns": 1, "size": {"height": "large"}, "iconColor": "own_dc4b4b"},
+        "props": {"dyn": {"choice_look": {"label": "hidden", "subtitles": true, "look": "picture_right", "no_border": true, "min_height": 84}}},
+        "choices": [{"label": "Beginner", "value": "beginner", "analytics_id": "beginner", "title": "Beginner", "subtitle": "I'm just starting out"}, {"label": "Intermediate", "value": "intermediate", "analytics_id": "intermediate", "title": "Intermediate", "subtitle": "I exercise somewhat consistently"}]
+      },
+      "20": {
+        "question_id": "q_mxh98rlk_j8dq",
+        "type": "ButtonAnswerGroup",
+        "answer_type": "enum",
+        "internal_field": "field_mxh98rlk_j8dq",
+        "required": true,
+        "design_overrides": {"size": {"height": "large"}, "columns": 1},
+        "props": {"dyn": {"choice_look": {"look": "picture_right", "no_border": true, "min_height": 80}}},
+        "choices": [{"label": "Yes", "value": "yes", "analytics_id": "yes"}, {"label": "No", "value": "no", "analytics_id": "no"}]
+      },
+      "21": {
+        "question_id": "q_mxh8xru5_9fhl",
+        "type": "MultiChoiceCardGroup",
+        "answer_type": "array",
+        "internal_field": "field_mxh8xru5_9fhl",
+        "required": true,
+        "design_overrides": {"size": {"height": "large"}, "columns": 1},
+        "props": {"dyn": {"choice_look": {"look": "list_circles", "no_border": true, "shadow": "none", "min_height": 80, "corner_radius": 12, "circle_size": 26}}},
+        "choices": [{"label": "Apple Watch", "value": "apple_watch", "analytics_id": "apple_watch"}, {"label": "Fitbit", "value": "fitbit", "analytics_id": "fitbit"}]
+      },
+      "42": {
+        "question_id": "q_mxh8y9h6_xwb",
+        "type": "MultiChoiceCardGroup",
+        "answer_type": "array",
+        "internal_field": "field_mxh8y9h6_xwb",
+        "required": true,
+        "design_overrides": {"size": {"height": "large"}, "columns": 1},
+        "props": {"dyn": {"choice_look": {"look": "list_circles", "no_border": true, "shadow": "none", "corner_radius": 12, "circle_size": 26}}},
+        "choices": [{"label": "Lack of motivation", "value": "lack_of_motivation", "analytics_id": "lack_of_motivation"}, {"label": "Time constraints", "value": "time_constraints", "analytics_id": "time_constraints"}]
+      }
+    },
+    "line": {
+      "kind": "line", "fill": { "mode": "value", "seconds": 2, "show": "none" },
+      "start": { "num": 90 }, "end": { "num": 78 },
+      "line": {
+        "shape": "straight", "points": 4, "labels": "every", "area": true, "gradient": true,
+        "point_labels": "bubble", "point_markers": "ring", "middle_points": "grey",
+        "start_word": "Now", "end_word": "After 4 weeks",
+        "callout": { "point": "end", "text": "Expected result" },
+        "callout_timing": "after_line", "points_appear": "with_line"
+      },
+      "height": "medium", "grid_lines": "light", "axis_ticks": { "weeks": true, "week_word": "Week" },
+      "dyn": { "chart": {
+        "line_end_colour": "success", "line_start_colour": "brand_primary",
+        "fill_end_colour": "own_a0e5c0", "fill_start_colour": "own_f9b3b0", "line_middle_colour": "own_f5c242",
+        "point_tag_colour": "own_4a4a4a", "smooth_values": true, "fixed_labels": "Dec, Jan, Feb, Mar", "point_unit": " kg"
+      } }
+    }
+  }
+}

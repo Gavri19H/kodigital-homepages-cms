@@ -1,3 +1,4 @@
+import { loopsTestEndings } from "./test-endings";
 import { normalizeMetaEmail, normalizeMetaName, normalizeMetaPhone, sha256Hex } from "../../../../../leadgen/meta-hash";
 import { deriveFbc } from "../../../../../leadgen/s2s-dispatch";
 import { formatValue } from "../../l1/formats";
@@ -214,6 +215,18 @@ function facebookEnvelope(ctx: EventContext, groups: FieldGroups, cell: Cell): F
   }] };
 }
 
+// Use only the configured Amplitude connection's own address endings.
+// This affects the event marker alone, never the visitor's permissions,
+// the signed test flag, or the payload of a different connection.
+function amplitudeTestAddress(setting: string | undefined, groups: FieldGroups, ctx: EventContext): boolean {
+  if (!setting) return false;
+  const endings = loopsTestEndings(setting);
+  const email = groups.set.email ?? groups.event.email ?? groups.user.email ?? ctx.envelope.props.email
+    ?? ctx.values["ready:account_email"] ?? groups.custom.user_id;
+  return typeof email === "string" && endings.some(ending =>
+    ending.startsWith("@") && email.trim().toLowerCase().endsWith(ending));
+}
+
 export async function buildCellRequests(connector: Connector, cell: Cell, ctx: EventContext, preset?: PresetDef): Promise<BuiltRequest[]> {
   const fb = connector.kind === "facebook" && connector.facebook?.server ? connector.facebook : undefined;
   if (connector.kind !== "web" && !fb) return [];
@@ -235,8 +248,10 @@ export async function buildCellRequests(connector: Connector, cell: Cell, ctx: E
   const payload = preset?.envelope(quotedCtx, groups, cell)
     ?? (fb ? facebookEnvelope(quotedCtx, groups, cell) : { event: quoteData(cell.event, literalBrace), ...groups.event });
   const targets: Destination[] = Array.isArray(payload) ? payload : [{ url: web.url, body: payload }];
+  const markTest = ctx.envelope.test || (connector.preset === "amplitude" &&
+    amplitudeTestAddress(web.test_address_pattern, groups, ctx));
   const requests = targets.map(target => {
-    if (!ctx.envelope.test) return target;
+    if (!markTest) return target;
     if (preset?.testMark) {
       const body = structuredClone(target.body) as Fields;
       return { ...target, body: preset.testMark(body, quotedCtx) ?? body };

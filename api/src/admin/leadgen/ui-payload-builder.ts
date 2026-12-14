@@ -1583,7 +1583,8 @@ export const PAYLOAD_BUILDER_STYLES = `
 // ui-offers.ts — load order matters). Storage node objects are edited in
 // place and re-emitted verbatim — unknown keys survive round trips.
 
-export const PAYLOAD_BUILDER_SCRIPT = `
+function payloadBuilderScript(builder: boolean) {
+  return `
 (function () {
   var root = document.getElementById('lg-offer-editor');
   if (!root || !window.lgUi) { return; }
@@ -5673,7 +5674,14 @@ export const PAYLOAD_BUILDER_SCRIPT = `
       if (!chip) { return; }
       var path = chip.getAttribute('data-parse-chip') || '';
       if (lastParseInput) {
-        var current = trimStr(lastParseInput.value);
+${builder ? `        // With an explicit list the parser evaluates each field on a single
+        // card. Sample chips always start at the response root.
+        var listInput = document.getElementById('lg-parse-carriers-path');
+        var listPath = listInput && trimStr(listInput.value);
+        if (listPath && path.indexOf(listPath + '.') === 0) {
+          path = path.slice(listPath.length + 1).replace(/^[0-9]+[.]/, '');
+        }
+` : ""}        var current = trimStr(lastParseInput.value);
         lastParseInput.value = current === '' ? path : current + ', ' + path;
         lastParseInput.focus();
       } else {
@@ -5784,3 +5792,7 @@ export const PAYLOAD_BUILDER_SCRIPT = `
   void testFields;
 }());
 `;
+}
+
+export const PAYLOAD_BUILDER_SCRIPT = payloadBuilderScript(false);
+export const PAYLOAD_BUILDER_V2_SCRIPT = payloadBuilderScript(true);

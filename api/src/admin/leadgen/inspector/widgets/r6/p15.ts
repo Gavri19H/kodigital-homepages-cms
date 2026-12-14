@@ -1,3 +1,4 @@
+import { embedFn } from "../../../embed-fn";
 import { VALUES_WIDGET_SCRIPT } from "../../../../../public/leadgen/dynamic/r6-p15/values-editor";
 import { BOARD_AB_SCRIPT } from "../../../../../public/leadgen/dynamic/r6-p15/board-ab-editor";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
@@ -6,6 +7,13 @@ import { CATALOGUE } from "../../catalogue.generated";
 import { asksFirst, changesWaiting, checkLists, fixMode, lockedFields, sourceSwitch, unlock } from "../../spec/screens-engine";
 import { sectionThemeLinksScript } from "../../../../../public/leadgen/dynamic/r6-p15/section-theme-links";
 import { nativeQuotePanelsScript } from "../../../../../public/leadgen/dynamic/r6-p15/native-quote-panels";
+
+export function runCheckFix(mode: string, target: { focus(): void; click(): void }, tab?: { click(): void }) {
+  if (mode === "manual") {
+    if (tab) tab.click();
+    target.focus();
+  } else target.click();
+}
 
 function inspectorScreenScript(): string {
   // A catalogue without the Existing funnels screen (an inspector page built for other entries) lists no guarded rows.
@@ -210,11 +218,8 @@ function inspectorScreenScript(): string {
           button.textContent = target.textContent;
           button.addEventListener('click', function () {
             var choice = field(${jsonForScriptTag(fixMode)}).querySelector('[data-insp-option="Never automatic"]');
-            if (choice && choice.getAttribute('aria-pressed') === 'true') {
-              var tab = editor.querySelector('[data-tab="activation"]');
-              if (tab) tab.click();
-              target.focus();
-            } else target.click();
+            var manual = choice && choice.getAttribute('aria-pressed') === 'true';
+            (${embedFn(runCheckFix)})(manual ? 'manual' : 'click', target, editor.querySelector('[data-tab="activation"]'));
           });
           li.appendChild(button);
         });
