@@ -63,7 +63,7 @@ describe("Gmail inbox connection", () => {
       path: "mailbox_email",
       label: "Company mailbox (read without Google sign-in)",
       kind: "text",
-      help: "A kodigital.io address. The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead.",
+      help: "An approved company mailbox (engineers keep the list). The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead.",
     });
     expect(field("label_name")).toMatchObject({ label: "Gmail label", kind: "text", help: "Only emails under this label are read." });
     expect(field("label_name")?.nullable).toBeUndefined();
@@ -316,7 +316,7 @@ describe("Gmail inbox latest file panel", () => {
     const sentences: Record<string, string> = {
       GMAIL_SERVICE_ACCOUNT_NOT_CONFIGURED: "The company Google account is not set up yet. Contact support.",
       GMAIL_SERVICE_ACCOUNT_DENIED: "Google refused access to this mailbox through the company account. Check the address, or ask the Google admin to allow it.",
-      GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: "This mailbox is not a company address, so it cannot be read without sign-in.",
+      GMAIL_SERVICE_ACCOUNT_DOMAIN_DENIED: "This mailbox is not on the approved list, so it cannot be read without sign-in. Ask an engineer to add it.",
     };
     for (const [code, sentence] of Object.entries(sentences)) {
       expect(GMAIL_PULL_ERROR_MESSAGES[code], code).toBe(sentence);
@@ -364,14 +364,20 @@ describe("Gmail inbox latest file panel", () => {
     const files = [
       ...readdirSync(corePath("packages/source-gmail")).filter((name) => name.endsWith(".mjs")).map((name) => corePath(`packages/source-gmail/${name}`)),
       corePath("apps/core/src/source-gmail-pull.mjs"),
+      // Connectors raises the company-mailbox (service account) refusals.
+      corePath("apps/connectors/src/gmail-source-puller.mjs"),
+      corePath("apps/connectors/src/google-service-account-token.mjs"),
     ];
     const permanent = new Set<string>();
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      // gmailFail(code) is permanent unless told otherwise; fail(code) only when it says 'permanent'.
-      for (const match of source.matchAll(/\b(gmailFail|fail)\(\s*'([A-Z0-9_]+)'\s*(?:,\s*([^)]*?))?\s*\)/gu)) {
+      // gmailFail(code) and the Connectors failure(code) are permanent unless told otherwise; fail(code) only when it says 'permanent'.
+      for (const match of source.matchAll(/\b(gmailFail|failure|fail)\(\s*'([A-Z0-9_]+)'\s*(?:,\s*([^)]*?))?\s*\)/gu)) {
         const [, fn, code, retryClass] = match;
-        if (retryClass === undefined ? fn === "gmailFail" : /'permanent'/u.test(retryClass)) permanent.add(code!);
+        if (retryClass === undefined ? fn === "gmailFail" || fn === "failure" : /'permanent'/u.test(retryClass)) {
+          // The engine blocks an email only for permanent GMAIL_ codes (source-gmail-pull.mjs).
+          if (code!.startsWith("GMAIL_")) permanent.add(code!);
+        }
       }
     }
     expect(permanent.size).toBeGreaterThan(5);
@@ -441,12 +447,12 @@ describe("Gmail inbox save and publish refusals", () => {
   });
 
   it("explains a refused company mailbox", async () => {
-    expect(ERROR_REASON_MESSAGES.mailbox_email_invalid).toBe("Use a kodigital.io email address.");
+    expect(ERROR_REASON_MESSAGES.mailbox_email_invalid).toBe("This mailbox is not on the approved list. Ask an engineer to add it, or leave the field empty and use Sign in with Google.");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
       error: { code: "validation_failed", message: "Request validation failed.", reason: "mailbox_email_invalid" },
     }), { status: 422, headers: { "content-type": "application/json" } })));
     await expect(requestConversionsApi("connection.create:gmail-mailbox", "/api/admin/conversions/v1/connections", { method: "POST", body: {} }))
-      .rejects.toMatchObject({ status: 422, message: "Use a kodigital.io email address." });
+      .rejects.toMatchObject({ status: 422, message: "This mailbox is not on the approved list. Ask an engineer to add it, or leave the field empty and use Sign in with Google." });
     vi.unstubAllGlobals();
   });
 

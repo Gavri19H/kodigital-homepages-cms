@@ -667,7 +667,7 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       title: "Which emails to read",
       description: "After saving, connect the mailbox with \"Sign in with Google\" in Authentication, or enter a company mailbox to read it without sign-in.",
       fields: [
-        { path: "mailbox_email", label: "Company mailbox (read without Google sign-in)", kind: "text", help: "A kodigital.io address. The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead." },
+        { path: "mailbox_email", label: "Company mailbox (read without Google sign-in)", kind: "text", help: "An approved company mailbox (engineers keep the list). The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead." },
         { path: "label_name", label: "Gmail label", kind: "text", help: "Only emails under this label are read." },
         { path: "sender_email", label: "Sender email", kind: "text", nullable: true, help: "Only read emails from this address. Leave blank for any sender." },
         { path: "subject_contains", label: "Subject contains", kind: "text", nullable: true, help: "Only read emails whose subject has this text. Leave blank for any subject." },
