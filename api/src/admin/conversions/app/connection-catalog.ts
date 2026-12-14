@@ -43,6 +43,8 @@ export interface ConfigField {
   readonly maximum?: number;
   readonly pairLabels?: readonly [string, string];
   readonly nullable?: boolean;
+  /** The form refuses to save while this field is empty. */
+  readonly required?: boolean;
   readonly visibleWhen?: {
     readonly path: string;
     readonly equals: string | number | boolean;
@@ -667,7 +669,7 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       title: "Which emails to read",
       description: "After saving, connect the mailbox with \"Sign in with Google\" in Authentication, or enter a company mailbox to read it without sign-in.",
       fields: [
-        { path: "mailbox_email", label: "Company mailbox (read without Google sign-in)", kind: "text", help: "An approved company mailbox (engineers keep the list). The engine reads it through the company Google account; no one needs to sign in. Leave empty to use Sign in with Google instead." },
+        { path: "mailbox_email", label: "Company mailbox (read without Google sign-in)", kind: "text", help: "An approved company mailbox (engineers keep the list). The engine reads it through the company Google account; no one needs to sign in. Sender email is required with a company mailbox. Leave empty to use Sign in with Google instead." },
         { path: "label_name", label: "Gmail label", kind: "text", help: "Only emails under this label are read." },
         { path: "sender_email", label: "Sender email", kind: "text", nullable: true, help: "Only read emails from this address. Leave blank for any sender." },
         { path: "subject_contains", label: "Subject contains", kind: "text", nullable: true, help: "Only read emails whose subject has this text. Leave blank for any subject." },
@@ -911,6 +913,11 @@ export function buildPostbackLink(input: {
  * so the request-method and header wording is replaced with link wording.
  */
 export function presentConfigField(adapter: ConnectionAdapter, field: ConfigField, config: Record<string, unknown>): ConfigField {
+  // A company mailbox is read only for the sender approved with it, so Sender email becomes required.
+  if (adapter === "gmail_inbox" && field.path === "sender_email"
+      && typeof config.mailbox_email === "string" && config.mailbox_email.trim() !== "") {
+    return { ...field, label: "Sender email (required)", required: true, help: "Required with a company mailbox: only emails from this approved sender are read." };
+  }
   if (adapter !== "inbound_webhook") return field;
   if (readConfigPath(config, "auth.mode") !== "query_token") return field;
   if (field.path === "auth.authorization_header") {
@@ -963,17 +970,22 @@ export function gmailCompanyMailbox(adapter: ConnectionAdapter, config: Record<s
 }
 
 /**
- * What Authentication shows: a connection reading a company mailbox already has its access, so no sign-in is
- * asked for. showSignIn false hides "Sign in with Google"; otherwise the adapter's own sign-in rules apply.
+ * What Authentication shows. A connection reading a company mailbox needs no sign-in: "Sign in with Google" is
+ * hidden (showSignIn false) and one line says which address is read; a sign-in saved earlier is noted as unused.
+ * Otherwise the adapter's own sign-in rules apply.
  */
 export function connectionAccessView(
   adapter: ConnectionAdapter,
   savedConfig: Record<string, unknown> | null,
   credentialPresent: boolean,
-): { hasAccess: boolean; showSignIn: boolean; companyMailboxLine: string } {
+): { showSignIn: boolean; companyMailboxLine: string; unusedSignInLine: string } {
   const mailbox = gmailCompanyMailbox(adapter, savedConfig);
-  if (mailbox !== null) return { hasAccess: true, showSignIn: false, companyMailboxLine: `Reads ${mailbox} through the company Google account.` };
-  return { hasAccess: credentialPresent, showSignIn: true, companyMailboxLine: "" };
+  if (mailbox === null) return { showSignIn: true, companyMailboxLine: "", unusedSignInLine: "" };
+  return {
+    showSignIn: false,
+    companyMailboxLine: `Reads ${mailbox} through the company Google account.`,
+    unusedSignInLine: credentialPresent ? "An earlier Google sign-in is saved but not used." : "",
+  };
 }
 
 export function adapterDefinition(value: string): AdapterDefinition | undefined {

@@ -1,8 +1,9 @@
 import { Fragment } from "preact";
 import { gmailLastFileView } from "./gmail-last-file";
 
-export function GmailLastFilePanel(props: { lastPull: unknown }) {
-  const view = gmailLastFileView(props.lastPull);
+/** companyMailbox: the connection reads a company mailbox, so no message asks for a sign-in. */
+export function GmailLastFilePanel(props: { lastPull: unknown; companyMailbox: boolean }) {
+  const view = gmailLastFileView(props.lastPull, props.companyMailbox);
   return (
     <section class="ko-config-section" aria-labelledby="gmail-last-file-heading">
       <h3 id="gmail-last-file-heading">Latest report file</h3>

@@ -9,6 +9,7 @@ import {
   connectionConfigForSave,
   generatePostbackToken,
   connectionAccessView,
+  gmailCompanyMailbox,
   credentialTypesForAdapter,
   defaultConnectionConfig,
   isConfigFieldShown,
@@ -219,6 +220,7 @@ function ConfigFieldEditor(props: {
           value={display}
           min={props.field.minimum}
           max={props.field.maximum}
+          required={props.field.required === true}
           onInput={(event) => update(event.currentTarget.value)}
           autocomplete="off"
         />
@@ -449,6 +451,7 @@ function CredentialPanel(props: {
     <section class="ko-config-section" aria-labelledby="connection-credentials-heading">
       <h3 id="connection-credentials-heading">Authentication</h3>
       <p>{access.companyMailboxLine}</p>
+      {access.unusedSignInLine !== "" && <p>{access.unusedSignInLine}</p>}
     </section>
   );
   return (
@@ -960,7 +963,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                   canManage={canManage}
                 />
               )}
-              {model.adapter === "gmail_inbox" && <GmailLastFilePanel lastPull={lastPull} />}
+              {model.adapter === "gmail_inbox" && <GmailLastFilePanel lastPull={lastPull} companyMailbox={gmailCompanyMailbox(model.adapter, savedConfig) !== null} />}
               {model.adapter === "manual_upload" && <UploadsPanel connectionId={id} canManage={context?.capabilities.includes("flows.manage") === true} allowedFormats={Array.isArray(savedConfig?.allowed_formats) ? savedConfig?.allowed_formats as string[] : undefined} />}
               <section class="ko-config-section" aria-labelledby="connection-test-heading">
                 <h3 id="connection-test-heading">Test connection</h3>
