@@ -19,6 +19,7 @@ import wfApi from "./workflow-api";
 import aiApi from "./ai-api";
 import listicleApi from "./listicles/router";
 import leadgenApi from "./leadgen/router";
+import { agentKnowledge } from "./agent-knowledge";
 
 const admin = new Hono<{ Bindings: Env; Variables: AccessAuthVariables }>();
 
@@ -58,6 +59,10 @@ admin.get("/api/admin/auth/status", (c) => {
     parseBoolean(c.env.DEV_BYPASS_AUTH) && c.env.APP_ENV !== "production";
   return c.json({ authenticated: true, dev_bypass: devBypass });
 });
+
+// Read-only knowledge for the AI helper: the Studio feature catalogue and
+// every /api/admin route this router serves (gated like the rest of /api/admin).
+admin.get("/api/admin/agent-knowledge", agentKnowledge(admin));
 
 // JSON sub-routers (CRUD, workflow, AI placeholders) — all gated by the
 // `/api/admin/*` middleware registered above.
