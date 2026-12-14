@@ -1,4 +1,5 @@
-// Conversions "People" (FIXES-NEEDED #14): the accountable owner adds, lists
+// Conversions "People" (FIXES-NEEDED #14): the accountable owner (or, when
+// CONVERSIONS_PEOPLE_MANAGERS is set, the listed owner/administrators) adds, lists
 // and disables Conversions team members. This replaces the hand-run
 // scripts/db/conversions-enroll-principal.sql and keeps every rule it carries:
 //   - a new principal's access_subject is the 'deployment-held:<principal_id>'
@@ -54,7 +55,7 @@ const MAX_BODY_BYTES = 4_096;
 const MAX_LISTED = 500;
 
 const MESSAGES = {
-  forbidden: "Only the owner can add or remove people.",
+  forbidden: "You don't have permission to add or remove people.",
   unavailable: "The service is unavailable. Try again.",
   invalid_request: "Some values are missing or not valid.",
   email_not_allowed: "Only @kodigital.io email addresses can be added.",
@@ -132,7 +133,22 @@ async function readJsonObject(c: PeopleContext): Promise<Record<string, unknown>
   return parsed as Record<string, unknown>;
 }
 
-async function requireOwner(c: PeopleContext): Promise<PermanentConversionsAuthority> {
+/**
+ * Who may manage people. Unset: only the accountable owner (the original rule).
+ * Set (production: "guy@kodigital.io,user@kodigital.io", the project owner's decision of 2026-12-13): exactly
+ * the listed people, and only while each is the accountable owner or an active administrator of the workspace.
+ */
+export function peopleManagers(raw: string | undefined): Set<string> | null {
+  const list = (raw ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return list.length ? new Set(list) : null;
+}
+
+export function canManagePeople(authority: Pick<PermanentConversionsAuthority, "role" | "canonicalEmail">, managers: Set<string> | null): boolean {
+  if (!managers) return authority.role === "accountable_owner";
+  return (authority.role === "accountable_owner" || authority.role === "administrator") && managers.has(authority.canonicalEmail.toLowerCase());
+}
+
+async function requirePeopleManager(c: PeopleContext): Promise<PermanentConversionsAuthority> {
   let authority: PermanentConversionsAuthority;
   try {
     authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
@@ -142,11 +158,12 @@ async function requireOwner(c: PeopleContext): Promise<PermanentConversionsAutho
   }
   // validateAuthorityRow only yields accountable_owner when the principal is
   // is_accountable_owner=1 AND the workspace's accountable owner.
-  if (authority.role !== "accountable_owner") throw new PeopleError(403, "forbidden");
+  if (!canManagePeople(authority, peopleManagers(c.env.CONVERSIONS_PEOPLE_MANAGERS))) throw new PeopleError(403, "forbidden");
   return authority;
 }
 
-/** The new person's account scope: the owner's own canonical scope, re-checked. */
+/** The new person's account scope: the acting manager's own canonical scope, re-checked.
+ * ponytail: a manager can never grant more than they hold; all memberships share one scope today. */
 function ownerScopeJson(authority: PermanentConversionsAuthority): string {
   const json = JSON.stringify(authority.accountScope.map((item) => ({ account_id: item.account_id, currency: item.currency })));
   if (parseCanonicalAccountScope(json, authority.reportingCurrency) === undefined) throw new PeopleError(503, "unavailable");
@@ -159,9 +176,19 @@ function capabilitiesJson(role: PeopleRole): string {
   return json;
 }
 
-// The actor is still the active accountable owner of the active workspace at
-// commit time (?ws = workspace, ?actor = principal).
-function ownerGuard(ws: string, actor: string): string {
+// The actor still holds, at commit time, the role that let them manage people
+// (?ws = workspace, ?actor = principal): the active accountable owner, or, for a
+// listed manager, an active administrator of the same active workspace.
+function ownerGuard(ws: string, actor: string, role: PermanentConversionsAuthority["role"] = "accountable_owner"): string {
+  if (role === "administrator") {
+    return `EXISTS (
+    SELECT 1 FROM conversion_workspaces w
+    JOIN conversion_admin_principals ap ON ap.principal_id=${actor}
+    JOIN conversion_workspace_memberships am ON am.principal_id=ap.principal_id AND am.workspace_id=w.workspace_id
+    WHERE w.workspace_id=${ws} AND w.status='active'
+      AND ap.status='active' AND am.status='active' AND am.role='administrator'
+  )`;
+  }
   return `EXISTS (
     SELECT 1 FROM conversion_workspaces w
     JOIN conversion_admin_principals op ON op.principal_id=w.accountable_owner_principal_id
@@ -260,7 +287,7 @@ FROM conversion_admin_principals WHERE canonical_email=?1`).bind(email)
       env.DB.prepare(`INSERT INTO conversion_admin_principals(
   principal_id,canonical_email,access_subject,display_name,status,is_accountable_owner,created_at,updated_at)
 SELECT ?1,?2,('deployment-held:' || ?1),?3,'active',0,?4,?4
-WHERE ${ownerGuard("?5", "?6")}
+WHERE ${ownerGuard("?5", "?6", authority.role)}
   AND NOT EXISTS (SELECT 1 FROM conversion_admin_principals WHERE canonical_email=?2)`)
         .bind(principalId, email, displayName, now, ws, authority.principalId),
       env.DB.prepare(`INSERT INTO conversion_people_change_log(
@@ -306,7 +333,7 @@ WHERE principal_id=?1`).bind(existing.principal_id).all<{ workspace_id: string; 
     env.DB.prepare(`INSERT INTO conversion_people_change_log(
   change_id,workspace_id,actor_principal_id,actor_email,target_principal_id,target_email,action,role,capabilities_json,created_at)
 SELECT ?1,?2,?3,?4,?5,?6,'reactivate',?7,?8,?9
-WHERE ${ownerGuard("?2", "?3")}
+WHERE ${ownerGuard("?2", "?3", authority.role)}
   AND EXISTS (SELECT 1 FROM conversion_admin_principals WHERE principal_id=?5 AND canonical_email=?6 AND is_accountable_owner=0)
   AND ${membershipState}`)
       .bind(changeId, ws, authority.principalId, authority.canonicalEmail, target, email, role, capabilities, now),
@@ -360,7 +387,7 @@ FROM conversion_admin_principals p
 JOIN conversion_workspace_memberships m ON m.principal_id=p.principal_id AND m.workspace_id=?2
 WHERE p.principal_id=?5 AND p.principal_id!=?3 AND p.status='active' AND p.is_accountable_owner=0
   AND m.status='active' AND m.role IN ('administrator','reporter')
-  AND ${ownerGuard("?2", "?3")}`)
+  AND ${ownerGuard("?2", "?3", authority.role)}`)
       .bind(changeId, ws, authority.principalId, authority.canonicalEmail, principalId, now),
     env.DB.prepare(`UPDATE conversion_workspace_memberships
 SET status='suspended',updated_at=MAX(created_at,?3)
@@ -403,7 +430,7 @@ async function handle(c: PeopleContext, work: () => Promise<Response>): Promise<
 }
 
 conversionPeople.get("/api/admin/conversions/people", (c) => handle(c, async () => {
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   return c.json({
     schema_version: "cms_conversion_people.v1",
     workspace_id: authority.workspaceId,
@@ -415,14 +442,14 @@ conversionPeople.get("/api/admin/conversions/people", (c) => handle(c, async () 
 
 conversionPeople.post("/api/admin/conversions/people", (c) => handle(c, async () => {
   requireSameOriginJson(c);
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   const outcome = await addPerson(c.env, authority, await readJsonObject(c));
   return c.json({ result: outcome.result, person: outcome.person }, outcome.status);
 }));
 
 conversionPeople.post("/api/admin/conversions/people/:principal_id/disable", (c) => handle(c, async () => {
   requireSameOriginJson(c);
-  const authority = await requireOwner(c);
+  const authority = await requirePeopleManager(c);
   await readJsonObject(c);
   return c.json(await disablePerson(c.env, authority, c.req.param("principal_id")));
 }));
