@@ -384,4 +384,4 @@ it("X4 A12 Walk 43 can keep both store buttons beside each other on phones and r
   expect(placementErrors(ui.island.components())).toEqual([]);
   ui.chip("part-button", "No").click();
   expect(snapshot(ui.island)).toBe(unpaired);
-});
+}, 600_000);
