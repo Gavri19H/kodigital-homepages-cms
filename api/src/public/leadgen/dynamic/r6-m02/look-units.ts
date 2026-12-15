@@ -25,6 +25,17 @@ export function lookUnitsFor(
     if (!binding || (binding.owner && binding.owner !== "part")) return;
     var paths: string[] = [];
     function add(path: unknown) {
+      // Never copy the bar list to other charts. Reset handles each row's
+      // local colour separately via LOOK_RESET_KEEPS.
+      if (path === "props.bars.items") return;
+      // These compound editors also own answers, navigation, links, or
+      // question identity. Never copy those to a different question or
+      // discard them when resetting just the presentation.
+      if (path === "props.dyn.tick_box") path = "props.dyn.tick_box.look";
+      if (path === "props.dyn.answer_media" || path === "props.dyn.after_answer" ||
+          path === "props.dyn.linked_words" || path === "props.dyn.answer_motion" ||
+          path === "props.slider_type" || path === "props.dyn.units.height_input" ||
+          path === "props.dyn.units.switch_order" || path === "props.dyn.label_for_input") return;
       if (typeof path === "string" && path && path.indexOf("$") === -1 && path.indexOf("layout.width") !== 0 &&
           paths.indexOf(path) === -1) paths.push(path);
     }
@@ -96,15 +107,17 @@ export function lookResetPaths(
         ? (parent as Record<string, unknown>)[key] : undefined;
     }, record);
   }
-  var out: string[] = [];
-  paths.forEach(function (path) {
-    var kept = keeps.some(function (keep) { return keep === path || keep.indexOf(path + ".") === 0; });
-    if (!kept) { out.push(path); return; }
-    var fields = itemFields[path];
-    var list = fields && fields.length ? read(path) : undefined;
+  var out = paths.filter(function (path) {
+    return !keeps.some(function (keep) { return keep === path || keep.indexOf(path + ".") === 0; });
+  });
+  // A content list can have resettable style fields even when the list
+  // itself is excluded from the paths a funnel look may inherit.
+  Object.keys(itemFields).forEach(function (path) {
+    var fields = itemFields[path] || [];
+    var list = fields.length ? read(path) : undefined;
     if (!Array.isArray(list)) return;
     list.forEach(function (item, index) {
-      fields!.forEach(function (field) {
+      fields.forEach(function (field) {
         if (item !== null && typeof item === "object" && Object.prototype.hasOwnProperty.call(item, field)) {
           out.push(path + "." + index + "." + field);
         }

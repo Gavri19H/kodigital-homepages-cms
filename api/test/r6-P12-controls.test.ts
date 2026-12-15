@@ -192,6 +192,7 @@ it.each([16, null])("shows the owner's screens and timer rules on quote path %s"
   const links = ui.field("action/also-when-this-timer-runs-or-ends-set-where-they-live").querySelectorAll("a");
   expect(links.some(link => link.textContent.includes("Discount") && link.getAttribute("href")?.includes("offer_walk"))).toBe(true);
   expect(links.some(link => link.textContent.includes("Offer exit") && link.getAttribute("href")?.includes("lgs_offer_popup"))).toBe(true);
+  expect(ui.api.collect(ui.part)).toMatchObject({changed:false});
   select.value = screens[1]!.section_public_id; select.fire("change");
   expect(ui.saved().props.dyn.timer_end).toEqual({ message: "Over", screen: screens[1]!.section_public_id });
 });

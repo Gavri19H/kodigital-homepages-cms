@@ -20,13 +20,17 @@ const publications = new Map<string, CachedPublication>();
 
 export async function readLtvPublication(
   url: string | undefined, fetchImpl: typeof fetch = fetch, version?: string,
+  policy?: { cache_seconds: number; timeout_ms: number },
 ): Promise<LtvServingJson | undefined> {
   try {
     const endpoint = url == null || url === "" ? DEFAULT_LTV_PUBLICATION_URL : url;
     if (typeof endpoint !== "string" || !/^https?:\/\//iu.test(endpoint)) return undefined;
-    let cached = publications.get(endpoint);
+    const ttl = policy ? policy.cache_seconds * 1000 : PUBLICATION_TTL_MS;
+    // Offers sharing an endpoint can have different freshness requirements.
+    const key = JSON.stringify([endpoint, ttl]);
+    let cached = publications.get(key);
     if (!cached || cached.expiresAt <= Date.now()) {
-      const signal = AbortSignal.timeout(PUBLICATION_TIMEOUT_MS);
+      const signal = AbortSignal.timeout(policy?.timeout_ms ?? PUBLICATION_TIMEOUT_MS);
       const response = await fetchImpl(endpoint, { redirect: "manual", signal });
       if (response.status !== 200) return undefined;
       const body = await response.text();
@@ -36,10 +40,10 @@ export async function readLtvPublication(
       if (!validServingJson(json) || json.status !== "ok") return undefined;
 
       // An overlapping fetch may have installed the preceding version while this one was reading.
-      const latest = publications.get(endpoint);
+      const latest = publications.get(key);
       const previous = latest?.current.version === json.version ? latest.previous : latest?.current;
-      cached = { current: json, previous, expiresAt: Date.now() + PUBLICATION_TTL_MS };
-      publications.set(endpoint, cached);
+      cached = { current: json, previous, expiresAt: Date.now() + ttl };
+      publications.set(key, cached);
     }
     if (cached.previous && cached.previous.version === version) return cached.previous;
     return cached.current;

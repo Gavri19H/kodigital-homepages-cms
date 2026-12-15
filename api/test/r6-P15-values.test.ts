@@ -106,6 +106,16 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
   const submitted: Promise<Response>[] = [];
   let firstRead: Promise<Response> | undefined;
   const fetch = (url: string, options: RequestInit = {}) => {
+    if (opening === "catalogue first" && options.method === "GET") {
+      if (url === "/api/admin/leadgen/dyn/l7/settings?quote=" + quoteId) return Promise.resolve(Response.json({
+        rules: [{ popup: "sale", trigger: { kind: "timer_end", timer: "timer:t1" } },
+          { popup: "other", trigger: { kind: "timer_end", timer: "timer:t2" } }],
+        popups: [{ section_public_id: "sale", name: "Selected promotion" }],
+      }));
+      if (url === "/api/admin/leadgen/dyn/r6-p12/timer-prices?quote=" + quoteId + "&timer=t1") {
+        return Promise.resolve(Response.json({ prices: [{ offer_name: "Monthly", list_name: "Half price" }] }));
+      }
+    }
     const response = Promise.resolve(admin.request(url, options, bindings));
     if (options.method === "PUT") {
       writes.push(String(options.body));
@@ -188,6 +198,19 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
 
 const withWords = (s: L1Settings) => { s.calcs.push({ id: wordId, label: "Goal words", tree: structuredClone(wordsTree) }); };
 describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.json", snapshot)))("walk-fit Values on the real Variables route", () => {
+  it("shows uses of only the selected timer and clears them on New timer without writing", () => drive(async ui => {
+    ui.document.querySelector('[data-insp-tab-btn="Timer"]')!.click();
+    ui.edit("timer:t1");
+    const uses = ui.document.querySelector('[data-insp-control="fn-values/timer/at-zero-set-where-it-lives-today-read-only-here"]')!;
+    await vi.waitFor(() => expect(uses.textContent).toMatch(/Selected promotion.*Monthly.*Half price/));
+    expect(uses.textContent).not.toContain("other");
+    ui.root.querySelector("[data-l1-new-timer]")!.click();
+    expect(uses.textContent).toContain("Save the new timer");
+    expect(uses.textContent).not.toContain("Selected promotion");
+    expect(ui.writes).toEqual([]);
+    expect(ui.read()).toEqual(JSON.stringify(ui.base));
+  }, undefined, "catalogue first"));
+
   it.each(["catalogue first", "native tab first"] as const)("starts the native island once with the %s, then reuses it across catalogue tabs", opening => drive(async ui => {
     const home = ui.document.querySelector('[data-panel="dyn-variables"]')!;
     const native = ui.document.querySelector('[data-tab="dyn-variables"]')!;

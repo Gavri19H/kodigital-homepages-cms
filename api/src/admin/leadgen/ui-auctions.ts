@@ -49,7 +49,7 @@ import { CANONICAL_CARRIER_FIELDS } from "../../public/leadgen/designs/banner-de
 import { BANNER_DESIGNS } from "../../public/leadgen/designs/registry";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "./ui-offers";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynAdminPages } from "./dynamic/slots";
+import { dynAdminPages, dynBannerDesigns } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
 import type { AuctionOfferCapToday } from "./auctions-handlers";
@@ -75,6 +75,7 @@ import {
   ruleValueText,
   RELOCATED_RULES_SCRIPT,
   RELOCATED_RULES_SCRIPT_WITH_VERSION,
+  renderRelocatedRulesScript,
   type RelocatedRuleQuote,
 } from "./ui-rules-builder";
 import type { RuleBuilderField } from "./rule-fields";
@@ -917,7 +918,7 @@ function renderFloorField(floorType: string, floorValue: number): string {
 }
 
 function bannerDesignOptions(current: string): ReadonlyArray<[string, string]> {
-  const keys = Object.keys(BANNER_DESIGNS);
+  const keys = [...Object.keys(BANNER_DESIGNS), ...dynBannerDesigns().map(entry => entry.id)];
   const seen = new Set<string>();
   const opts: Array<[string, string]> = [];
   if (!keys.includes(current)) opts.push([current, `${current} (current)`]);
@@ -929,6 +930,11 @@ function bannerDesignOptions(current: string): ReadonlyArray<[string, string]> {
   return opts;
 }
 
+export function mixedPayoutWarning(enabled: boolean, offers: { offer_type?: string | null }[]) {
+  const types = [...new Set(offers.map(p => p.offer_type).filter((t): t is string => !!t))];
+  return enabled && types.length > 1 ? types : [];
+}
+
 function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string, builder: boolean): string {
   ensureDynamicRegistered();
   const memberPage = dynAdminPages().find(page => page.path === "l8/auctions/:id");
@@ -936,9 +942,8 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
     ? `<a class="btn btn-sm btn-secondary" href="/admin/leadgen/dyn/${escapeHtml(memberPage.path.replace(":id", encodeURIComponent(a.public_id)))}">${escapeHtml(memberPage.title)}</a>`
     : "";
   // mixed_payout_warn (§18.1): the participating set mixes payout types.
-  const payoutTypes = Array.from(new Set(participating.map((p) => p.offer_type).filter((t): t is string => typeof t === "string")));
-  const mixed = payoutTypes.length > 1;
-  const showWarn = a.mixed_payout_warn && mixed;
+  const payoutTypes = mixedPayoutWarning(a.mixed_payout_warn, participating);
+  const showWarn = payoutTypes.length > 0;
   const warnBanner = showWarn && builder
     ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer absolute bids or per-type floors</div>`
     : showWarn
@@ -2051,7 +2056,8 @@ function auctionEditorHtml(
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
     scripts: auctionEditorScript(!!extra.canPickCappedOffer, !!extra.native) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
-      (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT) + (extra.native ? extra.native.scripts : ""),
+      (extra.native ? renderRelocatedRulesScript(!!extra.defaultVersionPublicId, true) + extra.native.scripts :
+        extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
   });
 }
 

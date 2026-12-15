@@ -22,6 +22,7 @@ const messages = {
   shape: "Choose Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.",
   corner: "Choose Square, Small, Medium, or Large corners.",
   shadow: "Choose None, Soft, or Strong for the shadow.",
+  panel_colour: "Choose a colour for the pop-up panel.",
   backdrop: "Enter a whole percentage between 0 and 90.",
   toast_seconds: "Enter a duration between 2 and 10 seconds.",
   takes: "Enter a duration between 0.1 and 2 seconds.",
@@ -34,8 +35,9 @@ const messages = {
 export function popupThemeValues(value: Record<string, unknown> = {}) {
   const { backdrop, toast_seconds: toastSeconds, takes, page_behind } = value;
   const { close_button, tap_outside_closes, width_desktop } = value;
-  const { font, enter_ms, exit_ms, backdrop_ms } = value;
+  const { font, enter_ms, exit_ms, backdrop_ms, panel_colour } = value;
   return {
+    ...(typeof panel_colour === "string" && /^#[0-9a-f]{6}$/i.test(panel_colour) && { panel_colour }),
     ...(isSheetFont(font) && { font }),
     ...(isSheetDuration(enter_ms) && { enter_ms }),
     ...(isSheetDuration(exit_ms) && { exit_ms }),
@@ -98,13 +100,15 @@ export const popupsThemeGroup: DynThemeGroupDef = {
     return vars;
   },
   css(value) {
-    const { takes, page_behind } = popupThemeValues(value);
-    if (takes === undefined && page_behind !== "dims_blurs") return "";
+    const { takes, page_behind, panel_colour } = popupThemeValues(value);
+    const open = ".lg-dyn-popup-host[data-lg-dyn-popup-open]";
+    // Only colour the panel. Nested cards still inherit the theme's card token.
+    const panel = panel_colour ? `${open}>[data-lg-section]{background-color:${panel_colour}}` : "";
+    if (takes === undefined && page_behind !== "dims_blurs") return panel;
 
     const duration = "var(--lg-dyn-popups-takes)";
-    const open = ".lg-dyn-popup-host[data-lg-dyn-popup-open]";
     const closing = ".lg-dyn-popup-host.lg-dyn-popup-closing";
-    let css = "@media (prefers-reduced-motion:no-preference){";
+    let css = panel + "@media (prefers-reduced-motion:no-preference){";
     if (takes !== undefined) {
       css += `${open}>[data-lg-section]{animation-duration:${duration}}` +
         `${open}>.lg-dyn-popup-backdrop{animation:lg-dyn-l7-backdrop-in ${duration} ease-out}` +

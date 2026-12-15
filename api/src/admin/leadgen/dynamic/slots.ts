@@ -118,6 +118,8 @@ export const { register: registerDynThemeShapesOption, read: dynThemeShapesOptio
   createDynRegistry<DynThemeShapesOption>("theme shapes option", option => option.key);
 export const { register: registerDynOfferKind, read: dynOfferKinds } =
   createDynRegistry<DynOfferKind>("offer kind", kind => kind.key);
+export const { register: registerDynBannerDesign, read: dynBannerDesigns } =
+  createDynRegistry<{ lane: DynLane; id: string }>("banner design", entry => entry.id);
 export const { register: registerDynFrameProgressStyle, read: dynFrameProgressStyles } =
   createDynRegistry<DynFrameProgressStyle>("frame progress style", style => style.key);
 export const { register: registerDynAdminPage, read: dynAdminPages } =

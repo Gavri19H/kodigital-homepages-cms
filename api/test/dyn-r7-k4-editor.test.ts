@@ -215,6 +215,36 @@ it("A13 Walk height saves Underline instead of Big number and reopens the unit c
   });
 });
 
+it("WF 35 opts into the live value and can remove it without changing the saved height question", async () => {
+  const field = "style/show-live-value-above-the-number-field";
+  const toggle = (ui: Panel) => {
+    const box = ui.input(field);
+    box.checked = !box.checked;
+    box.fire("change");
+  };
+  await roundTrip(127, "part-number", ui => {
+    expect(ui.input(field).checked).toBe(false);
+    toggle(ui);
+  }, { props: { dyn: { live_value: true, units: { pair: "cm_ftin", start: "a" } } } },
+  ui => expect(ui.input(field).checked).toBe(true), toggle);
+});
+
+it("saves and clears live number typography and spacing without changing the unit conversion", async () => {
+  const rows = [["live-value-size", "41"], ["space-above-live-value", "0"], ["space-below-live-value", "12"]] as const;
+  await roundTrip(127, "part-number", ui => {
+    for (const [key, value] of rows) ui.number("style/" + key, value);
+    ui.colour("style/live-value-colour", "accent");
+  }, { props: { dyn: { field_appearance: { live_value_colour: "accent", live_value_size: 41,
+    live_value_above: 0, live_value_below: 12 } } } }, ui => {
+    for (const [key, value] of rows) expect(ui.input("style/" + key).value).toBe(value);
+  }, ui => {
+    for (const [key] of rows) ui.number("style/" + key, "");
+    const field = ui.field("style/live-value-colour");
+    expect(field.querySelectorAll("option").some(o => o.value === "Theme: Muted text")).toBe(true);
+    ui.colour("style/live-value-colour", "Theme: Muted text");
+  });
+});
+
 it("A14 Walk year saves and reloads large bold box text", async () => {
   await roundTrip(78, "part-dropdown", ui => {
     ui.option("style/look", "Box with arrow").click();

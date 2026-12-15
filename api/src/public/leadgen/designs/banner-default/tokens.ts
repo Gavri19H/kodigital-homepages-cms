@@ -20,4 +20,4 @@ export const BANNER_DEFAULT_ID = "banner-default";
 // measured values to maintain.
 export const bannerDefaultDesign = defaultFunnelDesign.banner;
 
-export type BannerDefaultDesign = typeof bannerDefaultDesign;
+export type BannerDefaultDesign = { readonly [K in keyof typeof bannerDefaultDesign]: string };

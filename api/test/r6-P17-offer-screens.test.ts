@@ -1,6 +1,9 @@
 // P17 (full editor): the 34 offer-screen controls of traffic split, lead offer, product offer, the lead offers and
 // splits overview and the product-offer split, driven through the real inspector client against the real admin
 // routes on prod-snapshot-3 rows (node:sqlite).
+import { Hono } from "hono";
+import type { Env } from "../src/env";
+import { APPLE_PAY_FILE_PATH, FILE_CONTENT_TYPE, serveSiteFile } from "../src/public/leadgen/dynamic/l10/server/site-file";
 import { createContext, runInContext } from "node:vm";
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -98,7 +101,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     button!.click();
   };
 
-  function open(quoteId: number | null, extraHtml = "") {
+  function open(quoteId: number | null, extraHtml = "", confirm = () => false) {
     const inspector = renderInspectorV2({ live: true, quoteId, sectionPublicId: null }, { entries: ENTRIES });
     doc = miniDocument(`<html><body><main id="host">${extraHtml}<div>${inspector}</div></main></body></html>`);
     location = { pathname: "/admin/leadgen", href: "https://cms.example/admin/leadgen", search: "", assign: vi.fn() };
@@ -108,7 +111,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       fetchLog.push({ url, method: init.method ?? "GET", body: init.body as string | undefined });
       return admin.request(url, init, environment);
     };
-    const window = { location, document: doc, addEventListener() {}, setTimeout, clearTimeout } as Record<string, unknown>;
+    const window = { location, document: doc, addEventListener() {}, setTimeout, clearTimeout, confirm } as Record<string, unknown>;
     class Event { constructor(public type: string) {} }
     const context = createContext({ window, document: doc, location, URL, URLSearchParams, Event, fetch, setTimeout, clearTimeout,
       navigator: { clipboard: { writeText: async (t: string) => { clipboard.push(t); } } } });
@@ -158,6 +161,59 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     await api("PUT", split + "/banner", { mode: both.record.mode, banner_config_json: both.record.banner_config_json });
     expect(await api("GET", split + "/banner")).toMatchObject({ mode: "automatic", banner_config_json: {
       headline: "Compare lenders", subheadline: "In two minutes", legal: "Rates vary", cta: "SEE RATES" } });
+  });
+
+  it("dispatches traffic split actions to the matching forms and confirms archive and reactivation", async () => {
+    const auction = await api<{ public_id: string }>("POST", "/auctions", {
+      quote_id: 13, auction_name: "Sample split", auction_type: "static",
+    });
+    const confirm = vi.fn(() => false);
+    const calls = [
+      ["offers/search", "Search", "lg-a-offer-search-btn", "participating"],
+      ["offers/offer-buttons", "Save offers", "lg-a-participating-save", "participating"],
+      ["who-goes-where/bucket/bucket-buttons", "Save bucket", "lg-bk-save", "rules"],
+      ["rules/rule/rule-buttons", "Add rule", "lg-a-rule-add", "rules"],
+      ["rules/how-a-condition-is-built/condition-buttons", "+ or", "choose-or", "rules"],
+      ["try-a-visitor/try", "Try this visitor", "lg-a-simulate", "simulator"],
+      ["settings/settings-buttons", "Save settings", "lg-a-save", "settings"],
+    ] as const;
+    const pick = (id: string, caption: string) => press("scr-traffic-split/" + id, caption);
+    const url = "/auctions/" + auction.public_id;
+    const current = async () => (await api<{ status: string }>("GET", url)).status;
+    open(13, '<div id="lg-bk-form"></div><div id="lg-a-rule-builder">' +
+      calls.map(([, label, name]) => '<button id="' + name + '">' + label + '</button>').join("") + '</div>');
+    client.populate("scr-traffic-split", auction, { owner: "traffic-split" });
+    await settle();
+    const clicked: string[] = [];
+    for (const [, , name] of calls) doc.getElementById(name)!.addEventListener("click", () => clicked.push(name));
+    for (const [id, label, name] of calls) {
+      pick(id, label);
+      expect(clicked.splice(0), label).toEqual([name]);
+    }
+    expect(location.assign).not.toHaveBeenCalled();
+    open(13, "", confirm);
+    client.populate("scr-traffic-split", auction, { owner: "traffic-split" });
+    await settle();
+    for (const [id, label, , tab] of calls) {
+      pick(id, label);
+      await vi.waitFor(() => expect(location.assign).toHaveBeenCalledWith("/admin/leadgen/auction/" + auction.public_id + "/edit?tab=" + tab));
+      location.assign.mockClear();
+    }
+    const status = "used-by/status-buttons";
+    pick(status, "Archive");
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith("Archive this Auction?"));
+    expect(fetchLog.every(log => log.method === "GET")).toBe(true);
+    confirm.mockReturnValue(true);
+    pick(status, "Archive");
+    await vi.waitFor(async () => expect(await current()).toBe("archived"));
+    pick(status, "Reactivate");
+    await vi.waitFor(async () => expect(await current()).toBe("active"));
+    pick("used-by/delete/delete-window-buttons", "Archive instead");
+    await vi.waitFor(async () => expect(await current()).toBe("archived"));
+    pick("used-by/delete/delete-window-buttons", "Delete");
+    await vi.waitFor(() => expect(location.assign).toHaveBeenCalledWith("/admin/leadgen/auction?search=Sample%20split&status=all"));
+    expect(fetchLog.filter(log => log.method !== "GET").map(log => log.method)).toEqual(["PATCH", "PATCH", "PATCH"]);
+    expect(client.collect(auction)).toEqual({ record: auction, changed: false });
   });
 
   it("traffic split › Shares and caps at a glance and Try a visitor › Visitor", async () => {
@@ -296,12 +352,23 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
     let sites = apple.querySelectorAll("[data-p17-site]");
     expect(sites.length).toBe((db.prepare("SELECT COUNT(*) AS n FROM sites").get() as { n: number }).n);
     expect(rowBytes()).toEqual(before);
+    const selectedSite = sites[0]!.getAttribute("data-p17-site")!;
+    const otherSite = sites[1]!.getAttribute("data-p17-site")!;
+    const getFile = (site: string) => new Hono<{ Bindings: Env }>()
+      .get(APPLE_PAY_FILE_PATH, c => serveSiteFile(c, site, APPLE_PAY_FILE_PATH))
+      .request(APPLE_PAY_FILE_PATH, {}, environment);
+    expect((await getFile(selectedSite)).status).toBe(404);
     apple.querySelector("[data-p17-file-text]")!.value = "apple-developer-merchantid-domain-association-text";
     sites[0]!.checked = true;
     apple.querySelector("[data-p17-save-file]")!.click();
     await settle();
     const files = db.prepare("SELECT site_id, body FROM leadgen_dyn_site_files").all();
     expect(files).toEqual([{ site_id: sites[0]!.getAttribute("data-p17-site"), body: "apple-developer-merchantid-domain-association-text" }]);
+    const served = await getFile(selectedSite);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("Content-Type")).toBe(FILE_CONTENT_TYPE);
+    expect(await served.text()).toBe("apple-developer-merchantid-domain-association-text");
+    expect((await getFile(otherSite)).status).toBe(404);
     sites = apple.querySelectorAll("[data-p17-site]");
     expect(sites[0]!.closest("tr")!.textContent).toMatch(/served$/);
 
@@ -395,6 +462,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       const shown = inputOf(nameId).value;
       const offer = db.prepare("SELECT public_id, offer_name, tag FROM leadgen_offers WHERE offer_name = ?").get(shown) as Record<string, string>;
       expect(offer, shown).toBeTruthy();
+      expect(inputOf("scr-lead-offer/partner/offer-id").value).toBe(offer.public_id);
       expect(field(nameId).getAttribute("data-insp-unavailable")).toBeNull();
       expect(inputOf(idOf("scr-lead-offer", "lead-offer", "tag")).value).toBe(offer.tag ?? "");
       const bytes = rowBytes();

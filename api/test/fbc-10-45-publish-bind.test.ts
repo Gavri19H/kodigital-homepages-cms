@@ -11,6 +11,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/screens-funnel";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { SITE_BRANDING_SCRIPT } from "../src/admin/leadgen/quotes-tabs/shared";
+import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -76,6 +77,10 @@ beforeEach(async () => {
   await request("PUT", activation + "/west", { enabled: true, slug: "enrol", settings_overrides: original });
 });
 afterEach(() => { db.close(); });
+
+function resolve(site_id: string, quote_slug: string) {
+  return resolveActivatedFunnel(env(db), { site_id, quote_slug, session_id: "browser" });
+}
 
 function stored() {
   return db.prepare(`SELECT id, site_id, quote_id, enabled, slug, settings_overrides_json
@@ -171,6 +176,8 @@ it("saves only the edited site's Analytics ID through its original button and ro
   sql.mockRestore();
   expect(field(analyticsId).querySelectorAll("input")).toEqual([east.analytics, west.analytics]);
   expect(west.analytics.value).toBe("G-NEW");
+  expect((await resolve("west", "enrol"))?.ga4_measurement_id).toBe("G-NEW");
+  expect(await resolve("east", "enrol")).toBeNull();
   const count = writes();
   west.save.click();
   await settle();
@@ -183,6 +190,7 @@ it("keeps a refused address edit for retry and skips the next unchanged Save aft
   const { east, west, document, requests } = await openPublish();
   east.analytics.value = "G-UNSAVED";
   east.analytics.fire("input");
+  expect((await resolve("west", "enrol"))?.quote.id).toBe(quote.id);
   west.address.value = "invalid slug";
   west.address.fire("input");
   west.save.click();
@@ -201,6 +209,8 @@ it("keeps a refused address edit for retry and skips the next unchanged Save aft
   expect(requests().map(r => [r.method, r.url])).toEqual(Array(2).fill(["PUT", api + activation + "/west"]));
   expect(writes()).toEqual(count);
   expect(east.analytics.value).toBe("G-UNSAVED");
+  expect(await resolve("west", "enrol")).toBeNull();
+  expect((await resolve("west", "members"))?.quote.id).toBe(quote.id);
 });
 
 it("deactivates only the active site without saving its draft Analytics ID", async () => {
@@ -213,6 +223,21 @@ it("deactivates only the active site without saving its draft Analytics ID", asy
   west.deactivate.click();
   await vi.waitFor(() => expect(stored()).toEqual([{ ...before[0] as object, enabled: 0 }]));
   expect(requests().map(r => [r.method, r.url])).toEqual([["DELETE", api + activation + "/west"]]);
+  expect(await resolve("west", "enrol")).toBeNull();
+});
+
+it("publishes a selected site at the address shown to visitors and keeps the other site live", async () => {
+  const { east, document } = await openPublish();
+  expect(await resolve("east", "members")).toBeNull();
+  east.toggle.checked = true;
+  east.toggle.fire("change");
+  east.address.value = "members";
+  east.address.fire("input");
+  east.save.click();
+  document.querySelector("[data-publish-anyway]")!.click();
+  await vi.waitFor(async () => expect((await resolve("east", "members"))?.quote.id).toBe(quote.id));
+  expect((await resolve("west", "enrol"))?.quote.id).toBe(quote.id);
+  expect(east.visitors.getAttribute("href") ?? (east.visitors as unknown as { href: string }).href).toContain("members");
 });
 
 it("keeps an independently saved address when retrying an earlier activation edit", async () => {

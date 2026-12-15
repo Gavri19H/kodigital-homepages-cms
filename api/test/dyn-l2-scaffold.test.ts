@@ -30,6 +30,7 @@ it("registers the L2 options on their supported component types", () => {
       "NameFieldsGroup", "AddressAutocompleteQuestion", "ZIPInputQuestion", "FreeTextQuestion", "CurrencyInputQuestion", "QuestionGrid",
     ],
     units: ["NumberInputQuestion"],
+    live_value: ["NumberInputQuestion"],
     number_look: ["NumberInputQuestion", "CurrencyInputQuestion"], // contract K5b-09, L5b-10
     hidden_typing: ["FreeTextQuestion"],
     secret: ["FreeTextQuestion"],
@@ -52,7 +53,7 @@ it("registers the L2 options on their supported component types", () => {
       : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
       : key === "units" || key === "choice_units" ? ["l1", "l2-units"]
       : key === "after_answer" ? ["l1", "l2"]
-      : key === "number_look" ? ["l2-units"]
+      : key === "number_look" || key === "live_value" ? ["l2-units"]
       : key === "choice_look" || key === "answer_motion" ? ["l2-choice"] : ["l2"]; // contract K5a-08, L5a-06a
     expect(packs, key).toEqual(expectedPacks);
     expect([...forTypes].sort(), key).toEqual(expectedTypes[key]?.sort());

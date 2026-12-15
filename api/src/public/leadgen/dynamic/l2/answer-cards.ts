@@ -1,6 +1,7 @@
 import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { inputCss, switchCss, whole } from "../r6-p03/appearance";
-import { isFunnelTokenRole } from "../../designs/theme";
+import { baseTokenForRole, isFunnelTokenRole, type EffectiveFunnelDesign } from "../../designs/theme";
+import { defaultFunnelDesign } from "../../designs/default-funnel/tokens";
 import { isChoiceType } from "./shared/answer-label";
 import { sidePicturePixels } from "./shared/media-markup";
 
@@ -34,20 +35,46 @@ export function photoCardCss(setting: unknown): string {
   return "";
 }
 
+// With units the display sits inside the proxy. Otherwise it precedes
+// the native input or its icon wrapper. Scope each option to its own field.
+function liveValueCss(root: string, look: Record<string, unknown>, design: EffectiveFunnelDesign) {
+  const live = "[data-l2-live-value]";
+  const target = `:is(${root} + .l2-number > ${live},${live}:has(+ ${root},+ .lg-field-box ${root}))`;
+  const size = whole(look.live_value_size, 8, 160) ? look.live_value_size + "px" : design.rangeQuestion.valueFontSize;
+  const colour = isFunnelColour(look.live_value_colour) ? look.live_value_colour : "text_muted";
+  const ink = funnelColourCss(colour, `var(--lg-role-${colour},${baseTokenForRole(design, colour)})`);
+  const above = whole(look.live_value_above, 0, 320) ? look.live_value_above + "px" : "var(--lg-space-md)";
+  const below = whole(look.live_value_below, 0, 320) ? look.live_value_below + "px" : "var(--lg-space-sm)";
+  return `${target}{display:block;margin-block:${above} ${below};text-align:center;font-size:${size};` +
+    `font-weight:${design.rangeQuestion.valueFontWeight};line-height:1.2;color:${ink};overflow-wrap:anywhere}` +
+    `${target} small{font-size:${design.input.fontSize};font-weight:inherit}` +
+    `${target}:has(+ [hidden]){display:none}`;
+}
+
 // Size and selected_marker predate dynamic option groups. Read the same fields in the
 // public DTO and in Studio, without adding a pack or changing the classic renderer.
-export function answerCardCss(nodes: unknown): string {
+export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = defaultFunnelDesign): string {
   if (!Array.isArray(nodes)) return "";
   let css = "";
   for (const value of nodes) {
     const node = record(value);
-    css += answerCardCss(node.children);
+    css += answerCardCss(node.children, theme);
     if (!node.question_id) continue;
     const root = attr("data-component-type", node.type) + attr("data-question-id", node.question_id);
     const design = record(node.design_overrides);
     const size = record(design.size);
     const props = record(node.props);
     const dyn = record(node.dyn ?? props.dyn);
+    // Field icons may be a sibling of the input or a descendant of a
+    // composite field. Trust badges and answer media can also arrive at boot.
+    if (isFunnelColour(design.iconColor)) {
+      const ink = funnelColourCss(design.iconColor);
+      if (["TrustBar", "LogoStrip", "TextBlock"].includes(String(node.type))) {
+        css += `${root} :is(.lg-trustbar-icon,.lg-badge-icon,.lg-secure-badge-icon){color:${ink}!important}`;
+      } else if (node.type === "NameFieldsGroup" || String(node.type).endsWith("Question")) {
+        css += `.lg-field-box:has(> ${root}) > .lg-field-icon,${root} .lg-field-icon{color:${ink}!important}`;
+      }
+    }
     if (node.type === "ContinueButton") {
       const fill = record(dyn.button_look).disabled_fill;
       if (isFunnelColour(fill)) {
@@ -60,6 +87,7 @@ export function answerCardCss(nodes: unknown): string {
       continue;
     }
     if (node.type === "NumberInputQuestion") {
+      if (dyn.live_value === true) css += liveValueCss(root, record(dyn.field_appearance), theme);
       if (dyn.units) css += switchCss(root, record(dyn.field_appearance));
       // The converted inputs are siblings of the hidden native field. Only
       // the single-value proxy takes its preset. Feet and inches keep 80px.
@@ -107,15 +135,30 @@ export function answerCardCss(nodes: unknown): string {
       // Focus has its own outline. The transparent border must not shrink the photo.
       css += `${root}[data-r6-answer-look="round_pop"]:not(.lg-error) > button[data-lg-choice][aria-checked="false"]:not(${picked}){border-width:0!important}`;
     }
-    if (node.type === "ButtonAnswerGroup" && isFunnelColour(design.iconColor)) {
+    if (isFunnelColour(design.iconColor)) {
       css += `${button} > [data-l2-media=icon]{color:${funnelColourCss(design.iconColor)}!important}`;
     }
+    if (node.type !== "ButtonAnswerGroup" && isFunnelColour(design.buttonBackground)) {
+      css += `${button}${picked}{background:var(--lg-answer-bg,${funnelColourCss(design.buttonBackground)})}`;
+    }
     const media = record(dyn.answer_media);
+    // The preset sizes the border box. An exact tile sizes the photo itself,
+    // including replacement media. Let the button wrap it with its own border.
+    const tileWidth = whole(media.tile_width, 8, 640) ? media.tile_width : undefined;
+    const tileHeight = whole(media.tile_height, 8, 640) ? media.tile_height : undefined;
+    if (look.look !== "picture_right" && (tileWidth || tileHeight)) {
+      const tile = button + ":has(> :is(.lg-card-img,[data-l2-media=picture]))";
+      const image = tile + " > :is(.lg-card-img,[data-l2-media=picture])";
+      if (tileWidth) css += `${tile}{width:${tileWidth}px!important;box-sizing:content-box!important;justify-self:center;max-width:100%}`;
+      const size = [tileWidth && `width:${tileWidth}px!important`, tileHeight && `height:${tileHeight}px!important`].filter(Boolean).join(";");
+      css += `${image}{${size};max-height:none!important;max-width:100%;flex:none;padding:0;margin:0;box-sizing:border-box}` +
+        `${tile} > [data-l2-media=picture] > img{width:100%;height:100%}`;
+    }
     const width = whole(look.picture_width, 8, 320) ? look.picture_width : undefined;
     const heightPx = whole(look.picture_height, 8, 320) ? look.picture_height : undefined;
     const customPhoto = width !== undefined || heightPx !== undefined;
     if ((look.look === "picture_right" && (dyn.answer_media || customPhoto)) ||
-        (customPhoto && (media.place === "right" || media.place === "left") && !media.tile_size)) {
+        (customPhoto && (media.place === "right" || media.place === "left") && !media.tile_size && !tileWidth && !tileHeight)) {
       const px = sidePicturePixels(media.size);
       const photo = ":is(.lg-card-img,[data-l2-media=picture])";
       css += `${button} > ${photo}{width:${width ?? px}px!important;height:${heightPx ?? px}px!important;max-height:none!important;margin:0!important}`;
@@ -148,6 +191,10 @@ export function answerCardCss(nodes: unknown): string {
     const radius = look.corner_radius;
     if (typeof radius === "number" && Number.isInteger(radius) && radius >= 0 && radius <= 48) {
       css += `${button}{border-radius:${radius}px!important}`;
+    } else if (look.look === "pills" && !look.car_look && !design.corners) {
+      // The shared attribute deliberately omits the default button layout.
+      // An explicit pill still needs round ends under square-corner themes.
+      css += `${button}{border-radius:999px!important}`;
     }
     if (look.shadow === "none" || look.shadow === "soft") {
       const shadow = look.shadow === "soft" ? "0 2px 10px rgb(28 47 77 / .12)" : "none";

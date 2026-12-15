@@ -10,7 +10,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
   const complete = summary.required_fields_total > 0 && summary.required_fields_total === summary.required_mapped_total;
   const status = view.public_id ? view.status : "New";
   const chip = `Section · <span data-studio-status="${escapeHtml(status)}">${escapeHtml(status)}</span>
-    <span class="studio-dirty-dot" data-studio-dirty-indicator data-dirty="false" role="status">Unsaved</span>`;
+    <span class="studio-dirty-dot" data-studio-dirty-indicator data-dirty="false" role="status">Unsaved changes</span>`;
   const actions = `<a href="/admin/leadgen/sections" class="studio-back">‹ Sections</a>
     <button type="button" data-section-fields>Section details</button>
     <button type="button" data-section-design>Design overrides</button>

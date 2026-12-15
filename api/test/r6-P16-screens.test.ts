@@ -79,6 +79,14 @@ it("leaves the saved rule byte-identical on untouched Save and PATCHes only the 
   runInNewContext(src.textContent,{window:{location},document:doc,fetch:fetcher,URL,URLSearchParams});
   const row=()=>db.prepare("SELECT * FROM leadgen_funnel_rules WHERE id=6").get() as Record<string,unknown>;
   const before=row();
+  const sentence = doc.getElementById("p16-sentence")!;
+  expect(sentence.textContent).toMatch(/matching visitors go to/);
+  const pct = form.querySelector('[name="redirect_pct"]')!;
+  const initial = pct.value;
+  pct.value="42"; pct.fire("input");
+  expect(sentence.textContent).toContain("42% of matching visitors");
+  pct.value=initial; pct.fire("input");
+  expect(row()).toEqual(before);
   form.fire("submit");
   expect(fetcher).not.toHaveBeenCalled();
   expect(row()).toEqual(before);
@@ -163,6 +171,7 @@ it("keeps the mapping and sample preview in the inspector with a label for every
     expect(doc.querySelectorAll("dt").map(node => node.textContent)).toEqual(columns);
     expect(doc.querySelectorAll("dd").map(node => node.textContent)).toContain("company.business_inception");
     expect(data).toMatchObject({ section, question, offer:"Fundera - Tier 1", values:[["2+ Years","2","2"],["Haven't started yet","0","0"]] });
+    expect(doc.querySelectorAll('button[aria-pressed="true"]').map(el=>el.textContent)).toEqual(expect.arrayContaining(["None","Name"]));
     const result = await panel(mapping, "&tab=Preview&map=lgm_01M84DB7JVE8KB0EV5SB7W5657");
     expect(result.doc.querySelector('[name="sample"]')?.value).toBe("p16-local-visit");
     expect(result.doc.querySelector("[data-p16-offer-test]")?.getAttribute("href")).toBe("/admin/leadgen/offers/lgo_01KY1ZZ1H28G54TW2BKXRJX6GX/edit?tab=test");
@@ -248,6 +257,25 @@ it.each([["Amplitude",amp,"test_address_pattern","@p16.example"],["Facebook",fb,
   const expected=JSON.parse(original); const connector=expected.connectors.find((c:{id:string})=>c.id===id);
   connector[tab==="Facebook"?"facebook":"web"][key]=value;
   expect(JSON.parse(stored())).toEqual(expected);
+  const { buildCellRequests } = await import("../src/public/leadgen/dynamic/l11/server/build");
+  const { PRESETS } = await import("../src/public/leadgen/dynamic/l11/shared/presets");
+  const send = async (raw: string, email: string) => {
+    const fresh = JSON.parse(raw).connectors.find((item: {id:string})=>item.id===id);
+    const cell = { key:"activity", event:"activity", connector_id:id, fields:[], rules:{} };
+    const context = { envelope: { event_id:"event", visitor_id:"local", ts:1, props:{email}, test:false }, values:{}, page:{} };
+    const requests = await buildCellRequests(fresh,cell,context as never,tab==="Amplitude" ? PRESETS.amplitude : PRESETS.facebook_server);
+    expect(context.envelope.test).toBe(false);
+    return requests[0]!;
+  };
+  if (tab==="Amplitude") {
+    const marker = async (raw:string, email:string) => JSON.parse((await send(raw,email)).body!).events[0].event_properties.test;
+    expect(await marker(original,"person@p16.example")).toBeUndefined();
+    expect(await marker(stored(),"person@P16.EXAMPLE")).toBe(true);
+    expect(await marker(stored(),"person@other.example")).toBeUndefined();
+  } else {
+    expect((await send(original,"")).url).toContain("/v19.0/");
+    expect((await send(stored(),"")).url).toContain("/v20.0/");
+  }
   expect(miniDocument(await page(db,url)).querySelector('[name="setting"]')!.value).toBe(value);
   const stale = await admin.request(target,init,env(db));
   expect(stale.status).toBe(412);

@@ -103,6 +103,7 @@ import {
   renderRequestPanel,
   renderTestPanel,
   PAYLOAD_BUILDER_SCRIPT,
+  PAYLOAD_BUILDER_V2_SCRIPT,
   PAYLOAD_BUILDER_STYLES,
   type PayloadBuilderSchemaInfo,
 } from "./ui-payload-builder";
@@ -3921,7 +3922,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
       LG_EDITOR_SCRIPT +
       LG_REGION_EDITOR_SCRIPT +
       LG_STATIC_CREATIVE_SCRIPT +
-      PAYLOAD_BUILDER_SCRIPT +
+      (native ? PAYLOAD_BUILDER_V2_SCRIPT : PAYLOAD_BUILDER_SCRIPT) +
       listFilterScript + (native ? native.scripts : ""),
   });
 }

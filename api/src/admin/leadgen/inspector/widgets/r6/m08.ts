@@ -202,6 +202,7 @@ const eventsScript = `
       if (typeof document.removeEventListener === 'function') document.removeEventListener('click', onClick, true);
     };
   }
+  m08.whenShown = m08WhenShown;
   widget(${JSON.stringify(EVENTS_WIDGET)}, {
     populate: function (record, slot) {
       var request = slot.m08Request = (slot.m08Request || 0) + 1;

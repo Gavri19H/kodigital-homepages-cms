@@ -1,3 +1,4 @@
+import { publication } from "./helpers/ltv-publication";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,29 +20,6 @@ const plan: ResolvedPlan = {
 };
 // Just before midnight on December 1 in UTC, already December 2 in this offset.
 const purchasedAtMs = Date.parse("2026-12-02T00:30:00+02:00");
-
-function publication(version = "v1"): LtvServingJson {
-  const keys: LtvServingJson["keys"] = {};
-  for (const [index, family] of ["A", "B", "C", "D"].entries()) {
-    for (const store of stores) {
-      keys[`${family}|${store}`] = {
-        days: Object.fromEntries(days.map((day, dayIndex) => [day, {
-          future_cash: [index + (store === "paypro" ? 0.5 : 0), dayIndex + 0.125],
-          first_payment_deduction_rate: 0.25,
-          renewal_deduction_rate: 0.5,
-        }])),
-      };
-    }
-  }
-  const doc: LtvServingJson = {
-    status: "ok", version, data_version: "daily", model: "ltv13", model_key_version: "keys-v1",
-    money_basis: "pre_fee", provider_map_version: "stores-v1", regime_start: days[1],
-    calendar_year_days: 365, valid_from: days[0], valid_to: days[2],
-    fx_rates_to_usd: { EUR: 1.25, JPY: 0.0067 }, paypro_payout_ratio: 0.8, keys,
-  };
-  expect(validServingJson(doc)).toBe(true);
-  return doc;
-}
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -88,6 +88,7 @@ const settingsFields: Record<string, ScalarBinding> = {
   [settings("Show")]: auctionField("multi_offer", { valueMap: choices({ // :828
     "The winner only": "disabled", "All, by bid": "enabled", "All, one per partner card": "enabled_unique",
   }) }),
+  [settings("Use card timing and slot filling on dynamic pages")]: auctionField("dynamic_cards"),
   [settings("Cards appear")]: auctionField("render_mode", { valueMap: choices({ // :833
     "All at once": "all_at_once", "One by one": "progressive",
   }) }),

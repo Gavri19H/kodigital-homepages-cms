@@ -28,6 +28,7 @@ export async function readPaymentOffer(db: D1Database, _env: Env, offerId: strin
       ...(product.renews_into !== undefined && { renews_into: catalogId(productIds.get(product.renews_into)) }),
       ...(product.interval.unit !== "once" && { period: { unit: product.interval.unit, count: product.interval.count } }),
       ...productPaymentFields(product),
+      ...(product.labels.length && { labels: product.labels }),
     })),
     price_lists: offer.price_lists.map((list): PriceList => ({
       id: catalogId(list.id), key: list.key, name: list.name,
@@ -44,6 +45,8 @@ export async function readPaymentOffer(db: D1Database, _env: Env, offerId: strin
       ltv: payment?.ltv ?? { enabled: ltv.enabled, ...(ltv.url !== undefined && { url: ltv.url }) },
     },
     label_settings: offer.label_settings?.static ?? {},
+    ...(offer.settings.labels.length && { purchase_labels: offer.settings.labels }),
+    forecast: { cache_seconds: ltv.cache_seconds, timeout_ms: ltv.timeout_ms },
     ...(abVariant !== undefined && { ab_variant_var: abVariant }),
   };
 }

@@ -848,6 +848,7 @@ export interface LeadgenAuctionRow {
 }
 
 export interface LeadgenAuctionApi {
+  dynamic_cards?: boolean;
   id: number;
   public_id: string;
   auction_name: string;

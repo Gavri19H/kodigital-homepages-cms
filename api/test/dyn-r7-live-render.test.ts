@@ -1,0 +1,282 @@
+import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "esbuild";
+import { chromium, type Page } from "playwright";
+import { expect, it, vi } from "vitest";
+import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import type { ResolvedActivatedFunnel as Funnel } from "../src/public/leadgen/resolver";
+import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { createDb, env } from "./helpers/x06-a2-sqlite";
+import { walkFit } from "./fixtures/prod-config-fixture/r7-render.json";
+import samples from "./fixtures/x1-default-samples.json";
+import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
+
+const hasBrowser = existsSync(chromium.executablePath());
+
+const live = "8a97af59cbbb672f1ad23a2ec886c446c8109684";
+const api = join(import.meta.dirname, "..");
+
+const widths = [390, 1280];
+const fixture = join(api, "test/fixtures/dyn-r7-live-render.json");
+const probe = spawnSync("git", ["cat-file", "-e", live + "^{commit}"], { cwd: api });
+if (probe.error) throw probe.error;
+
+// The old comparison supplied the live JS manifests to both builds. Pin only
+// the changed asset filenames, in the generated modules, before rendering.
+// Script selection, order and every byte of the resulting tags remain covered.
+const liveAssets = {
+  "engine.fd5d3bb2.js": "engine.bbd5ca1c.js",
+  "highlight.e905b416.js": "highlight.971d2bc7.js",
+  "iconlist.67ebc273.js": "iconlist.b8443f56.js",
+  "l1.1aabdcf2.js": "l1.aeb6d54f.js",
+  "l1-slider.f6ce65d1.js": "l1-slider.b8df4a6e.js",
+  "l2-units.6ae90f12.js": "l2-units.4c5edb83.js",
+  "l3-layout.76b0b917.js": "l3-layout.8515e041.js",
+  "l3-scratch.629dfaa7.js": "l3-scratch.fefc6b6b.js",
+  "l3-stick.bf3602f3.js": "l3-stick.7d2075ac.js",
+  "l6-charts.b5d6d838.js": "l6-charts.6d77a61a.js",
+  "l6-text.267c94bd.js": "l6-text.f5866509.js",
+  "legal.3203a801.js": "legal.03bbbd26.js",
+  "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
+};
+
+// Build the two complete dependency graphs independently. Expose the private
+// shell and bundle builders only in these test modules. In particular, never
+// substitute today's presets, registry, projections or styles in the baseline.
+async function renderer(src: string, out: string, fromLive: boolean) {
+  await build({
+    absWorkingDir: api, outfile: out, bundle: true, platform: "node", format: "cjs",
+    nodePaths: [join(api, "node_modules")], alias: { "cloudflare:workers": join(api, "test/cloudflare-workers-shim.ts") },
+    stdin: { resolveDir: join(src, "public/leadgen"), contents: `
+      import { renderFunnelShell } from "./serve";
+      import { composeResolvedBundle, getBundleQuote, singleControlAssignmentDims } from "./resolver";
+      import { getFunnelDesign } from "./designs/registry";
+      import { applyQuotePartLooks } from "./dynamic/r6-m02/looks";
+      export async function resolve(db, site, funnel, variant) {
+        return composeResolvedBundle(db, site.site_id, site, await getBundleQuote(db, funnel.quote_id),
+          funnel, variant, singleControlAssignmentDims(variant));
+      }
+      export function draw(input, theme, inherited) {
+        const copy = structuredClone(input);
+        if (inherited) applyQuotePartLooks(copy.sections, copy.dyn);
+        return renderFunnelShell(copy, getFunnelDesign(copy.variant.funnel_design_id), {}, theme, copy.saved_template_defaults);
+      }` },
+    plugins: [{ name: "shell", setup(builder) {
+      if (!fromLive) builder.onLoad({ filter: /\/dynamic\/(client\/dyn-engine|packs)\.generated\.ts$/ }, ({ path }) => {
+        let contents = readFileSync(path, "utf8");
+        for (const [current, pinned] of Object.entries(liveAssets)) {
+          contents = contents.replace('"' + current + '"', '"' + pinned + '"');
+        }
+        return { loader: "ts", contents };
+      });
+      builder.onLoad({ filter: /\/public\/leadgen\/(serve|resolver)\.ts$/ }, ({ path }) => {
+        const name = path.endsWith("/serve.ts") ? "renderFunnelShell" : "composeResolvedBundle";
+        const source = readFileSync(path, "utf8");
+        return { loader: "ts", contents: source + "\nexport { " + name + " };" };
+      });
+    } }],
+  });
+  return createRequire(import.meta.url)(out) as {
+    resolve(db: D1Database, site: unknown, funnel: unknown, variant: unknown): Promise<Funnel>;
+    draw(input: Funnel, theme: unknown, inherited: boolean): string;
+  };
+}
+
+function draw(render: Awaited<ReturnType<typeof renderer>>, input: Funnel, name: string) {
+  const id: keyof typeof themes = JSON.parse(input.funnel.theme_json ?? "{}")?.theme_id;
+  // Contact fields use a fresh UUID for each label/input pair.
+  let serial = 0;
+  const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() =>
+    `00000000-0000-4000-8000-${String(++serial).padStart(12, "0")}`);
+  try {
+    const saved = themes[id] ?? null;
+    const theme = name.startsWith("saved default ") ? {
+      ...saved, button_style: { ...("button_style" in saved && saved.button_style), fill: name.split(" ").at(-1) },
+      button_defaults: { background_role: "accent" },
+    } : saved;
+    return render.draw(input, theme, name === "funnel look");
+  } finally { uuid.mockRestore(); }
+}
+
+function cases(bundle: Funnel, sections: Funnel["sections"]) {
+  const out = new Map<string, Funnel>([["stored", bundle]]);
+  if (![1, 43, 45].includes(bundle.variant.id)) return out;
+  // Include retired/unplaced sections in both an unframed and a themed
+  // funnel, without modifying shared, placed or popup records.
+  const standalone = { ...bundle, sections, popups: [] };
+  out.set("library", standalone);
+  // A mixed page can activate the dynamic renderer for otherwise classic
+  // sections. Exercise the isolated decision for every record as well.
+  if (bundle.variant.id === 1) {
+    for (const item of sections) out.set("isolated " + item.section.id, { ...standalone, sections: [item] });
+  }
+  const section = sections[0]!.section;
+  const defaults = (components: unknown[], extra = {}) => ({ section: {
+    ...section, content_json: JSON.stringify({ components }), ...extra,
+  }, position: 0 });
+  const button = { type: "ContinueButton", question_id: "next", props: { label: "Continue" } };
+  if (bundle.variant.id === 45) {
+    out.set("additional screens", { ...standalone, sections: [
+      ...Object.values(walkFit.answers).map(node => defaults([node])),
+      defaults([{ type: "Visual", question_id: "line", props: walkFit.line }]),
+    ] });
+  }
+  const image = samples.types.ImageBlock[0]!.node;
+  const plain = { ...standalone, sections: [
+    defaults([]), defaults([button]), defaults([button], { design_overrides_json: '{"verticalAlign":"center"}' }),
+    defaults([{ ...image, design_overrides: { size: { width: { custom_px: 420 } } } }]),
+    defaults([{ type: "Stack", children: [{ ...image, props: { ...image.props, dyn: { picture: { edge_to_edge: true } } } }] }]),
+    ...Object.values(samples.types).flatMap(group => group.map(({ node }) => defaults([node]))),
+  ] };
+  out.set("defaults", plain);
+  for (const fill of ["fill", "outline", "soft"]) {
+    const inline = JSON.stringify({ button_defaults: { fill, background_role: "accent" } });
+    out.set("inline default " + fill, { ...plain, funnel: { ...plain.funnel, theme_json: inline } });
+    if (bundle.variant.id !== 1) out.set("saved default " + fill, plain);
+  }
+  out.set("legacy lander", { ...plain, variant: { ...bundle.variant, lander_enabled: 1, lander_headline: "Start" } });
+  out.set("funnel look", { ...plain, dyn: { quote: { part_looks: {
+    "part-text": { "design_overrides.featureColor": "success" },
+    "part-picture": { "props.image_fit": "contain" },
+  } } } });
+  return out;
+}
+
+type Rendered = Map<string, { html: string; ids: number[] }>;
+
+it("matches live HTML and CSS hashes for every stored section and funnel default", async () => {
+  checkHashes(await renderCases(false));
+}, 120_000);
+
+it.skipIf(probe.status !== 0)("reproduces the hashes from live git and compares browser styles when installed", async () => {
+  const baseline = await renderCases(true);
+  checkHashes(baseline);
+  if (!hasBrowser) return;
+  const current = await renderCases(false);
+  const browser = await chromium.launch({ args: ["--single-process"] });
+  try {
+    const context = await browser.newContext({ javaScriptEnabled: false, reducedMotion: "reduce" });
+    await context.route("**/*", route => route.abort());
+    const left = await context.newPage(), right = await context.newPage();
+    for (const [label, { html, ids }] of baseline) {
+      const [previous, next] = await Promise.all([paint(left, html), paint(right, current.get(label)!.html)]);
+      for (const width of widths) {
+        expect(previous[width]?.length, label).toBe(ids.length);
+        expect(next[width], label + " CSS at " + width).toEqual(previous[width]);
+      }
+    }
+  } finally { await browser.close(); }
+}, 120_000);
+
+async function renderCases(fromLive: boolean): Promise<Rendered> {
+  const temp = mkdtempSync(join(tmpdir(), "r7-live-"));
+  const db = createDb();
+  try {
+    if (fromLive) {
+      const archive = execFileSync("git", ["archive", live + ":api/src"], { cwd: join(api, ".."), maxBuffer: 128 << 20 });
+      execFileSync("tar", ["-xf", "-", "-C", temp], { input: archive });
+    }
+    const render = await renderer(fromLive ? temp : join(api, "src"), join(temp, "render.cjs"), fromLive);
+    (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
+    const d1 = env(db).DB;
+    const sections = (db.prepare("SELECT * FROM leadgen_sections ORDER BY id").all() as Funnel["sections"][number]["section"][])
+      .map((section, position) => ({ section, position }));
+    const variants = db.prepare("SELECT * FROM leadgen_funnel_variants ORDER BY id").all() as Funnel["variant"][];
+    expect(sections).toHaveLength(130);
+    expect(variants).toHaveLength(25);
+    const pages: Rendered = new Map();
+    for (const variant of variants) {
+      const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(variant.funnel_id) as Funnel["funnel"];
+      const site = db.prepare("SELECT * FROM leadgen_site_quotes WHERE quote_id=? ORDER BY enabled DESC").get(funnel.quote_id)
+        ?? { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };
+      const bundle = await render.resolve(d1, site, funnel, variant);
+      for (const [name, input] of cases(bundle, sections)) {
+        const html = draw(render, input, name);
+        pages.set(variant.id + " " + name, {
+          html: fromLive ? expectedMarkup(html, name) : html,
+          ids: [...input.sections, ...(input.popups ?? [])].map(item => item.section.id),
+        });
+      }
+    }
+    return pages;
+  } finally {
+    db.close();
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function checkHashes(pages: Rendered) {
+  const hashes: Record<string, { html: string; css: string }> = {};
+  let stored = 0, total = 0;
+  for (const [label, { html, ids }] of pages) {
+    const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
+    expect(starts, label).toHaveLength(ids.length);
+    total += ids.length;
+    if (label.endsWith(" stored")) stored += ids.length;
+
+    // The server sends identical bytes to both viewports, including all
+    // media queries. Include the shared stylesheets and each screen's inline
+    // styles. The raw HTML slices also cover every byte, including the shell
+    // before the first screen and the config/scripts after the last one.
+    const sheets = createHash("sha256");
+    for (const [style] of html.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/g)) sheets.update(style);
+    for (let i = 0; i < Math.max(1, ids.length); i++) {
+      const chunk = html.slice(i === 0 ? 0 : starts[i], starts[i + 1]);
+      const css = sheets.copy();
+      for (const [style] of chunk.matchAll(/\sstyle="[^"]*"/g)) css.update(style);
+      const pair = { html: createHash("sha256").update(chunk).digest("hex"), css: css.digest("hex") };
+      for (const width of widths) hashes[`${label} / ${i} section ${ids[i] ?? "empty"} / ${width}`] = pair;
+    }
+  }
+  console.info(pages.size, "cases,", stored, "stored screens including pop-ups,", total,
+    "screens per viewport,", Object.keys(hashes).length * 2, "hashes");
+  const expected: typeof hashes = JSON.parse(readFileSync(fixture, "utf8"));
+  expect(Object.keys(hashes).length).toBe(Object.keys(expected).length);
+  for (const [key, pair] of Object.entries(hashes)) expect(pair, key).toEqual(expected[key]);
+}
+
+// The only changed field in the stored library is the manual ZIP input
+// on Home Security Zip (38). Dynamic pages now use its saved placeholder.
+// Require the exact live bytes on both sides of that one attribute.
+function expectedMarkup(html: string, name: string) {
+  if (name !== "library") return html;
+  const start = html.indexOf('data-question-id="q_msyf7pev_ev8y"');
+  expect(start).toBeGreaterThan(0);
+  const i = html.indexOf('placeholder="', start);
+  expect(i).toBeLessThan(html.indexOf("</section>", start));
+  expect(html.slice(i, i + 50)).toMatch(/^placeholder="ZIP code" aria-label="ZIP code"/);
+  return html.slice(0, i) + html.slice(i).replace('placeholder="ZIP code"', 'placeholder="Zip Code"');
+}
+
+// Server markup includes every stylesheet. Also select each screen in the
+// real cascade so mobile/desktop rules and :has() see an active section.
+// No network or scripts, including the visitor runtime, are needed here.
+async function paint(page: Page, html: string) {
+  await page.setContent(html, { waitUntil: "domcontentloaded" });
+  const screens: Record<number, string[]> = {};
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    screens[width] = await page.evaluate(expected => {
+      const w = globalThis as any;
+      if (w.innerWidth !== expected) throw Error("Incorrect viewport");
+      const sections: any[] = [...w.document.querySelectorAll("section[data-lg-section]")];
+      const frame = [...w.document.querySelectorAll("#lg-funnel-root,.lg-frame-progress,.lg-content,.lg-frame-slot")];
+      return sections.map((section, index) => {
+        sections[index ? index - 1 : sections.length - 1].hidden = true;
+        section.hidden = false;
+        const values = [];
+        for (const el of [...frame, section, ...section.querySelectorAll("*")]) {
+          const css = w.getComputedStyle(el);
+          values.push(css.display, css.position, css.gridTemplateRows, css.width, css.height, css.minHeight,
+            css.margin, css.padding, css.borderRadius, css.backgroundColor, css.color, css.font, css.lineHeight);
+        }
+        return values.join("|");
+      });
+    }, width);
+  }
+  return screens;
+}

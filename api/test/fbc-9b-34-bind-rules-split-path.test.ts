@@ -1,20 +1,24 @@
+import { existsSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LG_CLIP_REVEAL_SCRIPT } from "../src/admin/leadgen/clip-reveal";
 import { collect, isUnchanged, load, touch } from "../src/admin/leadgen/inspector/binder";
-import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import { checkConformance } from "../src/admin/leadgen/inspector/conformance";
 import { allControlsOf, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import { funnelRuleFields } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-funnel-offer-rules";
 import { splitRuleAction } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-product-offer-split";
 import { controlId } from "../src/admin/leadgen/inspector/spec/offer-screens/shared";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
-import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
-import { RELOCATED_RULES_SCRIPT_WITH_VERSION } from "../src/admin/leadgen/ui-rules-builder";
+import { chromium } from "playwright";
+import { attachOffer, carrierBody, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer } from "./helpers/leadgen-analytics-harness";
+import { loadAuctionBundle, runAuction } from "../src/public/leadgen/auction/engine";
+import { RULES_BUILDER_SCRIPT, RELOCATED_RULES_SCRIPT_WITH_VERSION, renderRelocatedRulesScript } from "../src/admin/leadgen/ui-rules-builder";
+import { resolveCheckoutOffer } from "../src/public/leadgen/dynamic/l8/resolve";
 import admin from "../src/admin/router";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const hasBrowser = existsSync(chromium.executablePath());
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
@@ -31,27 +35,15 @@ const bound = Object.entries(spec.bindings).flatMap(([id, binding]) =>
 
 it("accounts for every catalogue ID exactly once, including widget controls and named dependencies", () => {
   expect(spec.entries).toHaveLength(12);
-  expect(allIds).toHaveLength(447);
+  expect(allIds).toHaveLength(448);
+  expect(allIds).toContain("scr-traffic-split/settings/use-card-timing-and-slot-filling-on-dynamic-pages");
   expect(entries.map(entry => allControlsOf([entry]).length)).toEqual([29, 18, 3]);
   expect([...bound, ...spec.pending].sort()).toEqual(allIds);
   expect(Object.keys(spec.pendingReasons ?? {}).sort()).toEqual([...spec.pending].sort());
   for (const reason of Object.values(spec.pendingReasons ?? {})) expect(reason).toMatch(/^NEEDS: \S/);
 });
 
-// Use the installed validator, independently of the spec's pending list, to
-// recognize the prerequisite deferred by the conductor. A future validator
-// for this row activates the unqualified, all-entry release assertion.
-const ruleCatalogue = CATALOGUE.find(entry => entry.id === funnel)!;
-const typeControl = ruleCatalogue.controls.find(control => control.id === typeId)!;
-const ruleProbe = checkConformance({
-  catalogue: [{ ...ruleCatalogue, controls: [typeControl] }],
-  specs: [{ lane: "9b", entries: [funnel], bindings: { [typeId]: funnelRuleFields[typeId]! }, pending: [] }],
-  keys: [], widgets: inspectorWidgets(), liveSections: [],
-});
-const needsRuleValidator = ruleProbe.some(problem =>
-  problem.check === 4 && problem.control === typeId && problem.message.includes("Unknown offer field rule_type"));
-
-it.skipIf(needsRuleValidator)("binds all 447 controls with zero pending once check 4 accepts variant rules", () => {
+it("binds all 448 controls with zero pending, including the installed variant rule editor", () => {
   expect(spec.pending).toHaveLength(0);
   expect(bound).toEqual(allIds);
 });
@@ -200,6 +192,186 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     expect(stored()).toEqual(before);
   });
 
+  it.each(["1","2"])("serves the installed funnel rule editor (inspector %s)", async inspector => {
+    const path = "/admin/leadgen/auction/" + auction.public_id + "/edit?" +
+      new URLSearchParams({ inspector, tab: "rules", quote: quote.public_id, version: version.public_id });
+    const editor = inspector === "1" ? RELOCATED_RULES_SCRIPT_WITH_VERSION : renderRelocatedRulesScript(true, true);
+    expect(await page(db, path)).toContain(editor);
+  });
+
+  it.skipIf(!hasBrowser).each(["1","2"])("drives the funnel rule dialog and resolves an auction for matching and other visitors (inspector %s)", async inspector => {
+    const offer = seedAuctionOffer(db);
+    const row = seedAuction(db);
+    attachOffer(db, row.id, offer);
+    const environment = env(db);
+    const path = "/admin/leadgen/auction/" + auction.public_id + "/edit?" +
+      new URLSearchParams({ inspector, tab: "rules", quote: quote.public_id, version: version.public_id });
+    // Keep the page's server-rendered controls and JSON bootstrap. Run just
+    // the installed rule editor and its real condition builder.
+    const html = (await page(db, path)).replace(/<script(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/gi, "");
+    const browser = await chromium.launch({ args: ["--single-process"] });
+    const origin = "https://catalogue.invalid";
+    const outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(carrierBody([{ name: "Sample", bid: 12 }])));
+    try {
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(3200);
+      const errors: string[] = [];
+      tab.on("pageerror", error => errors.push(error.message));
+      await tab.route("**/*", async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.origin !== origin) return route.abort();
+        if (req.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: html });
+        if (!url.pathname.startsWith("/api/admin/leadgen/")) return route.abort();
+        const res = await admin.request(url.pathname + url.search, {
+          method: req.method(), headers: { "Content-Type": "application/json" }, body: req.postData() ?? undefined,
+        }, environment);
+        return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() });
+      });
+      await tab.goto(origin + path);
+      await tab.addScriptTag({ content: RULES_BUILDER_SCRIPT });
+      const editor = inspector === "1" ? RELOCATED_RULES_SCRIPT_WITH_VERSION : renderRelocatedRulesScript(true, true);
+      await tab.addScriptTag({ content: editor });
+      const field = (name: string) => tab.locator("#lg-frr-" + name);
+      const click = (selector: string) => tab.locator(selector).first().evaluate(el => (el as { click(): void }).click());
+      const setField = async (name: string, value: string) => {
+        await field(name).evaluate((el, text) => {
+          (el as { value: string }).value = text;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }, value);
+        expect(await field(name).inputValue(), name).toBe(value);
+      };
+      const open = async () => {
+        await click('[data-rule-public-id="' + savedRule.public_id + '"] [data-frr-edit]');
+        await field("cond-mount").locator(".lg-rb-field").first().waitFor({ state: "attached" });
+      };
+      const save = async () => {
+        const reload = tab.waitForResponse(r => r.request().method() === "GET" && r.url().endsWith(rulesPath));
+        const response = tab.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith(rulesPath + "/" + savedRule.public_id));
+        await click("[data-lg-frr-save]");
+        const res = await response;
+        expect(res.status(), await res.text()).toBe(200);
+        await (await reload).finished();
+        expect(errors).toEqual([]);
+      };
+      const resolve = async (state: string, country = "US", age = 25) => runAuction(environment, {
+        resolved: makeResolved(), bundle: await loadAuctionBundle(environment.DB, row, version.id),
+        environment: "production", binding: NO_BINDING, session_id: "local", raw_answers: {}, clicked: [], request_context: { state, country, age },
+      }, { dryRun: true });
+      await open();
+      await setField("type", "redirect_direct_offer");
+      await setField("name", "Selected states");
+      await setField("priority", "3");
+      await setField("match", "all");
+      await setField("offer", String(offer.offer_id));
+      await setField("redirect-pct", "100");
+      await click("#lg-frr-timing-after");
+      await setField("seconds", "8");
+      await click("#lg-frr-display-animation");
+      const condition = field("cond-mount");
+      await condition.locator(".lg-rb-value").first().evaluate(el => {
+        (el as { value: string }).value = "UT";
+        for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true }));
+      });
+      await click("#lg-frr-cond-mount .lg-rb-cardactions button");
+      const choose = async (selector: string, value: string, position = -1) => {
+        const control = condition.locator(selector).nth(position);
+        await control.evaluate((el, v) => {
+          (el as { value: string }).value = v;
+          for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true }));
+        }, value);
+        const selected = selector === ".lg-rb-field-custom" ? ".lg-rb-field" : selector;
+        expect(await condition.locator(selected).nth(position).inputValue(), selector).toBe(value);
+      };
+      await choose(".lg-rb-field", "__lgcustom__");
+      await choose(".lg-rb-field-custom", "country");
+      await choose(".lg-rb-op", "in");
+      for (const code of ["US", "GB"]) {
+        await choose(".lg-rb-chip-entry", code);
+        await click("#lg-frr-cond-mount .lg-rb-val button:has-text('Add')");
+      }
+      await click("#lg-frr-cond-mount .lg-rb-cardactions button");
+      // A new condition is grouped beside the first field. Edit this
+      // second row without overwriting the country list underneath it.
+      await choose(".lg-rb-field", "__lgcustom__", 1);
+      await choose(".lg-rb-field-custom", "age", 1);
+      await choose(".lg-rb-op", "range", 1);
+      await choose(".lg-rb-from", "21");
+      await choose(".lg-rb-to", "35");
+      expect(await condition.locator(".lg-rb-sentence").textContent()).toContain("UT");
+      await save();
+      expect(stored().rule).toMatchObject({ rule_name: "Selected states", priority: 3 });
+      expect((await resolve("UT", "CA")).redirect_after).toBeUndefined();
+      expect((await resolve("CA")).redirect_after).toBeUndefined();
+      expect((await resolve("UT", "US", 20)).redirect_after).toBeUndefined();
+      expect((await resolve("UT", "US", 36)).redirect_after).toBeUndefined();
+      expect((await resolve("UT", "GB", 21)).redirect_after?.seconds).toBe(8);
+      expect((await resolve("UT")).redirect_after).toMatchObject({
+        rule_public_id: savedRule.public_id, seconds: 8, display: "animation", offer_public_id: offer.offer_public_id,
+      });
+      expect(outbound).toHaveBeenCalled();
+      // A second matching rule changes the outcome only when the edited
+      // rule moves below it. Its own duration identifies the chosen rule.
+      const next = await request<Rule>("POST", rulesPath, 201, {
+        rule_name: "Reserve", rule_type: "redirect_direct_offer", priority: 5, target_offer_id: offer.offer_id,
+        redirect_pct: 100, redirect_show_seconds: 4, redirect_display: "banner",
+        conditions_json: { groups: [{ field: "state", op: "eq", value: "UT" }] },
+      });
+      expect((await resolve("UT")).redirect_after?.seconds).toBe(8);
+      await open();
+      await setField("priority", "6");
+      await save();
+      expect((await resolve("UT")).redirect_after).toMatchObject({ rule_public_id: next.public_id, seconds: 4 });
+      await request("PATCH", rulesPath + "/" + next.public_id, 200, { status: "disabled" });
+      await open();
+      await setField("match", "any");
+      await save();
+      expect((await resolve("UT", "CA")).redirect_after?.seconds).toBe(8);
+      await open();
+      await setField("match", "all");
+      await choose(".lg-rb-op", "eq", 1);
+      await choose(".lg-rb-vtype", "number");
+      await choose(".lg-rb-value", "25");
+      await save();
+      expect((await resolve("UT", "US", 26)).redirect_after).toBeUndefined();
+      expect((await resolve("UT")).redirect_after?.seconds).toBe(8);
+      await open();
+      await setField("redirect-pct", "0");
+      await save();
+      expect((await resolve("UT")).redirect_after).toBeUndefined();
+      await open();
+      await setField("redirect-pct", "100");
+      await setField("status", "disabled");
+      await save();
+      expect((await resolve("UT")).redirect_after).toBeUndefined();
+      if (inspector === "2") {
+        Object.assign(environment, { LEADGEN_REDIRECT_URL_ALLOWLIST:"example.invalid" });
+        const url = "https://example.invalid/saved";
+        await open();
+        await setField("status","active");
+        await click("#lg-frr-timing-now");
+        const disabled = () => field("offer").locator('option[value="' + offer.offer_id + '"]').isDisabled();
+        expect(await disabled()).toBe(true);
+        await setField("redirect-url",url);
+        await click("#lg-frr-allowlisted");
+        expect(await disabled()).toBe(false);
+        await setField("offer",String(offer.offer_id));
+        await save();
+        expect((await resolve("UT")).redirect).toMatchObject({ redirect_url:url });
+        expect((await resolve("CA")).redirect).toBeNull();
+        await open();
+        expect(await field("redirect-url").inputValue()).toBe(url);
+        expect(await field("allowlisted").isChecked()).toBe(true);
+        const refused = await admin.request("/api/admin/leadgen" + rulesPath + "/" + savedRule.public_id, {
+          method:"PATCH", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({redirect_url:"https://other.invalid/"})
+        },environment);
+        expect(refused.status).toBe(400);
+        expect((await resolve("UT")).redirect?.redirect_url).toBe(url);
+      }
+    } finally { outbound.mockRestore(); await browser.close(); }
+  }, 30_000);
+
   it("round-trips historical type values and maps each drawn rule choice to its API value", async () => {
     // Exercise the mappings staged for the two rule validators using records
     // saved by their own routes. An unlisted old type is never a selectable option.
@@ -268,6 +440,81 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     const saved = await request<Members>("GET", splitPath + "/members", 200);
     expect(saved.members).toEqual(members.members.map(member => ({ ...member, share: 50 })));
     expect(saved.rules).toEqual(members.rules);
+  });
+
+  it("serves the plan selected in the member, share and visitor-rule editors", async () => {
+    // The chooser only considers active auctions. No checkout or payment is created.
+    db.prepare("UPDATE leadgen_auctions SET status='active' WHERE id=?").run(auction.id);
+    db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, status) VALUES (?,?, 'stripe','test','active')")
+      .run("lgpo_third", "Third plan");
+    const { document, panel, environment } = await openSplitInspector();
+    const get = (id: string) => document.getElementById("l8-" + id)!;
+    async function served(state: string, visitor = "catalogue_visitor") {
+      const selected = await resolveCheckoutOffer(environment, environment.DB, {
+        source: { auction: auction.public_id }, quote: quote.public_id, visitor, cf: { country: "US", regionCode: state },
+      }, new Date());
+      expect(selected.status).toBe(200);
+      if (selected.status !== 200) throw Error("Missing offer");
+      return selected.body.offer.id;
+    }
+    const message = (copy: string) => vi.waitFor(() => expect(get("message").textContent).toBe(copy));
+    const inputs = () => get("members").querySelectorAll("input").map(el => Object.assign(el, { reportValidity: () => true }));
+    async function selectMember(index: number) {
+      inputs().forEach((input, i) => { input.value = index === i ? "100" : "0"; input.fire("input"); });
+      get("members-form").fire("submit");
+      await message("Saved");
+    }
+    await selectMember(0);
+    expect(await served("UT")).toBe("lgpo_first");
+    get("equal-shares").click();
+    inputs();
+    get("members-form").fire("submit");
+    await message("Saved");
+    const recipients = new Set<string>();
+    for (let i = 0; i < 20; i++) recipients.add(await served("UT", "recipient_" + i));
+    expect(recipients).toEqual(new Set(["lgpo_first", "lgpo_second"]));
+    inputs();
+    get("product-offer").value = "lgpo_third";
+    get("add").click();
+    await message("Saved");
+    expect(inputs()).toHaveLength(3);
+    await selectMember(2);
+    expect(await served("UT")).toBe("lgpo_third");
+    // Keep the rule target eligible while retaining a deterministic baseline.
+    inputs().forEach((input, i) => { input.value = ["1", "0", "99"][i]!; input.fire("input"); });
+    get("members-form").fire("submit");
+    await message("Saved");
+    expect(await served("UT")).toBe("lgpo_third");
+    const offer = get("rule-offer");
+    offer.value = "lgpo_first";
+    // The mini DOM has no native select.options or selectedIndex.
+    Object.assign(offer, { options: offer.querySelectorAll("option"), selectedIndex: 0 });
+    const editor = get("rule-form");
+    editor.querySelector('[data-l8-rule-action="include_only"]')!.click();
+    const builder = get("r-cond-mount");
+    builder.querySelector(".lg-rb-cardactions button")!.click();
+    const field = builder.querySelector(".lg-rb-field")!;
+    field.value = "state";
+    field.fire("change");
+    const value = builder.querySelector(".lg-rb-value")!;
+    value.value = "UT";
+    value.fire("input");
+    value.fire("change");
+    expect(JSON.parse(get("r-conditions").value)).toMatchObject({ groups: [{ field: "state", op: "eq", value: "UT" }] });
+    editor.fire("submit");
+    await message("Rule added.");
+    expect([await served("UT"), await served("NY")]).toEqual(["lgpo_first", "lgpo_third"]);
+    const form = panel.querySelector("#l8-try-form")!;
+    for (const [state, plan] of [["UT", "First plan"], ["NY", "Third plan"]] as const) {
+      get("country").value = "US";
+      get("state").value = state;
+      get("visitor").value = "catalogue_visitor";
+      form.fire("submit");
+      await vi.waitFor(() => expect(form.querySelector("[data-l8-try-result]")!.textContent).toContain(plan));
+    }
+    get("rules").querySelectorAll("[data-l8-remove-rule]").at(-1)!.click();
+    await message("Rule removed.");
+    expect(await served("UT")).toBe("lgpo_third");
   });
 
   it("shows the same winner as the real try route for a matching rule and a weighted split", async () => {

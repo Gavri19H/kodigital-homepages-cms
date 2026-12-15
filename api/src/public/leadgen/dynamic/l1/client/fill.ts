@@ -87,7 +87,8 @@ export function formatRef(
 }
 
 
-export type TextParts = Array<string | ValueSpan>;
+export type TextValue = ValueSpan & { literalPercent?: true };
+export type TextParts = Array<string | TextValue>;
 type CodeRange = { start: number; end: number; span?: ValueSpan };
 
 function codeRanges(raw: string, spans: Spans, checkUnknown: boolean): CodeRange[] {
@@ -151,8 +152,16 @@ export function parseTextFragments(fragments: string[], spans: Spans, checkUnkno
     while (index < ranges.length && ranges[index]!.start < end) {
       const range = ranges[index]!;
       if (cursor < range.start) parts.push(raw.slice(cursor, range.start));
-      if (range.span && cursor <= range.start) parts.push(range.span);
+      const span = cursor <= range.start && range.span;
       cursor = range.end;
+      if (span) {
+        // A literal suffix belongs to this occurrence only. Keep it inside
+        // the number's flex item, without scaling an already whole percent.
+        if (cursor < end && raw[cursor] === "%" && /^(whole|dec1|dec2|percent)$/.test(span.format || "")) {
+          parts.push({ ...span, literalPercent: true });
+          cursor++;
+        } else parts.push(span);
+      }
       if (cursor > end) break;
       index++;
     }
@@ -161,9 +170,13 @@ export function parseTextFragments(fragments: string[], spans: Spans, checkUnkno
   });
 }
 
+export function textValue(part: TextValue, resolver: VarScope, config?: LgPublicConfig): string {
+  const text = formatRef(part.var, part.format, resolver, config, part.fallback, part.round);
+  return part.literalPercent && text && !text.endsWith("%") ? text + "%" : text;
+}
+
 function asText(parts: TextParts, resolver: VarScope, config?: LgPublicConfig): string {
-  return parts.map(part => typeof part === "string" ? part
-    : formatRef(part.var, part.format, resolver, config, part.fallback, part.round)).join("");
+  return parts.map(part => typeof part === "string" ? part : textValue(part, resolver, config)).join("");
 }
 
 function parseText(raw: string, spans: Spans, config?: LgPublicConfig, checkUnknown?: boolean) {
@@ -198,14 +211,23 @@ export function renderTextParts(
     target.parentNode?.replaceChild(wrapper, target);
     target = wrapper;
   }
-  target.textContent = "";
   (resolver as ScopedVars).at = target as Element;
+  // Keep plain unit phrases together, including their sign and surrounding
+  // words. Rich text, standalone counters and ranked values keep their spans.
+  if (parts.length > 1 && (target as Element).getAttribute?.("data-component-type") === "TextBlock" &&
+    parts.some(p => typeof p !== "string" && p.format === "unit_visitor") &&
+    parts.every(p => typeof p === "string" || p.format === "unit_visitor" || p.format === "whole")) {
+    target.textContent = asText(parts, resolver, config);
+    (resolver as ScopedVars).at = 0;
+    return target;
+  }
+  target.textContent = "";
   for (const part of parts) {
     if (typeof part === "string") target.appendChild(doc.createTextNode(part));
     else {
       const el = doc.createElement("span");
       el.setAttribute("data-lg-var", part.var);
-      el.textContent = formatRef(part.var, part.format, resolver, config, part.fallback, part.round);
+      el.textContent = textValue(part, resolver, config);
       target.appendChild(el);
     }
   }

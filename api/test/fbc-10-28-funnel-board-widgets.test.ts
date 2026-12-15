@@ -9,7 +9,8 @@ import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { QUOTE_RULES_SCRIPT, RULES_BUILDER_SCRIPT } from "../src/admin/leadgen/ui-rules-builder";
 import { registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, MiniNode, type MiniDocument } from "./helpers/mini-dom";
-import { call, createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { evaluateQuoteEntryRouting, loadQuoteRoutingRules, loadFunnelEntryVariants, selectFunnelEntryVariant, selectEntryRedirectTarget } from "../src/public/leadgen/resolver";
+import { call, createDb, page, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const API = "/api/admin/leadgen";
 const blocks = {
@@ -420,6 +421,10 @@ describe("L10-28 funnel tools on the quote editor", () => {
     const fixture = await seed();
     async function act(moved: boolean) {
       const { doc, mount, requests } = await openEditor(fixture);
+      const db = env(sql).DB;
+      const campaign = async () => evaluateQuoteEntryRouting(await loadQuoteRoutingRules(db, fixture.id),
+        { utm_source: "test", hour: 12, weekday: 1 });
+      expect((await campaign())?.feed_name).toBe("test-campaign");
       if (moved) mount(["board", "settings", "routing", "ab"]); // Parent can also be mounted first.
       async function toggle() {
         doc.querySelector("[data-qr-toggle]")!.click();
@@ -450,6 +455,18 @@ describe("L10-28 funnel tools on the quote editor", () => {
         { method: "PUT", path: API + "/variants/" + fixture.fork, body: { traffic_allocation_bp: 4000 } },
         { method: "POST", path: API + "/experiments/" + fixture.experiment + "/start", body: undefined },
       ]);
+      expect(await campaign()).toBeNull();
+      const funnel = await db.prepare("SELECT funnel_id FROM leadgen_funnel_variants WHERE public_id = ?")
+        .bind(fixture.variant).first<{ funnel_id: number }>();
+      const entry = await loadFunnelEntryVariants(db, funnel!.funnel_id);
+      const choices = new Map<string, number>();
+      for (let visitor = 0; visitor < 5000; visitor++) {
+        const assigned = selectFunnelEntryVariant(entry, "local-" + visitor)!.variant;
+        choices.set(assigned.public_id, (choices.get(assigned.public_id) ?? 0) + 1);
+      }
+      expect(choices.get(String(fixture.variant))).toBeGreaterThan(2800);
+      expect(choices.get(String(fixture.fork))).toBeGreaterThan(1800);
+      expect(choices.get(String(fixture.fork))).toBeLessThan(2200);
       return { rename, rule, allocation };
     }
     const baseline = await act(false);
@@ -460,6 +477,86 @@ describe("L10-28 funnel tools on the quote editor", () => {
     await api("PUT", "/variants/" + fixture.fork, { traffic_allocation_bp: 5000 });
     await api("POST", "/experiments/" + fixture.experiment + "/start");
     expect(await act(true)).toEqual(baseline);
+  });
+
+  it("edits a mounted routing rule and applies the saved priority, traffic tag, segment and multiplier on entry", async () => {
+    const fixture = await seed();
+    const db = env(sql).DB;
+    const second = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ?").bind(fixture.second).first<{ id: number }>();
+    await api("POST", "/quotes/" + fixture.quote + "/routing-rules", {
+      rule_name: "Default campaign", feed_name: "fallback", priority: 50,
+      conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "test" }] },
+    });
+    const offer = await api("POST", "/offers", {
+      offer_name: "Demo", activity: "quote_funnel", vertical: "life", offer_type: "cpc",
+      conversion_tracking_method: "s2s_postback", calls_provider_api: false, bid_source: "static",
+      static_bid_value: 12, cap_enabled: false, placements: ["main"],
+    });
+    sql.prepare("UPDATE leadgen_offers SET status='active', banner_url_template='https://catalogue.invalid/offer' WHERE id=?")
+      .run(offer.id);
+    const resolve = async (utm_source: string) => evaluateQuoteEntryRouting(await loadQuoteRoutingRules(db, fixture.id),
+      { utm_source, hour: 12, weekday: 1 });
+    expect((await resolve("test"))?.feed_name).toBe("fallback");
+    const { doc, mount, requests } = await openEditor(fixture);
+    mount(["routing"]);
+    const control = (name: string) => doc.querySelector("[data-qr-" + name + "]")!;
+    const edit = (name: string, value: string) => {
+      const input = control(name);
+      input.value = value;
+      input.fire("input");
+      input.fire("change");
+    };
+    const toggle = (action: string) => doc.querySelector('[data-qr-action="' + action + '"] [data-qr-action-toggle]')!.click();
+    doc.querySelector('[data-rule-public-id="' + fixture.rule + '"] [data-qr-edit]')!.click();
+    edit("modal-name", "Spring traffic");
+    edit("modal-priority", "4");
+    const builder = doc.getElementById("lg-qr-cond-mount")!;
+    builder.querySelectorAll("button").find(button => button.textContent === "+ Add condition")!.click();
+    const field = builder.querySelectorAll(".lg-rb-field").at(-1)!;
+    field.value = "state";
+    field.fire("change");
+    const state = builder.querySelectorAll(".lg-rb-value").at(-1)!;
+    state.value = "UT";
+    state.fire("input");
+    state.fire("change");
+    doc.querySelector('[data-qr-match="any"]')!.click();
+    expect(control("modal-checkpoint").textContent).toBe("Entry");
+    edit("feed-name", "custom-tag");
+    toggle("target_funnel");
+    edit("target-funnel", String(fixture.second));
+    toggle("value_multiplier");
+    edit("multiplier", "1.75");
+    toggle("redirect_pct");
+    edit("redirect-pct", "25");
+    toggle("redirect_target");
+    edit("target-offer", String(offer.id));
+    expect(requests.filter(r => r.method !== "GET")).toEqual([]);
+    control("save").click();
+    await vi.waitFor(async () => {
+      expect(await resolve("test"), control("modal-error").textContent).toMatchObject({
+        feed_name: "custom-tag", public_id: fixture.rule, target_funnel_id: second!.id, value_multiplier: 1.75,
+      });
+    });
+    expect(await resolve("unmatched")).toBeNull();
+    const rules = await loadQuoteRoutingRules(db, fixture.id);
+    expect(evaluateQuoteEntryRouting(rules, { state: "UT", hour: 12, weekday: 1 })?.public_id).toBe(fixture.rule);
+    expect(evaluateQuoteEntryRouting(rules, { state: "CA", hour: 12, weekday: 1 })).toBeNull();
+    const match = await resolve("test");
+    const recipients = Array.from({ length: 2000 }, (_, i) => selectEntryRedirectTarget(match, "visitor-" + i));
+    expect(new Set(recipients)).toEqual(new Set([null, offer.id]));
+    const count = recipients.filter(Boolean).length;
+    expect(count).toBeGreaterThan(400);
+    expect(count).toBeLessThan(600);
+    expect(doc.querySelector('[data-rule-public-id="' + fixture.rule + '"] [data-qr-name]')!.textContent).toBe("Spring traffic");
+    doc.querySelector('[data-rule-public-id="' + fixture.rule + '"] [data-qr-edit]')!.click();
+    toggle("redirect_pct");
+    toggle("redirect_target");
+    toggle("force_offer");
+    edit("force-offer", String(offer.id));
+    control("save").click();
+    await vi.waitFor(async () => expect(await resolve("test"), control("modal-error").textContent)
+      .toMatchObject({ force_offer_id: offer.id, redirect_pct: null }));
+    expect(selectEntryRedirectTarget(await resolve("test"), "visitor-42")).toBeNull();
   });
 
   it("restores source nodes on unmount and recovers a missing routing rail on the next board save", async () => {

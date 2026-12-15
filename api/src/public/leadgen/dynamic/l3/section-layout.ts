@@ -18,17 +18,17 @@ const pinnedGrid = activeRoot(`${reserved} ${visiblePin}`, `${reserved}+.lg-cont
 // Stick already pads the live section by the measured button + bottom inset.
 // Equal free tracks above and below that padded section keep the progress row
 // at the top. Its minimum height still pushes long content below the bar.
-export const centerSectionCss =
+const layoutCss = (layout: string, inCard: string) =>
   `${centeredRoot}{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}` +
   `${centeredRoot}>:is(.lg-frame-slot,.lg-content){width:100%;margin-block:auto}` +
-  `${grid}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto 1fr}` +
-  `${grid}>.lg-frame-progress{grid-row:1;align-self:start;width:100%}` +
-  `${grid}>:is(.lg-frame-slot,.lg-content){grid-row:2;margin-block:0}` +
+  `${layout}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto 1fr}` +
+  `${layout}>.lg-frame-progress{grid-row:1;align-self:start;width:100%}` +
+  `${layout}>:is(.lg-frame-slot,.lg-content){grid-row:2;margin-block:0}` +
   // Balance the desktop card's trailing space above the reserved footer.
   // The two equal tracks share this margin, moving the contents down 11px.
   `@media(min-width:640px){${pinnedGrid}>:is(.lg-frame-slot,.lg-content){margin-block-start:22px}}` +
   `${grid}::after{display:none!important}` +
-  `${grid} .lg-content>.lg-frame-progress{position:absolute;inset:0 0 auto;width:100%}` +
+  `${grid} .lg-content>.lg-frame-progress${inCard}{position:absolute;inset:0 0 auto;width:100%}` +
   // A script-free preview has no stick measurements. Reserve one button until hydration.
   `${center}:has(${pin},+.lg-continue-slot ${pin})::after{content:"";display:block;height:var(--lg-preview-pin-room,0px)}` +
   `${center}+.lg-continue-slot:has([data-lg-pin="bottom"]){margin-top:0}` +
@@ -36,6 +36,13 @@ export const centerSectionCss =
   `${center}>:is(.lg-headline,.lg-subheadline):empty:first-child+*{margin-top:0}` +
   `${center} ${schedule},${center}+.lg-continue-slot ${schedule}{display:none!important}` +
   `${center}>.lg-el:has(>${schedule}:only-child){display:none!important}`;
+
+export const centerSectionCss = layoutCss(grid, "");
+// A sticky item cannot scroll beyond its own grid area. Keep the flex
+// layout and auto margins when the progress row needs the whole page.
+export const dynamicCenterSectionCss = layoutCss(
+  grid + ":not(:has(>.lg-frame-progress--sticky))", ":not(.lg-frame-progress--sticky)",
+);
 
 // Moving children between cards can leave a shell with padding and a border.
 // Keep it in the document so conditional content can become visible again.
@@ -51,6 +58,21 @@ const edge = '.lg-image-block[data-lg-picture-edge]';
 const empty = ':is(.lg-headline,.lg-subheadline):empty';
 const first = `:nth-child(1 of :not(${empty},[hidden],style))`;
 const top = activeRoot(`.lg-question-card>${edge}${first}`, `.lg-question-card>.lg-el${first}>${edge}`) + plainFrame;
+const bleed = edge + "[data-lg-picture-bleed]";
+const exact = ".lg-image-block[data-lg-picture-width]";
+const local = ":not(:is(.lg-el-row,.lg-columns,.lg-grid-container,.lg-stack[data-direction=horizontal],[data-lg-slide-track=peek]) *)";
+const picture = `.lg-question-card ${exact}${local}`;
+const inset = "calc(50% - min(50cqi,var(--lg-picture-width) / 2))";
+
+// Only full-column pictures can borrow padding. The frame slot (or standalone
+// preview) provides the outer limit. Narrower aligned photos stay at their edge.
+export const pictureWidthCss =
+  `:is(.lg-frame-slot,.lg-preview:not(:has(>.lg-frame-slot)),#lg-funnel-root:not(:has(>.lg-frame-slot))):has(:is(${bleed},${exact})${local}){container-type:inline-size}` +
+  `${picture}{max-width:100cqi!important;min-width:0;margin-inline:${inset}!important}` +
+  `${picture}[data-lg-picture-width=start]{margin-inline:min(0px,${inset}) auto!important}` +
+  `${picture}[data-lg-picture-width=end]{margin-inline:auto min(0px,${inset})!important}` +
+  `.lg-question-card ${bleed}${local}{width:100cqi!important;max-width:none!important;margin-inline:calc(50% - 50cqi)!important}`;
+
 const edgeRoot = activeRoot(`.lg-question-card>${edge}`, `.lg-question-card>.lg-el>${edge}`);
 
 // Measure the column, including the padding cancelled by the question card.

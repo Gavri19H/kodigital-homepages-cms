@@ -7,7 +7,8 @@ import { renderPlanMount } from "../src/admin/leadgen/dynamic/l11/plan-ui";
 import { ROUTES } from "../src/admin/leadgen/dynamic/l11/routes";
 import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
 import type { Env } from "../src/env";
-import { vaultList, vaultPut } from "../src/leadgen/dyn-vault";
+import { buildCellRequests, resolveSecrets } from "../src/public/leadgen/dynamic/l11/server/build";
+import { vaultGet, vaultList, vaultPut } from "../src/leadgen/dyn-vault";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import type { Cell, Connector, ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
@@ -336,6 +337,11 @@ it.each(["Done", "Save"])("%s keeps every pending key in the editor until the va
   const stored = await getArea(), id = stored.connectors[0]!.id;
   expect((await vaultList(env.DB, { kind: "connector", id })).map(k => k.last4).sort()).toEqual(["1234", "5678"]);
   expect(JSON.stringify(stored)).not.toContain("fixture-");
+  for (const test of [true,false]) {
+    const request = await delivery(stored.connectors[0]!,test);
+    expect(new URL(request.url).searchParams.get("access_token")).toBe("fixture-access-pending-1234");
+    expect(JSON.parse(request.body!).test_event_code).toBe(test ? "fixture-test-pending-5678" : undefined);
+  }
 });
 
 it("keeps a late area save from announcing Saved over a newly typed replacement key", async () => {
@@ -849,4 +855,29 @@ it("awaits published-shell purges for just the enabled sites of a successfully s
   expect((await put(area(web("A partner")))).ok).toBe(true);
   expect(finished.sort()).toEqual(["first", "second"]);
   for (const siteId of finished) expect(purge).toHaveBeenCalledWith(env, siteId, quote, ctx);
+});
+
+async function delivery(connector: Connector, test: boolean) {
+  const preset = PRESETS[connector.preset!];
+  const [request] = await buildCellRequests(connector, {
+    connector_id: connector.id, key:"local", event:"local", fields:[], rules:{},
+  }, { envelope: { event_id:"one", visitor_id:"sample", props:{}, ts:1, test }, values:{}, page:{} } as never,preset);
+  return resolveSecrets(request!, name => vaultGet(env.DB, env, { kind:"connector", id:connector.id }, name));
+}
+
+it.each(["Amplitude","Loops"])("builds %s delivery with only that connection's freshly saved key",async choice => {
+  const ui = await mount();
+  ui.add(choice);
+  const key = randomUUID();
+  fill(field(ui.editor,"api_key"),key);
+  button(ui.editor,"Save key").click();
+  await vi.waitFor(() => expect(ui.editor.textContent).toContain("ends in " + key.slice(-4)));
+  ui.done();
+  button(ui.root,"Save").click();
+  await vi.waitFor(async () => expect((await getArea()).connectors).toHaveLength(1));
+  const stored = await getArea();
+  expect(JSON.stringify(stored)).not.toContain(key);
+  const request = await delivery(stored.connectors[0]!,false);
+  if (choice === "Amplitude") expect(JSON.parse(request.body!).api_key).toBe(key);
+  else expect(new Headers(request.headers).get("Authorization")).toBe("Bearer " + key);
 });

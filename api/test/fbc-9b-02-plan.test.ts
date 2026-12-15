@@ -215,7 +215,11 @@ it("turns whole rows and columns off and on without inventing cells, changing ke
   expect(ui.get("[data-l11-grid-status]").textContent).toContain("no cells to restore");
   expect(ui.draft()).toEqual(initial);
   toggle("Row off · Screen seen");
-  expect((await ui.save()).plan.map(row => row.cells)).toEqual([[], initial.plan[1]!.cells, []]);
+  const stored = await ui.save();
+  expect(stored.plan.map(row => row.cells)).toEqual([[], initial.plan[1]!.cells, []]);
+  expect(projectConnectorsArea(initial)?.m.screen_seen).toBeTruthy();
+  expect(projectConnectorsArea(stored)?.m.screen_seen ?? []).toHaveLength(0);
+  expect(projectConnectorsArea(stored)?.m.answer).toEqual(projectConnectorsArea(initial)?.m.answer);
 });
 
 it("opens and saves an unchanged plan without writing or changing its validation or visitor projection", async () => {

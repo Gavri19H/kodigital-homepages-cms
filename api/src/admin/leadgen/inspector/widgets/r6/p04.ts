@@ -139,7 +139,7 @@ registerInspectorWidget({
       icons.forEach(function (id) { if (id !== 'none') choices.push([id, iconLabel(id)]); });
       if (current === 'none') current = '';
     } else if (use === 'provider') {
-      choices.push(['google', 'Google Maps']);
+      choices.push(['google', 'Google Maps'], ['manual', 'Manual entry']);
       if (current === undefined) current = 'google';
     } else {
       choices.push(['', 'None']);

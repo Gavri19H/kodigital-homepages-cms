@@ -139,8 +139,8 @@ const PART_DATA_ROWS: PartDataRow[] = [
 
   // Absent takes another branch than the default value:
   // Absent falls back to the section gap (design_overrides.gapDefault) before the design's 0.5rem.
-  ["part-picture-answers/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx)'],
-  ["part-multi-select/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx)'],
+  ["part-picture-answers/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap'],
+  ["part-multi-select/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap'],
   ["part-yes-no/content/saved-as", "differs", "dynamic/l11/client/emitters.ts", "if (part.internal_field || part.answer_type)"],
   ["part-slider/content/number-format", "differs", "dynamic/l1/client/inputs-slider.ts", "const formatter = look.number_format ?"],
   ["part-date/style/date-order", "differs", "dynamic/l1/client/inputs.ts", 'else if (order === "by_country") orderDateByCountry(host);'],

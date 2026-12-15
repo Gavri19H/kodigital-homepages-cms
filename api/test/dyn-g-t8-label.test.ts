@@ -8,6 +8,7 @@ import { renderComponent, renderSectionComponents } from "../src/public/leadgen/
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { answerMediaPreviewCss } from "../src/public/leadgen/dynamic/l2/media";
@@ -134,7 +135,7 @@ describe("(b) the board Preview tab", () => {
   beforeEach(() => { db = createDb(); });
   afterEach(() => db.close());
 
-  async function boardPreview(components: unknown[]) {
+  async function boardPreview(components: unknown[], theme?: unknown) {
     const quote = await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "T8", activity: "quote_funnel", verticals: ["life"] });
     expect(quote.status, JSON.stringify(quote.json)).toBe(201);
     const variant = (quote.json as { funnels: Array<{ variants: Array<{ public_id: string }> }> }).funnels[0]!.variants[0]!.public_id;
@@ -146,11 +147,23 @@ describe("(b) the board Preview tab", () => {
     const id = (db.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(section.json.public_id) as { id: number }).id;
     const put = await call(db, "PUT", `/api/admin/leadgen/variants/${variant}`, { sections: [{ section_id: id }] });
     expect(put.status, JSON.stringify(put.json)).toBe(200);
+    if (theme) db.prepare("UPDATE leadgen_funnels SET theme_json = ?").run(JSON.stringify(theme));
     // The exact body the board's Preview button posts (quotes-tabs/funnel.ts previewFunnel).
     const res = await call(db, "POST", `/api/admin/leadgen/variants/${variant}/preview`, {});
     expect(res.status).toBe(200);
     return (res.json as { preview: { css: string; desktop: string } }).preview;
   }
+
+  it("uses the saved funnel display size for live numbers in the board preview", async () => {
+    const theme = { typography: { display_size: "xl" } } as const;
+    const size = resolveTokens(design, theme).design.rangeQuestion.valueFontSize;
+    expect(size).not.toBe(design.rangeQuestion.valueFontSize);
+    const shown = await boardPreview([{
+      type: "NumberInputQuestion", question_id: "q_size", question_key: "size", internal_field: "saved_size",
+      answer_type: "number", props: { label: "Size", min: 30, max: 300, step: 1, dyn: { live_value: true } },
+    }], theme);
+    expect(shown.css.match(/data-l2-live-value[^{}]*\{[^}]*?font-size:([^;]+)/)?.[1]).toBe(size);
+  });
 
   it("ships the label and answer-media rules the saved answer cards need", async () => {
     const icons = {

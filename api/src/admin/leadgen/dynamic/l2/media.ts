@@ -326,7 +326,7 @@ ${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.
     if (!nativeMedia && !items) { delete media.items; }
     // With a tile size, place and size may each be absent. Displaying a
     // default while editing an item must not materialize either layout field.
-    if (media.tile_size !== undefined && place === (media.place || (nativeMedia ? '' : 'left')) &&
+    if (${v2 ? "(media.tile_size !== undefined || media.tile_width !== undefined || media.tile_height !== undefined)" : "media.tile_size !== undefined"} && place === (media.place || (nativeMedia ? '' : 'left')) &&
         size === (media.size || ${defaultSize(v2)}) && bleed === (media.bleed === true)) {
       if (items) { media.items = items; }
       return;

@@ -1,4 +1,5 @@
-import { recipeFields, recipePaths } from "../../../../../public/leadgen/dynamic/r6-p01/recipe";
+import { embedFn } from "../../../embed-fn";
+import { pictureJob, recipeFields, recipePaths } from "../../../../../public/leadgen/dynamic/r6-p01/recipe";
 import { MEDIA_SIZE_PX, TILE_SIZE_PX } from "../../../../../public/leadgen/dynamic/l2/shared/media-markup";
 import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
 import { UNIT_CHOSEN_PREFIX } from "../../../../../public/leadgen/dynamic/l2/shared/units-math";
@@ -680,10 +681,7 @@ const matchingSet = String.raw`
       var indexes = redo ? [selected] : group.members.map(function (member) { return member.index; });
       function body(index) {
         var answer = group.members[index].answer, label = answerLabel(answer);
-        var variant = recipe.variation ? recipe.variation + ': ' + label : label;
-        if (Array.from(variant).length > 80) throw new Error('The variation and answer label must fit in 80 characters: ' + label);
-        return { site_id: recipe.site, presetId: recipe.style, shape: recipe.shape, background: recipe.background, alt_text: label,
-          set: { id: group.id, kind: 'answers', description: recipe.description, count: n, index: index, variant: variant } };
+        return (${embedFn(pictureJob)})(recipe, group.id, n, index, label);
       }
       var jobs = indexes.map(body);
       // Previewing the real set validates its inputs and checks the site's monthly quota without consuming a picture.

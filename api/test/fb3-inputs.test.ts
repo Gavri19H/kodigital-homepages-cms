@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { validateSection } from "../src/public/leadgen/runtime/validation";
@@ -19,6 +20,8 @@ import { signalSvg } from "../src/public/leadgen/dynamic/l2/shared/signal";
 import { fromStored, toStored, convertNumbersInText } from "../src/public/leadgen/dynamic/l2/shared/units-math";
 import { dynamicPageCss } from "../src/public/leadgen/serve";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
+
+const hasBrowser = existsSync(chromium.executablePath());
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 ensureDynamicRegistered();
@@ -202,6 +205,75 @@ it("P4.15 colours only the unanswered Continue and keeps the enabled colour", ()
     expect(css).toContain("opacity:1!important;background:#F9B3B0!important");
   }
   expect(draw(button).sheets[0]).not.toContain("#F9B3B0");
+});
+
+it("WF 35 draws the optional value above the number field only when enabled", () => {
+  const units = { pair: "cm_ftin", start: "a", height_input: "inches", switch_order: "ba" };
+  const node = question(127, { units, live_value: true, field_appearance: { unit_position: "beside", unit_colour: "own_9396a6", live_value_colour: "own_9396A6" } });
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+  const { component, canvas, sheets } = draw(node);
+  expect(component.dyn?.live_value).toBe(true);
+  expect(miniDocument(canvas).querySelector("[data-l2-live-value]")?.textContent).toBe("0 cm");
+  expect(canvas.indexOf("data-l2-live-value")).toBeLessThan(canvas.indexOf("data-l2-proxy"));
+  for (const css of sheets) {
+    expect(css).toContain("[data-l2-live-value]");
+    expect(css).toContain("#9396A6");
+  }
+  const unchanged = draw(question(127, { units }));
+  expect(unchanged.component.dyn).not.toHaveProperty("live_value");
+  for (const text of [unchanged.canvas, unchanged.visitor, ...unchanged.sheets]) expect(text).not.toContain("data-l2-live-value");
+  for (const invalid of [question(127, { live_value: "true" }), question(99, { live_value: true })]) {
+    expect(validateSectionContent({ components: [invalid] }).errors.length).toBeGreaterThan(0);
+    expect(draw(invalid).component.dyn?.live_value).toBeUndefined();
+  }
+});
+
+function liveValueStyles() {
+  const tokens = resolveTokens(design, { palette: { text_muted: "#435668" }, typography: { display_size: "xl" } });
+  const first = question(127, { live_value: true, units: { pair: "cm_ftin", start: "a" } });
+  const second = { ...question(127, { live_value: true, units: undefined, field_appearance: {
+    live_value_colour: "own_17624B", live_value_size: 37, live_value_above: 0, live_value_below: 17,
+  } }), question_id: "other_number" };
+  const nodes = [first, second];
+  const config = { sections: [{ components: projectSectionComponents(nodes, true) }] } as LeadgenPublicConfig;
+  const visitor = dynamicPageCss(config, null, tokens.roles, [], "", undefined, tokens.design);
+  const preview = answerMediaPreviewCss(nodes, false, tokens.design);
+  return { tokens, first, visitor, preview };
+}
+
+it("inherits the muted role and display scale and validates live values", () => {
+  const { tokens, visitor, preview } = liveValueStyles();
+  expect(tokens.design.rangeQuestion.valueFontSize).not.toBe(design.rangeQuestion.valueFontSize);
+  for (const sheet of [visitor, preview]) {
+    expect(sheet).toContain("font-size:" + tokens.design.rangeQuestion.valueFontSize);
+    expect(sheet).toContain("var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,#435668))");
+  }
+  for (const field_appearance of [{ live_value_colour: "red" }, { live_value_size: 161 },
+    { live_value_below: -1 }, { live_value_above: 1.5 }]) {
+    expect(validateSectionContent({ components: [question(127, { live_value: true, field_appearance })] }).errors.length).toBeGreaterThan(0);
+  }
+});
+
+it.skipIf(!hasBrowser)("scopes computed live values to just the edited field", async () => {
+  const { first, visitor, preview } = liveValueStyles();
+  const browser = await chromium.launch({ args: ["--single-process"] });
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.route("**/*", route => route.abort());
+    for (const sheet of [visitor, preview]) {
+      const css = ":root{--lg-space-md:19px;--lg-space-sm:7px}" + sheet;
+      const native = '<input data-component-type="NumberInputQuestion" data-question-id="other_number">';
+      const display = '<span data-l2-live-value>2</span>';
+      await page.setContent("<style>" + css + "</style>" + draw(first).canvas +
+        display + native + display + '<span class="lg-field-box">' + native + "</span>");
+      const styles = await page.locator("[data-l2-live-value]").evaluateAll(elements => elements.map(el => {
+        const s = (globalThis as any).getComputedStyle(el);
+        return [s.color, s.fontSize, s.marginTop, s.marginBottom];
+      }));
+      expect(styles[0]).toMatchObject(["rgb(67, 86, 104)", expect.any(String), "19px", "7px"]);
+      expect(styles.slice(1)).toEqual(Array(2).fill(["rgb(23, 98, 75)", "37px", "0px", "17px"]));
+    }
+  } finally { await browser.close(); }
 });
 
 it("P4.39 switches the built visitor control twice, preserving cm and enforcing both bounds", () => {

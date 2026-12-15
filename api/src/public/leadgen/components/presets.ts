@@ -38,7 +38,7 @@ import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
-import { centerSectionCss, desktopPictureCss, edgePictureCss, emptyCardCss } from "../dynamic/l3/section-layout";
+import { centerSectionCss, dynamicCenterSectionCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
 import { isPictureRadius, stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
@@ -104,7 +104,9 @@ import {
   funnelPartShape,
   isFunnelTokenRole,
   readButtonStyle,
+  readComponentPx,
   scaleCssLength,
+  THEME_RECORD_BUTTON_SIZE_TO_MIN_HEIGHT,
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT,
   THEME_SIZE_FACTORS,
   fieldPaddingBlockForPx,
@@ -340,6 +342,7 @@ export interface LeadgenSectionRenderCtx {
   continue_mode?: LeadgenContinueMode;
   // 13 §13.1 bullet 4: frame-owned default placement (single-control rule C3).
   continue_placement?: LeadgenContinuePlacement;
+  custom_sticky_row?: boolean;
   // 03 §3.3 section_slot.continue_style_role ("button_primary") — stamped on
   // the below_unit slot wrapper so frame/theme CSS can key on it; label /
   // loading copy still comes from the Section's ContinueButton node when
@@ -642,8 +645,11 @@ function sectionColumnsDefault(ctx: LeadgenSectionRenderCtx | undefined): number
   const v = ctx?.design_overrides?.columnsDefault;
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
-function sectionGapDefault(ctx: LeadgenSectionRenderCtx | undefined): string | undefined {
+function sectionGapDefault(ctx: LeadgenSectionRenderCtx | undefined, design: DefaultFunnelDesign): string | undefined {
   const v = ctx?.design_overrides?.gapDefault;
+  // Studio stores a spacing token. A literal CSS length from older records is
+  // already usable. Keep the classic section cascade byte-for-byte unchanged.
+  if (ctx?.picture_branding !== undefined && LEADGEN_GAP_TOKENS.some(token => token === v)) return gridGapValue(design, v);
   return typeof v === "string" && v !== "" ? v : undefined;
 }
 
@@ -1138,7 +1144,7 @@ export function renderBackButton(
   node: LeadgenComponentNode,
   design: EffectiveFunnelDesign,
   surface?: BackButtonSurface,
-  arrowOnly = false,
+  arrowOnly: boolean | "round" = false,
 ): string {
   const label = propStr(node, "label") ?? "Back";
   let inlineColor = "";
@@ -1156,7 +1162,7 @@ export function renderBackButton(
   return (
     // 03 §3.3: data-lg-back is the engine's back-navigation hook.
     `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(arrowOnly && !label.trim() ? "Back" : label)}">` +
-    (arrowOnly
+    (arrowOnly === "round" ? "" : arrowOnly
       ? BACK_ARROW_SVG
       : `<span aria-hidden="true">&#8592;</span> ${esc(label)}`) +
     `</button>`
@@ -1769,7 +1775,7 @@ function answerGroupRootStyle(
       ? `repeat(${gridCols.cols * 2}, minmax(0, 1fr))`
       : undefined,
     "justify-content": gridCols.hasPartialRow ? "center" : undefined,
-    gap: ov(node, "gridGap"),
+    gap: ov(node, "gridGap") ?? (ctx?.picture_branding !== undefined ? sectionGapDefault(ctx, design) : undefined),
     width: width,
     // R7 U11b: a fixed-width block-level grid centers via auto side-margins (no
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
@@ -1823,7 +1829,9 @@ export function renderButtonAnswerGroup(
   // card layout OWNS the column axis (planAnswerGridColumns).
   const isCard = readButtonStyle(design)?.layout === "card";
   // Rework §6.7: min(authored, choiceCount) — see planGridColumns.
-  const gridCols = planAnswerGridColumns(ovNum(node, "columns") ?? propNum(node, "columns"), design.answerGrid.columns, choices.length, isCard);
+  const gridCols = planAnswerGridColumns(
+    ovNum(node, "columns") ?? propNum(node, "columns") ?? (ctx?.picture_branding !== undefined ? sectionColumnsDefault(ctx) : undefined),
+    design.answerGrid.columns, choices.length, isCard);
   // Rework §6.6: resolve choice > node > theme PER BUTTON (extends the
   // pre-§6.6 theme-only ternary the exact same way renderCardGrid's
   // markerResolutions/anyMark do) — a group with no per-choice/per-node
@@ -1919,7 +1927,9 @@ export function renderTwoButtonYesNo(
   // YesNo is a fixed 2-choice pair; planGridColumns(2 choices, default 2) is a
   // permanent no-op (min(2,2)=2, remainder 0) — included for uniformity with
   // the other choice families, never emits an override or partial-row centering.
-  const gridCols = planAnswerGridColumns(ovNum(node, "columns") ?? propNum(node, "columns"), design.answerGrid.columns, 2, isCard);
+  const gridCols = planAnswerGridColumns(
+    ovNum(node, "columns") ?? propNum(node, "columns") ?? (ctx?.picture_branding !== undefined ? sectionColumnsDefault(ctx) : undefined),
+    design.answerGrid.columns, 2, isCard);
   // Same discipline as renderButtonAnswerGroup: base + state chrome is fully
   // class-driven (.lg-btn.lg-btn-answer) so the §14.6 selected/hover states apply.
   // FIX 4a: the curated buttonBackground override rides the group root as
@@ -1996,7 +2006,7 @@ function renderCardGrid(
     design.iconCardGrid.columnsDesktop,
     choices.length,
   );
-  const gap = ov(node, "gridGap") ?? sectionGapDefault(ctx) ?? design.iconCardGrid.gap;
+  const gap = ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap;
   // Rework §6.6: resolve choice > node > theme PER CARD (extends the pre-§6.6
   // theme-only ternary — a group with no per-choice/per-node override and a
   // non-mark theme resolves every card to 'wash', byte-identical to before;
@@ -2322,7 +2332,7 @@ export function renderMultiChoiceCardGroup(
     // value. The un-authored fallback stays 2 (unchanged, byte-identical).
     ((): string => {
       const w = sizeStyleEntries(node, ctx).width;
-      const gap = ov(node, "gridGap") ?? sectionGapDefault(ctx) ?? design.iconCardGrid.gap;
+      const gap = ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap;
       // R7 U11b: fixed max-width grid centers via auto side-margins. Rework
       // §6.7: justify-content:center only alongside a wrapped partial row.
       // FIX-FIRST (F1): --lg-cols itself stays the LOGICAL, undoubled value
@@ -4001,7 +4011,7 @@ export function renderZIPInputQuestion(
 // attr()/style() no-op against an absent value, the SAME "absent is empty"
 // discipline renderTextInput/renderAddressAutocompleteQuestion already use
 // for their own leading-icon box + helper line.
-export function renderNameFieldsGroup(node: LeadgenComponentNode, design: DefaultFunnelDesign, slot = ""): string {
+export function renderNameFieldsGroup(node: LeadgenComponentNode, design: DefaultFunnelDesign, slot = "", ctx?: LeadgenSectionRenderCtx): string {
   const first = propStr(node, "firstLabel") ?? "First name";
   const last = propStr(node, "lastLabel") ?? "Surname";
   const firstHelper = fieldHelperLine(node, "firstHelper");
@@ -4023,7 +4033,8 @@ export function renderNameFieldsGroup(node: LeadgenComponentNode, design: Defaul
       `<input class="lg-input" type="text" data-lg-input` +
       ` data-name-field="${name}" autocomplete="${autocomplete}"` +
       attr("placeholder", placeholder) +
-      (icon !== "" ? style({ "padding-left": "42px" }) : "") +
+      style({ ...(ctx?.picture_branding !== undefined && appearanceStyleEntries(node, design)),
+        "padding-left": icon !== "" ? "42px" : undefined }) +
       (node.required === true ? " required" : "") +
       `>`;
     const boxedInput =
@@ -4401,7 +4412,12 @@ function renderAddressFieldSet(
 ): string {
   const provider = propStr(node, "provider") ?? "google";
   const addressMapsRaw = node.props?.["maps"];
-  const addressMapsEnabled = isNewMapsShape(addressMapsRaw) ? addressMapsRaw.enabled === true : true;
+  // A field's autofill mode identifies eligible inputs. On a dynamic page
+  // the service, master switch and explicit suggestion job also have to allow it.
+  const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
+  const addressMapsEnabled = (isNewMapsShape(addressMapsRaw) ? addressMapsRaw.enabled === true : true) &&
+    (!dynamic || (provider !== "manual" && (addressMapsRaw as LeadgenNewMapsShape | undefined)?.enabled !== false &&
+      (addressMapsRaw as LeadgenNewMapsShape | undefined)?.jobs?.autocomplete !== false));
   // R2 P5: the base + fills reads are the SHARED m9AddressBase/m9AddressFills
   // helpers (identical precedence to the inline reads they replace), so this
   // renderer and the exported leadgenAddressAnswerFields the answer space now
@@ -4420,7 +4436,8 @@ function renderAddressFieldSet(
   // composite input, same semantics as the legacy renderer's one field.
   if (specs.length === 1 && specs[0]!.field === "full_address") {
     const f = specs[0]!;
-    const placeholder = f.label ?? "Start typing your address…";
+    const placeholder = (ctx?.picture_branding !== undefined ? propStr(node, "placeholder") : undefined) ??
+      f.label ?? "Start typing your address…";
     // P8-1 fix-round-3 H2 (owner A.1 #6 "the mapping of what is auto-filled
     // per field should definately be an option... but not in this poor
     // way"): honour THIS row's own authored mode, exactly as the composite
@@ -4593,7 +4610,7 @@ function renderAddressFieldSet(
         : fieldAppearanceStyle(node, design);
       const input =
         `<input class="lg-input" type="text" data-lg-input${inputStyleAttr}` +
-        `${isMultiField ? attr("id", fieldId) : ""}${attr("placeholder", label)}${attr("aria-label", label)}` +
+        `${isMultiField ? attr("id", fieldId) : ""}${attr("placeholder", ctx?.picture_branding !== undefined && i === 0 ? propStr(node, "placeholder") ?? label : label)}${attr("aria-label", label)}` +
         (isAutocompleteField ? ` autocomplete="street-address" data-address-autocomplete="true"` : "") +
         formatAttrs +
         (f.required ? " required" : "") +
@@ -4666,6 +4683,22 @@ export function renderAddressAutocompleteQuestion(
 // controls
 // ---------------------------------------------------------------------------
 
+function exactButtonSize(design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx) {
+  if (!ctx?.classic_studio && (ctx?.picture_branding !== undefined || ctx?.classic_studio === false)) {
+    return readComponentPx(design);
+  }
+}
+
+// A saved copy of the theme's size step otherwise flattens an exact height
+// back to the preset. A different step or custom height remains part-owned.
+function withButtonHeight(node: LeadgenComponentNode, html: string, design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx) {
+  const height = node.design_overrides?.size?.height;
+  const size = ctx?.theme_controls?.button_size;
+  if (typeof height === "string" && exactButtonSize(design, ctx)?.minHeight &&
+    (!size || HEIGHT_PRESET_CSS[height] === THEME_RECORD_BUTTON_SIZE_TO_MIN_HEIGHT[size])) return html;
+  return withPartHeight(node, html);
+}
+
 export function renderContinueButton(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -4690,10 +4723,12 @@ export function renderContinueButton(
     ovColor(node, "buttonText", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_text") ??
     design.primaryButton.color;
+  const radius = exactButtonSize(design, ctx)?.radius;
+  const corners = (ctx?.picture_branding !== undefined || radius || funnelPartShape(design)?.radius) && nodeCornersRadius(node);
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": corners ?? radius }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4783,9 +4818,12 @@ function renderQuestionCard(
     // Picture-free Play requests still identify themselves as the V2 editor.
     const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
     const css = (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
+      (dynamic && / data-lg-picture-(?:width|bleed)=/.test(inner) ? pictureWidthCss : "") +
       (dynamic && inner.includes(" data-lg-picture-desktop=") ? desktopPictureCss : "") +
+      (dynamic && inner.includes("--lg-plan-radius:") ?
+        '[data-lg-dyn="Checkout"][style*="--lg-plan-radius:"] :is([data-l9-plan],[data-l9-preview-plan]){border-radius:var(--lg-plan-radius)!important}' : "") +
       (dynamic && inner.includes('class="lg-card-panel"') ? emptyCardCss : "") +
-      (centered ? centerSectionCss : "");
+      (centered ? (dynamic && ctx.custom_sticky_row ? dynamicCenterSectionCss : centerSectionCss) : "");
     let reserve = "";
     if (centered) {
       const pin = nodes.find(node => node.type === "ContinueButton" && dynOption(node, "stick")?.to === "bottom");
@@ -4826,7 +4864,8 @@ function renderContinueSlot(
 ): string {
   // ctx threads through so the slot control honours the §9.5 Section palette.
   const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
-  const control = withServerAttrs(button, renderContinueButton(button, design, ctx), ctx?.preview, ctx?.classic_studio);
+  const html = withServerAttrs(button, renderContinueButton(button, design, ctx), ctx?.preview, ctx?.classic_studio);
+  const control = exactButtonSize(design, ctx)?.minHeight ? withButtonHeight(button, html, design, ctx) : html;
   // R6 C-26: the Button's "Fine-tune position" (layout.nudge_x / nudge_y) rides the same lone `.lg-el` wrapper as any
   // placed part (`--lg-el-nudge`, neutralized on phones). No nudge → the slot is byte-identical to before.
   const nudge = node === undefined ? undefined : placementNudgeVar(placementOf(node) ?? {});
@@ -6054,7 +6093,10 @@ export function renderComponent(
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
   const markup = withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId));
-  return withPreviewAnswerMedia(raw, withPartHeight(raw, withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio)));
+  const html = withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio);
+  return withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
+    ? withButtonHeight(raw as LeadgenComponentNode, html, design, state?.ctx)
+    : withPartHeight(raw, html));
 }
 
 // R6 M05: Style › Width (design_overrides.size.width) on the parts whose own renderer does not read it. A fixed width
@@ -6086,7 +6128,9 @@ function renderComponentMarkup(
     const id = partId ? partId(raw) : dynPartId(raw, 0);
     const part = withoutOutlineName(raw, { omitEmptyOptions: true });
     const checkout = raw.type === "Checkout" ? state?.ctx?.studio_checkout?.(part) : undefined;
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${checkout ?? dynamicPart.renderServer?.(part) ?? ""}</div>`;
+    const planRadius = raw.type === "Checkout" && state?.ctx?.picture_branding !== undefined
+      ? nodeCornersRadius(raw as LeadgenComponentNode) : undefined;
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}${style({ "--lg-plan-radius": planRadius })}>${checkout ?? dynamicPart.renderServer?.(part) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;
@@ -6160,7 +6204,7 @@ function renderComponentMarkup(
     case "NameFieldsGroup":
       // NameFieldsGroup has no internal_field / single input box — §7 field
       // sizing is not wired here (two labeled sub-inputs, not one field box).
-      return renderNameFieldsGroup(node, design, slot);
+      return renderNameFieldsGroup(node, design, slot, state?.ctx);
     case "DateQuestion":
       return renderDateQuestion(node, design, state?.ctx, slot);
     case "ContinueButton": {
@@ -6223,7 +6267,8 @@ function renderComponentMarkup(
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design));
+      const appearance = appearanceStyleEntries(picture, design);
+      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
     }
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.

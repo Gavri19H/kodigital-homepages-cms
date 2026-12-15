@@ -357,13 +357,20 @@ async function verifyAttemptBuyer(db: D1Database, attempt: PayAttempt, buyer: Aw
   return claimed;
 }
 
+export function payProTestBuyer(offer: DynPaymentOffer, userId: string, unforced: boolean): boolean {
+  const settings = offer.payment_settings;
+  const ids = settings && "test_user_ids" in settings ? settings.test_user_ids : undefined;
+  return offer.mode === "test" && unforced && Array.isArray(ids) &&
+    ids.some(id => typeof id === "string" && id.trim() === userId);
+}
+
 async function ltvAttribution(env: Env, offer: DynPaymentOffer, product: Product, summary?: Summary) {
   const settings = offer.payment_settings;
   if (!summary || !settings?.ltv?.enabled) return;
   try {
     const plan = await resolveOfferPlan(env, offer, product);
     if (!ltvEligible(plan, settings.ltv, settings.plan_source ?? "offer")) return;
-    const publication = await readLtvPublication(settings.ltv.url);
+    const publication = await readLtvPublication(settings.ltv.url, fetch, undefined, offer.forecast);
     if (publication) return buildPayProLtv13Attribution({
       json: publication, plan, purchasedAtMs: Date.now(), currency: summary.currency, chargeCents: summary.totalTodayCents,
     });
@@ -525,10 +532,8 @@ async function mintCheckout(
   if (attempt.status !== "created" && attempt.status !== "failed") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   const settings = offer.payment_settings;
   const paypro = settings?.paypro;
-  const ids = settings && "test_user_ids" in settings ? settings.test_user_ids : undefined;
   const signingKey = await offerKey(c.env, offer, "paypro_signing_key");
-  const testUser = Array.isArray(ids) && ids.some(id => typeof id === "string" && id.trim() === buyer.userId);
-  const secretKey = offer.mode === "test" && unforced && testUser
+  const secretKey = payProTestBuyer(offer, buyer.userId, unforced)
     ? await productOfferKeyGet(db, c.env, offer.id, "paypro_secret_key", offer.mode) : undefined; // C-32: mode key, else shared
   const testMode = !!secretKey;
   const attribution = {

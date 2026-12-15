@@ -187,7 +187,7 @@ it("changes only the format of the selected variable and leaves a typed number u
   expect(open(stat()).control(id, "select").disabled).toBe(true);
 });
 
-it("groups existing and new stat numbers horizontally and preserves the selected stat", () => {
+it("groups existing and new stat numbers horizontally and preserves the selected stat", async () => {
   const node = stat(formats), ui = open(node), id = "content/several-stats";
   expect(PENDING_CONTROLS[base + id]).toBeUndefined();
   expect(ui.control(id, '[data-insp-option="One"]').getAttribute("aria-pressed")).toBe("true");
@@ -199,6 +199,10 @@ it("groups existing and new stat numbers horizontally and preserves the selected
   expect(group.children!.map(c => c.props.number)).toEqual([formats.number, { num: 150 }, { num: 150 }]);
   expect(new Set(group.children!.map(c => c.question_id)).size).toBe(3);
   ui.valid();
+  const { savedParts } = await import("./helpers/catalogue-saved-parts");
+  const drawn = await savedParts([group]);
+  expect(drawn.html).toContain("horizontal");
+  expect(drawn.html.match(/data-lg-dyn="BigNumber"/g)).toHaveLength(3);
   group.props.direction = "diagonal";
   expect(validateSectionContent(ui.content).errors).not.toEqual([]);
   group.props.direction = "horizontal";

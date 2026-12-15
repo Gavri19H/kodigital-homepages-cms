@@ -16,7 +16,7 @@ declare const window: Window & {
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 type Component = LgComponentConfig & {
-  dyn?: { field_appearance?: Appearance; [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
+  dyn?: { live_value?: true; field_appearance?: Appearance; [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
 };
 type UnitRequest = { question_key: string; use(label: string | undefined): void };
 
@@ -24,6 +24,7 @@ const NUMBER = "NumberInputQuestion";
 const COUNTRY = "ready:country";
 const VISITOR_COUNTRY = "ready:visitor_country";
 const fields = new WeakMap<Component, { refresh(): void; unit(): Unit }>();
+const liveValues = new Map<string, () => void>();
 const chosen = new Map<string, string>();
 // Number questions that share one unit choice, by internal field.
 type Member = { labels: Record<Unit, string>; follow?: string; unit(): Unit; apply(unit: Unit, manual: boolean | null): void };
@@ -65,6 +66,26 @@ function emit(name: string, detail: object): void {
   window.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
+// Mirror the visible digits, including an unfinished or unrounded edit. A blank
+// field shows zero here only. The input remains the sole answer and accessible control.
+function liveValue() {
+  const display = element("span");
+  mark(display, "live-value");
+  display.setAttribute("aria-hidden", "true");
+  function paint(values: string[], labels: string[] = []) {
+    display.textContent = "";
+    values.forEach((value, i) => {
+      display.append((i ? " " : "") + (value || "0"));
+      if (labels[i]) {
+        const suffix = element("small");
+        suffix.textContent = " " + labels[i];
+        display.append(suffix);
+      }
+    });
+  }
+  return { display, paint };
+}
+
 function decorate(comp: Component, el: HTMLElement): void {
   if (fields.has(comp)) return;
   const choice = comp.dyn?.[CHOICE_UNITS_KEY];
@@ -75,8 +96,19 @@ function decorate(comp: Component, el: HTMLElement): void {
   const big = comp.dyn?.[L2_KEYS.numberLook]?.look === "big" || (!comp.dyn?.field_appearance?.look && themeBig(input));
   const units = comp.dyn?.[L2_KEYS.units];
   const field = comp.internal_field;
-  if (units && field) mount(comp, input, units, field, big);
-  else if (big) mark(input, "look", "big");
+  if (units && field) return mount(comp, input, units, field, big);
+  if (big) mark(input, "look", "big");
+  if (comp.dyn?.live_value && field) {
+    const { display, paint } = liveValue();
+    (input.closest(".lg-field-box") ?? input).before(display);
+    const update = () => paint([input.value]);
+    const refresh = () => paint([input.value || String(engine.answers()[field] ?? comp.default_answer?.value ?? "")]);
+    input.addEventListener("input", update);
+    input.addEventListener("change", update);
+    liveValues.set(comp.question_key ?? field, update);
+    fields.set(comp, { refresh, unit: () => "a" });
+    refresh();
+  }
 }
 
 function installTextLinkStyle(): void {
@@ -180,6 +212,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   if (big) mark(box, "look", "big");
   row.className = "l2-digits";
   if (toggle) box.append(toggle);
+  const live = comp.dyn?.live_value ? liveValue() : null;
+  if (live) box.append(live.display);
   box.append(row);
   input.after(box);
   input.style.display = "none";
@@ -187,6 +221,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   input.setAttribute("aria-hidden", "true");
 
   let proxies: HTMLInputElement[] = [];
+  let partsShown: string[] = [];
   let lastEdit: { unit: Unit; stored: string; values: string[] } | undefined;
   function refresh(): void {
     const stored = input.value;
@@ -195,6 +230,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     const parts = lastEdit?.unit === current ? lastEdit.values
       : stored.trim() && Number.isFinite(Number(stored)) ? fromStored(units, current, Number(stored)) : [];
     proxies.forEach((proxy, i) => { proxy.value = String(parts[i] ?? ""); });
+    live?.paint(proxies.map(proxy => proxy.value), partsShown);
   }
   function restore(): void {
     if (!input.value) input.value = String(engine.answers()[field] ?? comp.default_answer?.value ?? "");
@@ -206,6 +242,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   row.addEventListener("input", () => {
     control.keep();
     const values = proxies.map(proxy => proxy.value);
+    live?.paint(values, partsShown);
     const unit = control.unit();
     const exact = toExact(units, unit, values.map(Number));
     const stored = roundToStep(exact, Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
@@ -268,7 +305,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     const label = units.height_input === "inches" && unit === "b" ? "in" : labels[unit];
     const split = splitHeight(units) && unit === "b";
     row.textContent = "";
-    proxies = (split ? ["ft", "in"] : [label]).map(part => {
+    partsShown = split ? ["ft", "in"] : [label];
+    proxies = partsShown.map(part => {
       const proxy = element("input");
       proxy.type = "number";
       proxy.step = "any";
@@ -300,6 +338,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   }
 
   fields.set(comp, { refresh: restore, unit: control.unit });
+  // A stepper can change the stored input directly, without a proxy event.
+  if (live) liveValues.set(key, () => { if (input.value !== lastEdit?.stored) refresh(); });
   control.start();
   restore();
 }
@@ -342,6 +382,7 @@ function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field
 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { engine = api; },
+  answer(key) { liveValues.get(key)?.(); },
   decorateComponent: decorate,
   screenEnter(_index, section, el) {
     for (const comp of section.components) fields.get(comp)?.refresh();

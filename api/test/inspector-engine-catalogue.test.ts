@@ -65,10 +65,20 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7 V2 adds a Button pulse period, 20 rank colours and 24 other local overrides.
   // R7 V3 adds 15 chart and loader settings and 9 add-on settings.
   // R7 FB4 adds four optional sheet defaults to the theme.
-  expect(controls).toHaveLength(3595);
+  // WF 35 adds an optional live value above the Number field.
+  // Independent photo tile dimensions.
+  // Optional progress, live number, picture, introduction and auction settings.
+  expect(controls).toHaveLength(3608);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(634);
+  expect(added).toHaveLength(647);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
+    "theme-progress/look/sticky-row-minimum-height", "theme-progress/look/space-above-sticky-row",
+    "theme-progress/look/sticky-row-vertical-padding", "part-number/style/live-value-size",
+    "part-number/style/live-value-colour", "part-number/style/space-above-live-value", "part-number/style/space-below-live-value",
+    "part-picture/style/allow-picture-past-padding", "fn-board/funnel-settings/show-lander-as-a-pop-up-on-dynamic-pages",
+    "scr-traffic-split/settings/use-card-timing-and-slot-filling-on-dynamic-pages",
+    "part-picture-answers/style/exact-tile-width", "part-picture-answers/style/exact-tile-height",
+    "part-number/style/show-live-value-above-the-number-field",
     "theme-popups/pop-up-frame/sheet-font", "theme-popups/pop-up-frame/backdrop-fade",
     "theme-popups/pop-up-frame/sheet-slides-up", "theme-popups/pop-up-frame/sheet-slides-down",
     "part-button/style/disabled-fill", "part-number/style/switch-order", "screen-settings/look/sheet-font",
@@ -163,6 +173,7 @@ function withContentAdditions(control: CatalogueControl): CatalogueControl {
     !/^part-(answer-toast|popup|exit-offer|create-account)\//.test(id) && control.options?.some(o => o.label === "Fade up")
     ? [3, "Fade down"] as const
     : ["part-text/style/weight", "part-trust/style/weight"].includes(id) ? [1, "Light"] as const
+    : /^part-(choice|picture-answers|multi-select|car)\/style\/gap-between-answers$/.test(id) ? [0, "None"] as const
     : id === "part-card/style/inner-space" ? [0, "None"] as const
     : id === "part-slides/style/move-between-slides-with" ? [1, "Progress dashes"] as const : undefined;
   if (choice && control.options && !control.options.some(o => o.label === choice[1])) {

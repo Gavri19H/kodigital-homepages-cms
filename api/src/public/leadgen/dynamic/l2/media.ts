@@ -93,15 +93,26 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
     if (place !== "left" && place !== "right") return issue(issues, "place", "Choose left or right for Yes / No answer media.");
     if (tile_size !== undefined) return issue(issues, "tile_size", "Picture tiles are for Choice answers.");
   }
+  const axes: Pick<PublicAnswerMedia, "tile_width" | "tile_height"> = {};
+  for (const axis of ["tile_width", "tile_height"] as const) {
+    const px = raw[axis];
+    if (px === undefined) continue;
+    if (yesNo || typeof px !== "number" || !Number.isInteger(px) || px < 8 || px > 640) {
+      return issue(issues, axis, "Use a whole picture tile size from 8 to 640 pixels on a choice.");
+    }
+    axes[axis] = px;
+  }
   if (tile_size !== undefined && !isTileSize(tile_size)) {
     return issue(issues, "tile_size", "Choose Small, Medium, Large or Fill the row for the picture tiles.");
   }
-  // Tile size can be the first setting saved on a native picture grid.
-  if ((place !== undefined || tile_size === undefined)
+  // Any tile axis can be the first setting saved. Supply a layout only
+  // in the projection, so clearing the last axis restores the original.
+  const tile = tile_size ?? (axes.tile_width || axes.tile_height ? "fill_row" : undefined);
+  if ((place !== undefined || tile === undefined)
     && place !== "left" && place !== "right" && place !== "top" && place !== "background") {
     return issue(issues, "place", "Choose left, right, top or background for the answer media.");
   }
-  if ((size !== undefined || tile_size === undefined) && !isSize(size)) {
+  if ((size !== undefined || tile === undefined) && !isSize(size)) {
     return issue(issues, "size", "Choose a small, medium, large or extra-large media size.");
   }
   if (bleed !== undefined && bleed !== true) return issue(issues, "bleed", "Turn picture bleed on or clear the setting.");
@@ -154,7 +165,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
     ...(place && { place }),
     ...(size && { size }),
     ...(bleed === true && { bleed }),
-    ...(!side && tile_size && { tile_size }),
+    ...(!side && tile && { tile_size: tile, ...axes }),
   } satisfies PublicAnswerMedia;
   if (Object.keys(projected).length) return { ...layout, items: projected };
   if (grid && choices.some(choice => hasNativeMedia(node.type, choice))) return layout;
@@ -163,7 +174,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
 
 type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: PictureFocus };
 type AnswerPicture = { answer: string; value: string | number | boolean; src: string; alt: string };
-type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; desktop_height_px?: number; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
+type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; extend_to_frame?: true; desktop_height_px?: number; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
 
 function fraction(n: unknown): n is number {
   return typeof n === "number" && n >= 0 && n <= 1;
@@ -247,7 +258,7 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
     issues.push({ path: "", code: "invalid_picture", message: "Choose picture settings or clear them." });
     return undefined;
   }
-  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "desktop_height_px", "shadow", "picture_changes", "per_answer"], "", issues);
+  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "extend_to_frame", "desktop_height_px", "shadow", "picture_changes", "per_answer"], "", issues);
   const picture: Picture = {};
   if (value.desktop_height_px !== undefined) {
     const height = picturePixels({ custom_px: value.desktop_height_px }, {});
@@ -260,6 +271,8 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
     const crop = readCrop(value.crop, issues);
     if (crop) picture.crop = crop;
   }
+  if (value.extend_to_frame === true) picture.extend_to_frame = true;
+  else if (value.extend_to_frame !== undefined) pictureIssue(issues, "extend_to_frame", "Allow the picture past padding or clear the setting.");
   if (value.edge_to_edge === true) picture.edge_to_edge = true;
   else if (value.edge_to_edge !== undefined) {
     issues.push({ path: "edge_to_edge", code: "invalid_picture", message: "Turn edge-to-edge width on or clear the setting." });
@@ -397,7 +410,10 @@ function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<str
       if (picture.crop_to || box.width !== box.height) vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
     }
   }
-  if (picture.edge_to_edge) attrs["data-lg-picture-edge"] = "";
+  if (picture.edge_to_edge) {
+    attrs["data-lg-picture-edge"] = "";
+    if (picture.extend_to_frame) attrs["data-lg-picture-bleed"] = "";
+  }
   if (picture.desktop_height_px) {
     attrs["data-lg-picture-desktop"] = "";
     vars.push(`--lg-picture-desktop-height:${picture.desktop_height_px}px`);
@@ -474,7 +490,8 @@ function usesAnswerMedia(nodes: unknown, tilesOnly = false): boolean {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && typeof node.type === "string" && ANSWER_MEDIA_TYPES.includes(node.type)) {
       const value = dyn[L2_KEYS.media];
-      if ((!tilesOnly || (isRecord(value) && value.tile_size !== undefined)) && readMedia(value, node, [])) return true;
+      const media = readMedia(value, node, []);
+      if (media && (!tilesOnly || media.tile_size !== undefined)) return true;
     }
     return usesAnswerMedia(node.children, tilesOnly);
   });
@@ -512,10 +529,10 @@ function classicChoiceLookCss(): string {
 }
 
 // Only append a part's rules when the script-free canvas renders its settings. classic = the flag-off Studio canvas.
-export function answerMediaPreviewCss(nodes: unknown, classic = false): string {
+export function answerMediaPreviewCss(nodes: unknown, classic = false, theme?: import("../../designs/theme").EffectiveFunnelDesign): string {
   const tiles = usesAnswerMedia(nodes, true);
   return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme));
 }

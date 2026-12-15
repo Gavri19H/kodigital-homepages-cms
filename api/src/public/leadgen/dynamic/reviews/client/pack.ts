@@ -47,7 +47,12 @@ function pickCards(comp: ReviewsPart, host: HTMLElement): void {
     const show = (!rule || conditionMet(rule, answers)) && shown < most;
     if (show) shown++;
     if (comp.props.layout === "carousel" && !show) card.remove();
-    else card.hidden = !show;
+    else {
+      // Inline grid layout overrides the browser's hidden rule. Restore
+      // the layout when a changed answer or shuffle brings this card back.
+      card.hidden = !show;
+      card.style.display = show ? "grid" : "none";
+    }
   });
 }
 

@@ -823,7 +823,7 @@ export function studioRecordsScript(): string {
       var id = panel.getAttribute('data-insp-entry');
       if (own(looks, id)) return;
       var row = panel.querySelector('[data-insp-control="' + id + '/style/look-for-the-whole-funnel"]');
-      if (row) row.hidden = true;
+      if (row && !(inspector.installPartLook && inspector.installPartLook(row, id))) row.hidden = true;
     });
     function partLook(ctx) {
       var id = ctx.controlId.split('/')[0];

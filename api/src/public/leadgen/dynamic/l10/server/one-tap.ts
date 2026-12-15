@@ -5,7 +5,7 @@ import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
-import { checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
+import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
@@ -355,11 +355,13 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
       if (input.verifyOnly) throw denied();
       const selection = await selectProduct(c.env, source, input, fallback);
       if (!attempt || attempt.resultJson === null) {
-        const analytics = {
+        const defaults = {
           ab_variant: checkoutAbVariant(offer.label_settings.ab_variant ?? input.labels.ab_variant),
           funnel_source: checkoutFunnelSource(offer.label_settings, input.labels),
           site_host: new URL(c.req.url).hostname,
         };
+        const analytics = purchaseMetadata(offer, selection.product, "payment",
+          { ...defaults, attempt_id: input.attempt_id, account_user_id: buyer.userId }, defaults);
         const resultJson = JSON.stringify({ previousAttemptId: input.previous_attempt_id, analytics, ...(attempt && { legacy: true }) });
         if (attempt) {
           // Before labels were stored with reservations, a null result could also be a lost charge response.

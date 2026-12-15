@@ -16,7 +16,7 @@
 
 import { defaultFunnelDesign } from "./default-funnel/tokens";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
-import { BANNER_DEFAULT_ID, bannerDefaultDesign } from "./banner-default/tokens";
+import { BANNER_DEFAULT_ID, bannerDefaultDesign, type BannerDefaultDesign } from "./banner-default/tokens";
 
 // A funnel visual design has the shape of the measured default (the token
 // contract every design conforms to). Additional designs added over time
@@ -27,7 +27,7 @@ export type FunnelDesign = DefaultFunnelDesign;
 // is owned by the dedicated banner-default module (banner-default/tokens.ts),
 // which re-references the funnel design's measured `banner` slot verbatim — so
 // this type is still structurally the funnel design's banner group.
-export type BannerDesign = DefaultFunnelDesign["banner"];
+export type BannerDesign = BannerDefaultDesign;
 
 // Registry of available funnel designs keyed by id. `default-funnel` is
 // registered under `default` (the resolver's fallback key) AND under its own
@@ -47,6 +47,13 @@ export const BANNER_DESIGNS: Record<string, BannerDesign> = {
   [defaultFunnelDesign.id]: bannerDefaultDesign,
 };
 
+// The split editor registers this choice separately from the original list.
+// A saved choice resolves by id even outside the editor.
+export const COMPACT_BANNER_ID = "compact";
+const compactBannerDesign: BannerDesign = {
+  ...bannerDefaultDesign, cardPadding: "0.75rem", cardRadius: "10px", logoWidth: "100px", logoHeight: "44px",
+};
+
 // Resolve a funnel visual design by id. Absent OR unknown id → the default
 // funnel design (§14.1 "unknown id → default", same rule as `getLayout`).
 export function getFunnelDesign(id?: string | null): FunnelDesign {
@@ -58,5 +65,6 @@ export function getFunnelDesign(id?: string | null): FunnelDesign {
 // banner sub-design (same fallback rule).
 export function getBannerDesign(id?: string | null): BannerDesign {
   if (id === undefined || id === null || id === "") return bannerDefaultDesign;
+  if (id === COMPACT_BANNER_ID) return compactBannerDesign;
   return BANNER_DESIGNS[id] ?? bannerDefaultDesign;
 }

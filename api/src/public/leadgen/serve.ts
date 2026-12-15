@@ -85,7 +85,7 @@ import {
 import {
   DYN_ANSWER_PAGE_CSS, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
 } from "./designs/theme-dyn";
-import { dynFrameCss } from "./designs/dyn-frame";
+import { customStickyRow, dynFrameCss } from "./designs/dyn-frame";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
@@ -1073,6 +1073,7 @@ export function renderVariantSectionsHtml(
         design_overrides: parseSectionDesignOverrides(rs.section.design_overrides_json),
       };
       if (frame !== null) {
+        ctx.custom_sticky_row = customStickyRow(frame);
         ctx.continue_placement = frame.section_slot.continue_placement;
         ctx.continue_style_role = frame.section_slot.continue_style_role;
       }
@@ -1149,7 +1150,7 @@ export function dynamicPageCss(
   framePacks: readonly string[] = [],
   frameCss = "",
   // C-34: the funnel's own theme_json.dyn (a funnel with no saved theme); the saved theme's values win.
-  funnelDyn?: ThemeDyn,
+  funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
   const packs = packsFor(config, dyn);
@@ -1161,7 +1162,7 @@ export function dynamicPageCss(
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
-    photoCardCss(dyn?.card_look) + answerCardCss(config.sections.flatMap(section => section.components)) +
+    photoCardCss(dyn?.card_look) + answerCardCss(config.sections.flatMap(section => section.components), design) +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
@@ -1172,7 +1173,7 @@ function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
   framePacks: readonly string[] = [],
   frameCss = "",
-  funnelDyn?: ThemeDyn,
+  funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
@@ -1184,10 +1185,30 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
+}
+
+export function openingLander(variant: Pick<ResolvedActivatedFunnel["variant"],
+  "lander_enabled" | "lander_headline" | "lander_subheadline" | "lander_hero_media_url"> & {
+    lander_cta_json: string | Record<string, unknown> | null;
+  }) {
+  if (!variant.lander_enabled) return "";
+  const cta = typeof variant.lander_cta_json === "string" ? parseJsonRecordColumn(variant.lander_cta_json) : variant.lander_cta_json;
+  if (cta?.dynamic_popup !== true) return "";
+  const title = variant.lander_headline?.trim();
+  const sub = variant.lander_subheadline?.trim();
+  const picture = variant.lander_hero_media_url;
+  const image = picture && /^\/media\/[^\s?#]+$/.test(picture) ? picture : "";
+  if (!title && !sub && !image) return "";
+  const label = typeof cta?.label === "string" && cta.label.trim() || "Continue";
+  return '<dialog data-lg-intro aria-label="Introduction" style="border:0;border-radius:1rem;text-align:center;max-width:min(85vw,36rem)">' +
+    (image ? '<img style="max-width:100%" src="' + escapeHtml(image) + '" alt="">' : "") +
+    (title ? "<h1>" + escapeHtml(title) + "</h1>" : "") + (sub ? "<p>" + escapeHtml(sub) + "</p>" : "") +
+    '<form method="dialog"><button type="submit">' + escapeHtml(label) + "</button></form></dialog>" +
+    "<script>document.currentScript.previousElementSibling.showModal()</script>";
 }
 
 // Render the pristine funnel shell (v2.4 03 §3.2): scoped chrome CSS from the
@@ -1320,7 +1341,7 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints) + stuckLayoutResetCss(design.breakpoints), funnelDyn) :
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1348,6 +1369,7 @@ function renderFunnelShell(
     ((composition !== null && followTheme(composition.effectiveTokens)) || dynamicPage
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
+    (dynamicPage ? openingLander(resolved.variant) : "") +
     rootHtml +
     // (b) the inline config the engine parses FIRST (03 §3.5 init).
     `<script type="application/json" id="lg-config">${configJson}</script>` +

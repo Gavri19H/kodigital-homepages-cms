@@ -83,7 +83,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [control("style/gap-between-answers")]: existing("design_overrides.gridGap", "ui-section-studio.ts:1849", {
     forTypes: L2_CHOICE_TYPES,
-    valueMap: choices({ "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
+    valueMap: choices({ None: "0px", "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
   }),
   [control("border")]: existing("design_overrides.border_color", "components/content-schema.ts:565", {
     absentOption: "Theme", valueMap: choices({ Neutral: "neutral", Brand: "brand", Accent: "accent" }),

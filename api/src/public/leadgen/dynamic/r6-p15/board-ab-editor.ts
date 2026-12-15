@@ -1,4 +1,10 @@
+import { embedFn } from "../../../../admin/leadgen/embed-fn";
 import { AB_KINDS } from "./board-ab-model";
+
+export function experimentTools(kind: string, hasArm: boolean) {
+  return { screens: kind === "screens" && hasArm, create: !hasArm,
+    focus: kind === "theme" ? "version-b-uses-theme" : kind === "frame" ? "version-b-uses-page-frame" : null };
+}
 
 // Mounted only in the v2 quote editor. The inspector owns dirty tracking across screens.
 // Each provider names a real record and sends just the changed fields at Save.
@@ -162,10 +168,12 @@ function option(select, value, label) {
   var item = element(select, 'option'); item.value = String(value); item.textContent = label;
 }
 function forEachUnique(values, fn) { Array.from(new Set(values)).forEach(fn); }
+var experimentTools = ${embedFn(experimentTools)};
 function paintKind(slot, value) {
   Object.keys(kinds).forEach(function(key) { slot.buttons[key].setAttribute('aria-pressed', String(value === key)); });
-  slot.screens.hidden = value !== 'screens' || !currentAb || !currentAb.arm;
-  slot.addVersion.hidden = Boolean(currentAb && currentAb.arm);
+  var tools = experimentTools(value, Boolean(currentAb && currentAb.arm));
+  slot.screens.hidden = !tools.screens;
+  slot.addVersion.hidden = !tools.create;
 }
 function showPicture(slot, value) {
   slot.picture.hidden = !value;
@@ -294,7 +302,7 @@ inspector.widget('r6-p15-2', {
       Object.keys(kinds).forEach(function(kind) {
         slot.buttons[kind] = button(slot, kinds[kind], function() {
           slot.kind = kind; paintKind(slot, kind); inspector.onInput(ctx.controlId);
-          var sibling = kind === 'theme' ? 'version-b-uses-theme' : kind === 'frame' ? 'version-b-uses-page-frame' : null;
+          var sibling = experimentTools(kind, Boolean(currentAb && currentAb.arm)).focus;
           var select = sibling && editor.querySelector('[data-insp-control="fn-ab/test/' + sibling + '"] select');
           if (select) select.focus();
         });

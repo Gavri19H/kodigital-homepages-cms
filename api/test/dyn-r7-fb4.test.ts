@@ -91,6 +91,79 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(writes).toHaveLength(1);
     expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
   }
+
+  // The snapshot predates WF 05 goals and WF 17. Keep quote 17's live placements
+  // and overlay the later parts in memory, with their stored props.dyn groups.
+  async function walkFitStyle(section: number, part: object) {
+    const components = [...stored(123).slice(0, 2), part, stored(127).at(-1)];
+    db.prepare("UPDATE leadgen_sections SET content_json=?, continue_mode='button' WHERE id=?")
+      .run(JSON.stringify({ components }), section);
+    const path = "/admin/leadgen/sections/" + id("sections", section);
+    await page.goto("https://studio.test" + path + "/edit?inspector=2&quote_id=17");
+    const select = async () => {
+      await row(2).locator("[data-outline-row]").first().click();
+      await tab("Style");
+      expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+    };
+    await select();
+    const before = stored(section);
+    expect(writes).toEqual([]);
+    return async () => {
+      await page.locator("#lg-section-save").click();
+      const confirm = page.locator("[data-insp-save-all]");
+      await confirm.waitFor();
+      expect(await page.locator("[data-insp-live-text]").innerText()).toBe("Used in 1 live funnel");
+      expect.soft(await page.locator("[data-insp-save-status]").innerText()).toContain("Save for all");
+      expect.soft((await page.locator("body").innerText()).slice(0, 600)).toContain("Unsaved changes");
+      expect(writes).toEqual([]);
+      expect(stored(section)).toEqual(before);
+      const [result] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"), confirm.click(),
+      ]);
+      expect(result.status()).toBe(200);
+      expect(writes).toEqual(["/api" + path]);
+      await select();
+      expect(stored(section).at(-1)).toEqual(before.at(-1));
+      return stored(section)[2]!;
+    };
+  }
+
+  it("WF 17 keeps the citation above Continue after the confirmed live save and reload", async () => {
+    const legal = { type: "LegalNote", question_id: "notice", props: { html: "Citation",
+      dyn: { stick: { to: "bottom" }, text_look: { align: "center" } } } };
+    const confirm = await walkFitStyle(126, legal);
+    const field = control("part-legal/style/position");
+    const position = () => field.locator('[aria-pressed="true"]').innerText();
+    expect(await position()).toBe("At the bottom of the screen");
+    await field.locator('[data-insp-option="After the parts"]').click();
+    const saved = await confirm();
+    expect(saved.props).toEqual({ html: "Citation", dyn: { text_look: { align: "center" } } });
+    expect(await position()).toBe("After the parts");
+  }, 15000);
+
+  it("WF 05 keeps circle list picture sizes and minimum height after the confirmed live save and reload", async () => {
+    const choices = ["Lose weight", "Get firm and toned", "Relieve stress", "Lower biological age", "Improve heart health"]
+      .map(label => { const value = label.toLowerCase().replaceAll(" ", "_"); return { label, value, analytics_id: value }; });
+    const items = Object.fromEntries(choices.map(({ label, value }) => [value, { kind: "picture", media: value + ".png", alt: label }]));
+    const look = { look: "list_circles", no_border: true, shadow: "none", corner_radius: 12, circle_size: 26 };
+    const dyn = { answer_order: { order: "as_listed" }, answer_motion: { picked: "tick_draws" }, choice_look: look,
+      answer_media: { place: "right", size: "xl", bleed: true, items } };
+    const confirm = await walkFitStyle(123, {
+      type: "MultiChoiceCardGroup", question_id: "goals", internal_field: "goals", answer_type: "array", required: true, choices,
+      design_overrides: { size: { height: "large" }, columns: 1 }, props: { choice_text: { align: "left", emphasis: "strong" }, dyn },
+    });
+    const values = { "minimum-answer-height": "96", "side-picture-width": "100", "side-picture-height": "92" };
+    const input = (key: string) => control("part-multi-select/style/" + key).locator("input");
+    for (const [key, value] of Object.entries(values)) {
+      expect(await input(key).inputValue()).toBe("");
+      await input(key).fill(value);
+      await input(key).press("Tab");
+    }
+    const saved = await confirm();
+    expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...look, min_height: 96, picture_width: 100, picture_height: 92 } });
+    for (const [key, value] of Object.entries(values)) expect(await input(key).inputValue()).toBe(value);
+  }, 15000);
+
   it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
     await open(103);
     await row(7).locator("[data-outline-row]").first().click();

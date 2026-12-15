@@ -44,6 +44,25 @@ export const part: EntrySpecPart = {
     [pair]: { kind: "widget", widget: "units", owns: ["props.dyn.units"], covers: [pair, ...Object.keys(rows)], config: { rows } },
     ...std(entry),
     ...switchSettings(control),
+    [control("show-live-value-above-the-number-field")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.live_value", key: "KFB3-I-28", presence: { on: true },
+    },
+    [control("live-value-size")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.field_appearance.live_value_size", key: "KFB3-I-31",
+      number: { min: 8, max: 160, step: 1 }, absentOption: "", pruneEmpty: true,
+    },
+    [control("live-value-colour")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.field_appearance.live_value_colour", key: "KFB3-I-32",
+      colour: "theme-role", absentOption: "Theme: Muted text", pruneEmpty: true,
+    },
+    [control("space-above-live-value")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.field_appearance.live_value_above", key: "KFB3-I-33",
+      number: { min: 0, max: 320, step: 1 }, absentOption: "", pruneEmpty: true,
+    },
+    [control("space-below-live-value")]: {
+      kind: "scalar", owner: "part", path: "props.dyn.field_appearance.live_value_below", key: "KFB3-I-34",
+      number: { min: 0, max: 320, step: 1 }, absentOption: "", pruneEmpty: true,
+    },
     [control("kind-of-answer")]: questionField(control("kind-of-answer"), "kind", ["type", "props.format"]),
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
     [control("shows")]: liveCalculation(control("shows"), "shows"),

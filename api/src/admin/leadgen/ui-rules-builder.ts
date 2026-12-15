@@ -4151,7 +4151,7 @@ export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): strin
 // literals/backticks — L-185 / the layout.ts inline-script constraint). DOM
 // writes use createElement/textContent/setAttribute only (no innerHTML).
 // ---------------------------------------------------------------------------
-function renderRelocatedRulesScript(withVersion: boolean): string {
+export function renderRelocatedRulesScript(withVersion: boolean, allowFallback = false): string {
   // A rule list opened by the link can arrive after the operator has moved on.
   const ignoreDepartedVersion = withVersion
     ? "if (loadingLinkedVersion && currentVariantPub !== boot.default_version_public_id) { return; } "
@@ -4539,7 +4539,7 @@ function renderRelocatedRulesScript(withVersion: boolean): string {
       // without): listed, not selectable, with the reason. F11: "After the
       // offer is shown" opens the Offer's own card, so every Offer is
       // selectable then.
-      var noUrl = !after && offers[i].has_own_click_url === false;
+      var noUrl = !after && offers[i].has_own_click_url === false${allowFallback ? " && !(allowlistedEl.checked && redirectUrlEl.value.trim())" : ""};
       var suffix = sendOnly ? ' (sends the lead only, no card)' : (noUrl ? ' (no URL of its own)' : '');
       var opt = el('option'); opt.value = String(offers[i].id); txt(opt, (offers[i].offer_name || ('#' + offers[i].id)) + suffix);
       if (noUrl || sendOnly) { opt.disabled = true; }
@@ -4557,7 +4557,9 @@ function renderRelocatedRulesScript(withVersion: boolean): string {
   }
   if (timingNowEl) { timingNowEl.addEventListener('change', applyTiming); }
   if (timingAfterEl) { timingAfterEl.addEventListener('change', applyTiming); }
-  function setTypePanel(ruleType) {
+${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect);
+  allowlistedEl.addEventListener('change', populateOfferSelect);
+` : ""}  function setTypePanel(ruleType) {
     var panels = qsa(modal, '[data-lg-frr-type-panel]');
     var i;
     for (i = 0; i < panels.length; i++) { panels[i].hidden = panels[i].getAttribute('data-lg-frr-type-panel') !== ruleType; }
@@ -4587,7 +4589,7 @@ function renderRelocatedRulesScript(withVersion: boolean): string {
     offerEl.value = rule && rule.target_offer_id != null ? String(rule.target_offer_id) : '';
     redirectPctEl.value = rule && rule.redirect_pct != null ? String(rule.redirect_pct) : '';
     redirectUrlEl.value = rule && rule.redirect_url ? rule.redirect_url : '';
-    allowlistedEl.checked = !!(rule && rule.redirect_url_allowlisted);
+    allowlistedEl.checked = !!(rule && rule.redirect_url_allowlisted);${allowFallback ? "\n    populateOfferSelect();" : ""}
     setTypePanel(typeEl.value);
     showModalError('');
 

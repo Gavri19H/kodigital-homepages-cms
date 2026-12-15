@@ -92,6 +92,8 @@ export interface DynPaymentOffer extends Pick<ProductOffer, "id" | "provider" | 
   products: Product[];
   price_lists: PriceList[];
   label_settings: Record<string, string>;
+  purchase_labels?: import("./l8/model").OfferLabel[];
+  forecast?: { cache_seconds: number; timeout_ms: number };
   wallets?: { apple_pay: boolean; google_pay: boolean };
   ab_variant_var?: string;
   payment_settings?: {

@@ -1,5 +1,14 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
+export function pictureJob(recipe: { variation: string; description: string; site: string; style: number; shape: string; background: string },
+  id: string, count: number, index: number, label: string) {
+  // Embedded in the ES5 inspector script.
+  var variant = recipe.variation ? recipe.variation + ": " + label : label;
+  if (Array.from(variant).length > 80) throw new Error("The variation and answer label must fit in 80 characters: " + label);
+  return { site_id: recipe.site, presetId: recipe.style, shape: recipe.shape, background: recipe.background, alt_text: label,
+    set: { id: id, kind: "answers", description: recipe.description, count: count, index: index, variant: variant } };
+}
+
 export const recipeFields = {
   "describe-the-set": "description",
   "one-picture-per-answer-changing-only": "variation",

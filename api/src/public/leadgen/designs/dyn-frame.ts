@@ -1,5 +1,13 @@
 import type { EffectiveFrameConfig } from "./frames";
 import { hasQuestionCardChoice, isFramePixelCount } from "./frames";
+import { readComponentPx, type EffectiveFunnelDesign } from "./theme";
+
+// Stickiness predates custom row geometry. It must not on its own
+// change the grid used by vertically centred sections.
+export function customStickyRow({ progress: p }: EffectiveFrameConfig): boolean {
+  return p.sticky === true && p.style !== "hidden" && (isFramePixelCount(p.row_height_px, 1) ||
+    isFramePixelCount(p.row_margin_top_px, 0) || isFramePixelCount(p.row_padding_px, 0));
+}
 
 // Dynamic pages only (serve.ts dynamicRuntimeTags appends this to the lg-dyn-theme sheet).
 // Classic pages never load that sheet, so their bytes stay unchanged.
@@ -13,6 +21,7 @@ import { hasQuestionCardChoice, isFramePixelCount } from "./frames";
 export function dynFrameCss(
   frame: EffectiveFrameConfig | null | undefined,
   breakpoints: { mobileMax: string; desktopMin: string },
+  design?: EffectiveFunnelDesign,
 ): string {
   if (!frame) return "";
   let css = "";
@@ -31,6 +40,20 @@ export function dynFrameCss(
     if (bare) css += card + "{border:0;padding:0}";
     // The phone already fills the page. Keep the question inset, without painting a second card.
     else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none;background:transparent}}`;
+    // Fixed controls are measured against the section, outside the card's
+    // padding. Keep the content inset for an explicitly sized button theme
+    // in a card frame. An explicit button inset (including zero) wins.
+    if (!bare && design && readComponentPx(design).minHeight) {
+      const [all, horizontal = all] = design.questionCard.paddingMobile.split(" ");
+      const slot = "#lg-funnel-root .lg-frame-slot--card";
+      const direct = '[data-lg-pin="bottom"]:not([data-lg-pin-sizing="inset"])';
+      const delayed = '[data-lg-pin="bottom_after_first"][data-lg-stick-fixed="bottom"]:not([data-lg-pin-sizing="inset"])';
+      const nested = '[data-lg-stick-fixed="bottom"]>.lg-continue[data-l4-width="full"]:not([data-lg-pin])';
+      css += `@media (max-width: ${breakpoints.mobileMax}){${slot}{--lg-pin-card-inset:${horizontal}}` +
+        `${slot} ${direct},${slot} ${delayed},${slot} ${nested}{margin-inline:auto!important;` +
+        "max-width:min(var(--lg-pin-max,100%),max(0px,calc(var(--lg-stick-width,100%) - 2 * var(--lg-pin-inset,var(--lg-pin-card-inset)))))!important}" +
+        `${slot} ${direct},${slot} ${delayed}{left:0!important;right:0!important}}`;
+    }
     if (isFramePixelCount(width, 1)) {
       // The fixed background already spans the viewport, including the space
       // above and below a short screen. The progress strip can be hidden.
@@ -51,6 +74,14 @@ export function dynFrameCss(
     css += `@media (min-width: ${breakpoints.desktopMin}){` +
       `#lg-funnel-root [data-frame-region="progress"]{max-width:${width}px;margin-top:0;padding-top:1rem;` +
       "background:var(--lg-dyn-role-card_background)}}";
+  }
+  if (customStickyRow(frame)) {
+    const { row_height_px: height, row_margin_top_px: margin, row_padding_px: padding } = progress;
+    css += "#lg-funnel-root .lg-frame-progress.lg-frame-progress--sticky{" +
+      (isFramePixelCount(height, 1) ? `min-height:${height}px;align-content:center;box-sizing:border-box;` : "") +
+      (isFramePixelCount(margin, 0) ? `margin-top:${margin}px;` : "") +
+      (isFramePixelCount(padding, 0) ? `padding-block:${padding}px;` : "") +
+      "flex-shrink:0;width:100%}";
   }
   return css;
 }

@@ -8,7 +8,8 @@ import type { DynAdminRoute, DynIssue } from "../registry";
 import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { idSelector, parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import { lookPaths, lookUnitsFor, type LookControl } from "./look-units";
-import { M02_ENTRY_SET, M02_TYPE_MAP, PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+import { M02_ENTRY_SET, PART_LOOK_TYPES, PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+import { defaultVisualProps, type VisualKind } from "../l6/visual-model";
 import { sectionLookKind } from "./section-looks";
 
 declare module "hono" {
@@ -59,13 +60,23 @@ async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[
   return results.map(funnelOf);
 }
 
-// A sample part of this kind, from the first type-map key that names the entry ("Type", "Type:kind", "Type?a.b=v&c").
-export function sampleNode(entry: string): Record<string, unknown> | null {
-  const key = Object.keys(M02_TYPE_MAP).find(item => M02_TYPE_MAP[item] === entry);
+// Use a valid starting shape for compound settings. An empty cycle or
+// scale lacks the nodes or zones required even to validate a style edit.
+export function sampleNode(entry: string, look: Record<string, unknown> = {}): Record<string, unknown> | null {
+  const typeHint = entry === "part-trust" && ("props.dyn.trust_look.badges_look" in look || "props.layout" in look)
+    ? "TrustBar" : undefined;
+  if (entry === "part-contact") return { type: "Stack", question_id: "contact", children: [
+    { type: "NameFieldsGroup", question_id: "name", props: {} },
+    { type: "EmailInputQuestion", question_id: "email", internal_field: "email", props: {} },
+    { type: "PhoneInputQuestion", question_id: "phone", internal_field: "phone", props: {} },
+  ] };
+  if (entry === "part-tick-box") return { type: "TwoButtonYesNo", question_id: "tick", internal_field: "agree",
+    props: { dyn: { tick_box: { must_tick: false } } } };
+  const key = Object.keys(PART_LOOK_TYPES).find(item => PART_LOOK_TYPES[item] === entry && (!typeHint || item === typeHint));
   if (!key) return null;
   const [head, predicates] = key.split("?") as [string, string | undefined];
   const [type, kind] = head.split(":") as [string, string | undefined];
-  const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? { kind } : {} };
+  const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? defaultVisualProps(kind as VisualKind) : {} };
   for (const term of predicates ? predicates.split("&") : []) {
     const [field, value] = term.split("=") as [string, string | undefined];
     const keys = field.split(".");
@@ -115,7 +126,7 @@ export async function lookIssues(entry: string, look: Record<string, unknown>): 
     }
   }
   if (issues.length) return issues;
-  const node = sampleNode(entry);
+  const node = sampleNode(entry, look);
   if (!node) return [{ path: entry, code: "unknown_part_kind", message: "This kind of part has no funnel look." }];
   const { validateSectionContent } = await import("../../components/content-schema");
   const seen = new Set(validateSectionContent({ components: [node] }, "button").errors.map(error => error.path + " " + error.code));

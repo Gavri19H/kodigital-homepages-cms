@@ -377,3 +377,32 @@ describe.skipIf(!hasSnapshot)("fn-routing › Redirect and eligibility follows t
     expect(a.getAttribute("href")).toBe("/admin/leadgen/quotes/" + quote.public_id + "/edit#tab=builder");
   });
 });
+
+describe("Part links and per-part event readouts never edit a screen", () => {
+  const quote = { id: 16, public_id: "lgq_local", quote_name: "Local", funnels: [] };
+  const routes = { "/api/admin/leadgen/quotes/16": quote,
+    "/api/admin/leadgen/dyn/l11/quotes/lgq_local/connectors": { connectors: [], plan: [] } };
+  it.each([
+    ["part-line-chart","Visual","line"], ["part-bars-chart","Visual","bars"], ["part-cycle","Visual","cycle"],
+    ["part-scale","Visual","scale"], ["part-timer","Timer"], ["part-scratch","Stack"],
+    ["part-plan-stages","PlanStages"], ["part-story","Story"], ["part-ring-loader","Visual","ring"],
+    ["part-loading-steps","LoadingSteps"],
+  ] as const)("links %s to this funnel's own panels", async (entry, type, kind = undefined) => {
+    const node = type === "Stack" ? { type: "Stack", question_id: "cover", props: { dyn: { scratch: { cover: "brand_primary" } } } } as LeadgenComponentNode
+      : tileNode(type, kind);
+    if (kind) node.props = { ...node.props, kind };
+    const original = structuredClone(node);
+    const ui = open(node, { public_id: "lgs_new", continue_mode: "button" }, { routes });
+    ui.tab(EVENTS(entry), "Action");
+    await settle();
+    const field = ui.field(EVENTS(entry));
+    expect(field.querySelector("a")?.getAttribute("href")).toBe("/admin/leadgen/quotes/lgq_local/edit#tab=dyn-connectors");
+    if (entry === "part-ring-loader" || entry === "part-loading-steps") {
+      expect(ui.field(entry + "/action/pause-and-ask").querySelector("a")?.getAttribute("href"))
+        .toBe("/admin/leadgen/quotes/lgq_local/edit#tab=dyn-popups");
+    } else expect(field.textContent).toContain("This part sends no events yet.");
+    expect(ui.inspector.collect(node)).toEqual({ record: original, changed: false });
+    expect(ui.inspector.collectOwners()).toEqual([]);
+    expect(ui.write).not.toHaveBeenCalled();
+  });
+});

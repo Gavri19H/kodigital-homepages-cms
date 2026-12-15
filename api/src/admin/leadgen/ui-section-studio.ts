@@ -1313,7 +1313,7 @@ export function studioCanvasDocument(
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
-  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic) +
+  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
     (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles));
   return (
     `<style>${css}</style>` +
@@ -4926,7 +4926,11 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
         dirty = !off;
         renderDirtyIndicator();
       }
-      if (off) { saveAll.hidden = true; cancel.hidden = picker.hidden; }
+      if (off) {
+        if (!saveAll.hidden) { feedback(''); }
+        saveAll.hidden = true;
+        cancel.hidden = picker.hidden;
+      }
     }
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
@@ -5030,6 +5034,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
       if (liveCount && !approved) {
         picker.hidden = true;
         saveAll.hidden = cancel.hidden = false;
+        feedback('Changes are still unsaved. Choose Save for all to update ' + liveText.getAttribute('title') + '.');
         saveAll.focus();
         return false;
       }
@@ -5050,6 +5055,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     });
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
+      feedback('');
       saveAll.hidden = true;
       picker.hidden = cancel.hidden = false;
       choices.firstChild.focus();
@@ -5355,6 +5361,14 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
       var copy = duplicateNode(qid);
       if (copy) { selectComponent(copy.question_id); }
       return copy;
+    },
+    // A full drop in Section settings is a single vertical canvas move, including leaving a shared row.
+    reorderPart: function (qid, target) {
+      var ref = findRef(qid);
+      if (!ref || ref.parent || !Number.isInteger(target) || target < 0 ||
+          target >= ref.list.length || ref.index === target) return false;
+      leaveRow(qid);
+      return moveNodeTo(qid, null, target > ref.index ? target + 1 : target);
     },
     // W3: the outline's move (moveWithin: a swap with the neighbour, one Undo step). Columns places its parts by order.
     move: function (qid, delta) {

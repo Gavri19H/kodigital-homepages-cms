@@ -210,8 +210,10 @@ export async function resolveAuctionRow(
 // 03 §8.5: INTEGER bools → boolean, banner_config_json → parsed. Exported so
 // router.ts maps auction rows through the single canonical mapper.
 export function auctionRowToApi(row: LeadgenAuctionRow): LeadgenAuctionApi {
+  const settings = parseJsonColumn(row.dyn_settings_json ?? null);
   return {
     ...row,
+    ...(isRecord(settings) && settings.dynamic_cards === true && { dynamic_cards: true }),
     mixed_payout_warn: row.mixed_payout_warn !== 0,
     surface_static_bid_offers: row.surface_static_bid_offers !== 0,
     remove_clicked_offers: row.remove_clicked_offers !== 0,
@@ -237,6 +239,7 @@ function auctionRuleRowToApi(row: LeadgenAuctionRuleRow): LeadgenAuctionRuleApi 
 // ---------------------------------------------------------------------------
 
 interface AuctionSettings {
+  dynamic_cards?: boolean;
   auction_type: LeadgenAuctionType;
   banner_design_id: string;
   winner_logic: LeadgenWinnerLogic;
@@ -327,6 +330,7 @@ function buildAuctionSettings(
   intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
   intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1);
 
+  toggleField("dynamic_cards", (n) => (v.dynamic_cards = n === 1));
   toggleField("mixed_payout_warn", (n) => (v.mixed_payout_warn = n));
   toggleField("surface_static_bid_offers", (n) => (v.surface_static_bid_offers = n));
   toggleField("remove_clicked_offers", (n) => (v.remove_clicked_offers = n));
@@ -549,8 +553,8 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
         winner_logic, floor_type, floor_value, mixed_payout_warn, multi_offer, surface_static_bid_offers,
         banner_slots_count, max_carriers_per_offer, max_total_carriers, render_mode, backfill,
         backfill_source_offer_id, backfill_trigger, remove_clicked_offers, removal_scope, timeout_ms,
-        carrier_normalization_version, banner_config_json, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        carrier_normalization_version, banner_config_json, status${value.dynamic_cards ? ", dyn_settings_json" : ""})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${value.dynamic_cards ? ", ?" : ""})`,
   )
     .bind(
       publicId, auctionName, quoteId, funnelId, funnelVariantId, value.auction_type, value.banner_design_id,
@@ -558,6 +562,7 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
       value.banner_slots_count, value.max_carriers_per_offer, value.max_total_carriers, value.render_mode, value.backfill,
       value.backfill_source_offer_id, value.backfill_trigger, value.remove_clicked_offers, value.removal_scope, value.timeout_ms,
       value.carrier_normalization_version, value.banner_config_json, value.status,
+      ...(value.dynamic_cards ? [JSON.stringify({ dynamic_cards: true })] : []),
     )
     .run();
 
@@ -617,6 +622,18 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
 
   const { errors: settingsErrors, value } = buildAuctionSettings(body, rowToSettings(row));
   Object.assign(errors, settingsErrors);
+  // The editor owns only this switch, never the other dynamic settings.
+  let cardSettings: string | null | undefined;
+  if (value.dynamic_cards !== undefined) {
+    const settings = row.dyn_settings_json == null ? {} : parseJsonColumn(row.dyn_settings_json);
+    if (!isRecord(settings)) {
+      errors.dynamic_cards = "Choose whether to use dynamic cards with valid split settings.";
+    } else {
+      if (value.dynamic_cards) settings.dynamic_cards = true;
+      else delete settings.dynamic_cards;
+      cardSettings = Object.keys(settings).length ? JSON.stringify(settings) : null;
+    }
+  }
 
   if (Object.keys(errors).length > 0) {
     return c.json({ error: "Validation failed", fields: errors }, 400);
@@ -642,7 +659,7 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
        winner_logic = ?, floor_type = ?, floor_value = ?, mixed_payout_warn = ?, multi_offer = ?, surface_static_bid_offers = ?,
        banner_slots_count = ?, max_carriers_per_offer = ?, max_total_carriers = ?, render_mode = ?, backfill = ?,
        backfill_source_offer_id = ?, backfill_trigger = ?, remove_clicked_offers = ?, removal_scope = ?, timeout_ms = ?,
-       carrier_normalization_version = COALESCE(?, carrier_normalization_version), banner_config_json = ?, status = ?, updated_at = unixepoch()
+       carrier_normalization_version = COALESCE(?, carrier_normalization_version), banner_config_json = ?, status = ?, ${cardSettings === undefined ? "" : "dyn_settings_json = ?, "}updated_at = unixepoch()
      WHERE id = ?`,
   )
     .bind(
@@ -650,7 +667,7 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
       value.winner_logic, value.floor_type, value.floor_value, value.mixed_payout_warn, value.multi_offer, value.surface_static_bid_offers,
       value.banner_slots_count, value.max_carriers_per_offer, value.max_total_carriers, value.render_mode, value.backfill,
       value.backfill_source_offer_id, value.backfill_trigger, value.remove_clicked_offers, value.removal_scope, value.timeout_ms,
-      bindingVersion, value.banner_config_json, value.status, row.id,
+      bindingVersion, value.banner_config_json, value.status, ...(cardSettings === undefined ? [] : [cardSettings]), row.id,
     );
   if (bindingVersion === null) {
     await update.run();

@@ -168,9 +168,13 @@ it("lists the three live funnels in Used in and asks before Save; Cancel writes 
   // Save asks first, in the catalogue's words, and nothing has been sent.
   expect(ui.el("[data-insp-save-all]").hidden).toBe(false);
   expect(ui.el("[data-insp-save-all]").textContent).toBe("Save for all");
+  const pending = ui.el("[data-insp-save-status]");
+  expect(pending.hidden).toBe(false);
+  for (const text of ["unsaved", "Save for all", "Car", "Home", "Life"]) expect(pending.textContent).toContain(text);
   expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false);
   expect(ui.el("[data-insp-save-cancel]").textContent).toBe("Cancel");
   ui.el("[data-insp-save-cancel]").click();
+  expect(pending.hidden).toBe(true);
   expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
   expect(ui.el("[data-insp-save-cancel]").hidden).toBe(true);
   // Cancel from the copy picker closes it too.
@@ -196,7 +200,9 @@ it("Edit a copy saves the unsaved edits into the copy only, points only this fun
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Only for Home");
   ui.save.click();
+  expect(ui.el("[data-insp-save-status]").hidden).toBe(false);
   ui.el("[data-insp-edit-copy]").click();
+  expect(ui.el("[data-insp-save-status]").hidden).toBe(true);
   const pick = ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes(" · Home · "))!;
   pick.click();
   await vi.waitFor(() => expect(ui.location.href).toContain("/edit?"));

@@ -488,6 +488,55 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     var names = inspector.olderPartNames || {};
     return Object.keys(names).map(function (type) { return { cells: [names[type]] }; });
   });
+  // A list action has a widget slot, not a button caption for the outline toolbar.
+  var orderField = field('section-settings/order-and-timing/parts-in-order-drag-here-or-in-the-outline');
+  var orderSlot = orderField && orderField.querySelector('[data-insp-widget-slot]');
+  function paintOrder() {
+    var studio = inspector.studio;
+    if (!orderSlot || !studio || !studio.reorderPart) return;
+    var section = studio.state();
+    var parts = section && section.content && section.content.components || [];
+    var list = document.createElement('ol');
+    var dragged = null;
+    parts.forEach(function (node, index) {
+      var item = document.createElement('li');
+      var name = (node.props && node.props.dyn && node.props.dyn.name) || typeName(node.type);
+      item.textContent = name + ' ';
+      item.draggable = true;
+      item.addEventListener('dragstart', function (event) {
+        dragged = node.question_id;
+        event.dataTransfer.setData('text/plain', dragged);
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      item.addEventListener('dragend', function () { dragged = null; });
+      item.addEventListener('dragover', function (event) { if (dragged) event.preventDefault(); });
+      item.addEventListener('drop', function (event) {
+        if (!dragged) return;
+        event.preventDefault();
+        studio.reorderPart(dragged, index);
+        dragged = null;
+      });
+      function arrow(delta, label) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline';
+        button.disabled = index + delta < 0 || index + delta >= parts.length;
+        button.textContent = label;
+        button.setAttribute('aria-label', 'Move ' + name + (delta < 0 ? ' up' : ' down'));
+        button.addEventListener('click', function () { studio.reorderPart(node.question_id, index + delta); });
+        item.appendChild(button);
+      }
+      arrow(-1, '↑');
+      arrow(1, '↓');
+      list.appendChild(item);
+    });
+    orderSlot.textContent = '';
+    orderSlot.appendChild(list);
+  }
+  if (orderSlot && inspector.studio) {
+    inspector.studio.on('change', paintOrder);
+    inspector.on('populate', paintOrder);
+  }
   // Section settings › Screen timeline: the open section's parts in order and when each appears (dyn.reveal:
   // one after another at gap_s, default 0.4 s; absent = all at once).
   readout('studio:outline:screen-timeline', function () {

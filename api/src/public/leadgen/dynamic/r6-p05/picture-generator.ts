@@ -10,6 +10,10 @@ export function generatedPictureCrop(width: number, height: number, shape: strin
   return { left: Math.floor((width - w) / 2), top: Math.floor((height - h) / 2), width: w, height: h };
 }
 
+export function pictureOptions(prefs: { make?: string; count?: number; shape?: string }) {
+  return { count: prefs.make === "one" ? 1 : prefs.count || 4, shape: prefs.shape || "16_9" };
+}
+
 // A picture has one media slot, even when several alternatives are generated.
 // Keep the shared upload/library/crop surfaces and apply only the image the author picks.
 export const pictureGeneratorScript = String.raw`
@@ -180,9 +184,9 @@ export const pictureGeneratorScript = String.raw`
       form.hidden = gallery.hidden = !use;
       if (!use) return;
       var current = photoEditor.collect(node).record, prefs = readPath(current, 'props.dyn.picture_ai') || {};
-      var count = prefs.make === 'one' ? 1 : prefs.count || 4;
+      var options = (${embedFn(pictureOptions)})(prefs), count = options.count;
       var shapes = { square: 'Square', '4_3': '4:3', '16_9': '16:9', tall_3_4: 'Tall 3:4' };
-      var session = active = { count: count, target: target, question: node.question_id, shape: prefs.shape || '16_9', estimateRequest: 0 };
+      var session = active = { count: count, target: target, question: node.question_id, shape: options.shape, estimateRequest: 0 };
       summary.textContent = count + (count === 1 ? ' picture' : ' pictures, same person and style') + ' · ' + shapes[session.shape];
       generate.textContent = count === 1 ? 'Create picture' : 'Create ' + count + ' pictures';
       prompt.value = ''; tiles.textContent = ''; resultInfo.textContent = 'No pictures to review.'; cancel.hidden = true;

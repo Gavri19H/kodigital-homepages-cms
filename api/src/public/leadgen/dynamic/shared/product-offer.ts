@@ -12,6 +12,7 @@ export interface Product {
   name?: string;
   kind: "subscription" | "one_time" | "addon";
   regular_cents: number;
+  labels?: { name: string; text: string }[];
   first_cents?: number;
   renews_into?: string;
   trial_days?: number;

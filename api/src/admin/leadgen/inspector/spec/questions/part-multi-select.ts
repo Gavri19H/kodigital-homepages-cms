@@ -110,7 +110,7 @@ const bindings: Record<ControlId, Binding> = {
     absentOption: "Funnel default", valueMap: options({ Square: "sharp", Rounded: "rounded", Pill: "pill" }),
   }),
   [control("style/gap-between-answers")]: existing("design_overrides.gridGap", "ui-section-studio.ts:1849", {
-    valueMap: options({ "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
+    valueMap: options({ None: "0px", "Extra small": spacing.xs, Small: spacing.sm, Medium: spacing.md, Large: spacing.lg, "Extra large": spacing.xl }),
   }),
   ...answerEdges(control, true),
   [control("answer-text")]: existing("props.choice_text.align", "components/content-schema.ts:839", {

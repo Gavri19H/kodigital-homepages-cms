@@ -15,6 +15,7 @@ import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../src/public/leadgen/dynamic/
 import { mediaUrl } from "../src/public/view-models/media-url";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { walkFit } from "./fixtures/prod-config-fixture/r7-render.json";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 ensureDynamicRegistered();
@@ -96,6 +97,7 @@ function draw(node: Part, width: number, answers: Record<string, unknown> = {}, 
   Object.assign(host, { dispatchEvent: (event: Event) => events.push(event.type) });
   function element(name: string) {
     const el = doc.createElement(name);
+    if (name === "div" && node.props.line?.callout) Object.assign(el, { offsetWidth: 116, offsetHeight: 30 });
     if (name === "svg") Object.assign(el, { getBoundingClientRect: () => ({ width: width - 40 }) });
     if (name === "text") Object.assign(el, { getComputedTextLength: () => el.textContent.length * 6 });
     return el;
@@ -237,6 +239,25 @@ it("P4.57 gives literal weights dark grey tags with one unit suffix each", () =>
     for (const tag of tags) expect(tag.querySelector("rect")!.getAttribute("fill")).toBe("#464e57");
   }
 });
+it.each([375, 390, 1280])("Walk-fit 47 keeps four spread month labels clear of the kg tags and end callout at %ipx", width => {
+  const part = fixture(126);
+  part.props = structuredClone(walkFit.line);
+  const { root, at } = draw(part, width);
+  at(2000);
+  const ticks = root.querySelectorAll("text").filter(el => !el.closest("[data-lg-dyn-line-point-bubble]"));
+  expect(ticks.map(el => el.textContent)).toEqual(["Dec", "Jan", "Feb", "Mar"]);
+  const x = ticks.map(el => parseFloat(el.getAttribute("x")!));
+  expect(x[0]).toBeLessThan(10);
+  expect(x[3]).toBeGreaterThan(90);
+  for (let i = 1; i < 4; i++) expect(x[i]! - x[i - 1]!).toBeGreaterThan(25);
+  for (const tick of ticks) expect(tick.getAttribute("visibility")).not.toBe("hidden");
+  const tags = root.querySelectorAll("[data-lg-dyn-line-point-bubble]").map(group => group.querySelector("rect")!);
+  expect(tags).toHaveLength(4);
+  const bottom = Math.max(...tags.map(tag => Number(tag.getAttribute("y")) + Number(tag.getAttribute("height"))));
+  // Reserve the full text ascent and a gap, even when the callout pushes the last two tags down.
+  expect(Number(ticks[3]!.getAttribute("y")) - bottom).toBeGreaterThanOrEqual(18);
+});
+
 it.each(["Dec\nJan\nFeb\nMar", "Dec, Jan, Feb, Mar"])("P4.58 anchors literal ticks %s to the points across dates, overriding the old weeks axis", ticks => {
   const ui = projection();
   ui.edit("content/fixed-bottom-labels", ticks);

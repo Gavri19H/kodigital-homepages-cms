@@ -307,12 +307,17 @@ it("toggles dropdown search in Studio without changing choices, stored value, or
   expect(section()).toEqual([{...node,type:"SearchableDropdownQuestion"}]);
 });
 
-it("ungroups the actual stored Contact without dropping or renaming any answer", () => {
+it("ungroups the actual stored Contact without dropping or renaming any answer", async () => {
   const node=fixture("contact");
   const {field,section}=studio("contact",node);
   expect(section()).toEqual([node]);
   field("content/group-tools").querySelectorAll("button").find(b=>b.textContent==="Ungroup")!.click();
   expect(section()).toEqual(node.children);
+  const { savedParts } = await import("./helpers/catalogue-saved-parts");
+  const grouped = await savedParts([node]);
+  const separate = await savedParts(section());
+  expect(separate.html).not.toBe(grouped.html);
+  expect(separate.nodes.map(n=>n.type)).toEqual(node.children!.map(n=>n.type));
 });
 
 it("edits the actual Studio QuestionGrid starter and shows its move and condition rows", () => {

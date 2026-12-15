@@ -13,7 +13,8 @@ function appendStyle(tag: string, rule: string): string {
 }
 
 /** SSR supplies the same media to the visitor, script-free canvas and Play. */
-export function renderAuthoredPicture(node: LeadgenComponentNode, html: string): string {
+export function renderAuthoredPicture(node: LeadgenComponentNode, html: string,
+  appearance?: { "border-radius"?: string; "--lg-field-border"?: string }): string {
   const dyn = node.props?.dyn;
   const media = object(dyn) && object(dyn.media) ? dyn.media : undefined;
   if (node.props?.source !== "auto_logo" && media?.kind === "video" && typeof media.video === "string") {
@@ -32,6 +33,15 @@ export function renderAuthoredPicture(node: LeadgenComponentNode, html: string):
     const src = mediaUrl(node.props.logoMediaId);
     if (src) html = html.replace(/<img\b[^<>]*>/, tag => tag.replace(/ (?:srcset|sizes)="[^"]*"/g, "")
       .replace(/ src="[^"]*"/, ' data-lg-media="moving" src="' + escAttr(src) + '"'));
+  }
+  // Clip on the wrapper as well as the image so video and comparison
+  // replacements keep the same outline. A typed radius takes precedence.
+  const radius = object(dyn) && typeof dyn.picture_radius_px === "number" ? undefined : appearance?.["border-radius"];
+  const border = appearance?.["--lg-field-border"];
+  if (radius || border) {
+    const rule = [radius && "border-radius:" + radius + "!important", border && "border:1px solid " + border,
+      "overflow:hidden", "box-sizing:border-box"].filter(Boolean).join(";");
+    html = html.replace(/^<div\b[^<>]*>/, tag => appendStyle(tag, rule));
   }
   const size = node.design_overrides?.size;
   const edge = object(dyn) && object(dyn.picture) && dyn.picture.edge_to_edge === true;
@@ -52,7 +62,12 @@ export function renderAuthoredPicture(node: LeadgenComponentNode, html: string):
   const fixedHeight = height ? `;height:${height}px;max-height:${height}px` : "";
   const fit = node.props?.image_fit === "contain" || node.props?.source === "auto_logo" ? "contain" : "cover";
   return html.replace(/^<div\b[^<>]*>|<(?:img|video)\b[^<>]*>/g, tag => {
-    if (tag.startsWith("<div")) return appendStyle(tag, box + ";box-sizing:border-box" + fixedHeight);
+    if (tag.startsWith("<div")) {
+      const exact = width && typeof size?.width === "object" && object(dyn) &&
+        object(dyn.picture) && dyn.picture.extend_to_frame === true;
+      if (exact) tag = tag.replace("<div ", `<div data-lg-picture-width="${align ?? "center"}" `);
+      return appendStyle(tag, box + ";box-sizing:border-box" + fixedHeight + (exact ? `;--lg-picture-width:${width}px` : ""));
+    }
     // A fixed height without a width used to shrink the media to a thin strip.
     // Size the media as well as its box. Respect an explicit fit on the image.
     const mediaSize = "display:block;width:100%;max-width:100%;box-sizing:border-box" + fixedHeight;

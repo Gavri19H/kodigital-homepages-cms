@@ -74,6 +74,9 @@ export const bindings: Record<ControlId, Binding> = {
   // The corresponding size widget owns the value for both the chips and number.
   [picture + "/style/exact-width"]: pictureControl("width", "style/exact-width", []),
   [picture + "/style/exact-height"]: pictureControl("height", "style/exact-height", []),
+  [picture + "/style/allow-picture-past-padding"]: {
+    ...imageKey("KR7-Y2-05"), forTypes: ["ImageBlock"], presence: { on: true }, pruneEmpty: true,
+  },
   [picture + "/style/height-on-desktop"]: imageField("props.dyn.picture.desktop_height_px", {
     key: "KR7-Y2-01", forTypes: ["ImageBlock"], absentOption: "", number: { min: 1, max: PICTURE_PX_MAX, step: 1 }, pruneEmpty: true,
   }),
