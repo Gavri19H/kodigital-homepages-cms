@@ -188,6 +188,9 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
     const variants = db.prepare("SELECT * FROM leadgen_funnel_variants ORDER BY id").all() as Funnel["variant"][];
     expect(sections).toHaveLength(130);
     expect(variants).toHaveLength(25);
+    // DateQuestion bounds and defaults resolve against the UTC day of the fixture.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
     const pages: Rendered = new Map();
     for (const variant of variants) {
       const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(variant.funnel_id) as Funnel["funnel"];
@@ -204,6 +207,7 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
     }
     return pages;
   } finally {
+    vi.useRealTimers();
     db.close();
     rmSync(temp, { recursive: true, force: true });
   }
