@@ -55,8 +55,8 @@ function unexpected(id: string): never {
   throw new Error(`Untouched control or widget was read: ${id}`);
 }
 
-it(`accounts for all 65 catalogue rows (${ids.length - pending.length} bound, ${pending.length} pending) and keeps all shared bindings`, () => {
-  expect(ids).toHaveLength(65); // R7 K2 adds Exact answer text size.
+it(`accounts for all 68 catalogue rows (${ids.length - pending.length} bound, ${pending.length} pending) and keeps all shared bindings`, () => {
+  expect(ids).toHaveLength(68); // R7 K2 adds Exact answer text size. LIVEFIX-14 adds card width, height and colour.
   expect(drawn.map(c => c.id)).toEqual(ids);
   const claims = Object.entries(bindings).flatMap(([id, binding]) =>
     binding.kind === "widget" ? [id, ...binding.covers.filter(covered => covered !== id)] : [id]);
@@ -80,7 +80,17 @@ it("uses the registered part paths for every car key, including prerequisites", 
     "K5a-08": "props.dyn.answer_motion.picked", "K5a-10": "props.dyn.answer_motion.wrong",
     "K5a-11": "props.dyn.after_answer.go_to", "K5a-22": "props.dyn.choice_look.car_look",
     "K5b-04": "props.dyn.messages.if_not_answered", "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-01": "props.dyn.choice_look.card_width",
+    "KR7-PART-02": "props.dyn.choice_look.card_height",
+    "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
+  for (const [label, key] of [
+    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+  ] as const) {
+    const controlId = idOf(label);
+    expect(bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [id, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });
   }

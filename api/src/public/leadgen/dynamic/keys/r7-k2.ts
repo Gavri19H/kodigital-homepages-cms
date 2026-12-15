@@ -7,8 +7,8 @@ export const KEYS_R7_K2 = [
     type: "number 8–144 px", owner: "4", status: "new", backs: ["part-text/style/exact-size", "part-trust/style/exact-size"],
   },
   {
-    id: "KR7-K2-02", record: "part-type:QuestionHeadline", path: "props.dyn.title_appearance.size_px",
-    type: "number 8–144 px", owner: "4", status: "new", backs: ["part-headline/style/exact-size"],
+    id: "KR7-K2-02", record: "part", path: "props.dyn.title_appearance.size_px",
+    type: "number 8–144 px", owner: "4", status: "new", backs: ["part-headline/style/exact-size", "part-subheadline/style/exact-size"],
   },
   {
     id: "KR7-K2-03", record: "part-type:BigNumber", path: "props.dyn.highlight_style.number_size_px",

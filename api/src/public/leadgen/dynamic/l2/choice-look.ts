@@ -1,11 +1,13 @@
+import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { escapeHtml } from "../../../../editor/sanitize";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES, L2_VALID_TICK_TYPES, type AnswerMotionSettings } from "./shared/answer-label";
-import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook } from "./shared/choice-look-css";
+import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook as Layout } from "./shared/choice-look-css";
 import { L2_KEYS } from "./shared/types";
 
-export type { ChoiceLook };
+// These options are applied by the page stylesheet, independently of the client layout pack.
+export type ChoiceLook = Layout & { card_width?: number; card_height?: number; card_colour?: FunnelColour };
 
 // Only plain answer buttons drop the subtitle; card answers already show it.
 export const SUBTITLE_TYPES = ["ButtonAnswerGroup"] as const;
@@ -74,6 +76,18 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
     }
   }
   const card = choice && typeof node.type === "string" && readVehicleSource(node.type, node.props) === null;
+  // Outer answer boxes are common to photo grids, lists, vehicle cards and binary buttons.
+  const buttons = choice || (node.type === "TwoButtonYesNo" && !hasTickBox(node));
+  for (const key of ["card_width", "card_height"] as const) {
+    const px = raw[key];
+    if (px === undefined) continue;
+    if (buttons && typeof px === "number" && Number.isInteger(px) && px >= 8 && px <= 640) look[key] = px;
+    else issues.push(invalid(key, "Enter a whole answer card size from 8 to 640 pixels."));
+  }
+  if (raw.card_colour !== undefined) {
+    if (buttons && isFunnelColour(raw.card_colour)) look.card_colour = raw.card_colour;
+    else issues.push(invalid("card_colour", "Choose an answer card colour or clear it."));
+  }
   if (raw.no_border !== undefined) {
     if (card && raw.no_border === true) look.no_border = true;
     else issues.push(invalid("no_border", "Choose None for the card border or clear it."));

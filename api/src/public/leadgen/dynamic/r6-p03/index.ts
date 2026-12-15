@@ -2,13 +2,13 @@ import { leadgenIconSvg } from "../../components/icons.generated";
 import { LEADGEN_FIELD_LEADING_ICONS } from "../../components/content-schema";
 import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import type { DynIssue } from "../registry";
-import type { FieldAppearancePart } from "../shared/field-appearance";
+import { readNumberStyle, type NumberStyle, type FieldAppearancePart } from "../shared/field-appearance";
 import { numberAppearance } from "../l2/shared/number-appearance";
 import { questionPreview } from "./preview";
 import { appearanceCss, fieldLooks, whole, textWeight, numberAppearanceCss, ownIconCss, p03FieldTypes, textInputs as textInputTypes, type Appearance as FieldAppearance } from "./appearance";
 
 // The server emits the live value rules with the resolved design.
-type Appearance = FieldAppearance & {
+type Appearance = FieldAppearance & NumberStyle & {
   live_value_size?: number; live_value_colour?: FunnelColour; live_value_above?: number; live_value_below?: number;
 };
 
@@ -24,7 +24,9 @@ function appearance(raw: unknown, node: Record<string, unknown>, issues: DynIssu
   const result: Appearance = {};
   for (const [key, value] of Object.entries(raw)) {
     const type = String(node.type);
-    if (key === "look") {
+    const digits = (type === "NumberInputQuestion" || type === "NumberRangeQuestion") && readNumberStyle(key, value);
+    if (digits) Object.assign(result, digits);
+    else if (key === "look") {
       const look = fieldLooks.find(item => item === value);
       if (look && (textInputs.includes(type) || (type === "NumberInputQuestion" && (look === "box" || look === "label_above" || look === "underline")))) result.look = look;
       else invalid(key, "Choose a look available for this question.");

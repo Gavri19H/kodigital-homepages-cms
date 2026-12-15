@@ -1,10 +1,11 @@
 import { LEADGEN_ICON_NAMES, leadgenIconSvg } from "../../components/icons.generated";
 import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
-import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance } from "./appearance";
-import { fieldAppearanceGroup, type FieldAppearancePart } from "../shared/field-appearance";
+import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance as FieldProjection } from "./appearance";
+import { fieldAppearanceGroup, readNumberStyle, type NumberStyle, type FieldAppearancePart } from "../shared/field-appearance";
 import { fieldAppearanceP03 } from "../r6-p03";
 
+type ProjectedAppearance = FieldProjection & NumberStyle;
 const fieldQuestionTypes = new Set(["NameFieldsGroup", "ZIPInputQuestion", "AddressAutocompleteQuestion"]);
 const dropdowns = new Set(["DropdownQuestion", "SearchableDropdownQuestion"]);
 const icons: ReadonlySet<string> = new Set(LEADGEN_ICON_NAMES);
@@ -19,7 +20,9 @@ function readField(value: unknown, node: Record<string, unknown>, errors: DynIss
   const car = record(node.props) && node.props.choice_source === "vehicle";
   const result: ProjectedAppearance = {};
   for (const [key, val] of Object.entries(value)) {
-    if (key === "look" && (fieldQuestionTypes.has(type) && ["above", "inside", "box", "underline"].includes(String(val))
+    const digits = type === "CurrencyInputQuestion" && readNumberStyle(key, val);
+    if (digits) Object.assign(result, digits);
+    else if (key === "look" && (fieldQuestionTypes.has(type) && ["above", "inside", "box", "underline"].includes(String(val))
         || type === "CurrencyInputQuestion" && (val === "above" || val === "sign")
         || dropdowns.has(type) && !car && (val === "closed" || val === "arrow")) && typeof val === "string") {
       result.look = val as FieldAppearance["look"];

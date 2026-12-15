@@ -166,6 +166,7 @@ function prepare(node: Data, path: string) {
     props.avatar = { letter: "R" };
     props.store_badges = [{ store: "app_store", score: "4.7" }];
   }
+  if (path === "props.dyn.picture.column_inset") dyn.picture = { column_width: "edge" };
   if (path === "props.dyn.choice_look.order") dyn.choice_look = { look: "stacked" };
   if (path === "props.dyn.choice_look.circle_side" || path === "props.dyn.choice_look.circle_size") dyn.choice_look = { look: "list_circles" };
   if (path.includes("choice_look.picture_")) dyn.choice_look = { look: "picture_right" };

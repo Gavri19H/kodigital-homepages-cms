@@ -85,11 +85,11 @@ function open(node: LeadgenComponentNode) {
   return { client, panel, field: (label: string, tab?: string) => panel.querySelector(`[data-insp-control="${id(label, tab)}"]`)! };
 }
 
-it("accounts for the 80 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
+it("accounts for the 83 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
   const ids = allControlsOf([entry.id]);
   const prefix = entry.id + "/";
   expect(ids).toEqual(controls.map(control => control.id));
-  expect(ids).toHaveLength(80);
+  expect(ids).toHaveLength(83);
   expect(ids).toContain("part-multi-select/style/minimum-answer-height");
   expect(ids).toContain("part-multi-select/style/corner-radius");
   expect(ids).toContain("part-multi-select/style/card-shadow");
@@ -128,7 +128,17 @@ it("matches each contract key to its actual owner and stored path", () => {
     "K5a-10": "props.dyn.answer_motion.wrong", "K5a-11": "props.dyn.after_answer.go_to",
     "K5a-12": "props.dyn.after_answer.then", "K5a-13": "props.dyn.choice_look.look",
     "K5b-04": "props.dyn.messages.if_not_answered", "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-01": "props.dyn.choice_look.card_width",
+    "KR7-PART-02": "props.dyn.choice_look.card_height",
+    "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
+  for (const [label, key] of [
+    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+  ] as const) {
+    const controlId = id(label);
+    expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [key, path] of Object.entries(paths)) expect(ALL_KEYS.find(item => item.id === key), key).toMatchObject({ record: "part", path });
   for (const control of controls) {
     const b = spec.bindings[control.id];

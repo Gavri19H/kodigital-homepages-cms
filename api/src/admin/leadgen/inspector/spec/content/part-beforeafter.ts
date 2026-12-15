@@ -1,7 +1,7 @@
 import { contentField, exactSize, localColour, localWeight, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
-import { beforeAfter, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
+import { beforeAfter, columnSettings, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 import { valueCanvasScript } from "../../../../../public/leadgen/dynamic/r6-p06/preview-values";
@@ -24,6 +24,7 @@ export function answerValueBindings(id: string, owner: "part" | "section", path:
 }
 
 export const bindings: Record<ControlId, Binding> = {
+  ...columnSettings(entry),
   ...std(beforeAfter),
   [entry + "/style/exact-height"]: contentField("30", pixels(1, 2000)),
   [entry + "/style/label-size"]: contentField("31", exactSize),

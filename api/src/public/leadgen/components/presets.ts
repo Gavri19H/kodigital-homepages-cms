@@ -38,7 +38,7 @@ import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
-import { centerSectionCss, dynamicCenterSectionCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
+import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
 import { isPictureRadius, stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
@@ -4819,6 +4819,7 @@ function renderQuestionCard(
     const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
     const css = (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
       (dynamic && / data-lg-picture-(?:width|bleed)=/.test(inner) ? pictureWidthCss : "") +
+      (dynamic && inner.includes(" data-lg-picture-column=") ? columnPictureCss : "") +
       (dynamic && inner.includes(" data-lg-picture-desktop=") ? desktopPictureCss : "") +
       (dynamic && inner.includes("--lg-plan-radius:") ?
         '[data-lg-dyn="Checkout"][style*="--lg-plan-radius:"] :is([data-l9-plan],[data-l9-preview-plan]){border-radius:var(--lg-plan-radius)!important}' : "") +

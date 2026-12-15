@@ -2,7 +2,7 @@ import { liveCalculation, liveText, questionField } from "../../widgets/r6/p03-i
 import { allControlsOf, std } from "../../engine";
 import type { ControlId, ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets";
-import { switchSettings, type EntrySpecPart } from "./shared";
+import { numberSettings, switchSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-number";
@@ -43,6 +43,7 @@ export const part: EntrySpecPart = {
   bindings: {
     [pair]: { kind: "widget", widget: "units", owns: ["props.dyn.units"], covers: [pair, ...Object.keys(rows)], config: { rows } },
     ...std(entry),
+    ...numberSettings(control),
     ...switchSettings(control),
     [control("show-live-value-above-the-number-field")]: {
       kind: "scalar", owner: "part", path: "props.dyn.live_value", key: "KFB3-I-28", presence: { on: true },

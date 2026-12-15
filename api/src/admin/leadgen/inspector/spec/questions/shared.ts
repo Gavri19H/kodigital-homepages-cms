@@ -1,3 +1,4 @@
+import { L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
 import type { Binding, ControlId, ScalarBinding, WidgetBinding } from "../../types";
 
 export interface EntrySpecPart {
@@ -26,10 +27,29 @@ export function vehicleSource(entry: string): WidgetBinding {
   };
 }
 
+export function answerCardSettings(id: (name: string) => string): Record<string, ScalarBinding> {
+  const forTypes = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
+  return {
+    [id("exact-card-width")]: { ...pixelSetting("choice_look.card_width", 8, 640), key: "KR7-PART-01", forTypes },
+    [id("exact-card-height")]: { ...pixelSetting("choice_look.card_height", 8, 640), key: "KR7-PART-02", forTypes },
+    [id("card-colour")]: questionSetting("choice_look.card_colour", {
+      colour: "theme-role", absentOption: "Theme card", key: "KR7-PART-03", forTypes,
+    }),
+  };
+}
+
+export function numberSettings(id: (name: string) => string): Record<string, ScalarBinding> {
+  return {
+    [id("number-size")]: { ...pixelSetting("field_appearance.number_size", 16, 160), key: "KR7-PART-04" },
+    [id("number-colour")]: { ...colourSetting("number_colour"), key: "KR7-PART-05" },
+  };
+}
+
 // The classic border enum has no "None". Keep its three colours at their original path.
 export function answerEdges(id: (name: string) => string, circles: boolean): Record<string, ScalarBinding> {
   const key = "existing:props.dyn.choice_look (dynamic/l2/choice-look.ts)";
   const bindings: Record<string, ScalarBinding> = {
+    ...answerCardSettings(id),
     [id("minimum-answer-height")]: pixelSetting("choice_look.min_height", 24, 320),
     [id("side-picture-width")]: pixelSetting("choice_look.picture_width", 8, 320),
     [id("side-picture-height")]: pixelSetting("choice_look.picture_height", 8, 320),

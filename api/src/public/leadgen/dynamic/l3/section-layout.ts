@@ -61,17 +61,40 @@ const top = activeRoot(`.lg-question-card>${edge}${first}`, `.lg-question-card>.
 const bleed = edge + "[data-lg-picture-bleed]";
 const exact = ".lg-image-block[data-lg-picture-width]";
 const local = ":not(:is(.lg-el-row,.lg-columns,.lg-grid-container,.lg-stack[data-direction=horizontal],[data-lg-slide-track=peek]) *)";
+const frameColumn = ":is(.lg-frame-slot,.lg-preview:not(:has(>.lg-frame-slot)),#lg-funnel-root:not(:has(>.lg-frame-slot)))";
 const picture = `.lg-question-card ${exact}${local}`;
 const inset = "calc(50% - min(50cqi,var(--lg-picture-width) / 2))";
+
+// Exact answer cards may need part of the screen padding to keep their authored
+// gap. Let grid compute the row width, including partial rows and phone overrides.
+// A multi-part row stays within its own cell. Wider grids shrink at the frame.
+export function answerGridWidthCss(root: string): string {
+  const grid = root + local;
+  return `${frameColumn}:has(${grid}){container-type:inline-size}` +
+    `${grid}{width:max-content!important;max-width:100cqi!important;place-self:unsafe center;margin-inline:0!important}`;
+}
 
 // Only full-column pictures can borrow padding. The frame slot (or standalone
 // preview) provides the outer limit. Narrower aligned photos stay at their edge.
 export const pictureWidthCss =
-  `:is(.lg-frame-slot,.lg-preview:not(:has(>.lg-frame-slot)),#lg-funnel-root:not(:has(>.lg-frame-slot))):has(:is(${bleed},${exact})${local}){container-type:inline-size}` +
+  `${frameColumn}:has(:is(${bleed},${exact})${local}){container-type:inline-size}` +
   `${picture}{max-width:100cqi!important;min-width:0;margin-inline:${inset}!important}` +
   `${picture}[data-lg-picture-width=start]{margin-inline:min(0px,${inset}) auto!important}` +
   `${picture}[data-lg-picture-width=end]{margin-inline:auto min(0px,${inset})!important}` +
   `.lg-question-card ${bleed}${local}{width:100cqi!important;max-width:none!important;margin-inline:calc(50% - 50cqi)!important}`;
+
+// Column sizing supersedes a parked width preset or exact value. It is independent
+// of the first-picture layout, which can move the header and progress strip.
+const column = ".lg-image-block[data-lg-picture-column]";
+const fullColumn = '.lg-image-block[data-lg-picture-column="edge"]' + local;
+const sideSpace = "var(--lg-picture-inset,0px)";
+const halfColumn = `max(0px,50cqi - ${sideSpace})`;
+export const columnPictureCss =
+  `${column}{box-sizing:border-box;width:100%!important;max-width:100%!important;min-width:0}` +
+  `${column} > :is(img,video,[data-lg-compare],[data-p06-compare-preview]){width:100%!important;max-width:100%;box-sizing:border-box}` +
+  `${frameColumn}:has(${fullColumn}){container-type:inline-size}` +
+  `${column}[data-lg-picture-column=edge]{width:max(0px,100% - 2 * ${sideSpace})!important;margin-inline:auto!important}` +
+  `.lg-question-card ${fullColumn}{width:calc(2 * ${halfColumn})!important;max-width:none!important;margin-inline:calc(50% - ${halfColumn})!important}`;
 
 const edgeRoot = activeRoot(`.lg-question-card>${edge}`, `.lg-question-card>.lg-el>${edge}`);
 

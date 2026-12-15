@@ -79,10 +79,10 @@ function openSlider(node: LeadgenComponentNode) {
   return { inspector, field, chip };
 }
 
-it("claims the 42 catalogue controls exactly once and documents every pending control", () => {
+it("claims the 44 catalogue controls exactly once and documents every pending control", () => {
   const ids = allControlsOf([entry.id]);
   expect(ids).toEqual(catalogue.map(control => control.id));
-  expect(ids).toHaveLength(42);
+  expect(ids).toHaveLength(44);
   const claims: string[] = [];
   for (const [id, binding] of Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/"))) {
     claims.push(id);
@@ -117,7 +117,16 @@ it("matches the Slider's contract keys and option labels to the real registry an
     "K5b-14": "props.dyn.slider_look.look", "K5b-04": "props.dyn.messages.if_not_answered",
     "K5a-11": "props.dyn.after_answer.go_to", "K5a-12": "props.dyn.after_answer.then",
     "K5a-20": "props.dyn.after_answer.message_valid", "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-04": "props.dyn.field_appearance.number_size",
+    "KR7-PART-05": "props.dyn.field_appearance.number_colour",
   };
+  for (const [label, key] of [
+    ["Number size", "KR7-PART-04"], ["Number colour", "KR7-PART-05"],
+  ] as const) {
+    const controlId = idOf(label);
+    expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [id, path] of Object.entries(paths)) expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });
   for (const control of catalogue) {
     const binding = spec.bindings[control.id];

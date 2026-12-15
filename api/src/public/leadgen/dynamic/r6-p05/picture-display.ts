@@ -44,7 +44,9 @@ export function renderAuthoredPicture(node: LeadgenComponentNode, html: string,
     html = html.replace(/^<div\b[^<>]*>/, tag => appendStyle(tag, rule));
   }
   const size = node.design_overrides?.size;
-  const edge = object(dyn) && object(dyn.picture) && dyn.picture.edge_to_edge === true;
+  const settings = object(dyn) && object(dyn.picture) ? dyn.picture : undefined;
+  // A responsive width parks the exact size. Keep height and fit independent.
+  const edge = settings?.edge_to_edge === true || settings?.column_width === "edge" || settings?.column_width === "content";
   const width = edge ? undefined : picturePixels(size?.width, pictureWidths);
   const height = picturePixels(size?.height, pictureHeights);
   if (!height && !width && !edge && size?.width !== "full") {

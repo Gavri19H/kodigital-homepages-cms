@@ -1,7 +1,7 @@
 import { contentField, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, WidgetBinding } from "../../types";
-import { alignment, picture, imageKey, imageField, imageAlt, imageCorners, mediaPicker, pictureMedia } from "./shared";
+import { alignment, picture, columnSettings, imageKey, imageField, imageAlt, imageCorners, mediaPicker, pictureMedia } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 import { pictureWidthBinding } from "../std/M05";
 import { HEIGHT_OWNS, HEIGHT_WIDGET } from "../std/M04";
@@ -15,6 +15,7 @@ function pictureControl(mode: string, id: string, owns: string[]): WidgetBinding
 }
 
 export const bindings: Record<ControlId, Binding> = {
+  ...columnSettings(entry),
   ...std(picture),
   [picture + "/style/corner-radius"]: contentField("01", pixels(0, 200)),
   [picture + "/content/show"]: pictureControl("show", "content/show", ["props.source", "props.dyn.media"]),

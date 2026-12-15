@@ -231,15 +231,18 @@ const textBox = [
   "props.dyn.text_look.box_strength", "props.dyn.text_look.box_width",
 ] as const;
 
+const pictureColumn = ["props.dyn.picture.column_width", "props.dyn.picture.column_inset"] as const;
+
 // Paths one control stores in more than one place (valueMap.path / clears), per entry. A part holding any of them
 // keeps its own choice for that control. test/r6-M02-looks.test.ts derives these from the bindings and compares.
 // FULL-INT: regenerated from the merged bindings (P06 headline/text, P10 bars, P11 reviews, P12 loading steps joined).
 export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  "part-beforeafter": [pictureColumn],
   "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
   "part-legal": [["props.dyn.stick", "props.dyn.stick.to"]],
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],
-  "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"]],
+  "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"], pictureColumn],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
   "part-story": [["props.story_bars", "props.dyn.show_as"]],
   "part-text": [textBox],

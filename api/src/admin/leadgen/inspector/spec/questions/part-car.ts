@@ -6,7 +6,7 @@ import { L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMap } from "../../widgets/offer-map";
-import { vehicleSource, type EntrySpecPart } from "./shared";
+import { answerCardSettings, vehicleSource, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-car";
@@ -52,6 +52,7 @@ const answerTextTypes = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
 const spacing = getFunnelDesign(null).spacing; // Studio's curatedTokenOptions, ui-section-studio.ts:1849.
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  ...answerCardSettings(control),
   [control("picked-answer-looks")]: questionField(control("picked-answer-looks"), "car-marker", "props.dyn.field_appearance", ["props.selected_marker"]),
   [control("question-label-on-the-page")]: questionField(control("question-label-on-the-page"), "car-label", "props.dyn.choice_look"),
   [control("show-each-answer-s-small-line-under-its-label")]: questionField(control("show-each-answer-s-small-line-under-its-label"), "car-subtitles",

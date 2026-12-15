@@ -55,7 +55,7 @@ function edit(node: LeadgenComponentNode, fields: Record<string, unknown>, live 
 }
 
 it("accounts for every Number catalogue row exactly once and keeps the shared and Units bindings", () => {
-  expect(ids).toHaveLength(77);
+  expect(ids).toHaveLength(79);
   expect(ids).toContain("part-number/style/show-live-value-above-the-number-field");
   expect(ids).toContain("part-number/style/switch-order");
   for (const row of ["underline-weight", "underline-colour", "unit-label-position", "unit-label-size", "unit-label-colour"]) {
@@ -100,7 +100,16 @@ it("matches the Number keys to their registered owners and paths and maps every 
     "K5b-06": "props.dyn.live_line.live_line_under", "K5b-07": "props.dyn.live_line.live_line_look",
     "K5b-08": "props.dyn.live_line.live_line_appears", "K5b-09": "props.dyn.number_look.look",
     "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-04": "props.dyn.field_appearance.number_size",
+    "KR7-PART-05": "props.dyn.field_appearance.number_colour",
   };
+  for (const [label, key] of [
+    ["Number size", "KR7-PART-04"], ["Number colour", "KR7-PART-05"],
+  ] as const) {
+    const controlId = idOf(label);
+    expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [id, path] of Object.entries(paths)) expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });
   for (const control of controls) {
     const binding = spec.bindings[control.id];

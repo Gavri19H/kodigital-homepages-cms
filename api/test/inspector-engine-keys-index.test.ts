@@ -38,6 +38,7 @@ import { KEYS_R6_P16 } from "../src/public/leadgen/dynamic/keys/r6-p16";
 import { KEYS_R6_P17 } from "../src/public/leadgen/dynamic/keys/r6-p17";
 import { KEYS_R7_K2 } from "../src/public/leadgen/dynamic/keys/r7-k2";
 import { KEYS_R7_K5 } from "../src/public/leadgen/dynamic/keys/r7-k5";
+import { KEYS_R7_PARTS } from "../src/public/leadgen/dynamic/keys/r7-parts";
 import { KEYS_R7_Y2 } from "../src/public/leadgen/dynamic/keys/r7-y2";
 import { KEYS_FB3_INPUTS } from "../src/public/leadgen/dynamic/keys/fb3-inputs";
 import { KEYS_FB3_CONTENT } from "../src/public/leadgen/dynamic/keys/fb3-content";
@@ -70,7 +71,10 @@ it("concatenates all eleven lane arrays in lane order, then the R6 and R7 slice 
   ]);
   expect(KEYS_R7_Y2.map(key => key.id)).toEqual(["KR7-Y2-01", "KR7-Y2-02", "KR7-Y2-03", "KR7-Y2-04", "KR7-Y2-05"]);
   expect(KEYS_FB3_VISUALS.map(key => key.id)).toEqual(Array.from({ length: 24 }, (_, i) => "KFB3-V-" + String(i + 1).padStart(2, "0")));
-  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat(), ...KEYS_R7_K2, ...KEYS_R7_K5, ...KEYS_R7_Y2,
+  expect(KEYS_R7_PARTS.map(key => key.id)).toEqual([
+    "KR7-PART-01", "KR7-PART-02", "KR7-PART-03", "KR7-PART-04", "KR7-PART-05", "KR7-PART-06", "KR7-PART-07",
+  ]);
+  expect(ALL_KEYS).toEqual([...lanes.flatMap(([, keys]) => keys), ...r6.flat(), ...KEYS_R7_K2, ...KEYS_R7_K5, ...KEYS_R7_Y2, ...KEYS_R7_PARTS,
     ...KEYS_FB3_INPUTS, ...KEYS_FB3_CONTENT, ...KEYS_FB3_VISUALS]);
 });
 

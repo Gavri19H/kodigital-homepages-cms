@@ -3,7 +3,7 @@ import { FORMAT_DEFS, SLIDER_FORMAT_IDS } from "../../../../../public/leadgen/dy
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import { WIDGET_IDS } from "../../widgets/ids";
-import type { EntrySpecPart } from "./shared";
+import { numberSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-slider";
@@ -32,6 +32,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...std(entry),
+    ...numberSettings(control),
     [control("starts-at")]: questionField(control("starts-at"), "start", ["props.defaultValue", "props.default"]),
     [control("handle-and-icon-colour")]: fieldInk("Theme: Brand"),
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3013", { absentOption: "" }),

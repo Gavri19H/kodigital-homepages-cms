@@ -2,7 +2,7 @@ import { iconColour, questionField, questionTool } from "../../widgets/r6/p04-id
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
 import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
-import type { EntrySpecPart } from "./shared";
+import { numberSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-amount";
@@ -25,6 +25,7 @@ const afterAnswer = control("after-the-answer");
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  ...numberSettings(control),
   [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
   [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.dyn.field_appearance.icon", ["props.icon"]),
   [control("currency-sign")]: questionField(control("currency-sign"), "currency", "props.currency"),
