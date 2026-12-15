@@ -89,10 +89,10 @@ function openStudio(copy = copiedGrid()) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 98 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 101 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(98);
+  expect(ids).toHaveLength(101);
   expect(ids).toContain("part-picture-answers/style/minimum-answer-height");
   expect(ids).toContain("part-picture-answers/style/corner-radius");
   expect(ids).toContain("part-picture-answers/style/card-shadow");
@@ -138,7 +138,17 @@ it("uses registered part keys at their exact paths and assigns cross-record edit
     "KR6-P01-12": "props.dyn.answer_style.band_colour",
     "KFB3-I-29": "props.dyn.answer_media.tile_width", "KFB3-I-30": "props.dyn.answer_media.tile_height",
     "KR7-K2-04": "props.choice_text.size_px",
+    "KR7-PART-01": "props.dyn.choice_look.card_width",
+    "KR7-PART-02": "props.dyn.choice_look.card_height",
+    "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
+  for (const [label, key] of [
+    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+  ] as const) {
+    const controlId = idFor(label);
+    expect(part.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [id, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(key => key.id === id), id).toMatchObject({ record: "part", path });
   }

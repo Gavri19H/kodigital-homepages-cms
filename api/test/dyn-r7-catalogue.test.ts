@@ -76,6 +76,13 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
       deferred.map(r => r.key + (r.option ? " / " + r.option : "")).sort();
   }
   expect(hidden).toEqual([]);
+  // New part controls must produce a drawing under every compatible look.
+  for (const [id, binding] of Object.entries(bindings)) {
+    if (binding.kind !== "scalar" || !(binding.key.startsWith("KR7-PART-") || id === "part-subheadline/style/exact-size")) continue;
+    const group = byId.get(id);
+    expect(group?.length, id).toBeGreaterThan(0);
+    for (const row of group!) expect(["html", "css", "dom"], id + " " + row.key).toContain(row.channel);
+  }
 
   expect(storage).toEqual({
     "quote-area:variables": 3,
@@ -94,13 +101,13 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "theme": 1
   });
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2944, kept: 2944, cases: 9309, otherWidgets: 274 });
+    .toEqual({ checked: 2970, kept: 2970, cases: 9443, otherWidgets: 274 });
   if (!withBrowser) return;
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2944, kept: 2944, drawn: 2175, runtime: 529, cases: 9309, otherWidgets: 274 });
+  }).toEqual({ checked: 2970, kept: 2970, drawn: 2201, runtime: 529, cases: 9443, otherWidgets: 274 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {
@@ -188,7 +195,8 @@ async function checkCatalogue(withBrowser: boolean) {
       const choices = looks ? b.kind === "scalar"
         ? b.valueMap?.filter(v => v.stored !== undefined && v.option !== b.absentOption).map(v => v.option)
         : c.options?.map(o => o.label)
-        : c.id === "part-picture/style/width" ? ["Small", "Edge to edge"] : undefined;
+        : c.id === "part-picture/style/width" ? ["Small", "Edge to edge"]
+        : c.id.endsWith("/style/column-width") ? ["Inside padding", "Edge to edge"] : undefined;
       for (const key of keys) for (const option of choices?.length ? choices : [undefined]) {
         const context = [c.id, key, option].filter(Boolean).join(" ");
         try {

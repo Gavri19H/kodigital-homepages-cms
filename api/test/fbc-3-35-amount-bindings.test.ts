@@ -108,7 +108,7 @@ function openAmount(record: LeadgenComponentNode) {
 
 it("claims every drawn Amount control exactly once and explains each outstanding prerequisite", () => {
   expect(ids).toEqual(drawn.map(control => control.id));
-  expect(ids).toHaveLength(46);
+  expect(ids).toHaveLength(48);
   const claims = Object.entries(bindings).flatMap(([id, binding]) => {
     if (binding.kind !== "widget") return [id];
     expect(inspectorWidgets().some(def => def.id === binding.widget), id).toBe(true);
@@ -140,6 +140,8 @@ it("uses the registered Amount paths and the released copy, rule and section map
     "K5a-21": "props.dyn.answer_motion.valid", "K5a-10": "props.dyn.answer_motion.wrong",
     "K5a-20": "props.dyn.after_answer.message_valid", "K5a-11": "props.dyn.after_answer.go_to",
     "K5a-12": "props.dyn.after_answer.then", "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-04": "props.dyn.field_appearance.number_size",
+    "KR7-PART-05": "props.dyn.field_appearance.number_colour",
   };
   for (const [key, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(def => def.id === key), key).toMatchObject({ record: "part", path });
@@ -147,6 +149,13 @@ it("uses the registered Amount paths and the released copy, rule and section map
   for (const [id, binding] of Object.entries(bindings)) {
     if (binding.kind !== "scalar" || binding.key.startsWith("existing:")) continue;
     expect(ALL_KEYS.find(def => def.id === binding.key), id).toMatchObject({ record: binding.owner, path: binding.path });
+  }
+  for (const [label, key] of [
+    ["Number size", "KR7-PART-04"], ["Number colour", "KR7-PART-05"],
+  ] as const) {
+    const controlId = idFor(label);
+    expect(bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
   const released = [
     ["Show thousands separators while typing", "K5b-30"], ["Text in the box", "K5b-05"],

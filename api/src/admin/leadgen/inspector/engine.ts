@@ -1410,7 +1410,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // Clearing the last scalar leaves no look. Clean up after applying just the
   // edited leaves, so a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    ['choice_look', 'date_look', 'field_appearance'].forEach(function (key) {
+    ['choice_look', 'date_look', 'field_appearance', 'picture'].forEach(function (key) {
       var group = 'props.dyn.' + key;
       if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
       var layout = readPath(record, group);

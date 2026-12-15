@@ -28,6 +28,7 @@ export function titleBindings(id: "part-headline" | "part-subheadline", inherite
     [id + "/content/hide-on-this-screen-the-text-is-kept"]: {
       ...partKey("K2-01", type), forTypes: [type],
     },
+    [id + "/style/exact-size"]: exactTextSize("props.dyn.title_appearance.size_px", [type]),
     [id + "/style/size"]: {
       ...partKey("KR6-P06-01", type), forTypes: [type], absentOption: "Theme",
       valueMap: [
@@ -51,7 +52,6 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "With a line under", stored: true, path: "props.dyn.title_appearance.line" },
     ],
   },
-  "part-headline/style/exact-size": exactTextSize("props.dyn.title_appearance.size_px", ["QuestionHeadline"]),
   "part-headline/style/weight": {
     ...partKey("K6a-03", "QuestionHeadline"), absentOption: "Theme",
     valueMap: [{ option: "Theme", stored: "theme" }, ...weightOptions],

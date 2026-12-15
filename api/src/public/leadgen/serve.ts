@@ -1162,7 +1162,7 @@ export function dynamicPageCss(
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
-    photoCardCss(dyn?.card_look) + answerCardCss(config.sections.flatMap(section => section.components), design) +
+    photoCardCss(dyn?.card_look) + config.sections.map(section => answerCardCss(section.components, design, section.section_public_id, dyn)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +

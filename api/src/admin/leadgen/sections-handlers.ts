@@ -2930,7 +2930,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign) + previewDynRoleCss(nodes, canvasRoles, inspector) +
+      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -2974,7 +2974,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
-      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes), unitDesign) +
+      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes), unitDesign, sectionCtx.preview.theme) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")

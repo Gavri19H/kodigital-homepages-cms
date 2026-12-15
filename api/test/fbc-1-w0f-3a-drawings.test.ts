@@ -50,12 +50,26 @@ describe("shipped catalogue control drawings", () => {
   it("carries the swatch alongside each colour's drawn role, including nested colours", () => {
     const colours = styles.filter(control => control.t === "color");
     expect(colours.map(({ id, drawn, swatch }) => [id, drawn, swatch])).toEqual([
+      ["part-choice/style/card-colour", "Theme card", "#FFFFFF"],
       ["part-choice/style/picked-answer-colour", "Theme: Brand", "#A00101"],
       ["part-choice/style/more-style/icon-colour", "Theme: Brand", "#A00101"],
       ["part-choice/style/more-style/answer-text-colour", "Theme: Text", "#FFFFFF"],
       ["part-button/style/disabled-fill", "Theme", "#F9B3B0"],
       ["part-button/style/colour", "Theme: Button", "#A00101"],
     ]);
+    for (const [id, drawn, swatch] of [
+      ["part-picture-answers/style/card-colour", "Theme card", "#FFFFFF"],
+      ["part-multi-select/style/card-colour", "Theme card", "#FFFFFF"],
+      ["part-yes-no/style/card-colour", "Theme card", "#FFFFFF"],
+      ["part-car/style/card-colour", "Theme card", "#FFFFFF"],
+      ["part-number/style/number-colour", "Theme", "#0F1F3D"],
+      ["part-slider/style/number-colour", "Theme", "#0F1F3D"],
+      ["part-amount/style/number-colour", "Theme", "#0F1F3D"],
+    ] as const) {
+      const entry = CATALOGUE.find(item => item.id === id.split("/")[0])!;
+      expect(flatten(entry.controls).filter(control => control.id === id), id)
+        .toMatchObject([{ t: "color", tab: "Style", drawn, swatch }]);
+    }
   });
 
   it("preserves explicit group open flags and leaves unspecified flags absent", () => {

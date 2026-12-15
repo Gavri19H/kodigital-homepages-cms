@@ -68,10 +68,17 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // WF 35 adds an optional live value above the Number field.
   // Independent photo tile dimensions.
   // Optional progress, live number, picture, introduction and auction settings.
-  expect(controls).toHaveLength(3608);
+  // Independent card, number and column controls, and exact Subheadline size.
+  expect(controls).toHaveLength(3634);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(647);
+  expect(added).toHaveLength(673);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
+    ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
+      ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),
+    "part-picture/style/column-side-space", "part-beforeafter/style/column-side-space",
+    "part-picture/style/column-width", "part-beforeafter/style/column-width", "part-subheadline/style/exact-size",
+    "part-slider/style/number-size", "part-slider/style/number-colour",
+    "part-number/style/number-size", "part-number/style/number-colour", "part-amount/style/number-size", "part-amount/style/number-colour",
     "theme-progress/look/sticky-row-minimum-height", "theme-progress/look/space-above-sticky-row",
     "theme-progress/look/sticky-row-vertical-padding", "part-number/style/live-value-size",
     "part-number/style/live-value-colour", "part-number/style/space-above-live-value", "part-number/style/space-below-live-value",

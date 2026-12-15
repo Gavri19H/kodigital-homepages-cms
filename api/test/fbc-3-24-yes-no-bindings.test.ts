@@ -54,9 +54,9 @@ function pick(node: LeadgenComponentNode, control: string, value: unknown, live 
   return collect(state, spec.bindings, key => key === control ? value : unexpected(key), unexpected);
 }
 
-it("claims all 55 catalogue controls once, including shared widget covers and a dependency for each pending row", () => {
+it("claims all 58 catalogue controls once, including shared widget covers and a dependency for each pending row", () => {
   const ids = allControlsOf([entry.id]);
-  expect(ids).toHaveLength(55);
+  expect(ids).toHaveLength(58);
   expect(ids).toEqual(drawn.map(control => control.id));
   const claims: string[] = [];
   for (const [host, binding] of Object.entries(spec.bindings)) {
@@ -95,7 +95,17 @@ it("matches the contract keys and every bound K scalar to the registered owner a
     "K5a-11": "props.dyn.after_answer.go_to", "K5a-12": "props.dyn.after_answer.then",
     "K5a-13": "props.dyn.choice_look.look", "K5a-17": "props.dyn.choice_look.order",
     "K5b-04": "props.dyn.messages.if_not_answered", "K6a-01": "props.dyn.spacing.space_above_below",
+    "KR7-PART-01": "props.dyn.choice_look.card_width",
+    "KR7-PART-02": "props.dyn.choice_look.card_height",
+    "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
+  for (const [label, key] of [
+    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+  ] as const) {
+    const controlId = id(label);
+    expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
+    expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
+  }
   for (const [key, path] of Object.entries(paths)) {
     expect(ALL_KEYS.find(def => def.id === key), key).toMatchObject({ record: "part", path });
   }

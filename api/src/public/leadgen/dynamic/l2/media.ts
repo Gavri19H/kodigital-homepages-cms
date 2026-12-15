@@ -174,7 +174,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
 
 type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: PictureFocus };
 type AnswerPicture = { answer: string; value: string | number | boolean; src: string; alt: string };
-type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; extend_to_frame?: true; desktop_height_px?: number; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
+type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; extend_to_frame?: true; column_width?: "content" | "edge"; column_inset?: number; desktop_height_px?: number; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
 
 function fraction(n: unknown): n is number {
   return typeof n === "number" && n >= 0 && n <= 1;
@@ -258,7 +258,7 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
     issues.push({ path: "", code: "invalid_picture", message: "Choose picture settings or clear them." });
     return undefined;
   }
-  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "extend_to_frame", "desktop_height_px", "shadow", "picture_changes", "per_answer"], "", issues);
+  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "extend_to_frame", "column_width", "column_inset", "desktop_height_px", "shadow", "picture_changes", "per_answer"], "", issues);
   const picture: Picture = {};
   if (value.desktop_height_px !== undefined) {
     const height = picturePixels({ custom_px: value.desktop_height_px }, {});
@@ -270,6 +270,13 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
   if (value.crop !== undefined) {
     const crop = readCrop(value.crop, issues);
     if (crop) picture.crop = crop;
+  }
+  if (value.column_width === "edge" || value.column_width === "content") picture.column_width = value.column_width;
+  else if (value.column_width !== undefined) pictureIssue(issues, "column_width", "Choose inside padding or edge to edge.");
+  if (value.column_inset !== undefined) {
+    const px = value.column_inset;
+    if (typeof px === "number" && Number.isInteger(px) && px >= 0 && px <= 320) picture.column_inset = px;
+    else pictureIssue(issues, "column_inset", "Enter a whole side space from 0 to 320 pixels.");
   }
   if (value.extend_to_frame === true) picture.extend_to_frame = true;
   else if (value.extend_to_frame !== undefined) pictureIssue(issues, "extend_to_frame", "Allow the picture past padding or clear the setting.");
@@ -410,7 +417,10 @@ function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<str
       if (picture.crop_to || box.width !== box.height) vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
     }
   }
-  if (picture.edge_to_edge) {
+  if (picture.column_width) {
+    attrs["data-lg-picture-column"] = picture.column_width;
+    if (picture.column_width === "edge" && picture.column_inset) vars.push(`--lg-picture-inset:${picture.column_inset}px`);
+  } else if (picture.edge_to_edge) {
     attrs["data-lg-picture-edge"] = "";
     if (picture.extend_to_frame) attrs["data-lg-picture-bleed"] = "";
   }
@@ -529,10 +539,13 @@ function classicChoiceLookCss(): string {
 }
 
 // Only append a part's rules when the script-free canvas renders its settings. classic = the flag-off Studio canvas.
-export function answerMediaPreviewCss(nodes: unknown, classic = false, theme?: import("../../designs/theme").EffectiveFunnelDesign): string {
+export function answerMediaPreviewCss(
+  nodes: unknown, classic = false, theme?: import("../../designs/theme").EffectiveFunnelDesign,
+  themeDyn?: import("../../designs/theme-dyn").ThemeDyn,
+): string {
   const tiles = usesAnswerMedia(nodes, true);
   return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn));
 }

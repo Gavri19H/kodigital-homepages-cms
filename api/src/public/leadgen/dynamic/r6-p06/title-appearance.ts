@@ -26,8 +26,8 @@ function readAppearance(value: unknown, node: Record<string, unknown>, issues: D
       if (typeof field === "string" && Object.hasOwn(sizes, field)) projected.size = field as TitleAppearance["size"];
       else reject(key, "Choose a size available on this title.");
     } else if (key === "size_px") {
-      if (node.type === "QuestionHeadline" && isTextSizePx(field)) projected.size_px = field;
-      else reject(key, "Choose an exact Headline size from 8 to 144 px.");
+      if (isTextSizePx(field)) projected.size_px = field;
+      else reject(key, "Choose an exact title size from 8 to 144 px.");
     } else if (key === "line") {
       if (node.type === "QuestionHeadline" && field === true && !(record(dyn.text_look) && dyn.text_look.look === "band")) projected.line = true;
       else reject(key, "Choose either With a line under or In a band on the headline.");

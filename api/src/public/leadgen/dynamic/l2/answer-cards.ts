@@ -1,9 +1,11 @@
 import { funnelColourCss, isFunnelColour } from "../../designs/colour";
 import { inputCss, switchCss, whole } from "../r6-p03/appearance";
-import { baseTokenForRole, isFunnelTokenRole, type EffectiveFunnelDesign } from "../../designs/theme";
+import { baseTokenForRole, isFunnelTokenRole, readButtonStyle, type EffectiveFunnelDesign } from "../../designs/theme";
+import type { ThemeDyn } from "../../designs/theme-dyn";
 import { defaultFunnelDesign } from "../../designs/default-funnel/tokens";
+import { answerGridWidthCss } from "../l3/section-layout";
 import { isChoiceType } from "./shared/answer-label";
-import { sidePicturePixels } from "./shared/media-markup";
+import { sidePicturePixels, TILE_SIZE_PX } from "./shared/media-markup";
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -53,12 +55,16 @@ function liveValueCss(root: string, look: Record<string, unknown>, design: Effec
 
 // Size and selected_marker predate dynamic option groups. Read the same fields in the
 // public DTO and in Studio, without adding a pack or changing the classic renderer.
-export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = defaultFunnelDesign): string {
+export function answerCardCss(
+  nodes: unknown, theme: EffectiveFunnelDesign = defaultFunnelDesign, sectionId?: string, themeDyn?: ThemeDyn,
+): string {
   if (!Array.isArray(nodes)) return "";
+  // Copied screens can retain the same question ids. The Studio canvas contains a single section.
+  const scope = sectionId ? attr("data-lg-section-id", sectionId) + " " : "";
   let css = "";
   for (const value of nodes) {
     const node = record(value);
-    css += answerCardCss(node.children, theme);
+    css += answerCardCss(node.children, theme, sectionId, themeDyn);
     if (!node.question_id) continue;
     const root = attr("data-component-type", node.type) + attr("data-question-id", node.question_id);
     const design = record(node.design_overrides);
@@ -85,6 +91,20 @@ export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = def
     if (node.type === "EmailInputQuestion" || node.type === "FreeTextQuestion" || node.type === "PhoneInputQuestion") {
       css += inputCss(root, record(dyn.field_appearance));
       continue;
+    }
+    if (node.type === "NumberInputQuestion" || node.type === "CurrencyInputQuestion" || node.type === "NumberRangeQuestion") {
+      // Keep the value separate from unit labels, switch text and the optional readout.
+      // The proxy inputs are rebuilt on every change of unit, including split feet/inches.
+      const field = record(dyn.field_appearance);
+      const size = whole(field.number_size, 16, 160) ? `font-size:${field.number_size}px!important;` : "";
+      const colour = isFunnelColour(field.number_colour) ? `color:${funnelColourCss(field.number_colour)}!important;` : "";
+      if (size || colour) {
+        const digits = node.type === "NumberRangeQuestion"
+          ? `${scope}${root} :is(.lg-range-value,.lg-range-handle-value,.lg-range-from,.lg-range-to)`
+          : `${scope}:is(input${root},${root} input.lg-input,${root} + .l2-number .l2-digits input)`;
+        css += `${digits}{${size}${colour}}`;
+        if (colour) css += `${digits}::placeholder{${colour}opacity:1}`;
+      }
     }
     if (node.type === "NumberInputQuestion") {
       if (dyn.live_value === true) css += liveValueCss(root, record(dyn.field_appearance), theme);
@@ -141,15 +161,23 @@ export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = def
     if (node.type !== "ButtonAnswerGroup" && isFunnelColour(design.buttonBackground)) {
       css += `${button}${picked}{background:var(--lg-answer-bg,${funnelColourCss(design.buttonBackground)})}`;
     }
+    const cardWidth = whole(look.card_width, 8, 640) ? look.card_width : undefined;
+    const cardHeight = whole(look.card_height, 8, 640) ? look.card_height : undefined;
     const media = record(dyn.answer_media);
-    // The preset sizes the border box. An exact tile sizes the photo itself,
-    // including replacement media. Let the button wrap it with its own border.
-    const tileWidth = whole(media.tile_width, 8, 640) ? media.tile_width : undefined;
+    // With independent card dimensions a fixed preset still belongs to the picture.
+    // Otherwise keep the original exact-width wrapping and its content-box border.
+    const sizedCard = cardWidth || cardHeight;
+    const preset = media.tile_size;
+    const pictureWidth = sizedCard && (preset === "small" || preset === "medium" || preset === "large")
+      ? TILE_SIZE_PX[preset] : undefined;
+    const tileWidth = whole(media.tile_width, 8, 640) ? media.tile_width : pictureWidth;
     const tileHeight = whole(media.tile_height, 8, 640) ? media.tile_height : undefined;
     if (look.look !== "picture_right" && (tileWidth || tileHeight)) {
-      const tile = button + ":has(> :is(.lg-card-img,[data-l2-media=picture]))";
+      const tile = (sizedCard ? scope : "") + button + ":has(> :is(.lg-card-img,[data-l2-media=picture]))";
       const image = tile + " > :is(.lg-card-img,[data-l2-media=picture])";
-      if (tileWidth) css += `${tile}{width:${tileWidth}px!important;box-sizing:content-box!important;justify-self:center;max-width:100%}`;
+      if (tileWidth && !sizedCard) css += `${tile}{width:${tileWidth}px!important;box-sizing:content-box!important;justify-self:center;max-width:100%}`;
+      if (cardHeight && !cardWidth && tileWidth) css += `${tile}{width:fit-content!important;justify-self:center;max-width:100%}`;
+      if (sizedCard) css += `${image}{align-self:center;justify-self:center!important}`;
       const size = [tileWidth && `width:${tileWidth}px!important`, tileHeight && `height:${tileHeight}px!important`].filter(Boolean).join(";");
       css += `${image}{${size};max-height:none!important;max-width:100%;flex:none;padding:0;margin:0;box-sizing:border-box}` +
         `${tile} > [data-l2-media=picture] > img{width:100%;height:100%}`;
@@ -171,6 +199,7 @@ export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = def
     const ownSizes: string[] = [];
     const ownMarkers: string[] = [];
     const ownFilled: string[] = [];
+    const ownMarks: string[] = [];
     for (const item of choices) {
       const choice = record(item);
       const style = record(choice.style);
@@ -179,13 +208,39 @@ export function answerCardCss(nodes: unknown, theme: EffectiveFunnelDesign = def
       if (style.size !== undefined) ownSizes.push(selector);
       if (style.selected_marker) ownMarkers.push(selector);
       if (style.selected_marker === "wash") ownFilled.push(selector);
+      if (style.selected_marker === "mark") ownMarks.push(selector);
     }
     const exact = whole(look.min_height, 24, 320) ? look.min_height : undefined;
     const height = exact ?? (size.height === "small" ? 52 : size.height === "medium" ? 68 : size.height === "large" ? 96 : undefined);
-    if (height) {
+    if (height && !cardHeight) {
       const sized = ownSizes.length ? button + `:not(${ownSizes.join(",")})` : button;
       css += `${sized}{box-sizing:border-box;min-height:${height}px!important}`;
       if (exact) css += `${sized}{height:auto!important;padding-block:0!important;white-space:normal;overflow-wrap:anywhere}`;
+    }
+    // Apply the outer dimensions last, including to dynamically populated vehicle slots.
+    // The grid track still caps the width on narrow screens. A fixed height supersedes the minimum.
+    const cardColour = isFunnelColour(look.card_colour) ? funnelColourCss(look.card_colour) : undefined;
+    if (cardWidth || cardHeight || cardColour) {
+      const card = scope + root + " > button:is([data-lg-choice],[data-lg-other-trigger],[data-lg-vslot])";
+      if (cardWidth) css += answerGridWidthCss(scope + root) +
+        `${card}{box-sizing:border-box!important;width:${cardWidth}px!important;min-width:0;max-width:100%;justify-self:center}`;
+      if (cardHeight) css += `${card}{box-sizing:border-box!important;height:${cardHeight}px!important;min-height:0!important;padding-block:0}`;
+      if (cardColour) {
+        // Only a filled selection replaces the surface. A row's own marker overrides
+        // the part, which in turn overrides the theme, including its outline ring.
+        const themeMark = readButtonStyle(theme)?.selected === "mark" ||
+          (node.type === "ImageCardAnswerGrid" && themeDyn?.card_look?.selected_tick === true);
+        const marker = props.selected_marker ?? record(dyn.field_appearance).marker ?? record(dyn.answer_style).picked ??
+          record(dyn.multi_style).picked_look ?? record(dyn.binary_look).picked ?? (themeMark ? "mark" : themeDyn?.motion?.selected);
+        let state = `:not(${picked})`;
+        if (marker === "mark" || marker === "outline" || marker === "tick") {
+          state = ownFilled.length ? `:not(${picked}:is(${ownFilled.join(",")}))` : "";
+        } else if (ownMarks.length) {
+          state = `:is(${state},${ownMarks.join(",")})`;
+        }
+        // Outrank the picture marker and picked-colour pack without changing their shared rules.
+        css += `:is(#lg-funnel-root,.lg-preview) ${card}${state}{background-color:var(--lg-answer-bg,${cardColour})!important}`;
+      }
     }
     if (look.no_border === true) css += `${root}:not(.lg-error) > button[data-lg-choice]:not(${picked}){border:none!important}`;
     const radius = look.corner_radius;

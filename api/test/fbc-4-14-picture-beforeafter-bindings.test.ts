@@ -113,9 +113,20 @@ function press(field: MiniNode, label: string) {
 }
 
 // R7 A5 adds Exact width and Exact height (K6), then Height on desktop (Y2).
-describe.each([[picture, 45], [comparison, 43]] as const)("%s", (entry, count) => {
+// LIVEFIX-14 adds Column width and Column side space to both ImageBlock panels.
+describe.each([[picture, 47], [comparison, 45]] as const)("%s", (entry, count) => {
   it("accounts for the catalogue once, including widget coverage, standard bindings and pending reasons", () => {
     const drawn = leaves(CATALOGUE.find(part => part.id === entry)!.controls);
+    for (const [row, key, path] of [
+      ["column-width", "KR7-PART-06", "props.dyn.picture.column_width"],
+      ["column-side-space", "KR7-PART-07", "props.dyn.picture.column_inset"],
+    ] as const) {
+      const id = entry + "/style/" + row;
+      expect(spec.bindings[id], id).toMatchObject({ kind: "scalar", owner: "part", key, path, forTypes: ["ImageBlock"] });
+      expect(ALL_KEYS.find(def => def.id === key), id).toMatchObject({
+        record: "part-type:ImageBlock", owner: "6b", path, backs: [picture + "/style/" + row, comparison + "/style/" + row],
+      });
+    }
     const claims: string[] = [];
     for (const [id, binding] of Object.entries(spec.bindings)) {
       if (!id.startsWith(entry + "/")) continue;
@@ -126,6 +137,7 @@ describe.each([[picture, 45], [comparison, 43]] as const)("%s", (entry, count) =
       expect(key, id).toBeDefined();
       expect(binding.path, id).toBe(key!.path);
       const imageKey = binding.key === "K6b-12" || binding.key.startsWith("KR6-P05-") || binding.key === "KR7-Y2-01" || binding.key === "KR7-Y2-05"
+        || binding.key === "KR7-PART-06" || binding.key === "KR7-PART-07"
         || /^KFB3-C-(01|3[0-6])$/.test(binding.key);
       expect(key!.record).toBe(imageKey ? "part-type:ImageBlock" : binding.owner);
       if (binding.key === "KR7-Y2-01") expect(id).toBe("part-picture/style/height-on-desktop");

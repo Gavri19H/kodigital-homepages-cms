@@ -14,7 +14,7 @@ import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { dynQuoteAreas, packsFor } from "../src/public/leadgen/dynamic/registry";
 import { lookPaths, lookUnitsFor, type LookControl } from "../src/public/leadgen/dynamic/r6-m02/look-units";
 import {
-  applyPartLooksToContentJson, applyQuotePartLooks, lookEntryOf, M02_LOOK_ENTRIES, M02_LOOK_UNITS, M02_TYPE_MAP,
+  applyPartLooksToContentJson, applyPartLooksToNodes, applyQuotePartLooks, lookEntryOf, M02_LOOK_ENTRIES, M02_LOOK_UNITS, M02_TYPE_MAP,
   PART_LOOKS_AREA, validatePartLooks,
 } from "../src/public/leadgen/dynamic/r6-m02/looks";
 
@@ -96,6 +96,18 @@ describe("M02 binding", () => {
     }
     if (haveSnapshot) expect(checked).toBeGreaterThan(800);
   });
+});
+
+it.each(["part-picture", "part-beforeafter"])("applies column width and side space together for %s", entry => {
+  const dyn = entry === "part-beforeafter" ? { compare: { right: "hero.webp" } } : {};
+  const image = (picture: Record<string, unknown>) => ({ type: "ImageBlock", props: { dyn: { ...dyn, picture } } });
+  const looks = { [entry]: { "props.dyn.picture.column_width": "edge", "props.dyn.picture.column_inset": 17 } };
+  const localWidth = image({ column_width: "content" });
+  const localInset = image({ column_inset: 8 });
+  const applied = applyPartLooksToNodes([image({}), localWidth, localInset], looks);
+  expect(applied[0]).toEqual(image({ column_width: "edge", column_inset: 17 }));
+  expect(applied[1]).toBe(localWidth);
+  expect(applied[2]).toBe(localInset);
 });
 
 describe("M02 storage (quote area part_looks)", () => {

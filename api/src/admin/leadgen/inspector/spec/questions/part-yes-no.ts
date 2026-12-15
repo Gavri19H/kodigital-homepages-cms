@@ -2,7 +2,7 @@ import { ensureDynamicRegistered } from "../../../../../public/leadgen/dynamic";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
-import type { EntrySpecPart } from "./shared";
+import { answerCardSettings, type EntrySpecPart } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
 
 const entry = "part-yes-no";
@@ -31,6 +31,7 @@ const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  ...answerCardSettings(control),
   [control("pre-picked-answer")]: {
     kind: "widget", widget: "r6-p02", config: { use: "default" }, covers: [control("pre-picked-answer")],
     owns: ["props.defaultValue", "props.default"],

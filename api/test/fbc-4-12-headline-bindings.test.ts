@@ -24,7 +24,7 @@ const rows: { id: number; public_id: string; content_json: string }[] =
 const section = rows.find(row => row.id === 3)!;
 const parts = [
   { entry: "part-headline", type: "QuestionHeadline", bind: "section_headline", count: 33, colour: "Theme: Text" },
-  { entry: "part-subheadline", type: "Subheadline", bind: "section_subheadline", count: 29, colour: "Theme: Muted text" },
+  { entry: "part-subheadline", type: "Subheadline", bind: "section_subheadline", count: 30, colour: "Theme: Muted text" },
 ] as const;
 
 function copiedPart(type: string) {
@@ -66,6 +66,10 @@ describe.each(parts)("$entry", ({ entry, type, bind, count, colour }) => {
   it("accounts for each drawn control once and uses the registered records and paths for every new scalar", () => {
     const drawn = controls(CATALOGUE.find(item => item.id === entry)!.controls);
     expect(drawn).toHaveLength(count);
+    const exactSize = entry + "/style/exact-size";
+    expect(spec.bindings[exactSize]).toMatchObject({
+      kind: "scalar", owner: "part", forTypes: [type], key: "KR7-K2-02", path: "props.dyn.title_appearance.size_px",
+    });
     const claimed: string[] = [];
     for (const [id, binding] of Object.entries(spec.bindings)) {
       if (!id.startsWith(entry + "/")) continue;
@@ -73,9 +77,11 @@ describe.each(parts)("$entry", ({ entry, type, bind, count, colour }) => {
       if (binding.kind === "widget") claimed.push(...binding.covers.filter(covered => covered !== id));
       if (binding.kind === "scalar" && !binding.key.startsWith("existing:")) {
         const key = ALL_KEYS.find(def => def.id === binding.key);
-        if (id === "part-headline/style/exact-size") {
-          expect(binding).toMatchObject({ owner: "part", forTypes: ["QuestionHeadline"] });
-          expect(key).toMatchObject({ record: "part-type:QuestionHeadline", path: binding.path, backs: [id] });
+        if (id === exactSize) {
+          expect(key).toMatchObject({
+            record: "part", owner: "4", path: binding.path,
+            backs: ["part-headline/style/exact-size", "part-subheadline/style/exact-size"],
+          });
         } else {
           expect(key, id).toMatchObject({ path: binding.path, record: binding.owner });
         }

@@ -71,6 +71,22 @@ export function statField(id: string): ScalarBinding {
 
 export const picture = "part-picture";
 
+export function columnSettings(entry: string): Record<ControlId, ScalarBinding> {
+  const width = entry + "/style/column-width";
+  const inset = imageKey("KR7-PART-07");
+  return {
+    [width]: {
+      ...imageKey("KR7-PART-06"), absentOption: "Use width setting", pruneEmpty: true,
+      valueMap: [{ option: "Inside padding", stored: "content" }, { option: "Edge to edge", stored: "edge" }],
+      clears: { "Inside padding": [inset.path], "Use width setting": [inset.path] },
+    },
+    [entry + "/style/column-side-space"]: {
+      ...inset, number: { min: 0, max: 320, step: 1 }, absentOption: "", pruneEmpty: true,
+      showIf: { control: width, equals: ["Edge to edge"] },
+    },
+  };
+}
+
 export const beforeAfter = "part-beforeafter";
 
 export const table = "part-table";
