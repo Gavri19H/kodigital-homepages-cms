@@ -3556,7 +3556,7 @@ function validateAddressFields(
     push(
       "invalid_field_prop",
       path,
-      "'Address' is the whole address, so it can't sit beside street, city, state or ZIP. Remove the other fields, or remove 'Address'.",
+      "'Address' is the whole address, so it can't sit beside street, street 2, city, state or ZIP. Remove the other fields, or remove 'Address'.",
     );
   }
   for (let i = 0; i < value.length; i++) {

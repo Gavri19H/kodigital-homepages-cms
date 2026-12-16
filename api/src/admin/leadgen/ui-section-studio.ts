@@ -7507,7 +7507,7 @@ const SECTION_STUDIO_SCRIPT = (
         // Address role → "<Address> — City" style (same inline field-name
         // derivation as internalFieldsOf/refFieldInfo; no mapsConfigOf call).
         if (structuredLabel === null && n.type === 'AddressAutocompleteQuestion') {
-          var slRoles = [['street', 'Street'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP']];${inspector ? "\n          if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { slRoles.push(['street2', 'Street 2']); }" : ""}
+          var slRoles = [['street', 'Street'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP']];${inspector ? "\n          if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { slRoles.splice(1, 0, ['street2', 'Street 2']); }" : ""}
           var slMaps = n.props && n.props.maps;
           var slFills = (slMaps && typeof slMaps === 'object' && slMaps.fills && typeof slMaps.fills === 'object') ? slMaps.fills : {};
           var slBase = (n.internal_field && trimStr(n.internal_field) !== '') ? trimStr(n.internal_field) : (n.question_id || 'address');
@@ -17170,7 +17170,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       var reqEl = rows[i].querySelector('[data-address-field-required]');
       ${editAddressFields ? `var f = JSON.parse(rows[i].addressSpecJson);
       var shown = rows[i].addressShown;
-      if (kindEl.value !== shown.field) { f.field = kindEl.value; }
+      if (kindEl.value !== shown.field) { f.field = kindEl.value;${inspector ? " f.mode = modeEl.value;" : ""} }
       if (modeEl.value !== shown.mode) { f.mode = modeEl.value; }
       if (labEl.value !== shown.label) {
         var label = trimStr(labEl.value);

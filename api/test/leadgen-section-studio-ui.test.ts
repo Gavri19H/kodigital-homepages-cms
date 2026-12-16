@@ -9985,6 +9985,16 @@ describeDb("ticket #12 — Street 2 in the Address part (studio)", () => {
     expect(ed.stored()).toEqual([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }]);
   });
 
+  it("a Street 2 row with no mode, switched to Street, saves mode manual", async () => {
+    // Shown as Manual (Street 2 is never Autofill); saving without a mode would make the live page read Autofill.
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street2" }, { field: "city", mode: "manual" }] });
+    const row = ed.rowEls()[0]!;
+    expect(ed.modeSel(row).value).toBe("manual");
+    ed.kindSel(row).value = "street";
+    ed.kindSel(row).fire("change");
+    expect(ed.stored()).toEqual([{ field: "street", mode: "manual" }, { field: "city", mode: "manual" }]);
+  });
+
   it("classic ?inspector=1 keeps a saved Street 2 row when another box is edited and saved", async () => {
     // The classic fallback stays frozen (X5) and has no Street 2 word, but its collector is lossless.
     // (Checked in a real browser too: the Field box shows blank there and the saved row is unchanged.)

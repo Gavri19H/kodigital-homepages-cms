@@ -438,7 +438,7 @@ describe("M9 address field set", () => {
     // Re-minted for M5: "full_address" rewritten to the operator's own field
     // name ("Address") — pin the new wording, same "can't be combined" claim.
     expect(errAt(section([addr([{ field: "full_address", mode: "manual" }, { field: "zip", mode: "manual" }])]), "invalid_field_prop")?.message).toContain(
-      "is the whole address, so it can't sit beside street, city, state or ZIP",
+      "is the whole address, so it can't sit beside street, street 2, city, state or ZIP",
     );
   });
 
