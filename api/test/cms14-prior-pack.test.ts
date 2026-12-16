@@ -479,6 +479,32 @@ it("A2 refuse (review #285): a State dropdown with no matching option keeps the 
   expect(page.events.filter(({ type, target }) => type === "change" && target === state)).toHaveLength(before);
 });
 
+it("A2 (review #285, Tal): a State dropdown takes the option that lists the full name or the code, ignoring case", async () => {
+  const states = (id: string, choices: { value: string; label: string }[]): LeadgenComponentNode => ({
+    type: "DropdownQuestion", question_id: id, internal_field: "addr_state", answer_type: "enum", props: { label: "State" },
+    choices: choices.map(choice => ({ ...choice, analytics_id: choice.value.toLowerCase().replace(/\W/g, "") })),
+  });
+  // full names: matched on the shown text, with a value that is neither form
+  const named = await open(zipFunnel(newMaps({ state: "addr_state" }), [states("q_s", [
+    { value: "st_ny", label: "New York" }, { value: "st_ca", label: "CALIFORNIA" }])]));
+  named.type(named.box(0, "home_zip"), "90210");
+  await named.settle();
+  expect(named.box(1, "addr_state").value).toBe("st_ca");
+  expect(named.answers()).toMatchObject({ addr_state: "st_ca" });
+  // full names as values
+  const valued = await open(zipFunnel(newMaps({ state: "addr_state" }), [states("q_s", [
+    { value: "New York", label: "New York" }, { value: "California", label: "California" }])]));
+  valued.type(valued.box(0, "home_zip"), "90210");
+  await valued.settle();
+  expect(valued.answers()).toMatchObject({ addr_state: "California" });
+  // codes, lower case
+  const coded = await open(zipFunnel(newMaps({ state: "addr_state" }), [states("q_s", [
+    { value: "ny", label: "NY" }, { value: "ca", label: "CA" }])]));
+  coded.type(coded.box(0, "home_zip"), "90210");
+  await coded.settle();
+  expect(coded.answers()).toMatchObject({ addr_state: "ca" });
+});
+
 it("A2 refuse (review #285): two ZIP parts that fill each other stop after one fill; each records once", async () => {
   const zipOf = (id: string, field: string, other: string): LeadgenComponentNode => ({
     type: "ZIPInputQuestion", question_id: id, internal_field: field, answer_type: "string",
