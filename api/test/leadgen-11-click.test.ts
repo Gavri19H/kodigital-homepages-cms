@@ -77,13 +77,14 @@ class El {
   }
   add(k: El) { k.parent = this; this.kids.push(k); return k; }
   descendants(): El[] { return this.kids.flatMap((k) => [k, ...k.descendants()]); }
-  // [a], [a=v], [a='v'] and :not(<those>), optionally prefixed by a tag name.
+  // [a], [a=v], [a='v'] and any number of :not(<those>), optionally prefixed by a tag name.
   matches(sel: string): boolean {
-    const m = /^([a-z]*)((?:\[[^\]]+\])*)(?::not\((.*)\))?$/.exec(sel);
+    const m = /^([a-z]*)((?:\[[^\]]+\])*)((?::not\([^()]*\))*)$/.exec(sel);
     if (m === null) throw new Error("fake DOM: unsupported selector " + sel);
     if (m[1] !== "" && m[1] !== this.tag) return false;
     for (const a of (m[2] ?? "").match(/\[[^\]]+\]/g) ?? []) if (!this.attr(a)) return false;
-    return m[3] === undefined || !this.matches(m[3]);
+    for (const n of (m[3] ?? "").matchAll(/:not\(([^()]*)\)/g)) if (this.matches(n[1]!)) return false;
+    return true;
   }
   private attr(a: string): boolean {
     const m = /^\[([\w-]+)(?:=(?:'((?:[^'\\]|\\.)*)'|([^\]']*)))?\]$/.exec(a);
@@ -124,18 +125,25 @@ function page(html: string, reserve: Record<number, "empty" | "click"> = {}): Pa
 }
 // A click on `target` bubbles to its wrapper: run the wrapper's own onclick text
 // (what a browser runs) with this = wrapper and event.target = target.
-function clickAt(pg: Page, wrapper: El, target: El): void {
+interface ClickOpts { blocked?: boolean; mods?: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>>; button?: number }
+// Returns what the handler did: the window.open calls and whether it marked the click handled.
+function clickAt(pg: Page, wrapper: El, target: El, o: ClickOpts = {}): { opened: unknown[][]; prevented: boolean } {
   const fn = new Function("event", "CSS", "setTimeout", "window", wrapper.attrs.get("onclick") ?? "");
-  const ev = { target, prevented: false, preventDefault() { ev.prevented = true; } };
+  const ev = { target, button: o.button ?? 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...o.mods, prevented: false, preventDefault() { ev.prevented = true; } };
   const opened: unknown[][] = [];
-  fn.call(wrapper, ev, { escape: cssEscape }, (cb: () => void) => pg.timers.push(cb), { open: (...a: unknown[]) => opened.push(a) });
+  const tab = { opener: "the results page" as unknown };
+  fn.call(wrapper, ev, { escape: cssEscape }, (cb: () => void) => pg.timers.push(cb), { open: (...a: unknown[]) => { opened.push(a); return o.blocked ? null : tab; } });
   const card = target.tag === "a" && target.attrs.has("data-lg-hide-on-click") ? target : null;
-  // A flagged card: the handler opens its own link in a new tab and marks the
-  // click handled, so the page's same-tab card script stands down. Anything else: untouched.
-  expect(opened).toEqual(card ? [[card.attrs.get("href"), "_blank", "noopener"]] : []);
-  expect(ev.prevented).toBe(card !== null);
+  const plain = o.button === undefined && o.mods === undefined;
+  // A flagged card, plain left click: the handler opens its own link in a new
+  // tab and marks the click handled, so the page's same-tab card script stands
+  // down. A modified click or another button: untouched.
+  expect(opened).toEqual(card !== null && plain ? [[card.attrs.get("href"), "_blank"]] : []);
+  expect(ev.prevented).toBe(card !== null && plain && !o.blocked);
+  if (card !== null && plain && !o.blocked) expect(tab.opener).toBeNull(); // the partner tab can't reach back
   expect(target.hidden).toBe(false); // nothing hides before the next task
   pg.timers.splice(0).forEach((t) => t());
+  return { opened, prevented: ev.prevented };
 }
 const click = (pg: Page, card: El) => clickAt(pg, card.parent!, card);
 const visible = (pg: Page) => pg.cards.map((c, i) => (c.hidden ? null : i)).filter((i) => i !== null);
@@ -173,8 +181,8 @@ describe("D1 markup: flag on / off", () => {
     expect(html.match(/<a [^>]*data-lg-hide-on-click="1"/g)).toHaveLength(3);
     // The shortest handler that does all three jobs (hide, show spares, unfilled).
     expect(Buffer.byteLength(HIDE_ON_CLICK)).toBe(SIZE);
-    expect(HIDE_ON_CLICK).not.toMatch(/return false|stopPropagation|["&<]/);
-    expect(HIDE_ON_CLICK).toContain("event.preventDefault();window.open(a.href,'_blank','noopener')");
+    expect(HIDE_ON_CLICK).not.toMatch(/return false|stopPropagation|noopener|["&<]/);
+    expect(HIDE_ON_CLICK).toContain("var w=window.open(a.href,'_blank');if(w){w.opener=null;event.preventDefault();");
   });
 
   it("allow: manual mode cards carry it too", () => {
@@ -283,6 +291,37 @@ describe("D2 the handler on a page of six cards", () => {
     expect(pg.root.attrs.get("data-lg-auction")).toBe("unfilled");
   });
 
+  it("#283 review 2: two clicks (Geico, then State Farm): a Geico spare from another offer never comes back", () => {
+    const html = render([
+      entry("geico", "GEICO", 1),
+      entry("statefarm", "State Farm", 2, "multi_offer"),
+      { ...entry("o2-geico", "GEICO", 3, "backfill"), offer_public_id: "lgo_offer2" },
+      entry("kin", "Kin", 4, "backfill"),
+    ], true).html;
+    const pg = page(html, { 2: "empty", 3: "empty" });
+    expect(pg.cards[2]!.attrs.get("data-lg-company")).toBe(pg.cards[0]!.attrs.get("data-lg-company"));
+    click(pg, pg.cards[0]!); // Geico: State Farm is still visible, no reveal yet
+    expect(visible(pg)).toEqual([1]);
+    click(pg, pg.cards[1]!); // State Farm: nothing left, the spares show, except Geico's
+    expect(visible(pg)).toEqual([3]);
+    expect(pg.cards[2]!.hidden).toBe(true);
+    expect(pg.root.attrs.get("data-lg-auction")).toBe("filled");
+  });
+
+  it("#283 review 7: a blocked popup changes nothing (today's same-tab click runs); Ctrl/Cmd/Shift/Alt and other buttons pass through", () => {
+    const pg = page(render([entry("a", "A Co", 1), entry("b", "B Co", 2, "multi_offer")], true).html);
+    const r = clickAt(pg, pg.wrappers[0]!, pg.cards[0]!, { blocked: true });
+    expect(r).toEqual({ opened: [[pg.cards[0]!.attrs.get("href"), "_blank"]], prevented: false });
+    expect(visible(pg)).toEqual([0, 1]);
+    for (const mods of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) {
+      expect(clickAt(pg, pg.wrappers[0]!, pg.cards[0]!, { mods })).toEqual({ opened: [], prevented: false });
+    }
+    expect(clickAt(pg, pg.wrappers[0]!, pg.cards[0]!, { button: 1 })).toEqual({ opened: [], prevented: false });
+    expect(visible(pg)).toEqual([0, 1]);
+    click(pg, pg.cards[0]!); // a plain click still works afterwards
+    expect(visible(pg)).toEqual([1]);
+  });
+
   it("allow: main and fill wrappers in ONE mount: a click in one hides the same company in the other", () => {
     const main = render([entry("qs-progressive", "Progressive", 1), entry("geico", "GEICO", 2, "multi_offer")], true).html;
     const fill = render([entry("abm-progressive", "Progressive", 3, "backfill"), entry("kin", "Kin", 4, "backfill")], true).html;
@@ -299,7 +338,7 @@ describe("D2 the handler on a page of six cards", () => {
     const plain = page(render([entry("a", "A Co", 1)]).html);
     const fn = new Function("event", "CSS", "setTimeout", "window", HIDE_ON_CLICK);
     const opened: unknown[] = [];
-    fn.call(plain.wrappers[0], { target: plain.cards[0], preventDefault: () => opened.push("prevented") }, { escape: cssEscape }, (cb: () => void) => plain.timers.push(cb), { open: () => opened.push("open") });
+    fn.call(plain.wrappers[0], { target: plain.cards[0], button: 0, preventDefault: () => opened.push("prevented") }, { escape: cssEscape }, (cb: () => void) => plain.timers.push(cb), { open: () => { opened.push("open"); return {}; } });
     expect(opened).toEqual([]);
     plain.timers.splice(0).forEach((t) => t());
     expect(visible(plain)).toEqual([0]);

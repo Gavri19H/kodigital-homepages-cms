@@ -168,10 +168,13 @@ describe("quote-scoped rule fields and auction settings", () => {
     expect(stored()).toEqual({ winner_logic: "highest_bid", dyn_winner_logic: split.dyn_winner_logic, dyn_settings_json: oldSettings });
   });
 
-  it("rejects Split in the built-in winner_logic field on create; a patch ignores winner_logic (#11)", async () => {
+  it("ignores Split in the built-in winner_logic field on create and on patch (#11: winner_logic moved to the shares)", async () => {
     const original = await json("POST", "/auctions", auctionBody, 201);
     const path = "/auctions/" + original.id;
-    expect((await json("POST", "/auctions", { ...auctionBody, winner_logic: "split_pct" }, 400)).fields).toHaveProperty("winner_logic");
+    const second = await json("POST", "/auctions", { ...auctionBody, winner_logic: "split_pct" }, 201);
+    expect(second.winner_logic).toBe("highest_bid");
+    sqlite.prepare("DELETE FROM leadgen_auction_buckets WHERE auction_id = ?").run(second.id);
+    sqlite.prepare("DELETE FROM leadgen_auctions WHERE id = ?").run(second.id);
     // #11 (C3): winner_logic moved to the Bucket shares; a PATCH with only it writes nothing
     await json("PATCH", path, { winner_logic: "split_pct" });
     expect(await json("GET", path)).toEqual(original);

@@ -252,14 +252,16 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
     const { res, json } = await createAuction(env, { auction_name: "My Auction", quote_id: quote.id, auction_type: "dynamic" });
     expect(res.status).toBe(201);
     expect(isPublicId("auction", json.public_id)).toBe(true);
-    expect(json.auction_type).toBe("dynamic");
+    expect(json.auction_type).toBe("static"); // #11 (C3/K2): the type is worked out from the offers; a sent one is ignored
     expect(json.winner_logic).toBe("highest_bid");
     expect(json.floor_type).toBe("percentage_of_max");
     expect(json.floor_value).toBe(10);
     expect(json.mixed_payout_warn).toBe(true); // INTEGER 1 → boolean
   });
 
-  it("POST rejects invalid winner_logic / floor_type / multi_offer / backfill / removal_scope enums", async () => {
+  // #11 (C3, #283 review 11): these settings moved to the Bucket shares, so a
+  // create ignores them, bad values included, exactly as a save does.
+  it("POST ignores the moved winner_logic / floor_type / multi_offer / backfill / removal_scope / auction_type, bad values included", async () => {
     const { env } = newHarness();
     const quote = await createQuote(env);
     for (const [field, bad] of [
@@ -271,7 +273,9 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
       ["auction_type", "hybrid"],
     ] as const) {
       const res = await admin.request(`${API}/auctions`, jsonInit("POST", { auction_name: "A", quote_id: quote.id, [field]: bad }), env);
-      expect(res.status, `${field}=${bad} must 400`).toBe(400);
+      expect(res.status, `${field}=${bad} is ignored`).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body[field], field).not.toBe(bad);
     }
   });
 
@@ -356,10 +360,12 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
   });
 
   it("GET list filters by type + rejects an invalid type filter", async () => {
-    const { env } = newHarness();
+    const { env, sdb } = newHarness();
     const quote = await createQuote(env);
-    await createAuction(env, { auction_name: "S", quote_id: quote.id, auction_type: "static" });
-    await createAuction(env, { auction_name: "D", quote_id: quote.id, auction_type: "dynamic" });
+    await createAuction(env, { auction_name: "S", quote_id: quote.id });
+    const d = await createAuction(env, { auction_name: "D", quote_id: quote.id });
+    // #11 (K2): the stored type follows the offers; set it directly for the filter
+    sdb.prepare("UPDATE leadgen_auctions SET auction_type = 'dynamic' WHERE id = ?").run(d.json.id);
     const staticOnly = await admin.request(`${API}/auctions?type=static`, {}, env);
     const j = (await staticOnly.json()) as { items: unknown[] };
     expect(j.items.length).toBe(1);

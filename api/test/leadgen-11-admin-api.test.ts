@@ -564,6 +564,26 @@ describeDb("#11 C3 — PATCH /auctions/:id", () => {
   });
 });
 
+describeDb("#11 C3 — POST /auctions strips the moved fields like PATCH (#283 review 11)", () => {
+  it("a create with every moved field stores the same row and the same 'Everyone' share as a plain create", async () => {
+    const f = seed();
+    const plain = await newAuction(f, "Plain");
+    const res = await api(f, "POST", "/auctions", {
+      auction_name: "With moved fields", quote_id: f.quoteId,
+      auction_type: "dynamic", winner_logic: "sum_bids", floor_type: "absolute_bid", floor_value: 3, mixed_payout_warn: false,
+      multi_offer: "enabled", surface_static_bid_offers: false, banner_slots_count: 1, max_carriers_per_offer: 1,
+      max_total_carriers: 1, timeout_ms: 100, backfill: "enabled", backfill_trigger: "on_click", backfill_source_offer_id: null,
+      remove_clicked_offers: true, removal_scope: "carrier",
+    });
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    const cols = "auction_type, winner_logic, floor_type, floor_value, mixed_payout_warn, multi_offer, surface_static_bid_offers, banner_slots_count, max_carriers_per_offer, max_total_carriers, timeout_ms, backfill, backfill_trigger, backfill_source_offer_id, remove_clicked_offers, removal_scope";
+    const row = (id: unknown) => f.sdb.prepare(`SELECT ${cols} FROM leadgen_auctions WHERE id = ?`).get(id);
+    expect(row(res.json["id"])).toEqual(row(plain.id));
+    const settings = async (pub: string) => (await buckets(f, pub)).map((b) => b.shares.map((sh) => (sh as unknown as { settings: unknown }).settings));
+    expect(await settings(res.json["public_id"] as string)).toEqual(await settings(plain.public_id));
+  });
+});
+
 describeDb("#11 C4 — the stored auction type follows the offers (K2)", () => {
   it("adding a bidding offer makes a static auction dynamic; pausing it doesn't flip it back; its calls_provider_api off does", async () => {
     const f = seed();
@@ -664,32 +684,56 @@ describeDb("#11 C5 — rules", () => {
     expect((await api(f, "POST", `/auctions/${a.public_id}/rules`, { share_id: share, rule_level: "offer", action: "exclude", target_offer_id: quin.id, traffic_share_pct: null })).status).toBe(201);
   });
 
-  it("companies_seen: the last 7 days of this auction's partner replies, newest first; an 8-day-old reply is not suggested", async () => {
+  it("#283 review 10: an 'any offer' company rule and an 'offer X' rule for the same company clash (409); offer X vs offer Y do not", async () => {
+    const { f, a, quin, ads, share } = await setup();
+    const rule = (target: number | null, action: "include_only" | "exclude") =>
+      api(f, "POST", `/auctions/${a.public_id}/rules`, {
+        share_id: share, rule_level: "carrier", action, target_offer_id: target, priority: 50, strictly_override: true,
+        carrier_match_json: { carrier_names: ["Geico"] },
+      });
+    expect((await rule(null, "include_only")).status).toBe(201);
+    const clash = await rule(quin.id, "exclude");
+    expect(clash.status, JSON.stringify(clash.json)).toBe(409);
+    expect(f.sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_rules").get()).toEqual({ n: 1 });
+    // two different offers never run into each other
+    f.sdb.prepare("DELETE FROM leadgen_auction_rules").run();
+    expect((await rule(quin.id, "include_only")).status).toBe(201);
+    expect((await rule(ads.id, "exclude")).status).toBe(201);
+    // and the reverse order: offer X first, then "any offer", clashes too
+    expect((await rule(null, "exclude")).status).toBe(409);
+  });
+
+  // #283 review 3: suggestions come from the small daily mirror (auction, offer,
+  // company, day), never from the provider log.
+  const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+  const mirror = (f: { sdb: { prepare(sql: string): { run(...a: unknown[]): unknown } } }, auction: string, offer: string, key: string, name: string, daysAgo: number) =>
+    f.sdb
+      .prepare("INSERT INTO leadgen_analytics_carrier (auction_public_id, offer_public_id, carrier_key, carrier_name, date, carrier_impressions) VALUES (?, ?, ?, ?, ?, 1)")
+      .run(auction, offer, key, name, day(daysAgo));
+
+  it("companies_seen: this auction's companies of the last 7 days from the daily mirror, newest first; an 8-day-old or other auction's company and provider-log rows are not suggested", async () => {
     const { f, a, quin, ads, outside } = await setup();
-    const now = Math.floor(Date.now() / 1000);
-    const log = (offer: Offer, carriers: unknown, at: number) =>
-      f.sdb
-        .prepare("INSERT INTO leadgen_provider_request_log (offer_public_id, environment, parsed_carriers_json, created_at) VALUES (?, 'production', ?, ?)")
-        .run(offer.public_id, JSON.stringify(carriers), at);
-    log(quin, [{ carrier_key: "geico", carrier_name: "Geico" }, { carrier_key: "ratezip" }], now - 3600);
-    log(ads, [{ carrier_key: "progressive", carrier_name: "Progressive" }, { carrier_key: "geico_2", carrier_name: "GEICO" }], now - 60);
-    log(quin, [{ carrier_key: "oldco", carrier_name: "Old Co" }], now - 8 * 86400);
-    log(outside, [{ carrier_key: "otherco", carrier_name: "Other Co" }], now - 60);
+    mirror(f, a.public_id, quin.public_id, "geico", "Geico", 1);
+    mirror(f, a.public_id, quin.public_id, "ratezip", "", 1);
+    mirror(f, a.public_id, ads.public_id, "progressive", "Progressive", 0);
+    mirror(f, a.public_id, ads.public_id, "geico_2", "GEICO", 0);
+    mirror(f, a.public_id, quin.public_id, "oldco", "Old Co", 8);
+    mirror(f, "lga_other", outside.public_id, "otherco", "Other Co", 0);
+    f.sdb
+      .prepare("INSERT INTO leadgen_provider_request_log (offer_public_id, environment, parsed_carriers_json) VALUES (?, 'production', ?)")
+      .run(quin.public_id, JSON.stringify([{ carrier_key: "logonly", carrier_name: "Log Only" }]));
     const res = await api(f, "GET", `/auctions/${a.public_id}/rules`);
     expect(res.status).toBe(200);
     expect(res.json["companies_seen"]).toEqual([
-      { name: "Progressive", key: "progressive" },
       { name: "GEICO", key: "geico_2" },
+      { name: "Progressive", key: "progressive" },
       { name: "", key: "ratezip" },
     ]);
   });
 
   it("companies_seen keeps at most 200 companies", async () => {
     const { f, a, quin } = await setup();
-    const many = Array.from({ length: 250 }, (_, i) => ({ carrier_key: `c${i}`, carrier_name: `Company ${i}` }));
-    f.sdb
-      .prepare("INSERT INTO leadgen_provider_request_log (offer_public_id, environment, parsed_carriers_json) VALUES (?, 'production', ?)")
-      .run(quin.public_id, JSON.stringify(many));
+    for (let i = 0; i < 250; i++) mirror(f, a.public_id, quin.public_id, `c${i}`, `Company ${i}`, 0);
     const res = await api(f, "GET", `/auctions/${a.public_id}/rules`);
     expect((res.json["companies_seen"] as unknown[]).length).toBe(200);
   });
@@ -791,9 +835,11 @@ describeDb("#11 C7 — the legacy auction pages", () => {
     const f = seed();
     const a = await newAuction(f);
     const quin = insertOffer(f, "QuinStreetHome", { auctionId: a.id });
-    f.sdb
-      .prepare("INSERT INTO leadgen_provider_request_log (offer_public_id, environment, parsed_carriers_json) VALUES (?, 'production', ?)")
-      .run(quin.public_id, JSON.stringify([{ carrier_key: "ratezip" }, { carrier_key: "geico", carrier_name: "Geico" }]));
+    for (const [key, name] of [["ratezip", ""], ["geico", "Geico"]]) {
+      f.sdb
+        .prepare("INSERT INTO leadgen_analytics_carrier (auction_public_id, offer_public_id, carrier_key, carrier_name, date) VALUES (?, ?, ?, ?, ?)")
+        .run(a.public_id, quin.public_id, key, name, new Date().toISOString().slice(0, 10));
+    }
     const [b] = await buckets(f, a.public_id);
     const html = await page(f, `/admin/leadgen/auction/${a.public_id}/edit?share=${b!.shares[0]!.public_id}`);
     expect(html).toContain("Who goes where</a> › Everyone else › <b>Everyone (100%)</b>");

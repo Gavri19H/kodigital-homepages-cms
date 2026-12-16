@@ -2856,8 +2856,22 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
   function clearTiers() { while (tiersHost && tiersHost.firstChild) { tiersHost.removeChild(tiersHost.firstChild); } }
   function hideMsg(id) { var el = byId(id); if (el) { el.hidden = true; el.textContent = ''; } }
   function dropTempTarget() {
-    var temp = root.querySelector('[data-rule-temp-target]');
-    if (temp && temp.parentNode) { temp.parentNode.removeChild(temp); }
+    root.querySelectorAll('[data-rule-temp-target]').forEach(function (temp) { if (temp.parentNode) { temp.parentNode.removeChild(temp); } });
+  }
+  // Select an offer in a rule's offer dropdown. An offer that left this
+  // auction (or is paused here) is kept as a temporary option, so saving
+  // doesn't drop it (the offer rule and the company rule's "From offer").
+  function keepOffer(id, want) {
+    var sel = byId(id);
+    setField(id, want);
+    if (sel && want !== '' && sel.value !== want) {
+      var opt = document.createElement('option');
+      opt.value = want;
+      opt.textContent = 'offer ' + want + ' (not running in this auction)';
+      opt.setAttribute('data-rule-temp-target', '1');
+      sel.appendChild(opt);
+      sel.value = want;
+    }
   }
   // Ticks the given offers on the boxes found by selector; returns the ids no
   // box exists for (offers no longer running in this auction).
@@ -2932,21 +2946,10 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     } else if (rule.rule_level === 'tier') {
       missing = tickOffers(root, '[data-tier-group-offer]', (rule.tiers && rule.tiers[0]) || []);
     } else if (rule.rule_level === 'offer' && rule.target_offer_id !== null && rule.target_offer_id !== undefined) {
-      var target = byId('lg-r-target-offer');
-      var want = String(rule.target_offer_id);
-      setField('lg-r-target-offer', want);
-      if (target && target.value !== want) {
-        // The target left this auction: keep it, so saving doesn't drop it.
-        var opt = document.createElement('option');
-        opt.value = want;
-        opt.textContent = 'offer ' + want + ' (not running in this auction)';
-        opt.setAttribute('data-rule-temp-target', '1');
-        target.appendChild(opt);
-        target.value = want;
-      }
+      keepOffer('lg-r-target-offer', String(rule.target_offer_id));
     } else if (rule.rule_level === 'carrier') {
       setCompanyTags(matchToCompanyTags(rule.carrier_match_json));
-      setField('lg-r-from-offer', rule.target_offer_id === null || rule.target_offer_id === undefined ? '' : String(rule.target_offer_id));
+      keepOffer('lg-r-from-offer', rule.target_offer_id === null || rule.target_offer_id === undefined ? '' : String(rule.target_offer_id));
       setField('lg-r-none', rule.strictly_override ? '1' : '0');
     }
     setChecked('lg-r-strictly', rule.strictly_override);

@@ -603,6 +603,8 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
+  // #11 (C3, #283 review 11): the moved settings are ignored on create exactly as on save.
+  stripMovedAuctionFields(body);
   const errors: FieldErrors = {};
   const auctionName = trimmedString(body["auction_name"]);
   if (auctionName === null) errors["auction_name"] = "auction_name is required";
@@ -727,7 +729,7 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
   // the auction type is worked out from the offers (K2). An older client may
   // still send them: they are ignored, and a body with nothing else writes
   // nothing (not even updated_at).
-  for (const key of MOVED_AUCTION_FIELDS) delete body[key];
+  stripMovedAuctionFields(body);
   if (Object.keys(body).length === 0) return c.json(auctionRowToApi(row));
 
   const errors: FieldErrors = {};
@@ -839,12 +841,16 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
 }
 
 // #11 (C3): the settings that moved to the Bucket shares (and the derived
-// auction type, K2). PATCH /auctions/:id ignores them.
+// auction type, K2). POST and PATCH /auctions ignore them (stripMovedAuctionFields).
 const MOVED_AUCTION_FIELDS = [
   "auction_type", "winner_logic", "floor_type", "floor_value", "floor_counts", "mixed_payout_warn", "multi_offer",
   "surface_static_bid_offers", "banner_slots_count", "max_carriers_per_offer", "max_total_carriers", "timeout_ms",
   "backfill", "backfill_trigger", "backfill_source_offer_id", "remove_clicked_offers", "removal_scope",
 ] as const;
+
+function stripMovedAuctionFields(body: Record<string, unknown>): void {
+  for (const key of MOVED_AUCTION_FIELDS) delete body[key];
+}
 
 export const CLICK_HIDE_REDIRECT_ERROR = 'Not allowed with an "After the offer is shown" redirect rule.';
 export const NOTHING_LEFT_NEEDS_CLICK_HIDE =
@@ -1495,7 +1501,9 @@ function detectRuleConflicts(rules: readonly RuleForConflict[]): { hard: Conflic
       const sameSubject =
         a.rule_level === "offer"
           ? a.target_offer_id !== null && a.target_offer_id === b.target_offer_id
-          : a.target_offer_id === b.target_offer_id && carrierSubject(a.carrier_match) === carrierSubject(b.carrier_match);
+          : // #11 company rules may name one offer; "any offer" (null) overlaps every offer (#283 review 10).
+            (a.target_offer_id === null || b.target_offer_id === null || a.target_offer_id === b.target_offer_id) &&
+            carrierSubject(a.carrier_match) === carrierSubject(b.carrier_match);
       if (!sameSubject) continue;
       const pair: ConflictPair = {
         rule_a: a.key,
@@ -1667,39 +1675,43 @@ export async function listAuctionRulesHandler(c: AdminContext): Promise<Response
   )
     .bind(...params)
     .all<LeadgenAuctionRuleRow>();
-  return c.json({ items: (res.results ?? []).map(auctionRuleRowToApi), companies_seen: await companiesSeen(c.env.DB, auction.id) });
+  return c.json({ items: (res.results ?? []).map(auctionRuleRowToApi), companies_seen: await companiesSeen(c.env.DB, auction.public_id) });
 }
 
-// #11 (C5): the companies this auction's partners sent in the last 7 days,
-// newest first: the rule form's suggestions. At most 5,000 replies read and
-// 200 companies kept; each is { name, key } (name may be empty). Best effort:
-// an unreadable log gives no suggestions, never a failed rules list.
-async function companiesSeen(db: D1Database, auctionId: number): Promise<Array<{ name: string; key: string }>> {
+// #11 (C5): the companies this auction's offers showed in the last 7 days,
+// newest first: the rule form's suggestions. Read from the small daily
+// analytics mirror (one row per auction, offer, company and day), by its
+// primary key's first column, so the rules page never scans the provider log
+// on a live database (#283 review 3). At most 200 companies; each is
+// { name, key } (name may be empty). Best effort: an unreadable table gives
+// no suggestions, never a failed rules list.
+// ponytail: only companies that were shown appear (the mirror counts shown
+// cards); a company hidden everywhere can still be typed into the tag box.
+async function companiesSeen(db: D1Database, auctionPublicId: string): Promise<Array<{ name: string; key: string }>> {
   try {
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
     const res = await db
       .prepare(
-        `SELECT l.parsed_carriers_json FROM leadgen_provider_request_log l
-          WHERE l.offer_public_id IN (SELECT o.public_id FROM leadgen_auction_offers ao JOIN leadgen_offers o ON o.id = ao.offer_id WHERE ao.auction_id = ?)
-            AND l.created_at >= unixepoch() - 7*86400 AND l.parsed_carriers_json IS NOT NULL
-          ORDER BY l.created_at DESC, l.id DESC LIMIT 5000`,
+        `SELECT carrier_key, COALESCE(carrier_name, '') AS carrier_name, MAX(date) AS last_date
+           FROM leadgen_analytics_carrier
+          WHERE auction_public_id = ? AND date >= ?
+          GROUP BY carrier_key, carrier_name
+          ORDER BY last_date DESC, carrier_name ASC, carrier_key ASC
+          LIMIT 1000`,
       )
-      .bind(auctionId)
-      .all<{ parsed_carriers_json: string }>();
+      .bind(auctionPublicId, since)
+      .all<{ carrier_key: string; carrier_name: string }>();
     const out: Array<{ name: string; key: string }> = [];
     const seen = new Set<string>();
     for (const row of res.results ?? []) {
-      const carriers = parseJsonColumn(row.parsed_carriers_json);
-      if (!Array.isArray(carriers)) continue;
-      for (const carrier of carriers) {
-        if (!isRecord(carrier) || typeof carrier["carrier_key"] !== "string" || carrier["carrier_key"].trim() === "") continue;
-        const key = carrier["carrier_key"].trim();
-        const name = typeof carrier["carrier_name"] === "string" ? carrier["carrier_name"].trim() : "";
-        const id = name !== "" ? `n:${name.toLowerCase()}` : `k:${key}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push({ name, key });
-        if (out.length >= 200) return out;
-      }
+      const key = (row.carrier_key ?? "").trim();
+      if (key === "") continue;
+      const name = (row.carrier_name ?? "").trim();
+      const id = name !== "" ? `n:${name.toLowerCase()}` : `k:${key}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ name, key });
+      if (out.length >= 200) break;
     }
     return out;
   } catch {

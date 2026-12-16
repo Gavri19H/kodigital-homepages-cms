@@ -505,6 +505,24 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(ruleRow(s, s.rules.waterfall)["traffic_share_pct"]).toBe(50); // untouched
   });
 
+  it("#283 review 1: a company rule 'From offer' whose offer is paused here is kept as a stand-in option, and saving keeps it", async () => {
+    const s = await seed();
+    s.sdb.prepare("UPDATE leadgen_auction_rules SET target_offer_id = ? WHERE public_id = ?").run(s.ids.amone, s.rules.carrier);
+    s.sdb.prepare("UPDATE leadgen_auction_offers SET enabled = 0 WHERE offer_id = ?").run(s.ids.amone);
+    const b = await boot(s);
+    editButton(b, s.rules.carrier).click();
+    expect(b.byId("lg-r-from-offer").value).toBe(String(s.ids.amone));
+    expect(b.doc.querySelector("#lg-r-from-offer [data-rule-temp-target]")?.textContent).toBe(`offer ${s.ids.amone} (not running in this auction)`);
+    b.byId("lg-a-rule-add").click();
+    await b.settle();
+    expect(b.writes().map((c) => c.method)).toEqual(["PATCH"]);
+    expect(b.writes()[0]?.body).toMatchObject({ target_offer_id: s.ids.amone });
+    expect(ruleRow(s, s.rules.carrier)["target_offer_id"]).toBe(s.ids.amone);
+    // Opening another rule removes the stand-in again.
+    editButton(b, s.rules.waterfall).click();
+    expect(b.doc.querySelector("[data-rule-temp-target]")).toBeNull();
+  });
+
   it("an offer that left the auction: an Offer-level target is kept; a waterfall tier drops it and says so", async () => {
     const s = await seed();
     s.sdb.prepare("UPDATE leadgen_auction_offers SET enabled = 0 WHERE offer_id = ?").run(s.ids.amone);

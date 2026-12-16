@@ -329,13 +329,21 @@ function resolveClickUrl(
 // card click and follows it in the SAME tab, and stands down only for a click
 // already marked handled. Meta's click listener runs earlier (capture phase),
 // so a.href already carries its eid. window.open, not open: an inline handler
-// sees document.open first.
+// sees document.open first. Click safety (#283 review 7): Ctrl / Cmd / Shift /
+// Alt clicks and non-left buttons pass straight through to today's behaviour;
+// window.open runs without 'noopener' so a blocked popup is seen (null), and
+// then nothing is marked or hidden, so the tap script makes today's same-tab
+// click; an opened tab gets opener = null at once. Every company clicked in
+// this visit is remembered on the mount (p.lgHid) and kept out of the
+// "When nothing else is left" reveal (#283 review 2).
 export const HIDE_ON_CLICK =
-  "var a=event.target.closest('a[data-lg-hide-on-click]');if(a){event.preventDefault();window.open(a.href,'_blank','noopener');var p=this.closest('[data-lg-banners]')," +
-  "k='[data-lg-company=\\''+CSS.escape(a.dataset.lgCompany)+'\\']'," +
+  "var a=event.target.closest('a[data-lg-hide-on-click]');" +
+  "if(a)if(!(event.button||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)){var w=window.open(a.href,'_blank');" +
+  "if(w){w.opener=null;event.preventDefault();var p=this.closest('[data-lg-banners]')," +
+  "k='[data-lg-company=\\''+CSS.escape(a.dataset.lgCompany)+'\\']',h=p.lgHid=(p.lgHid||[]).concat(k)," +
   "f=(q,v)=>p.querySelectorAll(q).forEach(c=>c.hidden=c.style.display=v),v=()=>p.querySelector('a:not([hidden])');" +
-  "setTimeout(()=>{f(k,'none');v()||f('[data-lg-reserve=empty]:not('+k+')','');" +
-  "v()||(p.closest('[data-lg-auction]').dataset.lgAuction='unfilled')})}";
+  "setTimeout(()=>{f(k,'none');v()||f('[data-lg-reserve=empty]'+h.map(s=>':not('+s+')').join(''),'');" +
+  "v()||(p.closest('[data-lg-auction]').dataset.lgAuction='unfilled')})}}";
 
 // Render one carrier's banner card. `slotData` is the resolved per-field data
 // (automatic: canonical field → value; manual: the static config fields).
