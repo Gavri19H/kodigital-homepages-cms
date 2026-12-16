@@ -84,7 +84,8 @@ describe("empty admin registries", () => {
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
     ["offers", "775c403dd38f261aafe4e5b4acada6f7e0c93b62d357fe92448777a06cfeff13"],
     ["auction", "156f246164e2134a591bd3c36f1c5d447bbb12468639db1c70b7df665f05f32e"],
-    [auctionPath, "2f56ca1cdcd770e684a9f57d270c36f2e7e5832fe8c895bbd1589a250a91a008"],
+    // contract ticket-13 C1: the Bucket conditions list gains the Bot score field; removing that one entry reproduces 2f56ca1c….
+    [auctionPath, "de615ed2d332eafc6019ea89b597af92523bccb43172b80d824213353501a0fa"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
