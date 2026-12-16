@@ -1,3 +1,4 @@
+import * as exactStyle from "./exact-style";
 import * as foundation from "./f";
 import * as l1 from "./l1";
 import * as l2 from "./l2";
@@ -62,7 +63,7 @@ const lanes = [
   loadingSteps, inpageProgress, getApp, themePage,
   // S0: full-editor slices.
   r6M01, r6M02, r6M03, r6M04, r6M05, r6M06, r6M07, r6M08, r6P01, r6P02, r6P03, r6P04, r6P05,
-  r6P06, r6P07, r6P08, r6P09, r6P10, r6P11, r6P12, r6P13, r6P14, r6P15, r6P16, r6P17,
+  r6P06, r6P07, r6P08, r6P09, r6P10, r6P11, r6P12, r6P13, r6P14, r6P15, r6P16, r6P17, exactStyle,
 ];
 
 export function ensureDynamicRegistered(): void {

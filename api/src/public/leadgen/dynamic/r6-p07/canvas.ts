@@ -4,6 +4,8 @@ import { rankBarCss, rankBarWidth } from "../l3/rank-bar";
 // library, so describe only the elements the canvas painter uses here.
 interface CanvasElement {
   parentElement?: CanvasElement | null;
+  nextSibling?: CanvasElement | null;
+  insertBefore(el: CanvasElement, before: CanvasElement | null): unknown;
   parentNode?: { removeChild(child: CanvasElement): unknown } | null;
   textContent: string | null;
   getAttribute(name: string): string | null;
@@ -101,12 +103,27 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (typeof name === "string" && /^own_[0-9a-fA-F]{6}$/.test(name)) return "#" + name.slice(4);
     return typeof name === "string" && /^[a-z][a-z_]*$/.test(name) ? "var(--lg-dyn-role-" + name + "," + fallback + ")" : fallback;
   }
-  function deck(host: CanvasElement, items: CanvasElement[], show: Record<string, any>) {
+  function deck(host: CanvasElement, items: CanvasElement[], show: Record<string, any>, exact = !!host.getAttribute("data-lg-exact")) {
     if (!items.length) return;
     var spaces: Record<string, string> = { small: "sm", medium: "md", large: "lg" };
     var gap = "var(--lg-space-" + (spaces[show.space_between_slides] || "sm") + ",.75rem)";
+    // Use the visitor's track structure when the deck has exact styles.
+    // Move (never clone) the selectable parts, then restore the same nodes
+    // and positions before a repaint, including any intervening siblings.
+    var track = host;
+    if (exact) {
+      track = add(host, "div", "track");
+      track.setAttribute(show.scroll_s ? "data-lg-marquee" : "data-lg-slide-track", show.peek ? "peek" : "stack");
+      var positions = items.map(function (item) { return { item: item, parent: item.parentElement, next: item.nextSibling }; });
+      items.forEach(function (item) { track.appendChild(item); });
+      cleanup.push(function () {
+        positions.reverse().forEach(function (p) {
+          if (p.parent && p.item.parentElement === track) p.parent.insertBefore(p.item, p.next && p.next.parentElement === p.parent ? p.next : null);
+        });
+      });
+    }
     if (show.scroll_s) {
-      style(host, "display:flex;overflow:hidden;column-gap:" + gap);
+      style(track, "display:flex;overflow:hidden;column-gap:" + gap);
       items.forEach(function (el, i) {
         var start = items.length - i - 1;
         var step = " * (100% + " + gap + "))";
@@ -118,12 +135,14 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     }
     style(host, "display:grid;grid-template-columns:minmax(0,1fr);gap:" + gap);
     var peek = show.peek && show.start_s;
-    var tabs = show.nav === "tabs" && (show.tab_track_colour || show.tab_border);
+    var tabs = show.nav === "tabs" && (show.tab_track_colour || show.tab_border || exact);
     var dashes = show.nav === "dashes";
     var rise = show.transition === "fade" && show.fade_rise_px !== undefined;
-    if (peek) style(host, "overflow:hidden");
+    if (exact) style(track, "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;grid-row:" + (tabs ? 2 : 1));
+    if (peek) style(track, "overflow:hidden");
     var colour = role(show.dot_tab_colour, "var(--lg-primary,currentColor)");
     var nav = show.nav !== "swipe" ? add(host, "div", "slide-nav") : null;
+    if (nav && exact) nav.setAttribute("data-studio-layout-slide-nav", show.nav || "dots");
     if (nav) style(nav, "grid-row:2;display:flex;align-items:center;justify-content:center;gap:.4em;color:" + colour);
     if (nav && tabs) style(nav, "grid-row:1;padding:.2em;border-radius:999px;background:" +
       role(show.tab_track_colour, "var(--lg-dyn-ink-wash,var(--lg-card))") +
@@ -160,7 +179,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var transition = show.transition === "up" ? "translateY(2rem)" : show.transition === "across" ? "translateX(100%)" : "none";
     items.forEach(function (el, i) {
       var duration = Number(show.transition_s || .3) + "s";
-      style(el, "grid-area:" + (tabs ? 2 : 1) + "/1;min-width:0;transition:opacity " + duration +
+      style(el, "grid-area:" + (tabs && !exact ? 2 : 1) + "/1;min-width:0;transition:opacity " + duration +
         ",transform " + duration + (rise || peek ? ",visibility 0s " + duration : ""));
       if (rise || peek) style(el, "transition-delay:0s", "[data-studio-layout-slide=current]");
       if (peek) {
@@ -220,14 +239,20 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       }
       if (animations.length) style(host, "animation:" + animations.join(","));
     }
-    if (node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
+    var exact = !!host.getAttribute("data-lg-exact");
+    if (node.type === "Story" && exact) {
+      var frame = host.querySelector("[data-lg-story-loop-deck]") || host;
+      deck(frame, Array.from(frame.querySelectorAll("[data-lg-story-slide]")), dyn.show_as || {}, true);
+    }
+    if (node.type === "Reviews" && ((dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) ||
+        (exact && node.props && node.props.layout === "carousel"))) {
       var reviews = Array.from(host.querySelectorAll("[data-lg-review-card]")).filter(function (card) {
         return card.getAttribute("hidden") === null;
       });
       if (node.props && node.props.card === "outline") reviews.forEach(function (card) {
         style(card, "background:none!important;border:1px solid var(--lg-dyn-role-border,var(--lg-border))");
       });
-      deck(host, reviews, dyn.show_as);
+      deck(host, reviews, dyn.show_as || {});
     }
     if (["GridContainer", "Columns", "CardPanel", "Stack"].indexOf(node.type || "") === -1) return;
     if (preview.timer === node.question_id) sampleText(node);
@@ -256,10 +281,12 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
         style(img, "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1");
       }
       if (dyn.scratch.hint) {
-        var hint = add(cover, "span", "hint");
+        var separate = !!host.getAttribute("data-lg-exact-cover");
+        var hint = add(separate ? host : cover, "span", "hint");
         hint.textContent = "☞";
         hint.setAttribute("aria-hidden", "true");
-        style(hint, "text-align:center;font-size:2em;animation:studio-layout-hint 1.6s ease-in-out infinite alternate");
+        style(hint, (separate ? "position:absolute;z-index:3;top:58%;left:50%;pointer-events:none;" : "") +
+          "text-align:center;font-size:2em;animation:studio-layout-hint 1.6s ease-in-out infinite alternate");
       }
     } else if (dyn.over_picture && dyn.over_picture.picture === "first" && source) {
       style(host, "display:grid;position:relative;isolation:isolate;align-content:" +
@@ -306,6 +333,10 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       }
       shown.forEach(function (item, i) {
         var el = item.el;
+        if (host!.getAttribute("data-lg-exact")) {
+          el.setAttribute("data-studio-rank", String(i + 1));
+          cleanup.push(function () { el.removeAttribute("data-studio-rank"); });
+        }
         Array.from(el.querySelectorAll('[data-lg-var="ready:rank_position"],[data-lg-var="ready:rank_count"]')).forEach(function (variable) {
           // A nested ranked list owns its own values.
           if (rankVariables.has(variable)) return;

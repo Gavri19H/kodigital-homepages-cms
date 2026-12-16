@@ -59,7 +59,7 @@ const skipCopy = !hasCopy && process.env.REQUIRE_LIVE_COPY !== "1";
 const headingSelect = "theme-fonts/fonts/all-heading-fonts";
 const bodySelect = "theme-fonts/fonts/body-font";
 const headingWeight = "theme-fonts/fonts/heading-weight";
-const exactHeading = "theme-fonts/sizes/heading-size-exact";
+const headingSize = "theme-fonts/sizes/heading-size";
 const ownFontControl = "theme-fonts/fonts/your-own-font";
 const bodySize = "theme-fonts/sizes/body-text-size";
 
@@ -173,10 +173,18 @@ describe.skipIf(!hasSqlite)("saved theme bindings and the real theme save route"
     expect(ui.field(headingSelect).querySelector("select")!.value).toBe(record.typography.headline_font);
     expect(ui.field(bodySelect).querySelector("select")!.value).toBe(record.typography.body_font);
     expect(ui.field(ownFontControl).querySelector("output")!.textContent).toBe(record.typography.font_media ?? "");
-    expect(ui.field("theme-fonts/sizes/body-text-size-exact").querySelector("input")!.value).toBe(String(body.typography.base_px));
+    expect(ui.field("theme-fonts/sizes/body-text-size").querySelector("input")!.value).toBe(String(body.typography.base_px));
     expect(ui.selected(headingWeight)).toBe(record.typography.headline_weight === undefined ? "Theme default" : "Semi-bold");
-    expect(ui.selected("theme-fonts/sizes/heading-size")).toBe(record.typography.display_size && "Extra large");
-    expect(ui.field(exactHeading).querySelector("select")!.value).toBe(String(record.typography.headline_px ?? "Theme default"));
+    const size = ui.field(headingSize);
+    const custom = size.querySelector("[data-exact-custom]")!;
+    if (record.typography.headline_px === undefined) {
+      expect(ui.selected(headingSize)).toBe(record.typography.display_size && "Extra large");
+      custom.click();
+    } else {
+      expect(custom.getAttribute("aria-pressed")).toBe("true");
+      expect(ui.client.collect(record).record.typography.display_size).toBe(record.typography.display_size);
+    }
+    expect(size.querySelector("select")!.value).toBe(String(record.typography.headline_px ?? ""));
     expect(ui.selected("theme-fonts/sizes/line-height")).toBe(record.typography.line_height && "Airy");
     expect(ui.selected("theme-fonts/sizes/small-labels")).toBe(record.typography.small_labels && "As written");
     expectUntouched(ui.client, record, json);
@@ -242,11 +250,11 @@ describe.skipIf(!hasSqlite)("saved theme bindings and the real theme save route"
     const old = { ...record, typography: { ...record.typography, headline_px: 37 } };
     const ui = openInspector("theme");
     ui.open("theme-fonts", old);
-    const select = ui.field(exactHeading).querySelector("select")!;
+    const select = ui.field(headingSize).querySelector("select")!;
     expect(select.querySelectorAll("option").filter(option => !option.disabled).map(option => option.textContent))
       .toEqual(["Theme default", ...THEME_HEADLINE_PX_OPTIONS.map(px => px + " px")]);
     const kept = select.querySelector("[data-insp-custom-kept]")!;
-    expect(kept.textContent).toBe("Custom (kept)");
+    expect(kept.textContent).toBe("37 px");
     expect(kept.getAttribute("title")).toBe("37");
     expect(kept.value).toBe(select.value);
     expectUntouched(ui.client, old, JSON.stringify(old));

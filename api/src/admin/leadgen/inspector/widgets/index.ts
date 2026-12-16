@@ -58,5 +58,6 @@ import "./r6/p14";
 import "./r6/p15";
 import "./r6/p16";
 import "./r6/p17";
+import "./exact-style";
 
 export { inspectorWidgets } from "../adapter";

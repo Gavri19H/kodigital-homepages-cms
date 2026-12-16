@@ -22,7 +22,7 @@ const questionTypes = Object.fromEntries(Object.entries(COMPONENT_CATALOG)
 
 // The section endpoint inlines packs for a single section. Quote settings
 // can require additional visitor scripts, even when every section is classic.
-const quotePackNames = ["l1", "l1-calc", "l7", "l7-triggers", "l3-prefetch", "l12", "l6-text", "l6-progress"];
+const quotePackNames = ["f-history", "l1", "l1-calc", "l7", "l7-triggers", "l3-prefetch", "l12", "l6-text", "l6-progress"];
 const inlineSource = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 // A pack absent from the manifest (tests mock it) inlines as empty instead of
 // failing the whole admin import; the real manifest carries them all.
@@ -381,6 +381,33 @@ window.addEventListener('message', function (event) {
 window.parent.postMessage({ type: 'lg-play-ready' }, '*');
 </script></body></html>`;
 
+// The inert canvas cannot run the visitor's review pack. The V2 preview
+// host can measure the real line clamp after layout, including on resize.
+const bindCanvasOverflow = `(function (frame) {
+  if (!frame || typeof ResizeObserver === 'undefined') return;
+  function bind() {
+    var doc = frame.contentDocument, root = doc && doc.getElementById('lg-studio-canvas-render');
+    if (!root || root.reviewObserver) return;
+    function update(text) {
+      var button = text.nextElementSibling;
+      if (button && button.hasAttribute('data-lg-review-more')) button.hidden = text.scrollHeight <= text.clientHeight + 1;
+    }
+    var sizes = new ResizeObserver(function (entries) { entries.forEach(function (entry) { update(entry.target); }); });
+    function draw() {
+      sizes.disconnect();
+      root.querySelectorAll('[data-lg-exact] [data-lg-review-clamp]').forEach(function (text) {
+        update(text);
+        sizes.observe(text);
+      });
+    }
+    root.reviewObserver = new MutationObserver(draw);
+    root.reviewObserver.observe(root, { childList: true });
+    draw();
+  }
+  frame.addEventListener('load', bind);
+  bind();
+})(document.getElementById('lg-studio-canvas-frame'));`;
+
 export const module: StudioModule = {
   key: "play",
   region: "canvas",
@@ -445,6 +472,7 @@ export const module: StudioModule = {
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
     .studio-root .studio-play-surface iframe{position:absolute;left:50%;top:0;max-width:none;border:0;transform-origin:top center}`,
   script: `window.__LG_INSPECTOR__.module('play', { mount: function (root, studio) {
+    ${bindCanvasOverflow}
     var buildBody = ${embedFn(previewRequestBody)};
     var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
     var host = document.querySelector('.studio-cell-canvas');
@@ -600,7 +628,8 @@ export const module: StudioModule = {
       if (answers) body.sim = { answers: answers };
       return read('/sections/preview', signal, body).then(function (reply) {
         if (!reply.preview || !reply.preview.events_html) throw new Error('The runtime preview is unavailable.');
-        var doc = new DOMParser().parseFromString(reply.preview.events_html, 'text/html');
+        var source = reply.preview.events_html;
+        var doc = new DOMParser().parseFromString(source, 'text/html');
         var shell = doc.getElementById('lg-funnel-root');
         if (!shell || shell.getAttribute('data-lg-preview') !== '1') throw new Error('The runtime preview is unavailable.');
         var config = JSON.parse(doc.getElementById('lg-config').textContent);
@@ -752,6 +781,7 @@ export const module: StudioModule = {
           Object.assign(offers, unit.offers);
           first.config.variant_label = unit.version;
         }
+        // Unit styles already include their responsive frame layout.
         unit.section.section_index = index;
         unit.el.setAttribute('data-lg-index', index);
         if (index) unit.el.setAttribute('data-screen-label', String(index + 1).padStart(2, '0') + ' · ' + unit.section.headline);
@@ -768,6 +798,8 @@ export const module: StudioModule = {
         });
         return unit.section;
       });
+      var styled = first.exactFrame || units.some(function (unit) { return unit.el.querySelector('[data-lg-exact]'); });
+      var progressFrame = false;
       if (headerPreview) {
         // Reuse the composed header, its associated progress and Back controls.
         // Keep the safe preview root and the draft section mount built above.
@@ -803,6 +835,7 @@ export const module: StudioModule = {
         }
         doc.head.appendChild(css);
         shell.className += ' ' + frame.className;
+        if (first.exactFrame) shell.setAttribute('data-frame-template', frame.getAttribute('data-frame-template'));
         shell.removeAttribute('style');
         shell.removeChild(mount);
         // The slot can contain Back and progress just before its placeholder.
@@ -810,7 +843,8 @@ export const module: StudioModule = {
         var placeholder = frame.querySelector('[data-lg-mount]');
         placeholder.parentNode.replaceChild(mount, placeholder);
         Array.from(frame.children).forEach(function (child) {
-          if (child.tagName === 'STYLE' || child.classList.contains('lg-frame-header') ||
+          if (child.tagName === 'STYLE' || (first.exactFrame && child.hasAttribute('data-frame-region')) ||
+              child.classList.contains('lg-frame-header') ||
               child.classList.contains('lg-frame-back') || child.classList.contains('lg-frame-progress') ||
               child.classList.contains('lg-frame-slot')) {
             shell.appendChild(child);
@@ -819,17 +853,32 @@ export const module: StudioModule = {
             if (footerBack) shell.appendChild(footerBack);
           }
         });
-        ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
+        // An exact frame may be entirely static. Only progress settings
+        // need the progress packs in addition to the units' own scripts.
+        progressFrame = !!shell.querySelector('[data-lg-dyn-progress]');
+        if (!styled || quote.progress || progressFrame) ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
+        if (styled && quote.flow && !quote.flow.screens.length) {
+          // Static header options also ask for the composed preview. Its
+          // empty flow placeholder is not a visitor setting.
+          delete quote.flow;
+        }
       }
-      if (Object.keys(quote).length) {
-        first.config.dyn = { quote: quote };
+      var quoteSettings = Object.keys(quote).length > 0;
+      if (quoteSettings || progressFrame) {
+        if (quoteSettings) first.config.dyn = { quote: quote };
         if (quote.variables) ['l1', 'l1-calc'].forEach(addPack);
         if (quote.popups) ['l7', 'l7-triggers'].forEach(addPack);
         if (!dynamicEngine) {
           dynamicEngine = doc.createElement('script');
           dynamicEngine.setAttribute('data-lg-dyn-engine', '');
           dynamicEngine.textContent = ${jsonForScriptTag(inlineSource(LG_DYN_ENGINE_JS))};
-          ['l3-prefetch', 'l12'].forEach(addPack);
+          // A registered progress style can require the engine on an
+          // otherwise classic page. Only dynamic config opts into the
+          // always packs (the same distinction as packsFor on the page).
+          if (quoteSettings) {
+            ['l3-prefetch', 'l12'].forEach(addPack);
+            if (styled) addPack('f-history');
+          }
         }
       }
       if (dynamicEngine) {
@@ -1010,6 +1059,11 @@ export const module: StudioModule = {
           var site = preview && preview.querySelector('[data-preview-site]');
           var toggle = preview && preview.querySelector('[data-preview-frame]');
           var options = { mode: 'frame', play_header: !toggle || toggle.checked };
+          // The frame is rendered before the draft units arrive. Supply
+          // the one draft decision that changes its progress markup.
+          var screen = draft.design_overrides && draft.design_overrides.exactStyle;
+          var marker = screen && screen['screen-settings'] && screen['screen-settings'].marker;
+          if (options.play_header) options.play_marker = { section: editedId, shrink: !!marker && marker.fit === 'scale-down' };
           if (site && site.value) options.site_id = site.value;
           return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, options);
         }).then(function (reply) {
@@ -1099,8 +1153,14 @@ export const module: StudioModule = {
               }
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
+                // A default frame can have an exact look even when it has
+                // no custom header settings. Respect the frame visibility switch.
+                units[0].exactFrame = (!frameToggle || frameToggle.checked) && reply.preview &&
+                  reply.preview.html.indexOf('data-frame-template=') >= 0 && units.some(function (unit) {
+                    return unit.el.querySelector('[data-lg-exact-screen],[data-lg-exact] [data-lg-story-photo-logo]') || unit.doc.head.textContent.indexOf('@layer lg-theme{') >= 0;
+                  });
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_header && reply.preview);
+                  (reply.play_header || units[0].exactFrame) && reply.preview);
               });
             });
           });

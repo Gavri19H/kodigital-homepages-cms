@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { Script, runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -107,7 +108,7 @@ function open(node: Part, entry: string) {
 }
 
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...leaves(c.items ?? [])]);
 }
 function claims(bindings: Readonly<Record<string, Binding>>) {
   return Object.entries(bindings).flatMap(([id, binding]) => binding.kind === "widget" ? binding.covers : [id]);
@@ -122,7 +123,10 @@ it.each(entries)("accounts for every drawing of %s once, with the real shared co
   for (const [id, binding] of Object.entries(std(entry))) expect(spec.bindings[id]).toEqual(binding);
   const document = miniDocument(panels);
   for (const control of drawn) {
-    const field = document.querySelector('[data-insp-control="' + control.id + '"]')!;
+    const rowId = control.inline
+      ? Object.keys(styleMembers).find(id => styleMembers[id]![control.inline!] === control.id)!
+      : control.id;
+    const field = document.querySelector('[data-insp-control="' + rowId + '"]')!;
     expect(field.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(control.tab);
     expect(field.hasAttribute("data-insp-pending")).toBe(pending.includes(control.id));
     const b = spec.bindings[control.id];

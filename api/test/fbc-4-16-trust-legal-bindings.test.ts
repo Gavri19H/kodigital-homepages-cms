@@ -121,7 +121,7 @@ function change(node: LeadgenComponentNode, id: string, input: string) {
   return collect(state, spec.bindings, control => control === id ? input : unexpected(control), unexpected);
 }
 function controlIds(controls: readonly CatalogueControl[]): string[] {
-  return controls.flatMap(c => c.items ? controlIds(c.items) : c.t === "note" ? [] : [c.id]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c.id]), ...controlIds(c.items ?? [])]);
 }
 
 it.each([trust, legal])("accounts for every %s control and uses the registered key paths and drawn starts", entry => {
@@ -177,7 +177,10 @@ it.each(["legal", "reassurance", "secure_badge"])("opens each copied %s TextBloc
     expect(api.changes().map(c => c.path)).toEqual(["design_overrides." + colour]);
     expect(api.collect(node)).toEqual({ changed: true, record: expected });
     valid(expected);
-    expect(field(isLegal ? "style/links" : "style/logos").hidden).toBe(true);
+    if (isLegal) {
+      expect(field("style/links")).toBeNull();
+      expect(field("style/link-colour").hidden).toBe(false);
+    } else expect(field("style/logos").hidden).toBe(true);
   }
   expect(entryForNode({ type: "TextBlock", props: { role: "body", text: "Ordinary copy" } })).toBe("part-text");
 });
@@ -286,23 +289,27 @@ it("edits the LegalNote HTML while keeping its four link destinations and picked
   expect(toPublicComponent(expected).dyn?.legal).toEqual(note.props.dyn.legal);
 });
 
-it("preserves an unmatched legal link colour and clears just the colour when Underlined is picked", () => {
+it("reopens the legal link colour and clears just that colour when Automatic is picked", () => {
   const { api, field } = open(note, legal);
-  const options = field("style/links");
-  const kept = options.querySelector("[data-insp-custom-kept]")!;
-  expect(kept.textContent).toBe("Custom (kept)");
-  expect(kept.getAttribute("title")).toBe("brand_secondary");
-  expect(kept.disabled).toBe(true);
+  expect(field("style/links")).toBeNull();
+  const colour = field("style/link-colour").querySelector("select")!;
+  expect(colour.value).toBe("brand_secondary");
+  expect(colour.disabled).toBe(false);
+  expect(api.collect(note)).toEqual({ changed: false, record: note });
   const id = legal + "/style/links";
   const path = "props.dyn.legal.link_colour";
   const withBrand = { ...note, props: { ...note.props, dyn: { ...note.props.dyn, legal: { links, link_colour: "brand_primary" } } } };
   expect(change(note, id, "Underlined, in brand colour")).toEqual({ changed: true, paths: [path], record: withBrand });
-  pick(options, "Underlined, in brand colour");
+  colour.value = "brand_primary";
+  colour.fire("change");
+  expect(api.changes().map(c => c.path)).toEqual([path]);
   expect(api.collect(note)).toEqual({ changed: true, record: withBrand });
   valid(withBrand);
   const cleared = { ...note, props: { ...note.props, dyn: { ...note.props.dyn, legal: { links } } } };
   expect(change(withBrand, id, "Underlined")).toEqual({ changed: true, paths: [path], record: cleared });
-  pick(options, "Underlined");
+  colour.value = "Automatic";
+  colour.fire("change");
+  expect(api.changes().map(c => c.path)).toEqual([path]);
   expect(api.collect(note)).toEqual({ changed: true, record: cleared });
   valid(cleared);
 });

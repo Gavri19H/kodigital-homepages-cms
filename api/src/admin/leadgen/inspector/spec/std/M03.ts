@@ -1,6 +1,6 @@
 import type { Binding, CatalogueControl } from "../../types";
 
-// M03 — "Side by side with the next part" (catalogue 0-shared.js:54, Style › More placement / More style:
+// M03 — "Side by side" (catalogue 0-shared.js:54, Style › More placement / More style:
 // No · Yes (up to 3 in a row) · Keep side by side on phones). Leaf module: type imports only (engine.ts imports it before the
 // engine/spec import cycle starts).
 //
@@ -16,7 +16,7 @@ import type { Binding, CatalogueControl } from "../../types";
 
 export const SIDE_BY_SIDE_KEEP = "Keep side by side on phones";
 export const SIDE_BY_SIDE_ACTION = "r6-m03-side-by-side";
-export const SIDE_BY_SIDE_LABEL = "Side by side with the next part";
+export const SIDE_BY_SIDE_LABEL = "Side by side";
 export const SIDE_BY_SIDE_NO = "No";
 export const SIDE_BY_SIDE_YES = "Yes (up to 3 in a row)";
 

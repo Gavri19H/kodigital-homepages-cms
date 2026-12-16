@@ -1,3 +1,4 @@
+import { validStyles } from "../../public/leadgen/dynamic/exact-style/css";
 // LeadGen admin UI — Sections tab (contract 03 §9.3 + 05 §12–§14, Phase-5
 // Stage B). The Sections tab goes LIVE: the list (Create + filters + timeframe
 // + after-paint analytics hydration) and the full-page editor at
@@ -609,6 +610,9 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const overrides = s?.design_overrides_json;
   if (inspectorEnabled && overrides && typeof overrides === "object" && "verticalAlign" in overrides && overrides.verticalAlign === "center") {
     view.design_overrides = { verticalAlign: "center" };
+  }
+  if (inspectorEnabled && overrides && typeof overrides === "object" && "exactStyle" in overrides && validStyles(overrides.exactStyle, "section")) {
+    view.design_overrides = { ...view.design_overrides, exactStyle: overrides.exactStyle };
   }
   if (inspectorEnabled && flattenComponents(view.content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
     view.picture_branding = await picturePreviewBranding(c.env.DB, view.public_id, quoteId);

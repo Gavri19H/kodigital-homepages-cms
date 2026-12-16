@@ -19,11 +19,12 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-zip")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(item => item.items ? leaves(item.items) : item.t === "note" ? [] : [item]);
+  return controls.flatMap(item => [...(item.t === "note" || item.t === "group" ? [] : [item]), ...leaves(item.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function control(label: string) {
-  const matches = drawn.filter(item => item.label === label);
+  const matches = drawn.filter(item => !item.inline && (label === "Question label"
+    ? item.tab === "Content" && item.label === label : item.label === label || item.tab + "/" + item.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -122,9 +123,9 @@ it("round-trips the live-copy ZIP byte for byte and projects a single town-toggl
 });
 
 it.each([
-  { label: "Text in the box", group: "input_look", key: "text_box", pick: "Centre", stored: "centre", clear: "Left" },
+  { label: "Text alignment", group: "input_look", key: "text_box", pick: "Centre", stored: "centre", clear: "Left" },
   { label: "If it is not answered, say", group: "messages", key: "if_not_answered", pick: "Enter your ZIP", stored: "Enter your ZIP", clear: "" },
-  { label: "Space above and below (overrides the section gap)", group: "spacing", key: "space_above_below", pick: "Medium", stored: "m", clear: "Section gap" },
+  { label: "Vertical spacing", group: "spacing", key: "space_above_below", pick: "Medium", stored: "m", clear: "Section gap" },
 ])("validates, projects and clears only the saved field for $label", ({ label, group, key, pick, stored, clear }) => {
   const { node, content, index } = copiedZip();
   const id = control(label);
@@ -261,9 +262,9 @@ it("clears a saved label override and wildcard screen through their group editor
   } };
   copy.node.design_overrides = { size: { height: { custom_px: 64 } } };
   const studio = openStudio(copy);
-  expect(studio.field("Box height").textContent).toContain("Custom (kept)");
+  expect(studio.field("Box size").querySelector('[data-inline-key="height"]')?.value).toBe("64");
   expect(studio.save().content_json).toBe(JSON.stringify(copy.content));
-  const label = studio.field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const label = studio.field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(label.value).toBe("hidden");
   label.value = "";
   label.fire("change");

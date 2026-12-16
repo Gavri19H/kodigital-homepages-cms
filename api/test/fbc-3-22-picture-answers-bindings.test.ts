@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -23,7 +24,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-picture-answers")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...leaves(c.items ?? [])]);
 }
 const controls = leaves(entry.controls);
 function idFor(label: string, tab?: string) {
@@ -143,9 +144,9 @@ it("uses registered part keys at their exact paths and assigns cross-record edit
     "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
   for (const [label, key] of [
-    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+    ["width", "KR7-PART-01"], ["height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
   ] as const) {
-    const controlId = idFor(label);
+    const controlId = label === "Card colour" ? idFor(label) : styleMembers[entry.id + "/style/answer-height"]![label]!;
     expect(part.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
@@ -240,7 +241,7 @@ it("writes card and toast edits to the saved theme, preserves the question, and 
   inspector.records("theme", { read: () => theme });
   expect(inspector.collectOwners()).toEqual([]);
   field("Label style").querySelector('[data-insp-option="Band"]')!.click();
-  const band = field("Band colour when picked").querySelector("select")!;
+  const band = field("Selected band colour").querySelector("select")!;
   expect(band.querySelectorAll("option").map(option => option.value)).toEqual([...LEADGEN_THEME_ROLES, "Same as the band"]);
   band.value = "accent";
   band.fire("change");

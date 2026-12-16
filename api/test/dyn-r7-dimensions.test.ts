@@ -77,7 +77,7 @@ function editor(node: Part, entry: string) {
   api.select(node);
   expect(api.collect(node)).toMatchObject({ changed: false, record: node });
   const field = (name: string) => document.querySelector('[data-insp-control="' + entry + '/style/' + name + '"]')!;
-  const number = (name: string) => field(name).querySelector('input[type="number"]')!;
+  const number = (key: string) => field("tile-size").querySelector('[data-inline-key="' + key + '"]')!;
   function set(name: string, value: string) {
     const input = number(name);
     input.value = value;
@@ -97,16 +97,17 @@ it("stores independent tile axes, keeps the old preset and clears back to the or
   const before = draw(node);
   const open = (part: Part) => editor(part, "part-picture-answers");
   const ui = open(node);
-  ui.set("exact-tile-width", "100");
-  ui.set("exact-tile-height", "125");
+  ui.field("tile-size").querySelector("[data-exact-custom]")!.click();
+  ui.set("width", "100");
+  ui.set("height", "125");
   const saved = ui.save();
   expect(saved.props!.dyn).toMatchObject({ answer_media: { tile_size: "small", tile_width: 100, tile_height: 125 } });
   for (const sheet of draw(saved).sheets) expect(sheet).toContain("width:100px!important;height:125px!important");
   const again = open(saved);
-  expect(again.number("exact-tile-width").value).toBe("100");
-  expect(again.number("exact-tile-height").value).toBe("125");
-  again.set("exact-tile-width", "");
-  again.set("exact-tile-height", "");
+  expect(again.number("width").value).toBe("100");
+  expect(again.number("height").value).toBe("125");
+  again.set("width", "");
+  again.set("height", "");
   expect(draw(again.save())).toEqual(before);
 });
 

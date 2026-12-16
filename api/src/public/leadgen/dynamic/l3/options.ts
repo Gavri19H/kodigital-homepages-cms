@@ -5,6 +5,7 @@ import { funnelColourCss, isFunnelColour, ownColourHex, ownColourInk, type Funne
 import { isChoiceType } from "../l2/shared/answer-label";
 import type { PublicMediaItem } from "../l2/shared/media-markup";
 import { L2_CHOICE_TYPES, type AnswerMediaItem } from "../l2/shared/types";
+import { validStyles } from "../exact-style/css";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../shared/variables";
 import type { CompareOptions, CompareRow, LimitOptions } from "./content-types";
@@ -929,7 +930,8 @@ function isTextBadge(node: Fields): boolean {
 // Project the active look so the public shell supplies the band's theme roles.
 const textLook = optionGroup<TextLook>(
   "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock", "LegalNote"],
-  ["look", "weight", "background", "box_shape", "box_colour", "box_strength", "box_width", "size", "size_px", "line_height_pct", "font", "align"], (fields, report, node) => {
+  ["look", "weight", "background", "box_shape", "box_colour", "box_strength", "box_width", "size", "size_px", "css_size", "line_height_pct", "font", "align"], (fields, report, node) => {
+    if (fields.css_size !== undefined && fields.css_size !== true) report("css_size", "Check the text size.");
     const { look, weight, background, box_shape, box_colour, box_strength, box_width, size, size_px, align } = fields;
     const { line_height_pct, font } = fields;
     const projected: TextLook = {};
@@ -1008,6 +1010,12 @@ const textLook = optionGroup<TextLook>(
 );
 const textLookOption: DynOptionGroupDef = {
   ...textLook,
+  project(value, node) {
+    const look = textLook.project(value, node);
+    // Keep legacy routing for every pre-existing setting. The renderer
+    // below reads a new Custom size directly from the stored part.
+    return isRecord(value) && value.css_size === true && look && Object.keys(look).every(k => k === "size_px") ? undefined : look;
+  },
   serverAttrs(value, node): Record<string, string> {
     const options = textLook.project(value, node);
     const styles: string[] = [];
@@ -1228,7 +1236,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // T5 G11: Show as "Scratch to reveal" is a display choice next to Over picture,
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
-export const scratchOption = optionGroup<ScratchOptions>(
+const scratchSettings = optionGroup<ScratchOptions>(
   "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal", "reveal_at_percent", "saved_as", "under_cover", "size"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
@@ -1310,6 +1318,18 @@ export const scratchOption = optionGroup<ScratchOptions>(
     return projected;
   },
 );
+
+export const scratchOption = {
+  ...scratchSettings,
+  serverAttrs(_value, node, classicStudio): Record<string, string> {
+    if (classicStudio || !isRecord(node.props) || !isRecord(node.props.dyn)) return {};
+    const styles = node.props.dyn.exact_style;
+    if (!validStyles(styles, "part")) return {};
+    const covers = Object.values(styles).map(roles => roles.cover).filter(v => v && Object.keys(v).length);
+    if (!covers.length) return {};
+    return { "data-lg-exact-cover": covers.some(v => v?.background) ? "paint" : "box" };
+  },
+} satisfies DynOptionGroupDef;
 
 // L6a-24 K6a-42: "When revealed" (several may be picked). One ButtonAction or a list
 // of them, each action once. The id rule and the fields per action are the

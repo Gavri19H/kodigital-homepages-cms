@@ -34,7 +34,7 @@ function control(entry: string, label: string) {
   const found = CATALOGUE.find(item => item.id === entry)!.controls.find(item => item.label === label)!;
   return { entry, id: found.id, type: found.t, tab: found.tab, label: found.label };
 }
-const countScreen = control("screen-settings", "Count this screen in the progress (same as this screen being in a progress step)");
+const countScreen = control("screen-settings", "Include in progress");
 const showSection = control("section-settings", "Show this section when");
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

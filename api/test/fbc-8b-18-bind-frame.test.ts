@@ -189,11 +189,11 @@ it("shows stored custom choices, the fixed alignment and every supported Back po
   const where = bg + "back-button/where";
   const positions = ui.field(where).querySelectorAll("[data-insp-option]");
   expect(positions.map(button => button.textContent)).toEqual([
-    "In the header, left of the logo", "Under the header, left", "Inside the card", "Below the card", "In the footer", "Beside the progress",
+    "Left of logo", "Under the header, left", "Inside the card", "Below the card", "In the footer", "Beside the progress",
   ]);
   // W3: In the header (back.position in_header) is stored and drawn; every position is available.
   for (const position of positions) expect(position.disabled).toBe(false);
-  ui.press(where, "In the header, left of the logo");
+  ui.press(where, "Left of logo");
   expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "in_header" } });
   ui.press(where, "Below the card");
   expect(ui.client.collect(record).record).toEqual({ ...record, back: { ...record.back, position: "below_card" } });
@@ -376,7 +376,7 @@ it("loads page choices without an edit and appends the chosen slug to the select
   const record: StoredFrameConfig = { footer: { blocks: [{ type: "link_row", links_source: "picked", picks }] } };
   ui.open(record);
   const picker = "footer/selected-block-link-row/picked-pages";
-  ui.press(picker, "Load pages from the preview site");
+  ui.press(picker, "Load preview pages");
   expect(request).toHaveBeenCalledWith("/api/admin/leadgen/sites/demo/legal-pages", expect.objectContaining({ credentials: "same-origin" }));
   await vi.waitFor(() => expect(ui.field(picker).querySelector("[data-frame-page-options]")!.textContent).toContain("Terms (/terms)"));
   unchanged(ui.client, record);

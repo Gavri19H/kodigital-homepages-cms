@@ -23,7 +23,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-name")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...leaves(c.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function control(label: string, group?: string) {
@@ -156,7 +156,7 @@ it("clears authored copy without replacing the other name or its stored answer k
 it("saves the node overrides, both messages and the two boolean fields in their respective records", () => {
   const { node, content } = copiedNames().find(({ node }) => node.props?.fields)!;
   const edits = new Map<string, string | boolean>([
-    [control("Box height"), "Large"], [control("Corners"), "Pill"], [control("Border"), "Brand"],
+    [control("Box size"), "Large"], [control("Corners"), "Pill"], [control("Border"), "Brand"],
     [control("Alignment"), "Right"], [control("Must be answered"), false],
     [control("Personal data: store it scrambled (hashed)"), true],
     [control("If a name is missing, say"), "Check the names."],
@@ -249,7 +249,7 @@ it("draws the alignment default without storing it, validates Centre, and preser
   expect(kept.disabled).toBe(true);
   expect(colour.querySelectorAll("option").filter(o => !o.disabled).map(o => o.value).sort())
     .toEqual([...LEADGEN_THEME_ROLES, "Theme: Muted text"].sort());
-  const align = field("Text in the box");
+  const align = field("Text alignment");
   expect(align.querySelector('[aria-pressed="true"]')?.textContent).toBe("Left");
   align.querySelector('[data-insp-option="Centre"]')!.click();
   const saved = client.collect(node);

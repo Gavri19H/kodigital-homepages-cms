@@ -682,7 +682,14 @@ interface PreviewPricing {
   deferMedia?: boolean;
 }
 
-function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): string {
+interface PreviewDetails {
+  steps: string;
+  payment: string;
+  oldPrice: boolean;
+  discount: boolean;
+}
+
+function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing, details?: PreviewDetails): string {
   const texts = props.texts ?? {};
   const items = new Map(Object.entries(props.items ?? {}));
   const knownKeys = [props.picked_first, ...items.keys(), props.most_popular].filter((key): key is string => key !== undefined);
@@ -702,6 +709,28 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     // A hidden edit canvas shares the visible preview's offer. Assign its
     // image sources only when the operator opens Edit on canvas.
     const src = prices?.deferMedia ? "data-l9-src" : "src";
+    // Keep the same offer, layout, version-specific note and currency in the
+    // editable canvas. Extra targets are opt-in, including unpriced states.
+    if (details && (!oneTap || !product)) {
+      const badge = comparison?.badge ?? item?.badge ?? product?.badge;
+      const crossed = comparison?.crossed ?? product?.crossed;
+      const picture = item?.media ? `<img width="56" ${src}="${escapeHtml(item.media)}" alt="${escapeHtml(item.media_alt ?? "")}">` : "";
+      const radio = props.plans_look === "list"
+        ? `<input class="l9-dot" type="radio" style="appearance:none;border:1px solid"${key === picked ? " checked" : ""}>` : "";
+      const total = escapeHtml(product?.total ?? "—");
+      const price = props.plan_cards_look?.price_look === "big_digits_small_cents"
+        ? (product ? total.replace(/([.,]\d{2})([^\d]*)$/, '<span class="l9-cents">$1</span>$2') : '—<span class="l9-cents">.––</span>') : total;
+      return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}>${radio}${picture}<span>` +
+        (item?.heading ? `<small data-l9-heading>${escapeHtml(item.heading)}</small>` : "") +
+        `<b data-l9-name>${escapeHtml(planName(key))}</b>` +
+        (ribbon ? `<small data-l9-popular>${escapeHtml(ribbon)}</small>` : "") +
+        (badge ? `<small data-l9-badge>${escapeHtml(badge)}</small>` : "") +
+        (note ? `<small data-l9-note>${escapeHtml(note)}</small>` : "") + "</span><span>" +
+        (crossed || details.oldPrice ? `<s data-l9-crossed>${escapeHtml(crossed ?? "—")}</s>` : "") +
+        `<span data-l9-price>${price}</span>` +
+        (props.price_shown !== "total" ? `<span data-l9-unit><b>${escapeHtml(product?.price ?? "—")}</b><small>${escapeHtml(unit)}</small></span>` : "") +
+        "</span></div>";
+    }
     if (oneTap && product) {
       const badge = comparison?.badge ?? item?.badge ?? product.badge;
       const crossed = comparison?.crossed ?? product.crossed;
@@ -739,7 +768,7 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
   const customActions = actions.add || actions.skip || actions.above;
   function previewActions() {
     const style = (css: string) => css ? ` style="${escapeHtml(css)}"` : "";
-    const under = customActions && props.addon_look?.under_button;
+    const under = (customActions || details) && props.addon_look?.under_button;
     const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
       (under ? `<p data-l9-under-button>${escapeHtml(under)}</p>` : "");
     const skip = `<button type="button" data-l9-skip${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
@@ -755,16 +784,24 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     const badge = badgeColours(props.plan_cards_look).map(([key, value]) => value ? `${key}:${value};` : "").join("");
     return `<div data-l9-preview data-l9-priced data-l9-mode="one_tap" data-l9-selected="${pickedLook}" data-l9-crossed-look="${oldPrice}"${badge ? ` style="${badge}"` : ""}>` +
       `<div data-l9-preview-part="plans" class="l9-plans l9-${look}" role="radiogroup" aria-label="${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}">${rows}</div>${finePrint}` +
-      previewActions() + "</div>";
+      previewActions() + (details?.payment ?? "") + "</div>";
   }
+  const plans = details && props.plans_look === "tabs" ? `<div class="l9-panel">${rows}</div>` : rows;
+  const discount = details?.discount ? '<div class="l9-preview-pair" data-l9-discount><span>Discount</span><span data-l9-amount>—</span></div>' : "";
   const parts = {
-    plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${rows}${finePrint}`,
-    summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${pair(texts.total ?? "Total today:")}`,
-    payment: !oneTap ? "Payment" : customActions ? previewActions() : `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>`,
+    plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${plans}${finePrint}`,
+    summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${discount}${pair(texts.total ?? "Total today:")}`,
+    payment: details ? (oneTap ? previewActions() : "") + details.payment : !oneTap ? "Payment" : customActions ? previewActions() : `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>`,
     guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
   };
   return PARTS.filter(({ key }) => oneTap ? key === "plans" || key === "payment" : props.show[key])
     .map(({ key }) => `<div data-l9-preview-part="${key}">${parts[key]}</div>`).join("");
+}
+
+export function renderDetailedCheckout(props: ProjectedProps, prices: PreviewPricing | undefined, details: PreviewDetails): string {
+  const body = details.steps + renderCheckoutPreview(props, prices, details);
+  if (prices && props.mode === "one_tap") return `<style>${checkoutLayoutCss()}${oneTapCss()}${addonRadioCss}</style>${body}`;
+  return `<style>${PREVIEW_CSS}</style><div data-l9-preview${prices ? " data-l9-priced" : ""} style="display:grid;gap:var(--lg-space-md)">${body}</div>`;
 }
 
 export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPricing): string {

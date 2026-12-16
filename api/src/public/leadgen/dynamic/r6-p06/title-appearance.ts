@@ -28,6 +28,8 @@ function readAppearance(value: unknown, node: Record<string, unknown>, issues: D
     } else if (key === "size_px") {
       if (isTextSizePx(field)) projected.size_px = field;
       else reject(key, "Choose an exact title size from 8 to 144 px.");
+    } else if (key === "css_size") {
+      if (field !== true) reject(key, "Check the title size.");
     } else if (key === "line") {
       if (node.type === "QuestionHeadline" && field === true && !(record(dyn.text_look) && dyn.text_look.look === "band")) projected.line = true;
       else reject(key, "Choose either With a line under or In a band on the headline.");
@@ -57,7 +59,10 @@ export const titleAppearance: DynOptionGroupDef = {
     readAppearance(value, node, issues);
     return issues;
   },
-  project: readAppearance,
+  project(value, node) {
+    const look = readAppearance(value, node);
+    return record(value) && value.css_size === true && look && Object.keys(look).every(k => k === "size_px") ? undefined : look;
+  },
   valuePacks(projected) {
     return record(projected) && Array.isArray(projected.word_styles) && projected.word_styles.length ? ["r6-p06"] : [];
   },

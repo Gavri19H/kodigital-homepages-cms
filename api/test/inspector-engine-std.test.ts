@@ -28,10 +28,10 @@ function hookedIds(entryId: string, controls: readonly CatalogueControl[]): Set<
   return new Set(controls.filter(c => hooks.some(hook => hook(entryId, c))).map(c => c.id));
 }
 
-const width = "Width in its row";
-const nudge = "Fine-tune position (up to 48 px each way)";
-const pullUp = "Pull up over the part above";
-const space = "Space above and below (overrides the section gap)";
+const width = "Row width";
+const nudge = "Nudge";
+const pullUp = "Pull up";
+const space = "Vertical spacing";
 const motion = ["How it appears", "Starts", "Extra wait before it starts", "Keeps drawing attention", "Pulse period"];
 const counts: Record<string, number> = {
   // contract Button "Width in its row", L1-11r
@@ -57,7 +57,7 @@ const wave0UnmappedEntries = new Set([
 ]);
 
 function fields(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? fields(control.items) : [control]);
+  return controls.flatMap(control => [...(control.t === "group" ? [] : [control]), ...fields(control.items ?? [])]);
 }
 
 function options(control: CatalogueControl): string[] {

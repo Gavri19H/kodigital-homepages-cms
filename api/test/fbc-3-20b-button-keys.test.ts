@@ -62,7 +62,9 @@ function open(node: LeadgenComponentNode, section: Section | Promise<Section>) {
   const write = vi.fn<(record: Section, paths: string[]) => void>();
   inspector.records("section", { label: "Section", read: () => section, write });
   inspector.select(node);
-  const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
+  const field = (id: string) => id === width
+    ? document.querySelector('[data-insp-control="part-button/style/size"] [data-inline-key="widthPreset"]')!
+    : document.querySelector(`[data-insp-control="${id}"]`)!;
   const chip = (id: string, option: string) => field(id).querySelectorAll("[data-insp-option]")
     .find(candidate => candidate.getAttribute("data-insp-option") === option)!;
   return { inspector, write, field, chip, picker: field(whichPart).querySelector("select")! };
@@ -110,7 +112,9 @@ it.each([
   if (section.continue_timing?.part === "removed") {
     expect(ui.picker.value).toBe("removed");
     for (const id of [letters, width, whichPart, untilThen]) {
-      expect(ui.field(id).querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+      const kept = ui.field(id).querySelector("[data-insp-custom-kept]")!;
+      expect(kept.textContent).toBe(id === width || id === letters ? "legacy" : "Custom (kept)");
+      expect(kept.disabled).toBe(true);
     }
   }
 });

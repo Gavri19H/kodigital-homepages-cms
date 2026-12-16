@@ -44,7 +44,7 @@ sectionSetting("content/advanced/raw-part-data", "raw", "Raw part data");
 sectionSetting("style/field-look", "field_look", "Field look", "filled",
   [["Funnel default", "theme"], ["Filled", "filled"], ["Outline", "outline"]]);
 sectionSetting("style/labels", "labels", "Labels", "inside", [["Above the field", "above"], ["Inside the field", "inside"]]);
-sectionSetting("style/eye-to-show-the-password", "show_password", "Eye to show the password", true);
+sectionSetting("style/eye-to-show-the-password", "show_password", "Show password", true);
 sectionSetting("animation/how-it-appears", "enter", "How it appears", "fade_up",
   [["Funnel default", "theme"], ["None", "none"], ["Fade up", "fade_up"], ["Slide in", "slide"], ["Pop", "pop"]]);
 sectionSetting("animation/starts", "start", "Starts", "show",
@@ -54,18 +54,18 @@ sectionSetting("animation/keeps-drawing-attention", "loop", "Keeps drawing atten
   [["No", "none"], ["Pulse", "pulse"], ["Shine", "shine"], ["Float", "float"]]);
 const placement = "style/more-placement/";
 // The form is one part on its screen: it sits beside the next part, takes a width there and pulls up as one block.
-sectionSetting(placement + "width-in-its-row", "width_in_row", "Width in its row", null,
+sectionSetting(placement + "width-in-its-row", "width_in_row", "Row width", null,
   [["Auto", null], ["Small", "s"], ["Medium", "m"], ["Large", "l"], ["Full", "full"]]);
-sectionSetting(placement + "side-by-side-with-the-next-part", "side_by_side", "Side by side with the next part", null,
+sectionSetting(placement + "side-by-side-with-the-next-part", "side_by_side", "Side by side", null,
   [["No", null], ["Yes (up to 3 in a row)", true]]);
-sectionSetting(placement + "pull-up-over-the-part-above", "pull_up", "Pull up over the part above", null,
+sectionSetting(placement + "pull-up-over-the-part-above", "pull_up", "Pull up", null,
   [["None", null], ["Small", "sm"], ["Medium", "md"], ["Large", "lg"]]);
 // Saved looks and the funnel default carry the form's look (Style + Animation keys of dyn.create_account).
 sectionSetting("content/advanced/saved-looks", "saved_looks", "Saved looks");
-sectionSetting("style/look-for-the-whole-funnel", "funnel_look", "Look for the whole funnel");
-sectionSetting(placement + "fine-tune-position-up-to-48-px-each-way", "nudge", "Fine-tune position (up to 48 px each way)");
+sectionSetting("style/look-for-the-whole-funnel", "funnel_look", "Funnel default");
+sectionSetting(placement + "fine-tune-position-up-to-48-px-each-way", "nudge", "Nudge");
 sectionSetting(placement + "space-above-and-below-overrides-the-section-gap", "space_above_below",
-  "Space above and below (overrides the section gap)", null, [["Section gap", null], ["None", "none"],
+  "Vertical spacing", null, [["Section gap", null], ["None", "none"],
     ["Extra small", "xs"], ["Small", "s"], ["Medium", "m"], ["Large", "l"], ["Extra large", "xl"]]);
 
 for (const [suffix, field] of [["name-in-reports", "report_name"], ["show-when", "show_when"]]) {

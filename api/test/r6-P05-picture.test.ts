@@ -180,7 +180,7 @@ it("switches media kind to the site logo, clearing video and retaining the origi
 it("reads a measured picture height and preserves unrelated dimensions when switching to Auto", () => {
   const node = { ...saved(), design_overrides: { size: { width: "m" as const, height: { custom_px: 252 } } } };
   const ui = open("style/height", node);
-  expect(ui.button("Custom (drag the edge)").getAttribute("aria-pressed")).toBe("true");
+  expect(ui.button("Custom").getAttribute("aria-pressed")).toBe("true");
   ui.button("Auto").click();
   ui.finish({ ...node, design_overrides: { size: { width: "m" } } });
   validBad({ ...node, design_overrides: { size: { height: { custom_px: 9999 } } } });

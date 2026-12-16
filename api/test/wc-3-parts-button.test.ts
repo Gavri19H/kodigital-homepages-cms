@@ -30,7 +30,7 @@ const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json",
 
 const entry = CATALOGUE.find(item => item.id === "part-button")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 const id = (label: string) => drawn.find(control => control.label === label)!.id;

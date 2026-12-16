@@ -1,4 +1,4 @@
-import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { dynOptionGroups, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
 import { acceptsValidMessage, AFTER_ANSWER_TYPED_TYPES, stripVarTokens } from "./shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer, type SpanMap, type SpanText } from "./shared/types";
@@ -159,6 +159,14 @@ export const groups: DynOptionGroupDef[] = [
       "DropdownQuestion", "SearchableDropdownQuestion", ...AFTER_ANSWER_TYPED_TYPES,
     ],
     packs: ["l1", "l2"],
+    previewMarkup(_value, node, html, preview) {
+      // A question can have exact values without any legacy toast presets.
+      const dyn = isRecord(node.props) ? node.props.dyn : undefined;
+      if (preview?.runtime || !isRecord(dyn) || dyn.answer_toast || !isRecord(dyn.exact_style) ||
+          !dyn.exact_style["part-answer-toast"]) return html;
+      const draw = dynOptionGroups().find(group => group.key === "answer_toast")?.previewMarkup;
+      return draw?.({ look: "soft" }, node, html, preview) ?? html;
+    },
     validate(value, node) {
       const result = readAfterAnswer(value, node);
       return "code" in result ? [result] : [];

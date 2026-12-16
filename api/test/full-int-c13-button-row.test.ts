@@ -1,4 +1,4 @@
-// FULL-INT ruling C-13: "Side by side with the next part" is allowed on the Button (ContinueButton). A Continue that
+// FULL-INT ruling C-13: "Side by side" is allowed on the Button (ContinueButton). A Continue that
 // sits in a row (layout.row) stays in its row even when the frame places the Continue below the content; the
 // end-of-section Continue slot is then not drawn, so the page keeps exactly one Continue. A Continue without a row
 // keeps today's output byte for byte.

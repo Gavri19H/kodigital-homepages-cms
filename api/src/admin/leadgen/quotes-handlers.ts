@@ -132,7 +132,7 @@ import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type Leadge
 // below). resolver.ts's own fieldToPageIndex helper is NOT exported and
 // resolver.ts is not in this slice's file ownership, so this module keeps its
 // own drift-pinned copy of the algorithm rather than widening that file.
-import { parseSectionComponents, expandPublicComponents } from "../../public/leadgen/config-dto";
+import { parseSectionComponents, expandPublicComponents, parseSectionDesignOverrides } from "../../public/leadgen/config-dto";
 import { headerScreenFor, type HeaderScreen, type ProgressSettings } from "../../public/leadgen/dynamic/l6/progress-types";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 // v2.5 A7 (13 §13.1/§13.3 + 14 §14.1): the composed-variant preview renders
@@ -5944,6 +5944,7 @@ export function buildSamplePreviewSection(
 }
 
 export interface ComposedVariantPreviewInput {
+  playShrinkLogo?: boolean;
   quote: LeadgenQuoteRow;
   funnel: LeadgenFunnelRow;
   variant: LeadgenFunnelVariantRow;
@@ -6202,7 +6203,7 @@ export function renderComposedVariantPreview(
       });
     }
     const page = renderQuoteFrame({
-      effectiveTokens: composition.effectiveTokens,
+      effectiveTokens: input.playShrinkLogo ? { ...composition.effectiveTokens, shrinkLogo: true } : composition.effectiveTokens,
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
       progressCounter: input.progressCounter,
@@ -6618,7 +6619,15 @@ async function composedVariantPreviewResponse(
   // M02: the composed preview draws the funnel's part looks (in-memory rows only).
   applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
   const progressCounter = previewProgressCounter(quoteDyn);
+  // Play requests the frame with a slot placeholder. Resolve the same
+  // image requirement as the composed page, substituting the unsaved
+  // screen for its stored version (including a reset).
+  const marker = body.play_marker;
+  const playShrinkLogo = mode === "frame" && body.play_header === true && isRecord(marker) &&
+    (marker.shrink === true || sections.some(section => section.public_id !== marker.section &&
+      parseSectionDesignOverrides(section.design_overrides_json)?.exactStyle?.["screen-settings"]?.marker?.fit === "scale-down"));
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
+    playShrinkLogo,
     quote: owner.quote,
     funnel: owner.funnel,
     variant,

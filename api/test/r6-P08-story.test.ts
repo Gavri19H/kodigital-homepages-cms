@@ -88,9 +88,9 @@ it("edits the selected slide text while preserving picture, explicit time, order
 it("reads and changes story bars and dots independently, including Nothing and both", () => {
   const node = story({ story_bars: true, dyn: { show_as: stored.deck } });
   const view = open(node, "style/shows-progress-with");
-  expect(view.pressed()).toEqual(["Story bars at the top", "Dots"]);
+  expect(view.pressed()).toEqual(["Story bars", "Dots"]);
   view.pick("Dots");
-  expect(view.pressed()).toEqual(["Story bars at the top"]);
+  expect(view.pressed()).toEqual(["Story bars"]);
   expect(view.saved()).toEqual(story({ story_bars: true, dyn: { show_as: { ...stored.deck, nav: "swipe" } } }));
   view.pick("Nothing");
   expect(view.pressed()).toEqual(["Nothing"]);
@@ -215,7 +215,7 @@ it("gives a Story newly inserted in inspector v2 its catalogue gestures, progres
   script.runInNewContext({ document, window, Event });
   const tile = dynLibraryTiles().find(item => item.defaultType === "Story")!.defaultProps!;
   const inserted = story({ ...window.__LG_INSPECTOR__.seedNewPart("Story"), ...structuredClone(tile) });
-  expect(open(inserted, "style/shows-progress-with").pressed()).toEqual(["Story bars at the top", "Dots"]);
+  expect(open(inserted, "style/shows-progress-with").pressed()).toEqual(["Story bars", "Dots"]);
   expect(open(inserted, "action/visitor-can").pressed()).toEqual(["Tap to skip ahead", "Swipe"]);
   expect(open(inserted, "animation/slide-change").pressed()).toEqual(["Fade"]);
   expect(inserted.props).toHaveProperty("dyn.show_as.transition_s", 0.5);

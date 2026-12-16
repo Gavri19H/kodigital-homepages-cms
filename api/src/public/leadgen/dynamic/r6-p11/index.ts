@@ -20,7 +20,8 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
   const first = action?.messages ? Object.values(action.messages).find(message => message?.text?.trim()) : action?.message_valid;
   if (!toast || !first) return html;
   const text = first.text.replace(/\{\{v:[^}]+\}\}/g, "…");
-  const styled = hasToastAppearance(toast);
+  const exact = isRecord(props.dyn) && isRecord(props.dyn.exact_style) && !!props.dyn.exact_style["part-answer-toast"];
+  const styled = exact || hasToastAppearance(toast);
   const inherited = previewContext?.theme?.toast?.place;
   const useThemePlace = (styled || toast.width === "full") && (inherited === "bottom" || inherited === "top");
   const position = toast.position ?? (useThemePlace ? inherited : "inline");
@@ -39,8 +40,9 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
     "box-sizing:border-box;overflow-wrap:anywhere;" +
     "background:var(--lg-dyn-toast-bg,var(--lg-dyn-role-surface_wash,#eef1f5));color:var(--lg-dyn-toast-fg,var(--lg-dyn-role-text_primary,#1f2937));" +
     "border:var(--lg-dyn-toast-border,0);border-radius:var(--lg-dyn-toast-radius,14px);box-shadow:var(--lg-dyn-toast-shadow,none)";
+  const copy = exact ? `<span data-lg-toast-text>${escapeHtml(text)}</span>` : escapeHtml(text);
   const preview = `<div data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
-    `style="${escapeHtml(base + ";" + pin + defaultIcon + toastStyle(placed))}">${tick}${escapeHtml(text)}</div>`;
+    `style="${escapeHtml(base + ";" + pin + defaultIcon + toastStyle(placed))}">${tick}${copy}</div>`;
   // The canvas already pads its column. Give a full pinned bar the same viewport-wide parent it has
   // on the visitor page, while keeping the preview in flow so it won't cover another editable part.
   if (!pin && pinnedBar) {

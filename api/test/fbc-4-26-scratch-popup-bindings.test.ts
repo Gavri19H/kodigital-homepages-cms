@@ -138,8 +138,11 @@ it.each(L3_CONTAINER_TYPES)("opens a validated %s Scratch card, keeps its custom
   expect(ui.panel.hidden).toBe(false);
   expect(ui.input(text).value).toBe("Unwrap");
   expect(ui.input(hint).checked).toBe(true);
-  const width = ui.field(scratch + "/style/more-placement/width-in-its-row");
-  expect(width.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  const rowWidth = ui.field(scratch + "/style/more-placement/width-in-its-row");
+  expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("320");
   expect(ui.client.changes()).toEqual([]);
   const untouched = ui.client.collect(node);
   expect(untouched.changed).toBe(false);

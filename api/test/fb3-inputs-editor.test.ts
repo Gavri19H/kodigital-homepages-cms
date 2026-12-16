@@ -119,15 +119,21 @@ function panelOf(document: ReturnType<typeof miniDocument>, entry: string) {
     return control;
   };
   const option = (path: string, name: string) => field(path).querySelector(`[data-insp-option="${name}"]`)!;
-  const input = (path: string) => field(path).querySelector("input")!;
+  const input = (path: string) => {
+    const [row, key] = path.split("#");
+    const host = field(row!);
+    if (!key) return host.querySelector("input")!;
+    return host.querySelector('[data-inline-key="' + key + '"]')!;
+  };
   const enter = (path: string, value: string) => {
+    if (!input(path) && path.includes("#")) field(path.split("#")[0]!).querySelector("[data-exact-custom]")!.click();
     const box = input(path);
     box.value = value;
     box.fire("input");
     box.fire("change");
   };
   const colour = (path: string, value: string) => {
-    const code = field(path).querySelector("[data-insp-hex]")!;
+    const code = path === "style/border" ? field(path).querySelector('[type="color"]')! : field(path).querySelector("[data-insp-hex]")!;
     code.value = value;
     code.fire("change");
   };
@@ -153,7 +159,7 @@ function panelOf(document: ReturnType<typeof miniDocument>, entry: string) {
 it("P4.27-colour P4.28 P4.29 saves five-bar icons with separate ink and no type change", async () => {
   await roundTrip(124, "part-choice", ui => {
     ui.option("style/look", "Picture on the right").click();
-    ui.enter("style/minimum-answer-height", "84");
+    ui.enter("style/answer-height#minHeight", "84");
     ui.colour("style/more-style/icon-colour", "#DC4B4B");
     ui.levels();
   }, {
@@ -163,7 +169,7 @@ it("P4.27-colour P4.28 P4.29 saves five-bar icons with separate ink and no type 
       advanced: { kind: "icon", icon: "signal-5-5" },
     } } } },
   }, ui => {
-    expect(ui.input("style/minimum-answer-height").value).toBe("84");
+    expect(ui.input("style/answer-height#minHeight").value).toBe("84");
     expect(ui.field("style/more-style/icon-colour").querySelector("select")!.value).toBe("own_dc4b4b");
   });
 });
@@ -171,18 +177,18 @@ it("P4.27-colour P4.28 P4.29 saves five-bar icons with separate ink and no type 
 it("P2.27 saves independent sizes without replacing the reward images", async () => {
   await roundTrip(80, "part-picture-answers", ui => {
     ui.option("style/look", "Picture on the right").click();
-    ui.enter("style/minimum-answer-height", "72");
-    ui.enter("style/side-picture-width", "72");
-    ui.enter("style/side-picture-height", "56");
+    ui.enter("style/answer-height#minHeight", "72");
+    ui.enter("style/pictures-and-icons-on-the-answers/size#width", "72");
+    ui.enter("style/pictures-and-icons-on-the-answers/size#height", "56");
   }, { props: { dyn: { choice_look: { min_height: 72, picture_width: 72, picture_height: 56 } } } }, ui => {
-    expect(ui.input("style/side-picture-height").value).toBe("56");
-    expect(ui.input("style/side-picture-width").value).toBe("72");
+    expect(ui.input("style/pictures-and-icons-on-the-answers/size#height").value).toBe("56");
+    expect(ui.input("style/pictures-and-icons-on-the-answers/size#width").value).toBe("72");
   });
 });
 
 it("P4.24 saves a 44 px minimum on the Walk-fit multi-select", async () => {
-  await roundTrip(97, "part-multi-select", ui => ui.enter("style/minimum-answer-height", "44"),
-    { props: { dyn: { choice_look: { min_height: 44 } } } }, ui => expect(ui.input("style/minimum-answer-height").value).toBe("44"));
+  await roundTrip(97, "part-multi-select", ui => ui.enter("style/answer-height#minHeight", "44"),
+    { props: { dyn: { choice_look: { min_height: 44 } } } }, ui => expect(ui.input("style/answer-height#minHeight").value).toBe("44"));
 });
 
 it("P1.47 saves the short ft label and switch styling without replacing the real pair", async () => {
@@ -208,13 +214,13 @@ it("P4.39 keeps the cm key when editing display order and input mode", async () 
 
 it("P2.33 saves an exact box and native email label", async () => {
   await roundTrip(99, "part-email", ui => {
-    ui.enter("style/exact-box-height", "56");
-    ui.enter("style/box-corner-radius", "14");
+    ui.enter("style/box-height#height", "56");
+    ui.enter("style/corners#corners", "14");
     ui.enter("style/border-width", "2");
-    ui.enter("style/border-opacity", "10");
+    ui.enter("style/border#alpha", "10");
     ui.enter("style/label-size", "13");
     ui.option("style/label-weight", "Semi-bold").click();
-    ui.colour("style/border-colour", "#0F1F3D");
+    ui.colour("style/border", "#0F1F3D");
     ui.colour("style/box-fill", "#FFFFFF");
     const link = ui.input("style/link-the-label-to-the-email-box");
     link.checked = true;
@@ -227,10 +233,10 @@ it("P2.33 saves an exact box and native email label", async () => {
 
 it("P2.60 saves the individual account field styling", async () => {
   await roundTrip(100, "part-free-text", ui => {
-    ui.enter("style/box-corner-radius", "12");
+    ui.enter("style/corners#corners", "12");
     ui.colour("style/box-fill", "#F3F4F6");
   }, { props: { dyn: { field_appearance: { box_fill: "own_f3f4f6", box_radius: 12 } } } },
-  ui => expect(ui.input("style/box-corner-radius").value).toBe("12"));
+  ui => expect(ui.input("style/corners#corners").value).toBe("12"));
 });
 
 it("P1.45 P4.15 stores the wait on the section and the disabled colour on the Button", async () => {

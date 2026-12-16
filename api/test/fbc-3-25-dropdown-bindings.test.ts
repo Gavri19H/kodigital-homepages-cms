@@ -18,7 +18,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 
 const entry = CATALOGUE.find(item => item.id === "part-dropdown")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...leaves(c.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function control(label: string, tab?: string) {
@@ -127,10 +127,10 @@ it.each(types)("writes just the touched setting on %s and validates it with its 
   const { node, content, index } = example(type);
   expect(engine.entryForNode(node)).toBe(entry.id);
   const edits = [
-    { label: "Text in the box", input: "Centre", path: "props.dyn.input_look.text_box", dyn: { input_look: { text_box: "centre" } } },
+    { label: "Text alignment", input: "Centre", path: "props.dyn.input_look.text_box", dyn: { input_look: { text_box: "centre" } } },
     { label: "If it is not answered, say", input: "Pick your insurer.", path: "props.dyn.messages.if_not_answered",
       dyn: { messages: { if_not_answered: "Pick your insurer." } } },
-    { label: "Space above and below (overrides the section gap)", input: "Small", path: "props.dyn.spacing.space_above_below",
+    { label: "Vertical spacing", input: "Small", path: "props.dyn.spacing.space_above_below",
       dyn: { spacing: { space_above_below: "s" } } },
   ];
   for (const { label, input, path, dyn } of edits) {
@@ -220,7 +220,7 @@ it("returns corners to the funnel default and preserves a custom box height", ()
   const size = { height: { custom_px: 56 } };
   copy.node.design_overrides = { size, corners: "pill", border_color: "brand" };
   const ui = openStudio(copy);
-  expect(ui.field("Box height").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(ui.field("Box size").querySelector('[data-inline-key="height"]')?.value).toBe("56");
   expect(ui.collect().content_json).toBe(JSON.stringify(copy.content));
   ui.pick("Corners", "Funnel default", "Style");
   copy.content.components[copy.index] = { ...copy.node, design_overrides: { size, border_color: "brand" } };
@@ -234,7 +234,7 @@ it("shows the question label again by removing the last choice_look field and ke
   const messages = { if_not_answered: "Choose an insurer first." };
   copy.node.props = { ...copy.node.props, dyn: { messages, choice_look: { label: "hidden" } } };
   const ui = openStudio(copy);
-  const picker = ui.field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const picker = ui.field("Question label", "Style").querySelector('[data-l2="look-label"]')!;
   expect(picker.value).toBe("hidden");
   picker.value = "";
   picker.fire("change");

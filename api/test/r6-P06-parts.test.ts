@@ -149,7 +149,7 @@ it("keeps the box background and size when the shape changes", () => {
   expect(background.querySelectorAll("[data-insp-option]").map(chip => chip.getAttribute("data-insp-option")))
     .toEqual(["None", "Soft box in a theme colour"]);
   expect(shape.querySelectorAll("[data-insp-option]").map(chip => chip.getAttribute("data-insp-option"))).toEqual(["Box", "Pill"]);
-  expect(background.querySelector('[aria-pressed="true"]')!.textContent).toBe("Soft box in a theme colour");
+  expect(background.querySelector('[aria-pressed="true"]')!.textContent).toBe("Soft theme box");
   expect(shape.querySelector('[aria-pressed="true"]')!.textContent).toBe("Pill");
   expect(shape.hidden).toBe(false);
   shape.querySelector('[data-insp-option="Box"]')!.click();

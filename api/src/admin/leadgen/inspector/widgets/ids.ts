@@ -88,4 +88,5 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   ...R6_P15,
   ...R6_P16,
   ...R6_P17,
+  "exact-style",
 ]);

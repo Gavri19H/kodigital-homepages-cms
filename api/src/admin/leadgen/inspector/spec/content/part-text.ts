@@ -1,5 +1,6 @@
 import { TEXT_LINE_HEIGHT_PCT } from "../../../../../public/leadgen/components/typography";
 import { exactTextSize, bodyWeights } from "../typography";
+import { styleCatalogue } from "../exact-style";
 import { std } from "../../engine";
 import type { Binding, ControlId } from "../../types";
 import { textLookField, textAlign, groupFields, countUpControls, partKey } from "./shared";
@@ -7,6 +8,15 @@ import { answerValueBindings } from "./part-beforeafter";
 import { mechanismRows } from "../pending/mechanisms";
 
 export const entry = "part-text";
+
+// Text and the single-badge Trust view share the same percentage input.
+// Only the derived V2 rows have the shorter suffix. The approved source
+// also supplies the classic editor, which keeps its original wording.
+for (const panel of styleCatalogue) {
+  if (panel.id !== entry && panel.id !== "part-trust") continue;
+  const height = panel.controls.find(c => c.id === panel.id + "/style/line-height");
+  if (height) height.unit = "%";
+}
 
 const badgeFields = ["props.icon", "props.dyn.trust_look"];
 const legalFields = ["props.dyn.legal"];

@@ -1,3 +1,4 @@
+import { escapeHtml } from "../../../../editor/sanitize";
 import { isFunnelColour } from "../../designs/colour";
 import { THEME_BUTTON_STYLES } from "../../designs/theme";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
@@ -266,6 +267,14 @@ export const buttonLookGroup: DynOptionGroupDef = {
     return issues;
   },
   project: value => readButtonLook(value, []),
+  markup(value, node, html, classicStudio) {
+    // The visitor pack defers to an existing small line. Supply it once
+    // for styled buttons so the script-free Studio canvas has it too.
+    if (classicStudio || !isRecord(node.props) || !isRecord(node.props.dyn) || !node.props.dyn.exact_style) return html;
+    const line = readButtonLook(value, [])?.sub_line;
+    return line ? html.replace('class="lg-btn lg-continue"', 'class="lg-btn lg-continue lg-l4-with-sub-line"')
+      .replace("</button>", () => '<span class="lg-l4-sub-line">' + escapeHtml(line) + '</span></button>') : html;
+  },
   serverAttrs(value, _node, classicStudio): Record<string, string> {
     const settings = readButtonLook(value, []);
     if (!settings) return {};

@@ -21,7 +21,7 @@ export interface DynInspectorGroup {
   target: { kind: "component"; forTypes: readonly string[] | "*" } | { kind: "section" };
   tab: "content" | "style" | "motion";
   title: string;
-  html(): string;
+  html(v2?: boolean): string;
   script: string;
   // X5 (M5 red line): the flag-off (classic) Studio serves exactly the bytes it served before the full editor.
   // A change made for the full editor rides these: v2Script replaces script there, and a v2Only

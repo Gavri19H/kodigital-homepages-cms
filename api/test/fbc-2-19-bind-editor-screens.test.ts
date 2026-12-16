@@ -53,14 +53,14 @@ it("uses each registered per-screen widget field and shares the flow rule across
   for (const [widget, owner, fields] of [
     ["flow-screen", "quote-area:flow", [
       ["Header", "header"], ["Logo", "logo"], ["Background", "background"],
-      ['Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")', "keep_on_top"],
+      ['Pin to top', "keep_on_top"],
       ["Back", "back"], ["Name in reports", "report_name"], ["Address name", "address"],
       ["The quiz ends after this screen", "quiz_end"], ["Show this screen only when", "show_when"],
       ["Show this section when", "show_when"],
     ]],
     ["progress-steps", "quote-area:progress", [
       ["Counter", "counter_hidden"], ["Progress", "progress_hidden"],
-      ["Count this screen in the progress (same as this screen being in a progress step)", "in_steps"],
+      ["Include in progress", "in_steps"],
     ]],
   ] as const) {
     const owns = registered.find(item => item.id === widget)!.owns;

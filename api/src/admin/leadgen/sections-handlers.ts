@@ -1,3 +1,4 @@
+import { exactFrameCss, pinnedAreas, screenLayoutCss, screenSelectors } from "../../public/leadgen/designs/exact-frame";
 // LeadGen Sections admin API — the full contract 03 §8.2 Sections block
 // (Phase-5 Stage B). Registered from router.ts, so the Cloudflare Access gate
 // + ADMIN_HOST 404 wall + no-store headers apply unchanged (03 §8.1).
@@ -2468,9 +2469,23 @@ function previewObject(raw: unknown): Record<string, unknown> | null {
   return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
 }
 
+// The visitor projection drops server-only styles and empty option bags.
+// Keep the legacy draft path for previews without an exact edit.
+function hasStyleEdit(nodes: LeadgenComponentNode[], cover = false): boolean {
+  return nodes.some(node => {
+    const dyn = node.props?.dyn;
+    if (isRecord(dyn)) {
+      if (!cover && (Object.hasOwn(dyn, "exact_style") || Object.hasOwn(dyn, "picture_pixels"))) return true;
+      if (cover && isRecord(dyn.exact_style) && Object.values(dyn.exact_style).some(group => isRecord(group) && group.cover)) return true;
+    }
+    return Array.isArray(node.children) && hasStyleEdit(node.children, cover);
+  });
+}
+
 // A draft may use options on a layout container that disappears in the public
 // projection. Give the registry its usual component.dyn shape for pack lookup.
 function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionComponent[] {
+  if (hasStyleEdit(nodes)) return projectSectionComponents(nodes, true);
   return nodes.map(node => withoutOutlineName(node)).map(node => ({
     type: node.type,
     question_id: node.question_id,
@@ -2494,8 +2509,12 @@ async function previewRuntimeScripts(
   themeDyn?: Record<string, unknown> | null,
   // C-34/C-37: the saved theme's groups with the funnel's own under them choose packs; only themeDyn makes it dynamic.
   packDyn: Record<string, unknown> | null | undefined = themeDyn,
+  pinnedArea = false,
 ): Promise<string> {
-  const draftConfig = { ...config, sections: [{
+  // On styled screens the runtime config already contains the complete
+  // public projection, including projected container options. A second pass
+  // over raw dyn would turn a CSS-only change into an engine/pack opt-in.
+  const draftConfig = hasStyleEdit(nodes) || packDyn?.exact_frame ? config : { ...config, sections: [{
     ...config.sections[0]!,
     ...(draftDyn && Object.keys(draftDyn).length > 0 && { dyn: draftDyn }),
     components: draftPackComponents(nodes),
@@ -2510,7 +2529,11 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
   // A section preview has exactly one screen, so all its packs are first-screen packs.
-  const names = new Set([...packsFor(config, packDyn).first, ...packsFor(draftConfig, packDyn).first]);
+  const names = new Set(packsFor(config, packDyn).first);
+  if (draftConfig !== config) for (const name of packsFor(draftConfig, packDyn).first) names.add(name);
+  // screenLayoutStyle includes the frame helper for styled scratch
+  // covers and pinned areas. Neither needs to publish its CSS in config.
+  if (pinnedArea || hasStyleEdit(nodes, true)) names.add("l3-exact-frame");
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -2673,18 +2696,29 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // A saved theme's dyn styles apply inside a composed frame (#lg-funnel-root[data-frame-template], theme-dyn.ts), so
   // the Play document carries the visitor root's frame-template mark when the funnel composes a frame.
   let themeFrameTemplate: string | null = null;
-  if (frame === null && themeTokens === null && body["theme_from"] !== undefined && body["theme_from"] !== null) {
+  const styledScreen = inspector && !!sectionCtx.design_overrides?.exactStyle?.["screen-settings"];
+  const styledArea = inspector && themeTokens?.pinnedArea;
+  if (frame === null && (themeTokens === null || styledScreen || styledArea) && body["theme_from"] !== undefined && body["theme_from"] !== null) {
     const themed = await resolveSectionPreviewFrame(
       c.env.DB, body["theme_from"], typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE);
     if (themed.kind === "invalid") return c.json({ error: "Validation failed", fields: themed.fields }, 400);
     if (themed.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     // resolveSectionPreviewFrame reads it with getThemeRecord: the whole saved record.
     const record = (themed.frame.themeRecord ?? null) as ThemeRecord | null;
-    pickedThemeRecord = record;
-    pickedFunnelDyn = themed.frame.funnelDyn;
-    themeFrameTemplate = themed.frame.composition?.frame.template ?? null;
-    themeTokens = themed.frame.composition?.effectiveTokens
-      ?? (record !== null ? resolveTokens(design, { theme_id: record.id }, null, record) : null);
+    if (themeTokens === null) {
+      pickedThemeRecord = record;
+      pickedFunnelDyn = themed.frame.funnelDyn;
+      themeFrameTemplate = themed.frame.composition?.frame.template ?? null;
+      themeTokens = themed.frame.composition?.effectiveTokens
+        ?? (record !== null ? resolveTokens(design, { theme_id: record.id }, null, record) : null);
+    }
+    // Play asks for the unit alone. A styled, frame-provided Continue
+    // still needs the same slot as in the canvas and the visitor page.
+    if ((styledScreen || inspector && themeTokens?.pinnedArea) && themed.frame.composition) {
+      const slot = themed.frame.composition.frame.section_slot;
+      sectionCtx.continue_placement = slot.continue_placement;
+      sectionCtx.continue_style_role = slot.continue_style_role;
+    }
   }
   // v3.1 §7/§12 (adversarial review MAJOR-1): thread the resolved theme_
   // controls into sectionCtx too — the explicit theme_id override
@@ -2701,7 +2735,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   if (body["picture_editor"] === true) {
     const site = body["picture_site"], quote = body["picture_quote"], section = body["section_public_id"];
     sectionCtx.picture_branding = frame?.branding ?? null;
-    if (!sectionCtx.picture_branding && flattenComponents(content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
+    const pictures = flattenComponents(content.components).filter(part => part.type === "ImageBlock");
+    if (pictures.some(part => isRecord(part.props?.dyn) && (part.props.dyn.picture_pixels || part.props.dyn.exact_style))) {
+      // A selected site supplies a fallback logo even on classic funnels.
+      // Match the visitor's projected options, excluding server-only edits.
+      const theme = (pickedThemeRecord ?? frame?.themeRecord)?.dyn;
+      const draft = { sections: [{ components: projectSectionComponents(content.components, true) }] };
+      sectionCtx.classic_picture_layout = !usesDynamic(draft as LeadgenPublicConfig, theme) &&
+        !draftUsesDynamic(body, []) && !(frame?.liveConfig && usesDynamic(frame.liveConfig, theme)) &&
+        !registeredFrameProgressStyle(frame?.composition?.frame.progress?.style)?.packs?.length;
+    }
+    if (!sectionCtx.picture_branding && pictures.some(part => part.props?.source === "auto_logo")) {
       sectionCtx.picture_branding = await picturePreviewBranding(c.env.DB, typeof section === "string" ? section : null,
         typeof quote === "number" && Number.isSafeInteger(quote) ? quote : 0, typeof site === "string" && site ? site : undefined);
     }
@@ -2733,7 +2777,13 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant);
   if (drawing) {
     nodes = drawing.nodes;
-    if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
+    if (body.runtime !== true) {
+      const style = hasStyleEdit(nodes) ? await import("../../public/leadgen/dynamic/exact-style/preview") : null;
+      sectionCtx.studio_checkout = part => {
+        const html = drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
+        return style && html ? style.checkoutPreview(html, part, drawing.offers, drawing.version) : html;
+      };
+    }
   }
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
@@ -2821,6 +2871,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           ? null
           : new Map(dependencies.components.map((cc) => [cc.question_id, cc.required_now])),
     }));
+  }
+
+  if (studioRequest && !sectionCtx.preview.runtime && (rendered.includes("data-lg-exact") || sectionCtx.preview.theme?.exact_frame)) {
+    const { screenPreview } = await import("../../public/leadgen/dynamic/exact-style/preview");
+    rendered = screenPreview(rendered, sectionCtx.design_overrides?.exactStyle, sectionCtx.preview.theme?.exact_frame,
+      body.display_mode === "popup", sectionCtx.picture_branding?.logo_url ?? frame?.branding?.logo_url, nodes);
   }
 
   // --- v2.5 13 §13.4 frame_context render (composed early-return) -----------
@@ -2924,7 +2980,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
       canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign) : "";
+      frame.funnelDyn, renderDesign) : inspector ? exactFrameCss(sectionCtx.preview.theme?.exact_frame) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -2967,6 +3023,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const desktopHtml = wrap("desktop", design.header.contentMaxWidth);
   const mobileHtml = wrap("mobile", design.breakpoints.mobileMax);
   const unitDesign = themeTokens?.design ?? design;
+  const screenCss = styledScreen ? screenLayoutCss(rendered) : "";
+  const themeCss = inspector ? exactFrameCss(sectionCtx.preview.theme?.exact_frame) : "";
   const preview: Record<string, unknown> = {
     ...(drawing && { chart_answers: drawing.chartAnswers }),
     ...(drawing && body.studio_play === true && hasCheckout &&
@@ -2976,9 +3034,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes), unitDesign, sectionCtx.preview.theme) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector) +
+      screenCss +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
-        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : ""),
+        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn)
+        : themeCss),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,
@@ -3070,8 +3130,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // One shell-shaped srcdoc builder for BOTH preview documents. With
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
+    const pinnedTheme = themeCss.includes("--lg-area-position:");
+    const pinned = pinnedTheme || screenCss.includes("--lg-area-position:");
+    if (pinned) rendered = pinnedAreas(rendered, screenSelectors.pinned!, pinnedTheme);
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn));
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), pinned);
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
@@ -4037,10 +4100,13 @@ export async function inspectorWidgetsChunkHandler(c: AdminContext): Promise<Res
   await import("./inspector/engine");
   const { ensureDynamicRegistered } = await import("../../public/leadgen/dynamic");
   ensureDynamicRegistered();
-  const { lazyWidgetChunkFile, lazyWidgetChunkVersion } = await import("./inspector/adapter");
+  const { lazyWidgetChunkFile, lazyWidgetChunkVersion, styleWidgetChunk } = await import("./inspector/adapter");
   const match = /^inspector-widgets\.([0-9a-f]{8})\.js$/.exec(c.req.param("file") ?? "");
-  if (!match || match[1] !== lazyWidgetChunkVersion()) return c.json({ error: "Not Found" }, 404);
-  return new Response(lazyWidgetChunkFile(), { headers: {
+  const style = !match && styleWidgetChunk();
+  const file = style && style.url === c.req.path ? style.file :
+    match && match[1] === lazyWidgetChunkVersion() ? lazyWidgetChunkFile() : undefined;
+  if (!file) return c.json({ error: "Not Found" }, 404);
+  return new Response(file, { headers: {
     "Content-Type": "text/javascript; charset=utf-8",
     "Cache-Control": INSPECTOR_WIDGETS_CACHE_CONTROL,
   } });

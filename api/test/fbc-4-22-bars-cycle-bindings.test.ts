@@ -105,11 +105,18 @@ describe.each(["bars", "cycle"] as const)("%s Visual inspector", kind => {
     const state = load(node, { live: true });
     const ui = panel(kind, node);
     expect(JSON.stringify(node)).toBe(bytes);
-    const kept = ui.field(kind === "bars" ? "animation/speed" : "style/more-placement/width-in-its-row")
-      .querySelector("[data-insp-custom-kept]")!;
-    expect(kept.textContent).toBe("Custom (kept)");
-    expect(kept.disabled).toBe(true);
-    expect(kept.getAttribute("title")).toBe(kind === "bars" ? "stops_starts_like_real" : '{"custom_px":240}');
+    if (kind === "bars") {
+      const kept = ui.field("animation/speed").querySelector("[data-insp-custom-kept]")!;
+      expect(kept.textContent).toBe("Custom (kept)");
+      expect(kept.disabled).toBe(true);
+      expect(kept.getAttribute("title")).toBe("stops_starts_like_real");
+    } else {
+      const rowWidth = ui.field("style/more-placement/width-in-its-row");
+      expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+      expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+      expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+      expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("240");
+    }
     expect(ui.client.changes()).toEqual([]);
     for (const result of [ui.client.collect(node), collect(state, spec.bindings, unexpected, unexpected)]) {
       expect(result.changed).toBe(false);

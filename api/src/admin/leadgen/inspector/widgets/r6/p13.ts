@@ -399,7 +399,7 @@ ${shared}
     'funnel-look': {
       mount: function (slot, ctx) {
         var view = slot.p13 = {};
-        [['Use this look for every part of this kind', 'all'], ['Back to the funnel default', 'reset']].forEach(function (pair) {
+        [['Set as default', 'all'], ['Restore default', 'reset']].forEach(function (pair) {
           var button = p13El(slot, 'button', { type: 'button', 'class': 'btn btn-sm btn-outline', 'data-insp-option': pair[0] }, pair[0]);
           button.addEventListener('click', function () {
             view.pending = pair[1];

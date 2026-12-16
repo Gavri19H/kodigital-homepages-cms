@@ -1,3 +1,4 @@
+import { checkoutRoles, checkoutStylePreview } from "./checkout-style-preview";
 import type { LeadgenComponentNode } from "../../../public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../../../public/leadgen/config-dto";
 import { evaluateComponents } from "../../../public/leadgen/runtime/dependencies";
@@ -31,12 +32,12 @@ function productsFor(answer: OfferAnswer, props: Checkout) {
   return props.products ? [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []) : addons;
 }
 
-function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part) {
+function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part, roles?: ReturnType<typeof checkoutRoles>) {
   const products = productsFor(answer, props);
   const picked = pickedProduct(products, props, version, undefined);
   if (!picked) return;
   const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
-  return renderPricedCheckout(props, {
+  const prices = {
     picked: picked.key, version, theme, deferMedia,
     products: products.map(product => {
       const price = productPrice(answer, product);
@@ -46,7 +47,8 @@ function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, d
         crossed: price.crossed === undefined ? undefined : money(price.crossed),
         crossedUnit: props.cross_unit && price.crossed !== undefined ? unit(price.crossed) : undefined, badge: price.badge };
     }),
-  });
+  };
+  return roles ? checkoutStylePreview(props, roles, prices) : renderPricedCheckout(props, prices);
 }
 
 // A standalone popup has no preceding checkout in its draft. Use the selected
@@ -109,7 +111,9 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
   function checkout(part: Part, theme?: Part) {
     const { props } = projectCheckout(part);
     const answer = props.source && offers.get(key(props.source) ?? "");
-    return answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme);
+    const roles = checkoutRoles(part);
+    const priced = answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme, roles);
+    return priced ?? (roles && checkoutStylePreview(props, roles));
   }
 
   const chartAnswers: Record<string, unknown> = Object.create(null);

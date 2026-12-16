@@ -81,8 +81,9 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
     if (t === "chips" || t === "pics" || t === "btns") {
       const buttons = node.querySelectorAll("button");
       const labels = choicesWithoutRecord[id] ?? (control.options ?? []).map(option => option.label); // W0 review M2
+      const visible = labels.map(label => control.options?.find(o => o.label === label)?.caption ?? label);
       // W0 review M5: a picture can contain a glyph or sample text in its decorative drawing.
-      expect(buttons.map(button => t === "pics" ? button.getAttribute("aria-label") : button.textContent), id).toEqual(labels);
+      expect(buttons.map(button => t === "pics" ? button.getAttribute("aria-label") : button.textContent), id).toEqual(visible);
       expect(buttons.every(button => button.getAttribute("type") === "button" && button.hasAttribute("disabled")), id).toBe(true);
       if (t === "btns") {
         expect(buttons.map(button => button.getAttribute("data-insp-action")), id).toEqual(labels);
@@ -163,7 +164,7 @@ describe("catalogue inspector renderer", () => {
   it("uses each field's own binding, including inside a catalogue group", () => {
     const entry = CATALOGUE.find(item => item.id === "part-button")!;
     const scalar = fromCatalogue("part-button/action/on-tap");
-    const widget = fromCatalogue("part-button/style/more-style/height");
+    const widget = fromCatalogue("part-button/style/size");
     const readOnly = fromCatalogue("part-button/content/advanced/part-id");
     const action = fromCatalogue("part-button/style/more-style/fine-tune-position-up-to-48-px-each-way");
     const link = fromCatalogue("part-button/action/settings-for-the-chosen-action/screen");

@@ -5,7 +5,7 @@ import { IDS } from "../../widgets/r6/m04-ids";
 // undefined leaves the control to that part's own spec. std() consults hooks only for controls its own forms leave
 // unbound. Owned by M04.
 //
-// M04 — "Height" (Auto / Small / Medium / Large / Custom (drag the edge)) on the 50 part entries assigned to this
+// M04 — "Height" (Auto / Small / Medium / Large / Custom) on the 50 part entries assigned to this
 // slice. One widget (widgets/r6/m04.ts) edits today's stored field design_overrides.size.height
 // (components/content-schema.ts:597-599: a preset name, or { custom_px } in [4, 600] on a 4 px grid). It owns the
 // whole size object so that clearing the height (Auto) never leaves an empty size behind (an empty size draws the

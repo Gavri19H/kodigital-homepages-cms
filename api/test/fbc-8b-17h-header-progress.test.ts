@@ -459,7 +459,7 @@ it("opens only the requested frame media field and keeps a cancelled choice out 
   const logo = ui.field(header + "logo-file-cms-media-library");
   expect(logo.querySelector('[data-frame-key="header.logo_media_id"]')!.value).toBe("media/logo.png");
   expect(logo.querySelector("details")).toBeNull();
-  expect(logo.textContent).toContain("Upload to the Media library");
+  expect(logo.textContent).toContain("Upload to library");
   logo.querySelector("[data-media-choose]")!.click();
   expect(ui.client.collect(frame).changed).toBe(false);
   logo.querySelector("[data-media-clear]")!.click();
@@ -515,7 +515,7 @@ it("uses the CMS upload result for a funnel logo only after the operator confirm
   const file = ui.document.getElementById("lg-media-upload-file")!;
   const openFile = vi.spyOn(file, "click");
   const upload = ui.field(header + "logo-file-cms-media-library").querySelectorAll("button")
-    .find(button => button.textContent === "Upload to the Media library")!;
+    .find(button => button.textContent === "Upload to library")!;
   upload.click();
   expect(openFile).toHaveBeenCalledTimes(1);
   Object.assign(file, { files: [new File(["image"], "logo.png", { type: "image/png" })] });

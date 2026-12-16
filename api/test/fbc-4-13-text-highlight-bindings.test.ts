@@ -51,7 +51,7 @@ function bigNumber(): Part {
 }
 
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 
 function unexpected(id: string): never {
@@ -286,18 +286,23 @@ it("writes BigNumber fields one path at a time and seeds only the authored start
   expect(client.seedNewPart("BigNumber")).toMatchObject({ look: "number_and_tiles", inside_tile: "value_over_label", tiles_per_row: 3 });
 });
 
-it("keeps a custom BigNumber width and clears only that path when the operator picks Auto", () => {
+it("keeps a custom BigNumber width and clears only that path when the operator picks the default Full width", () => {
   const node = { ...bigNumber(), layout: { width: { custom_px: 360 }, align: "end" } };
   expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
   const { client, field } = open("part-highlight", node);
-  const width = field("style/more-placement/width-in-its-row");
-  expect(width.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  const width = field("style/width");
+  expect(width.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(width.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(width.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(width.querySelector('[data-inline-key="width"]')?.value).toBe("360");
   expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
   const state = load(node, { live: true });
   touch(state, "part-highlight/style/more-placement/width-in-its-row");
   const expected = { ...node, layout: { align: "end" } };
   expect(collect(state, spec.bindings, () => "Auto", unexpected)).toEqual({ changed: true, record: expected, paths: ["layout.width"] });
-  pick(width, "Auto");
+  // Full is this row's catalogue default. It clears the same path as the old Auto.
+  pick(width, "Full");
+  expect(client.changes().map(change => change.path)).toEqual(["layout.width"]);
   expect(client.collect(node)).toEqual({ changed: true, record: expected });
 });
 
@@ -407,7 +412,8 @@ it("R7 K2 · Text edits Walk 06's exact size, weight and count-up speed, then re
   const node: Part = JSON.parse(rows.find((row: { id: number }) => row.id === 95).content_json).components[1];
   const ui = open("part-text", node);
   expect(ui.client.collect(node).changed).toBe(false);
-  const size = ui.field("style/exact-size").querySelector("input")!;
+  ui.field("style/size").querySelector("[data-exact-custom]")!.click();
+  const size = ui.field("style/size").querySelector('[data-inline-key="size"]')!;
   expect(size.value).toBe("");
   size.value = "60";
   size.fire("input");
@@ -420,7 +426,7 @@ it("R7 K2 · Text edits Walk 06's exact size, weight and count-up speed, then re
   });
   const again = open("part-text", edited);
   expect(again.client.collect(edited).changed).toBe(false);
-  expect(again.field("style/exact-size").querySelector("input")!.value).toBe("60");
+  expect(again.field("style/size").querySelector('[data-inline-key="size"]')!.value).toBe("60");
   expect(again.field("animation/speed").querySelector('[aria-pressed="true"]')?.textContent).toBe("Steady");
   const toggle = again.field("animation/count-up-when-shown").querySelector('[type="checkbox"]')!;
   toggle.checked = false;

@@ -1,3 +1,5 @@
+import { escapeHtml } from "../../../../editor/sanitize";
+import { exactTextRole } from "../r6-p06/text-preview";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 import { ownColourHex } from "../../designs/colour";
 import { trustDisplayMarkup } from "../r6-p06/trust-display";
@@ -27,8 +29,12 @@ export function register(): void {
       return issues;
     },
     project: projectTrustLook,
-    previewMarkup(value, node, html) {
+    previewMarkup(value, node, html, preview) {
       const look = projectTrustLook(value, node);
+      if (preview?.studio && !preview.runtime && look?.logos_title && exactTextRole(node, "part-trust")) {
+        const title = `<p class="lg-trust-logo-title">${escapeHtml(look.logos_title)}</p>`;
+        html = html.replace(/^<div[^>]*>/, opening => opening + title);
+      }
       const extra = look && trustDisplayMarkup(look, String(node.type), badgeColour(node));
       return extra ? html.replace(/(<\/[^>]+>)$/, (_end, close: string) => extra + close) : html;
     },

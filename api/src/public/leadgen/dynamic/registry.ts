@@ -5,6 +5,7 @@ import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig }
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
+  | "exact-style"
   // S0: one lane per full-editor slice.
   | "r6-m01" | "r6-m02" | "r6-m03" | "r6-m04" | "r6-m05" | "r6-m06" | "r6-m07" | "r6-m08" | "r6-p01" | "r6-p02" | "r6-p03" | "r6-p04" | "r6-p05" | "r6-p06" | "r6-p07" | "r6-p08" | "r6-p09" | "r6-p10" | "r6-p11" | "r6-p12" | "r6-p13" | "r6-p14" | "r6-p15" | "r6-p16" | "r6-p17";
 
@@ -73,6 +74,8 @@ export interface DynQuoteAreaDef {
 export interface DynThemeGroupDef {
   /** Stored with the theme but never requires visitor scripts or styles. */
   editorOnly?: true;
+  /** Emitted by the server on both engines without a runtime dependency. */
+  serverOnly?: true;
   lane: DynLane;
   key: "motion" | "popups" | "visuals" | "checkout" | "card_look" | string;
   defaults: Record<string, unknown>;
@@ -325,7 +328,8 @@ function carriesDynamicKey(value: unknown): boolean {
 }
 
 export function usesDynamic(config: LeadgenPublicConfig, themeDyn?: Record<string, unknown> | null): boolean {
-  if (themeDyn && dynThemeGroups().some(group => !group.editorOnly && Object.hasOwn(themeDyn, group.key))) return true;
+  if (themeDyn && dynThemeGroups().some(group =>
+    !group.editorOnly && !group.serverOnly && Object.hasOwn(themeDyn, group.key))) return true;
   if (carriesDynamicKey(config)) return true;
   const definitions = dynComponents();
   if (definitions.length === 0) return false;

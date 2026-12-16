@@ -2,9 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { lazyWidgetChunkFile, lazyWidgetChunkUrl } from "../src/admin/leadgen/inspector/adapter";
+import { inspectorClientScript, inspectorClientScriptLazy, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { styleBindings } from "../src/admin/leadgen/inspector/spec/exact-style";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import type { Binding, Owner, ScalarBinding } from "../src/admin/leadgen/inspector/types";
+import { choiceInputs, productionIds, styleRowIds } from "./helpers/catalogue-rows";
 import { miniDocument } from "./helpers/mini-dom";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
@@ -37,13 +40,14 @@ function scalar(owner: Owner, path: string, extra: Partial<ScalarBinding> = {}):
   return { kind: "scalar", owner, path, key: "existing:" + path, ...extra };
 }
 
-function page(extra: Record<string, Binding> = {}, entries = [choice], browser = {}) {
+function page(extra: Record<string, Binding> = {}, entries = [choice], browser = {}, served = false) {
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...registeredSpecs, { lane: "1", entries, bindings: extra, pending: [] }]);
-  const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries });
+  const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries, served });
   const document = miniDocument(html);
   const window = browser as { __LG_INSPECTOR__: Inspector };
   const fetch = vi.fn(() => { throw new Error("Unexpected request"); });
-  new Script(inspectorClientScript()).runInNewContext({ document, window, fetch });
+  const script = served ? lazyWidgetChunkFile() + "\n" + inspectorClientScriptLazy(lazyWidgetChunkUrl()) : inspectorClientScript();
+  new Script(script).runInNewContext({ document, window, fetch });
   const client = window.__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   const input = field(preference.id).querySelector('input[role="switch"]')!;
@@ -71,15 +75,22 @@ it("renders one empty, hidden span on every bound or widget-covered field, inclu
   const swap = choice + "/style/look";
   const ui = page({ [link]: { kind: "link", to: "/admin/leadgen" }, [swap]: { kind: "swap", options: [] } });
   // contract existing-funnels#N1, L1-INT6-2. L3-21 registered the Choice-specific scalars and widget rows.
-  const bindings = new Map(specs.SPEC_FILES.flatMap(file => Object.entries(file.bindings)));
+  const bindings = new Map([...specs.SPEC_FILES.flatMap(file => Object.entries(file.bindings)), ...Object.entries(styleBindings)]);
   for (const binding of [...bindings.values()]) {
     if (binding.kind === "widget") for (const id of binding.covers) bindings.set(id, binding);
   }
   const fields = ui.document.querySelectorAll(`[data-insp-entry="${choice}"] [data-insp-control]`);
   const bound = fields.filter(field => bindings.has(field.getAttribute("data-insp-control")!));
   expect(bound.length).toBeGreaterThan(0);
-  expect(bound.map(field => field.getAttribute("data-insp-control")).sort())
-    .toEqual([...bindings.keys()].filter(id => id.startsWith(choice + "/")).sort());
+  // These four production controls are pending with the dynamic lanes off.
+  const pending = [
+    "part-choice/animation/when-an-answer-is-picked", "part-choice/animation/when-the-answer-is-wrong",
+    "part-choice/style/more-style/pull-up-over-the-part-above",
+    "part-choice/style/more-style/space-above-and-below-overrides-the-section-gap",
+  ];
+  expect([...bindings.keys(), ...pending].filter(id => id.startsWith(choice + "/")).sort())
+    .toEqual([...productionIds("part-choice"), "part-choice/style/more-style/element"].sort());
+  expect(fields.map(field => field.getAttribute("data-insp-control"))).toEqual(styleRowIds("part-choice"));
   expect(Buffer.byteLength(slotHtml)).toBe(35);
   expect(Buffer.byteLength(ui.html) - Buffer.byteLength(ui.html.replaceAll(slotHtml, ""))).toBe(35 * bound.length);
   for (const field of fields) {
@@ -101,6 +112,7 @@ it("renders one empty, hidden span on every bound or widget-covered field, inclu
     "props.choice_text.align", "props.choice_text.emphasis", "props.choice_text.size", "layout.width", "layout.align",
   ]);
   ui.client.populate(choice, part);
+  expect(choiceInputs(ui.document, choice)).toHaveLength(7);
   ui.client.showSources(true);
   for (const field of bound) {
     const id = field.getAttribute("data-insp-control")!;
@@ -165,7 +177,16 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     expect(ui.input.checked).toBe(preference.drawn);
     ui.expectSource(width, "part");
     ui.expectSource(gap, "kept");
-    expect(ui.field(gap).querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+    // Check the actual startup caption before opening Style. Once the
+    // picker mounts, the original CSS length must remain available.
+    const startup = page({ [gap]: gapBinding }, [choice], {}, true);
+    startup.client.populate(choice, stored);
+    expect(startup.field(gap).querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+    expect(startup.client.collect(stored)).toEqual({ record: stored, changed: false });
+    const kept = ui.field(gap).querySelector("[data-insp-custom-kept]")!;
+    expect(kept.getAttribute("title")).toBe("2rem");
+    expect(kept.disabled).toBe(true);
+    expect(ui.field(gap).querySelectorAll("[data-exact-custom]")).toHaveLength(1);
     expect(localStorage.setItem).not.toHaveBeenCalled();
 
     ui.input.checked = true;

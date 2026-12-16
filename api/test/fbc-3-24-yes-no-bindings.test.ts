@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -20,11 +21,11 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-yes-no")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function id(label: string, group?: string) {
-  const matches = drawn.filter(control => control.label === label &&
+  const matches = drawn.filter(control => !control.inline && control.label === label &&
     (group === undefined || control.groupPath.join("/") === group));
   expect(matches, [group, label].filter(Boolean).join("/")).toHaveLength(1);
   return matches[0]!.id;
@@ -100,9 +101,9 @@ it("matches the contract keys and every bound K scalar to the registered owner a
     "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
   for (const [label, key] of [
-    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+    ["width", "KR7-PART-01"], ["height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
   ] as const) {
-    const controlId = id(label);
+    const controlId = label === "Card colour" ? id(label) : styleMembers[entry.id + "/style/more-style/height"]![label]!;
     expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
@@ -136,7 +137,7 @@ it.each([
   ["Width", "Medium", "design_overrides.size.width"],
   ["Alignment", "Right", "layout.align"],
   ["If it is not answered, say", "Choose Yes or No to continue.", "props.dyn.messages.if_not_answered"],
-  ["Space above and below (overrides the section gap)", "Small", "props.dyn.spacing.space_above_below"],
+  ["Vertical spacing", "Small", "props.dyn.spacing.space_above_below"],
 ])("saves %s at its own validated path on a copied question", (label, value, path) => {
   const saved = pick(example.node, id(label), value);
   expect(saved.paths).toEqual([path]);
@@ -182,12 +183,15 @@ function open(node: LeadgenComponentNode) {
   return { inspector, field: (label: string, group?: string) => panel.querySelector(`[data-insp-control="${id(label, group)}"]`)! };
 }
 
-it("opens a custom Yes size as Custom (kept) and changes only that button's size on a pick", () => {
+it("opens a custom Yes size as inline pixels and changes only that button's size on a pick", () => {
   const props = { ...example.node.props, yesStyle: { size: { custom_px: 56 }, color_hex: "#345678" }, noStyle: { size: "s" } };
   const node = { ...example.node, props };
   const { inspector, field } = open(node);
   const size = field("Size", "Yes button");
-  expect(size.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(size.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(size.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(size.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(size.querySelector('[data-inline-key="height"]')?.value).toBe("56");
   expect(JSON.stringify(inspector.collect(node).record)).toBe(JSON.stringify(node));
   size.querySelector('[data-insp-option="Large"]')!.click();
   const saved = inspector.collect(node);

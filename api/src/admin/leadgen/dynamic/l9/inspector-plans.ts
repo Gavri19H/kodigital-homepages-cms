@@ -552,7 +552,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
   var rowField = panel.querySelector('[data-insp-control="' + prefix + 'side-by-side-with-the-next-part"]');
   if (!heightField || !rowField) return;
   var heights = { Small: 'small', Medium: 'medium', Large: 'large' };
-  var custom = 'Custom (drag the edge)';
+  var custom = 'Custom';
   var yes = 'Yes (up to 3 in a row)';
 
   function selected() { return api.studio && api.studio.selected && api.studio.selected(); }
@@ -573,11 +573,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     if (kept) kept.parentNode.removeChild(kept);
     press(heightField, caption);
     if (caption === undefined) showCustom(heightId, heightField, node, height);
-    var resize = option(heightField, custom);
-    // Only the Studio's active canvas handles can set custom_px (ui-section-studio.ts:8677, 9272).
-    resize.disabled = typeof isSizeConsumingType !== 'function' || !isSizeConsumingType(node.type);
-    resize.title = (customPx ? String(height.custom_px) + ' px. ' : '') + (resize.disabled
-      ? 'Canvas resizing is unavailable for this part.' : 'Drag the top or bottom edge of the part on the canvas.');
+    if (heightField.heightPixels) heightField.heightPixels.value = customPx ? height.custom_px : undefined;
 
     var ref = typeof findRef === 'function' && typeof nodeRowId === 'function' && findRef(node.question_id);
     var next = ref && ref.list[ref.index + 1];
@@ -663,10 +659,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
   api.action('plan-height', function (ctx) {
     var node = selected();
     if (!node || node !== ctx.record) return;
-    if (ctx.caption === custom) {
-      if (typeof showRefusal === 'function') showRefusal('Drag the top or bottom edge of the selected part on the canvas.');
-      return;
-    }
+    if (ctx.caption === custom) return;
     var current = node.design_overrides && node.design_overrides.size && node.design_overrides.size.height;
     var preset = heights[ctx.caption];
     if ((!preset && ctx.caption !== 'Auto') || current === preset) return;

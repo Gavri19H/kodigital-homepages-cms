@@ -444,7 +444,7 @@ it("Height writes design_overrides.size.height on the four input fields only, an
   const ui = panel();
   await ui.open();
   const buttons = ui.field("style/more-placement/height").querySelectorAll("[data-account-choice]");
-  expect(buttons.map(b => b.textContent)).toEqual(["Auto", "Small", "Medium", "Large", "Custom (drag the edge)"]);
+  expect(buttons.map(b => b.textContent)).toEqual(["Auto", "Small", "Medium", "Large", "Custom"]);
   expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
   buttons.find(b => b.textContent === "Large")!.click();
   const expected = content();
@@ -490,7 +490,7 @@ it("Look for the whole funnel: several funnels → the person picks one, nothing
   const slot = ui.field("style/look-for-the-whole-funnel");
   expect(slot.hidden, "the row is shown although the theme has no Create account target").toBe(false);
   const actions = slot.querySelectorAll("[data-account-look-action]");
-  expect(actions.map(b => b.textContent)).toEqual(["Use this look for every part of this kind", "Back to the funnel default"]);
+  expect(actions.map(b => b.textContent)).toEqual(["Set as default", "Restore default"]);
   actions[0]!.click();
   const picker = slot.querySelector("select")!;
   await vi.waitFor(() => expect(picker.hidden).toBe(false));

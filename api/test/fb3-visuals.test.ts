@@ -66,6 +66,11 @@ function inspect(node: Part, entry: string, quoteId: number | null = null) {
   }
   return { field, change,
     edit(path: string, value: string | boolean) {
+      if (path === "style/number-size#size") {
+        const size = field("style/number-size");
+        if (!size.querySelector('[data-inline-key="size"]')) size.querySelector("[data-exact-custom]")!.click();
+        return change(size.querySelector('[data-inline-key="size"]')!,value);
+      }
       const f = field(path);
       const chip = f.querySelectorAll("[data-insp-option]").find(b => b.getAttribute("data-insp-option") === value);
       if (chip) chip.click();
@@ -140,7 +145,7 @@ it.each([
     Object.assign(node.props.fill, { mode: "value", seconds: 0.9 });
   }
   const ui = inspect(node, "part-ring-loader");
-  ui.edit("style/exact-number-size", String(size));
+  ui.edit("style/number-size#size", String(size));
   ui.edit("style/number-weight", weight);
   ui.edit("style/number-colour", "own_" + colour);
   const saved = ui.save();
@@ -617,9 +622,9 @@ it("P3.20 leaves payment and skip available when a raw value cannot be read", as
 it("clears the last ring size and final amount without leaving stored defaults behind", () => {
   const ring = fixture(98);
   const addSize = inspect(ring, "part-ring-loader");
-  addSize.edit("style/exact-number-size", "22");
+  addSize.edit("style/number-size#size", "22");
   const clearSize = inspect(addSize.save(), "part-ring-loader");
-  clearSize.edit("style/exact-number-size", "");
+  clearSize.edit("style/number-size#size", "");
   expect(clearSize.save()).toEqual(ring);
   const addon = fixture(102, "Checkout");
   const addBase = inspect(addon, "part-addon-offer");

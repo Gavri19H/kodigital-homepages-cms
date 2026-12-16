@@ -19,7 +19,7 @@ export const storyEditorScript = `
   var deck = 'props.dyn.show_as';
   var independentTime = 'props.dyn.story_settings.transition_s';
   var controls = {
-    progress: ['Story bars at the top', 'Dots', 'Nothing'],
+    progress: ['Story bars', 'Dots', 'Nothing'],
     gestures: ['Tap to skip ahead', 'Pause while touched', 'Swipe']
   };
   var times = { duration: ${JSON.stringify(SLIDE_CHANGE_TIMES)}, wait: ${JSON.stringify([0, ...SLIDE_START_TIMES])} };

@@ -1,4 +1,4 @@
-// R6 M03 — Style › More placement / More style › "Side by side with the next part" (catalogue 0-shared.js:54:
+// R6 M03 — Style › More placement / More style › "Side by side" (catalogue 0-shared.js:54:
 // No · Yes (up to 3 in a row), drawn No) on every part entry that has it. FULL-INT ruling C-13: the Button
 // (ContinueButton) takes it too — the section validator accepts layout.row (with width) on it and a Continue in a row
 // stays in its row under a below-content Continue placement.
@@ -24,7 +24,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-const LABEL = "Side by side with the next part";
+const LABEL = "Side by side";
 const YES = "Yes (up to 3 in a row)";
 const KEEP = "Keep side by side on phones";
 type Node = LeadgenComponentNode & { layout?: Record<string, unknown>; children?: Node[] };

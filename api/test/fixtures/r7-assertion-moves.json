@@ -1,0 +1,241 @@
+{
+  "reasons": {
+    "rows": "Check production row order with reviewed inline inputs and one Element picker",
+    "inline": "Check the saved value in the editable Custom control replacing the old row or disabled chip",
+    "caption": "Check the new literal caption for the same control or action",
+    "kept": "Preserve the stored value on the disabled chip alongside Custom",
+    "widget": "Add the exact-style widget to the ordered production registry",
+    "colour": "The colour picker replaces the Links row and keeps its token editable",
+    "layout": "Check the shared control and remove the duplicate placement row",
+    "options": "Check the captions pinned by the independent catalogue fingerprint"
+  },
+  "initializers": {
+    "test/fbc-1-16-save-diff.test.ts": [
+      "change = { control: textWidth, path: \"layout.width\", label: \"Row width\", before: \"s\" }",
+      "widthChange = { control: textWidth, path: \"layout.width\", label: \"Row width\", part: \"Text\" }"
+    ],
+    "test/fbc-1-17-setting-source.test.ts": [
+      "bindings = new Map([...specs.SPEC_FILES.flatMap(file => Object.entries(file.bindings)), ...Object.entries(styleBindings)])"
+    ],
+    "test/fbc-2-16-progress-showwhen.test.ts": [
+      "countScreen = control(\"screen-settings\", \"Include in progress\")"
+    ],
+    "test/fbc-3-21-choice-bindings.test.ts": [
+      "controlId = label === \"Card colour\" ? control(label) : styleMembers[entry.id + \"/style/answer-height\"]![label]!"
+    ],
+    "test/fbc-3-22-picture-answers-bindings.test.ts": [
+      "controlId = label === \"Card colour\" ? idFor(label) : styleMembers[entry.id + \"/style/answer-height\"]![label]!"
+    ],
+    "test/fbc-3-23-multi-select-bindings.test.ts": [
+      "controlId = label === \"Card colour\" ? id(label) : styleMembers[entry.id + \"/style/answer-height\"]![label]!"
+    ],
+    "test/fbc-3-24-yes-no-bindings.test.ts": [
+      "controlId = label === \"Card colour\" ? id(label) : styleMembers[entry.id + \"/style/more-style/height\"]![label]!"
+    ],
+    "test/fbc-3-36-car-bindings.test.ts": [
+      "controlId = label === \"Card colour\" ? idOf(label) : styleMembers[entry.id + \"/style/answer-height\"]![label]!"
+    ],
+    "test/fbc-8b-17-bind-theme-a.test.ts": [
+      "select = ui.field(headingSize).querySelector(\"select\")!"
+    ],
+    "test/inspector-engine-render.test.ts": [
+      "widget = fromCatalogue(\"part-button/style/size\")",
+      "visible = labels.map(label => control.options?.find(o => o.label === label)?.caption ?? label)"
+    ],
+    "test/inspector-engine-std.test.ts": [
+      "space = \"Vertical spacing\""
+    ]
+  },
+  "alternatives": {
+    "test/dyn-r7-dimensions.test.ts": {
+      "106": {"reason": "inline", "require": ["expect(again.number(\"width\").value).toBe(\"100\")"]},
+      "107": {"reason": "inline", "require": ["expect(again.number(\"height\").value).toBe(\"125\")"]}
+    },
+    "test/dyn-r7-fb4.test.ts": {
+      "137": {"reason": "caption", "require": ["expect(await position()).toBe(\"Bottom\")"]}
+    },
+    "test/dyn-r7-livefix-14.test.ts": {
+      "251": {"reason": "inline", "require": ["expect(await ui.number(\"answer-height/width\").inputValue()).toBe(\"175\")"]}
+    },
+    "test/fb3-inputs-editor.test.ts": {
+      "166": {"reason": "inline", "require": ["expect(ui.input(\"style/answer-height#minHeight\").value).toBe(\"84\")"]},
+      "178": {"reason": "inline", "require": ["expect(ui.input(\"style/pictures-and-icons-on-the-answers/size#height\").value).toBe(\"56\")"]},
+      "179": {"reason": "inline", "require": ["expect(ui.input(\"style/pictures-and-icons-on-the-answers/size#width\").value).toBe(\"72\")"]},
+      "185": {"reason": "inline", "require": ["expect(ui.input(\"style/answer-height#minHeight\").value).toBe(\"44\")"]},
+      "233": {"reason": "inline", "require": ["expect(ui.input(\"style/corners#corners\").value).toBe(\"12\")"]}
+    },
+    "test/fbc-1-16-save-diff.test.ts": {
+      "181": {"reason": "caption", "require": ["expect(ui.list()).toEqual([\"Row width, Text changed\", \"Everything else unchanged\"])"]},
+      "192": {"reason": "caption", "require": ["expect(ui.list()).toEqual([\"Row width, Text changed\", \"Section name changed\", \"Everything else unchanged\"])"]}
+    },
+    "test/fbc-1-17-setting-source.test.ts": {
+      "81": {"reason": "rows", "require": ["expect([...bindings.keys(), ...pending].filter(id => id.startsWith(choice + \"/\")).sort())\n    .toEqual([...productionIds(\"part-choice\"), \"part-choice/style/more-style/element\"].sort())", "expect(fields.map(field => field.getAttribute(\"data-insp-control\"))).toEqual(styleRowIds(\"part-choice\"))"]},
+      "168": {"reason": "kept", "require": ["expect(startup.field(gap).querySelector(\"[data-insp-custom-kept]\")?.textContent).toBe(\"Custom (kept)\")", "expect(startup.client.collect(stored)).toEqual({ record: stored, changed: false })", "expect(kept.getAttribute(\"title\")).toBe(\"2rem\")", "expect(kept.disabled).toBe(true)", "expect(ui.field(gap).querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]}
+    },
+    "test/fbc-1-w0f-3b-look.test.ts": {
+      "188": {"reason": "inline", "require": ["expect(ui.pressed(width)?.textContent).toBe(\"Custom\")", "expect(ui.field(width).querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"332\")", "expect(ui.field(width).querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]}
+    },
+    "test/fbc-3-20-button-bindings.test.ts": {
+      "178": {"reason": "inline", "require": ["expect(field(\"Size\").querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"56\")"]}
+    },
+    "test/fbc-3-20b-button-keys.test.ts": {
+      "113": {"reason": "kept", "require": ["expect(kept.textContent).toBe(id === width || id === letters ? \"legacy\" : \"Custom (kept)\")", "expect(kept.disabled).toBe(true)"]}
+    },
+    "test/fbc-3-23-multi-select-bindings.test.ts": {
+      "156": {"reason": "rows", "require": ["expect(panel.querySelectorAll(\"[data-insp-control]\").map(row => row.getAttribute(\"data-insp-control\"))).toEqual(styleRowIds(\"part-multi-select\"))"]},
+      "209": {"reason": "kept", "require": ["expect(gap.querySelector(\"[data-insp-custom-kept]\")?.textContent).toBe(\"1.875rem\")"]}
+    },
+    "test/fbc-3-24-yes-no-bindings.test.ts": {
+      "190": {"reason": "inline", "require": ["expect(size.querySelector(\"[data-insp-custom-kept]\")).toBeNull()", "expect(size.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(size.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(size.querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"56\")"]}
+    },
+    "test/fbc-3-25-dropdown-bindings.test.ts": {
+      "223": {"reason": "inline", "require": ["expect(ui.field(\"Box size\").querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"56\")"]}
+    },
+    "test/fbc-3-26-number-bindings.test.ts": {
+      "231": {"reason": "inline", "require": ["expect(field(\"Box size\").querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"56\")"]}
+    },
+    "test/fbc-3-29-email-bindings.test.ts": {
+      "189": {"reason": "inline", "require": ["expect(kept.value).toBe(\"56\")"]},
+      "190": {"reason": "inline", "require": ["expect(kept.disabled).toBe(false)", "expect(field(\"Box size\").querySelector(\"[data-exact-custom]\")!.getAttribute(\"aria-pressed\")).toBe(\"true\")"]}
+    },
+    "test/fbc-3-30-phone-bindings.test.ts": {
+      "90": {"reason": "rows", "require": ["expect(rows.map(row => row.getAttribute(\"data-insp-control\"))).toEqual(withValueStore(entry.id, styleRowIds(entry.id, ids)))"]},
+      "213": {"reason": "inline", "require": ["expect(field(\"Box size\").querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"56\")"]}
+    },
+    "test/fbc-3-33-zip-bindings.test.ts": {
+      "264": {"reason": "inline", "require": ["expect(studio.field(\"Box size\").querySelector('[data-inline-key=\"height\"]')?.value).toBe(\"64\")"]}
+    },
+    "test/fbc-3-36-car-bindings.test.ts": {
+      "272": {"reason": "kept", "require": ["expect(gap.querySelector(\"[data-insp-custom-kept]\")?.textContent).toBe(\"17px\")"]}
+    },
+    "test/fbc-3-37-tick-box-answers-table-bindings.test.ts": {
+      "78": {"reason": "rows", "require": ["expect(rows.map(row => row.getAttribute(\"data-insp-control\"))).toEqual(withValueStore(entry, styleRowIds(entry, ids)))"]}
+    },
+    "test/fbc-3-38-question-group-contact-bindings.test.ts": {
+      "99": {"reason": "rows", "require": ["expect(fields.map(field => field.getAttribute(\"data-insp-control\"))).toEqual(styleRowIds(entry, valueStore ? withValueStore(entry, ids) : ids))"]}
+    },
+    "test/fbc-4-13-text-highlight-bindings.test.ts": {
+      "294": {"reason": "inline", "require": ["expect(width.querySelector(\"[data-insp-custom-kept]\")).toBeNull()", "expect(width.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(width.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(width.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"360\")"]},
+      "423": {"reason": "inline", "require": ["expect(again.field(\"style/size\").querySelector('[data-inline-key=\"size\"]')!.value).toBe(\"60\")"]}
+    },
+    "test/fbc-4-14-picture-beforeafter-bindings.test.ts": {
+      "202": {"reason": "kept", "require": ["expect(field(\"style/corners\").querySelector('[data-insp-custom-kept][aria-pressed=\"true\"]')?.textContent).toBe(\"pill\")", "expect(field(\"style/corners\").querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]},
+      "212": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()", "expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"428\")"]}
+    },
+    "test/fbc-4-15-table-divider-iconlist-bindings.test.ts": {
+      "298": {"reason": "kept", "require": ["expect(kept.textContent).toBe(\"m\")"]}
+    },
+    "test/fbc-4-16-trust-legal-bindings.test.ts": {
+      "180": {"reason": "colour", "require": ["expect(field(\"style/links\")).toBeNull()", "expect(field(\"style/link-colour\").hidden).toBe(false)", "expect(field(\"style/logos\").hidden).toBe(true)"]},
+      "293": {"reason": "colour", "require": ["expect(field(\"style/links\")).toBeNull()"]},
+      "294": {"reason": "colour", "require": ["expect(colour.value).toBe(\"brand_secondary\")"]},
+      "295": {"reason": "colour", "require": ["expect(colour.disabled).toBe(false)", "expect(api.collect(note)).toEqual({ changed: false, record: note })"]}
+    },
+    "test/fbc-4-17-card-group-bindings.test.ts": {
+      "150": {"reason": "kept", "require": ["expect(custom.textContent).toBe(background)", "expect(custom.getAttribute(\"title\")).toBe(background)", "expect(bg.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]},
+      "223": {"reason": "caption", "require": ["expect(stick.querySelector('[aria-pressed=\"true\"]')?.textContent).toBe(\"After first part\")"]}
+    },
+    "test/fbc-4-18-columns-grid-bindings.test.ts": {
+      "132": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()"]},
+      "133": {"reason": "inline", "require": ["expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"360\")"]}
+    },
+    "test/fbc-4-19-slides-foldout-sticky-bindings.test.ts": {
+      "211": {"reason": "kept", "require": ["expect(shadow.querySelector('[data-insp-custom-kept][aria-pressed=\"true\"]')?.textContent).toBe(\"xl\")"]}
+    },
+    "test/fbc-4-22-bars-cycle-bindings.test.ts": {
+      "112": {"reason": "inline", "require": ["expect(kept.getAttribute(\"title\")).toBe(\"stops_starts_like_real\")", "expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()", "expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"240\")"]}
+    },
+    "test/fbc-4-25-progress-toast-bindings.test.ts": {
+      "145": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()"]},
+      "146": {"reason": "inline", "require": ["expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]},
+      "147": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"320\")"]}
+    },
+    "test/fbc-4-26-scratch-popup-bindings.test.ts": {
+      "142": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()", "expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"320\")"]}
+    },
+    "test/fbc-8b-07-part-defaults.test.ts": {
+      "234": {"reason": "caption", "require": ["expect(miniDocument(renderControl(replay, binding)).querySelector('button[data-insp-action=\"replay-motion\"]')?.textContent)\n    .toBe(\"Replay sample\")"]}
+    },
+    "test/fbc-8b-07b-shapes.test.ts": {
+      "79": {"reason": "kept", "require": ["expect(saved.getAttribute(\"title\")).toBe(id === corners ? \"bevel\" : \"hairline\")", "expect(saved.disabled).toBe(true)", "expect(saved.textContent).toBe(id === corners ? \"bevel\" : \"Custom (kept)\")", "expect(ui.field(id).querySelectorAll(\"button\").filter(b => b.textContent.startsWith(\"Custom\"))).toHaveLength(1)"]}
+    },
+    "test/fbc-8b-17-bind-theme-a.test.ts": {
+      "176": {"reason": "inline", "require": ["expect(ui.field(\"theme-fonts/sizes/body-text-size\").querySelector(\"input\")!.value).toBe(String(body.typography.base_px))"]},
+      "178": {"reason": "inline", "require": ["expect(ui.selected(headingSize)).toBe(record.typography.display_size && \"Extra large\")"]},
+      "179": {"reason": "inline", "require": ["expect(custom.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(ui.client.collect(record).record.typography.display_size).toBe(record.typography.display_size)", "expect(size.querySelector(\"select\")!.value).toBe(String(record.typography.headline_px ?? \"\"))"]},
+      "249": {"reason": "kept", "require": ["expect(kept.textContent).toBe(\"37 px\")"]}
+    },
+    "test/fbc-8b-17h-header-progress.test.ts": {
+      "462": {"reason": "caption", "require": ["expect(logo.textContent).toContain(\"Upload to library\")"]}
+    },
+    "test/fbc-8b-18-bind-frame.test.ts": {
+      "191": {"reason": "caption", "require": ["expect(positions.map(button => button.textContent)).toEqual([\n    \"Left of logo\", \"Under the header, left\", \"Inside the card\", \"Below the card\", \"In the footer\", \"Beside the progress\",\n  ])"]}
+    },
+    "test/fbc-9a-36-bind-plan-cards.test.ts": {
+      "196": {"reason": "inline", "require": ["expect(rowWidth.querySelector(\"[data-insp-custom-kept]\")).toBeNull()"]},
+      "197": {"reason": "inline", "require": ["expect(rowWidth.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)", "expect(rowWidth.querySelector(\"[data-exact-custom]\")?.getAttribute(\"aria-pressed\")).toBe(\"true\")", "expect(rowWidth.querySelector('[data-inline-key=\"width\"]')?.value).toBe(\"360\")"]},
+      "382": {"reason": "caption", "require": ["expect(ctx.caption).toBe(caption === \"Set as default\" ? \"Use this look for every part of this kind\" : \"Back to the funnel default\")"]},
+      "405": {"reason": "caption", "require": ["expect(heightButtons.map(button => button.textContent)).toEqual([\"Auto\", \"Small\", \"Medium\", \"Large\", \"Custom\"])"]},
+      "410": {"reason": "caption", "require": ["expect(chips.map(button => button.textContent)).toEqual([\"No\", \"Yes (max 3)\"])"]}
+    },
+    "test/inspector-engine-core-widgets.test.ts": {
+      "106": {"reason": "kept", "require": ["expect(selected[0]!.textContent).toBe(\"7 px\")", "expect(chips.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]}
+    },
+    "test/inspector-engine-render.test.ts": {
+      "85": {"reason": "options", "require": ["expect(buttons.map(button => t === \"pics\" ? button.getAttribute(\"aria-label\") : button.textContent), id).toEqual(visible)"]}
+    },
+    "test/inspector-engine-widgets.test.ts": {
+      "15": {"reason": "widget", "require": ["expect(widgets).toHaveLength(95)"]},
+      "17": {"reason": "widget", "require": ["expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([\n      [\"custom-kept\", \"1\"],\n      [\"lock\", \"1\"],\n      [\"advanced\", \"1\"],\n      [\"answers-table\", \"3\"],\n      [\"saved-values\", \"3\"], // contract part-answers-table \"Saved values shown on the preview\", L3-15\n      [\"rules\", \"3\"],\n      [\"values\", \"3\"],\n      [\"units\", \"3\"],\n      [\"vehicle\", \"3\"],\n      [\"address\", \"3\"],\n      [\"phone\", \"3\"],\n      [\"date\", \"3\"],\n      [\"media\", \"4\"],\n      [\"timeline\", \"4\"],\n      [\"list\", \"4\"],\n      [\"colour\", \"8b\"],\n      [\"font\", \"8b\"],\n      [\"frame\", \"8b\"],\n      [\"ai-pictures\", \"6b\"],\n      [\"build-checklist\", \"9b\"],\n      [\"offers-legacy\", \"9b\"], // contract scr-lead-offer, L9b-39 (registered by L9b-30)\n      [\"dyn-group\", \"1\"],\n      [\"value-ref\", \"1\"],\n      [\"funnel-board\", \"10\"],\n      [\"funnel-routing\", \"10\"],\n      [\"funnel-ab\", \"10\"],\n      [\"offer-map\", \"3\"], // contract L3-39 \"Where the answer goes\" (offer map panel as a widget)\n      [\"flow-screen\", \"10\"],\n      [\"progress-steps\", \"10\"],\n      [\"checkout\", \"9a\"],\n      [\"account-messages\", \"9a\"],\n      [\"publish\", \"10\"], // contract fn-publish, L10-45\n      [\"section-settings\", \"2\"], // contract Section settings, L2-40 (INT-M18 union)\n      [\"section-reveal\", \"2\"], // R1-order: section-settings › Order and timing › Parts appear + Gap between parts\n      [\"timer-pick\", \"7b\"], // R1-tm: part-timer \"Timer (from Funnel › Values)\"\n      [\"scratch-content\", \"6a\"], // R1-tm: part-scratch \"Hidden text\" and \"Cover\"\n      // R6 full-editor slices (FULL-INT), slice order:\n      [\"r6-m01\", \"1\"],\n      [\"r6-m02\", \"8b\"],\n      [\"r6-m03\", \"1\"],\n      [\"r6-m04\", \"6a\"],\n      [\"r6-m05\", \"1\"],\n      [\"r6-m06\", \"5a\"],\n      [\"r6-m07\", \"5a\"],\n      [\"r6-m07-2\", \"5a\"],\n      [\"r6-m08\", \"4\"],\n      [\"r6-m08-2\", \"4\"],\n      [\"r6-p01\", \"3\"], // FULL-INT2: P01 merged (answer looks)\n      [\"r6-p01-2\", \"6b\"],\n      [\"r6-p01-3\", \"3\"],\n      [\"r6-p02\", \"3\"],\n      [\"r6-p02-2\", \"3\"],\n      [\"r6-p02-3\", \"3\"],\n      [\"r6-p03\", \"3\"],\n      [\"r6-p03-2\", \"3\"],\n      [\"r6-p03-3\", \"3\"],\n      [\"r6-p04\", \"3\"],\n      [\"r6-p04-2\", \"3\"],\n      [\"r6-p04-3\", \"3\"],\n      [\"r6-p05\", \"4\"], // FULL-FI: P05 merged (highlight, picture, icon list)\n      [\"r6-p05-2\", \"4\"],\n      [\"r6-p05-3\", \"4\"],\n      [\"r6-p06\", \"4\"],\n      [\"r6-p06-2\", \"4\"],\n      [\"r6-p06-3\", \"4\"],\n      [\"r6-p07\", \"4\"],\n      [\"r6-p07-2\", \"4\"],\n      [\"r6-p07-3\", \"4\"],\n      [\"r6-p08\", \"4\"],\n      [\"r6-p08-2\", \"6a\"],\n      [\"r6-p08-3\", \"7a\"],\n      [\"r6-p09\", \"4\"],\n      [\"r6-p09-2\", \"4\"],\n      [\"r6-p09-3\", \"4\"],\n      [\"r6-p10\", \"4\"],\n      [\"r6-p10-2\", \"4\"],\n      [\"r6-p10-3\", \"4\"],\n      [\"r6-p11\", \"4\"],\n      [\"r6-p11-2\", \"4\"],\n      [\"r6-p11-3\", \"4\"],\n      [\"r6-p12\", \"4\"],\n      [\"r6-p12-2\", \"4\"],\n      [\"r6-p12-3\", \"4\"],\n      [\"r6-p13\", \"9a\"],\n      [\"r6-p13-2\", \"9a\"],\n      [\"r6-p14\", \"9a\"],\n      [\"r6-p14-2\", \"9a\"],\n      [\"r6-p14-3\", \"9a\"],\n      [\"r6-p15\", \"1\"],\n      [\"r6-p15-2\", \"10\"],\n      [\"r6-p15-3\", \"10\"],\n      [\"r6-p16\", \"9b\"],\n      [\"r6-p17\", \"9b\"],\n      [\"r6-p17-2\", \"9b\"],\n      [\"r6-p17-3\", \"9b\"],\n      [\"exact-style\", \"1\"],\n    ])"]},
+      "125": {"reason": "widget", "require": ["expect(inspectorWidgets()).toHaveLength(95)"]}
+    },
+    "test/r6-M02-widget.test.ts": {
+      "133": {"reason": "caption", "require": ["expect(ui.part(\"[data-m02-use]\").textContent).toBe(\"Set as default\")"]},
+      "134": {"reason": "caption", "require": ["expect(ui.part(\"[data-m02-reset]\").textContent).toBe(\"Restore default\")"]}
+    },
+    "test/r6-M04-height.test.ts": {
+      "171": {"reason": "inline", "require": ["expect(ui.pressed(number)).toEqual([\"Custom\"])"]},
+      "172": {"reason": "inline", "require": ["expect(ui.field(number).querySelector('[data-inline-key=\"height\"]')!.value).toBe(\"120\")"]},
+      "216": {"reason": "inline", "require": ["expect(editor.hidden).toBe(false)"]},
+      "217": {"reason": "inline", "require": ["expect(editor.querySelector('[data-inline-key=\"height\"]')!.value).toBe(\"\")", "expect(editor.querySelector('[aria-label=\"Height unit\"]')!.value).toBe(\"px\")"]}
+    },
+    "test/r6-M05-width.test.ts": {
+      "141": {"reason": "caption", "require": ["expect(bindings[id], id).toEqual({\n        kind: \"widget\", widget: \"r6-m05\", covers: [id], owns: [\"design_overrides.size.width\"],\n        config: { use: \"width\", path: \"design_overrides.size.width\",\n          options: [\"Small\", \"Medium\", \"Large\", \"Full\", \"Custom\"] },\n      })"]},
+      "156": {"reason": "caption", "require": ["expect(pictureWidthBinding()).toEqual({\n      kind: \"widget\", widget: \"r6-m05\", covers: [\"part-picture/style/width\"],\n      owns: [\"design_overrides.size.width\", \"props.dyn.picture.edge_to_edge\"],\n      config: { use: \"width\", path: \"design_overrides.size.width\", edge: \"props.dyn.picture.edge_to_edge\",\n        options: [\"Small\", \"Medium\", \"Large\", \"Full\", \"Edge to edge\", \"Custom\"] },\n    })"]},
+      "212": {"reason": "inline", "require": ["expect(ui.pressed(choiceWidth)).toEqual([\"Custom\"])"]},
+      "214": {"reason": "inline", "require": ["expect(editor.querySelector('[data-inline-key=\"width\"]')!.value).toBe(\"300\")", "expect(editor.querySelector('[aria-label=\"Width unit\"]')!.value).toBe(\"px\")"]}
+    },
+    "test/r6-P05-picture.test.ts": {
+      "183": {"reason": "caption", "require": ["expect(ui.button(\"Custom\").getAttribute(\"aria-pressed\")).toBe(\"true\")"]}
+    },
+    "test/r6-P06-parts.test.ts": {
+      "152": {"reason": "caption", "require": ["expect(background.querySelector('[aria-pressed=\"true\"]')!.textContent).toBe(\"Soft theme box\")"]}
+    },
+    "test/r6-P08-story.test.ts": {
+      "91": {"reason": "caption", "require": ["expect(view.pressed()).toEqual([\"Story bars\", \"Dots\"])"]},
+      "93": {"reason": "caption", "require": ["expect(view.pressed()).toEqual([\"Story bars\"])"]},
+      "218": {"reason": "caption", "require": ["expect(open(inserted, \"style/shows-progress-with\").pressed()).toEqual([\"Story bars\", \"Dots\"])"]}
+    },
+    "test/r6-P14-registration.test.ts": {
+      "447": {"reason": "caption", "require": ["expect(buttons.map(b => b.textContent)).toEqual([\"Auto\", \"Small\", \"Medium\", \"Large\", \"Custom\"])"]},
+      "493": {"reason": "caption", "require": ["expect(actions.map(b => b.textContent)).toEqual([\"Set as default\", \"Restore default\"])"]}
+    },
+    "test/r6-P15-theme.test.ts": {
+      "147": {"reason": "caption", "require": ["expect(ui.field(socials).querySelector('[aria-pressed=\"true\"]')?.textContent).toBe(\"Funnel social links\")"]},
+      "232": {"reason": "caption", "require": ["expect(ui.field(source).querySelector('[aria-pressed=\"true\"]')?.textContent).toBe(\"Another library image\")"]}
+    },
+    "test/w2b-controls.test.ts": {
+      "132": {"reason": "caption", "require": ["expect(labels).toEqual([\"Small\", \"Medium\", \"Large\", \"Full\", \"Edge to edge\", \"Custom\"])"]},
+      "164": {"reason": "caption", "require": ["expect(pressed(id)).toBe(\"Custom\")"]}
+    },
+    "test/w3-picture-columns.test.ts": {
+      "69": {"reason": "caption", "require": ["expect(row(document, width).options()).toEqual([\n    // FULL-INT: the M05 width widget makes Custom available (no \"Not available yet\" option).\n    [\"Small\", false], [\"Medium\", false], [\"Large\", false], [\"Full\", false], [\"Custom\", false],\n  ])"]}
+    },
+    "test/x1-animation-defaults.test.ts": {
+      "174": {"reason": "layout", "require": ["expect(placement.field).toBeNull()", "expect(style.field.querySelectorAll(\"[data-exact-custom]\")).toHaveLength(1)"]}
+    },
+    "test/z1-card-colour-rows.test.ts": {
+      "49": {"reason": "caption", "require": ["expect(captions(\"Card text colour\")).toBe(1)"]}
+    }
+  }
+}

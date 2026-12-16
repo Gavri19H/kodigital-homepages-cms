@@ -36,7 +36,7 @@ function open(cardColour?: Record<string, string>) {
     for (let at = el; at; at = at.parentNode) if (at.hidden || at.hasAttribute("data-insp-row-elsewhere")) return false;
     return true;
   };
-  // Every visible "Strength" / "Text colour on the card" / "Card colour" caption in the Style tab.
+  // Every visible "Strength" / "Card text colour" / "Card colour" caption in the Style tab.
   const captions = (label: string) => panel.querySelectorAll("label, .form-label")
     .filter(el => el.closest('[data-insp-tab="Style"]') && el.textContent.trim() === label && shown(el)).length;
   return { node, inspector, row, shown, captions };
@@ -46,7 +46,7 @@ it("draws each catalogue row once: the group's own Strength and Text colour copi
   const { row, shown, captions } = open({ colour: "success", strength: "solid" });
   expect(captions("Card colour")).toBe(1);
   expect(captions("Strength")).toBe(1);
-  expect(captions("Text colour on the card")).toBe(1);
+  expect(captions("Card text colour")).toBe(1);
   expect(shown(row("strength"))).toBe(true);
   expect(shown(row("text-colour-on-the-card"))).toBe(true);
   expect(row("strength").querySelector('[data-insp-option="Solid"]')!.getAttribute("aria-pressed")).toBe("true");

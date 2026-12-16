@@ -19,11 +19,12 @@ afterAll(() => vi.unstubAllGlobals());
 
 const entry = CATALOGUE.find(item => item.id === "part-free-text")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const catalogue = leaves(entry.controls);
 function id(label: string) {
-  const matches = catalogue.filter(control => control.label === label);
+  const matches = catalogue.filter(control => !control.inline && (label === "Question label" || label === "Box size"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -192,7 +193,7 @@ it("saves one-line and several-line boxes, alignment and a required message thro
   const ui = studio(copy);
   expect(ui.collect()).toBe(copy.row.content_json);
   expect(ui.seed()).toMatchObject({ dyn: { input_look: { box_size: "one_line", text_box: "left" } } });
-  for (const [label, option] of [["Box size", "One line"], ["Text in the box", "Left"]] as const) {
+  for (const [label, option] of [["Box size", "One line"], ["Text alignment", "Left"]] as const) {
     expect(ui.field(label).querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe(option);
     ui.pick(label, option);
   }
@@ -202,7 +203,7 @@ it("saves one-line and several-line boxes, alignment and a required message thro
   expect(JSON.parse(ui.collect())).toEqual(copy.content);
   expect(validateSectionContent(copy.content).errors).toEqual([]);
   ui.pick("Box size", "One line");
-  ui.pick("Text in the box", "Centre");
+  ui.pick("Text alignment", "Centre");
   const message = ui.field("If it is not answered, say").querySelector("input")!;
   message.value = "Enter an answer first.";
   message.fire("input");
@@ -210,7 +211,7 @@ it("saves one-line and several-line boxes, alignment and a required message thro
   const saved = JSON.parse(ui.collect());
   expect(saved).toEqual(copy.content);
   expect(validateSectionContent(saved).errors).toEqual([]);
-  ui.pick("Text in the box", "Left");
+  ui.pick("Text alignment", "Left");
   const reset = JSON.parse(ui.collect());
   const index = copy.content.components.indexOf(copy.node);
   expect(reset.components[index].props.dyn.input_look?.text_box).toBeUndefined();
@@ -296,7 +297,7 @@ it("clears a typed answer’s saved destination when switching back to Continue 
   expect(mode.value).toBe("go_to");
   mode.value = "";
   mode.fire("change");
-  const label = ui.field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const label = ui.field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(label.value).toBe("hidden");
   label.value = "";
   label.fire("change");

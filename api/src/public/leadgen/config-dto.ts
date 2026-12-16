@@ -1,3 +1,4 @@
+import { exactPosition, validStyles } from "./dynamic/exact-style/css";
 // LeadGen §30.4 / §24b — the PUBLIC `/lg/config/:funnel_variant_id` DTO
 // builder. `buildPublicConfig` stays deterministic and PURE given (resolved
 // funnel, resolved design, per-section answer-map versions): no I/O, no env,
@@ -42,6 +43,7 @@ import { readVehicleSource } from "../../leadgen/vehicles/props";
 import { VEHICLE_API_BASE } from "../../leadgen/vehicles/format";
 import {
   collectAnswerKeyClaims,
+  dynamicPartInput,
   foreignAnswerKeysIn,
   leadgenAddressAnswerFields,
   type LeadgenSectionDesignOverrides,
@@ -62,7 +64,6 @@ import {
   defaultDate,
   isPhoneTypedComponent,
   parsePhoneMaskPattern,
-  withoutOutlineName,
 } from "./components/content-schema";
 import { COMPONENT_CATALOG } from "./components/registry";
 import type {
@@ -308,6 +309,7 @@ export function parseSectionDesignOverrides(
   if (typeof rec["columnsDefault"] === "number" && Number.isFinite(rec["columnsDefault"])) {
     out.columnsDefault = rec["columnsDefault"];
   }
+  if (validStyles(rec.exactStyle, "section")) out.exactStyle = rec.exactStyle;
   if (rec["verticalAlign"] === "center") out.verticalAlign = "center";
   if (typeof rec["gapDefault"] === "string" && rec["gapDefault"] !== "") {
     out.gapDefault = rec["gapDefault"];
@@ -595,7 +597,7 @@ function projectInSection(
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
-  const node = dynamicPart ? withoutOutlineName(storedNode, { omitEmptyOptions: true }) : storedNode;
+  const node = dynamicPart ? dynamicPartInput(storedNode) : storedNode;
   const component: PublicSectionComponent | PublicDynamicPart = dynamicPart
     ? {
         type: node.type,
@@ -618,6 +620,7 @@ function projectInSection(
     delete component.props.dyn;
   }
   const dyn = projectDynamicFields(node.props.dyn, (key, value) => {
+    if (key === "stick" && exactPosition(node.props?.dyn)) return;
     const group = dynOptionGroups().find(def => def.key === key);
     if (group && (group.forTypes === "*" || group.forTypes.includes(node.type))) {
       const projected = group.project(value, node);

@@ -9,10 +9,10 @@ describe("inspector widget registry", () => {
   // merged slices M01–M08, P02–P04, P06–P17). Each slice registers its widgets/r6/<slice>-ids.ts in order.
   // FULL-FA: +3 r6-p03 (P03 merged) and +3 r6-p08 (P08 merged in a0ac6214 without updating this pin).
   // FULL-INT2: + r6-p01 x3 (P01 merged) and + r6-p05 x3 (FI: P05 merged) = 94, from the real registry.
-  it("loads all 94 widgets in contract order with their owner lanes", () => { // contract INT-M18 union + R6 slices
+  it("loads all 95 widgets in contract order with their owner lanes", () => { // contract INT-M18 union + R6 slices
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(94); // FULL-INT2: pin = real registry (36 + 58 R6)
+    expect(widgets).toHaveLength(95); // 36 + 58 R6 + the shared exact style picker
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -110,6 +110,7 @@ describe("inspector widget registry", () => {
       ["r6-p17", "9b"],
       ["r6-p17-2", "9b"],
       ["r6-p17-3", "9b"],
+      ["exact-style", "1"],
     ]);
   });
 
@@ -122,6 +123,6 @@ describe("inspector widget registry", () => {
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
     // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union); offer-map, L3-39 (INT-M15-F2: pin = real registry, 31)
-    expect(inspectorWidgets()).toHaveLength(94); // FULL-INT2: pin = real registry (36 + 58 R6)
+    expect(inspectorWidgets()).toHaveLength(95); // 36 + 58 R6 + the shared exact style picker
   });
 });

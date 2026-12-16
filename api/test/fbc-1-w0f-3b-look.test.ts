@@ -185,7 +185,9 @@ describe("catalogue inspector on W0 live-copy records", () => {
       design_overrides: { ...part.design_overrides, iconColor: "accent" },
       props: { ...part.props, selected_marker: "wash" } };
     ui.select(legacy);
-    expect(ui.pressed(width)?.textContent).toBe("Custom (kept)");
+    expect(ui.pressed(width)?.textContent).toBe("Custom");
+    expect(ui.field(width).querySelector('[data-inline-key="width"]')?.value).toBe("332");
+    expect(ui.field(width).querySelectorAll("[data-exact-custom]")).toHaveLength(1);
     expect(ui.pressed(pickedLook)?.getAttribute("data-insp-option")).toBe("Filled");
     expect(ui.field(reportName).querySelector("input[disabled]")?.value).toBe("funding_copy");
     const roles = JSON.parse(ui.document.getElementById("lg-studio-meta")!.textContent).roles;

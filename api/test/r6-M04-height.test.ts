@@ -1,4 +1,4 @@
-// R6 M04 — "Height" (Auto / Small / Medium / Large / Custom (drag the edge)) on 50 part entries, bound through the
+// R6 M04 — "Height" (Auto / Small / Medium / Large / Custom) on 50 part entries, bound through the
 // M04 std() hook to the r6-m04 widget on today's stored field design_overrides.size.height.
 // Real stored shapes: prod-snapshot-3 leadgen_sections.json (Walk 13 = row 71, funnel 41; row 82 for containers, Visual,
 // Rating, Checkout, ImageBlock). The Studio drive is the wc-4 harness (real flag-on Studio island + real PATCH body).
@@ -116,7 +116,7 @@ function nodeIn(content_json: string, qid: string): Node {
   return nodesOf(JSON.parse(content_json)).find(node => node.question_id === qid)!;
 }
 
-const number = "part-number/style/more-style/height";
+const number = "part-number/style/box-height";
 const headline = "part-headline/style/more-placement/height";
 const qNumber = "q_mxdwn3xs_iijc";
 const qHeadline = "q_bound_headline";
@@ -165,11 +165,11 @@ describe("M04 editor on Walk 13 (prod-snapshot-3 row 71, funnel 41)", () => {
       expect(ui.contentJson()).toBe(walk13.content_json);
     });
 
-  it("shows a stored custom height as Custom (drag the edge) with its pixels, and an untouched open keeps it byte for byte", () => {
+  it("shows a stored custom height as Custom with its pixels, and an untouched open keeps it byte for byte", () => {
     const row = withHeight(walk13, qNumber, { height: { custom_px: 120 } });
     const ui = studio(row, qNumber, "part-number");
-    expect(ui.pressed(number)).toEqual(["Custom (drag the edge)"]);
-    expect(ui.field(number).querySelector("[data-m04-height-note]")!.textContent).toContain("120 px");
+    expect(ui.pressed(number)).toEqual(["Custom"]);
+    expect(ui.field(number).querySelector('[data-inline-key="height"]')!.value).toBe("120");
     expect(ui.collect().changed).toBe(false);
     expect(ui.contentJson()).toBe(row.content_json);
   });
@@ -209,12 +209,13 @@ describe("M04 editor on Walk 13 (prod-snapshot-3 row 71, funnel 41)", () => {
     expect(saveErrors(sectionBody(walk13, ui.contentJson()))).toEqual({});
   });
 
-  it("pressing Custom (drag the edge) without a canvas drag writes nothing and points to the canvas edge", () => {
+  it("pressing Custom without a canvas drag writes nothing and reveals the height input", () => {
     const ui = studio(walk13, qHeadline, "part-headline");
-    ui.option(headline, "Custom (drag the edge)").click();
-    const note = ui.field(headline).querySelector("[data-m04-height-note]")!;
-    expect(note.hidden).toBe(false);
-    expect(note.textContent).toBe("Drag the bottom edge of the part on the canvas.");
+    ui.option(headline, "Custom").click();
+    const editor = ui.field(headline).querySelector("[data-exact-editor]")!;
+    expect(editor.hidden).toBe(false);
+    expect(editor.querySelector('[data-inline-key="height"]')!.value).toBe("");
+    expect(editor.querySelector('[aria-label="Height unit"]')!.value).toBe("px");
     expect(ui.collect().changed).toBe(false);
     expect(ui.paths()).toEqual([]);
     expect(ui.contentJson()).toBe(walk13.content_json);

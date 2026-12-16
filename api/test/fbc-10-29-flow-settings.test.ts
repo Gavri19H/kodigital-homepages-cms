@@ -35,10 +35,10 @@ const labels = {
   back_button: "Back button",
   logo_align: "Logo alignment", counter_number: "Counter number",
   header: "Header", logo: "Logo", background: "Background", back: "Back",
-  keep_on_top: 'Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")',
+  keep_on_top: 'Pin to top',
   report_name: "Name in reports", address: "Address name", quiz_end: "The quiz ends after this screen",
   show_when: "Show this screen only when", counter_hidden: "Counter", progress_hidden: "Progress",
-  in_steps: "Count this screen in the progress (same as this screen being in a progress step)",
+  in_steps: "Include in progress",
 };
 type Field = keyof typeof labels;
 type Area = keyof typeof routes;

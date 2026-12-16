@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -25,7 +26,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-choice")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function control(label: string, tab?: string) {
@@ -133,9 +134,9 @@ it("matches the Choice contract keys to their records and paths in the real regi
     "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
   for (const [label, key] of [
-    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+    ["width", "KR7-PART-01"], ["height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
   ] as const) {
-    const controlId = control(label);
+    const controlId = label === "Card colour" ? control(label) : styleMembers[entry.id + "/style/answer-height"]![label]!;
     expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
@@ -363,7 +364,7 @@ it("saves the authored validation message and spacing override at their register
   const { content, index, node } = copiedChoice(cases[0]);
   const edits = [
     { label: "If it is not answered, say", key: "K5b-04", input: "Pick one answer.", dyn: { messages: { if_not_answered: "Pick one answer." } } },
-    { label: "Space above and below (overrides the section gap)", key: "K6a-01", input: "Extra small", dyn: { spacing: { space_above_below: "xs" } } },
+    { label: "Vertical spacing", key: "K6a-01", input: "Extra small", dyn: { spacing: { space_above_below: "xs" } } },
   ];
   for (const edit of edits) {
     const id = control(edit.label);

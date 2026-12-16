@@ -14,7 +14,7 @@ ensureDynamicRegistered();
 export type Data = Record<string, any>;
 export const { bindings, typeMap }: { bindings: Record<string, Binding>; typeMap: Record<string, string> } = JSON.parse(inspectorBootstrapJson());
 function flatten(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? flatten(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "group" || c.t === "note" ? [] : [c]), ...flatten(c.items ?? [])]);
 }
 export const controls = CATALOGUE.flatMap(e => flatten(e.controls));
 export const get = (obj: Data, path: string) => path.split(".").reduce((value, key) => value?.[key], obj as any);
