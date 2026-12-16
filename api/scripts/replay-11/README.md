@@ -30,7 +30,7 @@ Planted failure (R4): load the new side again with one local change, then compar
 The brief for the harness proof used the old code; with the real new code use the share column of 0097:
 
 ```bash
-npx tsx scripts/replay-11/run.ts --name planted --code /Users/tal/work/kodigital/wt-11/api --port 8711 --db $OUT/db-planted --out $OUT/runs --load --base-code /Users/tal/work/kodigital/wt-11-base/api --only home-normal,home-click-back-again --sql "<UPDATE statement on the new share settings: A Home Insurance, 5 -> 1>"
+npx tsx scripts/replay-11/run.ts --name planted --code /Users/tal/work/kodigital/wt-11/api --port 8711 --db $OUT/db-planted --out $OUT/runs --load --base-code /Users/tal/work/kodigital/wt-11-base/api --only home-normal,home-click-back-again --sql "UPDATE leadgen_auction_bucket_shares SET show_at_most = 1 WHERE bucket_id IN (SELECT id FROM leadgen_auction_buckets WHERE auction_id = 1)"
 npx tsx scripts/replay-11/compare.ts --a $OUT/runs/old --b $OUT/runs/planted --only home-normal,home-click-back-again   # must FAIL on cards HTML
 ```
 (old-vs-old proof: `--sql "UPDATE leadgen_auctions SET banner_slots_count = 1, max_total_carriers = 1 WHERE id = 1"`.)

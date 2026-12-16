@@ -117,13 +117,19 @@ function records(rec: Record<string, any[]> | null, trace: any[]): { all: Json; 
   const n = makeNormalizer();
   const { rest } = split(trace);
   const restN = n(rest as Json);
-  for (const [t, rows] of Object.entries(rec ?? {})) {
+  // The tables and the bucket_json column a rollback is predicted to add (R6) get their own id numbering, normalised
+  // last, so their extra ids can't renumber the ids of every other table.
+  const own = makeNormalizer();
+  const predicted = (t: string) => t === "leadgen_auction_share_picks" || t === "leadgen_auction_share_turns";
+  const ordered = Object.entries(rec ?? {}).sort(([x], [y]) => Number(predicted(x)) - Number(predicted(y)));
+  for (const [t, rawRows] of ordered) {
+    const rows = rawRows.map((r) => ("bucket_json" in r ? { ...r, bucket_json: own(r.bucket_json as Json) } : r));
     const sorted = rows.map((r, i) => ({ i, r })).sort((x, y) => {
       const ox = String(x.r.offer_public_id ?? ""), oy = String(y.r.offer_public_id ?? "");
       return ox < oy ? -1 : ox > oy ? 1 : x.i - y.i;
     }).map((x) => x.r);
     // The log's own row number keeps counting across paths (and the stored replies' own ids differ with run order): not compared.
-    tables[t] = n((t === "leadgen_provider_request_log" ? sorted.map(({ id: _id, ...r }) => r) : sorted) as Json) as Json[];
+    tables[t] = (predicted(t) ? own : n)((t === "leadgen_provider_request_log" ? sorted.map(({ id: _id, ...r }) => r) : sorted) as Json) as Json[];
   }
   return { all: { trace: restN, tables }, tables };
 }
@@ -133,10 +139,10 @@ function events(dir: string): Json | null {
   if (e === null) return null;
   // The events of different offers are sent at the same time: put them in a stable order first.
   const key = (x: any) => [x.event_type, x.offer_id, x.carrier_key, x.click_source, x.slot_index].join("|");
-  return norm([...e].map((x, i) => ({ x, i })).sort((p, q) => (key(p.x) < key(q.x) ? -1 : key(p.x) > key(q.x) ? 1 : p.i - q.i)).map((p) => p.x) as Json);
+  // D4: auction 5's auction_type is the one allowed difference. Judge it on the raw id, before ids are normalised.
+  const d4 = (x: any) => (x?.auction_config_id === AUCTION_5 ? { ...x, auction_type: "(auction 5: allowed to differ, D4)" } : x);
+  return norm([...e].map(d4).map((x, i) => ({ x, i })).sort((p, q) => (key(p.x) < key(q.x) ? -1 : key(p.x) > key(q.x) ? 1 : p.i - q.i)).map((p) => p.x) as Json);
 }
-const auction5Event = (pa: any, pb: any) => [pa, pb].some((o) => o && typeof o === "object" && Object.values(o).some((v) => typeof v === "string" && v.includes(AUCTION_5)));
-const allowAuctionType = (at: string, _a: any, _b: any, pa: any, pb: any) => /\.auction_type$/.test(at) && auction5Event(pa, pb);
 
 // Rollback: list what differs between two record sets (table / auction / columns).
 function listRecordDiffs(id: string, a: Record<string, Json[]>, b: Record<string, Json[]>): { lines: string[]; allowed: boolean } {
@@ -182,7 +188,7 @@ for (const id of ids) {
     listed.push(...l.lines);
     cells.push({ ok: l.allowed && eq((ra.all as any).trace, (rb.all as any).trace).ok, diffs: l.allowed ? eq((ra.all as any).trace, (rb.all as any).trace).diffs : ["a difference outside the predicted tables/columns"], note: l.lines.length ? "listed" : undefined });
   } else cells.push(eq(ra.all, rb.all));
-  cells.push(ea === null || eb === null ? NA : eq(ea, eb, allowAuctionType));
+  cells.push(ea === null || eb === null ? NA : eq(ea, eb));
   rows.push({ id, cells, pass: cells.every((c) => c.ok !== false) });
 }
 
