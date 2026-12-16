@@ -66,6 +66,7 @@ class El {
   parent: El | null = null;
   style: { display: string } = { display: "" };
   constructor(public tag: string) {}
+  get href() { return this.attrs.get("href"); } // a real link gives the absolute URL; the test compares the attribute
   get hidden() { return this.attrs.has("hidden"); }
   set hidden(v: unknown) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
   get dataset(): Record<string, string | undefined> {
@@ -124,9 +125,16 @@ function page(html: string, reserve: Record<number, "empty" | "click"> = {}): Pa
 // A click on `target` bubbles to its wrapper: run the wrapper's own onclick text
 // (what a browser runs) with this = wrapper and event.target = target.
 function clickAt(pg: Page, wrapper: El, target: El): void {
-  const fn = new Function("event", "CSS", "setTimeout", wrapper.attrs.get("onclick") ?? "");
-  fn.call(wrapper, { target }, { escape: cssEscape }, (cb: () => void) => pg.timers.push(cb));
-  expect(target.hidden).toBe(false); // the click itself is untouched: nothing hides before the next task
+  const fn = new Function("event", "CSS", "setTimeout", "window", wrapper.attrs.get("onclick") ?? "");
+  const ev = { target, prevented: false, preventDefault() { ev.prevented = true; } };
+  const opened: unknown[][] = [];
+  fn.call(wrapper, ev, { escape: cssEscape }, (cb: () => void) => pg.timers.push(cb), { open: (...a: unknown[]) => opened.push(a) });
+  const card = target.tag === "a" && target.attrs.has("data-lg-hide-on-click") ? target : null;
+  // A flagged card: the handler opens its own link in a new tab and marks the
+  // click handled, so the page's same-tab card script stands down. Anything else: untouched.
+  expect(opened).toEqual(card ? [[card.attrs.get("href"), "_blank", "noopener"]] : []);
+  expect(ev.prevented).toBe(card !== null);
+  expect(target.hidden).toBe(false); // nothing hides before the next task
   pg.timers.splice(0).forEach((t) => t());
 }
 const click = (pg: Page, card: El) => clickAt(pg, card.parent!, card);
@@ -165,7 +173,8 @@ describe("D1 markup: flag on / off", () => {
     expect(html.match(/<a [^>]*data-lg-hide-on-click="1"/g)).toHaveLength(3);
     // The shortest handler that does all three jobs (hide, show spares, unfilled).
     expect(Buffer.byteLength(HIDE_ON_CLICK)).toBe(SIZE);
-    expect(HIDE_ON_CLICK).not.toMatch(/preventDefault|return false|stopPropagation|["&<]/);
+    expect(HIDE_ON_CLICK).not.toMatch(/return false|stopPropagation|["&<]/);
+    expect(HIDE_ON_CLICK).toContain("event.preventDefault();window.open(a.href,'_blank','noopener')");
   });
 
   it("allow: manual mode cards carry it too", () => {
@@ -288,8 +297,10 @@ describe("D2 the handler on a page of six cards", () => {
     clickAt(pg, pg.wrappers[0]!, pg.wrappers[0]!);
     expect(visible(pg)).toEqual([0, 1, 2, 3, 4, 5]);
     const plain = page(render([entry("a", "A Co", 1)]).html);
-    const fn = new Function("event", "CSS", "setTimeout", HIDE_ON_CLICK);
-    fn.call(plain.wrappers[0], { target: plain.cards[0] }, { escape: cssEscape }, (cb: () => void) => plain.timers.push(cb));
+    const fn = new Function("event", "CSS", "setTimeout", "window", HIDE_ON_CLICK);
+    const opened: unknown[] = [];
+    fn.call(plain.wrappers[0], { target: plain.cards[0], preventDefault: () => opened.push("prevented") }, { escape: cssEscape }, (cb: () => void) => plain.timers.push(cb), { open: () => opened.push("open") });
+    expect(opened).toEqual([]);
     plain.timers.splice(0).forEach((t) => t());
     expect(visible(plain)).toEqual([0]);
     expect(plain.root.attrs.get("data-lg-auction")).toBe("filled");

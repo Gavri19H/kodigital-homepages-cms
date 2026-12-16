@@ -313,8 +313,8 @@ function resolveClickUrl(
 
 // Ticket #11 D2 (decision M-D2, revised): ONE delegated click handler on the
 // `.lg-banners` wrapper (only when click_hide is on), so cards carry no script.
-// A click on a card link (`a[data-lg-hide-on-click]`) runs untouched (tracking
-// link + new tab; never preventDefault). On the next task it hides every card
+// A click on a card link (`a[data-lg-hide-on-click]`) opens the same tracking
+// link in a new tab (see below). On the next task it hides every card
 // of the same company in the whole `[data-lg-banners]` mount (several wrappers
 // can sit in one mount: main, fill, "Fill from offer"), with `hidden` +
 // display:none; if no card is then visible it shows the "When nothing else is
@@ -324,8 +324,14 @@ function resolveClickUrl(
 // sections, set data-lg-complete and updated the footer). The company comes
 // from the escaped data attribute and is CSS.escape'd into a selector, so a
 // partner-supplied name never enters the handler text.
+// It opens the card's link in a new tab itself and marks the click handled:
+// the page's own card-tap script (serve.ts LEADGEN_OFFER_TAP_JS) cancels every
+// card click and follows it in the SAME tab, and stands down only for a click
+// already marked handled. Meta's click listener runs earlier (capture phase),
+// so a.href already carries its eid. window.open, not open: an inline handler
+// sees document.open first.
 export const HIDE_ON_CLICK =
-  "var a=event.target.closest('a[data-lg-hide-on-click]');if(a){var p=this.closest('[data-lg-banners]')," +
+  "var a=event.target.closest('a[data-lg-hide-on-click]');if(a){event.preventDefault();window.open(a.href,'_blank','noopener');var p=this.closest('[data-lg-banners]')," +
   "k='[data-lg-company=\\''+CSS.escape(a.dataset.lgCompany)+'\\']'," +
   "f=(q,v)=>p.querySelectorAll(q).forEach(c=>c.hidden=c.style.display=v),v=()=>p.querySelector('a:not([hidden])');" +
   "setTimeout(()=>{f(k,'none');v()||f('[data-lg-reserve=empty]:not('+k+')','');" +
