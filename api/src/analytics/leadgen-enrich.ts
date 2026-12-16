@@ -298,6 +298,7 @@ const HASHED_KINDS: ReadonlySet<MetaContactKind> = new Set<MetaContactKind>(["em
 
 const ROLE_WORDS: Readonly<Record<string, string>> = {
   street: "Street",
+  street2: "Street 2",
   city: "City",
   state: "State",
   zip: "ZIP",

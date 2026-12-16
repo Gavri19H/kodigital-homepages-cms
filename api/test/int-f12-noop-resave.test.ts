@@ -81,14 +81,14 @@ describe.skipIf(!hasSqlite || !existsSync(SNAPSHOT))("INT-F12 no-op re-save on s
     }));
   });
 
-  // The standing ruling keeps a blocked link's reply (409: quote 10 missing provider
-  // fields, quote 17 keyless Checkout); the re-save still writes nothing. Quote 16's
+  // The standing ruling keeps a blocked link's reply (409: quote 17 keyless Checkout;
+  // quote 10 passes since #27); the re-save still writes nothing. Quote 16's
   // payment keys live in the KV vault this database-only seed does not load, so its
   // reply is not asserted here (the open-and-save run seeds KV and measures it).
   for (const [quote, site, status] of [["lgq_01M99DB8M0K7Y53H7NS2S9TE17", "st_9d91f95c66ed4df1", null],
     ["lgq_01KZX86X7XNC6FQQQN1N9376SD", "st_2f4ac7c710d04279", 200], ["lgq_01M86VC9JSTJPWQMR95840AQQX", "st_101536fc53f84665", 200],
     ["lgq_01M9AX1KXYHGXDQWSVBRFYKE31", "st_9d91f95c66ed4df1", 409],
-    ["lgq_01KZK2R2SXDQN6R1KT2DMW3Z7J", "st_101536fc53f84665", 409]] as const) {
+    ["lgq_01KZK2R2SXDQN6R1KT2DMW3Z7J", "st_101536fc53f84665", 200]] as const) {
     it(`an activation re-save of a live link writes nothing (${quote} on ${site}, reply ${status})`, async () => {
       const { sites } = await ok(db, "GET", "/quotes/" + quote + "/activation") as { sites: Row[] };
       const link = sites.find(s => s.site_id === site)!;

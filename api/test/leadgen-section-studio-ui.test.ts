@@ -18,7 +18,7 @@
 // serves 'lg-studio-canvas-frame' as a frame object whose contentDocument
 // owns the '#lg-studio-canvas-render' mount.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -244,8 +244,10 @@ function extractScripts(html: string): string[] {
   return blocks;
 }
 
-async function studioPage(env: Env, publicId: string): Promise<string> {
-  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit?inspector=1`);
+// `full`: the default (full) editor. #27's own-rows card verdict lives there; the
+// ?inspector=1 classic fallback keeps its pinned bytes (dyn-x5-flag-off-bytes).
+async function studioPage(env: Env, publicId: string, full = false): Promise<string> {
+  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit${full ? "" : "?inspector=1"}`);
 }
 
 // DEV-66: the SSR canvas document rides the canvas iframe's srcdoc attribute
@@ -1972,7 +1974,8 @@ function mappingProbe(html: string, content: unknown, offersData: unknown, answe
     // value, never a hand-typed re-guess of the cap.
     sliceIslandLine(island, "var MAX_ROW_MEMBERS ="),
     ...MODEL_FUNCS.map((n) => sliceIslandFunction(island, n)),
-    ...MAPPING_FUNCS.map((n) => sliceIslandFunction(island, n)),
+    // From offersList on: the full editor also embeds the rules builder's own offerById earlier.
+    ...MAPPING_FUNCS.map((n) => sliceIslandFunction(island.slice(island.indexOf("function offersList(")), n)),
   ].join("\n");
   runInNewContext(source, sandbox);
   return {
@@ -2347,7 +2350,7 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       { path: "lead.zip_code", type: "string", required: true, internal_field: "zip" },
     ]);
     const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
-    const html = await studioPage(env, section.public_id);
+    const html = await studioPage(env, section.public_id, true);
     const res = await admin.request(`${API}/sections/${section.public_id}/offers`, {}, env);
     const offers = (await res.json()) as OffersResponse;
     return { env, section, html, offers, offerA, offerB };
@@ -2359,8 +2362,9 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
 
     // map offer A's two required fields via the picker-equivalent calls
     probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.insured'), 'currently_insured')`);
-    // live decode after ONE of two required fields: incomplete
-    expect((probe.run(`offerLiveState(offerById(${offerA.id}))`) as { state: string }).state).toBe("incomplete");
+    // live decode after ONE of two required fields: complete (#27: own rows
+    // only — the other required field may live on another card of the path)
+    expect(probe.run(`offerLiveState(offerById(${offerA.id}))`)).toMatchObject({ state: "complete", required_total: 2, required_mapped: 1 });
     probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.zip'), 'zip')`);
     const liveA = probe.run(`offerLiveState(offerById(${offerA.id}))`) as { state: string; required_total: number; required_mapped: number };
     expect(liveA).toMatchObject({ state: "complete", required_total: 2, required_mapped: 2 });
@@ -2410,10 +2414,33 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
     expect(vpBody.section_validation.publishable).toBe(true);
   });
 
+  it("#27: a card mapping edit (REAL PATCH) never writes the old 'incomplete' back — 1 of 2 required mapped stays complete, edit after edit (the NextInsure card shape)", async () => {
+    const { env, section, html, offers, offerA, offerB } = await seamHarness();
+    const probe = mappingProbe(html, MAPPABLE_CONTENT, offers);
+    const save = async () => {
+      const body = {
+        section_name: "Seam section", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
+        subheadline_text: null, continue_mode: "button", address_validation_enabled: false,
+        content_json: JSON.stringify(probe.sandbox.state.content),
+        answer_maps: probe.sandbox.state["answer_maps"], selected_offers: probe.sandbox.state["selected_offers"],
+      };
+      const patch = await admin.request(`${API}/sections/${section.public_id}`, jsonInit("PATCH", body), env);
+      expect(patch.status, await patch.clone().text()).toBe(200);
+      const detail = (await (await admin.request(`${API}/sections/${section.public_id}`, {}, env)).json()) as Record<string, unknown>;
+      return (detail["available_offers"] as Array<Record<string, unknown>>).find((o) => o["offer_id"] === offerA.id)!;
+    };
+    // offer A maps only ONE of its two required fields on this card (the other lives on another card)
+    probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.insured'), 'currently_insured')`);
+    expect(await save()).toMatchObject({ mapping_state: "complete", required_fields_total: 2, required_fields_mapped: 1 });
+    // a later mapping edit on the same card (offer B added) re-derives offer A's row — still complete, no yellow dot
+    probe.run(`upsertEdge(offerById(${offerB.id}), answerFieldOf(offerById(${offerB.id}), 'lead.zip_code'), 'zip')`);
+    expect(await save()).toMatchObject({ mapping_state: "complete", required_fields_total: 2, required_fields_mapped: 1 });
+  });
+
   it("SEAM matrix: the island's edgeMapState/offerLiveState equals the REAL rebuildDerivedIndexes per state (complete/missing_required/type_mismatch/orphaned/selected)", async () => {
     const { env } = newHarness();
     const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
-    const html = await studioPage(env, section.public_id);
+    const html = await studioPage(env, section.public_id, true);
 
     // ONE fixture drives BOTH sides: the island-shaped offer and the server's
     // injected OfferSchemaInfo.
@@ -2459,7 +2486,14 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
     });
 
     const cases: Array<{ label: string; edges: Array<Record<string, unknown>>; expectEdge: string[]; expectOffer: string }> = [
-      { label: "complete", edges: [edge({})], expectEdge: ["complete"], expectOffer: "incomplete" }, // 1 of 1 required mapped BUT wait: complete edge on the only required → complete
+      { label: "complete", edges: [edge({})], expectEdge: ["complete"], expectOffer: "complete" },
+      {
+        // #27: the required data.insured lives on another card; own rows complete
+        label: "required field elsewhere (only the optional data.count mapped, via a value map)",
+        edges: [edge({ offer_payload_field_path: "data.count", provider_expected_type: "number", output_value_map: { true: 1 }, required_for_offer: false })],
+        expectEdge: ["complete"],
+        expectOffer: "complete",
+      },
       {
         label: "type_mismatch (string answer → number node, no map/transform)",
         edges: [edge({ offer_payload_field_path: "data.count", provider_expected_type: "number", answer_type: "string", required_for_offer: false, internal_field: "zip", question_id: "q2" })],
@@ -2480,10 +2514,6 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       },
       { label: "selected / not started (no edges)", edges: [], expectEdge: [], expectOffer: "selected" },
     ];
-    // fix the first case's expected offer state: its one required field IS
-    // complete → the offer is complete.
-    cases[0]!.expectOffer = "complete";
-
     for (const c of cases) {
       // ISLAND side (the served code)
       const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [offerFixture] }, c.edges, [7]);
@@ -2508,6 +2538,101 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       expect(islandOffer.state, `expected offer decode (${c.label})`).toBe(c.expectOffer);
       expect(islandOffer.required_total, `required total (${c.label})`).toBe(serverOffer.required_fields_total);
       expect(islandOffer.required_mapped, `required mapped (${c.label})`).toBe(serverOffer.required_fields_mapped);
+    }
+  });
+
+  // #27: the studio's card verdict counts only the card's own rows.
+  const ownRowsOffer = {
+    id: 7,
+    public_id: "lgo_ownrows",
+    offer_name: "OwnRows",
+    has_active_schema: true,
+    payload_schema_public_id: "lgp_ownrows",
+    payload_schema_version: 1,
+    answer_fields: [
+      { path: "data.insured", type: "boolean", required: true, internal_field: null, label: null, valid_values: null },
+      { path: "data.zip", type: "string", required: true, internal_field: null, label: null, valid_values: null },
+    ],
+  };
+  const ownRowsEdge = (over: Record<string, unknown>): Record<string, unknown> => ({
+    question_id: "q1",
+    question_key: "insured_q",
+    internal_field: "currently_insured",
+    answer_type: "boolean",
+    offer_id: 7,
+    offer_payload_field_path: "data.insured",
+    provider_expected_type: "boolean",
+    output_value_map: null,
+    value_transform: null,
+    required_for_offer: true,
+    default_value: null,
+    fallback_value: null,
+    ...over,
+  });
+  // Runs the served offerLiveState + updateMappingBadge against a stub badge.
+  function badgeAfter(html: string, edges: Array<Record<string, unknown>>) {
+    const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [ownRowsOffer] }, edges, [7]);
+    const attrs: Record<string, string> = {};
+    const badge = { textContent: "", style: {}, setAttribute(k: string, v: string) { attrs[k] = v; } };
+    probe.sandbox.document = { ...probe.sandbox.document, querySelector: (q: string) => (q === "[data-studio-mapping-badge]" ? badge : null) };
+    probe.run(sliceIslandFunction(studioIsland(html), "updateMappingBadge"));
+    probe.run("updateMappingBadge()");
+    return { live: probe.run("offerLiveState(offerById(7))") as { state: string; required_total: number; required_mapped: number }, attrs };
+  }
+
+  it("#27 allow: one of two required fields mapped, own rows complete → offerLiveState complete, badge data-publishable=true (k / n stays a count)", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const { live, attrs } = badgeAfter(html, [ownRowsEdge({})]);
+    expect(live).toMatchObject({ state: "complete", required_total: 2, required_mapped: 1 });
+    expect(attrs["data-publishable"]).toBe("true");
+    expect(attrs["data-mapping-complete"]).toBe("false");
+    expect(attrs["data-mapping-total"]).toBe("2");
+  });
+
+  it("#27 refuse: an own row marked required with an empty question → incomplete, badge data-publishable=false", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const { live, attrs } = badgeAfter(html, [ownRowsEdge({ internal_field: "" })]);
+    expect(live.state).toBe("incomplete");
+    expect(attrs["data-publishable"]).toBe("false");
+  });
+
+  it("#27 parity: required elsewhere / own row incomplete / own row orphaned give equal states on the server (rebuildDerivedIndexes) and the studio (offerLiveState)", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const schemaInfo: OfferSchemaInfo = {
+      status: "active",
+      activity: "quote_funnel",
+      vertical: "life",
+      active_schema_id: 1,
+      active_schema_public_id: "lgp_ownrows",
+      fieldTypes: new Map([["data.insured", "boolean"], ["data.zip", "string"]]),
+      requiredFieldPaths: ["data.insured", "data.zip"],
+    };
+    const cases: Array<{ label: string; edges: Array<Record<string, unknown>>; expectOffer: string }> = [
+      {
+        label: "required elsewhere",
+        edges: [ownRowsEdge({ question_id: "q2", question_key: "zip_q", internal_field: "zip", answer_type: "string", offer_payload_field_path: "data.zip", provider_expected_type: "string" })],
+        expectOffer: "complete",
+      },
+      { label: "own row incomplete", edges: [ownRowsEdge({ internal_field: "" })], expectOffer: "incomplete" },
+      { label: "own row orphaned", edges: [ownRowsEdge({ offer_payload_field_path: "data.gone" })], expectOffer: "invalid" },
+    ];
+    for (const c of cases) {
+      const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [ownRowsOffer] }, c.edges, [7]);
+      const island = probe.run("offerLiveState(offerById(7))") as { state: string };
+      const server = rebuildDerivedIndexes({
+        content: MAPPABLE_CONTENT as never,
+        answerMaps: c.edges as never,
+        offerSchemas: new Map([[7, schemaInfo]]),
+        selectedOfferIds: new Set([7]),
+      }).availableOffers.find((o) => o.offer_id === 7)!;
+      expect(island.state, `studio = server (${c.label})`).toBe(server.mapping_state);
+      expect(island.state, `expected (${c.label})`).toBe(c.expectOffer);
     }
   });
 
@@ -9816,5 +9941,273 @@ describeDb("OWNER 2026-09-28 review round 1 — answer keys, Other values, typed
     // identical lists → ONE box for the Offer (writes both fields)
     probe.run(`state.answer_maps[1].output_value_map = JSON.parse(JSON.stringify(state.answer_maps[0].output_value_map));`);
     expect((probe.run(`providerBoxGroups(${f.id}, '${REVENUE_FIELD}')`) as unknown[]).length).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ticket #12 — "Street 2" in the Address part. The REAL served island, sliced
+// and run in node:vm against a small fake DOM (env is "node"), the same way the
+// address-identity tests drive buildAddressRow / populateMapsTab.
+// ---------------------------------------------------------------------------
+
+interface T12El {
+  tag: string;
+  className: string;
+  value: string;
+  checked: boolean;
+  hidden: boolean;
+  disabled: boolean;
+  selected: boolean;
+  type: string;
+  textContent: string;
+  innerHTML: string;
+  readonly firstChild: T12El | null;
+  attrs: Record<string, string>;
+  children: T12El[];
+  parentNode: T12El | null;
+  listeners: Record<string, Array<(this: T12El) => void>>;
+  addEventListener: ReturnType<typeof vi.fn>;
+  setAttribute(k: string, v: string): void;
+  getAttribute(k: string): string | null;
+  appendChild(c: T12El): T12El;
+  removeChild(c: T12El): void;
+  insertBefore(c: T12El, ref: T12El | null): T12El;
+  querySelector(sel: string): T12El | null;
+  querySelectorAll(sel: string): T12El[];
+  fire(ev: string): void;
+}
+
+function t12El(tag: string, text = ""): T12El {
+  const el = {
+    tag, className: "", value: "", checked: false, hidden: false, disabled: false, selected: false, type: "",
+    textContent: text, attrs: {} as Record<string, string>, children: [] as T12El[], parentNode: null as T12El | null,
+    listeners: {} as Record<string, Array<(this: T12El) => void>>,
+    set innerHTML(_v: string) { el.children.length = 0; },
+    get innerHTML() { return ""; },
+    get firstChild() { return el.children[0] ?? null; },
+    // A spy, so a test can count how many listeners a control was given.
+    addEventListener: vi.fn((ev: string, fn: (this: T12El) => void) => { (el.listeners[ev] ||= []).push(fn); }),
+    setAttribute(k: string, v: string) { el.attrs[k] = String(v); },
+    getAttribute(k: string) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k]! : null; },
+    appendChild(c: T12El) { el.children.push(c); c.parentNode = el as T12El; return c; },
+    removeChild(c: T12El) { const i = el.children.indexOf(c); if (i >= 0) el.children.splice(i, 1); },
+    insertBefore(c: T12El, ref: T12El | null) { const i = ref ? el.children.indexOf(ref) : -1; el.children.splice(i < 0 ? el.children.length : i, 0, c); c.parentNode = el as T12El; return c; },
+    querySelectorAll(sel: string): T12El[] {
+      const name = (/^\[([a-zA-Z0-9-]+)\]$/.exec(sel) ?? [])[1];
+      const out: T12El[] = [];
+      const walk = (n: T12El): void => { if (name !== undefined && Object.prototype.hasOwnProperty.call(n.attrs, name)) out.push(n); n.children.forEach(walk); };
+      el.children.forEach(walk);
+      return out;
+    },
+    querySelector(sel: string) { return el.querySelectorAll(sel)[0] ?? null; },
+    fire(ev: string) { for (const fn of (el.listeners[ev] ?? []).slice()) fn.call(el as T12El); },
+  };
+  return el as unknown as T12El;
+}
+const t12Text = (el: T12El): string => el.textContent + el.children.map(t12Text).join("");
+
+const T12_FUNCS = [
+  "trimStr", "clearChildren", "typeMeta", "isContainerType", "capsOf", "cap", "typeLabel", "walkTree", "findRefIn",
+  "findRef", "selectedNode", "internalFieldsOf", "ensureObj", "cleanupEmpty", "addrCell", "addressRowMoveBtn",
+  "addressMapsEnabled", "addressFieldsOf", "buildAddressRow", "usedAddressKinds", "renderAddressAddMenu",
+  "addAddressField", "collectAddressFields", "mapsConfigOf", "mapsConfigEnabledOf", "mapsJobsOf", "mapsAnyJobOn",
+  "mapsValidateCopyFor", "populateMapsTab",
+] as const;
+
+function t12Probe(html: string, content: unknown, routes: Record<string, T12El>, all: Record<string, T12El[]> = {}): StudioProbe {
+  const island = studioIsland(html);
+  const meta = extractJsonBlob(html, "lg-studio-meta");
+  const sandbox = {
+    state: { content: JSON.parse(JSON.stringify(content)) as { components: unknown[] } },
+    studioMeta: meta,
+    MAX_DEPTH: (meta["max_depth"] as number) ?? 4,
+    selectedQuestionId: null,
+    document: {
+      createElement: (tag: string) => t12El(tag),
+      createTextNode: (t: string) => t12El("#text", String(t)),
+      getElementById: () => null,
+      querySelector: (sel: string) => routes[sel] ?? null,
+      querySelectorAll: (sel: string) => all[sel] ?? (routes[sel] ? [routes[sel]!] : []),
+    },
+  } as unknown as StudioSandbox;
+  const source = [
+    "function afterModelChange() {}",
+    "function applyCanvasDecoration() {}",
+    "function showRefusal() {}",
+    "function selectComponent() {}",
+    ...["var ADDRESS_FIELD_KINDS =", "var ADDRESS_FIELD_MENU_LABELS =", "var ADDRESS_DEFAULT_LABELS =", "var ADDRESS_DEFAULT_FIELDS ="].map((l) => sliceIslandLine(island, l)),
+    ...T12_FUNCS.map((n) => sliceIslandFunction(island, n)),
+  ].join("\n");
+  runInNewContext(source, sandbox);
+  return { sandbox, run: (expr: string): unknown => runInNewContext(expr, sandbox) };
+}
+
+const T12_MAPS_ON = { enabled: true, jobs: { validate: false, auction: false, autocomplete: true } };
+const T12_FIELDS = [{ field: "street" }, { field: "street2", mode: "manual" }, { field: "city" }, { field: "state" }, { field: "zip" }];
+const t12Address = (props: Record<string, unknown> = {}, qid = "q_addr", internal = "address") =>
+  ({ type: "AddressAutocompleteQuestion", question_id: qid, internal_field: internal, ...(Object.keys(props).length ? { props } : {}) });
+
+describeDb("ticket #12 — Street 2 in the Address part (studio)", () => {
+  // Street 2 ships in the default editor only; the ?inspector=1 fallback keeps today's bytes (X5).
+  async function page(): Promise<string> {
+    const { env } = newHarness();
+    return getHtml(env, `/admin/leadgen/sections/${(await createSection(env)).public_id}/edit`);
+  }
+  function addressEditor(html: string, props: Record<string, unknown>) {
+    const rows = t12El("div");
+    rows.setAttribute("data-address-rows", "");
+    const menu = t12El("div");
+    const probe = t12Probe(html, { components: [t12Address(props)] }, { "[data-address-rows]": rows, "[data-address-add-menu]": menu });
+    probe.sandbox.selectedQuestionId = "q_addr";
+    const fields = (props["fields"] as unknown[] | undefined) ?? [];
+    fields.forEach((_f, i) => rows.appendChild(probe.run(`buildAddressRow(selectedNode().props.fields[${i}], addressMapsEnabled(selectedNode()))`) as T12El));
+    const rowEls = (): T12El[] => rows.querySelectorAll("[data-address-row]");
+    const kindSel = (row: T12El): T12El => row.querySelector("[data-address-field-kind]")!;
+    const modeSel = (row: T12El): T12El => row.querySelector("[data-address-field-mode]")!;
+    const autoOpt = (row: T12El): T12El => modeSel(row).children.find((o) => o.value === "autofill")!;
+    const stored = (): unknown => (probe.run("selectedNode().props") as Record<string, unknown>)["fields"];
+    return { probe, menu, rowEls, kindSel, modeSel, autoOpt, stored };
+  }
+
+  it("B1: '+ Add field' offers Street 2 (default label 'Street address 2'); once added, its menu item is disabled", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }, { field: "city", mode: "autofill" }] });
+    ed.probe.run("renderAddressAddMenu(selectedNode())");
+    const item = (): T12El => ed.menu.children.find((b) => b.getAttribute("data-address-add-kind") === "street2")!;
+    expect(ed.menu.children.map((b) => t12Text(b))).toEqual(["Street", "Street 2", "City", "State", "ZIP", "Full address"]);
+    expect(item().disabled).toBe(false);
+    item().fire("click");
+    const row = ed.rowEls()[2]!;
+    expect(ed.kindSel(row).value).toBe("street2");
+    expect(row.querySelector("[data-address-field-label]")!.getAttribute("placeholder")).toBe("Street address 2");
+    expect(item().disabled, "a second Street 2 is refused").toBe(true);
+  });
+
+  it("B2: a new Street 2 row is Manual with Autofill greyed (one change listener); switching it to City re-enables Autofill while Maps is on", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }] });
+    ed.probe.run("addAddressField('street2')");
+    const row = ed.rowEls()[1]!;
+    expect(ed.modeSel(row).value).toBe("manual");
+    expect(ed.autoOpt(row).disabled).toBe(true);
+    expect(ed.stored()).toEqual([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }]);
+    expect(ed.kindSel(row).addEventListener.mock.calls.filter((c) => c[0] === "change"), "exactly one change listener").toHaveLength(1);
+    ed.kindSel(row).value = "city";
+    ed.kindSel(row).fire("change");
+    expect(ed.autoOpt(row).disabled).toBe(false);
+    // a stored Street 2 row with no mode (reads as Autofill elsewhere) still SHOWS Manual
+    const legacy = ed.probe.run("buildAddressRow({ field: 'street2' }, true)") as T12El;
+    expect(ed.modeSel(legacy).value).toBe("manual");
+    expect(ed.autoOpt(legacy).disabled).toBe(true);
+  });
+
+  it("B2 refused: switching a City row (Autofill) to Street 2 saves mode 'manual', never 'autofill'", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }, { field: "city", mode: "autofill" }] });
+    const row = ed.rowEls()[1]!;
+    expect(ed.modeSel(row).value).toBe("autofill");
+    ed.kindSel(row).value = "street2";
+    ed.kindSel(row).fire("change");
+    expect(ed.modeSel(row).value).toBe("manual");
+    expect(ed.autoOpt(row).disabled).toBe(true);
+    expect(ed.stored()).toEqual([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }]);
+  });
+
+  it("a Street 2 row with no mode, switched to Street, saves mode manual", async () => {
+    // Shown as Manual (Street 2 is never Autofill); saving without a mode would make the live page read Autofill.
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street2" }, { field: "city", mode: "manual" }] });
+    const row = ed.rowEls()[0]!;
+    expect(ed.modeSel(row).value).toBe("manual");
+    ed.kindSel(row).value = "street";
+    ed.kindSel(row).fire("change");
+    expect(ed.stored()).toEqual([{ field: "street", mode: "manual" }, { field: "city", mode: "manual" }]);
+  });
+
+  it("classic ?inspector=1 keeps a saved Street 2 row when another box is edited and saved", async () => {
+    // The classic fallback stays frozen (X5) and has no Street 2 word, but its collector is lossless.
+    // (Checked in a real browser too: the Field box shows blank there and the saved row is unchanged.)
+    const { env } = newHarness();
+    const classic = await studioPage(env, (await createSection(env)).public_id);
+    expect(classic).not.toContain("street2: 'Street 2'");
+    const fields = [{ field: "street", mode: "manual" }, { field: "street2", mode: "manual", label: "Apt / Suite" }, { field: "city", mode: "manual" }];
+    const ed = addressEditor(classic, { fields });
+    const city = ed.rowEls()[2]!.querySelector("[data-address-field-label]")!;
+    city.value = "Town";
+    city.fire("input");
+    expect(ed.stored()).toEqual([fields[0], fields[1], { field: "city", mode: "manual", label: "Town" }]);
+  });
+
+  it("B3: the Mapping tab lists address_street2 only for an Address that shows it; no props.fields still lists exactly the four", async () => {
+    const html = await page();
+    const keys = (props: Record<string, unknown>): unknown => {
+      const probe = mappingProbe(html, { components: [t12Address(props)] }, { activity: "a", vertical: "v", offers: [] });
+      return (probe.run("liveAnswerKeysOf(findRef('q_addr').node, {})") as Array<{ key: string }>).map((k) => k.key);
+    };
+    expect(keys({ fields: T12_FIELDS })).toEqual(["address_street", "address_street2", "address_city", "address_state", "address_zip"]);
+    expect(keys({})).toEqual(["address_street", "address_city", "address_state", "address_zip"]);
+    // Its "Where the answer goes" heading says the role word, never the raw key part.
+    const probe = mappingProbe(html, { components: [t12Address({ fields: T12_FIELDS })] }, { activity: "a", vertical: "v", offers: [] });
+    probe.run(sliceIslandFunction(studioIsland(html), "answerKeyPartLabel"));
+    expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street2')")).toBe("Street 2");
+    expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street')")).toBe("Street");
+  });
+
+  it("B4: the rules pickers list 'Address — Street 2' only for an Address that shows it; without it, exactly today's four", async () => {
+    const html = await page();
+    const rules = (props: Record<string, unknown>) => {
+      const probe = studioProbe(html, { components: [t12Address(props)] });
+      const fields = probe.run("internalFieldsOf()") as string[];
+      return { fields, labels: probe.run(`sectionFieldLabels(${JSON.stringify(fields)}, '')`) as Record<string, string> };
+    };
+    const withRow = rules({ fields: T12_FIELDS });
+    expect(withRow.fields).toEqual(["address", "address_street", "address_city", "address_state", "address_zip", "address_street2"]);
+    expect(withRow.labels["address_street2"]).toBe("Address — Street 2");
+    const without = rules({});
+    expect(without.fields).toEqual(["address", "address_street", "address_city", "address_state", "address_zip"]);
+    expect(Object.values(without.labels).some((l) => l.includes("Street 2"))).toBe(false);
+  });
+
+  function fillPicker(html: string, components: unknown[], qid: string): Record<string, T12El> {
+    const slots: Record<string, T12El> = {};
+    for (const s of ["street", "city", "state", "zip"]) {
+      slots[s] = t12El("select");
+      slots[s]!.setAttribute("data-maps-fill-slot", s);
+    }
+    const routes: Record<string, T12El> = {};
+    for (const k of ["maps-enabled-toggle", "maps-jobs-block", "maps-zero-job-banner", "maps-validate-copy", "maps-autocomplete-copy", "maps-degradation-note", "maps-fills-block"]) {
+      routes[`[data-${k}]`] = t12El("div");
+    }
+    const probe = t12Probe(html, { components }, routes, { "[data-maps-fill-slot]": Object.values(slots), "[data-maps-job]": [] });
+    probe.sandbox.selectedQuestionId = qid;
+    probe.run("populateMapsTab(selectedNode(), typeMeta(selectedNode().type))");
+    return slots;
+  }
+
+  it("B5: an Address's own Street 2 is never offered as its own fill target; a sibling question's key still is", async () => {
+    const slots = fillPicker(await page(), [
+      t12Address({ maps: T12_MAPS_ON, fields: T12_FIELDS }),
+      { type: "FreeTextQuestion", question_id: "q_town", internal_field: "town_field", props: { label: "Town" } },
+    ], "q_addr");
+    for (const s of ["street", "city", "state", "zip"]) {
+      const values = slots[s]!.children.map((o) => o.value);
+      expect(values, s).toContain("town_field");
+      expect(values, s).not.toContain("address_street2");
+    }
+  });
+
+  it("B6: another Address's Street 2 is shown as 'already answered by …'; without its row it does not appear at all", async () => {
+    const html = await page();
+    const picker = (aFields: unknown[]) => fillPicker(html, [
+      t12Address({ label: "Home", fields: aFields }, "q_a", "addrA"),
+      t12Address({ maps: T12_MAPS_ON }, "q_b", "addrB"),
+    ], "q_b");
+    const withRow = picker(T12_FIELDS);
+    for (const s of ["street", "city", "state", "zip"]) {
+      const opt = withRow[s]!.children.find((o) => o.value === "addrA_street2")!;
+      expect(opt, s).toBeDefined();
+      expect(opt.textContent).toBe("addrA_street2 — already answered by Home");
+      expect(opt.disabled).toBe(true);
+    }
+    const without = picker([{ field: "street" }, { field: "city" }, { field: "state" }, { field: "zip" }]);
+    for (const s of ["street", "city", "state", "zip"]) {
+      expect(without[s]!.children.map((o) => o.value), s).not.toContain("addrA_street2");
+    }
   });
 });

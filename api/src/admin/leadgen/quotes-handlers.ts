@@ -98,6 +98,7 @@ import { isSendOnlyOffer } from "../../leadgen/send-only";
 import { REDIRECT_SHOW_SECONDS_MAX, REDIRECT_SHOW_SECONDS_MIN } from "../../public/leadgen/redirect/types";
 import {
   rebuildDerivedIndexes,
+  requiredFieldGaps,
   sectionValidationStatus,
   type LeadgenAnswerMapEdge,
   type OfferSchemaInfo,
@@ -7214,7 +7215,7 @@ function withFreshQuoteChecks(stored: QuoteActivationPreflight, fresh: Problem[]
 // KV key for the stored (advisory) per-variant verdict — the activation gate
 // always RECOMPUTES; the stored copy feeds the Phase-2 preflight panel.
 export function preflightKvKey(variantPublicId: string): string {
-  return `lg-preflight:${variantPublicId}`;
+  return `lg-preflight:v2:${variantPublicId}`;
 }
 
 interface PreflightOfferRef {
@@ -7380,14 +7381,14 @@ function createDynamicFieldLookup(db: D1Database, quoteId: number) {
   };
 }
 
-async function computeVariantPreflightBlocks(
+// The per-card checks (dependencies + each selected offer's own mapping rows),
+// shared by a funnel variant's cards and the quote's shared first page (#27).
+async function sectionPreflightBlocks(
   db: D1Database,
-  variant: LeadgenFunnelVariantRow,
+  activeSections: Array<{ section_id: number }>,
   hasDynamicField: (field: string) => Promise<boolean>,
 ): Promise<QuoteActivationBlock[]> {
   const blocks: QuoteActivationBlock[] = [];
-  const sections = await readVariantSections(db, variant.id);
-  const activeSections = sections.filter((s) => s.status === "active");
 
   // The variant-wide internal-field set (dependency targets must exist).
   // Same rows as the per-section reads this replaces (a missing section is
@@ -7573,11 +7574,7 @@ async function computeVariantPreflightBlocks(
       const mismatched = offerEdges.filter((r) => r.mapping_completeness === "type_mismatch").map((r) => r.offer_payload_field_path);
       if (orphaned.length > 0) pushBlock("orphaned_provider_fields", orphaned);
       if (mismatched.length > 0) pushBlock("type_conversion_invalid", mismatched);
-      const schemaInfo = offerSchemas.get(offerVerdict.offer_id);
-      const mappedComplete = new Set(
-        offerEdges.filter((r) => r.mapping_completeness === "complete").map((r) => r.offer_payload_field_path),
-      );
-      const missingRequired = (schemaInfo?.requiredFieldPaths ?? []).filter((p) => !mappedComplete.has(p));
+      const missingRequired = offerEdges.filter((r) => r.mapping_completeness === "missing_required").map((r) => r.offer_payload_field_path);
       if (missingRequired.length > 0) pushBlock("missing_required_provider_fields", missingRequired);
       if (orphaned.length === 0 && mismatched.length === 0 && missingRequired.length === 0) {
         // The machinery flagged an error we could not decompose — surface it
@@ -7586,6 +7583,17 @@ async function computeVariantPreflightBlocks(
       }
     }
   }
+  return blocks;
+}
+
+async function computeVariantPreflightBlocks(
+  db: D1Database,
+  variant: LeadgenFunnelVariantRow,
+  hasDynamicField: (field: string) => Promise<boolean>,
+): Promise<QuoteActivationBlock[]> {
+  const sections = await readVariantSections(db, variant.id);
+  const activeSections = sections.filter((s) => s.status === "active");
+  const blocks = await sectionPreflightBlocks(db, activeSections, hasDynamicField);
 
   // §5.2 "the final auction config invalid" + "any participating dynamic
   // Offer ineligible (§5.1)".
@@ -7637,6 +7645,103 @@ async function computeVariantPreflightBlocks(
   return blocks;
 }
 
+// Active section ids among `ids` (chunked ≤80 — D1 binding rule).
+async function activeSectionRows(db: D1Database, ids: readonly number[]): Promise<Array<{ section_id: number }>> {
+  const out: Array<{ section_id: number }> = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const chunk = ids.slice(i, i + 80);
+    const rows = await db
+      .prepare(`SELECT id AS section_id FROM leadgen_sections WHERE id IN (${chunk.map(() => "?").join(",")}) AND status = 'active'`)
+      .bind(...chunk)
+      .all<{ section_id: number }>();
+    out.push(...(rows.results ?? []));
+  }
+  return out;
+}
+
+// #27: can every partner this variant's auction may send to get each required
+// field from some card on the funnel's path (shared first page, then its own pages)?
+async function auctionPathProblems(
+  db: D1Database,
+  quote: LeadgenQuoteRow,
+  funnel: LeadgenFunnelRow,
+  variant: LeadgenFunnelVariantRow,
+  sharedPagesPromise: Promise<ResolvedFunnelPage[]>,
+  activeVariantCount: number,
+): Promise<Problem[]> {
+  if (variant.auction_id === null) return [];
+  const pages = [...(await sharedPagesPromise), ...(await loadVariantPages(db, variant.id))];
+  const slots = pages.flatMap((page) => page.slots.map((slot) => slot.candidates.map((c) => c.section.id)));
+
+  // Asked: each card's complete mapping rows, as "offerId|fieldPath".
+  const asked = new Map<number, Set<string>>();
+  const sectionIds = [...new Set(slots.flat())];
+  for (let i = 0; i < sectionIds.length; i += 80) {
+    const chunk = sectionIds.slice(i, i + 80);
+    const rows = await db
+      .prepare(
+        `SELECT section_id, offer_id, offer_payload_field_path FROM leadgen_section_answer_maps WHERE section_id IN (${chunk.map(() => "?").join(",")}) AND mapping_status = 'complete'`,
+      )
+      .bind(...chunk)
+      .all<{ section_id: number; offer_id: number; offer_payload_field_path: string }>();
+    for (const r of rows.results ?? []) {
+      const set = asked.get(r.section_id) ?? new Set<string>();
+      set.add(`${r.offer_id}|${r.offer_payload_field_path}`);
+      asked.set(r.section_id, set);
+    }
+  }
+
+  // Partners: the engine's own filter (engine.ts), one row per partner.
+  const offers =
+    (
+      await db
+        .prepare(
+          `SELECT DISTINCT o.id, o.public_id, o.offer_name, o.active_payload_schema_id
+             FROM leadgen_auction_offers ao
+             JOIN leadgen_offer_placements p ON p.id = ao.offer_placement_id
+             JOIN leadgen_offers o ON o.id = ao.offer_id
+            WHERE ao.auction_id = ? AND ao.enabled = 1 AND o.status = 'active' AND o.calls_provider_api = 1
+            ORDER BY o.id`,
+        )
+        .bind(variant.auction_id)
+        .all<{ id: number; public_id: string; offer_name: string; active_payload_schema_id: number | null }>()
+    ).results ?? [];
+  const schemaIds = [...new Set(offers.flatMap((o) => (o.active_payload_schema_id === null ? [] : [o.active_payload_schema_id])))];
+  const schemaJsonById = new Map<number, string | null>();
+  for (let i = 0; i < schemaIds.length; i += 80) {
+    const chunk = schemaIds.slice(i, i + 80);
+    const rows = await db
+      .prepare(`SELECT id, schema_json FROM leadgen_offer_payload_schemas WHERE id IN (${chunk.map(() => "?").join(",")})`)
+      .bind(...chunk)
+      .all<{ id: number; schema_json: string | null }>();
+    for (const r of rows.results ?? []) schemaJsonById.set(r.id, r.schema_json);
+  }
+  // A partner with no active schema is skipped (offer_ineligible covers it).
+  const required = offers.flatMap((o) =>
+    o.active_payload_schema_id !== null && schemaJsonById.has(o.active_payload_schema_id)
+      ? [{ offer_id: o.id, paths: schemaInfoFromJson(schemaJsonById.get(o.active_payload_schema_id) ?? null).requiredFieldPaths }]
+      : [],
+  );
+
+  const offerById = new Map(offers.map((o) => [o.id, o]));
+  const funnelLabel =
+    activeVariantCount > 1 ? `${funnel.funnel_name} (variant ${variant.variant_label})` : funnel.funnel_name;
+  return requiredFieldGaps(slots, asked, required).map((gap): Problem => {
+    const offer = offerById.get(gap.offer_id)!;
+    const offerName = offer.offer_name || offer.public_id;
+    return {
+      path: `mapping.required.${variant.public_id}.${offer.public_id}.${gap.path}`,
+      scope: "mapping",
+      severity: gap.severity,
+      message:
+        gap.severity === "error"
+          ? `${offerName} needs "${gap.path}", but no screen in "${funnelLabel}" asks it.`
+          : `${offerName} needs "${gap.path}", but only some visitors of "${funnelLabel}" are asked it.`,
+      fix_url: QUOTE_BUILDER_LINK(quote.public_id),
+    };
+  });
+}
+
 // Compute the quote-level preflight across every ACTIVE variant of every
 // funnel. The normative report stamps the FIRST blocking variant's identity
 // (the §5.2 shape carries one funnel/variant pair); blocks aggregate.
@@ -7671,6 +7776,15 @@ export async function computeQuoteActivationPreflight(
   // changes — only how long the page waits for it.
   const activeFunnels = funnels.filter((f) => f.status === "active");
   const hasDynamicField = createDynamicFieldLookup(db, quote.id);
+  // #27: the shared first page — read once per quote, for every funnel's
+  // auction path and for its own cards' checks. A failure only skips it.
+  const sharedPagesPromise = loadSharedPages(db, quote.id).catch((err: unknown) => {
+    console.warn("leadgen preflight: shared first page skipped", quote.public_id, String(err));
+    return [] as ResolvedFunnelPage[];
+  });
+  const sharedBlocksPromise = sharedPageSectionIds(db, quote.id)
+    .then(async (ids) => ids.length === 0 ? [] : sectionPreflightBlocks(db, await activeSectionRows(db, ids), hasDynamicField))
+    .catch((err: unknown) => { console.warn("leadgen preflight: shared first page skipped", quote.public_id, String(err)); return [] as QuoteActivationBlock[]; });
   const [perFunnel, reworkProblems] = await Promise.all([
     Promise.all(
       activeFunnels.map(async (funnel) => {
@@ -7689,11 +7803,12 @@ export async function computeQuoteActivationPreflight(
           computeFunnelV25Problems(db, quote, funnel, funnelState, siteId),
           Promise.all(
             variants.map(async (variant) => {
-              const [variantBlocks, variantProblems] = await Promise.all([
+              const [variantBlocks, variantProblems, pathProblems] = await Promise.all([
                 computeVariantPreflightBlocks(db, variant, hasDynamicField),
                 computeVariantV25Problems(db, quote, funnel, funnelState, variant),
+                auctionPathProblems(db, quote, funnel, variant, sharedPagesPromise, variants.length),
               ]);
-              return { variant, variantBlocks, variantProblems };
+              return { variant, variantBlocks, variantProblems: [...variantProblems, ...pathProblems] };
             }),
           ),
         ]);
@@ -7724,13 +7839,17 @@ export async function computeQuoteActivationPreflight(
       firstVariantId = entry.variants[0]?.public_id ?? "";
     }
   }
+  blocks.push(...(await sharedBlocksPromise));
   problems.push(...reworkProblems);
+  // #27: the same card on several funnels gives identical blocks; report each once (fields kept in the key,
+  // so one card's separate findings of one type, e.g. two missing references, all stay).
+  const uniqueBlocks = [...new Map(blocks.map((b) => [JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]), b])).values()];
   return {
-    ok: blocks.length === 0,
+    ok: uniqueBlocks.length === 0,
     quote_id: quote.public_id,
     funnel_id: firstFunnelId,
     funnel_variant_id: firstVariantId,
-    blocks,
+    blocks: uniqueBlocks,
     computed_at: now,
     problems,
   };
@@ -8753,10 +8872,24 @@ async function storeVariantPreflight(
       quote.public_id,
     );
     const funnelState = readFunnelV25State(funnel, savedFrameDefaults);
-    problems = [
-      ...(await computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null)),
-      ...(await computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant)),
-    ];
+    // #27: the same auction-path rows the activation gate computes, so this
+    // advisory verdict never reads "Ready" while the PUT would 409. Best effort
+    // here (a save never fails on it); the activation gate stays fail-closed.
+    const sharedPagesPromise = loadSharedPages(c.env.DB, quote.id).catch((err: unknown) => {
+      console.warn("leadgen preflight: shared first page skipped", quote.public_id, String(err));
+      return [] as ResolvedFunnelPage[];
+    });
+    const [funnelProblems, variantProblems, pathProblems] = await Promise.all([
+      computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null),
+      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant),
+      readActiveFunnelVariants(c.env.DB, funnel.id)
+        .then((active) => auctionPathProblems(c.env.DB, quote, funnel, variant, sharedPagesPromise, active.length))
+        .catch((err: unknown) => {
+          console.warn("leadgen preflight: auction path check skipped", variant.public_id, String(err));
+          return [] as Problem[];
+        }),
+    ]);
+    problems = [...funnelProblems, ...variantProblems, ...pathProblems];
   }
   // S0-B1 fix: the rework activation checks (default funnel / shared page /
   // per-funnel sections / enabled-rule targets / §4.3-13 uniqueness) are

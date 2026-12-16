@@ -269,7 +269,9 @@ async function editorPage(env: Env, quotePublicId: string, variant?: string): Pr
 }
 
 // A real Offer with an ACTIVE payload schema (one REQUIRED answer field) —
-// the (d) blocked-preflight input (missing_required_provider_fields).
+// the (d) blocked-preflight input. #27: the card is blocked by its OWN broken
+// row (orphaned_provider_fields, see orphanOwnRow); a required field missing
+// from one card no longer blocks (it is judged per funnel auction path).
 async function createOfferWithRequiredField(env: Env): Promise<{ id: number; public_id: string }> {
   const created = await admin.request(
     `${API}/offers`,
@@ -294,6 +296,24 @@ async function createOfferWithRequiredField(env: Env): Promise<{ id: number; pub
   );
   expect(schema.status, `schema create: ${await schema.clone().text()}`).toBe(201);
   return offer;
+}
+
+// #27: give the card an OWN stored mapping row pointing at a field the partner's
+// schema does not have, written straight into the local test DB (columns from
+// 0036 + 0069, the same insert shape sections-handlers.ts uses).
+function orphanOwnRow(sdb: SqliteDb, sectionId: number, offerId: number): void {
+  const schema = sdb
+    .prepare("SELECT s.id AS id, s.public_id AS public_id FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?")
+    .get(offerId) as { id: number; public_id: string };
+  sdb
+    .prepare(
+      `INSERT INTO leadgen_section_answer_maps
+         (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id,
+          payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type,
+          required_for_offer, mapping_status, validation_status)
+       VALUES (?, ?, 'q1', 'insured_q', 'currently_insured', 'boolean', ?, ?, ?, 'data.gone', 'boolean', 0, 'complete', 'ok')`,
+    )
+    .run(mintPublicId("answer_field_map"), sectionId, offerId, schema.id, schema.public_id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1195,8 +1215,8 @@ describeDb("quote builder EXECUTED island — (c) template-switch flow [RETIRED:
 
 describeDb("quote builder EXECUTED island — (d) publish chip equals the server activation_preflight", () => {
   it("blocked fixture: the chip the island derives from the variant-PUT verdict matches blocks+problems counts; fixing flips it to Ready", async () => {
-    // blocked input: a selected Offer with a REQUIRED provider field and no
-    // mapping (missing_required_provider_fields)
+    // blocked input: a selected Offer whose card carries its OWN orphaned row
+    // (orphaned_provider_fields)
     const sdbBoot = createLeadgenDb(DatabaseSync as DatabaseSyncCtor);
     const env = buildEnv(d1FromSqlite(sdbBoot));
     const offer = await createOfferWithRequiredField(env);
@@ -1211,6 +1231,7 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     );
     expect(sectionRes.status, await sectionRes.clone().text()).toBe(201);
     const section = (await sectionRes.json()) as { id: number; public_id: string };
+    orphanOwnRow(sdbBoot, section.id, offer.id);
 
     const create = await admin.request(
       `${API}/quotes`,
@@ -1265,7 +1286,8 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     expect(variantPut!.status, JSON.stringify(variantPut!.response)).toBe(200);
     let preflight = (variantPut!.response as Record<string, unknown>)["activation_preflight"] as { ok: boolean; blocks: Array<Record<string, unknown>>; problems?: Array<{ severity: string }> };
     expect(preflight.ok).toBe(false);
-    expect(preflight.blocks.some((b) => b["code"] === "missing_required_provider_fields")).toBe(true);
+    expect(preflight.blocks.some((b) => b["code"] === "orphaned_provider_fields")).toBe(true);
+    expect(preflight.blocks.some((b) => b["code"] === "missing_required_provider_fields"), "#27: not blamed on the card").toBe(false);
 
     let expected = chipExpectation(preflight);
     const badge = studio.byId("lg-publish-badge");
@@ -1278,11 +1300,11 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     expect(panel.attrs["data-preflight-state"]).toBe("blocked");
     // contract C28, L10-02
     expect(textOf(panel)).toContain("Cannot activate this funnel.");
-    expect(textOf(panel)).toContain("Missing required provider fields");
-    expect(textOf(panel)).toContain("data.zip");
+    expect(textOf(panel)).toContain("Mapped provider fields no longer exist in the active payload schema");
+    expect(textOf(panel)).toContain("data.gone");
 
-    // --- fix (deselect the offer through the REAL section PATCH), save #2 -----
-    const patch = await admin.request(`${API}/sections/${section.public_id}`, jsonInit("PATCH", { selected_offers: [] }), env);
+    // --- fix (#27: drop the card's broken row and deselect the offer through the REAL section PATCH), save #2 -----
+    const patch = await admin.request(`${API}/sections/${section.public_id}`, jsonInit("PATCH", { selected_offers: [], answer_maps: [] }), env);
     expect(patch.status, await patch.clone().text()).toBe(200);
     studio.fire(studio.root, "change", studio.byId("lg-funnel-design")); // re-arm the variant scope (FIX 6 gating)
     before = studio.calls.length;
@@ -1291,7 +1313,7 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     variantPut = studio.calls.slice(before).find((c) => c.method === "PUT" && c.url.endsWith(`/variants/${variantId}`));
     expect(variantPut!.status, JSON.stringify(variantPut!.response)).toBe(200);
     preflight = (variantPut!.response as Record<string, unknown>)["activation_preflight"] as { ok: boolean; blocks: Array<Record<string, unknown>>; problems?: Array<{ severity: string }> };
-    expect(preflight.ok).toBe(true);
+    expect(preflight.ok, JSON.stringify(preflight)).toBe(true);
 
     expected = chipExpectation(preflight);
     expect(badge.attrs["data-publish-verdict"]).toBe("ok");
