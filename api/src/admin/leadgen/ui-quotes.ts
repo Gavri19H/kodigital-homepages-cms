@@ -1602,6 +1602,7 @@ function questionChoicesOf(node: unknown): RulesBuilderFieldChoice[] {
 const DERIVED_ROLE_WORDS: Readonly<Record<string, string>> = {
   // ui-section-studio.ts:5597 slRoles
   street: "Street",
+  street2: "Street 2",
   city: "City",
   state: "State",
   zip: "ZIP",

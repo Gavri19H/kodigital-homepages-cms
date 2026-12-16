@@ -12,6 +12,8 @@ export function registerL1VisitorRoute(): void {
       return c.json({
         country: typeof cf?.country === "string" ? cf.country : null,
         region: typeof cf?.regionCode === "string" ? cf.regionCode : null,
+        region_name: typeof cf?.region === "string" ? cf.region : null,
+        city: typeof cf?.city === "string" ? cf.city : null,
       }, 200, { "Cache-Control": "no-store" });
     },
   });

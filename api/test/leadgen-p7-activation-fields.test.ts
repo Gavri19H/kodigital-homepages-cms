@@ -49,6 +49,7 @@ import {
   type QuoteActivationPreflight,
 } from "../src/admin/leadgen/quotes-handlers";
 import type { LeadgenQuoteRow } from "../src/admin/leadgen/db-types";
+import { collectKnownAnswerFields, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 
 // --- node:sqlite harness (repo pattern, mirrors leadgen-activation-preflight-v25) ---
 
@@ -425,5 +426,35 @@ describeDb("leadgen-p7 activation dependency field-set + composed shape", () => 
     );
     const unknownPreflight = await computeQuoteActivationPreflight(h.d1, await seedQuote(h, "P7 bare-unknown", [unknown.id]));
     expect(dependencyMissingFields(unknownPreflight), "bare unknown field must still block").toContain("p7_missing");
+  });
+});
+
+// Ticket #12 A6 — the activation/save field universe gains `{base}_street2`
+// only for an Address that shows a Street 2 row, and that key is then claimed
+// (a sibling Address's maps.fills rename onto it is declined, as the renderer does).
+describe("ticket #12 A6 — Street 2 is a known answer field only where it exists", () => {
+  const address = (fields: unknown[]) => ({ type: "AddressAutocompleteQuestion", question_id: "q_addr", internal_field: "address", props: { fields } });
+  const work = {
+    type: "AddressAutocompleteQuestion",
+    question_id: "q_work",
+    internal_field: "work",
+    props: { fields: [{ field: "street" }, { field: "zip" }], maps: { enabled: true, jobs: { autocomplete: true }, fills: { zip: "address_street2" } } },
+  };
+  const known = (nodes: unknown[]) => [...collectKnownAnswerFields(nodes as LeadgenComponentNode[])].sort();
+
+  it("an Address with a Street 2 row knows address_street2, and owns it", () => {
+    const fields = [{ field: "street" }, { field: "street2", mode: "manual" }, { field: "city" }, { field: "state" }, { field: "zip" }];
+    expect(known([address(fields)])).toContain("address_street2");
+    // The sibling's rename onto address_street2 is declined, so its ZIP keeps work_zip.
+    expect(known([address(fields), work])).toContain("work_zip");
+  });
+
+  it("an Address without one gives exactly the base output (b10af963) for the same input", () => {
+    const fields = [{ field: "street" }, { field: "city" }, { field: "state" }, { field: "zip" }];
+    expect(known([address(fields), work])).toEqual([
+      "address", "address_city", "address_state", "address_street", "address_street2", "address_zip",
+      "q_addr", "q_work", "work", "work_city", "work_state", "work_street",
+    ]);
+    expect(known([address(fields)])).toEqual(["address", "address_city", "address_state", "address_street", "address_zip", "q_addr"]);
   });
 });

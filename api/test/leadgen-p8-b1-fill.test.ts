@@ -269,6 +269,7 @@ interface Harness {
 async function driveRealAutocomplete(
   props: Record<string, unknown>,
   mutate?: (root: FakeElement) => void,
+  place: typeof PLACE = PLACE,
 ): Promise<Harness> {
   const html = renderComponent(addressNode(props), defaultFunnelDesign);
   const root = parseHtml(html);
@@ -300,8 +301,8 @@ async function driveRealAutocomplete(
     getPlace(): typeof PLACE {
       // Places writes its own text into the field it owns BEFORE firing
       // place_changed — exactly like the live widget.
-      if (this.inputEl instanceof FakeInputElement) this.inputEl.value = PLACE.formatted_address;
-      return PLACE;
+      if (this.inputEl instanceof FakeInputElement) this.inputEl.value = place.formatted_address;
+      return place;
     }
   }
   vi.stubGlobal("window", { google: { maps: { places: { Autocomplete: FakeAutocomplete } } } });
@@ -489,6 +490,53 @@ describe("P8 B1 — a chosen suggestion fills the VISIBLE inputs (never a store-
 
     expect(h.inputValue("addr")).toBe("");
     expect(h.recorded).toEqual([]);
+    expect(h.setAnswerCalls).toEqual([]);
+  });
+
+  // Ticket #12 A9: Google never writes Street 2; the visitor's own text stays.
+  const STREET2_FIELDS = (street2: Record<string, unknown>) => ({
+    maps: { enabled: true, jobs: { validate: false, auction: false, autocomplete: true } },
+    fields: [
+      { field: "street", mode: "autofill" },
+      street2,
+      { field: "city", mode: "autofill" },
+      { field: "state", mode: "autofill" },
+      { field: "zip", mode: "autofill", validation: "zip5" },
+    ],
+  });
+
+  it("(h) ticket #12: a resolved place fills street/city/state/ZIP and leaves Street 2 as the visitor typed it", async () => {
+    const h = await driveRealAutocomplete(STREET2_FIELDS({ field: "street2", mode: "manual" }), (root) => {
+      (root.querySelector('[data-lg-field="addr_street2"] [data-lg-input]') as FakeInputElement).value = "Apt 4";
+    });
+    expect(h.wired).toBe(1);
+
+    h.firePlaceChanged();
+
+    expect(h.inputValue("addr_street")).toBe(STREET_LINE);
+    expect(h.inputValue("addr_city")).toBe("Mountain View");
+    expect(h.inputValue("addr_state")).toBe("CA");
+    expect(h.inputValue("addr_zip")).toBe("94043");
+    expect(h.inputValue("addr_street2")).toBe("Apt 4");
+    expect(h.recorded.map((r) => r.field)).toEqual(["addr_street", "addr_city", "addr_state", "addr_zip"]);
+    expect(h.setAnswerCalls).toEqual([]);
+  });
+
+  it("(i) ticket #12: a place with a subpremise (unit) part still never writes Street 2, even when its row stores no mode", async () => {
+    const withUnit = {
+      ...PLACE,
+      address_components: [{ long_name: "Suite 200", short_name: "Suite 200", types: ["subpremise"] }, ...PLACE.address_components],
+      formatted_address: "1600 Amphitheatre Pkwy Suite 200, Mountain View, CA 94043, USA",
+    };
+    const h = await driveRealAutocomplete(STREET2_FIELDS({ field: "street2" }), undefined, withUnit);
+    expect(h.wired).toBe(1);
+
+    h.firePlaceChanged();
+
+    expect(h.inputValue("addr_city")).toBe("Mountain View");
+    expect(h.inputValue("addr_street2")).toBe("");
+    expect(h.recorded.some((r) => r.field === "addr_street2")).toBe(false);
+    for (const r of h.recorded) expect(r.value).not.toContain("Suite 200");
     expect(h.setAnswerCalls).toEqual([]);
   });
 });

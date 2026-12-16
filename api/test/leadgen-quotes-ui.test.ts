@@ -865,7 +865,7 @@ import {
   type LeadgenComponentNode,
 } from "../src/public/leadgen/components/content-schema";
 import { runInNewContext } from "node:vm";
-import { SECTION_STUDIO_SCRIPT, studioTypeMeta } from "../src/admin/leadgen/ui-section-studio";
+import { buildSectionStudioScript, SECTION_STUDIO_SCRIPT, studioTypeMeta } from "../src/admin/leadgen/ui-section-studio";
 
 // engine.ts handleInputEvent, read off the markup: the answer key each visitor
 // input records. Nothing here derives a key — every key is one the RENDERER
@@ -934,9 +934,10 @@ function studioSectionFieldLabels(
   components: readonly unknown[],
   fields: readonly string[],
   headline = "",
+  script = SECTION_STUDIO_SCRIPT,
 ): Record<string, string> {
   const src = ["trimStr", "typeMeta", "isContainerType", "typeLabel", "walkTree", "sectionFieldLabels"]
-    .map((n) => sliceIslandFn(SECTION_STUDIO_SCRIPT, n))
+    .map((n) => sliceIslandFn(script, n))
     .join("\n");
   const ctx: Record<string, unknown> = {
     studioMeta: { max_depth: 4, types: studioTypeMeta() },
@@ -1277,12 +1278,27 @@ describe("R2 P8-6 S1 — the quote rules rail offers exactly the keys the page r
     // with its own " (2)" suffix (sectionFieldLabels' counts/seen pass) and the
     // rail has no such numbering, so mixing two Name groups into one section
     // would compare the numbering, not the role.
+    // Ticket #12: an Address that shows Street 2 — both sides must say "Street 2".
+    const T12_ADDR_STREET2 = {
+      type: "AddressAutocompleteQuestion",
+      question_id: "q_t12_addr",
+      internal_field: "t12_home",
+      props: {
+        label: "Where do you live?",
+        fields: [{ field: "street" }, { field: "street2", mode: "manual" }, { field: "city" }, { field: "state" }, { field: "zip" }],
+      },
+    };
+    // Street 2 ships in the default editor; the ?inspector=1 fallback keeps today's bytes (X5).
+    const DEFAULT_EDITOR_SCRIPT = buildSectionStudioScript(true, undefined, false, true, false, { live: false, sectionPublicId: null, quoteId: null });
     let compared = 0;
-    for (const components of [[T1_ADDR_RENAME], [T1_NAME_OPAQUE], [S1_NAME_GROUP], [S1_ADDRESS_PLAIN]]) {
+    let street2Seen = 0;
+    for (const components of [[T1_ADDR_RENAME], [T1_NAME_OPAQUE], [S1_NAME_GROUP], [S1_ADDRESS_PLAIN], [T12_ADDR_STREET2]]) {
       const rail = quoteRailAnswerFields([railSection(components)]);
       const studio = studioSectionFieldLabels(
         components,
         rail.map((f) => f.internal_field),
+        "",
+        DEFAULT_EDITOR_SCRIPT,
       );
       for (const f of rail) {
         const theirs = roleOf(studio[f.internal_field] ?? "");
@@ -1291,8 +1307,13 @@ describe("R2 P8-6 S1 — the quote rules rail offers exactly the keys the page r
         if (theirs === null) continue;
         compared += 1;
         expect(roleOf(f.label), `the Studio says "${theirs}" for ${f.internal_field}`).toBe(theirs);
+        if (f.internal_field === "t12_home_street2") {
+          street2Seen += 1;
+          expect(theirs).toBe("Street 2");
+        }
       }
     }
-    expect(compared, "the Studio structurally labelled the address + name sub-fields").toBe(12);
+    expect(street2Seen, "both surfaces label the Street 2 sub-field").toBe(1);
+    expect(compared, "the Studio structurally labelled the address + name sub-fields").toBe(17);
   });
 });
