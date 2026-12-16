@@ -5,7 +5,7 @@ import { computeSectionOrderHash } from "../src/public/leadgen/config-dto";
 import * as resolver from "../src/public/leadgen/resolver";
 import { loadAuctionBundle, runAuction, type AuctionBundle } from "../src/public/leadgen/auction/engine";
 import { dynamicCardBundle, serveLeadgenAuction } from "../src/public/leadgen/serve-auction";
-import { fillFromSource, prepareBackfill, presentCards } from "../src/public/leadgen/dynamic/auction-presentation";
+import { fillFromSource, presentCards, reserveSource } from "../src/public/leadgen/dynamic/auction-presentation";
 import {
   attachOffer, carrierBody, ctxCapture, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer, stubLeadgenFetch,
 } from "./helpers/leadgen-analytics-harness";
@@ -42,13 +42,15 @@ it.each([10, 0])("restricts opted-in backfill without changing the winner or reb
     : [{ name: "Winner", bid: 20 }, { name: "Highest spare", bid: 8 }])));
   async function run(settings: string | null, source = second.offer_id) {
     const original = { ...input, auction: { ...input.auction, dyn_settings_json: settings, backfill_source_offer_id: source } };
+    // #11: the check only says "dynamic"; the engine adjusts its own fill, the source pool is picked after.
     const prepared = await dynamicCardBundle(bindings, resolved, original);
     const before = providerCalls.length;
     const primary = await runAuction(bindings, {
-      resolved, bundle: prepared?.bundle ?? original, environment: "production", binding: NO_BINDING,
-      session_id: null, raw_answers: {}, clicked: [],
+      resolved, bundle: original, environment: "production", binding: NO_BINDING,
+      session_id: null, raw_answers: {}, clicked: [], ...(prepared ? { dynamic_cards: true as const } : {}),
     }, { dryRun: true });
-    const result = prepared?.source ? await fillFromSource(bindings.DB, prepared.source, primary, [],
+    const reserve = prepared ? reserveSource(original, primary) : undefined;
+    const result = reserve ? await fillFromSource(bindings.DB, reserve, primary, [],
       new Request("https://site.invalid/lg/auction"), resolved) : primary;
     if (!prepared) expect(presentCards(original.auction, result)).toBe(result.banners_html);
     expect(providerCalls.length - before).toBe(2);
@@ -143,12 +145,12 @@ it.each([false, true])("shows a lone reserve immediately and preserves accepted 
     ...auction, backfill: "enabled", backfill_source_offer_id: second.offer_id, backfill_trigger: "on_click",
     dyn_settings_json: '{"dynamic_cards":true}',
   }, null);
-  const { bundle, source } = prepareBackfill(original);
   const resolved = makeResolved();
   const { providerCalls } = stubLeadgenFetch(() => new Response(carrierBody([{ name: "Available", bid: 2 }])));
   try {
-    const primary = await runAuction(bindings, { resolved, bundle, environment: "production", binding: NO_BINDING,
-      session_id: null, raw_answers: {}, clicked: [] }, { dryRun: true });
+    const primary = await runAuction(bindings, { resolved, bundle: original, environment: "production", binding: NO_BINDING,
+      session_id: null, raw_answers: {}, clicked: [], dynamic_cards: true }, { dryRun: true });
+    const source = reserveSource(original, primary);
     expect(primary.banners).toHaveLength(0);
     expect(primary.fill_reason).toBe(sendOnly ? "lead_sent" : undefined);
     const page = await fillFromSource(bindings.DB, source!, primary, [], new Request("https://site.invalid/"), resolved);
@@ -170,7 +172,6 @@ it("does no projection, asynchronous work or theme read without an explicit card
   const environment = new Proxy(bindings, { get: touch });
   for (const settings of [null, "{}", '{"another":true}', '{"dynamic_cards":', '{"dynamic_cards":1}', '{"dynamic_cards":false}']) {
     const input = split(settings);
-    expect(prepareBackfill(input).bundle).toBe(input);
     expect(presentCards(input.auction, { banners: [], banners_html: "original" })).toBe("original");
     expect(dynamicCardBundle(environment, resolved, input)).toBeNull();
     input.auction.render_mode = "all_at_once";
@@ -228,16 +229,17 @@ it("falls back on config, theme and presentation failures and preserves the orig
   expect(await dynamicCardBundle(environment, classic, input)).toBeNull();
   expect(get).toHaveBeenCalledTimes(1);
   const dynamic = { ...classic, dyn: { quote: {} } };
-  const prepared = await dynamicCardBundle(environment, dynamic, input);
-  expect(prepared?.bundle.auction.backfill_trigger).toBe("on_slot_exhaustion");
+  expect(await dynamicCardBundle(environment, dynamic, input)).toBe(true);
   expect(input.auction.backfill_trigger).toBe("on_click");
   expect(get).toHaveBeenCalledTimes(1);
   const backfill = split('{"dynamic_cards":true}');
   backfill.auction.render_mode = "all_at_once";
-  expect((await dynamicCardBundle(environment, dynamic, backfill))?.bundle.auction.backfill_trigger).toBe("on_slot_exhaustion");
+  expect(await dynamicCardBundle(environment, dynamic, backfill)).toBe(true);
   backfill.auction.backfill_source_offer_id = 123;
   Object.defineProperty(backfill, "offers", { get() { throw Error("Missing source offers"); } });
-  expect(await dynamicCardBundle(environment, dynamic, backfill)).toBeNull();
+  // #11: the source pool is picked after the run; a bad one keeps the engine's cards.
+  expect(reserveSource(backfill, { settings: { ...backfill.auction, show_at_most: 2, floor_counts: "all", per_offer_at_most: 3,
+    mixed_payout_warn: 1, surface_static_bid_offers: 1 } })).toBeUndefined();
   const banners_html = '<a href="/">Card</a>';
   expect(presentCards(input.auction, {
     banners_html, get banners(): never { throw Error("Unavailable card details"); },

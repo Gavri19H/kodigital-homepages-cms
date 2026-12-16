@@ -34,7 +34,7 @@ import { ctxCapture, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer, at
 import { createDb, env } from "./x06-a2-sqlite";
 import { chromium } from "playwright";
 import { LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
-import { fillFromSource, prepareBackfill, presentCards } from "../../src/public/leadgen/dynamic/auction-presentation";
+import { fillFromSource, presentCards, reserveSource } from "../../src/public/leadgen/dynamic/auction-presentation";
 import { applyBackfill } from "../../src/leadgen/auction-core";
 
 async function product(db: CatalogueDb, path: string, row: Data) {
@@ -352,9 +352,11 @@ async function selectedFill(sourceId: number) {
       id: index + 6, provider: "local" + index, calls_provider_api: 0, bid_source: "static", static_bid_value: [12, 5, 4][index],
     }));
     const run = async (id: number | null) => {
-      const { bundle, source } = prepareBackfill({ ...input, auction: { ...input.auction, backfill_source_offer_id: id } });
-      const primary = await runAuction(bindings, { resolved, bundle, environment: "production",
+      // #11: the engine makes the fill adjustments (dynamic_cards); the source pool is picked after the run.
+      const bundle = { ...input, auction: { ...input.auction, backfill_source_offer_id: id } };
+      const primary = await runAuction(bindings, { resolved, bundle, environment: "production", dynamic_cards: true,
         binding: NO_BINDING, session_id: "local", raw_answers: {}, clicked: [] }, { dryRun: true });
+      const source = reserveSource(bundle, primary);
       const page = source ? await fillFromSource(bindings.DB, source, primary, [], new Request("https://sample.invalid"), resolved) : primary;
       return page.banners.map(card => card.bid);
     };
@@ -368,10 +370,8 @@ async function selectedFill(sourceId: number) {
 async function cardPresentation(row: Data, path: string) {
   if (path === "backfill_source_offer_id") return selectedFill(row.backfill_source_offer_id);
   const auction = { ...row, backfill: "enabled", backfill_source_offer_id: null, dyn_settings_json: '{"dynamic_cards":true}' };
-  const { bundle } = prepareBackfill({ auction, offers: [] } as never);
-  expect(bundle.auction.backfill_trigger).toBe("on_slot_exhaustion");
   const winner = { slot: 1, carrier_key: "one", offer_public_id: "first", source: "winner" as const, bid: 12 };
-  const { filled } = applyBackfill({ mode: bundle.auction.backfill, rendered: [winner],
+  const { filled } = applyBackfill({ mode: "enabled", rendered: [winner],
     remaining: [{ carrier_key: "two", offer_public_id: "second", bid: 5 }], bannerSlotsCount: 2, maxTotalCarriers: 2 });
   const cards = [winner, ...filled];
   const rendered = renderBanners(cards.map(c => ({ ...c, carrier: {

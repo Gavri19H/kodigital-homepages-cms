@@ -30,7 +30,7 @@ import { usesDynamic } from "./dynamic/registry";
 import { buildPublicConfig } from "./config-dto";
 import { getFunnelDesign } from "./designs/registry";
 import { frameSourceOf, leadgenNoStoreHeaders, resolveThemeRecordFor } from "./serve";
-import { fillFromSource, prepareBackfill, presentCards, wantsDynamicCards } from "./dynamic/auction-presentation";
+import { bundleShares, fillFromSource, presentCards, presentEmptyReserves, reserveSource, wantsDynamicCards } from "./dynamic/auction-presentation";
 import { resolveActivatedFunnelByVariant, type ResolvedActivatedFunnel } from "./resolver";
 import {
   loadAuctionBundle,
@@ -324,19 +324,21 @@ export async function applyVehicleAnswerCheck(
 // Only opted-in splits need to identify the runtime. A resolved quote
 // payload is already sufficient for usesDynamic. Look up the theme only
 // when neither the quote nor any public component answers that question.
+// #11: true = this page shows dynamic cards (null = it does not). The engine then makes its own
+// fill adjustments for the share it picks (A8); the bundle is not changed.
 export function dynamicCardBundle(env: Env, resolved: ResolvedActivatedFunnel, bundle: AuctionBundle) {
-  return wantsDynamicCards(bundle.auction) ? prepareDynamicCards(env, resolved, bundle) : null;
+  return wantsDynamicCards(bundle.auction, bundleShares(bundle)) ? prepareDynamicCards(env, resolved) : null;
 }
 
-async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel, bundle: AuctionBundle) {
+async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel): Promise<true | null> {
   try {
     if (!resolved.dyn || !Object.keys(resolved.dyn).length) {
       const config = buildPublicConfig(resolved, getFunnelDesign(resolved.variant.funnel_design_id), {});
       if (!usesDynamic(config) && !usesDynamic(config, (await resolveThemeRecordFor(env, frameSourceOf(resolved)))?.dyn)) return null;
     }
-    return prepareBackfill(bundle);
+    return true;
   } catch {
-    // Return the untouched auction input. Never retry an auction or partner bid.
+    // Run the untouched auction. Never retry an auction or partner bid.
     return null;
   }
 }
@@ -441,7 +443,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     env,
     {
       resolved,
-      bundle: dynamicCards?.bundle ?? bundle,
+      bundle,
       environment: RUNTIME_ENVIRONMENT,
       binding,
       session_id: sessionId,
@@ -456,6 +458,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
       clicked,
       present_only_offer_id: presentOnlyOfferId,
       traffic_quality: trafficQuality,
+      ...(dynamicCards ? { dynamic_cards: true as const } : {}),
     },
     { dryRun: false },
   );
@@ -467,10 +470,15 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
 
   let bannersHtml = result.banners_html;
   if (dynamicCards) {
-    if (dynamicCards.source) {
-      result = await fillFromSource(env.DB, dynamicCards.source, result, clicked, c.req.raw, resolved);
+    // "Fill from offer" reads the share the engine used (result.settings).
+    const source = reserveSource(bundle, result);
+    if (source) {
+      result = await fillFromSource(env.DB, source, result, clicked, c.req.raw, resolved);
     }
     bannersHtml = presentCards(auction, result);
+  } else if (result.click_hide) {
+    // #11 L-K11: "When nothing else is left" cards wait hidden on a classic page too.
+    bannersHtml = presentEmptyReserves(auction, result);
   }
 
   // F11 — "Redirect to offer" → "After the offer is shown": the engine set
