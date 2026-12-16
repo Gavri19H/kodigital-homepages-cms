@@ -48,11 +48,12 @@ function settingsRow(db: D1Database, quoteId: number) {
 
 describe("GET /lg/dyn/l1/visitor", () => {
   it.each([
-    { name: "Cloudflare country and region", cf: { country: "US", regionCode: "CA", city: "Oakland" }, country: "US", region: "CA" },
-    { name: "no Cloudflare metadata", cf: undefined, country: null, region: null },
-    { name: "a non-string country", cf: { country: 12, regionCode: "BC" }, country: null, region: "BC" },
-    { name: "a non-string region", cf: { country: "JP", regionCode: 13 }, country: "JP", region: null },
-  ])("returns uncached location JSON for $name", async ({ cf, country, region }) => {
+    { name: "Cloudflare country and region", cf: { country: "US", regionCode: "CA", region: "California", city: "Oakland" }, country: "US", region: "CA", region_name: "California", city: "Oakland" },
+    { name: "no Cloudflare metadata", cf: undefined, country: null, region: null, region_name: null, city: null },
+    { name: "a non-string country", cf: { country: 12, regionCode: "BC" }, country: null, region: "BC", region_name: null, city: null },
+    { name: "a non-string region", cf: { country: "JP", regionCode: 13 }, country: "JP", region: null, region_name: null, city: null },
+    { name: "a non-string region name and city", cf: { country: "US", regionCode: "FL", region: 7, city: ["Miami"] }, country: "US", region: "FL", region_name: null, city: null },
+  ])("returns uncached location JSON for $name", async ({ cf, country, region, region_name, city }) => {
     const { sqlite, bindings } = database();
     const site = "l1-visitor";
     const host = site + ".example";
@@ -63,7 +64,7 @@ describe("GET /lg/dyn/l1/visitor", () => {
     const response = await leadgenPublicRouter.fetch(request, bindings);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({ country, region });
+    expect(await response.json()).toEqual({ country, region, region_name, city });
   });
 });
 

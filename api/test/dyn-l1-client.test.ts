@@ -408,9 +408,9 @@ describe("the built visitor variable pack", () => {
     expect(runtime.vars("calc:c2")).toBe(0);
   });
 
-  it("requests country and region together on first use and refills both when the response arrives", async () => {
+  it("requests country, region, region name and city together on first use and refills all four when the response arrives", async () => {
     const { runtime, document, window, fetch, events, l1Packs } = await openQuote([{
-      html: '<h2>{{v:language}}</h2><p id="geo" data-question-id="geo">{{v:c}} / {{v:r}}</p>',
+      html: '<h2>{{v:language}}</h2><p id="geo" data-question-id="geo">{{v:c}} / {{v:r}} / {{v:n}} / {{v:t}}</p>',
       spans: { language: { var: "ready:language" } },
     }]);
     expect(l1Packs).toEqual(["l1"]);
@@ -419,18 +419,63 @@ describe("the built visitor variable pack", () => {
     let deliver!: (response: Response) => void;
     fetch.mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
     const geo = document.getElementById("geo")!;
-    runtime.c("decorateComponent", textPart("geo", { c: { var: "ready:visitor_country" }, r: { var: "ready:visitor_region" } }), geo);
+    runtime.c("decorateComponent", textPart("geo", {
+      c: { var: "ready:visitor_country" }, r: { var: "ready:visitor_region" },
+      n: { var: "ready:visitor_region_name" }, t: { var: "ready:visitor_city" },
+    }), geo);
     expect(runtime.vars("ready:visitor_country")).toBeUndefined();
     expect(runtime.vars("ready:visitor_region")).toBeUndefined();
-    expect(geo.textContent).toBe(" / ");
+    expect(runtime.vars("ready:visitor_region_name")).toBeUndefined();
+    expect(runtime.vars("ready:visitor_city")).toBeUndefined();
+    expect(geo.textContent).toBe(" /  /  / ");
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/lg/dyn/l1/visitor", { cache: "no-store", credentials: "same-origin" });
     const arrived = new Promise<void>(resolve => window.addEventListener(EVENT_DYN_VARS, () => resolve(), { once: true }));
-    deliver(Response.json({ country: "CA", region: "ON" }));
+    deliver(Response.json({ country: "CA", region: "ON", region_name: "Ontario", city: "Toronto" }));
     await arrived;
-    expect(events).toEqual([[], ["ready:visitor_country", "ready:visitor_region"]]);
-    expect(geo.textContent).toBe("CA / ON");
+    expect(events).toEqual([[], ["ready:visitor_country", "ready:visitor_region", "ready:visitor_region_name", "ready:visitor_city"]]);
+    expect(geo.textContent).toBe("CA / ON / Ontario / Toronto");
     expect(runtime.vars("ready:visitor_region")).toBe("ON");
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: "city", chip: "t", id: "ready:visitor_city", text: "Toronto" },
+    { name: "region name", chip: "n", id: "ready:visitor_region_name", text: "Ontario" },
+  ])("makes one visitor request when a paragraph shows only the $name", async ({ chip, id, text }) => {
+    const { runtime, document, window, fetch, l1Packs } = await openQuote([{
+      html: `<h2>{{v:language}}</h2><p id="geo" data-question-id="geo">{{v:${chip}}}</p>`,
+      spans: { language: { var: "ready:language" } },
+    }]);
+    expect(l1Packs).toEqual(["l1"]);
+    expect(fetch).not.toHaveBeenCalled();
+    let deliver!: (response: Response) => void;
+    fetch.mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
+    const geo = document.getElementById("geo")!;
+    runtime.c("decorateComponent", textPart("geo", { [chip]: { var: id } }), geo);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/lg/dyn/l1/visitor", { cache: "no-store", credentials: "same-origin" });
+    const arrived = new Promise<void>(resolve => window.addEventListener(EVENT_DYN_VARS, () => resolve(), { once: true }));
+    deliver(Response.json({ country: "CA", region: "ON", region_name: "Ontario", city: "Toronto" }));
+    await arrived;
+    expect(geo.textContent).toBe(text);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the fallback when the city is unknown", async () => {
+    const { runtime, document, window, fetch, l1Packs } = await openQuote([{
+      html: '<h2>{{v:language}}</h2><p id="geo" data-question-id="geo">{{v:t}}</p>',
+      spans: { language: { var: "ready:language" } },
+    }]);
+    expect(l1Packs).toEqual(["l1"]);
+    expect(fetch).not.toHaveBeenCalled();
+    let deliver!: (response: Response) => void;
+    fetch.mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
+    const geo = document.getElementById("geo")!;
+    runtime.c("decorateComponent", textPart("geo", { t: { var: "ready:visitor_city", fallback: "your area" } }), geo);
+    expect(geo.textContent).toBe("your area");
+    const arrived = new Promise<void>(resolve => window.addEventListener(EVENT_DYN_VARS, () => resolve(), { once: true }));
+    deliver(Response.json({ country: "US", region: "FL", region_name: "Florida", city: null }));
+    await arrived;
+    expect(geo.textContent).toBe("your area");
   });
 
   it("reads visitor-local dates, page and device details, answered fields and whole elapsed seconds", async () => {
