@@ -148,7 +148,8 @@ describe("Variables settings", () => {
 
 const ready = [
   ["today", "Today", "date"], ["current_year", "This year", "number"], ["visitor_country", "Country", "text"],
-  ["visitor_region", "Region / state", "text"], ["device", "Device", "text"],
+  ["visitor_region", "Region / state (code)", "text"], ["visitor_region_name", "Region / state", "text"],
+  ["visitor_city", "City", "text"], ["device", "Device", "text"],
   ["device_type", "Device (mobile or desktop)", "text"], ["os", "Operating system", "text"],
   ["language", "Language", "text"], ["page_url", "Page address", "text"], ["referrer", "Came from (referrer)", "text"],
   ["user_agent", "Browser", "text"], ["ab_variant", "A/B variant", "text"], ["screen_number", "Screen number", "number"],
@@ -157,7 +158,7 @@ const ready = [
   ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the funnel", "number"],
 ].map(([name, label, valueType]) => ({ id: "ready:" + name, label, valueType, lane: "l1", group: "Ready-made" }));
 
-it("registers exactly one Variables area, the 17 L1 ready-made values, and the L1 source", () => {
+it("registers exactly one Variables area, the 19 L1 ready-made values, and the L1 source", () => {
   __resetDynamicRegistryForTests();
   try {
     registerL1Area();
@@ -299,7 +300,9 @@ describe("stored Variables and sample examples", () => {
     expect(scope("ready:today")).toBe("2030-12-31");
     expect(scope("ready:current_year")).toBe(2030);
     expect(scope("ready:device")).toBe("tablet");
-    expect(scope("ready:visitor_region")).toBe("California");
+    expect(scope("ready:visitor_region")).toBe("CA");
+    expect(scope("ready:visitor_region_name")).toBe("California");
+    expect(scope("ready:visitor_city")).toBe("Los Angeles");
     expect(scope("calc:c2")).toBe(-70);
     expect(scope("calc:c4")).toBe("Smaller loss");
     expect(scope("calc:c5")).toBe(5);
