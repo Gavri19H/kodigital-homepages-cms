@@ -256,9 +256,8 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
   { label: "Name" },
   { label: "Quote" },
   { label: "Type" },
-  { label: "Winner logic" },
+  // #11 (review 12): who wins and the card counts are per Bucket share now, so the list no longer shows them.
   { label: "Offers", numeric: true },
-  { label: "Multi-offer / Backfill" },
   // X03: every row shows its status (the Offers / Quotes / Sections lists
   // already do), so an Archive or a Delete visibly changes something.
   { label: "Status" },
@@ -296,9 +295,7 @@ function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   <td${builder ? " data-row-name" : ""}>${name}</td>
   <td${builder ? ' data-column="Funnel"' : ""}>${escapeHtml(quoteLabel)}</td>
   <td>${escapeHtml(a.auction_type)}</td>
-  <td${builder ? ' data-column="Winner"' : ""}>${escapeHtml(builder ? a.winner_logic.replace(/_/g, " ") : a.winner_logic)}</td>
   <td class="lg-num"${builder ? ' data-column="Offers"' : ""}>${a.participating_count}</td>
-  <td${builder ? ' data-column="Multi-offer / backfill"' : ""}>${escapeHtml(builder ? a.multi_offer.replace(/_/g, " ") : a.multi_offer)} / ${escapeHtml(a.backfill)}</td>
   <td${builder ? " data-row-status" : ""}>${statusBadge(a.status)}</td>
   ${analyticsCells}
   <td${builder ? " data-row-actions" : ""}><div class="table-actions">${builder ? reportButton : ""}
@@ -2281,7 +2278,7 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
 </div>
 <div class="card">
   <form id="lg-auction-new-form" novalidate>
-    <p class="form-help">Fill in the New split fields above (name, quote, type), then create it.</p>
+    <p class="form-help">Fill in the New split fields above (name and quote), then create it.</p>
     <button type="submit" id="lg-auction-new-save" class="btn btn-primary">Create and open</button>
     <p class="form-help" role="status" data-native-new-split-status hidden></p>
   </form>

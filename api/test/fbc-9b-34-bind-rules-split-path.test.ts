@@ -35,7 +35,7 @@ const bound = Object.entries(spec.bindings).flatMap(([id, binding]) =>
 
 it("accounts for every catalogue ID exactly once, including widget controls and named dependencies", () => {
   expect(spec.entries).toHaveLength(12);
-  expect(allIds).toHaveLength(448);
+  expect(allIds).toHaveLength(442); // #11: the traffic split nets -6 controls (moved Settings, Card look, rule form, Share page)
   expect(allIds).toContain("scr-traffic-split/settings/use-card-timing-and-slot-filling-on-dynamic-pages");
   expect(entries.map(entry => allControlsOf([entry]).length)).toEqual([29, 18, 3]);
   expect([...bound, ...spec.pending].sort()).toEqual(allIds);
@@ -43,7 +43,7 @@ it("accounts for every catalogue ID exactly once, including widget controls and 
   for (const reason of Object.values(spec.pendingReasons ?? {})) expect(reason).toMatch(/^NEEDS: \S/);
 });
 
-it("binds all 448 controls with zero pending, including the installed variant rule editor", () => {
+it("binds all 442 controls with zero pending, including the installed variant rule editor", () => {
   expect(spec.pending).toHaveLength(0);
   expect(bound).toEqual(allIds);
 });

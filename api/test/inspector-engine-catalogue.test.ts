@@ -41,7 +41,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7-K6 turns two layout notes into controls (Card colour on Group, On phones on Columns): -2 notes.
   // R7 V1 documents the additional signal icons.
   // R7 V3 explains when the separate final value becomes available.
-  expect(notes).toHaveLength(880);
+  // #11 adds 11 notes on the traffic split (the click choice and moved-settings lines, the Share page, the rule form,
+  // Card look) and drops the mixed-payout warning note from Settings.
+  expect(notes).toHaveLength(891);
   expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   const groups = nodes.filter(c => c.t === "group");
@@ -69,9 +71,13 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // Independent photo tile dimensions.
   // Optional progress, live number, picture, introduction and auction settings.
   // Independent card, number and column controls, and exact Subheadline size.
-  expect(controls).toHaveLength(3634);
+  // #11 on the traffic split: +1 When a card is clicked, +14 Share page (13 settings + Save), +3 rule form (Companies,
+  // From offer, If none of them is there; "Wins over other rules" renamed "Overrides other rules"); -16 moved Settings
+  // fields, -2 rule fields (Share of visitors, Card match), -5 Card look (Cards made and its four boxes), -1 New split
+  // Type. Net -6; 19 marked new (the renamed toggle included).
+  expect(controls).toHaveLength(3628);
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(673);
+  expect(added).toHaveLength(692);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
       ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),

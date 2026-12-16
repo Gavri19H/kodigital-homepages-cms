@@ -99,32 +99,40 @@ const wait = async (path: string, method = "POST") => {
 
 async function ruleFixture() {
   const auction = await db.request("POST", "/auctions", {
-    auction_name: "Remove rules", quote_id: db.quote.id, auction_type: "static",
+    auction_name: "Remove rules", quote_id: db.quote.id,
   });
   const url = "/auctions/" + auction.public_id;
   await db.request("PUT", url + "/offers", { offers: db.targets.map(t => ({ offer_placement_id: t.placement })) });
   const rules = url + "/rules";
+  // #11 (0097): every auction has buckets ("Everyone else" at least), so its rules sit in a share.
+  const share = await everyoneShare(url);
   const waterfall = await db.request("POST", rules, {
-    rule_level: "offer", conditions_json: { groups: [] }, action: "waterfall", traffic_share_pct: 100,
+    rule_level: "offer", conditions_json: { groups: [] }, action: "waterfall", share_id: share.id,
     tiers: db.targets.map(t => ({ offer_ids: [t.id] })),
   });
   const hide = await db.request("POST", rules, {
-    rule_level: "offer", target_offer_id: db.targets[0]!.id, action: "exclude",
+    rule_level: "offer", target_offer_id: db.targets[0]!.id, action: "exclude", share_id: share.id,
     conditions_json: { groups: [{ field: "state", op: "eq", value: "UT" }] },
   });
   async function check(hasWaterfall: boolean, hasHide: boolean) {
-    const fresh = (await db.request("GET", rules)).items.map((r: Data) => r.public_id);
+    const fresh = (await db.request("GET", rules + "?share=" + share.public_id)).items.map((r: Data) => r.public_id);
     expect(fresh.sort()).toEqual([hasWaterfall && waterfall.public_id, hasHide && hide.public_id].filter(Boolean).sort());
     const row = db.db.prepare("SELECT * FROM leadgen_auctions WHERE public_id=?").get(auction.public_id);
     const bundle = await loadAuctionBundle(db.environment.DB, row as never, null);
-    const pick = pickWaterfall(bundle.waterfalls ?? [], auction.public_id, "fixed-visitor");
-    expect(pick?.rule.rule_id ?? null).toBe(hasWaterfall ? waterfall.public_id : null);
+    // #11 (0097): the rules are the share's (inside a share a waterfall covers the whole share); none run auction-wide.
+    expect(pickWaterfall(bundle.waterfalls ?? [], auction.public_id, "fixed-visitor")).toBeNull();
+    const own = bundle.buckets!.share_rules[String(share.id)]!;
+    expect(own.waterfalls.map(w => w.rule_id)).toEqual(hasWaterfall ? [waterfall.public_id] : []);
     const ids = bundle.offers.map(t => t.offer.public_id);
     expect(ids).toHaveLength(2);
-    const candidates = evaluateOfferRules(bundle.offer_rules, { candidate_offer_ids: ids, context: { state: "UT" } });
+    const candidates = evaluateOfferRules(own.offer_rules, { candidate_offer_ids: ids, context: { state: "UT" } });
     expect(candidates.participating).toEqual(hasHide ? ids.slice(1) : ids);
   }
-  return { auction, rules, waterfall, hide, check };
+  return { auction, rules, share, waterfall, hide, check };
+}
+
+async function everyoneShare(url: string): Promise<Data> {
+  return (await db.request("GET", url + "/buckets")).items.at(-1).shares[0];
 }
 
 it("applies saved waterfall and hide rules to the visitor decision", async () => {
@@ -456,13 +464,14 @@ it("filters the split list, creates from the list and requires a matching name f
   }
   expect(await text("table")).toMatch(/Local split/);
   expect(await page.locator(".leadgen-auctions-list tr[data-entity-id]").allTextContents()).toEqual([expect.stringContaining("Local split")]);
-  expect(await text("thead")).toMatch(/Winner logic.*Revenue/s);
+  expect(await text("thead")).toMatch(/Type.*Offers.*Status.*Revenue/s);
+  expect(await text("thead")).not.toMatch(/Winner|Backfill/); // #11 (review 12): per share now
   await draft();
   await click("[data-create-auction]");
   await page.waitForURL(/auction\/new/);
   await input("#lg-a-name","Trial split");
   await input("#lg-a-quote",String(db.quote.id));
-  await input("#lg-a-type","static");
+  // #11: there is no Type to pick; it is worked out from the offers (none yet, so static).
   const [created] = await Promise.all([wait("/auctions"), click("#lg-auction-new-save")]);
   const url = "/auctions/" + created.public_id;
   expect(await db.request("GET",url)).toMatchObject({ auction_type:"static", auction_name:"Trial split" });
@@ -481,7 +490,7 @@ it("filters the split list, creates from the list and requires a matching name f
 
 it("saves only the new card switch and restores unrelated split settings after clearing", async () => {
   const auction = await db.request("POST", "/auctions", {
-    auction_name: "Card settings", quote_id: db.quote.id, auction_type: "static", render_mode: "progressive",
+    auction_name: "Card settings", quote_id: db.quote.id, render_mode: "progressive",
   });
   const url = "/auctions/" + auction.public_id;
   const other = { existing: { order: 2 } };
@@ -506,14 +515,14 @@ it("saves only the new card switch and restores unrelated split settings after c
 });
 
 it("deletes a waterfall and a show or hide rule through the editor and reloads the visitor decision", async () => {
-  const { auction, rules, waterfall, hide, check } = await ruleFixture();
+  const { auction, rules, share, waterfall, hide, check } = await ruleFixture();
   const button = (id: string) => '[data-delete-rule="' + id + '"]';
   async function remove(id: string) {
     // Each button saves directly via DELETE and reloads the editor.
     await Promise.all([wait(rules + "/" + id, "DELETE"), page.waitForEvent("load"), click(button(id))]);
     expect(await page.locator(button(id)).count()).toBe(0);
   }
-  await ui.visit("/auction/" + auction.public_id + "/edit?tab=rules");
+  await ui.visit("/auction/" + auction.public_id + "/edit?share=" + share.public_id);
   await tab("Rules");
   await check(true, true);
   await remove(waterfall.public_id);
@@ -527,17 +536,19 @@ it("reads waterfall tiers and rules and runs the selected funnel, branch, share,
   const source = await db.request("GET",url);
   await db.request("PUT","/variants/" + db.variant.public_id,{ pages: [{slots:[{kind:"fixed",section_id:db.section.id}]}], auction_id: source.id });
   await db.request("PUT",url + "/offers",{offers:db.targets.map(t => ({offer_placement_id:t.placement}))});
-  const waterfall = await db.request("POST",url + "/rules",{rule_level:"offer", conditions_json:{groups:[]},
-    action:"waterfall",traffic_share_pct:50, tiers:db.targets.map(t => ({offer_ids:[t.id]}))});
+  const everyone = await everyoneShare(url);
+  await db.request("POST",url + "/rules",{rule_level:"offer", conditions_json:{groups:[]},
+    action:"waterfall",share_id:everyone.id, tiers:db.targets.map(t => ({offer_ids:[t.id]}))});
   await db.request("POST",url + "/rules",{rule_level:"offer",target_offer_id:db.targets[0]!.id, action:"exclude",
-    conditions_json:{groups:[{field:"state",op:"eq",value:"UT"}]}});
-  await ui.visit(split + "/edit");
+    share_id:everyone.id, conditions_json:{groups:[{field:"state",op:"eq",value:"UT"}]}});
+  // #11 (0097): the rules sit in the "Everyone else" share, so they are read on its share page; the buckets pick the
+  // share's waterfall (no waterfall picker is drawn).
+  await ui.visit(split + "/edit?share=" + everyone.public_id);
   expect(await text("[data-waterfall-tiers]")).toMatch(/Example A.*Example B/s);
   expect(await text("#lg-a-rules-list")).toMatch(/hide this offer.*Example A.*UT/is);
   await tab("Try a visitor");
   const before = await untouched();
   await input("#lg-sim-funnel",db.variant.public_id);
-  await input("#lg-sim-waterfall",waterfall.public_id);
   await input("[data-p17-fact=state]","UT");
   await input("[data-p17-fact=device]","tablet");
   await input("#lg-sim-question",(await el("#lg-sim-question option:last-child").getAttribute("value"))!);
@@ -545,9 +556,10 @@ it("reads waterfall tiers and rules and runs the selected funnel, branch, share,
   await before();
   const [first] = await Promise.all([wait("/simulate"),click("#lg-a-simulate")]);
   expect(first.dry_run).toBe(true);
-  expect(JSON.parse(writes().at(-1)!.body!)).toMatchObject({ funnel_variant_id:db.variant.public_id, waterfall:waterfall.public_id,
+  expect(JSON.parse(writes().at(-1)!.body!)).toMatchObject({ funnel_variant_id:db.variant.public_id,
     sample_answers:{field_conformance:"option_1"},context:{state:"UT",device:"tablet"} });
   await vi.waitFor(async () => expect(await text("[data-sim-waterfall-result]")).toMatch(/tier/i));
+  await ui.visit(split + "/edit?tab=rules");
   await tab("Who goes where");
   const noSave = await untouched();
   await click("[data-bucket-add]");

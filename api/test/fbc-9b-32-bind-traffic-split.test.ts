@@ -27,8 +27,11 @@ const fieldMapId = entry + "/card-look/reply-card-field-card-slot";
 const answerValuesId = entry + "/who-goes-where/answer-values-the-buckets-read";
 
 it("claims each drawn control once and names the prerequisite for each outstanding binding", () => {
-  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 7, 23, 11, 23, 9, 4, 2]);
-  expect(controls.filter(c => c.tab === "List")).toHaveLength(10);
+  // #11: Who goes where gains the Share page (13 settings + Save); Rules swaps Share of visitors and Card match for
+  // Companies, From offer and If none of them is there; Settings keeps 8; Card look loses Cards made and its four
+  // boxes; List › New split loses Type.
+  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 21, 24, 11, 8, 4, 4, 2]);
+  expect(controls.filter(c => c.tab === "List")).toHaveLength(9);
   const claims = bindings.flatMap(([id, b]) => b.kind === "widget" ? [...new Set([id, ...b.covers])] : [id]);
   for (const c of controls.filter(c => tabs.includes(c.tab))) {
     if (spec.pending.includes(c.id)) {
@@ -87,7 +90,7 @@ async function createSplit() {
     quote_name: "Local quote", activity: "quote_funnel", verticals: ["finance"],
   });
   const auction = await request<Entity>("POST", "/auctions", 201, {
-    auction_name: "Local split", quote_id: quote.id, auction_type: "static", winner_logic: "average_bid",
+    auction_name: "Local split", quote_id: quote.id,
   });
   const route = "/auctions/" + auction.public_id;
   const offers: (Entity & { placements: Entity[] })[] = [];
@@ -102,15 +105,17 @@ async function createSplit() {
     offers: offers.map((offer, i) => ({ offer_placement_id: offer.placements[0]!.id, static_order: i, enabled: true })),
   });
   await request("PUT", "/variants/" + quote.funnels[0]!.variants[0]!.public_id, 200, { auction_id: auction.id });
+  // #11 (0097): every auction has buckets, at least "Everyone else", so a rule sits in one of its shares.
+  const everyone = (await request<{ items: Bucket[] }>("GET", route + "/buckets", 200)).items.at(-1)!.shares[0]!;
   await request("POST", route + "/rules", 201, {
-    rule_level: "offer", action: "waterfall", priority: 12, traffic_share_pct: 37,
+    rule_level: "offer", action: "waterfall", priority: 12, share_id: everyone.id,
     tiers: offers.map(offer => ({ offer_ids: [offer.id] })), conditions_json: { groups: [] },
   });
   await request("PUT", route + "/banner", 200, {
     mode: "automatic", field_map_json: { carrier_name: "title", carrier_logo: "logo" },
     banner_config_json: { cta: "View rate", old_caption: "Keep existing copy" },
   });
-  return { quote, route, editor: "/admin/leadgen/auction/" + auction.public_id + "/edit" };
+  return { quote, route, everyone, editor: "/admin/leadgen/auction/" + auction.public_id + "/edit" };
 }
 
 function addBucket(route: string) {
@@ -153,6 +158,8 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
       expect(binding.owner, id).toBe("offer");
       const selector = String(binding.config?.selector);
       const counts = [flat, bucketPage, share, list].map(page => page.querySelectorAll(selector).length);
+      // #11 (0097): every split has buckets, so the waterfall path picker is never drawn; its absent line shows.
+      if (selector === "#lg-sim-waterfall") { expect(counts, id).toEqual([0, 0, 0, 0]); expect(binding.config?.absent, id).toBeTruthy(); continue; }
       expect(Math.max(...counts), id + " " + selector).toBe(1);
     }
     // The block claiming each catalogue control must actually contain its editor.
@@ -161,6 +168,9 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
       [bucketPage, "who-goes-where/bucket/shares-must-add-up-to-100", "[data-bk-shares]", "shares"],
       [share, "rules/rule/waterfall-steps", "[data-waterfall-tiers-editor]", "tiers"],
       [share, "rules/how-a-condition-is-built/condition", "[data-rule-cond-mount]", "conditions_json"],
+      [share, "rules/rule/companies", "[data-company-tags]", "carrier_match_json"],
+      [share, "who-goes-where/share/winner", "#lg-s-winner", "shares"],
+      [share, "who-goes-where/share/fill-from-offer", "#lg-s-source", "shares"],
     ] as const) {
       const binding = widgets.find(([, b]) => b.covers.includes(entry + "/" + suffix))?.[1];
       expect(binding?.owns, suffix).toContain(path);
@@ -172,7 +182,7 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
   });
 
   it("collects the loaded split and every child response without a write or a changed JSON byte", async () => {
-    const { quote, route } = await createSplit();
+    const { quote, route, everyone } = await createSplit();
     const bucket = await addBucket(route);
     const before = rowBytes();
     const writes = db.prepare("SELECT total_changes() AS n").get();
@@ -180,12 +190,12 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
 
     const auction = await request("GET", route, 200);
     const offers = await request<{ items: unknown[] }>("GET", route + "/offers", 200);
-    const rules = await request<{ items: unknown[] }>("GET", route + "/rules?share=" + bucket.shares[0]!.public_id, 200);
+    const rules = await request<{ items: unknown[] }>("GET", route + "/rules?share=" + everyone.public_id, 200);
     const buckets = await request<{ items: Bucket[] }>("GET", route + "/buckets", 200);
     const banner = await request<Banner>("GET", route + "/banner", 200);
     expect(offers.items).toHaveLength(2);
-    expect(rules.items).toMatchObject([{ action: "waterfall", share_id: bucket.shares[0]!.id }]);
-    expect(buckets.items).toHaveLength(1);
+    expect(rules.items).toMatchObject([{ action: "waterfall", share_id: everyone.id }]);
+    expect(buckets.items).toHaveLength(2);
     expect(buckets.items[0]!.shares.map(s => s.share_pct)).toEqual([35, 65]);
     expect(banner.field_map_json).toEqual({ carrier_name: "title", carrier_logo: "logo" });
 

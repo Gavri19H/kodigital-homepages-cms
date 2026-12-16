@@ -87,7 +87,7 @@ describe("empty admin registries", () => {
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
     // "When a card is clicked", "Who goes where", the share summary, the share page and the new rule form.
-    ["auction", "1948ff2697c471c2c3cc610451979448585ddb20d3e8593671579c9fbe12d8b5"],
+    ["auction", "2bba678adeda5a574527ce6215ed095aeebc6173542ba1caa903bfc4785e1a9d"],
     [auctionPath, "f2f7f7b58e6ebf063ae6a877a10caacb228435337a142e96393a5b37cbf1348a"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
@@ -314,7 +314,7 @@ it("Settings has no winner field (#11) and its save leaves winner logic and old 
   const editor = await auctionEditor();
   expect(editor.winner).toBeNull();
   expect(editor.document.querySelector("[data-dyn-winner]")).toBeNull();
-  expect(await page("auction")).toContain('<td data-column="Winner">average bid</td>');
+  expect(await page("auction")).not.toContain('data-column="Winner"'); // #11 (review 12): who wins is per share
   editor.save.click();
   await vi.waitFor(() => expect(editor.document.getElementById("lg-auction-ok")!.textContent).toBe("Settings saved."));
   const [url, init] = editor.fetch.mock.calls[0]!;

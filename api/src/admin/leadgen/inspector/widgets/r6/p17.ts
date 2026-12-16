@@ -1048,7 +1048,6 @@ const hostRecordsScript = String.raw`
         var body = {};
         paths.forEach(function (path) {
           var key = String(path).split('.')[0];
-          if (key === 'mode') body.mode = record.mode;
           if (key === 'banner_config_json') body.banner_config_json = record.banner_config_json || null;
         });
         return body;

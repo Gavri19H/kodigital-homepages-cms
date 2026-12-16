@@ -195,9 +195,11 @@ describeDb("leadgen auction list page (§9.5)", () => {
     const html = await getHtml(env, "/admin/leadgen/auction");
     expect(html).toContain("data-create-auction");
     expect(html).not.toContain("ships in a later phase");
-    for (const col of ["Winner logic", "Multi-offer / Backfill", "Fill rate", "Avg bid", "Avg RPC", "Revenue"]) {
+    for (const col of ["Type", "Offers", "Fill rate", "Avg bid", "Avg RPC", "Revenue"]) {
       expect(html, `missing column ${col}`).toContain(col);
     }
+    // #11 (review 12): who wins and the card counts are set per Bucket share, so the list drops those two columns.
+    for (const col of ["Winner logic", "Multi-offer / Backfill"]) expect(html, col).not.toContain(col);
     // §18.9 analytics hydrate after paint — the table-level hydration marker is
     // always present; the per-row data-metric cells are asserted on a populated
     // list below.

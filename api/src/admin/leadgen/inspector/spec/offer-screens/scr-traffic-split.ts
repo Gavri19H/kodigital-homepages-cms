@@ -22,6 +22,7 @@ function group(tabName: string, groupName: string) {
 const offers = tab("Offers");
 const who = tab("Who goes where");
 const bucket = group("Who goes where", "Bucket");
+const share = group("Who goes where", "Share");
 const rules = tab("Rules");
 const rule = group("Rules", "Rule");
 const condition = group("Rules", "How a condition is built");
@@ -75,45 +76,16 @@ function choices(values: Record<string, string>) {
 const settingsFields: Record<string, ScalarBinding> = {
   [settings("Name")]: auctionField("auction_name"), // db-types.ts:818
   [settings("Quote it belongs to")]: auctionField("quote_id", { number: { min: 1, step: 1 } }), // :819, quote choices by id
-  [settings("Type")]: auctionField("auction_type", { valueMap: choices({ // :822
-    "Fixed prices, no partner request": "static", "Partners bid": "dynamic",
-  }) }),
-  [settings("Winner")]: auctionField("winner_logic", { valueMap: choices({ // :824
-    "Highest bid": "highest_bid", "Average bid": "average_bid", "Sum of bids": "sum_bids",
-  }) }),
-  [settings("Lowest accepted bid")]: auctionField("floor_type", { valueMap: choices({ // :825
-    "% of the top bid": "percentage_of_max", "A fixed amount": "absolute_bid",
-  }) }),
-  [settings("Lowest accepted bid value")]: auctionField("floor_value", { number: { min: 0, step: 0.01 } }), // :826
-  [settings("Show")]: auctionField("multi_offer", { valueMap: choices({ // :828
-    "The winner only": "disabled", "All, by bid": "enabled", "All, one per partner card": "enabled_unique",
-  }) }),
   [settings("Use card timing and slot filling on dynamic pages")]: auctionField("dynamic_cards"),
   [settings("Cards appear")]: auctionField("render_mode", { valueMap: choices({ // :833
     "All at once": "all_at_once", "One by one": "progressive",
   }) }),
-  [settings("Also show fixed-price offers next to the winner")]: auctionField("surface_static_bid_offers"), // API boolean, :864
-  [settings("Card slots")]: auctionField("banner_slots_count", { number: { min: 0, step: 1 } }), // :830
-  [settings("Most cards per offer")]: auctionField("max_carriers_per_offer", { number: { min: 0, step: 1 } }), // :831
-  [settings("Most cards in total")]: auctionField("max_total_carriers", { number: { min: 0, step: 1 } }), // :832
-  [settings("Wait for partners at most")]: auctionField("timeout_ms", { number: { min: 0, step: 1 } }), // :839
-  [settings("Fill empty slots")]: auctionField("backfill", { valueMap: choices({ // :834
-    "Off": "disabled", "On": "enabled", "On, one per partner card": "enabled_unique",
-  }) }),
-  [settings("Fill them")]: auctionField("backfill_trigger", { valueMap: choices({ // :836
-    "When slots run out": "on_slot_exhaustion", "On click": "on_click", "On close": "on_dismiss",
-  }) }),
-  // :835, offer id choices. saveSettings sends a cleared source to PATCH as null.
-  [settings("Fill from offer")]: auctionField("backfill_source_offer_id", {
-    absentOption: "All remaining", number: { min: 1, step: 1 },
-  }),
-  [settings("Remove offers once clicked")]: auctionField("remove_clicked_offers"), // API boolean, :872
-  [settings("Remove")]: auctionField("removal_scope", { valueMap: choices({ // :838
-    "The whole offer": "offer", "Only that card": "carrier",
+  // #11 (D2): the one click choice; who wins and the card counts moved to each Bucket share (the Share group).
+  [settings("When a card is clicked")]: auctionField("click_behavior", { valueMap: choices({
+    "Keep the page as it is": "keep", "Open the partner in a new tab and hide that card": "new_tab_hide",
   }) }),
   [settings("Card matching version")]: auctionField("carrier_normalization_version", { number: { min: 1, step: 1 } }), // :840
   [settings("Card design")]: auctionField("banner_design_id"), // :823, bannerDesignOptions also keeps the saved design
-  [settings("Warn when offers are paid differently")]: auctionField("mixed_payout_warn"), // API boolean, :862
 };
 
 export const part: EntrySpecPart = {
@@ -123,7 +95,6 @@ export const part: EntrySpecPart = {
     // The New split form creates a split: it never edits the split in view, so it keeps the shared "offer" owner.
     [newSplit("Name")]: { ...settingsFields[settings("Name")]!, owner: "offer" },
     [newSplit("Quote it belongs to")]: { ...settingsFields[settings("Quote it belongs to")]!, owner: "offer" },
-    [newSplit("Type")]: { ...settingsFields[settings("Type")]!, owner: "offer" },
     ...block("#lg-a-offer-search", [], offers("Find offers to add")),
     ...block("#lg-a-offer-vertical", [], offers("Vertical")),
     [offers("Search")]: { kind: "action", action: "lg-a-offer-search-btn" },
@@ -139,6 +110,14 @@ export const part: EntrySpecPart = {
     ...block("#lg-bk-form", ["name", "conditions_json", "shares"], bucket("Bucket name"),
       bucket("If the visitor’s answers match (all of these)"), bucket("Shares (must add up to 100%)"), bucket("Total")),
     [bucket("Bucket buttons")]: { kind: "action", action: "auction-bucket-buttons" },
+    // #11: the share page (ui-auctions.ts renderShareSettingsCard) saves its settings in the bucket's PATCH { shares }.
+    ...stateBlock("[data-share-settings]", "Open a share (Who goes where › Edit bucket › Open) to set how its auction runs.",
+      ["shares"], share("Wait for partners at most"), ...[
+        "Winner", "Lowest accepted bid", "Lowest accepted bid value", "Lowest accepted bid counts",
+        "Warn when offers are paid differently", "Show", "Include fixed-price offers", "Show at most",
+        "From one offer, at most", "Fill empty slots", "Fill them", "Fill from offer",
+      ].map(share)),
+    [share("Share buttons")]: { kind: "action", action: "auction-share-buttons" },
     // L9b-08 GET /dyn/l8/quotes/:quote_id/answer-buckets supplies the values.
     // Display comparisons whose buckets include this auction_public_id. Editing a
     // value belongs to its source section, where lock.ts:192 reads the same route.
@@ -152,11 +131,11 @@ export const part: EntrySpecPart = {
     // sends tiers for a waterfall, tier_offer_ids for a group and target_offer_id
     // for one offer. The current share supplies share_id only on creation.
     ...stateBlock("#lg-a-rule-builder", perShare, [
-      "rule_level", "action", "priority", "traffic_share_pct", "target_offer_id", "tier_offer_ids",
+      "rule_level", "action", "priority", "target_offer_id", "tier_offer_ids",
       "tiers", "carrier_match_json", "conditions_json", "strictly_override", "enabled",
     ], rule("Applies to"), ...[
-      "Then", "Order", "Share of visitors", "Offer", "Offers in the group", "Waterfall steps",
-      "Card match (raw data)", "If", "Wins over other rules", "On",
+      "Then", "Order", "Offer", "Offers in the group", "Waterfall steps",
+      "Companies", "From offer", "If none of them is there", "If", "Overrides other rules", "On",
     ].map(rule), ...[
       "Question or visitor fact", "Custom field name", "Condition", "Value", "Value type (typed values)",
       'From / To (for "between")', 'Values (for "in list")',
@@ -176,7 +155,8 @@ export const part: EntrySpecPart = {
         absent: "This split has no buckets, so every visitor takes the normal path. "
           + "Add a bucket in Who goes where › Buckets to force one here." } },
     // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
-    ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: this split has none, or its buckets pick the share’s waterfall.",
+    // #11 (0097): every split now has buckets, so this message is what shows.
+    ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: the buckets pick the share’s waterfall (force one with Bucket and Share).",
       [], visitor("Waterfall path")),
     ...block("#lg-sim-answers", [], raw("Answers as raw data")),
     ...block("#lg-sim-context", [], raw("Visitor as raw data")),
@@ -202,11 +182,7 @@ export const part: EntrySpecPart = {
 
     // P17. GET/PUT /banner (auctions-handlers.ts): mode is a leadgen_auction_banners column, the copy fields are
     // leaves of banner_config_json. Each control owns one path of the banner record and collects only when changed.
-    ...cardCopy("Cards made", "mode", { "By hand": "manual", "From the partner’s reply": "automatic" }),
-    ...cardCopy("Headline", "banner_config_json.headline"),
-    ...cardCopy("Subheadline", "banner_config_json.subheadline"),
-    ...cardCopy("Logo link", "banner_config_json.logo"),
-    ...cardCopy("Small print", "banner_config_json.legal"),
+    // #11 (K6): cards are always made from each offer's own card, so "Cards made" and its four boxes are gone.
     ...cardCopy("Button text", "banner_config_json.cta"),
     ...cardCopy("Top card badge", "banner_config_json.badge"),
     // GET /auctions/:id/offers (cap_today), /buckets and /rules?share= (waterfall tiers), read only. No owner: the provider

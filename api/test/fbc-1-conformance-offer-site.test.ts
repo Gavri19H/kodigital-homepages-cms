@@ -24,7 +24,7 @@ function check(id: string, table: Table, path: string, settings: Partial<ScalarB
 }
 
 const status = "scr-lead-offer/partner/status";
-const winner = "scr-traffic-split/settings/winner";
+const click = "scr-traffic-split/settings/when-a-card-is-clicked";
 const offerName = "scr-lead-offer/partner/offer-name";
 const splitName = "scr-traffic-split/settings/name";
 const quote = "scr-traffic-split/settings/quote-it-belongs-to";
@@ -48,15 +48,14 @@ it("checks the supplied offer name against the create validator", () => {
     .toEqual(refusal(offerName, "offer_name is required"));
 });
 
-it("accepts every split Winner mapping and refuses an unsupported final choice", () => {
-  const probe = (sum: string, key = "existing:leadgen_auctions.winner_logic") =>
-    check(winner, "leadgen_auctions", "winner_logic", { key, valueMap: [
-      { option: "Highest bid", stored: "highest_bid" }, { option: "Average bid", stored: "average_bid" },
-      { option: "Sum of bids", stored: sum },
-    ] });
-  expect(probe("sum_bids")).toEqual([]);
-  expect(probe("sum_bids", "existing:winner_logic")).toEqual([]);
-  expect(probe("lowest_bid")).toEqual(refusal(winner, "winner_logic must be one of highest_bid|average_bid|sum_bids"));
+// #11: Winner and Card slots moved to the Bucket shares; the split's own click choice is checked like its save does.
+it("accepts both split click choices and refuses an unsupported one", () => {
+  const probe = (hide: string) => check(click, "leadgen_auctions", "click_behavior", { valueMap: [
+    { option: "Keep the page as it is", stored: "keep" },
+    { option: "Open the partner in a new tab and hide that card", stored: hide },
+  ] });
+  expect(probe("new_tab_hide")).toEqual([]);
+  expect(probe("new_tab")).toEqual(refusal(click, "click_behavior must be one of keep|new_tab_hide"));
 });
 
 it("uses the split save rules for its name and quote attribution", () => {
@@ -68,11 +67,11 @@ it("uses the split save rules for its name and quote attribution", () => {
     .toEqual(refusal(quote, "quote_id must be an integer id"));
 });
 
-it("accepts zero split card slots and refuses a fractional count", () => {
-  const slots = "scr-traffic-split/settings/card-slots";
-  const probe = (value: number) => check(slots, "leadgen_auctions", "banner_slots_count", { seed: { value } });
-  expect(probe(0)).toEqual([]);
-  expect(probe(1.5)).toEqual(refusal(slots, "banner_slots_count must be an integer >= 0"));
+it("accepts card matching version 1 and refuses 0", () => {
+  const version = "scr-traffic-split/settings/card-matching-version";
+  const probe = (value: number) => check(version, "leadgen_auctions", "carrier_normalization_version", { seed: { value } });
+  expect(probe(1)).toEqual([]);
+  expect(probe(0)).toEqual(refusal(version, "carrier_normalization_version must be an integer >= 1"));
 });
 
 it("refuses fields that the cited offer or split validator would silently ignore", () => {
