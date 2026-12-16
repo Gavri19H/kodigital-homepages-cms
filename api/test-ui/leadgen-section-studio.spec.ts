@@ -19,10 +19,10 @@
 //   ④ Create-question-for-field: the boolean schema field spawns a pre-bound
 //     TwoButtonYesNo on the canvas with the path-derived internal_field and
 //     an immediately-complete mapping edge.
-//   ⑤ R5: quote ACTIVATION preflight blocks on the missing required mapping
-//     (blocked panel + missing_required_provider_fields card) and its "Open
-//     Section Mapping" fix link lands in THIS studio with the mapping drawer
-//     tab open (#mapping hash).
+//   ⑤ R5 (#27): quote ACTIVATION preflight blocks when a partner in the
+//     funnel's auction needs a required field that no screen on the funnel's
+//     path asks (an error row in the Activation panel's Problems list, exact
+//     message), and its "Open Funnel Builder" link goes to the quote editor.
 //   ⑥ §8.9/§9.1 events panel: the preview iframe boots the REAL runtime
 //     bundle in preview mode — the boot beacons (quote_view/section_view)
 //     arrive over postMessage, and clicking an answer INSIDE the preview
@@ -324,54 +324,76 @@ test.describe.serial('LeadGen Section Studio — §8.12 browser flows (E1, E2, E
     await page.screenshot({ path: `${SHOT_DIR}/05-create-question-for-field.png` });
   });
 
-  test('⑤ R5: activation preflight BLOCKS on the missing required mapping; the fix link opens THIS studio on the mapping drawer', async ({ page }) => {
+  test('⑤ R5 (#27): activation preflight BLOCKS when a partner in the funnel\'s auction needs a field no screen asks; the row\'s link opens the funnel builder', async ({ page }) => {
     test.setTimeout(90_000);
     const vert = `r5-${uniq}`;
     const offer = await createStudioOffer(page.request, `R5 Offer ${uniq}`, ACT_A, vert, [
       { path: 'data.zip', type: 'string', required: true, internal_field: 'zip' },
     ]);
-    // the Section SELECTS the offer but maps nothing → the required provider
-    // field is unmapped (the §5.2 block class this flow pins)
+    // The Section SELECTS the offer but maps nothing. #27: that alone no longer
+    // blocks (a card is judged by its own rows); the partner being in the
+    // funnel's auction while NO page asks "data.zip" is what blocks.
     const section = await createStudioSection(page.request, `R5 Section ${uniq}`, ACT_A, vert, {
       selected_offers: [offer.id],
     });
-    const quote = await json<{ id: number; public_id: string; funnels: Array<{ public_id: string; variants: Array<{ public_id: string }> }> }>(
+    const quote = await json<{ id: number; public_id: string; funnels: Array<{ public_id: string; funnel_name: string; variants: Array<{ public_id: string }> }> }>(
       await page.request.post(`${LG_API}/quotes`, {
         data: { quote_name: `R5 Quote ${uniq}`, activity: ACT_A, verticals: [vert] },
       }),
       'r5 quote create',
     );
+    const funnelName = quote.funnels[0]!.funnel_name;
+    // the partner joins the funnel's auction (scripts/seed-leadgen-fixture.ts:
+    // POST /auctions + PUT /auctions/:id/offers + PUT /variants/:id { auction_id })
+    const detail = await json<{ placements: Array<{ id: number }> }>(await page.request.get(`${LG_API}/offers/${offer.public_id}`), 'r5 offer detail');
+    const auction = await json<{ id: number }>(
+      await page.request.post(`${LG_API}/auctions`, {
+        data: {
+          auction_name: `R5 Auction ${uniq}`,
+          quote_id: quote.id,
+          auction_type: 'dynamic',
+          winner_logic: 'highest_bid',
+          floor_type: 'percentage_of_max',
+          floor_value: 10,
+          multi_offer: 'enabled',
+          banner_slots_count: 5,
+          max_carriers_per_offer: 3,
+          max_total_carriers: 10,
+          timeout_ms: 2500,
+          status: 'active',
+        },
+      }),
+      'r5 auction create',
+    );
+    await json(
+      await page.request.put(`${LG_API}/auctions/${auction.id}/offers`, {
+        data: { offers: [{ offer_placement_id: detail.placements[0]!.id, static_order: 0, enabled: true }] },
+      }),
+      'r5 auction offers',
+    );
     await json(
       await page.request.put(`${LG_API}/variants/${quote.funnels[0]!.variants[0]!.public_id}`, {
-        data: { sections: [{ section_id: section.id, position: 0 }] },
+        data: { auction_id: auction.id, sections: [{ section_id: section.id, position: 0 }] },
       }),
-      'r5 variant sections',
+      'r5 variant sections + auction',
     );
 
     await page.goto(`/admin/leadgen/quotes/${quote.public_id}/edit`, { waitUntil: 'domcontentloaded' });
     await page.locator('.lg-qtab[data-tab="activation"]').click();
     const panel = page.locator('#lg-preflight-panel');
     await expect(panel).toHaveAttribute('data-preflight-state', 'blocked');
-    const card = panel.locator('[data-preflight-code="missing_required_provider_fields"]');
-    await expect(card).toBeVisible();
-    await expect(card).toContainText(`R5 Section ${uniq}`);
-    await expect(card).toContainText(`R5 Offer ${uniq}`);
-    await expect(card).toContainText('data.zip');
+    // the card itself is not blamed any more
+    await expect(panel.locator('[data-preflight-code="missing_required_provider_fields"]')).toHaveCount(0);
+    const row = page.locator('.lg-problem-row[data-problem-severity="error"]', {
+      hasText: `R5 Offer ${uniq} needs "data.zip", but no screen in "${funnelName}" asks it.`,
+    });
+    await expect(row).toBeVisible();
     // the head badge mirrors the same server verdict
     await expect(page.locator('#lg-publish-badge')).toHaveAttribute('data-publish-verdict', 'blocked');
     await page.screenshot({ path: `${SHOT_DIR}/06-r5-activation-blocked.png` });
 
-    // the fix link deep-links into THIS studio's mapping drawer (#mapping)
-    const fixLink = card.getByRole('link', { name: 'Open Section Mapping' });
-    await expect(fixLink).toHaveAttribute('href', `/admin/leadgen/sections/${section.public_id}/edit#mapping`);
-    await fixLink.click();
-    await page.waitForURL(/\/admin\/leadgen\/sections\/lgs_[^/]+\/edit#mapping/);
-    await expect(page.locator('[data-studio-drawer-panel="mapping"]')).toBeVisible();
-    await expect(page.locator('[data-studio-drawer-panel="preview"]')).toBeHidden();
-    // the panel shows exactly the incomplete offer the preflight named
-    const row = page.locator(`tr[data-studio-offer-row="${offer.public_id}"]`);
-    await expect(row.locator('[data-offer-mapping-state]')).toHaveAttribute('data-offer-mapping-state', 'selected');
-    await page.screenshot({ path: `${SHOT_DIR}/07-r5-fix-link-opens-mapping-drawer.png` });
+    // the row's fix link goes to the quote's funnel builder
+    await expect(row.getByRole('link', { name: 'Open Funnel Builder' })).toHaveAttribute('href', `/admin/leadgen/quotes/${quote.public_id}/edit`);
   });
 
   test('⑥ §8.9/§9.1 events panel: the runtime boots in preview mode and streams would-fire events; an answer click inside the preview lists its event', async ({ page }) => {

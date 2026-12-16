@@ -244,8 +244,10 @@ function extractScripts(html: string): string[] {
   return blocks;
 }
 
-async function studioPage(env: Env, publicId: string): Promise<string> {
-  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit?inspector=1`);
+// `full`: the default (full) editor. #27's own-rows card verdict lives there; the
+// ?inspector=1 classic fallback keeps its pinned bytes (dyn-x5-flag-off-bytes).
+async function studioPage(env: Env, publicId: string, full = false): Promise<string> {
+  return getHtml(env, `/admin/leadgen/sections/${publicId}/edit${full ? "" : "?inspector=1"}`);
 }
 
 // DEV-66: the SSR canvas document rides the canvas iframe's srcdoc attribute
@@ -1972,7 +1974,8 @@ function mappingProbe(html: string, content: unknown, offersData: unknown, answe
     // value, never a hand-typed re-guess of the cap.
     sliceIslandLine(island, "var MAX_ROW_MEMBERS ="),
     ...MODEL_FUNCS.map((n) => sliceIslandFunction(island, n)),
-    ...MAPPING_FUNCS.map((n) => sliceIslandFunction(island, n)),
+    // From offersList on: the full editor also embeds the rules builder's own offerById earlier.
+    ...MAPPING_FUNCS.map((n) => sliceIslandFunction(island.slice(island.indexOf("function offersList(")), n)),
   ].join("\n");
   runInNewContext(source, sandbox);
   return {
@@ -2347,7 +2350,7 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       { path: "lead.zip_code", type: "string", required: true, internal_field: "zip" },
     ]);
     const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
-    const html = await studioPage(env, section.public_id);
+    const html = await studioPage(env, section.public_id, true);
     const res = await admin.request(`${API}/sections/${section.public_id}/offers`, {}, env);
     const offers = (await res.json()) as OffersResponse;
     return { env, section, html, offers, offerA, offerB };
@@ -2359,8 +2362,9 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
 
     // map offer A's two required fields via the picker-equivalent calls
     probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.insured'), 'currently_insured')`);
-    // live decode after ONE of two required fields: incomplete
-    expect((probe.run(`offerLiveState(offerById(${offerA.id}))`) as { state: string }).state).toBe("incomplete");
+    // live decode after ONE of two required fields: complete (#27: own rows
+    // only — the other required field may live on another card of the path)
+    expect(probe.run(`offerLiveState(offerById(${offerA.id}))`)).toMatchObject({ state: "complete", required_total: 2, required_mapped: 1 });
     probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.zip'), 'zip')`);
     const liveA = probe.run(`offerLiveState(offerById(${offerA.id}))`) as { state: string; required_total: number; required_mapped: number };
     expect(liveA).toMatchObject({ state: "complete", required_total: 2, required_mapped: 2 });
@@ -2413,7 +2417,7 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
   it("SEAM matrix: the island's edgeMapState/offerLiveState equals the REAL rebuildDerivedIndexes per state (complete/missing_required/type_mismatch/orphaned/selected)", async () => {
     const { env } = newHarness();
     const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
-    const html = await studioPage(env, section.public_id);
+    const html = await studioPage(env, section.public_id, true);
 
     // ONE fixture drives BOTH sides: the island-shaped offer and the server's
     // injected OfferSchemaInfo.
@@ -2459,7 +2463,14 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
     });
 
     const cases: Array<{ label: string; edges: Array<Record<string, unknown>>; expectEdge: string[]; expectOffer: string }> = [
-      { label: "complete", edges: [edge({})], expectEdge: ["complete"], expectOffer: "incomplete" }, // 1 of 1 required mapped BUT wait: complete edge on the only required → complete
+      { label: "complete", edges: [edge({})], expectEdge: ["complete"], expectOffer: "complete" },
+      {
+        // #27: the required data.insured lives on another card; own rows complete
+        label: "required field elsewhere (only the optional data.count mapped, via a value map)",
+        edges: [edge({ offer_payload_field_path: "data.count", provider_expected_type: "number", output_value_map: { true: 1 }, required_for_offer: false })],
+        expectEdge: ["complete"],
+        expectOffer: "complete",
+      },
       {
         label: "type_mismatch (string answer → number node, no map/transform)",
         edges: [edge({ offer_payload_field_path: "data.count", provider_expected_type: "number", answer_type: "string", required_for_offer: false, internal_field: "zip", question_id: "q2" })],
@@ -2480,10 +2491,6 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       },
       { label: "selected / not started (no edges)", edges: [], expectEdge: [], expectOffer: "selected" },
     ];
-    // fix the first case's expected offer state: its one required field IS
-    // complete → the offer is complete.
-    cases[0]!.expectOffer = "complete";
-
     for (const c of cases) {
       // ISLAND side (the served code)
       const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [offerFixture] }, c.edges, [7]);
@@ -2508,6 +2515,101 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
       expect(islandOffer.state, `expected offer decode (${c.label})`).toBe(c.expectOffer);
       expect(islandOffer.required_total, `required total (${c.label})`).toBe(serverOffer.required_fields_total);
       expect(islandOffer.required_mapped, `required mapped (${c.label})`).toBe(serverOffer.required_fields_mapped);
+    }
+  });
+
+  // #27: the studio's card verdict counts only the card's own rows.
+  const ownRowsOffer = {
+    id: 7,
+    public_id: "lgo_ownrows",
+    offer_name: "OwnRows",
+    has_active_schema: true,
+    payload_schema_public_id: "lgp_ownrows",
+    payload_schema_version: 1,
+    answer_fields: [
+      { path: "data.insured", type: "boolean", required: true, internal_field: null, label: null, valid_values: null },
+      { path: "data.zip", type: "string", required: true, internal_field: null, label: null, valid_values: null },
+    ],
+  };
+  const ownRowsEdge = (over: Record<string, unknown>): Record<string, unknown> => ({
+    question_id: "q1",
+    question_key: "insured_q",
+    internal_field: "currently_insured",
+    answer_type: "boolean",
+    offer_id: 7,
+    offer_payload_field_path: "data.insured",
+    provider_expected_type: "boolean",
+    output_value_map: null,
+    value_transform: null,
+    required_for_offer: true,
+    default_value: null,
+    fallback_value: null,
+    ...over,
+  });
+  // Runs the served offerLiveState + updateMappingBadge against a stub badge.
+  function badgeAfter(html: string, edges: Array<Record<string, unknown>>) {
+    const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [ownRowsOffer] }, edges, [7]);
+    const attrs: Record<string, string> = {};
+    const badge = { textContent: "", style: {}, setAttribute(k: string, v: string) { attrs[k] = v; } };
+    probe.sandbox.document = { ...probe.sandbox.document, querySelector: (q: string) => (q === "[data-studio-mapping-badge]" ? badge : null) };
+    probe.run(sliceIslandFunction(studioIsland(html), "updateMappingBadge"));
+    probe.run("updateMappingBadge()");
+    return { live: probe.run("offerLiveState(offerById(7))") as { state: string; required_total: number; required_mapped: number }, attrs };
+  }
+
+  it("#27 allow: one of two required fields mapped, own rows complete → offerLiveState complete, badge data-publishable=true (k / n stays a count)", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const { live, attrs } = badgeAfter(html, [ownRowsEdge({})]);
+    expect(live).toMatchObject({ state: "complete", required_total: 2, required_mapped: 1 });
+    expect(attrs["data-publishable"]).toBe("true");
+    expect(attrs["data-mapping-complete"]).toBe("false");
+    expect(attrs["data-mapping-total"]).toBe("2");
+  });
+
+  it("#27 refuse: an own row marked required with an empty question → incomplete, badge data-publishable=false", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const { live, attrs } = badgeAfter(html, [ownRowsEdge({ internal_field: "" })]);
+    expect(live.state).toBe("incomplete");
+    expect(attrs["data-publishable"]).toBe("false");
+  });
+
+  it("#27 parity: required elsewhere / own row incomplete / own row orphaned give equal states on the server (rebuildDerivedIndexes) and the studio (offerLiveState)", async () => {
+    const { env } = newHarness();
+    const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });
+    const html = await studioPage(env, section.public_id, true);
+    const schemaInfo: OfferSchemaInfo = {
+      status: "active",
+      activity: "quote_funnel",
+      vertical: "life",
+      active_schema_id: 1,
+      active_schema_public_id: "lgp_ownrows",
+      fieldTypes: new Map([["data.insured", "boolean"], ["data.zip", "string"]]),
+      requiredFieldPaths: ["data.insured", "data.zip"],
+    };
+    const cases: Array<{ label: string; edges: Array<Record<string, unknown>>; expectOffer: string }> = [
+      {
+        label: "required elsewhere",
+        edges: [ownRowsEdge({ question_id: "q2", question_key: "zip_q", internal_field: "zip", answer_type: "string", offer_payload_field_path: "data.zip", provider_expected_type: "string" })],
+        expectOffer: "complete",
+      },
+      { label: "own row incomplete", edges: [ownRowsEdge({ internal_field: "" })], expectOffer: "incomplete" },
+      { label: "own row orphaned", edges: [ownRowsEdge({ offer_payload_field_path: "data.gone" })], expectOffer: "invalid" },
+    ];
+    for (const c of cases) {
+      const probe = mappingProbe(html, MAPPABLE_CONTENT, { activity: "quote_funnel", vertical: "life", offers: [ownRowsOffer] }, c.edges, [7]);
+      const island = probe.run("offerLiveState(offerById(7))") as { state: string };
+      const server = rebuildDerivedIndexes({
+        content: MAPPABLE_CONTENT as never,
+        answerMaps: c.edges as never,
+        offerSchemas: new Map([[7, schemaInfo]]),
+        selectedOfferIds: new Set([7]),
+      }).availableOffers.find((o) => o.offer_id === 7)!;
+      expect(island.state, `studio = server (${c.label})`).toBe(server.mapping_state);
+      expect(island.state, `expected (${c.label})`).toBe(c.expectOffer);
     }
   });
 

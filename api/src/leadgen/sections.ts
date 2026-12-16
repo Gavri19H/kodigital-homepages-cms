@@ -853,20 +853,24 @@ export function rebuildDerivedIndexes(input: RebuildInput): RebuildResult {
     const requiredSet = new Set(offerSchema?.requiredFieldPaths ?? []);
     const mappedRequired = new Set<string>();
     let hasHardError = false;
+    let ownIncomplete = false;
     for (const edge of edges) {
       if (edge.mapping_completeness === "type_mismatch" || edge.mapping_completeness === "orphaned") {
         hasHardError = true;
       }
+      if (edge.mapping_completeness !== "complete") ownIncomplete = true;
       if (edge.mapping_completeness === "complete" && requiredSet.has(edge.offer_payload_field_path)) {
         mappedRequired.add(edge.offer_payload_field_path);
       }
     }
     const requiredMapped = mappedRequired.size;
 
+    // #27: the state is judged on this card's own rows only. Required fields that
+    // live on other cards are checked per funnel path (requiredFieldGaps).
     let state: LeadgenMappingState;
     if (edges.length === 0) state = "selected";
     else if (hasHardError) state = "invalid";
-    else if (requiredMapped < requiredTotal) state = "incomplete";
+    else if (ownIncomplete) state = "incomplete";
     else state = "complete";
 
     availableOffers.push({
@@ -901,10 +905,9 @@ export interface SectionValidationVerdict {
 }
 
 // §12.11: "a Section with any error row cannot be included in a published
-// Quote." An Offer is in error when it carries a hard error edge
-// (type_mismatch/orphaned) OR a provider-required field is unmapped (§35.1).
-// An Offer with 0 required fields + no errors is publishable even if nothing
-// is mapped.
+// Quote." An Offer is in error when one of this card's own rows is in error
+// (type_mismatch/orphaned/missing_required). #27: required fields mapped on
+// other cards of the path are checked per funnel path (requiredFieldGaps), not here.
 export function sectionValidationStatus(result: RebuildResult): SectionValidationVerdict {
   const edgesByOffer = new Map<number, RebuiltAnswerMapRow[]>();
   for (const row of result.answerMaps) {
@@ -927,11 +930,6 @@ export function sectionValidationStatus(result: RebuildResult): SectionValidatio
         reasons.push(`${edge.offer_payload_field_path}: required field is not fully mapped`);
       }
     }
-    if (available.required_fields_mapped < available.required_fields_total) {
-      reasons.push(
-        `${available.required_fields_total - available.required_fields_mapped} required provider field(s) unmapped`,
-      );
-    }
     const validation: LeadgenValidationStatus = reasons.length === 0 ? "ok" : "error";
     if (validation === "error") anyError = true;
     offers.push({
@@ -944,4 +942,30 @@ export function sectionValidationStatus(result: RebuildResult): SectionValidatio
 
   const status: LeadgenValidationStatus = anyError ? "error" : "ok";
   return { status, publishable: !anyError, offers };
+}
+
+// #27: a partner's required fields are judged on a funnel's whole path, not per card.
+// One funnel path = its pages' slots in order (shared first page, then the funnel's own pages).
+// Each slot = the section ids of its choices (1 for a fixed slot; 2+ for A/B or answer-based).
+// asked: section id -> keys "offerId|fieldPath" of that card's mapping rows with mapping_status 'complete'.
+// Always asked = some non-empty slot asks it on every choice -> no gap.
+// Sometimes asked = some choice asks it -> "warning"; asked nowhere -> "error".
+export function requiredFieldGaps(
+  slots: ReadonlyArray<readonly number[]>,
+  asked: ReadonlyMap<number, ReadonlySet<string>>,
+  required: ReadonlyArray<{ offer_id: number; paths: readonly string[] }>,
+): Array<{ offer_id: number; path: string; severity: "error" | "warning" }> {
+  const gaps: Array<{ offer_id: number; path: string; severity: "error" | "warning" }> = [];
+  const seenOffers = new Set<number>();
+  for (const { offer_id, paths } of required) {
+    if (seenOffers.has(offer_id)) continue;
+    seenOffers.add(offer_id);
+    for (const path of new Set(paths)) {
+      const key = `${offer_id}|${path}`;
+      const asks = (sectionId: number) => asked.get(sectionId)?.has(key) === true;
+      if (slots.some((slot) => slot.length > 0 && slot.every(asks))) continue;
+      gaps.push({ offer_id, path, severity: slots.some((slot) => slot.some(asks)) ? "warning" : "error" });
+    }
+  }
+  return gaps;
 }
