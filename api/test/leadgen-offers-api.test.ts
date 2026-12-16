@@ -1448,6 +1448,37 @@ describeDb("GET /offers/:id builder_context.answer_fields — §8.5 nested quest
     expect(fields[0]!.answer_type).toBe("string");
   });
 
+  // Ticket #12 A9: Street 2 reaches partner mapping by itself, only where it exists.
+  it("ticket #12: an Address with a Street 2 row offers addr_street2 (string), in box order", async () => {
+    const { sdb, env } = newHarness();
+    const offer = await createOffer(env);
+    seedSectionLinked(sdb, offer.id, "Addr Street 2", [
+      ADDR_NODE({
+        fields: [
+          { field: "street", mode: "manual" },
+          { field: "street2", mode: "manual" },
+          { field: "city", mode: "manual" },
+          { field: "state", mode: "manual" },
+          { field: "zip", mode: "manual", validation: "zip5" },
+        ],
+      }),
+    ]);
+    const fields = await answerFields(env, offer.id);
+    expect(fields.map((f) => f.internal_field)).toEqual(["addr_street", "addr_street2", "addr_city", "addr_state", "addr_zip"]);
+    expect(fields.find((f) => f.internal_field === "addr_street2")!.answer_type).toBe("string");
+  });
+
+  it("ticket #12: an Address without a Street 2 row never offers addr_street2", async () => {
+    const { sdb, env } = newHarness();
+    const offer = await createOffer(env);
+    seedSectionLinked(sdb, offer.id, "Addr No Street 2", [
+      ADDR_NODE({ fields: [{ field: "street", mode: "manual" }, { field: "zip", mode: "manual" }] }),
+    ]);
+    const names = (await answerFields(env, offer.id)).map((f) => f.internal_field);
+    expect(names).toEqual(["addr_street", "addr_zip"]);
+    expect(names).not.toContain("addr_street2");
+  });
+
   it("SRC-6B: a non-address multi-entry Section keeps its exact projection (no address expansion leaks)", async () => {
     const { sdb, env } = newHarness();
     const offer = await createOffer(env);

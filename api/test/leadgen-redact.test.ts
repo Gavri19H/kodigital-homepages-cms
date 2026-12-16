@@ -66,6 +66,24 @@ describe("isPiiKey — the §30.3-derived key list", () => {
   });
 });
 
+describe("redactPii — Street address 2 names (ticket #12)", () => {
+  it("hashes address2, street_address_2 and 'Street-2' (case and punctuation ignored)", () => {
+    for (const key of ["address2", "address_2", "street_address_2", "streetAddress2", "Street-2"]) {
+      const out = redactPii({ [key]: "Apt 4" }) as Record<string, unknown>;
+      expect(out[key], `${key} must be hashed`).toBe(h("apt 4"));
+      expect(String(out[key]).startsWith("sha256:")).toBe(true);
+    }
+  });
+
+  it("refuses to widen: unit_count stays plain and address_street is unchanged from today", () => {
+    expect(isPiiKey("unit_count")).toBe(false);
+    expect(isPiiKey("address_street")).toBe(false);
+    const out = redactPii({ unit_count: "2", address_street: "1 Main" }) as Record<string, unknown>;
+    expect(out["unit_count"]).toBe("2");
+    expect(out["address_street"]).toBe("1 Main");
+  });
+});
+
 describe("redactPii — §30.3 'PII hashed or removed'", () => {
   it("hashes PII values lowercased + trimmed with the sha256: prefix", () => {
     const out = redactPii({ email: " Jane@X.COM ", age: 44 }) as Record<string, unknown>;

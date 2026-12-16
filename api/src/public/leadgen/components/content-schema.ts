@@ -391,7 +391,7 @@ export function isDualRangeSlider(node: {
 
 // §6.10 address field-set (M9). props.fields[] = ordered per-field specs;
 // `full_address` may only appear alone (it IS the whole address).
-export const LEADGEN_ADDRESS_FIELD_KINDS = ["street", "city", "state", "zip", "full_address"] as const;
+export const LEADGEN_ADDRESS_FIELD_KINDS = ["street", "street2", "city", "state", "zip", "full_address"] as const;
 export type LeadgenAddressFieldKind = (typeof LEADGEN_ADDRESS_FIELD_KINDS)[number];
 const ADDRESS_FIELD_KIND_SET: ReadonlySet<string> = new Set(LEADGEN_ADDRESS_FIELD_KINDS);
 export const LEADGEN_ADDRESS_FIELD_MODES = ["manual", "autofill"] as const;
@@ -1479,6 +1479,7 @@ export function leadgenChoiceFieldLabel(key: string): string {
 // The Address field-set rows (ui-section-studio ADDRESS_DEFAULT_LABELS).
 const OPERATOR_ADDRESS_FIELD_LABELS: Readonly<Record<string, string>> = {
   street: "Street address",
+  street2: "Street address 2",
   city: "City",
   state: "State",
   zip: "ZIP code",
@@ -3589,6 +3590,9 @@ function validateAddressFields(
         `An address field must be filled ${orList(LEADGEN_ADDRESS_FIELD_MODES)}. Pick one of those.`,
       );
     }
+    if (field["field"] === "street2" && field["mode"] === "autofill") {
+      push("invalid_field_prop", `${fp}.mode`, "Google never fills Street address 2. Set it to Manual.");
+    }
     if (field["required"] !== undefined && typeof field["required"] !== "boolean") {
       push("invalid_field_prop", `${fp}.required`, "An address field's 'Required' must be on or off. Toggle it.");
     }
@@ -5089,6 +5093,15 @@ function validateConditional(
 // defect): each role carries exactly ONE key, and the section decides which.
 const ADDRESS_ANSWER_SLOTS = ["street", "city", "state", "zip"] as const;
 
+// Street 2 is opt-in: only an Address that shows it gains the key.
+function addressAnswerSlots(raw: Record<string, unknown>): readonly string[] {
+  const props = isRecord(raw["props"]) ? raw["props"] : {};
+  const fields = props["fields"];
+  return Array.isArray(fields) && fields.some((f) => isRecord(f) && f["field"] === "street2")
+    ? [...ADDRESS_ANSWER_SLOTS, "street2"]
+    : ADDRESS_ANSWER_SLOTS;
+}
+
 // `${internal_field || question_id || 'address'}` — the same precedence
 // presets.ts m9AddressBase and runtime/validation.ts addressBase use.
 function addressAnswerBase(raw: Record<string, unknown>): string {
@@ -5164,7 +5177,7 @@ export function collectForeignAnswerKeyLookup(
     if (leaf["type"] === "AddressAutocompleteQuestion") {
       const base = addressAnswerBase(leaf);
       const fills = addressFillTargets(leaf);
-      for (const slot of ADDRESS_ANSWER_SLOTS) {
+      for (const slot of addressAnswerSlots(leaf)) {
         claim(`${base}_${slot}`, leaf);
         claim(addressFillTargetFor(fills, slot), leaf);
       }
@@ -5267,7 +5280,7 @@ function knownAnswerFieldsIn(
         const base = addressAnswerBase(raw);
         const fills = addressFillTargets(raw);
         const foreign = foreignAnswerKeysFor(raw);
-        for (const slot of ADDRESS_ANSWER_SLOTS) {
+        for (const slot of addressAnswerSlots(raw)) {
           knownFields.add(addressRenderedRoleName(base, fills, slot, foreign));
         }
       }

@@ -185,6 +185,31 @@ describe("fetchProvider — success + secret masking (§11.6 mirror / §30.2)", 
     expect(result.debug.url).toBe("https://staging.provider.example.com/quotes");
   });
 
+  it("sends address2 in plain text OUTBOUND, logs it hashed (ticket #12)", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify(PROVIDER_BODY), { status: 200 }));
+    const schema: LeadgenPayloadSchema = {
+      version: 1,
+      root: {
+        type: "object",
+        children: [{ path: "address2", name: "address2", type: "string", source: "answer", internal_field: "address_street2" }],
+      },
+    };
+    const result = await fetchProvider(buildEnv(), makeOffer(), makeHeaders(), schema, makeCtx({
+      answers: { address_street2: "Apt 4" },
+      answer_bindings: { address2: [{ internal_field: "address_street2" }] },
+    }), "staging");
+
+    // outbound body is never hashed
+    const sentBody = String(calls[0]?.init.body);
+    expect(JSON.parse(sentBody)).toEqual({ address2: "Apt 4" });
+    expect(sentBody).not.toContain("sha256:");
+
+    // the stored log shape holds the hash
+    const logged = JSON.parse(result.redacted_log.request_payload_redacted_json) as Record<string, string>;
+    expect(logged["address2"]).toBe(`sha256:${sha256Hex("apt 4")}`);
+    expect(result.redacted_log.request_payload_redacted_json).not.toContain("Apt 4");
+  });
+
   it("routes environment=production to the production endpoint", async () => {
     const calls = stubFetch(() => new Response("{}", { status: 200 }));
     const result = await fetchProvider(buildEnv(), makeOffer(), makeHeaders(), makeSchema(), makeCtx(), "production");
