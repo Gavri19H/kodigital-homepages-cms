@@ -147,11 +147,14 @@ type SectionDetail = LeadgenSectionApi & {
 };
 
 // §12.11 / §35: derive the section-level publish verdict + missing-required
-// count. This MUST agree with sectionValidationStatus() (the authoritative
-// gate), which flags an Offer `error` on EITHER an aggregated unmapped-required
-// count OR a per-edge non-`complete` mapping_status (missing_required /
-// type_mismatch / orphaned). Reading only the aggregated available-offer row
-// misses the edge-level errors, so this also scans the loaded answer-map edges.
+// count. The verdict is "own rows only" (#27) and MUST agree with
+// sectionValidationStatus() (the authoritative gate): an Offer is `error` when
+// its state is invalid/incomplete OR one of this card's own edges is not
+// `complete` (missing_required / type_mismatch / orphaned). Required fields
+// mapped on other cards are checked per funnel path, so the required counts
+// below are plain information and never block. Reading only the aggregated
+// available-offer row misses the edge-level errors, so this also scans the
+// loaded answer-map edges.
 export function mappingSummaryOf(
   availableOffers: readonly AvailableOfferRow[],
   answerMaps: readonly AnswerMapApiRow[],
@@ -166,7 +169,7 @@ export function mappingSummaryOf(
     requiredFieldsTotal += total;
     requiredMappedTotal += mapped;
     if (total > mapped) requiredMissing += total - mapped;
-    if (o.mapping_state === "invalid" || total > mapped) publishable = false;
+    if (o.mapping_state === "invalid" || o.mapping_state === "incomplete") publishable = false;
   }
   // Per-edge errors (sectionValidationStatus parity): any edge that is not
   // `complete` makes the Section unpublishable, exactly as the truth machine

@@ -120,6 +120,7 @@ import {
   mappingCompleteness,
   toMappingStatusColumn,
   vehicleAsksByQuestion,
+  ownRowsMappingState,
   rebuildDerivedIndexes,
   sectionValidationStatus,
   validateMappingReferences,
@@ -1355,14 +1356,9 @@ function availableOfferAfterEdit(
   const edges = maps.filter(row => row.offer_id === offerId);
   const mapped = new Set(edges.filter(row => row.mapping_status === "complete" && required.includes(row.offer_payload_field_path))
     .map(row => row.offer_payload_field_path));
-  const invalid = edges.some(row => row.mapping_status === "type_mismatch" || row.mapping_status === "orphaned");
-  let state: LeadgenSectionAvailableOfferRow["mapping_state"] = "complete";
-  if (edges.length === 0) state = "selected";
-  else if (invalid) state = "invalid";
-  else if (mapped.size < required.length) state = "incomplete";
   return {
     offer_id: offerId, selected: true, required_fields_total: required.length, required_fields_mapped: mapped.size,
-    mapping_state: state,
+    mapping_state: ownRowsMappingState(edges.map(row => row.mapping_status)),
   };
 }
 

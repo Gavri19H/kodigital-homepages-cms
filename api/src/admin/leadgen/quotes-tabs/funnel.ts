@@ -583,6 +583,11 @@ function funnelMetaPixelOf(f: FunnelNode | null): string {
   return typeof raw === "string" ? raw : "";
 }
 
+// 0094 (#13): the funnel's Google reCAPTCHA bot check switch (leadgen_funnels.bot_check).
+function funnelBotCheckOf(f: FunnelNode | null): boolean {
+  return f !== null && (f as { bot_check?: unknown }).bot_check === 1;
+}
+
 // 0095 (#14): "Show earlier answers in later boxes" — true only for the stored 1.
 function funnelShowPriorOf(f: FunnelNode | null): boolean {
   return f !== null && (f as { show_prior_answers?: unknown }).show_prior_answers === 1;
@@ -593,6 +598,7 @@ function renderFunnelSettingsDialog(
   auctions: AuctionListItem[],
   current: VariantNode | null,
   currentMetaPixel = "",
+  currentBotCheck = false,
   builder = false,
   showPrior = false,
 ): string {
@@ -623,6 +629,7 @@ function renderFunnelSettingsDialog(
         <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction">${auctionOptions}</select>
           <a id="lg-auction-rules"${currentAuction ? ` href="${rulesHref(currentAuction)}"` : " hidden"}>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="${escapeHtml(currentMetaPixel)}" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
+        <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-funnel-bot-check"${currentBotCheck ? " checked" : ""} /> Check visitors for bots (Google reCAPTCHA)</label><p class="form-help">Bot score for auction rules and Buckets · Google loads after the page is ready</p></div>
         <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-show-prior-answers"${showPrior ? " checked" : ""} /> Show earlier answers in later boxes</label><p class="form-help">Later boxes show the visitor's earlier answers, and ZIP parts fill the questions they pick.</p></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
@@ -704,6 +711,7 @@ function funnelSettingsForBlob(f: FunnelNode, builder: boolean): Record<string, 
     auction_id: av.auction_id,
     // 0064: funnel-level (not a variant field) — saved by its own PATCH.
     meta_pixel_id: funnelMetaPixelOf(f),
+    bot_check: funnelBotCheckOf(f),
     show_prior_answers: funnelShowPriorOf(f),
   };
 }
@@ -815,7 +823,7 @@ export function renderBuilderPanel(
     </div>
   </div>
   ${renderBoardMenus()}
-  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), builder, funnelShowPriorOf(currentFunnel))}
+  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), funnelBotCheckOf(currentFunnel), builder, funnelShowPriorOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
   <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates, builder)}</script>
@@ -5989,8 +5997,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       updateAuctionRulesLink(auc);
     }
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
+    var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
     var sp = fsById('lg-show-prior-answers'); if (sp) { sp.checked = s.show_prior_answers === true; }
-    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (save) { save.disabled = false; }${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
@@ -6087,6 +6096,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
     var pixelChanged = draft !== opened.pixel && nextPixel !== opened.pixel;
+    var bc = fsById('lg-funnel-bot-check');
+    var nextBot = bc ? bc.checked : opened.bot;
+    var botChanged = nextBot !== opened.bot;
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
       showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
     }
@@ -6102,14 +6114,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     checked.then(function (question) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
-      if (question && !window.confirm(question)) { px.value = opened.pixel; return; }
+      if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = false; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
         if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !priorChanged) { closeFunnelSettings(); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
       var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
@@ -6118,11 +6130,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         opened.fields = fields;
       }) : Promise.resolve();
       return put.then(function () {
-        if (!pixelChanged && !priorChanged) { return; }
-        // Only the changed keys are sent (undefined drops out of the JSON body).
-        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }).then(function (res) {
+        if (!pixelChanged && !botChanged && !priorChanged) { return; }
+        // Only what changed is sent (JSON drops the undefined ones).
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
+          if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
           if (priorChanged) { opened.prior = nextPrior; opened.saved.show_prior_answers = nextPrior; }
         });
       }).then(function () {

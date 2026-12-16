@@ -9,7 +9,9 @@ export const L1_READY_VARIABLES: DynReadyVariable[] = [
   ready("ready:today", "Today", "date"),
   ready("ready:current_year", "This year", "number"),
   ready("ready:visitor_country", "Country", "text"),
-  ready("ready:visitor_region", "Region / state", "text"),
+  ready("ready:visitor_region", "Region / state (code)", "text"),
+  ready("ready:visitor_region_name", "Region / state", "text"),
+  ready("ready:visitor_city", "City", "text"),
   ready("ready:device", "Device", "text"),
   ready("ready:device_type", "Device (mobile or desktop)", "text"),
   ready("ready:os", "Operating system", "text"),
@@ -32,7 +34,7 @@ export function registerL1Ready(): void {
 type Sample = string | number | boolean;
 
 const readyDefaults: Record<string, Sample> = {
-  visitor_country: "United States", visitor_region: "California", device: "Mobile", device_type: "mobile", os: "iOS",
+  visitor_country: "US", visitor_region: "CA", visitor_region_name: "California", visitor_city: "Los Angeles", device: "Mobile", device_type: "mobile", os: "iOS",
   language: "English", referrer: "https://example.com/", user_agent: "Safari", ab_variant: "A",
   screen_number: 2, screen_id: "results", questions_answered: 3, seconds_on_screen: 12, seconds_in_quote: 60,
   fbp: "fb.1.1700000000000.123", fbc: "fb.1.1700000000000.example", visitor_id: "visitor-123",

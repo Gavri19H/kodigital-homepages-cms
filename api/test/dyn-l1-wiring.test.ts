@@ -34,7 +34,7 @@ it("registers the variable spans, quote settings, picker entries, rule fields an
   expect(dynOptionGroups().filter(fromL1).map(group => group.key)).toEqual(["vars", "input_look", "messages", "date_look", "live_line", "group_look", "slider_look", "zip_town", "email_check", "phone_country"]);
   expect(dynQuoteAreas().filter(fromL1).map(area => area.area)).toEqual(["variables"]);
   expect(dynReadyVariables().filter(fromL1).map(variable => variable.id)).toEqual([
-    "ready:today", "ready:current_year", "ready:visitor_country", "ready:visitor_region",
+    "ready:today", "ready:current_year", "ready:visitor_country", "ready:visitor_region", "ready:visitor_region_name", "ready:visitor_city",
     "ready:device", "ready:device_type", "ready:os", "ready:language", "ready:page_url", "ready:referrer", "ready:user_agent",
     "ready:ab_variant", "ready:screen_number", "ready:screen_id", "ready:questions_answered",
     "ready:seconds_on_screen", "ready:seconds_in_quote",

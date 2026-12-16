@@ -416,6 +416,34 @@ describeDb("3. contact answers are stored as SHA-256 of the Meta-normalised valu
     }
   });
 
+  it("ticket #12: a Street 2 answer is labelled '<Address> — Street 2' and stored hashed; an Address without the row keeps exactly today's facts", async () => {
+    const FIELDS = [{ field: "street" }, { field: "street2", mode: "manual" }, { field: "city" }, { field: "state" }, { field: "zip" }];
+    const withRow = CONTACT_SECTION.map((c) => (c.question_id === "q_addr" ? { ...c, props: { ...c.props, fields: FIELDS } } : c));
+    const { sdb, env } = harness();
+    seedSection(sdb, "lgs_c2", "Contact", "Your details", withRow);
+    const { records } = await track(env, [
+      ev("answer_change", { section_id: "lgs_c2", question_id: "q_addr", answer_value_normalized: "Apt 4", internal_field: "addr_street2" }),
+    ]);
+    const e = eventsOf(records, "answer_change")[0]!;
+    expect(e.question_key).toBe("addr_street2");
+    expect(e.question_label).toBe("Home address — Street 2");
+    expect(e.answer_value_normalized).toBe(sha("apt 4"));
+    expect(e.answer_hashed).toBe(true);
+    expect(JSON.stringify(records).includes("Apt 4")).toBe(false);
+    // Refused: without the row nothing changes — no Street 2 key, the four roles as before.
+    const facts = (content: unknown[]) =>
+      buildSectionFacts({ section_name: "Contact", headline_text: "Your details", content_json: JSON.stringify({ components: content }) });
+    const today = [...facts(CONTACT_SECTION).by_field.values()].filter((f) => f.question_id === "q_addr");
+    expect(today.map((f) => [f.field, f.question_label, f.contact, f.hashed])).toEqual([
+      ["addr_street", "Home address — Street", "street", true],
+      ["addr_city", "Home address — City", "ct", false],
+      ["addr_state", "Home address — State", "st", false],
+      ["addr_zip", "Home address — ZIP", "zp", false],
+    ]);
+    const s2 = facts(withRow).by_field.get("addr_street2")!;
+    expect([s2.question_label, s2.contact, s2.hashed]).toEqual(["Home address — Street 2", "street", true]);
+  });
+
   it("safety net: an email/phone-looking answer whose question is unknown is still hashed", async () => {
     const { env } = harness();
     const { records } = await track(env, [

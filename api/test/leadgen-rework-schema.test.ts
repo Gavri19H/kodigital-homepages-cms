@@ -438,7 +438,7 @@ describe("M9 address field set", () => {
     // Re-minted for M5: "full_address" rewritten to the operator's own field
     // name ("Address") — pin the new wording, same "can't be combined" claim.
     expect(errAt(section([addr([{ field: "full_address", mode: "manual" }, { field: "zip", mode: "manual" }])]), "invalid_field_prop")?.message).toContain(
-      "is the whole address, so it can't sit beside street, city, state or ZIP",
+      "is the whole address, so it can't sit beside street, street 2, city, state or ZIP",
     );
   });
 
@@ -450,7 +450,7 @@ describe("M9 address field set", () => {
     // field-kind enum now prints the operator's own field labels, not the raw
     // LEADGEN_ADDRESS_FIELD_KINDS tokens joined by "|".
     expect(errAt(section([addr([{ field: "county", mode: "manual" }])]), "invalid_field_prop", "[0].field")?.message).toContain(
-      "Street address, City, State, ZIP code or Address",
+      "Street address, Street address 2, City, State, ZIP code or Address",
     );
     expect(errAt(section([addr([{ field: "zip", mode: "sometimes" }])]), "invalid_field_prop", "[0].mode")).toBeDefined();
     expect(errAt(section([addr([{ field: "zip", mode: "manual", validation: "phone" }])]), "invalid_field_prop", "[0].validation")).toBeDefined();
@@ -458,6 +458,37 @@ describe("M9 address field set", () => {
 
   it("a catastrophic custom validation regex is rejected (money-path ReDoS screen)", () => {
     expect(errAt(section([addr([{ field: "street", mode: "manual", validation: { regex: "^(a+)+$", message: "x" } }])]), "invalid_field_prop", "validation.regex")?.message).toContain("freeze");
+  });
+
+  // Ticket #12 A1/A3/A4: Street 2 is a sixth kind, always Manual, never a Maps fill slot.
+  it("A1: accepts a Street 2 row beside street/city/state/zip", () => {
+    const fields = [
+      { field: "street", mode: "manual", validation: "none" },
+      { field: "street2", mode: "manual", validation: "none" },
+      { field: "city", mode: "manual", validation: "none" },
+      { field: "state", mode: "manual", validation: "none" },
+      { field: "zip", mode: "manual", validation: "zip5" },
+    ];
+    expect(validateSectionContent(section([addr(fields)])).errors).toEqual([]);
+  });
+
+  it("A3: Street 2 saves as Manual or with no mode, and is refused as Autofill", () => {
+    expect(okOf(section([addr([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }])]))).toBe(true);
+    expect(okOf(section([addr([{ field: "street", mode: "autofill" }, { field: "street2" }])]))).toBe(true);
+    const r = validateSectionContent(section([addr([{ field: "street", mode: "autofill" }, { field: "street2", mode: "autofill" }])]));
+    expect(r.errors).toEqual([
+      expect.objectContaining({ code: "invalid_field_prop", message: "Google never fills Street address 2. Set it to Manual." }),
+    ]);
+    expect(r.errors[0]?.path).toContain("[1].mode");
+  });
+
+  it("A4: Maps still fills only street/city/state/ZIP — fills.street2 is refused", () => {
+    const maps = (fills: Node) => ({ enabled: true, jobs: { autocomplete: true }, fills });
+    const fields = [{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }, { field: "zip", mode: "autofill" }];
+    expect(okOf(section([addr(fields, { props: { fields, maps: maps({ zip: "pcx" }) } })]))).toBe(true);
+    expect(
+      errAt(section([addr(fields, { props: { fields, maps: maps({ street2: "x" }) } })]), "invalid_maps_prop", "fills.street2")?.message,
+    ).toContain("'street2' is not an address slot Maps can fill");
   });
 
   it("SEAM: an Address WITHOUT props.fields[] still validates (byte-identical pre-M9)", () => {

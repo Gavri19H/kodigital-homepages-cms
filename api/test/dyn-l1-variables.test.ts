@@ -139,7 +139,7 @@ it("supplies plain examples for every registered ready-made value and uses the q
     .bind(18, "other", "other", 1, quoteId, "site", "walking-plan", 1).run();
   const listed = await examples();
   expect(listed).toMatchObject({
-    "ready:today": "Dec 7", "ready:current_year": "2026", "ready:visitor_country": "United States",
+    "ready:today": "Dec 7", "ready:current_year": "2026", "ready:visitor_country": "US",
     "ready:device": "Mobile", "ready:os": "iOS", "ready:language": "English", "ready:user_agent": "Safari",
     "ready:screen_number": "2", "ready:page_url": "/lg/walking-plan",
   });

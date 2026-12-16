@@ -40,7 +40,7 @@ function recordedAnswerFields({ type, internal_field, question_id, props = {} }:
     const maps = props.maps as { fills?: Record<string, unknown> } | undefined;
     const configured = fields.map(spec => spec?.field);
     // The renderer falls back to the default set when an old list has an invalid row.
-    const slots = configured.length && configured.every(slot => slot === "full_address" || defaultAddressSlots.includes(slot))
+    const slots = configured.length && configured.every(slot => slot === "full_address" || slot === "street2" || defaultAddressSlots.includes(slot))
       ? configured : defaultAddressSlots;
     return slots.map(slot => {
       if (slot === "full_address") return { slot, field: base };
@@ -143,7 +143,7 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
   const bootAt = Date.now();
   let screenAt = bootAt;
   let visitorRequested = false;
-  let visitor: { country?: string; region?: string } | undefined;
+  let visitor: { country?: string; region?: string; region_name?: string; city?: string } | undefined;
 
   async function loadVisitor(): Promise<void> {
     try {
@@ -153,7 +153,7 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
     } catch {
       return;
     }
-    notifyVars(["ready:visitor_country", "ready:visitor_region"]);
+    notifyVars(["ready:visitor_country", "ready:visitor_region", "ready:visitor_region_name", "ready:visitor_city"]);
   }
 
   function ready(ref: string): unknown {
@@ -188,11 +188,13 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
       case "seconds_in_quote": return Math.max(0, Math.floor((Date.now() - (name === "seconds_on_screen" ? screenAt : bootAt)) / 1000));
       case "visitor_country":
       case "visitor_region":
+      case "visitor_region_name":
+      case "visitor_city":
         if (!visitorRequested) {
           visitorRequested = true;
           void loadVisitor();
         }
-        return visitor?.[name.slice(8) as "country" | "region"];
+        return visitor?.[name.slice(8) as "country" | "region" | "region_name" | "city"];
       default: return window[DYN_READY_GLOBAL]?.[ref];
     }
   }

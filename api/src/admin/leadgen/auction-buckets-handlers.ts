@@ -23,7 +23,7 @@ import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
 import { resolveAuctionRow, validateConditions } from "./auctions-handlers";
 import type { LeadgenRuleConditionGroup, LeadgenRuleConditions } from "./db-types";
-import { questionRuleFields, VISITOR_RULE_FIELDS } from "./rule-fields";
+import { questionRuleFields, SERVER_VISITOR_RULE_FIELDS } from "./rule-fields";
 
 const MAX_SHARES = 10;
 const MAX_NAME = 80;
@@ -351,7 +351,7 @@ async function overviewBuckets(db: D1Database, auctionId: number, skipped: strin
     return [];
   });
 
-  const labels = new Map(VISITOR_RULE_FIELDS.map(field => [field.internal_field, field.label]));
+  const labels = new Map(SERVER_VISITOR_RULE_FIELDS.map(field => [field.internal_field, field.label]));
   if (buckets.some(bucket => bucket.groups.length > 0)) {
     // Match the auction rule builder's variant and shared-page order (rule-fields.ts:185,250).
     const sections = await db.prepare(`

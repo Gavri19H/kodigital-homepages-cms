@@ -1820,6 +1820,11 @@ export async function runAuction(
     ...(input.location_facet ?? {}),
     ...normalizedAnswers,
   };
+  // #13: Bot score comes only from the server's Google check (serve-auction.ts), never from an
+  // answer: a funnel question keyed bot_score can't set it or fake it.
+  delete ruleContext["bot_score"];
+  const serverBotScore = input.request_context?.["bot_score"];
+  if (typeof serverBotScore === "number") ruleContext["bot_score"] = serverBotScore;
   const geo = {
     country: typeof ruleContext["country"] === "string" ? (ruleContext["country"] as string) : null,
     state: typeof ruleContext["state"] === "string" ? (ruleContext["state"] as string) : null,
@@ -3407,6 +3412,7 @@ export async function persistAuctionResult(
     // on every row, so if the row can't be written with them (a database
     // that predates 0084, e.g. code live a moment before its migration) it is
     // written again without them: the log row itself is never lost to F27.
+    // #13 (0094): bot_score rides the same list, only when known (unknown adds no column).
     const f27Cols: string[] = [];
     const f27Bind: unknown[] = [];
     if (log.bucket_json !== undefined) {
@@ -3417,6 +3423,7 @@ export async function persistAuctionResult(
       f27Cols.push("timing_json");
       f27Bind.push(log.timing_json);
     }
+    if (log.bot_score !== undefined) { f27Cols.push("bot_score"); f27Bind.push(log.bot_score); }
     const insertLog = (withF27: boolean) => {
       const cols = withF27 ? f27Cols : [];
       return env.DB.prepare(
