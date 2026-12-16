@@ -836,6 +836,7 @@ export interface LeadgenAuctionRow {
   backfill_trigger: LeadgenBackfillTrigger;
   remove_clicked_offers: number;
   removal_scope: LeadgenRemovalScope;
+  click_behavior: "keep" | "new_tab_hide";
   timeout_ms: number;
   carrier_normalization_version: number;
   banner_config_json: string | null;
