@@ -524,6 +524,8 @@ describeDb("F27 switch-over on a copy of the two live Business Loans Auctions", 
       }
 
       switchOver(sdb);
+      // #11: the engine now reads the share settings 0097 copies from the auction.
+      runSql(sdb, readFileSync(join(MIGRATIONS_DIR, "0097_leadgen_auction_share_settings.sql"), "utf8"));
 
       const fundera = await simulate(env, auction, PASS, { share_id: SHARES[key].fundera });
       expect(fundera.bucket).toMatchObject({ matched: true, bucket_name: "Qualified", share_name: "Fundera first", source: "forced" });

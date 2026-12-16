@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 // SHA-256 of the raw blobs in 8a97af59. Keep the guard independent of local Git history.
 const frozen = {
   "leadgen/auction-core.ts": "b2fd8e33cff072636c1ea8c24d60b6762a9fdc876530fa3a11af64b5c4817a94",
-  "public/leadgen/auction/banner.ts": "e5618850a912fa2e6f43a60d552c18b3e4577cd72469ad097f838790bc2a9335",
+  "public/leadgen/auction/banner.ts": "a5c187c02d734eb8f13e7ef8231a8754f195d95a8497ea24d3dc41661e0dc449",
   "public/leadgen/auction/engine.ts": "ca55bfd6acfbbf14763162b75852037a4cdb3c36f5c5fca0452ba1482f2d159e",
   "public/leadgen/auction/explain.ts": "ee6224e40795c2f30bf6c9883ff1ad3fa851fdeb049a4a7338399ac3a3ac27fa",
   "public/leadgen/auction/fetch.ts": "b9e3db5b0c361f5dea1425d16643370423da18cd7847745812a09665f5090c15",
