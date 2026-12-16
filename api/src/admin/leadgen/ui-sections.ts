@@ -621,7 +621,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
     ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
   const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
-  const mapsFillFields = await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []);
+  // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
+  const mapsFillFields = inspectorEnabled ? await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []) : [];
   const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
   const s = data.section;
   const isNew = s === null;

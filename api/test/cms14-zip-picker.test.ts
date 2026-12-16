@@ -3,7 +3,7 @@
 // the served page in the mini DOM, hides "Suggest while typing" on a ZIP, shows the fill block with Maps on, and
 // leaves the Address part exactly as it was.
 import { Script } from "node:vm";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 30_000 });
 import admin from "../src/admin/router";
@@ -11,7 +11,7 @@ import { questionRuleFields, type RuleBuilderField } from "../src/admin/leadgen/
 import { renderSectionStudio, renderStudioSeedData, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { mintPublicId } from "../src/leadgen/ids";
 import { validateSectionContent, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
-import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
+import { __resetDynamicRegistryForTests, dynRuleFieldProviders, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -122,6 +122,39 @@ it("D1 best effort: if the question list cannot be read, the editor still opens,
   const res = await admin.request("https://cms.example" + editUrl(zip.publicId, "?quote_id=" + q), {}, bindings);
   expect(res.status).toBe(200);
   expect(metaOf(await res.text())).not.toHaveProperty("maps_fill_fields");
+});
+
+it("D1 refuse (review #285): the classic editor (?inspector=1) opened WITH a quote_id never reads the question list and serves its old bytes", async () => {
+  // The real lanes, as live: their rule-field providers are what make the classic editor read the quote at all.
+  const lanesOff = globalThis.__LG_DYN_LANES_OFF__;
+  globalThis.__LG_DYN_LANES_OFF__ = false;
+  __resetDynamicRegistryForTests();
+  onTestFinished(() => { globalThis.__LG_DYN_LANES_OFF__ = lanesOff; });
+  const q = quote("Health");
+  const zip = section("ZIP", zipContent);
+  onQuote(q, zip.id, 0);
+  onQuote(q, section("Home", { components: [addressNode] }).id, 1);
+  const url = "https://cms.example" + editUrl(zip.publicId, "?quote_id=" + q + "&inspector=1");
+  const render = async (block: boolean) => {
+    const bindings = env(db);
+    const real = bindings.DB.prepare.bind(bindings.DB);
+    let asked = 0;
+    (bindings.DB as { prepare: unknown }).prepare = (sql: string) => {
+      if (sql.includes("SELECT DISTINCT s.id AS id, s.section_name")) { asked++; if (block) throw new Error("not for the classic editor"); }
+      return real(sql);
+    };
+    const res = await admin.request(url, {}, bindings);
+    expect(res.status).toBe(200);
+    return { html: await res.text(), asked };
+  };
+  const open = await render(false);
+  expect(dynRuleFieldProviders().length).toBeGreaterThan(0); // else this test proves nothing
+  expect(open.asked).toBe(0);
+  expect(metaOf(open.html)).not.toHaveProperty("maps_fill_fields");
+  // the question list adds nothing: the same page as when it cannot be read at all (the editor before #14)
+  expect(open.html).toBe((await render(true)).html);
+  // the default editor, same quote: it does read it
+  expect(metaOf(await page(db, editUrl(zip.publicId, "?quote_id=" + q)))).toHaveProperty("maps_fill_fields");
 });
 
 // ---- D2: the Maps panel, run from the served page -----------------------------------------------------------

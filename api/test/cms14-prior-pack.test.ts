@@ -465,6 +465,37 @@ it("A2 refuse: a fill name that is not a valid selector fills nothing and does n
   expect(page.answers()).toEqual({ home_zip: "10001", addr_state: "NY" });
 });
 
+it("A2 refuse (review #285): a State dropdown with no matching option keeps the visitor's answer", async () => {
+  const page = await open(zipFunnel(newMaps({ state: "addr_state" }), [dropdown("q_state2", "addr_state")]));
+  const state = page.box(1, "addr_state");
+  page.choose(state, "TX");
+  await page.settle();
+  const before = page.events.filter(({ type, target }) => type === "change" && target === state).length;
+  page.type(page.box(0, "home_zip"), "90210"); // the town is in "CA": the dropdown lists only NY and TX
+  await page.settle();
+  expect(page.zipCalls).toEqual(["/lg/dyn/l1/zip-town?zip=90210"]);
+  expect(state.value).toBe("TX");
+  expect(page.answers()).toMatchObject({ home_zip: "90210", addr_state: "TX" });
+  expect(page.events.filter(({ type, target }) => type === "change" && target === state)).toHaveLength(before);
+});
+
+it("A2 refuse (review #285): two ZIP parts that fill each other stop after one fill; each records once", async () => {
+  const zipOf = (id: string, field: string, other: string): LeadgenComponentNode => ({
+    type: "ZIPInputQuestion", question_id: id, internal_field: field, answer_type: "string",
+    props: { label: field, maps: newMaps({ zip: other }) },
+  });
+  const page = await open([[zipOf("q_home", "home_zip", "work_zip")], [zipOf("q_work", "work_zip", "home_zip")]]);
+  const home = page.box(0, "home_zip");
+  const work = page.box(1, "work_zip");
+  page.type(home, "10001");
+  await page.settle();
+  const changes = (el: MiniNode) => page.events.filter(({ type, target }) => type === "change" && target === el).length;
+  expect(work.value).toBe("10001");
+  expect([changes(home), changes(work)]).toEqual([1, 1]);
+  expect(page.zipCalls).toEqual(["/lg/dyn/l1/zip-town?zip=10001"]);
+  expect(page.answers()).toMatchObject({ home_zip: "10001", work_zip: "10001" });
+});
+
 // ---------------------------------------------------------------- A3 · one shared ZIP lookup
 
 it("A3: with Show the town and fills both on, one ZIP change makes one request; the town line still reads New York, NY", async () => {

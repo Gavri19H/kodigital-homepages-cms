@@ -7,6 +7,13 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 let engine: LgDynEngineApi;
 
+// The one check both paths use: a box that can show this value as an answer. A dropdown only takes a value it lists, so
+// "CA" never blanks a full-name State dropdown.
+function canShow(box: HTMLInputElement | HTMLSelectElement, value: string): boolean {
+  if (/^(tel|range|checkbox|radio|hidden)$/.test(box.getAttribute("type") ?? "") || box.hasAttribute("data-lg-other-panel")) return false;
+  return box.tagName !== "SELECT" || Array.from(box.querySelectorAll("option")).some(option => option.value === value);
+}
+
 // The ZIP part's "Also fill these questions", on any screen. Street is not filled: the lookup has none.
 function wireZipFills(): void {
   document.querySelectorAll<HTMLInputElement>('input[data-component-type="ZIPInputQuestion"][data-lg-maps]').forEach(input => {
@@ -25,6 +32,9 @@ function wireZipFills(): void {
           continue; // a fill name that is not a valid selector fills nothing
         }
         if (!(box instanceof HTMLInputElement || box instanceof HTMLSelectElement)) continue;
+        // A town never goes into a slider, number or date box; a box that already shows it records nothing (two ZIP parts
+        // that fill each other stop here).
+        if (!canShow(box, value!) || /^(number|date)$/.test(box.getAttribute("type") ?? "") || box.value === value) continue;
         // The same "answer = what the box shows" path as runtime/maps.ts fillVisibleInput: the engine records it.
         box.value = value!;
         box.dispatchEvent(new Event("change", { bubbles: true }));
@@ -44,15 +54,13 @@ const hooks: Partial<LgDynHooks> = {
     try {
       const answers = engine.answers();
       el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-lg-input]").forEach(box => {
-        if (/^(tel|range|checkbox|radio|hidden)$/.test(box.getAttribute("type") ?? "") ||
-          box.hasAttribute("data-lg-other-panel") || box === document.activeElement) return;
+        if (box === document.activeElement) return;
         const key = box.closest("[data-lg-field]")?.getAttribute("data-lg-field");
         if (!key) return;
         const saved = answers[key];
         if (typeof saved !== "string" && !(typeof saved === "number" && isFinite(saved))) return;
         const value = String(saved);
-        if (box.tagName === "SELECT" && !Array.from(box.querySelectorAll("option")).some(option => option.value === value)) return;
-        if (box.value !== value) box.value = value;
+        if (canShow(box, value) && box.value !== value) box.value = value;
       });
     } catch {
       // best effort: the screen stays as the engine drew it
