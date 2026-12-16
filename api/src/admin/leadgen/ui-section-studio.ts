@@ -787,7 +787,7 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = []): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = []): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
@@ -795,6 +795,7 @@ export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields:
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
       types: { ...tileMeta, ...studioTypeMeta() },
       ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
+      ...(mapsFillFields.length ? { maps_fill_fields: mapsFillFields } : {}),
       roles: resolved.roles,
       role_labels: STUDIO_ROLE_LABELS,
       // v3.1 R3 S2-5/6c: the 12 §8.1 leading-icon options (value+label), so the
@@ -3966,6 +3967,8 @@ export function renderSectionStudio(
   inspector?: InspectorContext & { lazyWidgets?: boolean },
   // R5-REV-D: the Preview theme the inspector starts on (inspector.themeId), drawn by the canvas's first paint.
   canvasTheme?: CanvasTheme,
+  // #14 D1: every question of the quote's screens, for the ZIP part's "Also fill these questions" picker.
+  mapsFillFields: readonly RuleBuilderField[] = [],
 ): string {
   ensureDynamicRegistered();
   const lazyWidgetsUrl = inspector?.lazyWidgets ? lazyWidgetChunkUrl() : undefined;
@@ -4044,7 +4047,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
 <style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
@@ -4062,7 +4065,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
 ${renderThemesOverlay()}${moduleStyles}</div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`;
 }
 
@@ -11643,7 +11646,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     for (i = 0; i < jobEls.length; i++) {
       k = jobEls[i].getAttribute('data-maps-job');
       jobEls[i].checked = jobs[k] === true;
-    }
+    }${inspector ? `
+    // #14 D2: a ZIP part has no "Suggest while typing" (nothing there types an address). Hidden, never written:
+    // a stored jobs.autocomplete stays stored and ignored.
+    var autoJob = document.querySelector('[data-maps-job="autocomplete"]');
+    var autoRow = (autoJob && autoJob.closest) ? autoJob.closest('.studio-maps-job-row') : null;
+    if (autoRow) { autoRow.hidden = (mode === 'zip'); }` : ""}
     // §9.3 "if on and zero jobs selected: amber banner" — a LIVE mirror of
     // the save-time maps_no_job warning (content-schema.ts), computed
     // instantly from the in-memory node so the operator sees it before Save.
@@ -11657,10 +11665,16 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // on. Populate the 4 per-slot selects from this Section's OTHER
     // internal_field values (self excluded, de-duplicated), pre-selecting
     // each slot's currently stored target.
-    var showFills = enabled && jobs.autocomplete === true;
+    var showFills = enabled && ${inspector ? "(mode === 'zip' || jobs.autocomplete === true)" : "jobs.autocomplete === true"};
     if (fillsBlock) {
       fillsBlock.hidden = !showFills;
-      if (showFills) {
+      if (showFills) {${inspector ? `
+        var fillsExplainer = document.querySelector('[data-maps-fills-explainer]');
+        if (fillsExplainer) {
+          fillsExplainer.textContent = mode === 'zip'
+            ? 'When the ZIP is found, these questions fill, on any screen, in funnels with "Show earlier answers in later boxes" on.'
+            : 'When the visitor picks a suggestion, these fields fill automatically. Pick an existing field or create the default one.';
+        }` : ""}
         var selfField = (node && typeof node.internal_field === 'string') ? node.internal_field : '';
         // Round-4 A-6 (P1a, deliverable 9c): this Address's OWN role sub-fields
         // (the node-namespaced defaults internalFieldsOf lists) are NOT
@@ -11765,11 +11779,30 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
             oClaim((typeof obF[1] === 'string' && trimStr(obF[1]) !== '') ? trimStr(obF[1]) : 'last');
           }
         });
-        var MAPS_SLOT_LABELS = { street: 'Street', city: 'City', state: 'State', zip: 'ZIP' };
+        var MAPS_SLOT_LABELS = { street: 'Street', city: 'City', state: 'State', zip: 'ZIP' };${inspector ? `
+        // #14 D2 (ZIP only): a ZIP's own box keeps its own key, so no slot is a rename; the other screens'
+        // questions (served by the server as studioMeta.maps_fill_fields) are offered after this screen's own.
+        var extraFills = [], extraKeys = [];
+        if (mode === 'zip') {
+          rendersSlot = { street: false, city: false, state: false, zip: false };
+          if (typeof studioMeta !== 'undefined' && studioMeta && Array.isArray(studioMeta.maps_fill_fields)) {
+            for (i = 0; i < studioMeta.maps_fill_fields.length; i++) {
+              var xf = studioMeta.maps_fill_fields[i];
+              if (xf && typeof xf.internal_field === 'string' && xf.internal_field !== selfField
+                && others.indexOf(xf.internal_field) === -1 && extraKeys.indexOf(xf.internal_field) === -1) {
+                extraKeys.push(xf.internal_field);
+                extraFills.push(xf);
+              }
+            }
+          }
+        }` : ""}
         var selects = document.querySelectorAll('[data-maps-fill-slot]');
         for (i = 0; i < selects.length; i++) {
           sel = selects[i];
-          slot = sel.getAttribute('data-maps-fill-slot');
+          slot = sel.getAttribute('data-maps-fill-slot');${inspector ? `
+          // #14 D2: the lookup returns no street, so a ZIP offers no Street row.
+          var slotRow = sel.closest ? sel.closest('label') : null;
+          if (slotRow) { slotRow.hidden = (mode === 'zip' && slot === 'street'); }` : ""}
           current = (typeof fills[slot] === 'string') ? fills[slot] : '';
           sel.innerHTML = '';
           opt = document.createElement('option');
@@ -11781,7 +11814,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           // node-namespaced name internalFieldsOf already lists as a rule source,
           // so choosing it makes the role a real, mapped, rule-visible field with
           // zero naming decisions.
-          if (current === '' && takenBy[arBase + '_' + slot] === undefined) {
+          if (${inspector ? "mode !== 'zip' && " : ""}current === '' && takenBy[arBase + '_' + slot] === undefined) {
             opt = document.createElement('option');
             opt.value = arBase + '_' + slot;
             // R2 P8-5 H1 re-check: this default name is EXCLUDED from the
@@ -11841,14 +11874,25 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
             if (others[j] === current) { opt.selected = true; }
             sel.appendChild(opt);
           }
-          // A stored target no longer among this Section's fields (the field
+${inspector ? `          for (j = 0; j < extraFills.length; j++) {
+            opt = document.createElement('option');
+            opt.value = extraFills[j].internal_field;
+            opt.textContent = extraFills[j].label;
+            if (takenBy[opt.value] !== undefined && takenBy[opt.value] !== slot) {
+              opt.textContent += ' — already filled by ' + (MAPS_SLOT_LABELS[takenBy[opt.value]] || takenBy[opt.value]);
+              opt.disabled = true;
+            }
+            if (opt.value === current) { opt.selected = true; }
+            sel.appendChild(opt);
+          }
+` : ""}          // A stored target no longer among this Section's fields (the field
           // it named was deleted after being chosen) still shows AS STORED
           // via a synthetic option — honest surfacing, never a silent drop —
           // rather than silently falling back to "Don't fill" while the
           // stale value stays saved underneath (content-schema.ts
           // deliberately performs no dangling-target validation; this is the
           // UI's own honesty check).
-          if (current !== '' && others.indexOf(current) === -1) {
+          if (current !== '' && others.indexOf(current) === -1${inspector ? " && extraKeys.indexOf(current) === -1" : ""}) {
             opt = document.createElement('option');
             opt.value = current;
             opt.textContent = current + ' (missing)';

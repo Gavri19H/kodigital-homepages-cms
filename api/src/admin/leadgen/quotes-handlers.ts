@@ -2515,6 +2515,9 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   // the Offer's dataset id; "" / null clears it.
   const priorPixel = typeof existing.meta_pixel_id === "string" ? existing.meta_pixel_id : null;
   let metaPixelId: string | null = priorPixel;
+  // 0095 (#14): "Show earlier answers in later boxes" — 1 only for the stored 1.
+  const priorShow = existing.show_prior_answers === 1 ? 1 : 0;
+  let showPrior = priorShow;
   let touched = false;
   const errors: FieldErrors = {};
   if (body["funnel_name"] !== undefined) {
@@ -2535,11 +2538,17 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
       errors["meta_pixel_id"] = "Facebook pixel ID must be the number shown in Meta Events Manager";
     } else { metaPixelId = id === "" ? null : id; touched = true; }
   }
+  if (body["show_prior_answers"] !== undefined) {
+    const v = body["show_prior_answers"];
+    if (v === true || v === 1) { showPrior = 1; touched = true; }
+    else if (v === false || v === 0) { showPrior = 0; touched = true; }
+    else errors["show_prior_answers"] = "Show earlier answers must be on or off";
+  }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // save that repeats the stored values writes nothing and purges nothing.
-  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel) {
+  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel && showPrior === priorShow) {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
     return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
   }
@@ -2547,11 +2556,14 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
   ).bind(funnelName, status, existing.id);
-  if (metaPixelId !== priorPixel) {
-    // Publish the shell's pixel and its legacy cache version together.
+  if (metaPixelId !== priorPixel || showPrior !== priorShow) {
+    // Publish the shell's pixel / the setting and the legacy cache version together.
     await c.env.DB.batch([
       funnelWrite,
-      c.env.DB.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = ?").bind(metaPixelId, existing.id),
+      ...(metaPixelId !== priorPixel
+        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = ?").bind(metaPixelId, existing.id)] : []),
+      ...(showPrior !== priorShow
+        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET show_prior_answers = ? WHERE id = ?").bind(showPrior, existing.id)] : []),
       activeVariantVersionBump(c.env.DB, [existing.id]),
     ]);
   } else {
