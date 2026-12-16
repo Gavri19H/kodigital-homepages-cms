@@ -142,6 +142,7 @@ const LG_AUCTIONS_STYLES = `
 .lg-apanel{display:none}
 .lg-apanel.active{display:block}
 .lg-scalars{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.lg-inline{display:flex;align-items:center;gap:8px;margin-top:6px}.lg-inline .form-input{width:110px}.lg-inline .form-help{margin:0}.lg-inline .lg-insp-chips{width:auto}
 @media (max-width:640px){.lg-scalars{grid-template-columns:1fr}}
 .lg-floor-input{display:flex;align-items:center;gap:6px}
 .lg-affix{color:var(--c-muted);font-weight:600}
@@ -1532,8 +1533,8 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
   const blob = JSON.stringify({ bucket: bucket.public_id, share: share.public_id, shares }).replace(/</g, "\\u003c");
   const limit = (id: string, label: string, value: number, help: string): string => `<div class="form-group lg-insp-control">
       <label class="form-label" for="${id}">${escapeHtml(label)}</label>
-      <input id="${id}" type="number" class="form-input" min="1" step="1" value="${value === 0 ? "" : value}"${value === 0 ? " disabled" : ""} /> cards
-      <div class="studio-segmented lg-insp-chips" role="group" aria-label="${escapeHtml(label)}: no limit"><button type="button" class="btn btn-sm ${value === 0 ? "btn-primary" : "btn-secondary"}" data-insp-option="nolimit" data-share-nolimit="${id}" aria-pressed="${value === 0 ? "true" : "false"}">No limit</button></div>
+      <div class="lg-inline"><input id="${id}" type="number" class="form-input" min="1" step="1" value="${value === 0 ? "" : value}"${value === 0 ? " disabled" : ""} /><span class="form-help">cards</span>
+      <div class="studio-segmented lg-insp-chips" role="group" aria-label="${escapeHtml(label)}: no limit"><button type="button" class="btn btn-sm ${value === 0 ? "btn-primary" : "btn-secondary"}" data-insp-option="nolimit" data-share-nolimit="${id}" aria-pressed="${value === 0 ? "true" : "false"}">No limit</button></div></div>
       <p class="form-help">${escapeHtml(help)}</p>
     </div>`;
   return `<div class="card" data-share-settings>
@@ -1541,15 +1542,15 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
     <div class="lg-scalars">
       <div class="form-group lg-insp-control">
         <label class="form-label" for="lg-s-timeout">Wait for partners at most</label>
-        <input id="lg-s-timeout" type="number" class="form-input" min="0" step="1" value="${st.timeout_ms}" /> ms
+        <div class="lg-inline"><input id="lg-s-timeout" type="number" class="form-input" min="0" step="1" value="${st.timeout_ms}" /><span class="form-help">ms</span></div>
       </div>
       ${chipsField("lg-s-winner", "Winner", st.winner_logic, [["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"]])}
     </div>
     <div class="form-group lg-insp-control">
       <span class="form-label">Lowest accepted bid</span>
       ${chipButtons("lg-s-floor-type", "Lowest accepted bid", st.floor_type, [["percentage_of_max", "% of the top bid"], ["absolute_bid", "A fixed amount"]])}
-      <input id="lg-s-floor-value" type="number" class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" />, counts
-      ${chipButtons("lg-s-floor-counts", "Lowest accepted bid counts", st.floor_counts, [["all", "All offers"], ["bidding", "Only offers that bid"]])}
+      <div class="lg-inline"><input id="lg-s-floor-value" type="number" class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
+      ${chipButtons("lg-s-floor-counts", "Lowest accepted bid counts", st.floor_counts, [["all", "All offers"], ["bidding", "Only offers that bid"]])}</div>
     </div>
     ${switchField("lg-s-warn", "Warn when offers are paid differently", st.mixed_payout_warn === 1)}
     ${chipsField("lg-s-multi", "Show", st.multi_offer, [["disabled", "The winner only"], ["enabled", "All, by bid"], ["enabled_unique", "All, one per company"]], "A waterfall step always shows all its offers.")}

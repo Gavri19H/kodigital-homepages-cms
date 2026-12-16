@@ -87,8 +87,8 @@ describe("empty admin registries", () => {
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
     // "When a card is clicked", "Who goes where", the share summary, the share page and the new rule form.
-    ["auction", "988882de5f00500ea527d1271d3d8f73f4fe970787e938c304d2e498162d3c18"],
-    [auctionPath, "62b1b318b7d5823f5e31f49444891749112d31c5f4e6fd7a660ac407fe4fdb32"],
+    ["auction", "1948ff2697c471c2c3cc610451979448585ddb20d3e8593671579c9fbe12d8b5"],
+    [auctionPath, "c0982ea44713d627ae6e9fd049b9901ac0bcf10f390b67fdae6bf3215e00b1ac"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
