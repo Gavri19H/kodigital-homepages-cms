@@ -7688,7 +7688,7 @@ async function auctionPathProblems(
              FROM leadgen_auction_offers ao
              JOIN leadgen_offer_placements p ON p.id = ao.offer_placement_id
              JOIN leadgen_offers o ON o.id = ao.offer_id
-            WHERE ao.auction_id = ? AND ao.enabled = 1 AND o.status = 'active'
+            WHERE ao.auction_id = ? AND ao.enabled = 1 AND o.status = 'active' AND o.calls_provider_api = 1
             ORDER BY o.id`,
         )
         .bind(variant.auction_id)
@@ -7829,12 +7829,15 @@ export async function computeQuoteActivationPreflight(
   }
   blocks.push(...(await sharedBlocksPromise));
   problems.push(...reworkProblems);
+  // #27: the same card on several funnels gives identical blocks; report each once (fields kept in the key,
+  // so one card's separate findings of one type, e.g. two missing references, all stay).
+  const uniqueBlocks = [...new Map(blocks.map((b) => [JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]), b])).values()];
   return {
-    ok: blocks.length === 0,
+    ok: uniqueBlocks.length === 0,
     quote_id: quote.public_id,
     funnel_id: firstFunnelId,
     funnel_variant_id: firstVariantId,
-    blocks,
+    blocks: uniqueBlocks,
     computed_at: now,
     problems,
   };
@@ -8858,17 +8861,23 @@ async function storeVariantPreflight(
     );
     const funnelState = readFunnelV25State(funnel, savedFrameDefaults);
     // #27: the same auction-path rows the activation gate computes, so this
-    // advisory verdict never reads "Ready" while the PUT would 409.
+    // advisory verdict never reads "Ready" while the PUT would 409. Best effort
+    // here (a save never fails on it); the activation gate stays fail-closed.
     const sharedPagesPromise = loadSharedPages(c.env.DB, quote.id).catch((err: unknown) => {
       console.warn("leadgen preflight: shared first page skipped", quote.public_id, String(err));
       return [] as ResolvedFunnelPage[];
     });
-    const activeVariantCount = (await readActiveFunnelVariants(c.env.DB, funnel.id)).length;
-    problems = [
-      ...(await computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null)),
-      ...(await computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant)),
-      ...(await auctionPathProblems(c.env.DB, quote, funnel, variant, sharedPagesPromise, activeVariantCount)),
-    ];
+    const [funnelProblems, variantProblems, pathProblems] = await Promise.all([
+      computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null),
+      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant),
+      readActiveFunnelVariants(c.env.DB, funnel.id)
+        .then((active) => auctionPathProblems(c.env.DB, quote, funnel, variant, sharedPagesPromise, active.length))
+        .catch((err: unknown) => {
+          console.warn("leadgen preflight: auction path check skipped", variant.public_id, String(err));
+          return [] as Problem[];
+        }),
+    ]);
+    problems = [...funnelProblems, ...variantProblems, ...pathProblems];
   }
   // S0-B1 fix: the rework activation checks (default funnel / shared page /
   // per-funnel sections / enabled-rule targets / §4.3-13 uniqueness) are

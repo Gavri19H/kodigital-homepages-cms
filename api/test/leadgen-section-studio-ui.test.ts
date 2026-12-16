@@ -2414,6 +2414,29 @@ describeDb("section studio EXECUTED island — §8.7 mapping model (E2) + REAL s
     expect(vpBody.section_validation.publishable).toBe(true);
   });
 
+  it("#27: a card mapping edit (REAL PATCH) never writes the old 'incomplete' back — 1 of 2 required mapped stays complete, edit after edit (the NextInsure card shape)", async () => {
+    const { env, section, html, offers, offerA, offerB } = await seamHarness();
+    const probe = mappingProbe(html, MAPPABLE_CONTENT, offers);
+    const save = async () => {
+      const body = {
+        section_name: "Seam section", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
+        subheadline_text: null, continue_mode: "button", address_validation_enabled: false,
+        content_json: JSON.stringify(probe.sandbox.state.content),
+        answer_maps: probe.sandbox.state["answer_maps"], selected_offers: probe.sandbox.state["selected_offers"],
+      };
+      const patch = await admin.request(`${API}/sections/${section.public_id}`, jsonInit("PATCH", body), env);
+      expect(patch.status, await patch.clone().text()).toBe(200);
+      const detail = (await (await admin.request(`${API}/sections/${section.public_id}`, {}, env)).json()) as Record<string, unknown>;
+      return (detail["available_offers"] as Array<Record<string, unknown>>).find((o) => o["offer_id"] === offerA.id)!;
+    };
+    // offer A maps only ONE of its two required fields on this card (the other lives on another card)
+    probe.run(`upsertEdge(offerById(${offerA.id}), answerFieldOf(offerById(${offerA.id}), 'data.insured'), 'currently_insured')`);
+    expect(await save()).toMatchObject({ mapping_state: "complete", required_fields_total: 2, required_fields_mapped: 1 });
+    // a later mapping edit on the same card (offer B added) re-derives offer A's row — still complete, no yellow dot
+    probe.run(`upsertEdge(offerById(${offerB.id}), answerFieldOf(offerById(${offerB.id}), 'lead.zip_code'), 'zip')`);
+    expect(await save()).toMatchObject({ mapping_state: "complete", required_fields_total: 2, required_fields_mapped: 1 });
+  });
+
   it("SEAM matrix: the island's edgeMapState/offerLiveState equals the REAL rebuildDerivedIndexes per state (complete/missing_required/type_mismatch/orphaned/selected)", async () => {
     const { env } = newHarness();
     const section = await createSection(env, { content_json: JSON.stringify(MAPPABLE_CONTENT) });

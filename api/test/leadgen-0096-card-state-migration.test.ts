@@ -102,10 +102,13 @@ describe("migration 0096 — card offer state from the card's own rows", () => {
     ownRow(db, 1, 1, "complete");
     cardOffer(db, 2, 1, "incomplete");
     ownRow(db, 2, 1, "incomplete");
+    const changes = () => (db.prepare("SELECT changes() AS n").all()[0] as { n: number }).n;
     db.exec(M0096);
+    expect(changes(), "first run touches only the row that becomes complete").toBe(1);
     const once = states(db);
     expect(once.map((r) => r["mapping_state"])).toEqual(["complete", "incomplete"]);
     db.exec(M0096);
+    expect(changes(), "a re-run writes no row, not even the one that stays incomplete").toBe(0);
     expect(states(db)).toEqual(once);
   });
 });

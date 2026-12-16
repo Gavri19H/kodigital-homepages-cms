@@ -852,26 +852,13 @@ export function rebuildDerivedIndexes(input: RebuildInput): RebuildResult {
     const requiredTotal = offerSchema?.requiredFieldPaths.length ?? 0;
     const requiredSet = new Set(offerSchema?.requiredFieldPaths ?? []);
     const mappedRequired = new Set<string>();
-    let hasHardError = false;
-    let ownIncomplete = false;
     for (const edge of edges) {
-      if (edge.mapping_completeness === "type_mismatch" || edge.mapping_completeness === "orphaned") {
-        hasHardError = true;
-      }
-      if (edge.mapping_completeness !== "complete") ownIncomplete = true;
       if (edge.mapping_completeness === "complete" && requiredSet.has(edge.offer_payload_field_path)) {
         mappedRequired.add(edge.offer_payload_field_path);
       }
     }
     const requiredMapped = mappedRequired.size;
-
-    // #27: the state is judged on this card's own rows only. Required fields that
-    // live on other cards are checked per funnel path (requiredFieldGaps).
-    let state: LeadgenMappingState;
-    if (edges.length === 0) state = "selected";
-    else if (hasHardError) state = "invalid";
-    else if (ownIncomplete) state = "incomplete";
-    else state = "complete";
+    const state = ownRowsMappingState(edges.map((edge) => edge.mapping_completeness));
 
     availableOffers.push({
       offer_id: offerId,
@@ -885,6 +872,16 @@ export function rebuildDerivedIndexes(input: RebuildInput): RebuildResult {
   // Deterministic order: available offers by offer_id.
   availableOffers.sort((a, b) => a.offer_id - b.offer_id);
   return { answerMaps, availableOffers };
+}
+
+// #27: a card-offer's state from the card's OWN mapping-row statuses only.
+// Required fields that live on other cards are checked per funnel path
+// (requiredFieldGaps). Shared by every server writer of mapping_state.
+export function ownRowsMappingState(statuses: readonly string[]): LeadgenMappingState {
+  if (statuses.length === 0) return "selected";
+  if (statuses.some((s) => s === "type_mismatch" || s === "orphaned")) return "invalid";
+  if (statuses.some((s) => s !== "complete")) return "incomplete";
+  return "complete";
 }
 
 // ---------------------------------------------------------------------------

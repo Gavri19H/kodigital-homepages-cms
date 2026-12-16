@@ -1951,7 +1951,7 @@ describeDb("#27 — required fields per auction path", () => {
   function addPartner(
     sdb: SqliteDb,
     name: string,
-    o: { schemaJson?: string | null; status?: "active" | "paused" | "archived"; placements?: number } = {},
+    o: { schemaJson?: string | null; status?: "active" | "paused" | "archived"; placements?: number; callsProviderApi?: 0 | 1 } = {},
   ): Partner {
     const publicId = mintPublicId("offer");
     sdb
@@ -1961,11 +1961,11 @@ describeDb("#27 — required fields per auction path", () => {
             calls_provider_api, bid_source, request_execution_mode, static_bid_currency, banner_url_template,
             static_fallback_banner_url, request_method, endpoint_production, endpoint_staging,
             cap_enabled, cap_amount, cap_timezone, cap_count_by, status)
-         VALUES (?, ?, ?, 'quote_funnel', 'life', 's2s_postback', 'cpc', 1, 'response', 'server', 'USD', NULL,
+         VALUES (?, ?, ?, 'quote_funnel', 'life', 's2s_postback', 'cpc', ?, 'response', 'server', 'USD', NULL,
                  'https://static.example/click', 'POST', 'https://provider.example/quote', 'https://staging.provider.example/quote',
                  1, 100, 'UTC', 'clicks', ?)`,
       )
-      .run(publicId, name, `Prov ${publicId.slice(-4)}`, o.status ?? "active");
+      .run(publicId, name, `Prov ${publicId.slice(-4)}`, o.callsProviderApi ?? 1, o.status ?? "active");
     const offer = sdb.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(publicId) as { id: number };
     let schemaId: number | null = null;
     const schemaPublicId = mintPublicId("payload_schema_version");
@@ -2246,6 +2246,66 @@ describeDb("#27 — required fields per auction path", () => {
     expect(orphaned.length, JSON.stringify(v.blocks)).toBe(1);
     expect(orphaned[0]!.section_id).toBe(shared.public_id);
     expect(orphaned[0]!.fields).toEqual(["gone.field"]);
+  });
+
+  it("p. the SAME card with an orphaned row on two funnels -> exactly ONE block for it", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb, ["Second funnel"]);
+    const p = addPartner(sdb, "NextInsure");
+    const shared = seedSection(sdb);
+    const card = seedSection(sdb);
+    selectOn(sdb, card, p, [{ path: "gone.field" }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [card.id]);
+    await putCards(env, q.funnels[1]!.variant, [card.id]);
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status).toBe(409);
+    const v = await getVerdict(env, q.quotePublicId);
+    expect(v.blocks.map((b) => [b.section_id, b.code, b.fields]), JSON.stringify(v.blocks)).toEqual([[card.public_id, "orphaned_provider_fields", ["gone.field"]]]);
+  });
+
+  it("q. a static partner (calls_provider_api = 0) in the auction, its field asked nowhere -> no row (the engine never sends it a lead)", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const staticOne = addPartner(sdb, "StaticOne", { callsProviderApi: 0 });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: staticOne }]));
+
+    expect(reqProblems((await getVerdict(env, q.quotePublicId)).problems)).toEqual([]);
+  });
+
+  it("r. the auction-path check throws on a variant save -> the save still succeeds (best effort, warning logged); the activation gate stays fail-closed", async () => {
+    const { sdb, env, store } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    const variant = q.funnels[0]!.variant;
+    linkAuction(sdb, variant, addAuction(sdb, [{ partner: p }]));
+    // Only the #27 partner read fails (its own SQL), so everything else in the save runs as usual.
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    const boom = vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => {
+      if (sql.includes("o.calls_provider_api = 1")) throw new Error("boom");
+      return realPrepare(sql);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await putCards(env, variant, [c1.id]); // asserts the save's 200
+      expect(warn.mock.calls.some((c) => c[0] === "leadgen preflight: auction path check skipped")).toBe(true);
+      const stored = JSON.parse(String(store.get(`lg-preflight:v2:${variant}`))) as Verdict;
+      expect(reqProblems(stored.problems)).toEqual([]);
+      // the gate never treats an unknown result as a pass (fail-closed: it errors instead of activating)
+      const gate = await admin.request(`${API}/quotes/${q.quotePublicId}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: "s27r" }), env);
+      expect(gate.status).toBe(500);
+    } finally {
+      warn.mockRestore();
+      boom.mockRestore();
+    }
   });
 
   it("h. two funnels on one auction, only one missing the field -> exactly one error, naming that funnel", async () => {
