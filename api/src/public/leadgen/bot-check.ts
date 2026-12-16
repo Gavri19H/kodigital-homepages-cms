@@ -66,7 +66,8 @@ export async function readBotScore(
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": readEnvSecret(env, "RECAPTCHA_API_KEY") ?? "" },
         body: JSON.stringify({ event: { token, siteKey, expectedAction: "results" } }),
-        signal: AbortSignal.timeout(1000),
+        // Manager decision (#284 review): 300 ms, the J6 results-wait budget; slower = unknown.
+        signal: AbortSignal.timeout(300),
       },
     );
     if (!res.ok) return undefined;

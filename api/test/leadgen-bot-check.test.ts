@@ -597,7 +597,7 @@ const read = (env: Env, funnel: { bot_check?: unknown } = ON, cookie: string | n
 const KEY_ENV = KEYS as unknown as Env;
 
 describe("C1-4 readBotScore", () => {
-  it("C1-4a a valid answer returns 0.3 (request: POST, header login, event body, 1 s timeout)", async () => {
+  it("C1-4a a valid answer returns 0.3 (request: POST, header login, event body, 300 ms timeout)", async () => {
     const net = stubNet();
     expect(await read(KEY_ENV)).toBe(0.3);
     expect(net.google).toHaveLength(1);
@@ -663,14 +663,16 @@ describe("C1-4 readBotScore", () => {
     await expect(read(KEY_ENV)).resolves.toBeUndefined();
   });
 
-  it("C1-4j a 3 s answer is undefined in under 1.2 s", async () => {
+  it("C1-4j a 3 s answer is undefined after the 300 ms budget (under 0.5 s)", async () => {
     vi.stubGlobal("fetch", (_u: unknown, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
       const t = setTimeout(() => resolve(ok(assessment())), 3000);
       init?.signal?.addEventListener("abort", () => { clearTimeout(t); reject(init.signal!.reason); });
     }));
     const t0 = Date.now();
     expect(await read(KEY_ENV)).toBeUndefined();
-    expect(Date.now() - t0).toBeLessThan(1200);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(250);
+    expect(took).toBeLessThan(500);
   });
 
   it("C1-4k a score outside 0..1, or not a number, is undefined (1.5, -0.1, \"0.5\", null); 0 and 1 are fine", async () => {
@@ -739,7 +741,7 @@ async function startAttempt(f: Fixture, session: string): Promise<Attempt> {
   return (await res.json()) as Attempt;
 }
 
-async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string; answers?: Json } = {}): Promise<{ res: Response; reply: Reply; drain: () => Promise<void> }> {
+async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string; answers?: Json; tamper?: boolean; status?: number } = {}): Promise<{ res: Response; reply: Reply; drain: () => Promise<void> }> {
   const config = (await (await app.request(`${TENANT_ORIGIN}/lg/config/${f.variant.public_id}`, {}, f.env)).json()) as { section_order_hash: string };
   const promises: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => promises.push(Promise.resolve(p).catch(() => undefined)), passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -751,7 +753,7 @@ async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string
         funnel_variant_id: f.variant.public_id,
         funnel_attempt_id: attempt.funnel_attempt_id,
         section_order_hash: config.section_order_hash,
-        signed_config_token: attempt.signed_config_token,
+        signed_config_token: attempt.signed_config_token + (opts.tamper ? "x" : ""),
         session_id: attempt.session_id,
         page_view_id: "pv-1",
         answers: opts.answers ?? {},
@@ -761,7 +763,7 @@ async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string
     f.env,
     ctx,
   );
-  expect(res.status, await res.clone().text()).toBe(200);
+  expect(res.status, await res.clone().text()).toBe(opts.status ?? 200);
   const reply = (await res.clone().json()) as Reply;
   return { res, reply, drain: async () => { await Promise.all(promises); await Promise.all(promises); } };
 }
@@ -883,6 +885,14 @@ describeDb("C1-5 route: Bucket by bot score", () => {
 });
 
 describeDb("C1-6 old database (no bot_score column)", () => {
+  it("C1-5g a tampered request (422) on a switched-on funnel still clears ko_rc once Google was asked", async () => {
+    const f = await bucketed({ on: true });
+    stubNet(() => ok(assessment({ score: 0.3 })));
+    const { res } = await postAuction(f, await startAttempt(f, "s-g"), { cookie: `ko_sid=s-g; ko_rc=${TOKEN}`, tamper: true, status: 422 });
+    expect(((await res.clone().json()) as { traffic_quality_flag?: string }).traffic_quality_flag).toBe("tampered");
+    expect(res.headers.get("set-cookie") ?? "").toMatch(CLEARED);
+  });
+
   it("C1-6 a known score still writes the result row through the existing retry", async () => {
     const f = await bucketed({ on: true });
     runSql(f.sdb, "ALTER TABLE leadgen_auction_result_log DROP COLUMN bot_score");

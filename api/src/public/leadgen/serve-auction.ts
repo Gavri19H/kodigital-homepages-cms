@@ -386,7 +386,10 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   const auction = await loadAuctionRow(env.DB, auctionId);
   if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
   // #13: the Bot score check runs alongside the reads below (never rejects; undefined = unknown).
-  const botScore = readBotScore(c.env, resolved.funnel, c.req.header("Cookie") ?? null, new URL(c.req.url).hostname);
+  // Only when the switch is on and a token came in (clearBotToken set); otherwise no work at all.
+  const botScore = clearBotToken !== undefined
+    ? readBotScore(c.env, resolved.funnel, c.req.header("Cookie") ?? null, new URL(c.req.url).hostname)
+    : undefined;
 
   // The signed anti-tamper binding + the UNTRUSTED raw answers. session_id /
   // page_view_id are the POSTed values (04 §4.2 — session_id is v2
@@ -424,7 +427,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   const clicked = await loadClickedOffers(env.DB, funnelAttemptId);
   const presentOnlyOfferId = await loadPresentOnlyOfferId(env.DB, funnelAttemptId);
   const requestContext = buildRequestContext(c);
-  const score = await botScore;
+  const score = botScore === undefined ? undefined : await botScore;
   if (score !== undefined) requestContext["bot_score"] = score;
   // Send-only Offers (0068, T8 / D2): the visitor's traffic quality, computed
   // EXACTLY as the click route computes it (runtime-routes.ts /lg/lc): the CF
