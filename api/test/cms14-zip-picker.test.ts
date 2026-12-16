@@ -231,7 +231,7 @@ it("D2 allow: a stored pick from another screen stays selected; a key nobody has
   const stored = withMaps(zipNode, { ...on, fills: { city: "addr_city", state: "gone_field", zip: "addr_zip" } });
   const ui = open({ components: [stored] });
   ui.select("q_zip");
-  expect(ui.fill("city").querySelectorAll("option").find(o => o.selected)!.value).toBe("addr_city");
+  expect(ui.fill("city").querySelectorAll("option").find(o => (o as unknown as { selected: boolean }).selected)!.value).toBe("addr_city");
   expect(ui.options("state").find(o => o[0] === "gone_field")![1]).toBe("gone_field (missing)");
   // City already holds addr_city, so State sees it, named, and cannot pick it
   expect(ui.options("state").find(o => o[0] === "addr_city")).toEqual(["addr_city", "Where do you live? — City — already filled by City", true]);

@@ -95,7 +95,7 @@ async function visit(setting: number | undefined) {
   });
   const window = Object.assign(new EventTarget(), {
     location: new URL("https://example.test/lg/target"), crypto: webcrypto, history: { replaceState() {}, pushState() {} },
-  }) as EventTarget & { __LG_ENGINE__?: { getAnswers(): Record<string, unknown> } };
+  }) as EventTarget & { location: URL; __LG_ENGINE__?: { getAnswers(): Record<string, unknown> } };
   const sandbox = createContext({
     window, document, location: window.location, crypto: webcrypto, navigator: { userAgent: "test", language: "en" },
     Node: { TEXT_NODE: 3 }, Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode, HTMLSelectElement: MiniNode,
