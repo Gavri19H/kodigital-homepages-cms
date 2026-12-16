@@ -83,8 +83,12 @@ describe("empty admin registries", () => {
     // With empty registries the unified list includes the seeded traffic split.
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
     ["offers", "775c403dd38f261aafe4e5b4acada6f7e0c93b62d357fe92448777a06cfeff13"],
-    ["auction", "156f246164e2134a591bd3c36f1c5d447bbb12468639db1c70b7df665f05f32e"],
-    [auctionPath, "2f56ca1cdcd770e684a9f57d270c36f2e7e5832fe8c895bbd1589a250a91a008"],
+    // #11 (C7): both auction pages share LG_AUCTIONS_STYLES, whose price-column rule changed
+    // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
+    // The editor also lost the moved Settings fields, Type and the manual card mode, gained
+    // "When a card is clicked", "Who goes where", the share summary, the share page and the new rule form.
+    ["auction", "988882de5f00500ea527d1271d3d8f73f4fe970787e938c304d2e498162d3c18"],
+    [auctionPath, "62b1b318b7d5823f5e31f49444891749112d31c5f4e6fd7a660ac407fe4fdb32"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -297,31 +301,30 @@ async function auctionEditor() {
   const start = script.lastIndexOf("(function () {", script.indexOf(marker));
   const end = script.indexOf("\n}());", start) + "\n}());".length;
   runInNewContext(script.slice(start, end), ctx);
-  return { ...ctx, winner: doc.getElementById("lg-a-winner")!, save: doc.getElementById("lg-a-save")! };
+  return { ...ctx, winner: doc.getElementById("lg-a-winner"), save: doc.getElementById("lg-a-save")! };
 }
 
-it("offers and saves only built-in winner logic for an auction with old Split settings", async () => {
+// #11 (C3/C7): who wins moved to each Bucket share; Settings no longer has a
+// winner field and its save sends no winner_logic.
+it("Settings has no winner field (#11) and its save leaves winner logic and old Split settings as stored", async () => {
   l8.register();
   const oldSettings = JSON.stringify({ oldOffer: 100 });
   db.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE public_id = ?")
     .run("split_pct", oldSettings, auctionId);
   const editor = await auctionEditor();
-  expect(editor.winner.querySelectorAll("option").map(el => el.value)).toEqual(["highest_bid", "average_bid", "sum_bids"]);
-  expect(editor.winner.value).toBe("average_bid");
+  expect(editor.winner).toBeNull();
   expect(editor.document.querySelector("[data-dyn-winner]")).toBeNull();
   expect(await page("auction")).toContain('<td data-column="Winner">average bid</td>');
-  editor.winner.value = "sum_bids";
-  editor.winner.fire("change");
   editor.save.click();
   await vi.waitFor(() => expect(editor.document.getElementById("lg-auction-ok")!.textContent).toBe("Settings saved."));
   const [url, init] = editor.fetch.mock.calls[0]!;
   expect([url, init.method]).toEqual(["/api/admin/leadgen/auctions/" + auctionId, "PATCH"]);
   const payload = JSON.parse(String(init.body));
-  expect(payload.winner_logic).toBe("sum_bids");
+  expect(payload).not.toHaveProperty("winner_logic");
   expect(payload).not.toHaveProperty("dyn_winner_logic");
   expect(payload).not.toHaveProperty("dyn_settings_json");
   expect(db.prepare("SELECT winner_logic, dyn_winner_logic, dyn_settings_json FROM leadgen_auctions WHERE public_id = ?").get(auctionId))
-    .toEqual({ winner_logic: "sum_bids", dyn_winner_logic: "split_pct", dyn_settings_json: oldSettings });
+    .toEqual({ winner_logic: "average_bid", dyn_winner_logic: "split_pct", dyn_settings_json: oldSettings });
 });
 
 it("appends registered progress radios and runs their controls and script on the existing frame picker", () => {

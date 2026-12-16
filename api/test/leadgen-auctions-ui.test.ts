@@ -235,14 +235,14 @@ describeDb("leadgen auction list page (§9.5)", () => {
 // --- New page ----------------------------------------------------------------
 
 describeDb("leadgen new-auction page", () => {
-  it("renders the create form (name + quote picker + type) + submit script", async () => {
+  it("renders the create form (name + quote picker, no Type since #11) + submit script", async () => {
     const { env } = newHarness();
     await createQuote(env);
     const html = await getHtml(env, "/admin/leadgen/auction/new");
     expect(html).toContain('id="lg-auction-new-form"');
     expect(html).toContain('id="lg-a-quote"'); // quote attribution picker
     expect(html).toContain("Life Quote"); // the quote option
-    expect(html).toContain('id="lg-a-type"'); // static/dynamic
+    expect(html).not.toContain('id="lg-a-type"'); // #11 (K2): the type follows the offers
   });
 });
 
@@ -275,28 +275,19 @@ describeDb("leadgen auction editor page (§9.5)", () => {
     expect(html).toContain('id="lg-a-save"');
   });
 
-  it("Settings: floor label = '% of top bid' + %-suffix for percentage_of_max", async () => {
-    const { html } = await seedEditorAuction({ floorType: "percentage_of_max" });
-    expect(html).toContain("Floor (% of top bid)");
-    expect(html).toContain("Floor (minimum bid)"); // both labels present (JS switches)
-    // the % suffix is shown, the currency prefix is hidden
-    expect(html).toContain("data-floor-suffix>%");
-    expect(html).toContain("data-floor-prefix hidden>");
-  });
-
-  it("Settings: floor label = 'minimum bid' + currency prefix for absolute_bid", async () => {
+  // #11: the floor (and who wins, how many cards) moved to each Bucket share's
+  // page (test/leadgen-11-admin-api.test.ts "the share page …").
+  it("Settings: no floor fields since #11, a note says where they went", async () => {
     const { html } = await seedEditorAuction({ floorType: "absolute_bid" });
-    // the currency prefix is shown, the % suffix is hidden
-    expect(html).toContain("data-floor-prefix>$");
-    expect(html).toContain("data-floor-suffix hidden>");
-    expect(html).toContain("data-floor-label-abs>"); // abs label active (not hidden)
-    expect(html).toContain("data-floor-label-pct hidden>"); // pct label hidden
+    expect(html).not.toContain("Floor (% of top bid)");
+    expect(html).not.toContain("data-floor-prefix");
+    expect(html).not.toContain('id="lg-a-floor-type"');
+    expect(html).toContain("Who wins and how many cards show is set per Bucket share, in Who goes where.");
   });
 
-  it("Settings: shows the mixed_payout_warn banner for a mixed participating set", async () => {
+  it("Settings: the mixed-payout warning left Settings for the share page (#11)", async () => {
     const { html } = await seedEditorAuction({ mixed: true });
-    expect(html).toContain("data-mixed-payout-warn");
-    expect(html).toContain("absolute_bid"); // the recommendation
+    expect(html).not.toContain("data-mixed-payout-warn");
   });
 
   it("Settings: NO mixed_payout_warn banner for a single-payout-type set", async () => {
@@ -325,9 +316,9 @@ describeDb("leadgen auction editor page (§9.5)", () => {
     expect(html).toContain("data-rule-carrier-field"); // carrier_match for carrier rules
   });
 
-  it("Banner: manual + automatic modes with the canonical Carrier field map", async () => {
+  it("Banner: automatic only since #11 (K6), with the canonical Carrier field map", async () => {
     const { html } = await seedEditorAuction();
-    expect(html).toContain('data-banner-panel="manual"');
+    expect(html).not.toContain('data-banner-panel="manual"');
     expect(html).toContain('data-banner-panel="automatic"');
     // the automatic map exposes canonical Carrier fields only
     expect(html).toContain('data-fieldmap-key="carrier_name"');
@@ -608,10 +599,11 @@ describeDb("leadgen auction editor — Rules: waterfalls + share of traffic (006
     expect(html).toContain('<span data-rule-share>30% of traffic</span>');
   });
 
-  it("the builder offers the waterfall action, a share field and a tier template listing the participating offers", async () => {
+  // #11: "Share of traffic (%)" left the rule form (shares split traffic).
+  it("the builder offers the waterfall action and a tier template listing the participating offers (no share field since #11)", async () => {
     const { html } = await editorWithWaterfall();
-    expect(html).toContain('<option value="waterfall">Waterfall — offer tiers</option>');
-    expect(html).toContain('id="lg-r-share"');
+    expect(html).toContain('data-insp-option="waterfall" aria-pressed="false">Waterfall</button>');
+    expect(html).not.toContain('id="lg-r-share"');
     expect(html).toContain("data-rule-waterfall-field hidden");
     const template = html.split('<template id="lg-r-tier-template">')[1]?.split("</template>")[0] ?? "";
     for (const name of ["Fundera - Tier 1", "AmONE - Tier 2", "Fora - Tier 3", "Honest &lt;Loans&gt; - OW"]) expect(template).toContain(name);
@@ -890,9 +882,9 @@ describeDb("auction Add-a-rule form — offers by name, Tier-level, readable rul
     expect(html).not.toContain('id="lg-r-target-offer" type="number"');
   });
 
-  it("Rule level offers Tier-level with the auction's offers to tick", async () => {
+  it("Applies to offers A group of offers with the auction's offers to tick", async () => {
     const { html, ids } = await editor();
-    expect(html).toContain('<option value="tier">Tier-level (a group of offers)</option>');
+    expect(html).toContain('data-insp-option="tier" aria-pressed="false">A group of offers</button>');
     expect(html).toContain(`<input type="checkbox" data-tier-group-offer value="${ids.fora}" /> Fora - Tier 3`);
   });
 
@@ -915,8 +907,9 @@ describeDb("auction Add-a-rule form — offers by name, Tier-level, readable rul
     expect(html).toContain("<span data-rule-then>THEN <strong>show only these offers, together</strong></span>");
     expect(html).not.toMatch(/THEN <strong>(include_only|exclude|allow_list|block_list)<\/strong>/);
     expect(html).toContain("<h3>Rules — IF/THEN for offers, tiers and carriers</h3>");
-    expect(html).toContain('<option value="include_only">Show only</option><option value="exclude">Hide</option>');
-    expect(html).toContain("<input type=\"checkbox\" id=\"lg-r-strictly\" /> Overrides other rules</label>");
+    // #11: the form's Then is chips (Allow list / Block list are gone)
+    expect(html).toContain('data-insp-option="include_only" aria-pressed="true">Show only</button><button type="button" class="btn btn-sm btn-secondary" data-insp-option="exclude" aria-pressed="false">Hide</button>');
+    expect(html).toContain('<input type="checkbox" role="switch" id="lg-r-strictly" /> Overrides other rules</label>');
     expect(html).not.toContain("> strictly_override</label>");
   });
 

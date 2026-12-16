@@ -21,8 +21,18 @@
 import { conditionsHash } from "../../leadgen/auction-rules";
 import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
-import { resolveAuctionRow, validateConditions } from "./auctions-handlers";
-import type { LeadgenRuleConditionGroup, LeadgenRuleConditions } from "./db-types";
+import {
+  buildShareSettings,
+  checkFkExists,
+  defaultShareSettings,
+  insertShareStatement,
+  NOTHING_LEFT_NEEDS_CLICK_HIDE,
+  resolveAuctionRow,
+  SHARE_SETTING_KEYS,
+  validateConditions,
+} from "./auctions-handlers";
+import type { LeadgenAuctionRow, LeadgenRuleConditionGroup, LeadgenRuleConditions } from "./db-types";
+import type { AuctionShareSettings } from "../../leadgen/auction-buckets";
 import { questionRuleFields, VISITOR_RULE_FIELDS } from "./rule-fields";
 
 const MAX_SHARES = 10;
@@ -45,13 +55,38 @@ interface BucketRow {
   updated_at: number;
 }
 
-interface ShareRow {
+type ShareRow = {
   id: number;
   public_id: string;
   bucket_id: number;
   name: string;
   share_pct: number;
   position: number;
+} & AuctionShareSettings;
+
+// #11: the share columns every read selects (its settings included, 0097).
+const SHARE_COLUMNS = ["id", "public_id", "bucket_id", "name", "share_pct", "position", ...SHARE_SETTING_KEYS];
+
+function shareSettingsOf(row: ShareRow): AuctionShareSettings {
+  return {
+    timeout_ms: Number(row.timeout_ms),
+    winner_logic: row.winner_logic,
+    floor_type: row.floor_type,
+    floor_value: Number(row.floor_value),
+    floor_counts: row.floor_counts,
+    mixed_payout_warn: Number(row.mixed_payout_warn) === 0 ? 0 : 1,
+    multi_offer: row.multi_offer,
+    surface_static_bid_offers: Number(row.surface_static_bid_offers) === 0 ? 0 : 1,
+    show_at_most: Number(row.show_at_most),
+    per_offer_at_most: Number(row.per_offer_at_most),
+    backfill: row.backfill,
+    backfill_trigger: row.backfill_trigger,
+    backfill_source_offer_id: row.backfill_source_offer_id === null || row.backfill_source_offer_id === undefined ? null : Number(row.backfill_source_offer_id),
+  };
+}
+
+function sameSettings(a: AuctionShareSettings, b: AuctionShareSettings): boolean {
+  return SHARE_SETTING_KEYS.every((k) => a[k] === b[k]);
 }
 
 export interface AuctionShareApi {
@@ -64,6 +99,10 @@ export interface AuctionShareApi {
   // Visitors placed in this share since the Bucket's last edit (its current
   // revision): the "taking turns" count.
   visitors_since_edit: number;
+  // #11: who wins and how many cards show, for this share.
+  settings: AuctionShareSettings;
+  // The share runs a waterfall (the Bucket edit summary says "· waterfall").
+  has_waterfall: boolean;
 }
 
 export interface AuctionBucketApi {
@@ -111,14 +150,16 @@ async function readBuckets(db: D1Database, auctionId: number, view?: "conditions
     bucketQuery,
     db
       .prepare(
-        `SELECT s.id, s.public_id, s.bucket_id, s.name, s.share_pct, s.position
+        `SELECT ${SHARE_COLUMNS.map((c) => `s.${c}`).join(", ")}
            FROM leadgen_auction_bucket_shares s JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
           WHERE b.auction_id = ? AND b.deleted_at IS NULL AND s.deleted_at IS NULL
           ORDER BY s.position ASC, s.id ASC`,
       )
       .bind(auctionId),
     db
-      .prepare("SELECT share_id, COUNT(*) AS n FROM leadgen_auction_rules WHERE auction_id = ? AND share_id IS NOT NULL GROUP BY share_id")
+      .prepare(
+        "SELECT share_id, COUNT(*) AS n, MAX(action = 'waterfall') AS waterfall FROM leadgen_auction_rules WHERE auction_id = ? AND share_id IS NOT NULL GROUP BY share_id",
+      )
       .bind(auctionId),
     db
       .prepare(
@@ -131,7 +172,11 @@ async function readBuckets(db: D1Database, auctionId: number, view?: "conditions
       .bind(auctionId),
   ]);
   const ruleCount = new Map<number, number>();
-  for (const r of (ruleRes?.results ?? []) as Array<{ share_id: number; n: number }>) ruleCount.set(r.share_id, Number(r.n) || 0);
+  const waterfall = new Set<number>();
+  for (const r of (ruleRes?.results ?? []) as Array<{ share_id: number; n: number; waterfall: number }>) {
+    ruleCount.set(r.share_id, Number(r.n) || 0);
+    if (Number(r.waterfall) === 1) waterfall.add(r.share_id);
+  }
   const visitors = new Map<number, number>();
   for (const t of (turnRes?.results ?? []) as Array<{ share_id: number; visitors: number }>) visitors.set(t.share_id, Number(t.visitors) || 0);
   const sharesByBucket = new Map<number, AuctionShareApi[]>();
@@ -145,6 +190,8 @@ async function readBuckets(db: D1Database, auctionId: number, view?: "conditions
       position: s.position,
       rule_count: ruleCount.get(s.id) ?? 0,
       visitors_since_edit: visitors.get(s.id) ?? 0,
+      settings: shareSettingsOf(s),
+      has_waterfall: waterfall.has(s.id),
     });
     sharesByBucket.set(s.bucket_id, list);
   }
@@ -180,6 +227,54 @@ interface ShareInput {
   public_id: string | null; // an existing share (PATCH) or null (new)
   name: string;
   share_pct: number;
+  settings: unknown; // as sent (undefined: keep, or for a new share copy the first)
+}
+
+export const LAST_BUCKET_ERROR = "The last Bucket catches everyone else, so it can't have conditions, be paused or be removed.";
+
+// #11 (C2): the Buckets in order, as they would be after a change. The last
+// one catches everyone else: no conditions, turned on, and there is one.
+function lastBucketError(list: ReadonlyArray<{ conditions_json: string; enabled: number | boolean }>): string | null {
+  const last = list[list.length - 1];
+  if (last === undefined) return LAST_BUCKET_ERROR;
+  return parseStoredConditions(last.conditions_json).groups.length > 0 || !last.enabled ? LAST_BUCKET_ERROR : null;
+}
+
+function lastBucketRefused(c: AdminContext): Response {
+  return c.json({ error: LAST_BUCKET_ERROR, fields: { bucket: LAST_BUCKET_ERROR } }, 400);
+}
+
+// #11 (C1): each share's settings, in list order. A share sent with settings
+// merges them over its own (or, for a new share, over the first share's); a
+// new share sent without copies the first ("+ Add share"). The first share of
+// a new Bucket starts from the create defaults (K8).
+async function resolveShareSettings(
+  db: D1Database,
+  auction: LeadgenAuctionRow,
+  shares: ShareInput[],
+  stored: ReadonlyMap<string, AuctionShareSettings>,
+  firstStored: AuctionShareSettings | null,
+  errors: FieldErrors,
+): Promise<AuctionShareSettings[]> {
+  const out: AuctionShareSettings[] = [];
+  shares.forEach((share, i) => {
+    const own = share.public_id !== null ? stored.get(share.public_id) : undefined;
+    const base = own ?? (i === 0 ? firstStored ?? defaultShareSettings() : out[0]!);
+    const { errors: settingErrors, value } = buildShareSettings(share.settings, base);
+    for (const [key, message] of Object.entries(settingErrors)) errors[`shares[${i}].${key}`] = message;
+    if (value.backfill_trigger === "on_nothing_left" && auction.click_behavior !== "new_tab_hide" && settingErrors["backfill_trigger"] === undefined) {
+      errors[`shares[${i}].backfill_trigger`] = NOTHING_LEFT_NEEDS_CLICK_HIDE;
+    }
+    out.push(value);
+  });
+  const sources = new Set(out.map((s) => s.backfill_source_offer_id).filter((id): id is number => id !== null));
+  for (const id of sources) {
+    if (!(await checkFkExists(db, "leadgen_offers", id))) {
+      const i = out.findIndex((s) => s.backfill_source_offer_id === id);
+      errors[`shares[${i}].backfill_source_offer_id`] = `offer ${id} does not exist`;
+    }
+  }
+  return out;
 }
 
 function validateName(raw: unknown, field: string, label: string, errors: FieldErrors): string | null {
@@ -236,7 +331,7 @@ function validateShares(raw: unknown, errors: FieldErrors): ShareInput[] | null 
     }
     if (name === null || sharePct === null) continue;
     totalBp += bpOf(sharePct);
-    out.push({ public_id: publicId, name, share_pct: sharePct });
+    out.push({ public_id: publicId, name, share_pct: sharePct, settings: rec["settings"] });
   }
   if (Object.keys(errors).some((k) => k.startsWith("shares"))) return null;
   if (totalBp !== 10000) {
@@ -434,18 +529,26 @@ export async function createAuctionBucketHandler(c: AdminContext): Promise<Respo
     if (t === null) errors["enabled"] = "enabled must be a boolean";
     else enabled = t;
   }
-  const shares =
-    body["shares"] === undefined ? [{ public_id: null, name: "Share A", share_pct: 100 }] : validateShares(body["shares"], errors);
+  const shares: ShareInput[] | null =
+    body["shares"] === undefined ? [{ public_id: null, name: "Share A", share_pct: 100, settings: undefined }] : validateShares(body["shares"], errors);
   if (shares !== null && shares.some((s) => s.public_id !== null)) errors["shares"] = "A new Bucket's shares are new.";
+  const settings = shares === null ? [] : await resolveShareSettings(db, auction, shares, new Map(), null, errors);
   if (Object.keys(errors).length > 0 || name === null || shares === null) {
     return c.json({ error: "Validation failed", fields: errors }, 400);
   }
 
-  const last = await db
-    .prepare("SELECT MAX(position) AS p FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL")
-    .bind(auction.id)
-    .first<{ p: number | null }>();
-  const position = (last?.p ?? 0) + 1;
+  // #11 (C2): the last Bucket catches everyone else, so a new Bucket goes just
+  // above it (it stays last); the first Bucket of an Auction is that last one.
+  const live = (
+    await db
+      .prepare("SELECT id, position, conditions_json, enabled FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC")
+      .bind(auction.id)
+      .all<{ id: number; position: number; conditions_json: string; enabled: number }>()
+  ).results ?? [];
+  const lastLive = live[live.length - 1];
+  const newRow = { conditions_json: JSON.stringify(conditions), enabled: enabled ? 1 : 0 };
+  if (lastBucketError(lastLive === undefined ? [newRow] : [...live.slice(0, -1), newRow, lastLive]) !== null) return lastBucketRefused(c);
+  const position = lastLive === undefined ? 1 : lastLive.position;
   const bucketPublicId = mintPublicId("auction_bucket");
   const sharePublicIds = shares.map(() => mintPublicId("auction_share"));
   const now = nowSeconds();
@@ -459,12 +562,12 @@ export async function createAuctionBucketHandler(c: AdminContext): Promise<Respo
       )
       .bind(bucketPublicId, auction.id, name, JSON.stringify(conditions), conditionsHash(conditions), position, enabled ? 1 : 0, now, now),
     ...shares.map((s, i) =>
-      db
-        .prepare(
-          `INSERT INTO leadgen_auction_bucket_shares (public_id, bucket_id, name, share_pct, position, created_at)
-           SELECT ?, id, ?, ?, ?, ? FROM leadgen_auction_buckets WHERE public_id = ?`,
-        )
-        .bind(sharePublicIds[i], s.name, s.share_pct, i + 1, now, bucketPublicId),
+      insertShareStatement(
+        db,
+        { public_id: sharePublicIds[i]!, name: s.name, share_pct: s.share_pct, position: i + 1, settings: settings[i]! },
+        { public_id: bucketPublicId },
+        now,
+      ),
     ),
     // The first live Bucket of the Auction: its rules move into the first
     // share. Only share_id changes — every other rule value stays as it was.
@@ -478,10 +581,15 @@ export async function createAuctionBucketHandler(c: AdminContext): Promise<Respo
       )
       .bind(sharePublicIds[0], auction.id, auction.id, bucketPublicId),
   ];
+  // The last Bucket moves down one place (its position only: its revision and
+  // turn counts stay).
+  if (lastLive !== undefined) {
+    statements.push(db.prepare("UPDATE leadgen_auction_buckets SET position = ?, updated_at = ? WHERE id = ?").bind(lastLive.position + 1, now, lastLive.id));
+  }
   let moved = 0;
   try {
     const res = await db.batch(statements);
-    moved = Number(res[res.length - 1]?.meta?.changes ?? 0);
+    moved = Number(res[shares.length + 1]?.meta?.changes ?? 0);
   } catch {
     return c.json({ error: "Couldn't save. Nothing was changed. Try again." }, 500);
   }
@@ -536,13 +644,23 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
   const shares = body["shares"] !== undefined ? validateShares(body["shares"], errors) : null;
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
 
+  // #11 (C2): the last Bucket can't take conditions or be turned off.
+  const siblings = (
+    await db
+      .prepare("SELECT id, conditions_json, enabled FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC")
+      .bind(auction.id)
+      .all<{ id: number; conditions_json: string; enabled: number }>()
+  ).results ?? [];
+  const after = siblings.map((b) => (b.id === bucket.id ? { conditions_json: conditionsJson, enabled } : b));
+  if (lastBucketError(after) !== null) return lastBucketRefused(c);
+
   const now = nowSeconds();
   const statements: D1PreparedStatement[] = [];
   let sharesChanged = false;
   if (shares !== null) {
     const current = ((
       await db
-        .prepare("SELECT id, public_id, bucket_id, name, share_pct, position FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL")
+        .prepare(`SELECT ${SHARE_COLUMNS.join(", ")} FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC`)
         .bind(bucket.id)
         .all<ShareRow>()
     ).results ?? []) as ShareRow[];
@@ -552,6 +670,9 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
         return c.json({ error: "Validation failed", fields: { shares: "A listed share is not part of this Bucket." } }, 400);
       }
     }
+    const storedSettings = new Map(current.map((s) => [s.public_id, shareSettingsOf(s)]));
+    const settings = await resolveShareSettings(db, auction, shares, storedSettings, current[0] ? shareSettingsOf(current[0]) : null, errors);
+    if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     const kept = new Set(shares.map((s) => s.public_id).filter((id): id is string => id !== null));
     for (const s of current) {
       if (!kept.has(s.public_id)) {
@@ -560,22 +681,22 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
       }
     }
     shares.forEach((s, i) => {
+      const next = settings[i]!;
       if (s.public_id === null) {
         sharesChanged = true;
         statements.push(
-          db
-            .prepare("INSERT INTO leadgen_auction_bucket_shares (public_id, bucket_id, name, share_pct, position, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind(mintPublicId("auction_share"), bucket.id, s.name, s.share_pct, i + 1, now),
+          insertShareStatement(db, { public_id: mintPublicId("auction_share"), name: s.name, share_pct: s.share_pct, position: i + 1, settings: next }, { id: bucket.id }, now),
         );
         return;
       }
       const old = byPublic.get(s.public_id)!;
       if (bpOf(Number(old.share_pct)) !== bpOf(s.share_pct)) sharesChanged = true;
-      if (old.name !== s.name || bpOf(Number(old.share_pct)) !== bpOf(s.share_pct) || old.position !== i + 1) {
+      // A settings-only change keeps the turn count (no revision bump).
+      if (old.name !== s.name || bpOf(Number(old.share_pct)) !== bpOf(s.share_pct) || old.position !== i + 1 || !sameSettings(shareSettingsOf(old), next)) {
         statements.push(
           db
-            .prepare("UPDATE leadgen_auction_bucket_shares SET name = ?, share_pct = ?, position = ? WHERE id = ?")
-            .bind(s.name, s.share_pct, i + 1, old.id),
+            .prepare(`UPDATE leadgen_auction_bucket_shares SET name = ?, share_pct = ?, position = ?, ${SHARE_SETTING_KEYS.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`)
+            .bind(s.name, s.share_pct, i + 1, ...SHARE_SETTING_KEYS.map((k) => next[k]), old.id),
         );
       }
     });
@@ -621,6 +742,13 @@ export async function orderAuctionBucketsHandler(c: AdminContext): Promise<Respo
   ) {
     return c.json({ error: "Validation failed", fields: { order: "List every Bucket of this Auction once, in the new order." } }, 400);
   }
+  // #11 (C2): the Bucket that ends up last must catch everyone else.
+  const byId = new Map(live.map((b) => [b.public_id, b]));
+  const ordered = (order as string[]).map((id) => {
+    const b = byId.get(id)!;
+    return { conditions_json: JSON.stringify(b.conditions_json), enabled: b.enabled };
+  });
+  if (lastBucketError(ordered) !== null) return lastBucketRefused(c);
   const now = nowSeconds();
   const statements = (order as string[]).map((id, i) =>
     db
@@ -645,6 +773,15 @@ export async function deleteAuctionBucketHandler(c: AdminContext): Promise<Respo
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const bucket = await resolveBucketRow(db, auction.id, c.req.param("bucket_id") ?? "");
   if (bucket === null) return c.json({ error: "Not Found" }, 404);
+  // #11 (C2): the last Bucket can't be removed, nor can a Bucket whose removal
+  // would leave a Bucket with conditions (or turned off) last.
+  const remaining = (
+    await db
+      .prepare("SELECT conditions_json, enabled FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY position ASC, id ASC")
+      .bind(auction.id, bucket.id)
+      .all<{ conditions_json: string; enabled: number }>()
+  ).results ?? [];
+  if (lastBucketError(remaining) !== null) return lastBucketRefused(c);
   const now = nowSeconds();
   try {
     await db.batch([

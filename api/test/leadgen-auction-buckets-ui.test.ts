@@ -100,7 +100,9 @@ const LEADGEN_MIGRATIONS = [
   "0057_leadgen_offer_test_verdict.sql",
   "0062_leadgen_auction_waterfalls.sql",
   "0063_leadgen_auction_tier_rules.sql",
+  "0066_leadgen_redirect_after_shown.sql",
   "0084_leadgen_auction_buckets.sql", // F27: Buckets, shares, rules.share_id
+  "0097_leadgen_auction_share_settings.sql", // #11: share settings, click_behavior, "Everyone else"
 ] as const;
 
 function createLeadgenDb(DatabaseSync: DatabaseSyncCtor): SqliteDb {
@@ -171,7 +173,11 @@ async function seedAuction(): Promise<Seeded> {
   const quoteRes = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: "Loans Quote", activity: "quote_funnel", verticals: ["life"] }), env);
   const quote = (await quoteRes.json()) as { id: number };
   const auctionRes = await admin.request(`${API}/auctions`, jsonInit("POST", { auction_name: "Business loans", quote_id: quote.id, auction_type: "dynamic" }), env);
-  const auction = (await auctionRes.json()) as { public_id: string };
+  const auction = (await auctionRes.json()) as { public_id: string; id: number };
+  // #11 (C2): a new auction comes with "Everyone else". These tests start from
+  // an auction with no Buckets (one made before #11), so it is removed here.
+  sdb.prepare("DELETE FROM leadgen_auction_bucket_shares WHERE bucket_id IN (SELECT id FROM leadgen_auction_buckets WHERE auction_id = ?)").run(auction.id);
+  sdb.prepare("DELETE FROM leadgen_auction_buckets WHERE auction_id = ?").run(auction.id);
   const named = (name: string): { offer_id: number; placement_id: number } => {
     const offerPublic = mintPublicId("offer");
     sdb
@@ -254,7 +260,7 @@ describeDb("F27 Rules tab — an Auction without Buckets (empty state)", () => {
     expect(panel).toContain("data-buckets-empty");
     expect(panel).toContain("<strong>No Buckets yet</strong>");
     expect(panel).toContain(
-      "This Auction runs its rules below for every visitor, as today. Add a Bucket to place visitors by their answers. Its rules will move into the Bucket's first share.",
+      "Add a Bucket with no conditions: it catches every visitor, and its share sets who wins and how many cards show. This Auction's rules move into that share.",
     );
     expect(panel).toContain(">+ Add first bucket</button>");
     expect(panel).not.toContain("data-buckets-list");
@@ -286,7 +292,7 @@ describeDb("F27 Rules tab — an Auction without Buckets (empty state)", () => {
   it("?tab=rules opens the Rules tab; an unknown tab falls back to Settings", async () => {
     const s = await seedAuction();
     const rules = await getHtml(s.env, `${s.editPath}?tab=rules`);
-    expect(rules).toContain('<button type="button" class="lg-atab active" data-tab="rules">Rules</button>');
+    expect(rules).toContain('<button type="button" class="lg-atab active" data-tab="rules">Who goes where</button>');
     expect(rules).toContain('<div class="lg-apanel active" data-panel="rules">');
     expect(rules).toContain('<div class="lg-apanel" data-panel="settings">');
     const bogus = await getHtml(s.env, `${s.editPath}?tab=nope`);
@@ -306,7 +312,8 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     expect(rule.status).toBe(201);
     // The first Bucket has no conditions; the Auction's rule moves into its share.
     const catchAll = await addBucket(s, { name: "Everyone else" });
-    // The second one has conditions and two shares; it goes LAST.
+    // #11 (C2): the second one has conditions and two shares; it goes ABOVE
+    // the catch-all, which stays last.
     const qualified = await addBucket(s, {
       name: "Qualified",
       conditions_json: OS_IS_IOS,
@@ -315,7 +322,7 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     return { s, catchAll, qualified };
   }
 
-  it("lists each Bucket: number, name, On, IF sentence, share bar and one line per share with Open rules", async () => {
+  it("lists each Bucket: number, name, On, IF sentence, share bar and one line per share with Open", async () => {
     const { s, catchAll, qualified } = await seedTwoBuckets();
     s.sdb.prepare("INSERT INTO leadgen_auction_share_turns (share_id, bucket_revision, visitors) VALUES (?, 1, 12)").run(qualified.shares[0]!.id);
     const html = await getHtml(s.env, `${s.editPath}?tab=rules`);
@@ -324,25 +331,28 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     expect(panel).toContain("data-buckets-list");
     expect(panel).toContain("<h3>Buckets</h3>");
     expect(panel).toContain("After the funnel is finished, each visitor goes to the first Bucket their answers match. Inside a Bucket, visitors take turns between its shares.");
-    // Admin order: the catch-all first, then Qualified
-    expect(panel.indexOf(`data-bucket-row="${catchAll.public_id}"`)).toBeLessThan(panel.indexOf(`data-bucket-row="${qualified.public_id}"`));
-    expect(panel).toContain('<span class="lg-bk-num">1</span><strong class="lg-bk-name">Everyone else</strong><span class="badge badge-published" data-bucket-state="on">On</span>');
-    expect(panel).toContain('<span class="lg-bk-num">2</span><strong class="lg-bk-name">Qualified</strong>');
-    expect(panel).toContain("No conditions: every visitor.");
+    // Admin order (#11): Qualified first, the catch-all always last
+    expect(panel.indexOf(`data-bucket-row="${qualified.public_id}"`)).toBeLessThan(panel.indexOf(`data-bucket-row="${catchAll.public_id}"`));
+    expect(panel).toContain('<span class="lg-bk-num">2</span><strong class="lg-bk-name">Everyone else</strong><span class="badge badge-published" data-bucket-state="on">On</span>');
+    expect(panel).toContain('<span class="lg-bk-num">1</span><strong class="lg-bk-name">Qualified</strong>');
+    expect(panel).toContain("Everyone else · always last · no conditions");
     expect(panel).toContain("IF: Matches when OS is &quot;iOS&quot;.");
     // the bar and the share lines
     expect(panel).toContain('<span class="lg-bk-c0" style="width:50%" title="Share A · 50%">Share A · 50%</span><span class="lg-bk-c1" style="width:50%" title="Share B · 50%">Share B · 50%</span>');
+    // #11: each share line carries its summary (settings + rules)
     expect(panel).toContain(
-      'Share A<span class="lg-bk-wide"> · 50% · 0 rules</span> · <b>12</b> visitors<span class="lg-bk-wide"> since last edit</span>',
+      'Share A<span class="lg-bk-wide"> · 50% · <span data-share-summary>Highest bid · 10% floor · winner only · 5 cards, 3 per offer · 0 rules</span></span> · <b>12</b> visitors<span class="lg-bk-wide"> since last edit</span>',
     );
     // the moved rule sits in the catch-all's share
-    expect(panel).toContain('Share A<span class="lg-bk-wide"> · 100% · 1 rule</span> · <b>0</b> visitors');
-    expect(panel).toContain(`href="${s.editPath}?share=${qualified.shares[1]!.public_id}" data-open-share-rules="${qualified.shares[1]!.public_id}">Open rules</a>`);
-    // actions: ↑ off on the first, ↓ off on the last
+    expect(panel).toContain('Share A<span class="lg-bk-wide"> · 100% · <span data-share-summary>Highest bid · 10% floor · winner only · 5 cards, 3 per offer · 1 rule</span></span> · <b>0</b> visitors');
+    expect(panel).toContain(`href="${s.editPath}?share=${qualified.shares[1]!.public_id}" data-open-share-rules="${qualified.shares[1]!.public_id}">Open</a>`);
+    // actions: nothing can move past the last Bucket, which can't be moved, turned off or deleted
     expect(panel).toContain(`data-bucket-edit="${catchAll.public_id}">Edit<span class="lg-bk-wide">&nbsp;bucket</span></button>`);
-    expect(panel).toMatch(new RegExp(`data-bucket-move="up" data-bucket-id="${catchAll.public_id}" aria-label="Move Everyone else up" disabled>`));
+    expect(panel).toMatch(new RegExp(`data-bucket-move="up" data-bucket-id="${qualified.public_id}" aria-label="Move Qualified up" disabled>`));
     expect(panel).toMatch(new RegExp(`data-bucket-move="down" data-bucket-id="${qualified.public_id}" aria-label="Move Qualified down" disabled>`));
-    expect(panel).toMatch(new RegExp(`data-bucket-move="down" data-bucket-id="${catchAll.public_id}" aria-label="Move Everyone else down">`));
+    expect(panel).not.toContain(`data-bucket-id="${catchAll.public_id}"`);
+    expect(panel).not.toContain(`data-bucket-toggle="${catchAll.public_id}"`);
+    expect(panel).not.toContain(`data-bucket-delete="${catchAll.public_id}"`);
     expect(panel).toContain(`data-bucket-toggle="${qualified.public_id}" data-bucket-enabled="1">Turn off</button>`);
     expect(panel).toContain(`data-bucket-delete="${qualified.public_id}" data-bucket-name="Qualified">Delete</button>`);
     expect(panel).toContain(">+ Add bucket</button>");
@@ -357,38 +367,41 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     expect(html).toContain("Its shares and their rules stop running.");
   });
 
-  it("warns about a catch-all above other Buckets and about no catch-all at the end; both go once fixed", async () => {
+  // #11 (C2): the last Bucket always catches everyone else, so "no catch-all
+  // at the end" can only come from older data; a Bucket with no conditions
+  // above others is still allowed and still warned about.
+  it("warns about a Bucket with no conditions above others; an older auction with no catch-all at the end is warned about too", async () => {
     const { s, catchAll, qualified } = await seedTwoBuckets();
-    const before = rulesPanel(await getHtml(s.env, s.editPath));
     const unreachable = "This Bucket has no conditions, so no Bucket below it can ever be reached. Move it to the end of the list.";
     const noCatchAll = "Visitors who match no Bucket get this Auction with no rules. To give them rules, add a last Bucket with no conditions.";
-    expect(before.split(unreachable)).toHaveLength(2); // exactly once…
-    // …inside the catch-all's own row
-    expect(between(before, `data-bucket-row="${catchAll.public_id}"`, `data-bucket-row="${qualified.public_id}"`)).toContain(unreachable);
-    expect(before).toContain(`data-bucket-warning="no-catch-all">${noCatchAll}</p>`);
-
-    const order = await admin.request(`${API}/auctions/${s.auctionPub}/buckets/order`, jsonInit("PUT", { order: [qualified.public_id, catchAll.public_id] }), s.env);
-    expect(order.status).toBe(200);
+    const before = rulesPanel(await getHtml(s.env, s.editPath));
+    expect(before).not.toContain(unreachable);
+    expect(before).not.toContain(noCatchAll);
+    const open = await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${qualified.public_id}`, jsonInit("PATCH", { conditions_json: { groups: [] } }), s.env);
+    expect(open.status).toBe(200);
     const after = rulesPanel(await getHtml(s.env, s.editPath));
-    expect(after).not.toContain(unreachable);
-    expect(after).not.toContain(noCatchAll);
-    expect(after).toContain("No conditions: every visitor who didn't match a Bucket above.");
+    expect(after.split(unreachable)).toHaveLength(2); // exactly once…
+    expect(between(after, `data-bucket-row="${qualified.public_id}"`, `data-bucket-row="${catchAll.public_id}"`)).toContain(unreachable);
+    s.sdb.prepare("UPDATE leadgen_auction_buckets SET conditions_json = ? WHERE public_id = ?").run(JSON.stringify(OS_IS_IOS), catchAll.public_id);
+    expect(rulesPanel(await getHtml(s.env, s.editPath))).toContain(`data-bucket-warning="no-catch-all">${noCatchAll}</p>`);
   });
 
   it("a turned-off Bucket shows Off / Turn on and is skipped by the warnings; rules outside the Buckets get a note", async () => {
-    const { s, catchAll } = await seedTwoBuckets();
-    const off = await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${catchAll.public_id}`, jsonInit("PATCH", { enabled: false }), s.env);
+    const { s, catchAll, qualified } = await seedTwoBuckets();
+    // #11 (C2): the last Bucket can't be turned off; Qualified can
+    expect((await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${catchAll.public_id}`, jsonInit("PATCH", { enabled: false }), s.env)).status).toBe(400);
+    const off = await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${qualified.public_id}`, jsonInit("PATCH", { enabled: false }), s.env);
     expect(off.status).toBe(200);
     // a rule left in no share (e.g. from before the first Bucket)
     s.sdb
       .prepare("INSERT INTO leadgen_auction_rules (public_id, auction_id, rule_level, action, conditions_json, conditions_hash, priority, enabled) SELECT ?, id, 'offer', 'exclude', '{\"groups\":[]}', '', 100, 1 FROM leadgen_auctions WHERE public_id = ?")
       .run(mintPublicId("auction_rule"), s.auctionPub);
     const panel = rulesPanel(await getHtml(s.env, s.editPath));
-    expect(panel).toContain(`<div class="lg-bk-row lg-bk-off" data-bucket-row="${catchAll.public_id}">`);
+    expect(panel).toContain(`<div class="lg-bk-row lg-bk-off" data-bucket-row="${qualified.public_id}">`);
     expect(panel).toContain('<span class="badge badge-draft" data-bucket-state="off">Off</span>');
-    expect(panel).toContain(`data-bucket-toggle="${catchAll.public_id}" data-bucket-enabled="0">Turn on</button>`);
-    expect(panel).not.toContain('data-bucket-warning="unreachable"'); // it is off
-    expect(panel).toContain('data-bucket-warning="no-catch-all"'); // Qualified is the last one on
+    expect(panel).toContain(`data-bucket-toggle="${qualified.public_id}" data-bucket-enabled="0">Turn on</button>`);
+    expect(panel).not.toContain('data-bucket-warning="unreachable"');
+    expect(panel).not.toContain('data-bucket-warning="no-catch-all"'); // the catch-all is last and on
     expect(panel).toContain("1 rule of this Auction sits outside its Buckets. It doesn't run while the Auction has Buckets.");
   });
 
@@ -396,7 +409,7 @@ describeDb("F27 Rules tab — the Buckets list", () => {
     const { s } = await seedTwoBuckets();
     const html = await getHtml(s.env, s.editPath);
     const form = between(html, 'id="lg-bk-form"', "data-bk-note>") + between(html, "data-bk-note>", "</p>");
-    expect(form).toContain('<p class="lg-bk-crumb">Rules › <b data-bk-form-title>Add bucket</b></p>');
+    expect(form).toContain('<p class="lg-bk-crumb">Who goes where › <b data-bk-form-title>Add bucket</b></p>');
     expect(form).toContain('<label class="form-label" for="lg-bk-name">Bucket name</label>');
     expect(form).toContain("IF the visitor's answers match (all of these)");
     expect(form).toContain('id="lg-bk-cond-mount"');
@@ -445,13 +458,14 @@ describeDb("F27 Rules tab — a share's rules (?share=)", () => {
     expect(wf.status, await wf.clone().text()).toBe(201);
 
     const html = await getHtml(s.env, `${s.editPath}?share=${shareA.public_id}`);
-    expect(html).toContain('<button type="button" class="lg-atab active" data-tab="rules">Rules</button>');
+    expect(html).toContain('<button type="button" class="lg-atab active" data-tab="rules">Who goes where</button>');
     expect(html).toContain('<div class="lg-apanel active" data-panel="rules">');
     expect(html).toContain(`data-share-id="${shareA.public_id}"`);
     const panel = rulesPanel(html);
-    expect(panel).toContain(`<a href="${s.editPath}?tab=rules">Rules</a> › Qualified › <b>Share A · 50%</b>`);
-    expect(panel).toContain("<h3>Rules for Share A</h3>");
-    expect(panel).toContain("These run only for visitors in this share. They work exactly like the Auction's rules today.");
+    // #11: the crumb, then the share's settings card, then its rules
+    expect(panel).toContain(`<a href="${s.editPath}?tab=rules">Who goes where</a> › Qualified › <b>Share A (50%)</b>`);
+    expect(panel.indexOf("data-share-settings")).toBeLessThan(panel.indexOf("<h3>Rules</h3>"));
+    expect(panel).toContain("These run only for visitors in this share.");
     // today's rules list, for this share only: the waterfall covers the whole share
     expect(panel).toContain("<span data-rule-share>whole share</span>");
     expect(panel).not.toContain("data-waterfall-coverage");
@@ -459,15 +473,14 @@ describeDb("F27 Rules tab — a share's rules (?share=)", () => {
     expect(panel).not.toContain("hide this offer"); // the other share's rule is not listed
     expect(panel).toContain('id="lg-a-share-add-rule">+ Add a rule</button>');
     expect(panel).toContain(`href="${s.editPath}?tab=rules" data-back-to-buckets>&#8592; Back to Buckets</a>`);
-    // the rule form opens from "+ Add a rule"; its share box hides for a
-    // waterfall here, and its help says why
+    // the rule form opens from "+ Add a rule"; #11: it has no share of
+    // traffic box at all (shares split traffic); the waterfall help says why
     expect(panel).toContain('<div class="card" id="lg-a-rule-builder" hidden>');
-    expect(panel).toContain('<div class="form-group" data-rule-share-field>');
+    expect(panel).not.toContain("data-rule-share-field");
     expect(panel).toContain("Inside a share, a waterfall covers the whole share, because the split is set on the shares.");
-    expect(html).toContain("setHidden('[data-rule-share-field]', isWaterfall && shareId !== '');");
-    // "+ Add a rule" posts into this share; a waterfall here sends no share of traffic
+    // "+ Add a rule" posts into this share
     expect(html).toContain("if (shareId !== '' && !editing) { payload.share_id = shareId; }");
-    expect(html).toContain("if (shareId !== '' && payload.action === 'waterfall') { delete payload.traffic_share_pct; }");
+    expect(html).not.toContain("traffic_share_pct: share");
     // no Buckets list in this view
     expect(panel).not.toContain("data-buckets-list");
     expect(panel).not.toContain('id="lg-bk-form"');
@@ -493,16 +506,17 @@ describeDb("F27 Simulator — Bucket and share pickers, and where the run was pl
   it("offers 'Automatic: first match' + each Bucket, and 'Automatic: next in turn' + the chosen Bucket's shares", async () => {
     const s = await seedAuction();
     await s.post("/rules", { action: "waterfall", traffic_share_pct: 50, tiers: [[s.offers.fundera]] });
-    const first = await addBucket(s, { name: "Qualified", conditions_json: OS_IS_IOS, shares: [{ name: "Share A", share_pct: 50 }, { name: "Share B", share_pct: 50 }] });
+    // #11 (C2): the catch-all comes first and stays last; Qualified goes above it
     const second = await addBucket(s, { name: "Everyone else" });
-    await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${second.public_id}`, jsonInit("PATCH", { enabled: false }), s.env);
+    const first = await addBucket(s, { name: "Qualified", conditions_json: OS_IS_IOS, shares: [{ name: "Share A", share_pct: 50 }, { name: "Share B", share_pct: 50 }] });
+    await admin.request(`${API}/auctions/${s.auctionPub}/buckets/${first.public_id}`, jsonInit("PATCH", { enabled: false }), s.env);
     const html = await getHtml(s.env, `${s.editPath}?tab=simulator`);
     expect(html).toContain('<div class="lg-apanel active" data-panel="simulator">');
     const sim = simulatorPanel(html);
     expect(sim).toContain('<select id="lg-sim-bucket" class="form-select" data-sim-bucket>');
     expect(sim).toContain('<option value="">Automatic: first match</option>');
-    expect(sim).toContain(`<option value="${first.public_id}">Qualified</option>`);
-    expect(sim).toContain(`<option value="${second.public_id}">Everyone else (turned off)</option>`);
+    expect(sim).toContain(`<option value="${first.public_id}">Qualified (turned off)</option>`);
+    expect(sim).toContain(`<option value="${second.public_id}">Everyone else</option>`);
     expect(sim).toContain('<select id="lg-sim-share" class="form-select" data-sim-share disabled>');
     expect(sim).toContain('<option value="">Automatic: next in turn</option>');
     expect(sim).toContain("You can also force a Bucket and share, to test a path that isn't next in turn.");
@@ -562,13 +576,12 @@ describeDb("F27 — Bucket and share names render escaped everywhere", () => {
       expect(html).not.toContain("<img src=x");
     }
     expect(list).toContain('<strong class="lg-bk-name">&lt;img src=x onerror=1&gt;</strong>');
-    expect(list).toContain('data-bucket-name="&lt;img src=x onerror=1&gt;"');
+    // #11: the only Bucket is the last one, so it has no Delete (and no data-bucket-name)
     expect(list).toContain("&lt;img src=x onerror=1&gt; share · 100%");
     expect(list).toContain(`<option value="${bucket.public_id}">&lt;img src=x onerror=1&gt;</option>`);
     // the JSON blob the script reads can't close its tag
     expect(between(list, 'id="lg-bk-data">', "</script>")).toContain("\\u003cimg src=x onerror=1>");
-    expect(shareView).toContain("› &lt;img src=x onerror=1&gt; › <b>&lt;img src=x onerror=1&gt; share · 100%</b>");
-    expect(shareView).toContain("<h3>Rules for &lt;img src=x onerror=1&gt; share</h3>");
+    expect(shareView).toContain("› &lt;img src=x onerror=1&gt; › <b>&lt;img src=x onerror=1&gt; share (100%)</b>");
     // the script writes names with textContent only
     expect(list).toContain("opt.textContent = shares[i].name + ' \\u00b7 ' + simPct(shares[i].share_pct) + '%';");
     expect(list).toContain("bkSpan.appendChild(document.createTextNode(bkLines[bli]));");
