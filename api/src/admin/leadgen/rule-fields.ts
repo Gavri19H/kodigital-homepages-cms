@@ -21,8 +21,8 @@ import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/component
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders, type DynRuleFieldProvider } from "../../public/leadgen/dynamic/registry";
 
-import { VISITOR_RULE_FIELDS, type RuleBuilderField } from "./rule-fields-visitor";
-export { VISITOR_RULE_FIELDS, type RuleBuilderChoice, type RuleBuilderField } from "./rule-fields-visitor";
+import { SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS, type RuleBuilderField } from "./rule-fields-visitor";
+export { SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS, type RuleBuilderChoice, type RuleBuilderField } from "./rule-fields-visitor";
 
 interface SectionRow {
   id: number;
@@ -167,9 +167,9 @@ function ownerQuery(db: D1Database, kind: keyof typeof ID_SQL, param: string): D
 // The questions, then the visitor facts — minus a fact whose key a question
 // already answers (an answered `state` IS the rule's state: the engine lets
 // the declared answer win), so the dropdown never lists the same key twice.
-function withVisitorFacts(questions: RuleBuilderField[]): RuleBuilderField[] {
+function withVisitorFacts(questions: RuleBuilderField[], facts: readonly RuleBuilderField[] = VISITOR_RULE_FIELDS): RuleBuilderField[] {
   const asked = new Set(questions.map((q) => q.internal_field));
-  return [...questions, ...VISITOR_RULE_FIELDS.filter((f) => !asked.has(f.internal_field))];
+  return [...questions, ...facts.filter((f) => !asked.has(f.internal_field))];
 }
 
 // GET /variants/:id/rule-fields — the Funnel eligibility pop-up's fields.
@@ -190,5 +190,5 @@ export async function auctionRuleFieldsHandler(c: AdminContext): Promise<Respons
     .bind(auction.id)
     .all<{ id: number }>();
   const questions = questionRuleFields(await sectionsForVariants(c.env.DB, (variants.results ?? []).map((v: { id: number }) => v.id)));
-  return c.json({ fields: withVisitorFacts(questions) });
+  return c.json({ fields: withVisitorFacts(questions, SERVER_VISITOR_RULE_FIELDS) });
 }

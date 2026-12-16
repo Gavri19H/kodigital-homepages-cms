@@ -678,6 +678,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction"><option value="">— none —</option></select>
           <a id="lg-auction-rules" hidden>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
+        <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-funnel-bot-check" /> Check visitors for bots (Google reCAPTCHA)</label><span class="form-help">Off by default. When on, this funnel loads Google reCAPTCHA after the page is ready and gives each visitor a Bot score that auction rules and Buckets can use.</span></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
     </div>
@@ -721,7 +722,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       </div>
     </div>
   </div>
-  <script type="application/json" id="lg-board-data">{"quote_public_id":"lgq_00000000000000000000000041","activity":"quote_funnel","vertical":null,"default_funnel_id":null,"shared_page_id":null,"shared_sections":[],"shared_slots":[],"funnels":[{"public_id":"lgf_00000000000000000000000051","id":51,"name":"Funnel A","display_order":51,"is_default":false,"active_variant_public_id":"lgn_00000000000000000000000061","arms":1,"frame_template_id":null,"settings":{"variant_public_id":"lgn_00000000000000000000000061","lander_enabled":false,"lander_headline":"","lander_subheadline":"","lander_hero_media_url":"","funnel_design_id":"default","auction_id":null,"meta_pixel_id":""},"pages_tag":"\"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\"","pages":[]}],"sections":[],"templates":[{"id":"centered","label":"Centered card"},{"id":"header-footer","label":"Site header + footer"},{"id":"header-cta","label":"Header + call CTA"},{"id":"full-background","label":"Full background"},{"id":"white-trust","label":"White + trust bar"},{"id":"minimal","label":"Minimal"}]}</script>
+  <script type="application/json" id="lg-board-data">{"quote_public_id":"lgq_00000000000000000000000041","activity":"quote_funnel","vertical":null,"default_funnel_id":null,"shared_page_id":null,"shared_sections":[],"shared_slots":[],"funnels":[{"public_id":"lgf_00000000000000000000000051","id":51,"name":"Funnel A","display_order":51,"is_default":false,"active_variant_public_id":"lgn_00000000000000000000000061","arms":1,"frame_template_id":null,"settings":{"variant_public_id":"lgn_00000000000000000000000061","lander_enabled":false,"lander_headline":"","lander_subheadline":"","lander_hero_media_url":"","funnel_design_id":"default","auction_id":null,"meta_pixel_id":"","bot_check":false},"pages_tag":"\"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\"","pages":[]}],"sections":[],"templates":[{"id":"centered","label":"Centered card"},{"id":"header-footer","label":"Site header + footer"},{"id":"header-cta","label":"Header + call CTA"},{"id":"full-background","label":"Full background"},{"id":"white-trust","label":"White + trust bar"},{"id":"minimal","label":"Minimal"}]}</script>
 </div>
   <div class="lg-qpanel" data-panel="templates">
   <style>
@@ -11185,7 +11186,8 @@ if (!document.getElementById('toast-animations')) {
       updateAuctionRulesLink(auc);
     }
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
-    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', fields: collectFunnelSettings(), saved: s };
+    var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, fields: collectFunnelSettings(), saved: s };
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (save) { save.disabled = false; }
     show(fsettingsEl);
@@ -11265,6 +11267,9 @@ if (!document.getElementById('toast-animations')) {
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\s+|\s+$/g, '') : opened.pixel;
     var pixelChanged = draft !== opened.pixel && nextPixel !== opened.pixel;
+    var bc = fsById('lg-funnel-bot-check');
+    var nextBot = bc ? bc.checked : opened.bot;
+    var botChanged = nextBot !== opened.bot;
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
       showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
     }
@@ -11277,14 +11282,14 @@ if (!document.getElementById('toast-animations')) {
     checked.then(function (question) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
-      if (question && !window.confirm(question)) { px.value = opened.pixel; return; }
+      if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = false; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
         if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged) { closeFunnelSettings(); return; }
+      if (!variantChanged && !pixelChanged && !botChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
       var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
@@ -11293,11 +11298,12 @@ if (!document.getElementById('toast-animations')) {
         opened.fields = fields;
       }) : Promise.resolve();
       return put.then(function () {
-        if (!pixelChanged) { return; }
-        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: nextPixel === '' ? null : nextPixel }).then(function (res) {
+        if (!pixelChanged && !botChanged) { return; }
+        // Only what changed is sent (JSON drops the undefined one).
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined }).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
-          opened.pixel = nextPixel;
-          opened.saved.meta_pixel_id = nextPixel;
+          if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
+          if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
         });
       }).then(function () {
         hide(dialog);

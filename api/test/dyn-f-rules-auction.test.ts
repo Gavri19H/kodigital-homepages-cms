@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { resolveAuctionRow } from "../src/admin/leadgen/auctions-handlers";
-import { questionRuleFields, VISITOR_RULE_FIELDS, type RuleBuilderField } from "../src/admin/leadgen/rule-fields";
+import { questionRuleFields, SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS, type RuleBuilderField } from "../src/admin/leadgen/rule-fields";
 import type { LeadgenWinnerLogic } from "../src/admin/leadgen/db-types";
 import { evaluateDependencies } from "../src/leadgen/dependencies";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -115,9 +115,9 @@ describe("quote-scoped rule fields and auction settings", () => {
     const legacy = [question, ...VISITOR_RULE_FIELDS.filter((f) => f.internal_field !== "state")];
     const variantPath = `/variants/${variant}/rule-fields`;
     const auctionPath = `/auctions/${auction.id}/rule-fields`;
-    for (const path of [variantPath, auctionPath]) {
-      expect(await (await request("GET", path)).text()).toBe(JSON.stringify({ fields: legacy }));
-    }
+    const botScoreField = SERVER_VISITOR_RULE_FIELDS.at(-1)!;
+    expect(await (await request("GET", variantPath)).text()).toBe(JSON.stringify({ fields: legacy }));
+    expect(await (await request("GET", auctionPath)).text()).toBe(JSON.stringify({ fields: [...legacy, botScoreField] }));
     expect(questionRuleFields([section])).toEqual([question]);
 
     const customer: RuleBuilderField = { internal_field: "dyn:l10:customer", label: "Email is already a customer", group: "visitor" };
@@ -129,7 +129,7 @@ describe("quote-scoped rule fields and auction settings", () => {
     } });
     registerDynRuleFieldProvider({ lane: "l1", fields: async () => [total] });
     expect(await (await request("GET", variantPath)).text()).toBe(JSON.stringify({ fields: [...legacy, customer, total] }));
-    expect(await (await request("GET", auctionPath)).text()).toBe(JSON.stringify({ fields: legacy }));
+    expect(await (await request("GET", auctionPath)).text()).toBe(JSON.stringify({ fields: [...legacy, botScoreField] }));
     expect(await questionRuleFields([section], { db: bindings.DB, quoteId })).toEqual([question, customer, total]);
   });
 
@@ -140,7 +140,7 @@ describe("quote-scoped rule fields and auction settings", () => {
     ]);
     registerDynRuleFieldProvider({ lane: "l1", fields });
     const path = "/auctions/" + auction.public_id + "/rule-fields";
-    expect(await json("GET", path)).toEqual({ fields: VISITOR_RULE_FIELDS });
+    expect(await json("GET", path)).toEqual({ fields: SERVER_VISITOR_RULE_FIELDS });
     for (const id of [18, 19]) {
       sqlite.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (?, ?, 'Consumer', 'quote_funnel', '[]')")
         .run(id, mintPublicId("quote"));
@@ -149,7 +149,7 @@ describe("quote-scoped rule fields and auction settings", () => {
       sqlite.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, auction_id) VALUES (?, ?, ?)")
         .run(mintPublicId("funnel_variant"), id, auction.id);
     }
-    expect(await json("GET", path)).toEqual({ fields: VISITOR_RULE_FIELDS });
+    expect(await json("GET", path)).toEqual({ fields: SERVER_VISITOR_RULE_FIELDS });
     expect(fields).not.toHaveBeenCalled();
   });
 

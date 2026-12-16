@@ -26,6 +26,7 @@ import { readEnvSecret, type Env } from "../../env";
 import { D1Timing, elapsedMs, sessionReadDb, timingNow } from "../../db/read-session";
 import type { PublicSiteVariables } from "../middleware";
 import { readCookie } from "../listicle/experiment-pick";
+import { BOT_TOKEN_COOKIE, botCheckSiteKey, readBotScore } from "./bot-check";
 import { usesDynamic } from "./dynamic/registry";
 import { buildPublicConfig } from "./config-dto";
 import { getFunnelDesign } from "./designs/registry";
@@ -65,8 +66,10 @@ type PublicContext = Context<{ Bindings: Env; Variables: PublicSiteVariables }>;
 // admin Test tool / a simulate opt-in).
 const RUNTIME_ENVIRONMENT: LeadgenEnvironment = "production";
 
-function jsonNoStore(payload: unknown, status: number): Response {
-  return new Response(JSON.stringify(payload), { status, headers: leadgenNoStoreHeaders() });
+function jsonNoStore(payload: unknown, status: number, setCookie?: string): Response {
+  const headers = leadgenNoStoreHeaders();
+  if (setCookie !== undefined) headers.append("Set-Cookie", setCookie);
+  return new Response(JSON.stringify(payload), { status, headers });
 }
 
 function asString(value: unknown): string {
@@ -370,12 +373,20 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   // a cross-tenant config oracle).
   const resolved = await resolveActivatedFunnelByVariant(env, siteContext.siteId, variantId);
   if (resolved === null) return jsonNoStore({ error: "Not Found" }, 404);
+  // #13: a reCAPTCHA token is used once. On a switched-on funnel every reply
+  // below clears the cookie it came in; a switched-off funnel's replies are unchanged.
+  const clearBotToken =
+    botCheckSiteKey(c.env, resolved.funnel) !== null && readCookie(c.req.header("Cookie") ?? null, BOT_TOKEN_COOKIE) !== ""
+      ? `${BOT_TOKEN_COOKIE}=; Path=/lg/auction; Max-Age=0; SameSite=Strict${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`
+      : undefined;
 
   // The variant's auction config. No auction → nothing to run (200, empty).
   const auctionId = resolved.variant.auction_id;
-  if (auctionId === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200);
+  if (auctionId === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
   const auction = await loadAuctionRow(env.DB, auctionId);
-  if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200);
+  if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
+  // #13: the Bot score check runs alongside the reads below (never rejects; undefined = unknown).
+  const botScore = readBotScore(c.env, resolved.funnel, c.req.header("Cookie") ?? null, new URL(c.req.url).hostname);
 
   // The signed anti-tamper binding + the UNTRUSTED raw answers. session_id /
   // page_view_id are the POSTed values (04 §4.2 — session_id is v2
@@ -413,6 +424,8 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   const clicked = await loadClickedOffers(env.DB, funnelAttemptId);
   const presentOnlyOfferId = await loadPresentOnlyOfferId(env.DB, funnelAttemptId);
   const requestContext = buildRequestContext(c);
+  const score = await botScore;
+  if (score !== undefined) requestContext["bot_score"] = score;
   // Send-only Offers (0068, T8 / D2): the visitor's traffic quality, computed
   // EXACTLY as the click route computes it (runtime-routes.ts /lg/lc): the CF
   // edge signals, the User-Agent, the cookies (ko_internal=1) and the request
@@ -462,7 +475,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
 
   // RED LINE 2: a tampered binding is 422 + tampered flag, NO writes.
   if (result.status === "tampered") {
-    return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422);
+    return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422, clearBotToken);
   }
 
   let bannersHtml = result.banners_html;
@@ -550,6 +563,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   // runs to here (everything after is the reply itself and after-response
   // work); partner_ms is the slowest partner's answer.
   if (result.result_log_row !== null) {
+    if (score !== undefined) result.result_log_row.bot_score = score;
     try {
       let partnerMs: number | null = null;
       for (const row of result.provider_log_rows) {
@@ -699,5 +713,6 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
       ...(result.redirect_after !== undefined ? { redirect_after: result.redirect_after } : {}),
     },
     200,
+    clearBotToken,
   );
 }
