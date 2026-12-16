@@ -45,8 +45,8 @@ export function previewRequestBody(opts: {
   // The preview handler uses picture_editor to select the V2 renderer for
   // placement, pinning and motion too, even on screens without an image.
   var overrides = typeof opts.designOverrides === "string" ? opts.designOverrides : JSON.stringify(opts.designOverrides);
-  if ((typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"|"mobile"\s*:\s*"keep"|"(stick|button_look)"\s*:/.test(body.content_json))
-    || (overrides && /"verticalAlign"\s*:\s*"center"/.test(overrides))) {
+  if ((typeof body.content_json === "string" && /"type"\s*:\s*"ImageBlock"|"mobile"\s*:\s*"keep"|"(stick|button_look|exact_style)"\s*:/.test(body.content_json))
+    || (overrides && /"verticalAlign"\s*:\s*"center"|"exactStyle"\s*:/.test(overrides))) {
     body.picture_editor = true;
     if (opts.siteId) body.picture_site = opts.siteId;
   }

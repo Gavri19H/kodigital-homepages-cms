@@ -173,6 +173,9 @@ export const groups: DynOptionGroupDef[] = [
     previewMarkup(value, node, html) {
       const look = readChoiceLook(value, node, []);
       if (!look?.subtitles || !Array.isArray(node.choices)) return html;
+      // As in projectInSection, a vehicle question keeps the typed answers
+      // only for switching back. Even a matching ID belongs to another list.
+      if (typeof node.type === "string" && readVehicleSource(node.type, node.props)) return html;
       const subtitles = new Map<string, string>();
       for (const choice of node.choices) {
         if (isRecord(choice) && typeof choice.subtitle === "string" && choice.subtitle.trim()) {

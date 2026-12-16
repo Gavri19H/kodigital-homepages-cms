@@ -147,6 +147,7 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
             if (units.switch_look !== "hidden") {
                 var wrap = doc.createElement("div"), toggle = doc.createElement("span");
                 wrap.setAttribute("data-l2-choice-units", "");
+                if (host.hasAttribute("data-lg-exact")) toggle.setAttribute("data-lg-exact", host.getAttribute("data-lg-exact"));
                 toggle.setAttribute("data-l2-units", units.switch_look === "text_links" ? "text_links" : "");
                 wrap.appendChild(toggle);
                 ["a", "b"].forEach(function (unit) {

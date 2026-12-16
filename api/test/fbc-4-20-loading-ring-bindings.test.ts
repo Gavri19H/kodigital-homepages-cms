@@ -37,7 +37,7 @@ const fixtures = { LoadingSteps: loadingPart, Visual: ringPart };
 function valid(node: unknown) { expect(validateSectionContent({ components: [node] }).errors).toEqual([]); }
 function unexpected(id: string): never { throw new Error("Unexpected binder callback for " + id); }
 function drawn(controls: readonly CatalogueControl[]): string[] {
-  return controls.flatMap(c => c.items ? drawn(c.items) : c.t === "note" ? [] : [c.id]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c.id]), ...drawn(c.items ?? [])]);
 }
 function claims(bindings: Readonly<Record<string, Binding>>): string[] {
   return Object.entries(bindings).flatMap(([id, b]) => b.kind === "widget" ? [id, ...b.covers.filter(c => c !== id)] : [id]);

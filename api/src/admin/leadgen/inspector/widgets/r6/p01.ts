@@ -328,7 +328,7 @@ const fieldsScript = String.raw`
         slot.input.addEventListener('input', rememberAlt);
         slot.input.addEventListener('change', rememberAlt);
       } else if (use === 'question-label') {
-        slot.innerHTML = '<div class="studio-segmented lg-insp-chips" role="group" aria-label="Question label on the page">' +
+        slot.innerHTML = '<div class="studio-segmented lg-insp-chips" role="group" aria-label="Question label">' +
           '<button type="button" value="show" data-insp-option="Show above the answers">Show above the answers</button><button type="button" value="hidden" data-insp-option="Hide">Hide</button></div>';
         slot.buttons = Array.from(slot.querySelectorAll('button'));
         slot.buttons.forEach(function (button) { button.addEventListener('click', function () {
@@ -340,7 +340,7 @@ const fieldsScript = String.raw`
         slot.innerHTML = '<label class="lg-insp-toggle"><input type="checkbox" role="switch" data-insp-input></label>';
         slot.input = slot.querySelector('input');
         var label = slot.closest('[data-insp-control]').querySelector('.form-label');
-        slot.input.setAttribute('aria-label', label ? label.textContent : use === 'subtitles' ? 'Show each answer’s small line under its label' : (use === 'other' ? 'Add an "Other" answer that opens a longer list' :
+        slot.input.setAttribute('aria-label', label ? label.textContent : use === 'subtitles' ? 'Small line' : (use === 'other' ? 'Add an "Other" answer that opens a longer list' :
           'Keep "Only this answer" answers and "Other" last when shuffled'));
         if (use === 'other') slot.input.addEventListener('change', function () {
           // Repaint the Studio island on the new draft. Do not dispatch its native
@@ -896,6 +896,7 @@ const choiceUnitsCanvasScript = `
       wrap.setAttribute('data-l2-choice-units', '');
       wrap.style.cssText = 'display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)';
       var clip = doc.createElement('span');
+      if (el.hasAttribute("data-lg-exact")) clip.setAttribute("data-lg-exact", el.getAttribute("data-lg-exact"));
       clip.setAttribute('data-l2-units', linked ? 'text_links' : '');
       clip.style.cssText = linked ? 'white-space:nowrap' : 'display:inline-flex;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))';
       ['a', 'b'].forEach(function (position) {

@@ -1,3 +1,4 @@
+import { exactTextRole } from "../r6-p06/text-preview";
 import type { Context } from "hono";
 import { LEGAL_PAGE_TYPES } from "../../../../admin/pages-crud-handlers";
 import type { Env } from "../../../../env";
@@ -34,7 +35,7 @@ const disclosureMarkup = (words: string, text: string) =>
 
 // Rich legal copy (already the sanitized inline html): wrap each text pop-up's words in its disclosure, matching
 // words only inside text runs and outside the copy's own links, as the visitor pack does on the same markup.
-function richPreview(inner: string, links: readonly LegalLink[]): string {
+function richPreview(inner: string, links: readonly LegalLink[], exactLinks: boolean): string {
   const tokens = inner.split(/(<[^>]*>)/);
   const segments: { text: string; linked: boolean; token: number }[] = [];
   let depth = 0;
@@ -47,11 +48,12 @@ function richPreview(inner: string, links: readonly LegalLink[]): string {
   const matches = matchLegalWords(segments, links.map(link => sanitizeFrameInlineHtml(link.label)));
   for (const match of [...matches].reverse()) {
     const link = links[match.link]!;
-    if (link.to !== "text_popup") continue;
+    if (link.to !== "text_popup" && !exactLinks) continue;
     const segment = segments[match.segment]!;
     const words = sanitizeFrameInlineHtml(link.label);
     const text = tokens[segment.token]!;
-    tokens[segment.token] = text.slice(0, match.start) + disclosureMarkup(words, link.text) + text.slice(match.start + words.length);
+    const marked = link.to === "text_popup" ? disclosureMarkup(words, link.text) : `<span class="lg-legal-link">${words}</span>`;
+    tokens[segment.token] = text.slice(0, match.start) + marked + text.slice(match.start + words.length);
   }
   // The HTML parser closes an open <p> at <details>, which would split the paragraph on the canvas. A paragraph that
   // holds a disclosure is drawn as a block with a paragraph's own margins instead (same look, valid markup); the
@@ -101,7 +103,8 @@ export function register(): void {
     previewMarkup(value, node, html, preview) {
       const result = settings(value, node);
       if ("code" in result) return html;
-      const styled = !preview?.runtime && !!(result.link_colour || result.decoration);
+      const exactLinks = !!preview?.studio && !preview.runtime && exactTextRole(node, "part-legal", "link");
+      const styled = exactLinks || (!preview?.runtime && !!(result.link_colour || result.decoration));
       const links = result.links ?? [];
       if (!styled && !links.some(link => link.to === "text_popup")) return html;
       const raw = legalRaw(node);
@@ -110,7 +113,7 @@ export function register(): void {
       if (!inner) return html;
       const { start, end } = inner;
       if (node.type === "LegalNote" && hasLegalMarkup(raw) && html.slice(start, end) === sanitizeFrameInlineHtml(raw)) {
-        return html.slice(0, start) + richPreview(html.slice(start, end), links) + html.slice(end);
+        return html.slice(0, start) + richPreview(html.slice(start, end), links, exactLinks) + html.slice(end);
       }
       if (html.slice(start, end) !== escapeHtml(raw)) return html;
       const words = links.map(link => ({ words: link.label }));

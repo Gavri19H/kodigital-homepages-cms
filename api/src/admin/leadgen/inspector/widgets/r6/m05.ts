@@ -46,12 +46,6 @@ registerInspectorWidget({
     Array.prototype.forEach.call(view.group.querySelectorAll('[data-insp-option]'), function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === shown));
     });
-    var px = m05Custom(view.width);
-    if (slot.picturePixels) slot.picturePixels.value = px === null ? '' : String(px);
-    view.note.textContent = px !== null
-      ? '≈ ' + px + ' px. Drag the side edge of the part on the canvas to change it.'
-      : shown === null ? 'Saved width kept until you pick one.' : '';
-    view.note.hidden = !view.note.textContent;
   }
   function m05Measure(view) {
     // The editing canvas (Edit on canvas) first, then the Studio preview canvas the person is looking at.
@@ -82,10 +76,11 @@ registerInspectorWidget({
     var dragged = view.edgePath && view.edge === true && m05Custom(view.width) !== null;
     if (dragged) view.edge = undefined;
     m05Draw(slot);
+    if (slot.styleDragged && m05Custom(view.width) !== null) slot.styleDragged();
     if (dragged) window.__LG_INSPECTOR__.onInput(view.controlId);
   }
 
-  // "Custom (drag the edge)" on the canvas for the parts the classic Studio gives no live edge handle
+  // "Custom" on the canvas for the parts the classic Studio gives no live edge handle
   // (CANVAS_DRAG_TYPES). This script runs only in the full editor, inside the Studio island; the classic Studio script
   // itself is unchanged. The side edges drag the width with the Studio's own gesture (onWidthHandleMouseDown: snapped
   // to 4 px within 200-600 px, written to design_overrides.size.width, then followed above). The height keeps the
@@ -150,13 +145,9 @@ registerInspectorWidget({
         button.textContent = label;
         group.appendChild(button);
       });
-      var note = document.createElement('p');
-      note.className = 'form-help';
-      note.setAttribute('data-r6-m05-note', '');
-      note.hidden = true;
       slot.appendChild(group);
-      slot.appendChild(note);
-      slot.r6m05 = { group: group, note: note, path: config.path, edgePath: config.edge || null, controlId: ctx.controlId };
+      slot.r6m05 = { group: group, path: config.path, edgePath: config.edge || null, controlId: ctx.controlId };
+      slot.measureWidth = function () { return m05Measure(slot.r6m05); };
       slot.setPicturePixels = function (value) {
         var view = slot.r6m05;
         if (m05Same(value, view.width) && !view.edge) return;
@@ -170,7 +161,6 @@ registerInspectorWidget({
         if (!button || button.disabled || !slot.r6m05.loadedOnce) return;
         var view = slot.r6m05;
         var label = button.getAttribute('data-insp-option');
-        if (label === M05_CUSTOM && slot.picturePixels) { slot.picturePixels.focus(); return; }
         if (label === m05Shown(view) && !(view.edgePath && label === 'Full' && view.width === undefined)) return;
         if (label === M05_EDGE) {
           view.edge = true;

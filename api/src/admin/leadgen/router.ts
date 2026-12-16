@@ -183,7 +183,7 @@ import {
 export type { Paging } from "./offers-handlers";
 
 const routes = new Hono<{ Bindings: Env }>();
-const INSPECTOR_WIDGETS_PATH = /\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js$/;
+const INSPECTOR_WIDGETS_PATH = /\/api\/admin\/leadgen\/inspector-(?:widgets|styles)\.[0-9a-f]{8}\.js$/;
 
 // 03 §8.1: the leadgen admin API surface is `private, no-store` (+ nosniff).
 routes.use("*", async (c, next) => {
@@ -289,6 +289,7 @@ routes.post("/component-presets", createComponentPresetHandler);
 routes.delete("/component-presets/:name", deleteComponentPresetHandler);
 // FULL-FD / FULL-FK: the full-editor inspector widgets (content-hashed file), loaded by the served Studio page.
 routes.get("/:file{inspector-widgets\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHandler);
+routes.get("/:file{inspector-styles\\.[0-9a-f]+\\.js}", inspectorWidgetsChunkHandler);
 
 // --- Themes (v3.1 §10 — KV `lg-funnel-themes`, mirrors component-presets) ----
 // Own top-level prefix; static list/create BEFORE the /:id get/update/delete

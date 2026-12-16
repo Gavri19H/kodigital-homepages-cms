@@ -24,11 +24,12 @@ const entry = CATALOGUE.find(item => item.id === "part-email")!;
 const ids = allControlsOf([entry.id]);
 const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => ids.includes(id)));
 function leaves(rows: readonly CatalogueControl[]): CatalogueControl[] {
-  return rows.flatMap(row => row.items ? leaves(row.items) : row.t === "note" ? [] : [row]);
+  return rows.flatMap(row => [...(row.t === "note" || row.t === "group" ? [] : [row]), ...leaves(row.items ?? [])]);
 }
 const controls = leaves(entry.controls);
 function id(label: string) {
-  const matches = controls.filter(control => control.label === label);
+  const matches = controls.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -185,9 +186,10 @@ it("displays a custom box height as kept and clears only the corners when Funnel
   const size = { height: { custom_px: 56 } };
   const saved = { ...node, design_overrides: { size, corners: "rounded", border_color: "brand" } };
   const { inspector, field } = open(saved);
-  const kept = field("Box height").querySelector("[data-insp-custom-kept]")!;
-  expect(kept.textContent).toBe("Custom (kept)");
-  expect(kept.disabled).toBe(true);
+  const kept = field("Box size").querySelector('[data-inline-key="height"]')!;
+  expect(kept.value).toBe("56");
+  expect(kept.disabled).toBe(false);
+  expect(field("Box size").querySelector("[data-exact-custom]")!.getAttribute("aria-pressed")).toBe("true");
   expect(inspector.collect(saved)).toEqual({ changed: false, record: saved });
   const corners = field("Corners").querySelectorAll("[data-insp-option]");
   corners.find(button => button.getAttribute("data-insp-option") === "Funnel default")!.click();
@@ -227,7 +229,7 @@ it("restores Show, Wait for Continue and Left through a valid save, preserving t
   } } };
   const { inspector, field } = open(saved);
   expect(inspector.collect(saved)).toEqual({ changed: false, record: saved });
-  const visibility = field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const visibility = field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(visibility.value).toBe("hidden");
   visibility.value = "";
   visibility.fire("change");
@@ -235,7 +237,7 @@ it("restores Show, Wait for Continue and Left through a valid save, preserving t
   expect(mode.value).toBe("go_to");
   mode.value = "";
   mode.fire("change");
-  field("Text in the box").querySelector('[data-insp-option="Left"]')!.click();
+  field("Text alignment").querySelector('[data-insp-option="Left"]')!.click();
   const result = inspector.collect(saved);
   expect(result.record.props?.dyn).toEqual({ after_answer: { icon: "tick" }, input_look: {} });
   content.components[index] = result.record;

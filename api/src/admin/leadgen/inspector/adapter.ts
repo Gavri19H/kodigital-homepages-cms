@@ -1,6 +1,8 @@
 import { createDynRegistry } from "../../../public/leadgen/dynamic/registry";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
+import { styleControls, styleMembers } from "./spec/exact-style";
+import { presetId } from "./spec/exact-style/groups";
 import type { InspectorWidgetDef, LegacyUse, WidgetBinding } from "./types";
 
 const widgets = createDynRegistry<InspectorWidgetDef>("inspector widget", def => def.id);
@@ -18,7 +20,7 @@ export function widgetServerHtml(def: InspectorWidgetDef, config?: WidgetBinding
   switch (source.kind) {
     case "dyn-group": {
       const key = source.groupKey === "$config" ? config?.groupKey : source.groupKey;
-      return dynInspectorGroups().find(group => group.key === key)?.html() ?? "";
+      return dynInspectorGroups().find(group => group.key === key)?.html(true) ?? "";
     }
     case "legacy-dom":
       return "";
@@ -75,11 +77,46 @@ function chunkBuild() {
   const file = `window.${LAZY_WIDGETS_GLOBAL} = ${jsonForScriptTag(code)};\n`
     // X11: run just before the page's inline script, the file fills the page's empty #lg-inspector-bootstrap.
     + (chunkBootstrap ? `(function (boot) {\n  if (boot && !boot.textContent) boot.textContent = ${JSON.stringify(chunkBootstrap())};\n}(typeof document === "object" && document ? document.getElementById(${JSON.stringify(BOOTSTRAP_ID)}) : null));\n` : "");
-  // FNV-1a over the served file: a new chunk always gets a new URL.
+  chunkMemo = { defs: defs.slice(), code, file, version: contentHash(file) };
+  return chunkMemo;
+}
+
+// FNV-1a over the exact file served at this immutable URL.
+function contentHash(file: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < file.length; i++) hash = Math.imul(hash ^ file.charCodeAt(i), 0x01000193) >>> 0;
-  chunkMemo = { defs: defs.slice(), code, file, version: hash.toString(16).padStart(8, "0") };
-  return chunkMemo;
+  return hash.toString(16).padStart(8, "0");
+}
+
+// Only mark the controls that can open Custom. Keep the member map, roles,
+// property menus and editors together, in the separately cached script.
+function styleLaunchers() {
+  const ids = new Set(Object.keys(styleMembers));
+  for (const [entry, spec] of Object.entries(styleControls)) {
+    for (const target of spec.targets) for (const group of target.groups) {
+      for (const name of Object.keys(group.links)) ids.add(presetId(entry, name));
+    }
+  }
+  return ids;
+}
+
+function styleRegistration(source: { script?: string }): string {
+  return `Object.assign(styleMembers, ${jsonForScriptTag(styleMembers)});
+  Object.keys(data.bindings).forEach(function (id) {
+    var b = data.bindings[id];
+    if (b.widget === 'exact-style') b.config = { entry:id.split('/')[0], path:b.owns[0] };
+  });
+  ${scriptRegistration(source)}`;
+}
+
+let styleMemo: { def: InspectorWidgetDef; file: string; url: string; launchers: Set<string> } | undefined;
+export function styleWidgetChunk() {
+  const def = inspectorWidgets().find(item => item.id === "exact-style");
+  if (!def || def.source.kind !== "script") return;
+  if (styleMemo?.def === def) return styleMemo;
+  const file = styleRegistration(def.source);
+  const url = "/api/admin/leadgen/inspector-styles." + contentHash(file) + ".js";
+  return styleMemo = { def, file, url, launchers: styleLaunchers() };
 }
 
 /** The lazily loaded widget chunk: the script registrations of the full-editor widgets, in registration order. */
@@ -105,7 +142,7 @@ export function lazyWidgetChunkUrl(): string {
 export function widgetClientTable(lazy = false): string {
   const registrations = inspectorWidgets().map(def => {
     const { id, owns, source } = def;
-    if (lazy && isLazyWidget(def)) return "";
+    if (lazy && (isLazyWidget(def) || def.id === "exact-style")) return "";
     const key = jsonForScriptTag(id);
     switch (source.kind) {
       case "dyn-group": {
@@ -120,7 +157,7 @@ export function widgetClientTable(lazy = false): string {
         return `inspector.widget(${key}, legacyWidget(${jsonForScriptTag(owns)}, ${fallback}, new Map([${uses.join(", ")}])));`;
       }
       case "script":
-        return scriptRegistration(source);
+        return id === "exact-style" ? styleRegistration(source) : scriptRegistration(source);
     }
   });
 

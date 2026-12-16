@@ -207,7 +207,7 @@ flowScreen(look("Logo alignment"), "logo_align");
 flowScreen(look("Counter number"), "counter_number");
 flowScreen(look("Back button"), "back_button");
 flowScreen(look("Background"), "background");
-flowScreen(look('Keep on top while scrolling (this screen overrides the funnel’s "Stays on top")'), "keep_on_top");
+flowScreen(look('Pin to top'), "keep_on_top");
 flowScreen(flow("Back"), "back", flow("Chosen screen"));
 flowScreen(flow("Name in reports"), "report_name");
 flowScreen(flow("Address name"), "address");
@@ -215,7 +215,7 @@ flowScreen(flow("The quiz ends after this screen"), "quiz_end");
 // Both panels edit the same flow.screens[].show_when, keyed by section public ID.
 flowScreen(flow("Show this screen only when"), "show_when");
 flowScreen(showWhen("Show this section when"), "show_when");
-progressSteps(look("Count this screen in the progress (same as this screen being in a progress step)"), "in_steps");
+progressSteps(look("Include in progress"), "in_steps");
 progressSteps(look("Counter"), "counter_hidden");
 progressSteps(look("Progress"), "progress_hidden");
 

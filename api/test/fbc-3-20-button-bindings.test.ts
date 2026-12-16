@@ -24,7 +24,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-button")!;
 function fields(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? fields(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...fields(control.items ?? [])]);
 }
 const drawn = fields(entry.controls);
 function id(label: string): string {
@@ -120,7 +120,7 @@ it("checks the five prerequisite keys against the registry and their real part o
   for (const [label, choice, key] of [
     ["Small line under the label", "Optional detail", "K5b-01"],
     ["Look", "Text link", "K5b-02"],
-    ["Space above and below (overrides the section gap)", "Extra small", "K6a-01"],
+    ["Vertical spacing", "Extra small", "K6a-01"],
     ["When it turns on", "Pulse once", "K7b-01"],
   ] as const) {
     const control = id(label);
@@ -175,7 +175,7 @@ it("offers only theme colours and keeps a custom hex and size until the operator
   expect(colour.querySelectorAll("option[data-insp-colour]").filter(option => !option.hasAttribute("data-insp-absent"))
     .map(option => option.value)).toEqual([...LEADGEN_THEME_ROLES]);
   expect(colour.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
-  expect(field("Size").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(field("Size").querySelector('[data-inline-key="height"]')?.value).toBe("56");
   expect(JSON.stringify(client.collect(node).record)).toBe(original);
   field("Size").querySelector('[data-insp-option="Small"]')!.click();
   colour.value = "accent";

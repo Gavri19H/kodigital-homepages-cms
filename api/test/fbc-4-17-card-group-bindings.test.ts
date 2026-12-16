@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -32,7 +33,7 @@ function valid(node: LeadgenComponentNode) {
 }
 
 function fields(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? fields(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...fields(c.items ?? [])]);
 }
 
 function claims(bindings: Readonly<Record<string, Binding>>): Set<string> {
@@ -91,7 +92,10 @@ it.each(entries)("accounts for each drawn control of %s and checks every registe
     { live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] },
   ));
   for (const control of drawn) {
-    const rendered = panel.querySelector(`[data-insp-control="${control.id}"]`)!;
+    const rowId = control.inline
+      ? Object.keys(styleMembers).find(id => styleMembers[id]![control.inline!] === control.id)!
+      : control.id;
+    const rendered = panel.querySelector(`[data-insp-control="${rowId}"]`)!;
     expect(rendered.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(control.tab);
     expect(rendered.hasAttribute("data-insp-pending"), control.id).toBe(pending.includes(control.id));
   }
@@ -147,7 +151,9 @@ it.each(["ghost", "transparent"])("keeps the Group's unmatched %s background and
   const { client, field } = open(node);
   const bg = field("style/background");
   const custom = bg.querySelector('[data-insp-custom-kept][aria-pressed="true"]')!;
-  expect(custom.textContent).toBe("Custom (kept)");
+  expect(custom.textContent).toBe(background);
+  expect(custom.getAttribute("title")).toBe(background);
+  expect(bg.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
   expect(custom.disabled).toBe(true);
   expect(spec.bindings["part-group/style/background"]).toMatchObject({ key: "K6a-19", forTypes: ["Stack"] });
   bg.querySelectorAll("button[data-insp-option]").find(button => button.getAttribute("data-insp-option") === "Soft wash")!.click();
@@ -220,7 +226,7 @@ it.each([card, group])("removes the whole stick setting from a $type when the op
   // contract §5, L4-19: a saved edge opens Sticky area. Exercise the Card or Group placement control in its own view.
   const { client, field } = open(node, entryForNode(part)!);
   const stick = field("style/more-placement/stick-to-the-screen");
-  expect(stick.querySelector('[aria-pressed="true"]')?.textContent).toBe("Bottom, after the first part scrolls away");
+  expect(stick.querySelector('[aria-pressed="true"]')?.textContent).toBe("After first part");
   stick.querySelector('[data-insp-option="No"]')!.click();
   expect(client.changes().map(change => change.path)).toEqual(["props.dyn.stick"]);
   const saved = client.collect(node);

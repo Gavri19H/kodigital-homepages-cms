@@ -10,9 +10,9 @@ import { CHECKOUT_NARROW, CHECKOUT_WIDTH_KEY } from "../../../../../public/leadg
 
 export const WIDTH_WIDGET_ID = IDS[0]!;
 // A part's Style › Width (catalogue 10-questions.js:133,163,531 and 20-content.js:48,85,138,261):
-// Small / Medium / Large / Full / [Edge to edge] / Custom (drag the edge).
+// Small / Medium / Large / Full / [Edge to edge] / Custom.
 export const WIDTH_PRESETS: Readonly<Record<string, string>> = { Small: "s", Medium: "m", Large: "l", Full: "full" };
-export const CUSTOM_OPTION = "Custom (drag the edge)";
+export const CUSTOM_OPTION = "Custom";
 export const EDGE_OPTION = "Edge to edge";
 // content-schema.ts §7.1 (the canvas drag handles use the same rule, ui-section-studio.ts:9116-9120).
 export const WIDTH_PX = { min: 200, max: 600, grid: 4 } as const;
@@ -31,7 +31,7 @@ export interface WidthConfig {
   edge?: string;
 }
 
-// Style › Width with Small / Medium / Large / Full / Custom (drag the edge) (+ Edge to edge on Picture).
+// Style › Width with Small / Medium / Large / Full / Custom (+ Edge to edge on Picture).
 // design_overrides.size.width, content-schema.ts:586-599; the widget (widgets/r6/m05.ts) supplies Custom's measured px.
 export const WIDTH_ENTRIES: readonly string[] = [
   "part-address", "part-amount", "part-car", "part-choice", "part-date", "part-dropdown", "part-email", "part-free-text",
@@ -42,7 +42,7 @@ const WIDTH_PATH = "design_overrides.size.width";
 // K6b-13 (keys/6b.ts:112-118), drawn by l3/client/picture.ts.
 const EDGE_PATH = "props.dyn.picture.edge_to_edge";
 
-// "Pull up over the part above" on the non-container parts: l3's props.dyn.pull_up.step (l3/options.ts:643-656),
+// "Pull up" on the non-container parts: l3's props.dyn.pull_up.step (l3/options.ts:643-656),
 // accepted on these types by the r6-m05 lane (dynamic/r6-m05/index.ts extendDynOptionGroupTypes).
 export const PULL_UP_TYPE_OF: Readonly<Record<string, string>> = {
   "part-get-app": "GetApp", "part-in-page-progress": "InPageProgress", "part-plan-stages": "PlanStages",

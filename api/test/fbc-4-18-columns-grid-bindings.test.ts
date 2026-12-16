@@ -128,9 +128,11 @@ it.each(types)("keeps the ordered children and a custom width on a live %s", typ
   } else {
     expect(field(lists[0]!).querySelectorAll("[data-insp-list] li").map(li => li.textContent)).toEqual(["Plan", "Details"]);
   }
-  const custom = field("style/more-placement/width-in-its-row").querySelector('[data-insp-custom-kept][aria-pressed="true"]')!;
-  expect(custom.textContent).toBe("Custom (kept)");
-  expect(custom.disabled).toBe(true);
+  const rowWidth = field("style/more-placement/width-in-its-row");
+  expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("360");
 });
 
 // The reset label must read both its explicit stored token and the visitor default on an older part.

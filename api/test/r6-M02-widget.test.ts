@@ -1,6 +1,6 @@
 // M02: drive the real flag-on Studio island (the wc-4 harness) on the saved Walk 38 paywall (prod-snapshot-3 section
 // 82, quote 16) with the real spec files: the Text part's "Look for the whole funnel" shows the funnel's stored look,
-// "Use this look for every part of this kind" sends only this kind's look to the chosen funnel, "Back to the funnel
+// "Set as default" sends only this kind's look to the chosen funnel, "Back to the funnel
 // default" clears only the part's own look on Save, and open + Save without an edit changes nothing. Both editor
 // paths: from the funnel (quote_id) and from the Sections list (no quote_id; ruling C-9).
 import { existsSync, readFileSync } from "node:fs";
@@ -130,8 +130,8 @@ it.skipIf(!haveSnapshot)("shows the funnel's stored look and whether the part fo
   expect(ui.field().hidden).toBe(false);
   expect(ui.part("[data-m02-default]").textContent).toMatch(/Text colour: .+\.$/);
   expect(ui.part("[data-m02-part]").textContent).toBe("This part sets its own look.");
-  expect(ui.part("[data-m02-use]").textContent).toBe("Use this look for every part of this kind");
-  expect(ui.part("[data-m02-reset]").textContent).toBe("Back to the funnel default");
+  expect(ui.part("[data-m02-use]").textContent).toBe("Set as default");
+  expect(ui.part("[data-m02-reset]").textContent).toBe("Restore default");
   expect(ui.part("[data-m02-use]").hasAttribute("disabled")).toBe(false);
   expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
   expect(ui.field().innerHTML).not.toContain("Not available yet");

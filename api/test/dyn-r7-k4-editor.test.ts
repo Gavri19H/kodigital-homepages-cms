@@ -1,3 +1,4 @@
+import admin from "../src/admin/router";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -33,6 +34,7 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
       entry === "part-date" ? node.type === "DateQuestion" : node.internal_field)!;
     const patches: number[] = [];
     const request = (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/admin/leadgen/inspector-styles.")) return admin.request(url, init, env(db));
       const method = init?.method ?? "GET";
       const result = call(db, method, url, init?.body && JSON.parse(String(init.body))).then(response => {
         if (method === "PATCH") {
@@ -70,6 +72,9 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
         window: { location: { search, href: "https://studio.test/" + search }, addEventListener() {} },
       });
       select(part().question_id);
+      const panel = document.querySelector('[data-insp-entry="' + entry + '"]')!;
+      panel.querySelector('[data-insp-tab-btn="Style"]')!.click();
+      await vi.waitFor(() => expect(panel.querySelector('[data-insp-tab="Style"]')!.hasAttribute("aria-busy")).toBe(false));
       const save = document.getElementById("lg-section-save")!;
       const writes = db.prepare("SELECT total_changes() AS writes");
       const before = writes.get();
@@ -119,8 +124,14 @@ function panelOf(document: ReturnType<typeof miniDocument>, entry: string) {
     return control;
   };
   const option = (path: string, name: string) => field(path).querySelector(`[data-insp-option="${name}"]`)!;
-  const input = (path: string) => field(path).querySelector("input")!;
+  const input = (path: string) => {
+    const [row, key] = path.split("#");
+    const host = field(row!);
+    if (!key) return host.querySelector("input")!;
+    return host.querySelector('[data-inline-key="' + key + '"]')!;
+  };
   const number = (path: string, value: string) => {
+    if (!input(path) && path.includes("#")) field(path.split("#")[0]!).querySelector("[data-exact-custom]")!.click();
     const box = input(path);
     box.value = value;
     box.fire("input");
@@ -313,7 +324,7 @@ it("A6 Walk 17 keeps an authored small line when changing Buttons to Icon cards"
 });
 
 it("A7 Walk 01 sets and clears a 16px corner radius without changing other choice settings", async () => {
-  const path = "style/corner-radius";
+  const path = "style/corners#corners";
   await roundTrip(84, "part-choice", ui => ui.number(path, "16"),
     { props: { dyn: { choice_look: { corner_radius: 16 } } } },
     ui => expect(ui.input(path).value).toBe("16"), ui => ui.number(path, ""));

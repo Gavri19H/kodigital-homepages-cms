@@ -103,7 +103,8 @@ describe("engine-wide widgets", () => {
     const chips = ui.field(corners);
     const selected = chips.querySelectorAll('[aria-pressed="true"]');
     expect(selected).toHaveLength(1);
-    expect(selected[0]!.textContent).toBe("Custom (kept)");
+    expect(selected[0]!.textContent).toBe("7 px");
+    expect(chips.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
     expect(selected[0]!.getAttribute("title")).toBe(JSON.stringify(legacy));
     expect(selected[0]!.disabled).toBe(true);
     selected[0]!.click();
@@ -111,6 +112,7 @@ describe("engine-wide widgets", () => {
     expect(JSON.stringify(ui.client.collect(node).record)).toBe(before);
     ui.button(corners, "Square").click();
     expect(chips.textContent).not.toContain("Custom (kept)");
+    expect(chips.querySelector("[data-insp-custom-kept]")).toBeNull();
     expect(ui.client.collect(node)).toEqual({
       record: { ...node, design_overrides: { corners: "square", border: "keep" } }, changed: true,
     });

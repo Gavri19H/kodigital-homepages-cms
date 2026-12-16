@@ -123,13 +123,13 @@ describe("Big stat · The number", () => {
 describe("Picture · Width", () => {
   const id = "part-picture/style/width";
   const pictures = fixture.parts.map(part => part.node).filter(node => node.type === "ImageBlock" && entryForNode(node) === "part-picture");
-  // Slice M05 (+ FG canvas drag handles) makes "Custom (drag the edge)" a working choice on Picture.
-  it("offers every catalogue width, Custom (drag the edge) included", () => {
+  // Slice M05 (+ FG canvas drag handles) makes "Custom" a working choice on Picture.
+  it("offers every catalogue width, Custom included", () => {
     expect(pictures.length).toBeGreaterThan(20);
     expect(allPending.has(id)).toBe(false);
     const labels = CATALOGUE.find(entry => entry.id === "part-picture")!.controls.find(control => control.id === id)!.options!
       .map(option => option.label);
-    expect(labels).toEqual(["Small", "Medium", "Large", "Full", "Edge to edge", "Custom (drag the edge)"]);
+    expect(labels).toEqual(["Small", "Medium", "Large", "Full", "Edge to edge", "Custom"]);
     open(pictures[0]!, "part-picture");
     const options = field(id).querySelectorAll("[data-insp-option]");
     expect(options.map(el => el.getAttribute("data-insp-option"))).toEqual(labels);
@@ -157,11 +157,11 @@ describe("Picture · Width", () => {
     expect(medium).toEqual({ ...node, design_overrides: { ...node.design_overrides, size: { width: "m" } } });
     valid(medium);
   });
-  it("shows a custom pixel width as Custom (drag the edge) and leaves it untouched", () => {
+  it("shows a custom pixel width as Custom and leaves it untouched", () => {
     const node = { ...pictures[0]!, design_overrides: { size: { width: { custom_px: 240 } } } } as Part;
     const before = JSON.stringify(node);
     open(node, "part-picture");
-    expect(pressed(id)).toBe("Custom (drag the edge)");
+    expect(pressed(id)).toBe("Custom");
     expect(client.changes()).toEqual([]);
     expect(JSON.stringify(client.collect(node).record)).toBe(before);
   });

@@ -1,3 +1,4 @@
+import { styleRowIds } from "./helpers/catalogue-rows";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -24,11 +25,12 @@ const ids = allControlsOf([entry.id]);
 const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/")));
 const pending = spec.pending.filter(id => id.startsWith(entry.id + "/"));
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const controls = leaves(entry.controls);
 function idOf(label: string): string {
-  const matches = controls.filter(control => control.label === label);
+  const matches = controls.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -87,7 +89,7 @@ it("draws all 48 catalogue controls in order and claims each exactly once with a
   for (const [id, shared] of Object.entries(std(entry.id))) expect(bindings[id], id).toEqual(shared);
 
   const rows = phonePanel().querySelector(`[data-insp-entry="${entry.id}"]`)!.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry.id, ids));
+  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry.id, styleRowIds(entry.id, ids)));
   expectHiddenValueStore(rows, entry.id);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
 });
@@ -172,7 +174,7 @@ it.each(["nanp", "il", "e164_intl", { custom: { regex: "^[0-9]{7}$", message: "E
 );
 
 it.each([
-  { label: "Text in the box", group: "input_look", field: "text_box", pick: "Centre", stored: "centre", clear: "Left" },
+  { label: "Text alignment", group: "input_look", field: "text_box", pick: "Centre", stored: "centre", clear: "Left" },
   { label: "If it is not answered, say", group: "messages", field: "if_not_answered", pick: "Add a phone number.", stored: "Add a phone number.", clear: "" },
 ])("projects and clears $label without touching the mask", ({ label, group, field, pick, stored, clear }) => {
   const { content, children, index, node } = copiedPhone();
@@ -210,13 +212,13 @@ it("seeds only a new Phone, displays a saved custom height, and clears label vis
   inspector.select(node);
   const field = (label: string) => document.querySelector(`[data-insp-control="${idOf(label)}"]`)!;
   expect(inspector.seedNewPart(node.type)).toMatchObject({ label: "Phone", dyn: { input_look: { text_box: "left" } } });
-  expect(field("Box height").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(field("Box size").querySelector('[data-inline-key="height"]')?.value).toBe("56");
   expect(field("Typing pattern").querySelector('[data-insp-widget-slot="phone"]')).toBeNull();
   const opened = inspector.collect(node);
   expect(opened.changed).toBe(false);
   expect(JSON.stringify(opened.record)).toBe(original);
 
-  const visibility = field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const visibility = field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(visibility.value).toBe("hidden");
   visibility.value = "";
   visibility.fire("change");

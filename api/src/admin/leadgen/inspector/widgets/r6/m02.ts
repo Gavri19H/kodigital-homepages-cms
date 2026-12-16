@@ -3,7 +3,7 @@
 //
 // "r6-m02" — Look for the whole funnel (catalogue 0-shared.js STD.funnelLook): "Use this look for every part of this
 // kind" stores this part's own Style settings as the funnel's look for its kind (quote area part_looks, PUT
-// /dyn/r6-m02/part-looks, on the press, after a confirm — as the button and card looks do); "Back to the funnel default"
+// /dyn/r6-m02/part-looks, on the press, after a confirm — as the button and card looks do); "Restore default"
 // clears this part's own Style settings through the engine's clearPaths (saved with the section, like any edit).
 // From a funnel (quote_id) the funnel is that one; from the Sections list (ruling C-9) it is the funnel that uses the
 // section, or the one the person picks when several do. The widget never writes on its own: open + Save writes nothing.
@@ -17,8 +17,8 @@ import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m02";
-export const USE_CAPTION = "Use this look for every part of this kind";
-export const RESET_CAPTION = "Back to the funnel default";
+export const USE_CAPTION = "Set as default";
+export const RESET_CAPTION = "Restore default";
 
 // FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
 // only their look fields (LOOK_RESET_KEEPS).
@@ -58,9 +58,10 @@ registerInspectorWidget({
     slot.setAttribute('data-insp-widget-slot', 'r6-m02');
     slot.setAttribute('data-insp-covers', id);
     slot.innerHTML = ${jsonForScriptTag(html())};
+    // The slot contains its own actions. Only those buttons should receive
+    // the primary action colour, never the status or the funnel picker.
     var group = buttons.parentNode;
-    group.textContent = '';
-    group.appendChild(slot);
+    group.parentNode.replaceChild(slot, group);
     data.bindings[id] = { kind: 'widget', widget: 'r6-m02', covers: [id], owns: [] };
     return true;
   };

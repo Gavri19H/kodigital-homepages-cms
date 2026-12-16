@@ -188,7 +188,7 @@ for (const [tab, prefix, fields] of [
     "border-thickness": "border_width_px", "corner-radius": "radius_px" }],
 ] as const) {
   for (const [label, key] of Object.entries(fields)) {
-    exactSizes[tab + "exact-sizes/" + label] = inlineField(prefix + "." + key, { number: THEME_PX_RANGES[key] });
+    exactSizes[tab + "exact-sizes/" + label] = inlineField(prefix + "." + key, { absentOption: "", number: THEME_PX_RANGES[key] });
   }
 }
 
@@ -237,7 +237,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { number: { min: 0, max: 90, step: 1 } }),
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
-  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { number: { min: 280, max: 720, step: 1 } }),
+  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: 280, max: 720, step: 1 } }),
   [popupTab + "sheet-font"]: savedField("dyn.popups.font", {
     absentOption: "Theme", pruneEmpty: true, valueMap: choices({ Lexend: "lexend", Roboto: "roboto", Poppins: "poppins" }),
   }),
@@ -646,14 +646,17 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
       });
       if (updated) boot.textContent = JSON.stringify(data);
     }
-    var select = document.querySelector('[data-insp-control="theme-fonts/sizes/heading-size-exact"] select');
-    if (!select) return;
-    select.setAttribute('data-insp-fixed-options', '');
-    ${jsonForScriptTag(THEME_HEADLINE_PX_OPTIONS)}.forEach(function (px) {
-      var option = document.createElement('option');
-      option.value = String(px);
-      option.textContent = px + ' px';
-      select.appendChild(option);
+    // Keep the catalogue keys for existing frame bindings and use
+    // compact captions in the new inspector.
+    var frameLabels = {
+      'theme-progress/look/sticky-row-minimum-height': 'Minimum height',
+      'theme-progress/look/space-above-sticky-row': 'Space above',
+      'theme-progress/look/sticky-row-vertical-padding': 'Vertical padding',
+      'theme-frame/background/content-area/side-margin-on-phones': 'Phone side margin'
+    };
+    Object.keys(frameLabels).forEach(function (id) {
+      var label = document.querySelector('[data-insp-control="' + id + '"] .form-label');
+      if (label && label.firstChild && label.firstChild.nodeType === 3) label.firstChild.nodeValue = frameLabels[id];
     });
   }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}
   ${themeDefaultsClientScript(owner)}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}`;
@@ -720,7 +723,7 @@ const themeTablesScript = `(function () {
 
 function themeReadabilityClientScript(): string {
   const buttons = CATALOGUE.find(entry => entry.id === "theme-colours")!.controls
-    .find(control => control.id === readableSuggestion)!.options!.map(option => option.label);
+    .find(control => control.id === readableSuggestion)!.options!.map(option => option.caption ?? option.label);
   return `(function () {
     var panel = document.querySelector('[data-insp-entry="theme-colours"]');
     if (!panel) return;
@@ -755,7 +758,7 @@ function themeReadabilityClientScript(): string {
       button.addEventListener('click', function () {
         if (!suggestion) return;
         if (label === 'Ignore for this funnel') remember(ignoreKey, pair);
-        else if (label === 'Use it for links only' || (label === 'Use it' && isHex(link))) {
+        else if (label === 'Links only' || (label === 'Use it' && isHex(link))) {
           link = suggestion.hex;
           inspector.onInput('${readableSuggestion}');
         } else {
@@ -2489,12 +2492,12 @@ function headerProgressClientScript(): string {
       var input = slot.querySelector('[data-frame-key="' + path + '"]');
       var media = input.closest('[data-media-field]');
       var pick = media.querySelector('[data-media-choose]');
-      pick.textContent = logo ? 'Pick from the Media library' : 'Choose an image';
+      pick.textContent = logo ? 'Choose from library' : 'Choose an image';
       if (logo) {
         var upload = document.createElement('button');
         upload.type = 'button';
         upload.className = pick.className;
-        upload.textContent = 'Upload to the Media library';
+        upload.textContent = 'Upload to library';
         var file = document.getElementById('lg-media-upload-file');
         upload.disabled = !file || !slot.closest('#lg-quote-editor');
         upload.addEventListener('click', function () { pick.click(); file.click(); });
@@ -2775,7 +2778,7 @@ const bindings: Record<string, Binding> = {
   // themes-handlers.ts:308 accepts fractional base sizes between 10 and 24 px.
   "theme-fonts/sizes/body-text-size-exact": {
     kind: "scalar", owner: "theme", key: "existing:typography.base_px", path: "typography.base_px",
-    number: { min: 10, max: 24 },
+    absentOption: "", number: { min: 10, max: 24 },
   },
   "theme-fonts/sizes/heading-size-exact": {
     kind: "scalar", owner: "theme", key: "existing:typography.headline_px", path: "typography.headline_px",
@@ -2797,7 +2800,7 @@ const bindings: Record<string, Binding> = {
   },
   "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px": {
     kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.radius_px",
-    number: { min: 0, max: 48 },
+    absentOption: "", number: { min: 0, max: 48 },
   },
   "part-defaults/shapes/borders": {
     kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.border",

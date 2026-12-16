@@ -198,7 +198,9 @@ it("saves and resets the whole-funnel look on each question, contact, progress a
         field.querySelector("[data-insp-widget-slot]")!.fire("mouseover");
         await turn();
         expect(writes.length).toBe(count);
+        expect(field.querySelector("[data-m02-default]")!.closest(".lg-insp-buttons")).toBeNull();
         const use = field.querySelector("[data-m02-use]")!;
+        expect(use.closest(".lg-insp-buttons")).not.toBeNull();
         expect(use.disabled).toBe(false);
         use.click();
         await turn();

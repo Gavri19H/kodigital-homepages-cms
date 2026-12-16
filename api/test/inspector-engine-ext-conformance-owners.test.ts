@@ -32,10 +32,12 @@ function scalar(owner: ScalarBinding["owner"], path: string, options: Partial<Sc
 function input(id: string, binding: Binding, liveSections: readonly Section[] = []): ConformanceInput {
   const entry = CATALOGUE.find(e => id.startsWith(e.id + "/"))!;
   const control = entry.controls.find(c => c.id === id)!;
-  const lane = shipped.SPEC_FILES.find(s => s.entries.includes(entry.id))!.lane;
+  const spec = shipped.SPEC_FILES.find(s => s.entries.includes(entry.id))!;
+  const { lane } = spec;
+  const members = Object.fromEntries((control.items ?? []).map(item => [item.id, spec.bindings[item.id]!]));
   return {
     catalogue: [{ ...entry, controls: [control] }], keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections,
-    specs: [{ lane, entries: [entry.id], bindings: { [id]: binding }, pending: [] }],
+    specs: [{ lane, entries: [entry.id], bindings: { [id]: binding, ...members }, pending: [] }],
   };
 }
 

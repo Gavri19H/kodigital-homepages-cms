@@ -233,7 +233,7 @@ const TOAST_CHIPS: Record<string, { field: string; map: Record<string, unknown> 
   [T + "style/width-in-its-row"]: { field: "width",
     map: { Auto: null, Small: "s", Medium: "m", Large: "l", Full: "full" } },
   [T + "style/more-placement/height"]: { field: "height",
-    map: { Auto: null, Small: "s", Medium: "m", Large: "l", "Custom (drag the edge)": "custom" } },
+    map: { Auto: null, Small: "s", Medium: "m", Large: "l", "Custom": "custom" } },
   [T + "style/more-placement/side-by-side-with-the-next-part"]: { field: "beside_next",
     map: { No: null, "Yes (up to 3 in a row)": true } },
   [T + "style/more-placement/pull-up-over-the-part-above"]: { field: "pull_up",
@@ -381,20 +381,31 @@ registerInspectorWidget({
     if (!row) return;
     var box = tExtra(row, 'height');
     box.textContent = '';
+    row.heightPixels = {
+      value: view.toast.height === 'custom' ? view.toast.height_px || 56 : undefined,
+      range: {min:toastLimits.heightMin,max:toastLimits.heightMax,step:1},
+      set: function (n) {
+        this.value = n;
+        if (n === undefined) { delete view.toast.height; delete view.toast.height_px; }
+        else { view.toast.height = 'custom'; view.toast.height_px = n; }
+        toastEdit(view);
+        drawHeight(view);
+      }
+    };
     if (view.toast.height !== 'custom') return;
-    var edge = tEl('div', 'Drag the bottom edge', { 'data-r6-toast-drag': '', role: 'slider', tabindex: '0',
+    var edge = tEl('div', '', { 'data-r6-toast-drag': '', role: 'slider', tabindex: '0',
       'aria-label': 'Toast height', 'aria-valuemin': String(toastLimits.heightMin), 'aria-valuemax': String(toastLimits.heightMax) });
     var px = view.toast.height_px || 56;
     edge.setAttribute('aria-valuenow', String(px));
     edge.style.cssText = 'resize:vertical;overflow:hidden;box-sizing:border-box;border:1px dashed currentColor;border-radius:8px;' +
       'padding:4px 8px;min-height:' + toastLimits.heightMin + 'px;max-height:' + toastLimits.heightMax + 'px;height:' + px + 'px';
-    var readout = tEl('span', px + ' px', { 'data-r6-toast-height': '' });
     function take(height) {
       height = Math.max(toastLimits.heightMin, Math.min(toastLimits.heightMax, Math.round(height)));
       if (height === view.toast.height_px) return;
       view.toast.height_px = height;
       edge.setAttribute('aria-valuenow', String(height));
-      readout.textContent = height + ' px';
+      row.heightPixels.value = height;
+      if (row.styleDragged) row.styleDragged();
       toastEdit(view);
     }
     if (typeof ResizeObserver === 'function') new ResizeObserver(function () { if (edge.isConnected && edge.offsetHeight) take(edge.offsetHeight); }).observe(edge);
@@ -406,7 +417,6 @@ registerInspectorWidget({
       take(next);
     });
     box.appendChild(edge);
-    box.appendChild(readout);
     if (!view.toast.height_px) { view.toast.height_px = px; }
   }
   function drawRaw(view, open) {
@@ -508,8 +518,10 @@ registerInspectorWidget({
       if (!select) return;
       if (select.value) toast[key] = select.value; else delete toast[key];
     });
-    var size = view.rows[toastSizeRow] && view.rows[toastSizeRow].querySelector('input');
-    if (size) {
+    var sizeRow = view.rows[toastSizeRow];
+    var size = sizeRow && sizeRow.querySelector('input');
+    // A finer exact size is displayed over the toast's own integer value.
+    if (size && (!sizeRow.inspectorPreset || sizeRow.inspectorPreset() === undefined)) {
       if (size.value === '') delete toast.text_size_px;
       else if (isFinite(Number(size.value))) {
         toast.text_size_px = Math.max(toastLimits.text.min, Math.min(toastLimits.text.max, Math.round(Number(size.value))));
@@ -518,7 +530,7 @@ registerInspectorWidget({
     Object.keys(toastChips).forEach(function (id) {
       var row = view.rows[id];
       var pressed = row && row.querySelector('[data-insp-option][aria-pressed="true"]');
-      if (!pressed) return;
+      if (!pressed || pressed.hasAttribute('data-exact-custom')) return;
       var stored = toastChips[id].map[pressed.getAttribute('data-insp-option')];
       if (stored === undefined) return;
       if (stored === null) delete toast[toastChips[id].field]; else toast[toastChips[id].field] = stored;
@@ -731,7 +743,7 @@ registerInspectorWidget({
         row.addEventListener('click', function (event) {
           var button = event.target.closest('[data-insp-action]');
           if (!button || button.disabled) return;
-          handler(button.textContent.trim());
+          handler(button.getAttribute('data-insp-caption') || button.textContent.trim());
         });
       }
       onRow(T + 'style/more-placement/fine-tune-position-up-to-48-px-each-way', function (caption) {
@@ -760,7 +772,7 @@ registerInspectorWidget({
       view.afterAnswer = after === undefined ? undefined : cloneRecord(after);
       view.rawAfterAnswer = false;
       view.edited = false;
-      // studio-records.ts hides "Look for the whole funnel" on entries without funnel-default targets; this widget
+      // studio-records.ts hides "Funnel default" on entries without funnel-default targets; this widget
       // writes the toast's funnel default (the theme's Short messages) itself.
       var whole = view.rows[T + 'style/look-for-the-whole-funnel'];
       if (whole) whole.hidden = false;

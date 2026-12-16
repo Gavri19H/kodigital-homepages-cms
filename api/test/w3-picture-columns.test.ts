@@ -67,8 +67,8 @@ it("Picture answers Look and Width are bound (not pending) with the catalogue op
   // X9 (C-33): no catalogue look draws today's plain tile, so with no look stored no Look chip is pressed.
   expect(row(document, look).pressed()).toEqual([]);
   expect(row(document, width).options()).toEqual([
-    // FULL-INT: the M05 width widget makes Custom (drag the edge) available (no "Not available yet" option).
-    ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom (drag the edge)", false],
+    // FULL-INT: the M05 width widget makes Custom available (no "Not available yet" option).
+    ["Small", false], ["Medium", false], ["Large", false], ["Full", false], ["Custom", false],
   ]);
 });
 

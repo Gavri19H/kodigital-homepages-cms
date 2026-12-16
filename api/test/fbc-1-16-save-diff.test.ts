@@ -38,7 +38,7 @@ const altBinding: Binding = { kind: "scalar", owner: "part", path: "choices.$row
 const bindings = { ...std("part-text"), ...std("part-button"), [sectionName]: sectionBinding,
   [buttonLabel]: labelBinding, [altText]: altBinding };
 const sectionControl = CATALOGUE.find(entry => entry.id === "fn-outline")!.controls.find(c => c.id === sectionName)!;
-const widthChange = { control: textWidth, path: "layout.width", label: "Width in its row", part: "Text" };
+const widthChange = { control: textWidth, path: "layout.width", label: "Row width", part: "Text" };
 
 function unexpected(id: string): never { throw new Error("Untouched control read: " + id); }
 
@@ -127,7 +127,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
   it("reports the stored value and catalogue label, drops a revert and preserves the last property's parent", () => {
     const state = load(text, { live: true });
     touch(state, textWidth);
-    const change = { control: textWidth, path: "layout.width", label: "Width in its row", before: "s" };
+    const change = { control: textWidth, path: "layout.width", label: "Row width", before: "s" };
     expect(pendingChanges(state, bindings, () => "Full", unexpected)).toEqual([{ ...change, after: "full" }]);
     expect(pendingChanges(state, bindings, () => "Small", unexpected)).toEqual([]);
     expect(pendingChanges(state, bindings, () => "Auto", unexpected)).toEqual([{ ...change, after: undefined }]);
@@ -178,7 +178,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     expect(events).toEqual([[]]);
     ui.pick(textWidth, "Auto");
     expect(events.at(-1)).toEqual([widthChange]);
-    expect(ui.list()).toEqual(["Width in its row, Text changed", "Everything else unchanged"]);
+    expect(ui.list()).toEqual(["Row width, Text changed", "Everything else unchanged"]);
     expect(ui.saveLabel()).toBe("Save 1 change");
     expect(ui.client.canSave()).toBe(true);
     // contract ENGINE-EXT C1, L1-X02 (adapted by L1-INT2-1)
@@ -189,7 +189,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     ui.type(sectionName, section.section_name + " edited");
     expect(ui.client.changes()).toEqual([widthChange,
       { control: sectionName, path: "section_name", label: "Section name", part: null }]);
-    expect(ui.list()).toEqual(["Width in its row, Text changed", "Section name changed", "Everything else unchanged"]);
+    expect(ui.list()).toEqual(["Row width, Text changed", "Section name changed", "Everything else unchanged"]);
     expect(ui.saveLabel()).toBe("Save 2 changes");
     ui.type(sectionName, section.section_name);
     ui.client.select(part);

@@ -95,7 +95,9 @@ const script = String.raw`
     labels.forEach(function (label) {
       var b = p09Button(row, label, label === current);
       b.setAttribute('data-r6p09-option', label);
+      if (slot.p09 && slot.p09.use === 'height') b.setAttribute('data-insp-option', label);
       b.addEventListener('click', function () {
+        if (b.hasAttribute('data-exact-custom')) return;
         Array.prototype.forEach.call(row.children, function (c) { c.setAttribute('aria-pressed', String(c === b)); });
         onPick(label);
       });
@@ -762,7 +764,7 @@ const script = String.raw`
     lookFields.forEach(function (field) { if (part && p09Own(part, field)) look[field] = p09Clone(part[field]); });
     return look;
   }
-  var heightChoices = [['Auto', undefined], ['Small', 's'], ['Medium', 'm'], ['Large', 'l'], ['Custom (drag the edge)', 'custom']];
+  var heightChoices = [['Auto', undefined], ['Small', 's'], ['Medium', 'm'], ['Large', 'l'], ['Custom', 'custom']];
   widget(P09.look, {
     populate: function (record, slot, ctx) {
       var use = ctx.config && ctx.config.use;
@@ -776,7 +778,7 @@ const script = String.raw`
         var px = typeof h === 'number' ? h : 360;
         var edge = document.createElement('div');
         p09Chips(slot, heightChoices.map(function (c) { return c[0]; }),
-          typeof h === 'number' ? 'Custom (drag the edge)' : (labelOf(heightChoices, h) || 'Auto'), function (label) {
+          typeof h === 'number' ? 'Custom' : (labelOf(heightChoices, h) || 'Auto'), function (label) {
             var value = heightChoices.find(function (c) { return c[0] === label; })[1];
             edge.hidden = value !== 'custom';
             set('height', value === 'custom' ? px : value);
@@ -790,16 +792,26 @@ const script = String.raw`
         bar.setAttribute('aria-valuemin', String(heightPx.min));
         bar.setAttribute('aria-valuemax', String(heightPx.max));
         var knob = p09El(bar, 'span');
-        var label = p09El(edge, 'small');
+        var field = slot.closest('[data-insp-control]');
+        field.heightPixels = {
+          value: typeof h === 'number' ? h : undefined, range: heightPx,
+          set: function (n) {
+            this.value = n;
+            if (n !== undefined) px = n;
+            draw();
+            set('height',n);
+          },
+          show: function (visible) { edge.hidden = !visible; }
+        };
         function draw() {
           knob.style.left = 'calc(' + ((px - heightPx.min) / (heightPx.max - heightPx.min) * 100) + '% - 11px)';
           bar.setAttribute('aria-valuenow', String(px));
-          label.textContent = px + ' px';
+          edge.setAttribute('title',px + ' px');
         }
         function to(value) {
           px = Math.max(heightPx.min, Math.min(heightPx.max, Math.round(value / 10) * 10));
-          draw();
-          set('height', px);
+          field.heightPixels.set(px);
+          if (field.styleDragged) field.styleDragged();
         }
         draw();
         bar.addEventListener('pointerdown', function (event) {
@@ -846,8 +858,8 @@ const script = String.raw`
         var lookRow = slot.closest && slot.closest('[data-insp-control]');
         if (lookRow) lookRow.hidden = false;
         var row2 = p09El(slot, 'div', undefined, 'r6p09-row');
-        var useLook = p09Button(row2, 'Use this look for every part of this kind');
-        var back = p09Button(row2, 'Back to the funnel default');
+        var useLook = p09Button(row2, 'Set as default');
+        var back = p09Button(row2, 'Restore default');
         var which = p09El(slot, 'select', undefined, 'form-select');
         which.setAttribute('aria-label', 'Funnel to use this look');
         which.hidden = true;
@@ -1003,6 +1015,43 @@ const script = String.raw`
     var entry = panel && panel.getAttribute('data-insp-entry');
     return entry === 'part-popup' || entry === 'part-exit-offer';
   }
+  // A script-free section preview has no L7 host, backdrop or close
+  // control. Supply those paint surfaces only for authored pop-up styles.
+  function p09ExactCanvas(doc, scope, open) {
+    var unit = doc.querySelector(scope);
+    if (!unit || !unit.hasAttribute('data-lg-section')) return '';
+    var main = unit.parentNode;
+    if (!main || !main.classList.contains('lg-content')) return '';
+    if (main.hasAttribute('data-p09-preview')) {
+      main.removeAttribute('data-p09-preview');
+      main.classList.remove('lg-dyn-popup-host');
+      Array.prototype.forEach.call(main.querySelectorAll('[data-p09-paint]'), function (el) { el.parentNode.removeChild(el); });
+    }
+    if (!open) return '';
+    var css = '';
+    Array.prototype.forEach.call(doc.querySelectorAll('style'), function (sheet) {
+      if (sheet.textContent.indexOf('@layer lg-') >= 0) css += sheet.textContent;
+    });
+    if (css.indexOf('.lg-dyn-popup-host') < 0 && css.indexOf('.lg-preview>.lg-content):has(') < 0) return '';
+    main.classList.add('lg-dyn-popup-host');
+    main.setAttribute('data-p09-preview', '');
+    function paint(parent, text, style) {
+      var el = parent.appendChild(doc.createElement('span'));
+      el.setAttribute('data-p09-paint', '');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = 'position:absolute;pointer-events:none;' + style;
+      el.textContent = text;
+      return el;
+    }
+    if (css.indexOf('.lg-dyn-popup-backdrop') >= 0) {
+      paint(main, '', 'inset:0').className = 'lg-dyn-popup-backdrop';
+    }
+    if (css.indexOf('[data-lg-dyn-popup-x]') >= 0) {
+      paint(unit, '✕', 'display:grid;place-items:center;top:0;right:0;width:2.75rem;height:2.75rem').setAttribute('data-lg-dyn-popup-x', '');
+    }
+    return '[data-p09-preview]{position:relative}' + scope + '{position:relative;z-index:1;margin-inline:auto;box-sizing:border-box}' +
+      scope + '>.lg-question-card{margin:0;background:transparent;border:0;box-shadow:none}';
+  }
   var p09Painted = false, p09FunnelLook;
   function p09PaintCanvas() {
     var open = p09PopupPanel();
@@ -1042,13 +1091,15 @@ const script = String.raw`
           ? '[data-lg-section][data-lg-section-id="' + pid + '"]' : null;
       if (!scope) return;
       var style = doc.getElementById('lg-r6-p09-canvas');
-      if (!part) { if (style) style.parentNode.removeChild(style); return; }
+      var exact = p09ExactCanvas(doc, scope, open);
+      if (exact) p09Painted = true;
+      if (!part && !exact) { if (style) style.parentNode.removeChild(style); return; }
       if (!style) {
         style = doc.createElement('style');
         style.setAttribute('id', 'lg-r6-p09-canvas');
         (doc.head || doc.documentElement).appendChild(style);
       }
-      style.textContent = p09CanvasCss(part, scope);
+      style.textContent = (part ? p09CanvasCss(part, scope) : '') + exact;
     });
   }
   // No 'changes' subscriber: a subscriber makes every widget edit publish synchronously (engine onInput), which

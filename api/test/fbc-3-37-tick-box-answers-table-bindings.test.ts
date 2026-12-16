@@ -1,3 +1,4 @@
+import { styleRowIds } from "./helpers/catalogue-rows";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -28,7 +29,7 @@ const context = { live: true, sectionPublicId: section17.public_id, quoteId: nul
 
 function controlsOf(entryId: string) {
   function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-    return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+    return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
   }
   return leaves(CATALOGUE.find(entry => entry.id === entryId)!.controls);
 }
@@ -75,7 +76,7 @@ it.each([[consent, 36], [table, 30]] as const)("draws and accounts for every %s 
 
   const document = miniDocument(engine.renderInspectorV2(context, { entries: [entry] }));
   const rows = document.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry, ids));
+  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry, styleRowIds(entry, ids)));
   expectHiddenValueStore(rows, entry);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
   for (const control of controls) {

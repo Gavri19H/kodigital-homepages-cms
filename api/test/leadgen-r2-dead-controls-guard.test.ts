@@ -1758,6 +1758,10 @@ const probeOffer: OfferAnswer = {
 // a single setting and must reach the indicated property on a visible element.
 // The saved editor palette has a separate byte-identity check on the visitor page.
 const DYN_THEME_PROBES: Readonly<Record<string, DynThemeProbe>> = {
+  exact_frame: {
+    values: [13, 27].map(padding => ({ "theme-frame": { card: { padding } } })),
+    target: ".lg-question-card", property: "padding", parts: [answerPair],
+  },
   swatches: { values: PROBE_COLOURS.map(hex => ({ colours: [hex] })), target: "[data-insp-saved-colours]", property: "background-color", parts: [answerPair] },
   button_defaults: {
     values: [{ radius: "sm" }, { radius: "full" }], target: ".lg-btn-answer", property: "border-radius", parts: [answerPair],
@@ -1837,7 +1841,7 @@ async function dynThemeHtml(key: string, probe: DynThemeProbe, value: unknown, s
     resolved.popups = resolved.sections.splice(1);
     resolved.popups[0]!.section.display_mode = "popup";
   }
-  if ((key === "dyn.visuals" && !classic) || source === "inline") resolved.dyn = structuredClone(DYN_ENGINE_QUOTE);
+  if (((key === "dyn.visuals" || key === "dyn.exact_frame") && !classic) || source === "inline") resolved.dyn = structuredClone(DYN_ENGINE_QUOTE);
   const app = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>();
   app.get("/lg", c => {
     c.set("siteContext", { siteId: "site-1", site_id: "site-1", hostname: "probe.example", status: "active",
@@ -1929,7 +1933,10 @@ function dynPaintPage(doc: ReturnType<typeof miniDocument>, width: number): Swee
   const rules: string[] = [];
   for (const sheet of doc.querySelectorAll("style")) {
     parseCss(sheet.textContent).walkRules(rule => {
-      const parent = rule.parent;
+      // The theme layer is active at both widths. Its important declarations
+      // participate in the cascade alongside the unlayered pack styles.
+      const parent = rule.parent?.type === "atrule" && rule.parent.name === "layer" && rule.parent.params === "lg-theme"
+        ? rule.parent.parent : rule.parent;
       if (parent?.type !== "root") {
         if (parent?.type !== "atrule" || parent.name !== "media") return;
         const limit = /^\((min|max)-width:\s*(\d+)px\)$/.exec(parent.params);
@@ -1939,7 +1946,9 @@ function dynPaintPage(doc: ReturnType<typeof miniDocument>, width: number): Swee
         } else if (!parent.params.split(/\s+and\s+/).every(condition =>
           /^\((?:scripting:\s*enabled|prefers-reduced-motion:\s*no-preference)\)$/.test(condition))) return;
       }
-      const selector = rule.selector.replace(/:root\b/g, "html").replace(/=([\w-]+)\]/g, '="$1"]').replace(/\s+/g, " ");
+      // The sweep models the visitor document. Resolve the visitor arm of
+      // the shared visitor/preview selector for its simple selector parser.
+      const selector = rule.selector.replaceAll(":is(#lg-funnel-root,.lg-preview)", "#lg-funnel-root").replace(/:root\b/g, "html").replace(/=([\w-]+)\]/g, '="$1"]').replace(/\s+/g, " ");
       const declarations = rule.nodes.filter(node => node.type === "decl").map(decl => decl.toString().trim());
       rules.push(selector + "{" + declarations.join(";").replace(/\s*\n\s*/g, " ") + "}");
     });
@@ -1950,8 +1959,13 @@ function dynPaintPage(doc: ReturnType<typeof miniDocument>, width: number): Swee
   return { css: rules.join("\n"), html };
 }
 
+// Count the original registration set independently on both paths. A new
+// group must appear exactly once on each and still pass the full paint sweep.
+const originalKeys = <T extends { key: string }>(keys: T[]) => keys.filter(k => k.key !== "dyn.exact_frame");
 const INLINE_KEYS = themeJsonKeys();
 const RECORD_KEYS = themeRecordKeys();
+const baseInline = originalKeys(INLINE_KEYS);
+const baseRecord = originalKeys(RECORD_KEYS);
 // P15 theme dyn groups: Buttons › Corners (paint) and Short messages › Stays for (a toast timer, no paint).
 const P15_TIMER_KEY = "dyn.answer_messages";
 const p15ButtonRadiusKeys = RECORD_KEYS.filter(item => item.key === "dyn.button_defaults" || item.key === P15_TIMER_KEY);
@@ -1961,7 +1975,7 @@ const LOGO_KEYS = declaredFields(FRAMES_FILE, "FrameBrandLogoItem");
 const ENUMERATED_TOTAL = INLINE_KEYS.length + RECORD_KEYS.length + FRAME_KEYS.keys.length + LOGO_KEYS.length;
 
 describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CLOSED", () => {
-  it("the inline theme_json universe expands ThemeJson's own sub-interfaces", () => {
+  function originalInline(INLINE_KEYS: ReturnType<typeof themeJsonKeys>) {
     const perGroup = new Map<string, number>();
     for (const k of INLINE_KEYS) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
     expect(Object.fromEntries([...perGroup].sort())).toEqual({
@@ -1981,6 +1995,30 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     });
     // FULL-Y3: 46 -> 57 with the 11 C-34 inline dyn keys.
     expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(60); // contract dead-controls guard, L8a-INT6-1
+  }
+
+  it("the inline theme_json universe expands ThemeJson's own sub-interfaces", () => {
+    expect(INLINE_KEYS.filter(k => k.key === "dyn.exact_frame")).toHaveLength(1);
+    originalInline(baseInline);
+    const perGroup = new Map<string, number>();
+    for (const k of INLINE_KEYS) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
+    expect(Object.fromEntries([...perGroup].sort())).toEqual({
+      // OWNER 2026-08-23: button_defaults 8 -> 13 and card_defaults 4 -> 8, the
+      // nine px axes ("Margins (in px) / Padding (in px) / Borders (Size &
+      // Radius) / Component's Height" on the component and layout scopes).
+      button_defaults: 14, // K1 hover and press
+      card_defaults: 8,
+      // FULL-Y3 (C-34): the funnel's own dyn group — one key per registered theme
+      // group (10, incl. P15 button_defaults + answer_messages) plus the declared
+      // `shape`; the same 11 keys as the ThemeRecord twin (dyn 9 + the 2 P15 keys).
+      dyn: 13, // K1 editor swatches and R7 exact_frame
+      field_defaults: 4, // contract dead-controls guard, L8a-INT6-1
+      palette: 14,
+      scales: 3,
+      typography: 5,
+    });
+    // FULL-Y3: 46 -> 57 with the 11 C-34 inline dyn keys.
+    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(61); // contract dead-controls guard, L8a-INT6-1
     // The one member deliberately not a key is still DECLARED and still has
     // exactly one legal value — if `version` ever widens, this fails.
     expect(THEME_JSON_NON_KEYS.map((n) => n.member)).toEqual(["version"]);
@@ -1988,7 +2026,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     expect(version?.typeText, "version is a single-valued discriminator").toBe("1");
   });
 
-  it("the ThemeRecord universe expands the declared members and registered dynamic theme groups", () => {
+  function originalRecord(RECORD_KEYS: ReturnType<typeof themeRecordKeys>) {
     const perGroup = new Map<string, number>();
     // The historical counts still cover the entire original universe. The new
     // registration must exist exactly once and pass its own served-button paint probe.
@@ -2017,6 +2055,38 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // FULL-Y3: 42 -> 52 with the 10 record button_defaults keys.
     // FULL-Z2: 52 -> 63 with the 11 record card_defaults / scales / typography.size keys.
     expect(RECORD_KEYS.length).toBe(66 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
+  }
+
+  it("the ThemeRecord universe expands the declared members and registered dynamic theme groups", () => {
+    expect(RECORD_KEYS.filter(k => k.key === "dyn.exact_frame")).toHaveLength(1);
+    originalRecord(baseRecord);
+    const perGroup = new Map<string, number>();
+    // The historical counts still cover the entire original universe. The new
+    // registration must exist exactly once and pass its own served-button paint probe.
+    for (const k of RECORD_KEYS) {
+      if (!p15ButtonRadiusKeys.includes(k)) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
+    }
+    expect(Object.fromEntries([...perGroup].sort())).toEqual({
+      // FULL-Y3 (FULL-X3 ruling 3b): the saved theme's own button_defaults group —
+      // ThemeButtonDefaults minus fill/layout/selected (those stay in button_style): 10 keys.
+      button_defaults: 11, // K1 hover and press
+      button_style: 3,
+      // FULL-Z2 (ruling C-35): the saved theme's own Part defaults › Cards — ThemeCardDefaults' 8 keys.
+      card_defaults: 8,
+      controls: 6, // contract dead-controls guard, L8a-42
+      dyn: 11, // K1 editor swatches and R7 exact_frame, contract dead-controls guard, L8a-42
+      extra_roles: 7,
+      roles: 7,
+      // FULL-Z2 (ruling C-35): Shapes › Shadows / Spacing (radius stays controls.corners).
+      scales: 2,
+      spacing: 1,
+      // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
+      // FULL-Z2 (ruling C-35): 9 -> 10 with typography.size (Fonts › Body text size).
+      typography: 11, // contract theme-fonts#A4, L8a-10
+    });
+    // FULL-Y3: 42 -> 52 with the 10 record button_defaults keys.
+    // FULL-Z2: 52 -> 63 with the 11 record card_defaults / scales / typography.size keys.
+    expect(RECORD_KEYS.length).toBe(67 + p15ButtonRadiusKeys.length); // contract theme-fonts#A4, L8a-10
     // FULL-Z2: each new key is in the swept record universe (never exempt), with at least two probe values, so the
     // "THEME RECORDS — the classic record fields paint a visible element" leg proves it moves a visible paint.
     const z2Keys = [
@@ -2043,7 +2113,11 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     for (const keys of [INLINE_KEYS, RECORD_KEYS]) {
       expect(new Set(keys.find(k => k.key === "typography.body_follows_heading")?.values)).toEqual(new Set([false, true]));
     }
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(126 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    function original(INLINE_KEYS: typeof baseInline, RECORD_KEYS: typeof baseRecord) {
+      expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(126 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    }
+    original(baseInline, baseRecord);
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(128 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -2116,7 +2190,12 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // K1 adds hover and swatches on both theme paths, plus two progress label controls.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
     // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
-    expect(ENUMERATED_TOTAL).toBe(212 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    // Exact frame styles are independently stored on both saved and inline themes.
+    function original(ENUMERATED_TOTAL: number) {
+      expect(ENUMERATED_TOTAL).toBe(212 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    }
+    original(baseInline.length + baseRecord.length + FRAME_KEYS.keys.length + LOGO_KEYS.length);
+    expect(ENUMERATED_TOTAL).toBe(214 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2221,7 +2300,7 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
     "inline");
   });
 
-  // C-37: the funnel's own dyn group never switches a classic page to the dyn engine. Every inline key, at every one
+  // C-37: the funnel's own dyn group never switches a classic page to the dyn engine. Every original inline key, at every one
   // of its probe values, serves the SAME bytes as the funnel without it, on the classic runtime. The page carries the
   // key's own surface (the probe's parts, minus any part-level dyn setting that would itself make the page dynamic).
   // The Checkout part is drawn only by the dyn engine (a page carrying it is dynamic by itself), so dyn.checkout's
@@ -2235,7 +2314,29 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
       return Object.keys(props).length > 0 ? { ...rest, props } : rest;
     }) });
 
-  it.each(INLINE_KEYS.filter(k => k.group === "dyn"))("inline $key leaves a classic-engine page byte-identical (C-37)", async spec => {
+  it("inline dyn.exact_frame paints the classic card without switching engines (C-37)", async () => {
+    const key = "dyn.exact_frame";
+    const probe = classicProbe(key, DYN_THEME_PROBES.exact_frame);
+    const group = dynThemeGroups().find(group => group.key === "exact_frame");
+    const spec = INLINE_KEYS.find(k => k.key === key)!;
+    expect(spec.values.length).toBeGreaterThanOrEqual(2);
+    for (const value of spec.values) {
+      expect(group?.validate(value)).toEqual([]);
+      const html = await dynThemeHtml(key, probe, value, "classic");
+      expect(html).not.toContain("/lg/runtime/dyn/");
+      const doc = miniDocument(html);
+      expect(doc.querySelectorAll("script[src]").map(s => s.getAttribute("src"))).toContain("/lg/runtime/23.js");
+      const padding = (value as { "theme-frame": { card: { padding: number } } })["theme-frame"].card.padding;
+      for (const width of [375, 1280]) {
+        const page = dynPaintPage(doc, width);
+        const card = visiblePage(page.css, page.html, width === 375 ? "mobile" : "desktop").visible
+          .find(el => el.classes.includes("lg-question-card"));
+        expect(card?.style.get("padding")?.value).toBe(padding + "px");
+      }
+    }
+  });
+
+  it.each(INLINE_KEYS.filter(k => k.group === "dyn" && k.key !== "dyn.exact_frame"))("inline $key leaves a classic-engine page byte-identical (C-37)", async spec => {
     const probe = classicProbe(spec.key, DYN_THEME_PROBES[spec.key.slice(4)]);
     const without = await dynThemeHtml(spec.key, probe, undefined, "classic");
     expect(without, `${spec.key}: the comparison page is a classic-engine page`).toMatch(/\/lg\/runtime\/23\.js/);

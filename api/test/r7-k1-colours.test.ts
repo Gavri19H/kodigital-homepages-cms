@@ -362,7 +362,8 @@ it("X2 A3 Walk 34 exposes the Text settings directly on the selected badge and c
   };
   choose("style/background", "None");
   choose("style/weight", "Semi-bold");
-  const size = field("style/exact-size").querySelector("input")!;
+  field("style/size").querySelector("[data-exact-custom]")!.click();
+  const size = field("style/size").querySelector('[data-inline-key="size"]')!;
   size.value = "14";
   size.fire("input");
   pick("style/text-colour", "#48BB78");

@@ -3,6 +3,14 @@
 export const bindChartCanvas = `(function () {
   if (typeof DOMParser !== 'function' || typeof MutationObserver !== 'function') return;
   var inspector = window.__LG_INSPECTOR__;
+  var exactPack;
+  function exactCharts(region) {
+    if (!region.querySelector('[data-lg-exact-chart]')) return;
+    if (!exactPack) exactPack = fetch('/api/admin/leadgen/dyn/r6-p10/exact.js', { credentials: 'same-origin' })
+      .then(function (res) { if (!res.ok) throw new Error('Chart styles unavailable.'); return res.text(); })
+      .catch(function (error) { exactPack = null; throw error; });
+    return exactPack;
+  }
   // Each scriptless frame owns its own request, pack instance and current hosts.
   function bind(frame, preview) {
     if (!frame || frame.chartBinding) return;
@@ -43,7 +51,7 @@ export const bindChartCanvas = `(function () {
       next.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' + styles + '</head><body></body></html>';
       document.body.appendChild(next);
     }
-    function paint(doc, source) {
+    function paint(doc, source, exactSource) {
       var parsed = new DOMParser().parseFromString(source, 'text/html');
       var config = JSON.parse(parsed.getElementById('lg-config').textContent);
       withHelper(parsed, function (hdoc, win) {
@@ -60,6 +68,14 @@ export const bindChartCanvas = `(function () {
           loaded.add(name);
         });
         if (!win.__LG_DYN__) return;
+        // Run only our bundled companion in the helper, never script text
+        // from within the editable content.
+        if (exactSource && !loaded.has('l6-exact')) {
+          var exact = hdoc.createElement('script');
+          exact.textContent = exactSource;
+          hdoc.head.appendChild(exact);
+          loaded.add('l6-exact');
+        }
         current = config.sections[0];
         // The full engine flattens grid children before boot. Standalone chart
         // previews skip that step, but a cycle can be nested in a card.
@@ -136,13 +152,15 @@ export const bindChartCanvas = `(function () {
       if (request) request.abort();
       previous = { input: input, host: firstHost };
       var pending = request = new AbortController(), doc = frame.contentDocument;
-      fetch('/api/admin/leadgen/sections/preview', { method: 'POST', credentials: 'same-origin',
+      var response = fetch('/api/admin/leadgen/sections/preview', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: input, signal: pending.signal })
-        .then(function (res) { if (!res.ok) throw new Error('Chart preview failed.'); return res.json(); })
-        .then(function (result) {
+        .then(function (res) { if (!res.ok) throw new Error('Chart preview failed.'); return res.json(); });
+      Promise.all([response, exactCharts(region)])
+        .then(function (results) {
+          var result = results[0];
           if (request !== pending || doc !== frame.contentDocument || !region.contains(firstHost)) return;
           if (!preview) frame.chartAnswers = result.preview.chart_answers || {};
-          paint(doc, result.preview.events_html);
+          paint(doc, result.preview.events_html, results[1]);
         }).catch(function () { if (request === pending) previous = null; });
     }
     function attach() {

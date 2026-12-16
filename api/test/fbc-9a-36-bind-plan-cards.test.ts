@@ -187,14 +187,16 @@ async function openPlans(part: object, island: Record<string, unknown> = {}, ver
   return { client, panel, fetch, field: (id: string) => panel.querySelector('[data-insp-control="' + id + '"]')! };
 }
 
-it("opens a valid custom row width as Custom (kept), preserves optional data, and replaces only the width", async () => {
+it("opens a valid custom row width as inline pixels, preserves optional data, and replaces only the width", async () => {
   const part = { ...plans(), layout: { align: "center", width: { custom_px: 360 } } };
   expect(validateSectionContent({ components: [part] }).errors).toEqual([]);
   const before = JSON.stringify(part);
   const { client, field, fetch } = await openPlans(part);
-  const kept = field(widthId).querySelector("[data-insp-custom-kept]")!;
-  expect(kept.textContent).toBe("Custom (kept)");
-  expect(kept.disabled).toBe(true);
+  const rowWidth = field(widthId);
+  expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("360");
   expect(field(layoutId).querySelector('[aria-pressed="true"]')!.textContent).toContain("Funnel default");
   const untouched = client.collect(part);
   expect(untouched.changed).toBe(false);
@@ -370,7 +372,7 @@ it("dispatches each funnel-default action from its own button without touching t
   expect(looks.querySelectorAll("[data-insp-action]")).toHaveLength(0);
   const rows = [
     ["style/look-for-the-whole-funnel", [
-      ["Use this look for every part of this kind", "look-funnel-default"], ["Back to the funnel default", "look-funnel-reset"],
+      ["Set as default", "look-funnel-default"], ["Restore default", "look-funnel-reset"],
     ]],
   ] as const;
   const calls: string[] = [];
@@ -379,7 +381,7 @@ it("dispatches each funnel-default action from its own button without touching t
     expect(buttons.map(button => [button.textContent, button.getAttribute("data-insp-action")])).toEqual(expected);
     for (const [caption, action] of expected) {
       client.action(action, ctx => {
-        expect(ctx.caption).toBe(caption);
+        expect(ctx.caption).toBe(caption === "Set as default" ? "Use this look for every part of this kind" : "Back to the funnel default");
         expect(ctx.record).toBe(part);
         expect(ctx.controlId).toBe(fieldId(suffix));
         calls.push(action);
@@ -402,12 +404,12 @@ it("dispatches the Height and Side by side chips through the Studio placement ac
     nodeRowId: () => null, joinRowBeside: join, setHeightPreset: height, isSizeConsumingType: () => false,
   });
   const heightButtons = field(fieldId("style/more-placement/height")).querySelectorAll('[data-insp-action="plan-height"]');
-  expect(heightButtons.map(button => button.textContent)).toEqual(["Auto", "Small", "Medium", "Large", "Custom (drag the edge)"]);
+  expect(heightButtons.map(button => button.textContent)).toEqual(["Auto", "Small", "Medium", "Large", "Custom"]);
   heightButtons[2]!.click();
   expect(height).toHaveBeenCalledWith("medium");
   const beside = field(fieldId("style/more-placement/side-by-side-with-the-next-part"));
   const chips = beside.querySelectorAll('[data-insp-action="plan-side-by-side"]');
-  expect(chips.map(button => button.textContent)).toEqual(["No", "Yes (up to 3 in a row)"]);
+  expect(chips.map(button => button.textContent)).toEqual(["No", "Yes (max 3)"]);
   chips[1]!.click();
   expect(join).toHaveBeenCalledOnce();
   expect([

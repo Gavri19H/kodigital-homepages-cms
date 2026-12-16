@@ -48,8 +48,13 @@ function open(node: Part, entry: string) {
   expect(api.canSave()).toBe(false);
   const field = (name: string) => document.querySelector('[data-insp-control="part-' + entry + '/style/' + name + '"]')!;
   const pick = (name: string, option: string) => field(name).querySelector('[data-insp-option="' + option + '"]')!.click();
-  const pixels = (axis: string) => field("exact-" + axis).querySelector('input[type="number"]')!;
+  const pixels = (axis: string) => field(axis).querySelector('[data-inline-key="' + axis + '"]')!;
+  function desktop() {
+    field("height").querySelectorAll("button").find(b => b.textContent === "Desktop")!.click();
+    return field("height").querySelector('[data-inline-key="heightDesktop"]')!;
+  }
   function set(axis: string, value: number) {
+    if (!pixels(axis)) field(axis).querySelector("[data-exact-custom]")!.click();
     pixels(axis).value = String(value);
     pixels(axis).fire("input");
   }
@@ -59,7 +64,7 @@ function open(node: Part, entry: string) {
     expect(validateSectionContent({ components: [record] }).errors).toEqual([]);
     return JSON.parse(JSON.stringify(record));
   }
-  return { field, pick, pixels, set, save };
+  return { field, pick, pixels, set, save, desktop };
 }
 
 it("A12 keeps the Walk P2 percentage and sentence in a single phone row only when requested", () => {
@@ -259,7 +264,7 @@ it("Y2 A5 Walk 09 preserves the 338px phone photo and applies 320px to both desk
   const ui = open(image, "picture");
   ui.pick("width", "Edge to edge");
   ui.set("height", 338);
-  const height = ui.field("height-on-desktop")?.querySelector('input[type="number"]');
+  const height = ui.desktop();
   expect(height).toBeTruthy();
   height!.value = "320";
   height!.fire("input");
@@ -267,7 +272,7 @@ it("Y2 A5 Walk 09 preserves the 338px phone photo and applies 320px to both desk
   expect(saved.props?.dyn).toMatchObject({ picture: { edge_to_edge: true, desktop_height_px: 320 } });
   const again = open(saved, "picture");
   expect(again.pixels("height").value).toBe("338");
-  const desktop = again.field("height-on-desktop").querySelector("input")!;
+  const desktop = again.desktop();
   expect(desktop.value).toBe("320");
   for (const html of Object.values(draw(saved))) {
     expect(html).toMatch(/<img [^>]*height:338px/);
@@ -291,7 +296,8 @@ it("Y2 A12 Walk P2 saves a 59px gap after the 47px figure and clears back to its
   ui.pick("direction", "Side by side");
   ui.pick("on-phones", "Keep side by side");
   const kept = ui.save();
-  const gap = ui.field("exact-gap")?.querySelector('input[type="number"]');
+  ui.field("space-between-parts").querySelector("[data-exact-custom]")!.click();
+  const gap = ui.field("space-between-parts").querySelector('[data-inline-key="gap"]');
   expect(gap).toBeTruthy();
   gap!.value = "59";
   gap!.fire("input");
@@ -302,7 +308,7 @@ it("Y2 A12 Walk P2 saves a 59px gap after the 47px figure and clears back to its
     expect(html).toContain("72%");
   }
   const again = open(saved, "group");
-  const px = again.field("exact-gap").querySelector("input")!;
+  const px = again.field("space-between-parts").querySelector('[data-inline-key="gap"]')!;
   expect(px.value).toBe("59");
   const preset = open(saved, "group");
   preset.pick("space-between-parts", "Large");

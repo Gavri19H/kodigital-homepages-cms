@@ -80,7 +80,7 @@ describe("Pull up over the part above on the containers' standard form", () => {
   });
 });
 
-describe("Custom (drag the edge) on Headline, Subheadline, Text, Picture, Slider and Name", () => {
+describe("Custom on Headline, Subheadline, Text, Picture, Slider and Name", () => {
   it("names exactly the parts whose Width presets.ts draws on the part itself", () => {
     const design = getFunnelDesign("default");
     const drawn = (type: string) => renderComponent({ type, question_id: "q_w", props: type === "ImageBlock" ? { src: "/x.png", alt: "" } : {},

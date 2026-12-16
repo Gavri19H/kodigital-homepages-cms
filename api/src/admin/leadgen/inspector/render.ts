@@ -166,6 +166,11 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
 // Catalogue labels include parenthetical author notes. Store keys, option
 // values and action captions stay unchanged when shortening the field name.
 const shortLabels: Record<string, string> = {
+  "Extra wait before it starts": "Start delay",
+  "Side inset when pinned": "Pinned side space",
+  "Bottom inset when pinned": "Pinned bottom space",
+  "White fade behind the button": "White fade",
+  "Leave room so nothing is covered (footer, last part, phone edge)": "Leave room",
   "Show (today’s status and type filters, as chips)": "Show",
   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
   "Keep on top while scrolling (this screen overrides the funnel’s \"Stays on top\")": "Keep on top",
@@ -220,9 +225,11 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       return `<input class="form-input" type="text" ${input}${partId} value="${escapeHtml(absent)}"${hint}>${suffix}`;
     }
     case "num": {
-      const unit = control.unit ? ` <span class="form-help">${escapeHtml(control.unit)}</span>` : "";
+      const unit = control.unit?.match(/^(px|%|ms|s|seconds|days|weeks|years|min|kg|USD|×|letters|characters|items|answers|bars|reviews|screens|lines)(?=[ ,]|$)/)?.[1];
+      const suffix = unit ? `<span class="form-help">${escapeHtml(unit === "seconds" ? "s" : unit)}</span>` : "";
+      const title = control.unit && control.unit !== unit ? ` title="${escapeHtml(control.unit)}"` : "";
       const value = absent && Number.isFinite(Number(absent)) ? escapeHtml(absent) : "";
-      return `<input class="form-input" type="number" ${input} step="any" value="${value}"${hint}>${unit}`;
+      return `<span class="lg-insp-number"${title}><input class="form-input" type="number" ${input} step="any" value="${value}"${hint}>${suffix}</span>`;
     }
     case "area":
       return `<textarea class="form-input" ${input}${hint}>${escapeHtml(absent)}</textarea>`;
@@ -256,13 +263,17 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         ? (binding.multi ? multiChoiceLabels(binding.absentOption, choices.map(option => option.label)) : [binding.absentOption]) : [];
       const buttons = choices.map(option => {
         const text = escapeHtml(option.label);
+        const caption = escapeHtml(option.caption ?? option.label);
+        // Keep a descriptive accessible name when a chip shows its short prefix.
+        const accessible = type === "chips" && text.startsWith(caption) ? text : caption;
+        const title = option.caption ? ` title="${text}"` : "";
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
         // X3: no hover excuse in the served html; the engine's action() wires the click (engine.ts action).
         const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}"` : "";
         const missing = (binding?.kind === "scalar" || binding?.kind === "swap") && binding.unavailable?.includes(option.label)
           ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
-        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
+        return `<button type="button" data-insp-option="${text}" aria-label="${accessible}" aria-pressed="${pressed}"${title}${action}${missing}>${drawing}${caption}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }
@@ -271,7 +282,9 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         let action = binding?.kind === "action" ? binding.action : caption;
         if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
         if (action === "look-funnel-default" && caption === "Back to the funnel default") action = "look-funnel-reset";
-        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
+        const short = control.options?.find(o => o.label === caption)?.caption;
+        const key = short ? ` data-insp-caption="${escapeHtml(caption)}" aria-label="${escapeHtml(caption)}" title="${escapeHtml(caption)}"` : "";
+        return `<button type="button" data-insp-action="${escapeHtml(action)}"${key}${disabled}>${escapeHtml(short ?? caption)}</button>`;
       }).join("");
       return `<div class="lg-insp-buttons">${buttons}</div>`;
     }
@@ -588,7 +601,7 @@ const inspectorStyles = `
 [data-insp-root] :is([data-insp-tab-btn], [data-insp-option], [role="switch"], [data-insp-action]):focus-visible { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
 [data-insp-root] .studio-segmented:is(.lg-insp-chips, .lg-insp-pics) { width: 100%; padding: 0; margin: 0; background: none; border-radius: 0; }
 [data-insp-root] .lg-insp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-[data-insp-root] .lg-insp-chips button { flex: none; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
+[data-insp-root] .lg-insp-chips button { max-width:100%; white-space:normal; flex: none; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
 [data-insp-root] .lg-insp-chips button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
 [data-insp-root] .lg-insp-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 5px; }
 [data-insp-root] .lg-insp-pics button { flex: none; border: 1px solid var(--insp-line); border-radius: 8px; padding: 6px 4px 4px; text-align: center; font: 400 10px var(--insp-font); color: var(--insp-muted); background: #fff; }
@@ -607,6 +620,8 @@ const inspectorStyles = `
 [data-insp-root] select[hidden] + [data-insp-own] { display: none; }
 [data-insp-root] [data-insp-own] summary { cursor: pointer; color: var(--insp-navy); }
 [data-insp-root] [data-insp-own] input { vertical-align: middle; margin: 4px 4px 0 0; padding: 2px 4px; border: 1px solid var(--insp-line); border-radius: 5px; height: 26px; width: 32px; }
+[data-insp-root] [data-insp-own] input[type=number] { width:6ch; padding:2px; }
+[data-insp-root] [data-insp-own]:has(input[type=number]) [data-insp-hex] { width:10ch; }
 [data-insp-root] [data-insp-own] [data-insp-hex] { width: 8ch; font: 12px monospace; }
 [data-insp-root] [data-insp-own] button { font: inherit; cursor: pointer; border: 1px solid var(--insp-line); border-radius: 5px; padding: 4px; background: white; }
 [data-insp-root] [data-insp-saved-colours] button { width: 22px; height: 22px; margin: 4px 4px 0 0; }
@@ -621,6 +636,36 @@ const inspectorStyles = `
 [data-insp-root] [data-insp-lock] > button:disabled,
 [data-insp-root] .lg-insp-buttons > button:disabled { background: var(--insp-line); color: var(--insp-muted); border-color: var(--insp-line); cursor: not-allowed; }
 [data-insp-root] [data-insp-lock] > button:disabled[aria-describedby] + .form-help { display: block; }
+[data-insp-root] [data-exact-editor].lg-insp-chips { display:flex; margin-top:4px; }
+[data-insp-root] [data-exact-editor] { display:grid; gap:4px; margin-top:4px; min-width:0; }
+[data-insp-root] [data-exact-editor][hidden], [data-insp-root] [data-exact-editor] [hidden] { display:none; }
+[data-insp-root] [data-insp-control]:has([data-l2="look-label"]) > .form-label { display:none; }
+[data-insp-root] [data-exact-property] { align-items:center; }
+[data-insp-root] [data-exact-editor] :is(input.form-input,select.form-select) { min-height:30px; height:30px; }
+[data-insp-root] [data-insp-control] .lg-insp-chips:has(>button:nth-child(5)) { gap:3px; }
+[data-insp-root] [data-insp-control] .lg-insp-chips:has(>button:nth-child(5)) > button { padding-inline:5px; }
+[data-insp-root] [data-exact-property] :is(.form-input,.form-select,.form-label) { min-width:0; width:0; flex:1 1 58px; }
+[data-insp-root] [data-exact-property] label.form-label { flex-basis:50px; margin:0; }
+[data-insp-root] .lg-insp-number { display:inline-flex; flex:1 1 60px; align-items:center; min-width:0; max-width:100%; position:relative; white-space:nowrap; }
+[data-insp-root] .lg-insp-number[hidden] { display:none; }
+[data-insp-root] .lg-insp-number > input[type=number] { box-sizing:border-box; min-width:0; width:100%; flex:1; }
+[data-insp-root] .lg-insp-number:has(.form-help) > input { padding-right:3ch; appearance:textfield; }
+[data-insp-root] .lg-insp-number > input::-webkit-inner-spin-button { appearance:none; }
+[data-insp-root] .lg-insp-number > .form-help { margin:0 5px 0 -3ch; pointer-events:none; font-size:11px; min-width:2ch; width:auto; line-height:1; }
+[data-insp-root] [data-exact-editor] .lg-insp-number > input { padding:4px 5px; border-radius:7px; }
+[data-insp-root] [data-exact-editor] .lg-insp-number:has(.form-help) > input { padding-right:22px; }
+[data-insp-root] [data-exact-property] label .lg-insp-number { width:100%; }
+[data-insp-root] [data-exact-property] .form-help { margin-block:0; }
+[data-insp-root] [data-exact-property] .lg-exact-length:has([value=frame]:checked) .form-select { flex-basis:76px; }
+[data-insp-root] .lg-insp-chips :is(button[data-exact-custom], button[data-exact-choice], [data-exact-editor] button) { font:400 11px/1.45 var(--insp-font); border-radius:999px; padding:2px 8px; min-height:0; }
+[data-insp-root] .lg-exact-length[data-exact-property] .lg-exact-device { margin-left:4px; padding:2px 8px; min-height:0; border-radius:999px; font:400 11px/1.45 var(--insp-font); }
+[data-insp-root] .lg-exact-length[data-exact-property] .lg-exact-device[aria-pressed=true] { color:#fff; background:var(--insp-navy); border-color:var(--insp-navy); }
+[data-insp-root] .lg-exact-length[data-exact-property] :is(input,select) { min-height:30px; height:30px; }
+[data-insp-root] .lg-exact-length[data-exact-property], [data-insp-root] [data-exact-property] .lg-exact-length { display:flex; align-items:center; flex:1 1 0; min-width:0; }
+[data-insp-root] [data-exact-property].lg-exact-length .form-input, [data-insp-root] [data-exact-property] .lg-exact-length .form-input { flex:1; padding:3px 4px; border-radius:7px 0 0 7px; }
+[data-insp-root] [data-exact-property].lg-exact-length .form-select, [data-insp-root] [data-exact-property] .lg-exact-length .form-select { flex:0 0 34px; border-left:0; padding:3px; border-radius:0 7px 7px 0; font-size:11px; background-position:calc(100% - 7px) 50%,calc(100% - 3px) 50%; }
+[data-insp-root] [data-exact-property] input::-webkit-inner-spin-button { appearance:none; }
+[data-insp-root] [data-exact-property] input[type=color] { width:24px; height:24px; padding:0; border:1px solid var(--insp-line); background:none; }
 [data-insp-root] .lg-insp-group { margin-top: 8px; border-top: 1px dashed var(--insp-line); padding-top: 6px; }
 [data-insp-root] .lg-insp-group > summary { cursor: pointer; font: 600 11px var(--insp-font); color: var(--insp-navy); }
 [data-insp-root] [data-insp-rule-summary] { display: block; min-height: 28px; padding: 5px 8px; border: 1px solid #E1E6EE; border-radius: 7px; font: 400 11.5px var(--insp-font); }

@@ -1,3 +1,4 @@
+import { validStyles } from "../public/leadgen/dynamic/exact-style/css";
 // LeadGen Section domain logic (contract 05 §12.1/§12.4/§12.11 + §35.1).
 // PURE — no DB access; every referential check takes injected Offer/schema
 // info, exactly like leadgen/validation.ts keeps its validators pure and lets
@@ -95,6 +96,7 @@ const SECTION_LEVEL_OVERRIDE_KEYS: ReadonlySet<string> = new Set([
   "columnsDefault",
   "gapDefault",
   "verticalAlign",
+  "exactStyle",
 ]);
 const THEME_ROLE_SET: ReadonlySet<string> = new Set(LEADGEN_THEME_ROLES);
 // P8-6 Q6 (M5 jargon sweep): the palette messages below used to dump the raw
@@ -187,6 +189,10 @@ function validateSectionLevelOverride(key: string, value: unknown, errors: Field
       errors["design_overrides.columnsDefault"] =
         `Columns must be between ${SECTION_COLUMNS_MIN} and ${SECTION_COLUMNS_MAX}`;
     }
+    return;
+  }
+  if (key === "exactStyle") {
+    if (!validStyles(value, "section")) errors["design_overrides.exactStyle"] = "Check the values under More style.";
     return;
   }
   if (key === "verticalAlign") {

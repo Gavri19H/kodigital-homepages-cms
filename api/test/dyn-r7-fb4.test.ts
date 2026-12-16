@@ -134,7 +134,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const confirm = await walkFitStyle(126, legal);
     const field = control("part-legal/style/position");
     const position = () => field.locator('[aria-pressed="true"]').innerText();
-    expect(await position()).toBe("At the bottom of the screen");
+    expect(await position()).toBe("Bottom");
     await field.locator('[data-insp-option="After the parts"]').click();
     const saved = await confirm();
     expect(saved.props).toEqual({ html: "Citation", dyn: { text_look: { align: "center" } } });
@@ -152,8 +152,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       type: "MultiChoiceCardGroup", question_id: "goals", internal_field: "goals", answer_type: "array", required: true, choices,
       design_overrides: { size: { height: "large" }, columns: 1 }, props: { choice_text: { align: "left", emphasis: "strong" }, dyn },
     });
-    const values = { "minimum-answer-height": "96", "side-picture-width": "100", "side-picture-height": "92" };
-    const input = (key: string) => control("part-multi-select/style/" + key).locator("input");
+    const values = { minHeight: "96", width: "100", height: "92" };
+    const media = "pictures-and-icons-on-the-answers";
+    const size = (key: string) => control("part-multi-select/style/" + (key === "minHeight" ? "answer-height" : media + "/size"));
+    const input = (key: string) => size(key).locator('[data-inline-key="' + key + '"]');
+    await size("minHeight").locator("[data-exact-custom]").click();
+    await page.locator('[data-insp-group="part-multi-select/style/' + media + '"] > summary').click();
+    await size("width").locator("[data-exact-custom]").click();
     for (const [key, value] of Object.entries(values)) {
       expect(await input(key).inputValue()).toBe("");
       await input(key).fill(value);

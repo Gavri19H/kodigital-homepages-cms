@@ -10,6 +10,8 @@ export type ControlId = string;
 
 export interface CatalogueOption {
   label: string;
+  /** Optional short caption when the original label is a binding key. */
+  caption?: string;
   isNew: boolean;
   m?: string;
   html?: string;
@@ -31,6 +33,8 @@ export interface CatalogueControl {
   suffix?: string;
   placeholder?: string;
   isNew: boolean;
+  /** A binding input inside a preset, keyed by axis. Only groups render their items as rows. */
+  inline?: string;
   items?: readonly CatalogueControl[];
 }
 

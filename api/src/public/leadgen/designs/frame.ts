@@ -36,6 +36,7 @@
 // rendered INSIDE the section subtree by the presets — ANOTHER slice's work;
 // this module passes sectionsHtml through untouched.
 
+import { pinnedAreas, screenLayoutStyle, screenSelectors } from "./exact-frame";
 import { escapeHtml } from "../../../editor/sanitize";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
 import { leadgenIconSvg } from "../components/icons.generated";
@@ -180,6 +181,7 @@ export interface FrameRootIdentity {
 }
 
 export interface RenderQuoteFrameInput {
+  dynamicPage?: boolean;
   effectiveTokens: EffectiveTokens; // resolveTokens(design, theme, overrides) (09 §9.2)
   frame: EffectiveFrameConfig; // effectiveFrame(template ⊕ funnel ⊕ variant) (13 §13.2)
   siteBranding?: SiteBranding | null; // 10 §10.1; may be ABSENT → ladder floor (§10.2)
@@ -198,6 +200,7 @@ export interface RenderQuoteFrameInput {
 }
 
 export interface RenderLegacyShellInput {
+  dynamicPage?: boolean;
   designId: string; // the FUNNEL_DESIGN_SCOPE_ATTR value (design.id)
   funnelId: string;
   funnelVariantId: string;
@@ -221,8 +224,9 @@ export function renderLegacyShell(input: RenderLegacyShellInput): string {
     ` data-funnel-variant-id="${escapeHtml(input.funnelVariantId)}"` +
     ` data-quote-id="${escapeHtml(input.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(input.contentVersion))}">` +
+    screenLayoutStyle(input.sectionsHtml, false, input.dynamicPage) +
     '<main class="lg-content" data-lg-mount>' +
-    input.sectionsHtml +
+    pinnedAreas(input.sectionsHtml, screenSelectors.pinned!) +
     input.bannersMountHtml +
     "</main>" +
     "</div>"
@@ -655,6 +659,7 @@ function renderProgressRegion(
   // byte-identical.
   leadBackHtml = "",
   track?: string,
+  shrinkLogo = false,
 ): string {
   const p = frame.progress;
   if (p.style === "hidden") return "";
@@ -758,7 +763,12 @@ function renderProgressRegion(
         // operator who picks "My own image" and never picks the image therefore
         // sees the pre-P7 dot, never an empty hole.
         if (url === null) classes = classes.replace(` lg-frame-progress--icon-${icon}`, " lg-frame-progress--icon-dot");
-        else styleDecls.push(`--lg-progress-icon-url:url(&quot;${escapeHtml(url)}&quot;)`);
+        else if (shrinkLogo) {
+          // Only scale-down needs a replaced element. The progress engine
+          // still moves the fill, which positions the disc and its artwork.
+          const logo = `<img data-lg-marker-art alt="" src="${escapeHtml(url)}" style="position:absolute;right:0;top:50%;transform:translate(50%,-50%);z-index:2;width:calc(var(--lg-progress-marker) * .7);height:calc(var(--lg-progress-marker) * .7);object-fit:contain">`;
+          inner = inner.replace(/<div class="lg-progress-fill"[^>]*>/, tag => tag + logo);
+        } else styleDecls.push(`--lg-progress-icon-url:url(&quot;${escapeHtml(url)}&quot;)`);
       }
     }
   }
@@ -1736,6 +1746,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   else backAt[frame.back.position] = backHtml;
   progressAt[frame.progress.position] = renderProgressRegion(
     frame, design, sectionCount, branding, besideProgress ? backHtml : "", effectiveTokens.progressTrack,
+    effectiveTokens.shrinkLogo || sectionsHtml.includes(">[data-lg-marker-art]{object-fit:scale-down!"),
   );
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {
@@ -1798,6 +1809,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderProgressStickyStyle(frame, design) +
     renderSlotPaddingStyle(frame) +
     renderSlotSizeStyle(frame, design) +
+    screenLayoutStyle(sectionsHtml, effectiveTokens.pinnedArea, input.dynamicPage) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +
@@ -1810,7 +1822,8 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     trustAt.between_progress_and_unit +
     progressAt.above_unit +
     aboveSectionEls +
-    renderSlotRegion(frame, sectionsHtml, bannersMountHtml, progressAt.in_card + backAt.in_card) +
+    renderSlotRegion(frame, pinnedAreas(sectionsHtml, screenSelectors.pinned!, effectiveTokens.pinnedArea),
+      bannersMountHtml, progressAt.in_card + backAt.in_card) +
     belowSectionEls +
     ctaSectionBottom +
     backAt.below_card +

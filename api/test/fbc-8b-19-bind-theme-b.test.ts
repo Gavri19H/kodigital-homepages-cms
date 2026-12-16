@@ -169,7 +169,11 @@ describe("four published pages and their funnel records", () => {
       expect(collect(load(null, { live: true }), {}, () => undefined, () => {})).toEqual({ record: null, changed: false, paths: [] });
     } else {
       const height = theme.button_defaults?.min_height_px === 53 ? 54 : 53;
-      panel.edit(parts + "buttons/exact-sizes/height", String(height));
+      const size = panel.field(parts + "buttons/height");
+      size.querySelector("[data-exact-custom]")!.click();
+      const input = size.querySelector('[data-inline-key="height"]')!;
+      input.value = String(height);
+      input.fire("input");
       const edited = panel.client.collect(theme);
       expect(edited).toEqual({ changed: true, record: { ...theme, button_defaults: { ...theme.button_defaults, min_height_px: height } } });
       expect(panel.client.changes().map(change => change.path)).toEqual(["button_defaults.min_height_px"]);
@@ -458,7 +462,7 @@ it.skipIf(!hasSqlite)("creates, renames, copies and deletes saved templates thro
   await vi.waitFor(() => expect(panel.input(templates + "this-funnel-uses").querySelectorAll("option").length).toBeGreaterThan(5));
   unchanged(panel.client, draft);
   panel.prompt.mockReturnValueOnce("Compact");
-  panel.press(templates + "btns-2", "+ Save this frame as a template");
+  panel.press(templates + "btns-2", "Save frame template");
   const saved = () => db.prepare("SELECT id, frame_json FROM leadgen_frame_templates WHERE id > 6 ORDER BY id").all() as { id: number; frame_json: string }[];
   const list = () => panel.field(templates + "saved-templates").querySelectorAll("li");
   await vi.waitFor(() => expect(list()).toHaveLength(1));

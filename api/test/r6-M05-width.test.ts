@@ -1,4 +1,4 @@
-// R6 M05: Style › Width (Small / Medium / Large / Full / Custom (drag the edge)) on 18 parts, Checkout › Width, and the
+// R6 M05: Style › Width (Small / Medium / Large / Full / Custom) on 18 parts, Checkout › Width, and the
 // pull-up group on six non-container parts. Real stored shapes: prod-snapshot-3 sections 41 (System Type, a
 // ButtonAnswerGroup stored at width "s" + height "small") and 82 (Checkout + Rating); the real flag-on Studio island
 // with the real spec files drives the panel and the real PATCH body is checked.
@@ -141,7 +141,7 @@ describe("bindings", () => {
       expect(bindings[id], id).toEqual({
         kind: "widget", widget: "r6-m05", covers: [id], owns: ["design_overrides.size.width"],
         config: { use: "width", path: "design_overrides.size.width",
-          options: ["Small", "Medium", "Large", "Full", "Custom (drag the edge)"] },
+          options: ["Small", "Medium", "Large", "Full", "Custom"] },
       });
     }
     // Every option the catalogue draws is offered; none is "Not available yet".
@@ -157,7 +157,7 @@ describe("bindings", () => {
       kind: "widget", widget: "r6-m05", covers: ["part-picture/style/width"],
       owns: ["design_overrides.size.width", "props.dyn.picture.edge_to_edge"],
       config: { use: "width", path: "design_overrides.size.width", edge: "props.dyn.picture.edge_to_edge",
-        options: ["Small", "Medium", "Large", "Full", "Edge to edge", "Custom (drag the edge)"] },
+        options: ["Small", "Medium", "Large", "Full", "Edge to edge", "Custom"] },
     });
   });
 
@@ -204,14 +204,16 @@ describe("Width in the editor (section 41, System Type, ButtonAnswerGroup stored
     expect(saveErrors(body)).toEqual({});
   });
 
-  it("Custom (drag the edge) stores the measured width as custom_px (snapped, 200–600) and the validator accepts it", async () => {
+  it("Custom stores the measured width as custom_px (snapped, 200–600) and the validator accepts it", async () => {
     const ui = studio(systemType, choiceQid);
     ui.loaded();
     await vi.waitFor(() => expect(ui.pressed(choiceWidth)).toEqual(["Small"]), { timeout: 20_000 });
-    ui.option(choiceWidth, "Custom (drag the edge)").click();
-    expect(ui.pressed(choiceWidth)).toEqual(["Custom (drag the edge)"]);
+    ui.option(choiceWidth, "Custom").click();
+    expect(ui.pressed(choiceWidth)).toEqual(["Custom"]);
     // No canvas in this harness: Custom starts from the stored Small (300 px, presets.ts WIDTH_PRESET_CSS).
-    expect(ui.field(choiceWidth).querySelector("[data-r6-m05-note]")!.textContent).toContain("≈ 300 px");
+    const editor = ui.field(choiceWidth).querySelector("[data-exact-editor]")!;
+    expect(editor.querySelector('[data-inline-key="width"]')!.value).toBe("300");
+    expect(editor.querySelector('[aria-label="Width unit"]')!.value).toBe("px");
     ui.save.click();
     await vi.waitFor(() => expect(ui.location.href).toContain("/edit"), { timeout: 20_000 });
     const body = JSON.parse(String(ui.writes()[0]![1]!.body));

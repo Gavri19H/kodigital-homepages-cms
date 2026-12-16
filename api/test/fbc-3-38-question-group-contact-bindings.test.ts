@@ -1,3 +1,4 @@
+import { styleRowIds } from "./helpers/catalogue-rows";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -96,7 +97,7 @@ it.each([[grid, 32, true], [contact, 25, false]] as const)("draws all %s control
   const html = engine.renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [entry] });
   const fields = miniDocument(html).querySelectorAll("[data-insp-control]");
   expect(ids).toHaveLength(count);
-  expect(fields.map(field => field.getAttribute("data-insp-control"))).toEqual(valueStore ? withValueStore(entry, ids) : ids);
+  expect(fields.map(field => field.getAttribute("data-insp-control"))).toEqual(styleRowIds(entry, valueStore ? withValueStore(entry, ids) : ids));
   if (valueStore) expectHiddenValueStore(fields, entry);
   else expect(fields.filter(field => field.hasAttribute("data-insp-values-anchor"))).toEqual([]);
   const pending = questions.pending.filter(id => ids.includes(id));

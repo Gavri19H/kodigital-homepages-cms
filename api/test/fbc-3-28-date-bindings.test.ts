@@ -18,11 +18,12 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-date")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const catalogue = leaves(entry.controls);
 function idOf(label: string) {
-  const matches = catalogue.filter(control => control.label === label);
+  const matches = catalogue.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -144,8 +145,8 @@ it("saves a no-date answer, date order, look and messages through the real binde
     ["Its label", "I haven’t set a date", "props.dyn.date_look.no_date_label"],
     ["Look", "Day · Month · Year boxes", "props.dyn.date_look.look"],
     ["Date order", "By the visitor’s country", "props.dyn.date_look.date_order"],
-    ["Clear (×) button in the box", true, "props.dyn.input_look.clear_button_box"],
-    ["Text in the box", "Centre", "props.dyn.input_look.text_box"],
+    ["Clear button", true, "props.dyn.input_look.clear_button_box"],
+    ["Text alignment", "Centre", "props.dyn.input_look.text_box"],
     ["If it is not answered, say", "Choose a date or the no-date answer.", "props.dyn.messages.if_not_answered"],
   ] as const) {
     const result = edit(saved, label, input);
@@ -227,7 +228,7 @@ it("seeds only a new Date and safely clears the saved label visibility and wildc
   expect(field('Add a "No specific date" answer').querySelector("[data-insp-input]")!.checked).toBe(false);
   expect(inspector.collect(saved)).toEqual({ changed: false, record: saved });
   expect(field("Icon colour").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
-  const label = field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const label = field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   const after = field("After the answer").querySelector('[data-l2="after-then"]')!;
   expect(label.value).toBe("hidden");
   expect(after.value).toBe("go_to");

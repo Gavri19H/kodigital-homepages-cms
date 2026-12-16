@@ -1,8 +1,8 @@
 // Inspector widgets of full-editor slice M04 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./m04-ids.ts, in that order.
 //
-// "r6-m04" — the part Height control: Auto / Small / Medium / Large / Custom (drag the edge), stored at today's
-// design_overrides.size.height (components/content-schema.ts:597-599). Custom is set on the Studio canvas: a handle on
+// "r6-m04" — the part Height control: Auto / Small / Medium / Large / Custom, stored at today's
+// design_overrides.size.height (components/content-schema.ts:597-599). Custom can also be set on the Studio canvas with a handle on
 // the selected part's bottom edge. Dragging it previews the height; dropping writes { custom_px } (the dragged box
 // height, 4 px grid, 4-600 px: the save validator's range). A press without movement writes nothing.
 // Visitor, canvas and Play drawing: dynamic/r6-m04/height.ts (server markup).
@@ -11,13 +11,12 @@ import { HEIGHT_PX_GRID, HEIGHT_PX_MAX, HEIGHT_PX_MIN } from "../../../../../pub
 import { IDS } from "./m04-ids";
 
 export const WIDGET_ID = IDS[0]!;
-export const HEIGHT_OPTIONS = ["Auto", "Small", "Medium", "Large", "Custom (drag the edge)"] as const;
+export const HEIGHT_OPTIONS = ["Auto", "Small", "Medium", "Large", "Custom"] as const;
 
 function heightHtml(): string {
   const buttons = HEIGHT_OPTIONS.map(option =>
     `<button type="button" data-insp-option="${option}" aria-label="${option}" aria-pressed="false">${option}</button>`).join("");
-  return `<div class="studio-segmented lg-insp-chips" role="group" aria-label="Height">${buttons}</div>`
-    + `<p class="form-help" data-m04-height-note hidden></p>`;
+  return `<div class="studio-segmented lg-insp-chips" role="group" aria-label="Height">${buttons}</div>`;
 }
 
 registerInspectorWidget({
@@ -29,7 +28,7 @@ registerInspectorWidget({
     html: heightHtml,
     script: `
   var M04_ID = '${WIDGET_ID}';
-  var M04_CUSTOM = 'Custom (drag the edge)';
+  var M04_CUSTOM = 'Custom';
   var M04_PRESETS = { Small: 'small', Medium: 'medium', Large: 'large' };
   var M04_MIN = ${HEIGHT_PX_MIN}, M04_MAX = ${HEIGHT_PX_MAX}, M04_GRID = ${HEIGHT_PX_GRID};
   // presets.ts sizes these on an inner box: each answer, the text box or the select (dynamic/r6-m04/height.ts).
@@ -61,16 +60,6 @@ registerInspectorWidget({
     Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === caption));
     });
-    var note = slot.querySelector('[data-m04-height-note]');
-    if (!note) return;
-    var value = slot.m04Value;
-    if (slot.picturePixels) slot.picturePixels.value = caption === M04_CUSTOM ? String(value.custom_px) : '';
-    var text = '';
-    if (caption === M04_CUSTOM) text = value.custom_px + ' px. Drag the bottom edge of the part on the canvas to change it.';
-    else if (slot.m04Hint) text = 'Drag the bottom edge of the part on the canvas.';
-    else if (caption === null) text = 'Kept: ' + JSON.stringify(value) + '. Pick a height to replace it.';
-    note.textContent = text;
-    note.hidden = !text;
   }
   function m04Edit(slot, value) {
     if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
@@ -222,6 +211,7 @@ registerInspectorWidget({
         el.style.minHeight = before.minHeight;
         el.style.boxSizing = before.boxSizing;
       }
+      if (active.slot.styleDragged) active.slot.styleDragged();
       m04Queue();
     }
     doc.addEventListener('mousemove', moveInner);
@@ -249,7 +239,6 @@ registerInspectorWidget({
         m04Last = slot;
         if (m04Active && m04Active.slot !== slot) m04Active = { slot: slot, qid: m04Active.qid, type: m04Active.type };
         if (caption === M04_CUSTOM) {
-          if (slot.picturePixels) { slot.picturePixels.focus(); return; }
           // Custom has no fixed value: the canvas drag supplies the pixels.
           if (m04Caption(slot.m04Value) !== M04_CUSTOM) { slot.m04Hint = true; m04Paint(slot); }
           m04Queue();

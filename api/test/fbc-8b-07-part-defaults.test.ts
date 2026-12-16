@@ -232,7 +232,7 @@ it("draws Replay under Motion and keeps the bound Shapes controls out of pending
   const binding = spec.bindings[replay.id];
   expect(binding).toEqual({ kind: "action", action: "replay-motion" });
   expect(miniDocument(renderControl(replay, binding)).querySelector('button[data-insp-action="replay-motion"]')?.textContent)
-    .toBe("▶ Replay on the sample");
+    .toBe("Replay sample");
   expect(spec.pending).not.toContain(replay.id);
   expect(PENDING_CONTROLS[replay.id]).toBeUndefined();
   // contract part-defaults/shapes, L8b-07b

@@ -1,3 +1,4 @@
+import { frameLayout, themeSelectors } from "./exact-frame";
 import { ensureDynamicRegistered } from "../dynamic";
 import { layoutFitCss } from "../dynamic/l3/layout-css";
 import { RATING_COLOURS } from "../dynamic/l6/rating";
@@ -308,7 +309,7 @@ export function dynThemeCss(
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, styles)) ?? "").join("");
-  return declarations + rules + dynRoleVarsCss(roles) + inkBlock +
+  return declarations + rules + frameLayout(rules, themeSelectors) + dynRoleVarsCss(roles) + inkBlock +
     partShapeCss(vars, styles) + pageLinkCss(styles);
 }
 

@@ -171,7 +171,8 @@ it("M2: Picture draws one Height control (Style › Height); More placement › 
   const placement = row("part-picture/style/more-placement/height");
   expect(style.field.hasAttribute("hidden")).toBe(false);
   expect(style.pressed()).toEqual(["Auto"]);
-  expect(placement.field.hasAttribute("hidden")).toBe(true);
+  expect(placement.field).toBeNull();
+  expect(style.field.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
 });
 
 it("C-31: a newly added part starts with its catalogue Animation defaults; every seeded motion validates", () => {

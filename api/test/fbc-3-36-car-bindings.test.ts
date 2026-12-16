@@ -1,3 +1,4 @@
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -24,7 +25,7 @@ const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) 
 const pending = spec.pending.filter(id => ids.includes(id));
 
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c]), ...leaves(c.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function idOf(label: string, tab?: string): string {
@@ -85,9 +86,9 @@ it("uses the registered part paths for every car key, including prerequisites", 
     "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
   for (const [label, key] of [
-    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+    ["width", "KR7-PART-01"], ["height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
   ] as const) {
-    const controlId = idOf(label);
+    const controlId = label === "Card colour" ? idOf(label) : styleMembers[entry.id + "/style/answer-height"]![label]!;
     expect(bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
@@ -269,7 +270,7 @@ it("preserves a custom grid gap until a catalogue size is picked", () => {
   const client = clientScript.runInNewContext({ document, window: {} });
   client.select(node);
   const gap = document.querySelector(`[data-insp-control="${idOf("Gap between answers", "Style")}"]`)!;
-  expect(gap.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(gap.querySelector("[data-insp-custom-kept]")?.textContent).toBe("17px");
   expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
   gap.querySelector('[data-insp-option="Large"]')!.click();
   const saved = client.collect(node);

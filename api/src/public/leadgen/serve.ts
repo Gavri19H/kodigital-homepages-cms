@@ -1,3 +1,4 @@
+import { exactFrameCss } from "./designs/exact-frame";
 // LeadGen §17.2 / §28 / §30.4 + fix-contract v2.4 03 §3.2 — the PUBLIC `/lg/*`
 // funnel runtime shell + client-config + attempt serving (tenant hosts only).
 //
@@ -1038,6 +1039,7 @@ export function renderVariantSectionsHtml(
   themeControls?: ThemeRecordControls,
   vehicle?: VehicleRenderData | null,
   pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
+  classicPictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1067,6 +1069,7 @@ export function renderVariantSectionsHtml(
         frame === null ? nodes : nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       const ctx: LeadgenSectionRenderCtx = {
         ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
+        ...(classicPictureBranding && { classic_picture_branding: classicPictureBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
         continue_mode: rs.section.continue_mode,
@@ -1282,14 +1285,17 @@ function renderFunnelShell(
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
   const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
-  const pictureEnabled = dynamicPage;
+  // Both theme sources share the same precedence on both engines. Classic
+  // pages only need the explicit rules, without any dynamic theme defaults.
+  const frameCss = dynamicPage ? "" : exactFrameCss(effectiveThemeDyn(themeRecord, funnelDyn)?.exact_frame);
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     vehicle,
-    pictureEnabled ? resolved.site_branding ?? null : undefined,
+    dynamicPage ? resolved.site_branding ?? null : undefined,
+    dynamicPage ? undefined : resolved.site_branding,
   );
 
   // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
@@ -1306,6 +1312,7 @@ function renderFunnelShell(
   const rootHtml =
     composition === null
       ? renderLegacyShell({
+          dynamicPage,
           designId,
           funnelId,
           funnelVariantId,
@@ -1315,6 +1322,7 @@ function renderFunnelShell(
           bannersMountHtml: LG_BANNERS_MOUNT_HTML,
         })
       : renderQuoteFrame({
+          dynamicPage,
           effectiveTokens: composition.effectiveTokens,
           frame: composition.frame,
           siteBranding: resolved.site_branding ?? null,
@@ -1339,6 +1347,7 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
+    (frameCss ? "<style>" + frameCss + "</style>" : "") +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign) :

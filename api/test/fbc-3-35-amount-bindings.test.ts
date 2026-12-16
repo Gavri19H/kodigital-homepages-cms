@@ -20,13 +20,14 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-amount")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 const ids = allControlsOf([entry.id]);
 const bindings = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry.id + "/")));
 function idFor(label: string): string {
-  const matches = drawn.filter(control => control.label === label);
+  const matches = drawn.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -158,8 +159,8 @@ it("uses the registered Amount paths and the released copy, rule and section map
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
   const released = [
-    ["Show thousands separators while typing", "K5b-30"], ["Text in the box", "K5b-05"],
-    ["If it is not answered, say", "K5b-04"], ["Space above and below (overrides the section gap)", "K6a-01"],
+    ["Show thousands separators while typing", "K5b-30"], ["Text alignment", "K5b-05"],
+    ["If it is not answered, say", "K5b-04"], ["Vertical spacing", "K6a-01"],
   ] as const;
   for (const [label, key] of released) {
     expect(bindings[idFor(label)]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
@@ -216,7 +217,7 @@ it("saves and clears thousands separators in the real panel while retaining cent
   const original = first.inspector.collect(node);
   expect(original.changed).toBe(false);
   expect(JSON.stringify(original.record)).toBe(JSON.stringify(node));
-  first.chip("Text in the box", "Centre").click();
+  first.chip("Text alignment", "Centre").click();
   first.chip(format, "No").click();
   const baseline = first.inspector.collect(node).record;
   expect(baseline).toHaveProperty("props.dyn.input_look.text_box", "centre");
@@ -289,7 +290,7 @@ it("displays an explicitly saved Left alignment and clears only that override on
   } } };
   validateEdit(section, node, saved);
   const ui = openAmount(saved);
-  const left = ui.chip("Text in the box", "Left");
+  const left = ui.chip("Text alignment", "Left");
   expect(left.getAttribute("aria-pressed")).toBe("true");
   const before = ui.inspector.collect(saved);
   expect(before.changed).toBe(false);

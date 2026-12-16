@@ -1,3 +1,5 @@
+import { exactPartMarkup, exactPosition, exactSectionStyles, validStyles } from "../dynamic/exact-style/css";
+import type { Styles } from "../dynamic/exact-style/fields";
 // LeadGen component PRESETS — server-render functions (contract 05 §14.3).
 // One function per preset in the §14.3 list; each consumes a Section
 // component node (its authorable props) + the ACTIVE funnel design tokens and
@@ -36,6 +38,7 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
+import { exactMultiChoiceBadges } from "../dynamic/l2/exact-answers";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
@@ -143,7 +146,7 @@ import {
 } from "../../../leadgen/vehicles/props";
 import { cfTransform, inPlainMediaScope, srcsetWidths } from "../../templates/responsive-img";
 import { croppedPictureAttrs } from "../dynamic/l2/media";
-import { renderAuthoredPicture } from "../dynamic/r6-p05/picture-display";
+import { renderAuthoredPicture, widePictureCss } from "../dynamic/r6-p05/picture-display";
 import type { SiteBranding } from "../../../leadgen/branding";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
 
@@ -318,6 +321,7 @@ export interface LeadgenSectionDesignOverrides {
   columnsDefault?: number;
   gapDefault?: string;
   verticalAlign?: "center";
+  exactStyle?: Styles;
 }
 
 // The per-Section context the composition layer (serve.ts, both preview
@@ -330,6 +334,11 @@ export interface LeadgenSectionRenderCtx {
   inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
   picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
+  /** Branding for individually opted-in classic pictures. The presence of
+   * picture_branding also enables dynamic layouts on unrelated parts. */
+  classic_picture_branding?: Pick<SiteBranding, "logo_url" | "site_name">;
+  /** The V2 canvas can supply branding even for an edited classic picture. */
+  classic_picture_layout?: boolean;
   /** Read-only Studio previews can price a Checkout before the visitor packs run. */
   studio_checkout?: (part: Record<string, unknown>) => string | undefined;
   // §3.4 canonical text — the Section row's headline/subheadline columns. A
@@ -1613,6 +1622,9 @@ function renderRadialRange(
   const span = max - min;
   const pct = span > 0 ? clampInt(((value - min) / span) * 100, 0, 100) : 0;
   const deg = (pct / 100) * 360;
+  const exact = dynOption(node, "exact_style");
+  const slider = !ctx?.classic_studio && validStyles(exact, "part") && exact["part-slider"];
+  const layers = slider && (slider.track || slider.fill);
   const currency = propStr(node, "currency") ?? "$";
   const filled = ovColor(node, "rangeColor", design, ctx) ?? rq.filledTrackColor;
   return (
@@ -1626,7 +1638,11 @@ function renderRadialRange(
     // render.updateRangeDisplay rewrites on every input event, which is the
     // root-cause fix for the probe's "centre value FROZEN while the real value
     // changes" (the old markup used a class the runtime never looked for).
-    `<div class="lg-range-radial-outer" aria-hidden="true"${style({ "--lg-deg": `${deg}deg`, background: `conic-gradient(${filled} 0deg var(--lg-deg), ${rq.unfilledTrackColor} var(--lg-deg) 360deg)` })}>` +
+    `<div class="lg-range-radial-outer" aria-hidden="true"${style({ "--lg-deg": `${deg}deg`, background: layers ? rq.unfilledTrackColor : `conic-gradient(${filled} 0deg var(--lg-deg), ${rq.unfilledTrackColor} var(--lg-deg) 360deg)` })}>` +
+    // Keep the live sweep independent of both paints. Input and pointer
+    // updates still write just --lg-deg on the outer ring.
+    (layers ? `<div class="lg-range-radial-fill"${style({ position: "absolute", inset: "0", "border-radius": "inherit",
+      background: filled, "mask-image": "conic-gradient(black var(--lg-deg), transparent 0)" })}></div>` : "") +
     `<div class="lg-range-radial-handle"${style({ background: rq.thumbBackground, border: rq.thumbBorder, "box-shadow": rq.thumbShadow })}></div>` +
     `<div class="lg-range-value lg-range-radial-inner"${style({ color: rq.valueColor, "font-family": rq.valueFontFamily })}>${esc(formatRangeValue(value, format, currency))}</div>` +
     `</div>` +
@@ -2286,7 +2302,9 @@ export function renderMultiChoiceCardGroup(
   // grid (ring | text), otherwise the base flex column — the Answer text
   // alignment is expressed in whichever layout the card really has.
   const textFamily: ChoiceTextFamily = anyMark ? "card_mark_grid" : "card";
+  const badges = !ctx?.classic_studio ? exactMultiChoiceBadges(dynOption(node, "exact_style"), choices) : undefined;
   const card = (c: LeadgenChoice, index: number): string => {
+    const badge = badges?.[index] ?? "";
     const titleText = typeof c.title === "string" && c.title !== "" ? c.title : c.label;
     const desc =
       typeof c.subtitle === "string" && c.subtitle !== ""
@@ -2306,7 +2324,7 @@ export function renderMultiChoiceCardGroup(
       attr("data-analytics-id", c.analytics_id) +
       // LEADING (before the title) — the pack's own order, and what makes the
       // grid's first column the marker's.
-      `>${selectedMarkerMarkup(markerResolutions[index] ?? "wash")}<span class="lg-card-title"${choiceTextLabelStyle(tp, textFamily, design)}>${esc(titleText)}</span>${desc}</button>`
+      `>${selectedMarkerMarkup(markerResolutions[index] ?? "wash")}<span class="lg-card-title"${choiceTextLabelStyle(tp, textFamily, design)}>${esc(titleText)}</span>${desc}${badge}</button>`
     );
   };
   // §6.5 matrix: MultiChoiceCardGroup (multi-select) has NO Other editor — the
@@ -4817,7 +4835,9 @@ function renderQuestionCard(
   if (!ctx?.classic_studio) {
     // Picture-free Play requests still identify themselves as the V2 editor.
     const dynamic = ctx?.picture_branding !== undefined || ctx?.classic_studio === false;
-    const css = (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
+    const exact = exactSectionStyles(nodes, ctx?.design_overrides?.exactStyle);
+    const css = exact.css + (dynamic && inner.includes(" data-lg-picture-edge=") ? edgePictureCss : "") +
+      (exact.css && inner.includes(" data-lg-picture-wide=") ? widePictureCss : "") +
       (dynamic && / data-lg-picture-(?:width|bleed)=/.test(inner) ? pictureWidthCss : "") +
       (dynamic && inner.includes(" data-lg-picture-column=") ? columnPictureCss : "") +
       (dynamic && inner.includes(" data-lg-picture-desktop=") ? desktopPictureCss : "") +
@@ -4834,8 +4854,15 @@ function renderQuestionCard(
         reserve = style({ "--lg-preview-pin-room": `calc(${design.primaryButton.minHeight} + ${inset} + env(safe-area-inset-bottom,0px))` });
       }
     }
-    return (css ? `<style>${css}</style>` : "") +
-      `<div class="lg-question-card"${centered ? ' data-lg-vertical="center"' : ""}${reserve}>${inner}</div>`;
+    // Presets and script-free previews can supply sibling sheets too
+    // (answer row shares, icon lists). Decks, foldouts and ranked lists
+    // all enumerate element children. Keep their lists purely structural.
+    let sheets = "";
+    if (exact.css && inner.includes("<style")) {
+      inner = inner.replace(/<style\b[^<>]*>[\s\S]*?<\/style>/g, sheet => { sheets += sheet; return ""; });
+    }
+    return sheets + (css ? `<style>${css}</style>` : "") +
+      `<div class="lg-question-card"${exact.attr}${centered ? ' data-lg-vertical="center"' : ""}${reserve}>${inner}</div>`;
   }
   if (!centered) return `<div class="lg-question-card">${inner}</div>`;
   // Centre the whole slot in the space left by the frame and the pinned button's reserved padding.
@@ -5259,9 +5286,13 @@ function renderTextBlockLegal(
 ): string {
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.validation.helperColor;
+  const exact = dynOption(node, "exact_style");
+  const text = propStr(node, "text");
+  const content = !ctx?.classic_studio && validStyles(exact, "part") && exact["part-legal"]?.emphasis
+    ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<div class="lg-legal"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
-    `${esc(propStr(node, "text"))}</div>`
+    `${content}</div>`
   );
 }
 
@@ -6008,6 +6039,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string, context?: Dyn
   }
   for (const group of dynOptionGroups()) {
     if (!Object.hasOwn(options, group.key)) continue;
+    if (!classicStudio && group.key === "stick" && exactPosition(options)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
@@ -6020,6 +6052,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string, context?: Dyn
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
   }
+  if (!classicStudio && "exact_style" in options) html = exactPartMarkup(options.exact_style, html);
   if (attrs.size === 0) return html;
 
   // Presets can place a label or field wrapper before their hydration root.
@@ -6088,13 +6121,13 @@ export function renderComponent(
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
-  if (raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined) {
-    return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId), state?.ctx?.preview, state?.ctx?.classic_studio);
-  }
+  const sizing = raw.type === "ImageBlock" && pictureSizing(raw as LeadgenComponentNode, state?.ctx);
+  const part = renderComponentMarkup(raw, design, depth, state, partId);
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
-  const markup = withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId));
+  const markup = sizing && sizing.width ? part : withOwnWidth(raw, part);
   const html = withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio);
+  if (sizing && sizing.height) return html;
   return withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
     ? withButtonHeight(raw as LeadgenComponentNode, html, design, state?.ctx)
     : withPartHeight(raw, html));
@@ -6116,6 +6149,37 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
     : tag.slice(0, -1) + ` style="${css}">`);
 }
 
+// Classic field widths and minimum heights survive independently. An
+// unrelated style never converts a stored field size into a media crop.
+function pictureSizing(node: LeadgenComponentNode, ctx?: LeadgenSectionRenderCtx) {
+  const dynamic = ctx?.picture_branding !== undefined;
+  if (!ctx?.classic_studio && (!dynamic || ctx.classic_picture_layout)) {
+    const dyn = node.props?.dyn as Record<string, unknown> | undefined;
+    const pixels = dyn?.picture_pixels;
+    const size = node.design_overrides?.size;
+    const opted = (axis: "width" | "height") => {
+      const value = size?.[axis];
+      return (pixels === true || pixels === axis) && typeof value === "object" && value?.exact === true;
+    };
+    const width = opted("width"), height = opted("height");
+    const exact = dyn?.exact_style;
+    if (width || height || (validStyles(exact, "part") && exact["part-picture"])) return { classic: true, width, height };
+  }
+  return dynamic ? { classic: false, width: true, height: true } : undefined;
+}
+
+// A registered component can derive options when none were authored (e.g.
+// Story's slide deck). The style layer belongs to the wrapper, so it must
+// not count as the first authored option in either SSR or the public DTO.
+export function dynamicPartInput(raw: DynamicComponentNode) {
+  const part = withoutOutlineName(raw, { omitEmptyOptions: true });
+  const dyn = part.props?.dyn;
+  if (!dyn || typeof dyn !== "object" || !Object.hasOwn(dyn, "exact_style") || Object.keys(dyn).length !== 1) return part;
+  const props = { ...part.props };
+  delete props.dyn;
+  return { ...part, props };
+}
+
 function renderComponentMarkup(
   raw: DynamicComponentNode,
   design: DefaultFunnelDesign,
@@ -6127,7 +6191,7 @@ function renderComponentMarkup(
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
   if (dynamicPart) {
     const id = partId ? partId(raw) : dynPartId(raw, 0);
-    const part = withoutOutlineName(raw, { omitEmptyOptions: true });
+    const part = dynamicPartInput(raw);
     const checkout = raw.type === "Checkout" ? state?.ctx?.studio_checkout?.(part) : undefined;
     const planRadius = raw.type === "Checkout" && state?.ctx?.picture_branding !== undefined
       ? nodeCornersRadius(raw as LeadgenComponentNode) : undefined;
@@ -6263,13 +6327,17 @@ function renderComponentMarkup(
       return renderTextBlock(node, design, state?.ctx);
     case "ImageBlock": {
       const ctx = state?.ctx;
-      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design);
-      const brand = ctx.picture_branding;
+      const sizing = pictureSizing(node, ctx);
+      if (!sizing) return renderImageBlock(node, design);
+      // A classic block can supply its own logo or wordmark. Resolve the
+      // site's branding only for an unresolved auto-logo on that path.
+      const own = propStr(node, "logoUrl") || propStr(node, "siteName");
+      const brand = sizing.classic && own ? undefined : ctx?.picture_branding ?? ctx?.classic_picture_branding;
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
-      const appearance = appearanceStyleEntries(picture, design);
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
+      const appearance = sizing.classic ? undefined : appearanceStyleEntries(picture, design);
+      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance, sizing.classic ? sizing : undefined);
     }
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.

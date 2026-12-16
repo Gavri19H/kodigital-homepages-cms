@@ -88,13 +88,25 @@ async function open(node: Data, entry: string) {
   await select();
   expect(writes).toEqual([]);
   const field = (name: string) => panel.locator('[data-insp-control="' + entry + '/style/' + name + '"]');
-  const number = (name: string) => field(name).locator('input[type="number"]');
+  // The column controls now live in Width. Each original action is still a single click.
+  const axis = (name: string) => /^(tile-size|answer-height|width|size)\/(width|height|inset|size)$/.exec(
+    name === "column-side-space" ? "width/inset" : name);
+  const number = (name: string) => axis(name)
+    ? field(axis(name)![1]!).locator('[data-inline-key="' + axis(name)![2] + '"]')
+    : field(name).locator('input[type="number"]');
   const set = async (name: string, value: number | "") => {
+    if (axis(name) && !await number(name).count()) await field(axis(name)![1]!).locator("[data-exact-custom]").click();
     expect(await number(name).count(), name).toBe(1);
     await number(name).fill(String(value));
     await number(name).blur();
   };
-  const choose = (name: string, label: string) => field(name).locator('[data-insp-option="' + label + '"]').click();
+  const choose = (name: string, label: string) => {
+    if (name === "column-width") {
+      if (label === "Use width setting") return field("width").locator('[data-exact-property="inset"]').getByText("Reset").click();
+      return field("width").locator('[data-insp-option="' + (label === "Inside padding" ? "Full" : label) + '"]').click();
+    }
+    return field(name).locator('[data-insp-option="' + label + '"]').click();
+  };
   const colour = async (name: string, hex: string) => {
     const row = field(name);
     expect(await row.count(), name).toBe(1);
@@ -242,13 +254,18 @@ it.skipIf(!existsSync(chromium.executablePath()))("sizes the outer card independ
   const base = grid();
   base.props.dyn.choice_look = { phone_cols: 2 };
   const ui = await open(base, "part-picture-answers");
-  await ui.set("exact-tile-width", 91);
-  await ui.set("exact-tile-height", 117);
-  await ui.set("exact-card-width", 175);
-  await ui.set("exact-card-height", 183);
+  const missing = ui.panel.locator('[data-insp-tab="Style"] [data-insp-unavailable^="No funnel"]');
+  await missing.first().waitFor({ state: "visible" });
+  expect(await missing.count()).toBeGreaterThan(1);
+  expect(await missing.locator("[data-insp-unavailable-reason]:visible").count()).toBe(1);
+  expect(await missing.last().getAttribute("aria-description")).toBe(await missing.first().getAttribute("data-insp-unavailable"));
+  await ui.set("tile-size/width", 91);
+  await ui.set("tile-size/height", 117);
+  await ui.set("answer-height/width", 175);
+  await ui.set("answer-height/height", 183);
   const saved = await ui.save();
   expect(saved.props.dyn.choice_look).toMatchObject({ card_width: 175, card_height: 183 });
-  expect(await ui.number("exact-card-width").inputValue()).toBe("175");
+  expect(await ui.number("answer-height/width").inputValue()).toBe("175");
   const variants = PICTURE_LOOKS.map((look, index) => {
     const part = structuredClone(saved);
     part.question_id = part.internal_field = "photo_" + index;
@@ -272,8 +289,8 @@ it.skipIf(!existsSync(chromium.executablePath()))("sizes the outer card independ
       expect.soft(await box(frame, selector + " " + photo), label).toMatchObject({ width: 91, height: 117 });
     }
   });
-  await ui.set("exact-card-width", "");
-  await ui.set("exact-card-height", "");
+  await ui.set("answer-height/width", "");
+  await ui.set("answer-height/height", "");
   const reset = await ui.save();
   expect(reset.props.dyn.choice_look).toEqual(base.props.dyn.choice_look);
   expect(reset.props.dyn.answer_media).toEqual(saved.props.dyn.answer_media);
@@ -284,7 +301,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("lets column width override a 
   node.design_overrides = { size: { width: { custom_px: 267, exact: true }, height: { custom_px: 191, exact: true } } };
   node.props.dyn.picture = { extend_to_frame: true };
   const ui = await open(node, "part-picture");
-  await ui.choose("column-width", "Edge to edge");
+  await ui.choose("width", "Edge to edge");
   const saved = await ui.save();
   expect(saved.props.dyn.picture.column_width).toBe("edge");
   expect(saved.design_overrides).toEqual(node.design_overrides);
@@ -292,15 +309,15 @@ it.skipIf(!existsSync(chromium.executablePath()))("lets column width override a 
     const target = Math.min(width, column);
     expect.soft(await box(frame, ".lg-image-block-img"), source + width).toMatchObject({ width: target, x: (width - target) / 2, height: 191 });
   });
-  await ui.set("column-side-space", 17);
+  await ui.set("width/inset", 17);
   const inset = await ui.save();
   expect(inset.props.dyn.picture.column_inset).toBe(17);
   await screens([inset], async (frame, width, source) => {
     const target = Math.min(width, column) - 34;
     expect.soft(await box(frame, ".lg-image-block-img"), source + width).toMatchObject({ width: target, x: (width - target) / 2, height: 191 });
   });
-  await ui.set("column-side-space", "");
-  await ui.choose("column-width", "Use width setting");
+  await ui.set("width/inset", "");
+  await ui.field("width").locator('[data-exact-property="inset"]').getByText("Reset").click();
   const reset = await ui.save();
   expect(reset.props.dyn.picture).toEqual(node.props.dyn.picture);
   expect(reset.design_overrides).toEqual(node.design_overrides);
@@ -358,7 +375,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("honours exact text, headline 
     ["QuestionHeadline", "part-headline", 23]] as const) {
     const node = stored(type);
     const ui = await open(node, entry);
-    await ui.set("exact-size", size);
+    await ui.set("size/size", size);
     const saved = await ui.save();
     expect((saved.props.dyn.title_appearance ?? saved.props.dyn.text_look).size_px).toBe(size);
     nodes.push(saved);
@@ -395,7 +412,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("applies column sizing to comp
   const compare = stored("ImageBlock");
   compare.props.dyn.compare = { right: "hero.webp", height_px: 186 };
   const ui = await open(compare, "part-beforeafter");
-  await ui.choose("column-width", "Edge to edge");
+  await ui.choose("width", "Edge to edge");
   const saved = await ui.save();
   expect(saved.props.dyn.picture.column_width).toBe("edge");
   const children = ["still", "moving", "video"].map(kind => {
@@ -523,7 +540,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("drops the emptied picture set
   const node = stored("ImageBlock", p => !!p.props.logoMediaId);
   node.props.dyn = { picture: { column_width: "edge", column_inset: 14 } };
   const ui = await open(node, "part-picture");
-  await ui.choose("column-width", "Use width setting");
+  await ui.field("width").locator('[data-exact-property="inset"]').getByText("Reset").click();
   expect((await ui.save()).props.dyn).toBeUndefined();
 }, 15000);
 
@@ -658,8 +675,8 @@ it.skipIf(!existsSync(chromium.executablePath()))("sizes and colours Car makes, 
     make.props.vehicle_featured_makes = [448];
     make.design_overrides = { columns: 2 };
     const ui = await open(make, "part-car");
-    await ui.set("exact-card-width", 131);
-    await ui.set("exact-card-height", 87);
+    await ui.set("answer-height/width", 131);
+    await ui.set("answer-height/height", 87);
     await ui.colour("card-colour", "#eadcbc");
     await ui.choose("picked-answer-looks", "Outline");
     const saved = await ui.save();

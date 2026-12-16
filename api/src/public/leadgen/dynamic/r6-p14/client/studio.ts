@@ -103,12 +103,27 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
         const heightOf = (part: AccountPart) => (part as any).design_overrides?.size?.height;
         const current = heightOf(parts.password);
         const choices: [string, unknown][] = [["Auto", undefined], ["Small", "small"], ["Medium", "medium"], ["Large", "large"],
-          ["Custom (drag the edge)", "custom"]];
-        const output = document.createElement("output");
-        const pressed = (value: unknown) => value === undefined ? "Auto" : typeof value === "object" ? "Custom (drag the edge)" :
+          ["Custom", "custom"]];
+        const output = document.createElement("span");
+        output.className = "lg-insp-number";
+        const pixels = output.appendChild(document.createElement("input"));
+        pixels.setAttribute("type", "number");
+        pixels.className = "form-input";
+        pixels.setAttribute("aria-label", "Field height");
+        pixels.min = "4";
+        pixels.max = "600";
+        pixels.step = "4";
+        const unit = output.appendChild(document.createElement("span"));
+        unit.className = "form-help";
+        unit.textContent = "px";
+        pixels.addEventListener("change", () => {
+          if (pixels.value && pixels.validity.valid) write({ custom_px: Number(pixels.value) });
+        });
+        const pressed = (value: unknown) => value === undefined ? "Auto" : typeof value === "object" ? "Custom" :
           choices.find(([, v]) => v === value)?.[0];
         const describe = (value: unknown) => {
-          output.textContent = value && typeof value === "object" ? (value as { custom_px: number }).custom_px + " px" : "";
+          output.hidden = !value || typeof value !== "object";
+          pixels.value = output.hidden ? "" : String((value as { custom_px: number }).custom_px);
         };
         function write(value: unknown) {
           let changed = false;
@@ -133,7 +148,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           el.setAttribute("aria-pressed", String(pressed(current) === label));
           el.addEventListener("click", () => {
             for (const b of buttons) b.setAttribute("aria-pressed", String(b === el));
-            if (value === "custom") { dragEdge(); return; }
+            if (value === "custom") { output.hidden = false; pixels.focus(); dragEdge(); return; }
             write(value);
             describe(value);
           });
@@ -149,7 +164,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           const target = members()[0];
           const box = target && doc?.querySelector<HTMLElement>('[data-question-id="' + CSS.escape(target.question_id) + '"]');
           const input = box && (box.tagName === "INPUT" ? box : box.querySelector<HTMLElement>("input"));
-          if (!doc || !input) { output.textContent = "Open the canvas to drag the field's edge."; return; }
+          if (!doc || !input) return;
           doc.querySelector("[data-account-height-handle]")?.remove();
           const handle = doc.createElement("div");
           handle.setAttribute("data-account-height-handle", "");
@@ -164,7 +179,6 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           };
           doc.body.appendChild(handle);
           place();
-          output.textContent = "Drag the blue edge under the first field.";
           handle.addEventListener("pointerdown", down => {
             down.preventDefault();
             const startY = down.clientY, startH = input.getBoundingClientRect().height;
@@ -173,14 +187,14 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
               px = Math.max(4, Math.min(600, Math.round((startH + event.clientY - startY) / 4) * 4));
               input.style.setProperty("min-height", px + "px", "important");
               input.style.setProperty("height", px + "px", "important");
-              output.textContent = px + " px";
+              pixels.value = String(px);
               place();
             };
             const up = (event: PointerEvent) => {
               doc.removeEventListener("pointermove", move);
               doc.removeEventListener("pointerup", up);
               handle.remove();
-              if (event.clientY === startY) { output.textContent = ""; return; }
+              if (event.clientY === startY) { describe(heightOf(target!)); return; }
               write({ custom_px: px });
               describe({ custom_px: px });
             };
@@ -510,7 +524,7 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           // studio-records.ts hides this row on entries without a theme funnel-default target; this form has its own.
           const row = slot.closest<HTMLElement>("[data-insp-control]");
           if (row) row.hidden = false;
-          const promote = action("Use this look for every part of this kind"), reset = action("Back to the funnel default");
+          const promote = action("Set as default"), reset = action("Restore default");
           const picker = slot.appendChild(document.createElement("select"));
           picker.className = "form-select"; picker.hidden = true;
           picker.setAttribute("aria-label", "Funnel to use this look");

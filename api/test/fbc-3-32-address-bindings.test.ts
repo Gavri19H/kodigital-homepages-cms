@@ -21,11 +21,12 @@ afterAll(() => { vi.unstubAllGlobals(); });
 const entry = CATALOGUE.find(item => item.id === "part-address")!;
 const addressType = "AddressAutocompleteQuestion";
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const drawn = leaves(entry.controls);
 function id(label: string) {
-  const matches = drawn.filter(control => control.label === label);
+  const matches = drawn.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -145,7 +146,7 @@ it.each([
   ["One under another", "one_under_another", composite],
   ["One box only", "one_box_only", single],
 ] as const)("saves %s at one path and preserves the copied fields and Maps jobs", (option, stored, copy) => {
-  const saved = edit(copy.node, "Layout of the boxes", option);
+  const saved = edit(copy.node, "Field layout", option);
   expect(saved).toEqual({
     changed: true, paths: ["props.dyn.input_look.layout_boxes"],
     record: { ...copy.node, props: { ...copy.node.props, dyn: { input_look: { layout_boxes: stored } } } },
@@ -154,7 +155,7 @@ it.each([
 });
 
 it("leaves every box intact when section validation refuses One box only on a composite", () => {
-  const saved = edit(composite.node, "Layout of the boxes", "One box only");
+  const saved = edit(composite.node, "Field layout", "One box only");
   expect(saved.record).toHaveProperty("props.fields", composite.node.props!.fields);
   expect(validateSectionContent(sectionWith(composite, saved.record as LeadgenComponentNode)).errors)
     .toEqual(expect.arrayContaining([expect.objectContaining({ code: "invalid_input_look" })]));
@@ -244,14 +245,14 @@ it("seeds the drawn layout on a new Address and clears an alignment override wit
   const { inspector, field } = open(composite.node);
   expect(inspector.collect(composite.node)).toEqual({ changed: false, record: composite.node });
   expect(inspector.seedNewPart(addressType)).toMatchObject({ dyn: { input_look: { layout_boxes: "street_then_city_state", text_box: "left" } } });
-  field("Text in the box").querySelector('[data-insp-option="Centre"]')!.click();
+  field("Text alignment").querySelector('[data-insp-option="Centre"]')!.click();
   const centred = inspector.collect(composite.node);
   expect(centred.record.props?.dyn).toEqual({ input_look: { text_box: "centre" } });
   expect(inspector.changes().map(change => change.path)).toEqual(["props.dyn.input_look.text_box"]);
   expect(validateSectionContent(sectionWith(composite, centred.record)).errors).toEqual([]);
 
   const node = { ...centred.record, props: { ...centred.record.props, dyn: { input_look: { text_box: "centre", layout_boxes: "one_under_another" } } } };
-  const saved = edit(node, "Text in the box", "Left");
+  const saved = edit(node, "Text alignment", "Left");
   expect(saved.paths).toEqual(["props.dyn.input_look.text_box"]);
   expect(saved.record).toHaveProperty("props.dyn.input_look", { layout_boxes: "one_under_another" });
   expect(validateSectionContent(sectionWith(composite, saved.record as LeadgenComponentNode)).errors).toEqual([]);
@@ -289,7 +290,7 @@ it("shows a hidden question label again without leaving an invalid empty choice_
     choice_look: { label: "hidden" }, input_look: { text_box: "centre" },
   } } };
   const { inspector, field } = open(node);
-  const picker = field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const picker = field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(picker.value).toBe("hidden");
   picker.value = "";
   picker.fire("change");

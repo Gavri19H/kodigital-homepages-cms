@@ -104,7 +104,7 @@ function open(node: ImagePart) {
 }
 
 function leaves(controls: readonly CatalogueControl[]): string[] {
-  return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c.id]);
+  return controls.flatMap(c => [...(c.t === "note" || c.t === "group" ? [] : [c.id]), ...leaves(c.items ?? [])]);
 }
 function press(field: MiniNode, label: string) {
   const choice = field.querySelectorAll("[data-insp-option]").find(el => el.getAttribute("data-insp-option") === label);
@@ -196,10 +196,11 @@ describe.each([[picture, 47], [comparison, 45]] as const)("%s", (entry, count) =
   });
 });
 
-it("shows an old pill corner as Custom (kept) on Before / after until a corner is picked", () => {
+it("shows an old pill corner as a saved choice on Before / after until a corner is picked", () => {
   const node = image(comparison);
   const { client, field } = open(node);
-  expect(field("style/corners").textContent).toContain("Custom (kept)");
+  expect(field("style/corners").querySelector('[data-insp-custom-kept][aria-pressed="true"]')?.textContent).toBe("pill");
+  expect(field("style/corners").querySelectorAll("[data-exact-custom]")).toHaveLength(1);
   expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
   press(field("style/corners"), "Rounded");
   expect(client.collect(node).record.design_overrides).toEqual({ corners: "rounded", border_color: "neutral" });
@@ -209,7 +210,11 @@ it("preserves a Picture's custom pixel width when the operator edits its descrip
   const node = { ...image(picture), layout: { width: { custom_px: 428 } } };
   valid(node);
   const { client, field } = open(node);
-  expect(field("style/more-placement/width-in-its-row").textContent).toContain("Custom (kept)");
+  const rowWidth = field("style/more-placement/width-in-its-row");
+  expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("428");
   const alt = field("content/description-for-screen-readers").querySelector("input")!;
   alt.value = "Walking outdoors";
   alt.fire("input");

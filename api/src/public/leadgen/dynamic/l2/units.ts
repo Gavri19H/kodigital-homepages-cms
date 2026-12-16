@@ -135,7 +135,8 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
   if ("code" in units || !isRecord(node.props) || !isRecord(node.props.dyn)) return html;
   const dyn = node.props.dyn;
   const appearance = fieldAppearanceP03.project(dyn.field_appearance, node) as Appearance | undefined;
-  if (dyn.live_value !== true && !appearance && !Object.keys(unitAlignment(node)).length &&
+  const exact = isRecord(dyn.exact_style) && isRecord(dyn.exact_style["part-number"]) ? dyn.exact_style["part-number"] : undefined;
+  if (!exact && dyn.live_value !== true && !appearance && !Object.keys(unitAlignment(node)).length &&
       !units.switch_label_b && !units.switch_order && !units.height_input) return html;
   const big = isRecord(dyn.number_look) && dyn.number_look.look === "big";
   const active = units.start === "b" ? "b" : "a";
@@ -153,7 +154,7 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
     `<span data-l2-units="${links ? "text_links" : ""}">${buttons.join(links ? " · " : "")}</span>`;
   const placeholder = typeof node.props.placeholder === "string" ? node.props.placeholder : big && appearance?.unit_position === "beside" ? "0" : "";
   const digits = labels.map(label => {
-    const suffix = appearance?.unit_position || appearance?.unit_size || appearance?.unit_colour
+    const suffix = exact?.suffix || appearance?.unit_position || appearance?.unit_size || appearance?.unit_colour
       ? `<span class="l2-unit-label">${escapeHtml(label)}</span>` : escapeHtml(label);
     return `<input class="lg-input" type="number" data-l2-proxy="${split ? label : "value"}" placeholder="${escapeHtml(placeholder)}">${suffix}`;
   }).join("");

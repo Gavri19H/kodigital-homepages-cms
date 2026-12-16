@@ -94,9 +94,13 @@ export const scratchCanvasScript = `
 
   function drawCover(doc, host, scratch, stars) {
     var previous = drawnCovers.get(host);
+    function removeCover() {
+      if (previous.cover.parentNode === host) host.removeChild(previous.cover);
+      if (previous.hint && previous.hint.parentNode === host) host.removeChild(previous.hint);
+    }
     if (!scratch || (scratch.cover !== 'picture' && !Object.prototype.hasOwnProperty.call(roleNames, scratch.cover))) {
       if (previous) {
-        if (previous.cover.parentNode === host) host.removeChild(previous.cover);
+        removeCover();
         host.style.position = previous.position;
         drawnCovers.delete(host);
       }
@@ -114,7 +118,7 @@ export const scratchCanvasScript = `
     var src = picture && (picture.currentSrc || picture.getAttribute('src'));
     var key = JSON.stringify([scratch.cover, src, scratch.cover_pattern, scratch.text, scratch.hint, scratch.confetti, stars]);
     if (previous && previous.key === key && previous.cover.parentNode === host) return;
-    if (previous && previous.cover.parentNode === host) host.removeChild(previous.cover);
+    if (previous) removeCover();
     var cover = doc.createElement('span');
     cover.setAttribute('data-lg-scratch-preview', '');
     var position = previous ? previous.position : host.style.position;
@@ -142,13 +146,19 @@ export const scratchCanvasScript = `
       hint.setAttribute('data-lg-scratch-hint', '');
       hint.setAttribute('aria-hidden', 'true');
       hint.style.cssText = 'position:absolute;top:58%;left:50%;font-size:1.5rem';
-      hint.textContent = '☝'; cover.appendChild(hint);
+      hint.textContent = '☝';
+      if (host.getAttribute('data-lg-exact-cover')) {
+        hint.style.zIndex = '3';
+        hint.style.pointerEvents = 'none';
+        host.appendChild(hint);
+      } else cover.appendChild(hint);
       cover.addEventListener('pointerdown', function () { hint.hidden = true; });
     }
     // Canvas clicks still select the container. A double-click previews only the reveal;
     // navigation, price changes, and the visitor's answer events belong to Play.
     cover.addEventListener('dblclick', function () {
       cover.hidden = true; cover.style.display = 'none';
+      if (hint) hint.hidden = true;
       if (!stars && !scratch.confetti) return;
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduced) return;
@@ -167,7 +177,7 @@ export const scratchCanvasScript = `
       }
     });
     host.appendChild(cover);
-    drawnCovers.set(host, { key: key, cover: cover, position: position });
+    drawnCovers.set(host, { key: key, cover: cover, hint: hint, position: position });
   }
 
   window.__LG_INSPECTOR__.on('populate', drawScratchCanvas);

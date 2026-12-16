@@ -144,9 +144,9 @@ it("selects a social block without touching the neighbouring blocks or its exist
   const ui = editor("theme-frame", "frame");
   ui.open(record);
   ui.document.querySelectorAll('[data-footer-block-row] [data-frame-select-row]')[1]!.click();
-  expect(ui.field(socials).querySelector('[aria-pressed="true"]')?.textContent).toBe("Different links for this funnel");
+  expect(ui.field(socials).querySelector('[aria-pressed="true"]')?.textContent).toBe("Funnel social links");
   ui.untouched(record);
-  ui.press(socials, "Site social links (from Site settings)");
+  ui.press(socials, "Site social links");
   const edited = ui.client.collect(record).record;
   expect(edited).toEqual({ ...record, footer: { ...record.footer, blocks: [record.footer.blocks[0], { ...block, socials_source: "site" }] } });
   expect(validateFrameConfig(edited).problems.filter(p => p.severity === "error")).toEqual([]);
@@ -184,7 +184,7 @@ it("shows the saved warning preference and changes only that preference", () => 
 it("uses the readable link suggestion on the actual dark Walk-fit palette, leaving its brand and button alone", () => {
   const ui = editor("theme-colours", "theme");
   ui.open(dark); ui.untouched(dark);
-  ui.press(suggestion, "Use it for links only");
+  ui.press(suggestion, "Links only");
   const result = ui.client.collect(dark);
   expect(result.changed).toBe(true);
   const colour = result.record.dyn?.links?.colour;
@@ -229,7 +229,7 @@ it("stores No logo and its independent accessibility copy without losing the med
   const ui = editor("theme-header", "frame");
   const source = "theme-header/header/logo", alt = "theme-header/header/logo-description-for-screen-readers";
   ui.open(record); ui.untouched(record);
-  expect(ui.field(source).querySelector('[aria-pressed="true"]')?.textContent).toBe("Another image from the Media library");
+  expect(ui.field(source).querySelector('[aria-pressed="true"]')?.textContent).toBe("Another library image");
   ui.press(source, "No logo");
   const noLogo = ui.client.collect(record).record;
   expect(noLogo).toEqual({ ...record, header: { ...record.header, logo_source: "none" } });

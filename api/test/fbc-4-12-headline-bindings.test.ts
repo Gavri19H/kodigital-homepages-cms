@@ -34,7 +34,7 @@ function copiedPart(type: string) {
 }
 
 function controls(items: readonly CatalogueControl[]): CatalogueControl[] {
-  return items.flatMap(item => item.items ? controls(item.items) : item.t === "note" ? [] : [item]);
+  return items.flatMap(item => [...(item.t === "note" || item.t === "group" ? [] : [item]), ...controls(item.items ?? [])]);
 }
 
 function unexpected(id: string): never {

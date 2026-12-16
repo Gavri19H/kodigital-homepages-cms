@@ -280,7 +280,7 @@ it("FULL-FD: Look for the whole funnel stores this pop-up's look in part_looks (
   const look = ui.field(control("style/look-for-the-whole-funnel"));
   expect(look.hidden).toBe(false);
   await vi.waitFor(() => expect(look.textContent).toContain("Walk-fit: no funnel default for pop-ups yet"), wait);
-  look.querySelectorAll("button").find(b => b.textContent === "Use this look for every part of this kind")!.click();
+  look.querySelectorAll("button").find(b => b.textContent === "Set as default")!.click();
   await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true), wait);
   const put = ui.fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(put.map(([url]) => url)).toEqual(["/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17"]);

@@ -18,7 +18,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-slider")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const catalogue = leaves(entry.controls);
 
@@ -251,7 +251,7 @@ it("writes and deletes the currency flag and stores numeric limits and theme rol
     expect(result).toEqual({ changed: true, paths: ["props." + key], record: { ...node, props: { ...node.props, [key]: value } } });
     validate(result.record as LeadgenComponentNode);
   }
-  const colour = edit(node, "Filled part of the track", "brand_primary");
+  const colour = edit(node, "Track fill", "brand_primary");
   expect(colour.record).toEqual({ ...node, design_overrides: { rangeColor: "brand_primary" } });
   expect(colour.paths).toEqual(["design_overrides.rangeColor"]);
   validate(colour.record as LeadgenComponentNode);

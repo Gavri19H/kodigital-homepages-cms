@@ -10,6 +10,7 @@ import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
+import { styleBindings, styleEntry, styleMembers } from "./spec/exact-style";
 import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
@@ -19,7 +20,7 @@ import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
-import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
+import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, styleWidgetChunk, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
@@ -40,7 +41,7 @@ import { numberRangeScript } from "./widgets/answers-table";
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 function mergedBindings(): Record<ControlId, Binding> {
-  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings), styleBindings));
 }
 
 // X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
@@ -202,11 +203,15 @@ function renderPanels(requestedEntries: readonly string[] | undefined): string {
   // X7 (ruling C-30): the value anchors join the spec bindings for the widget slots; rows render from the spec.
   const specBindings = mergedBindings();
   const anchors = valueAnchorBindings(specBindings);
-  const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), specBindings, anchors);
-  const renderControl = createControlRenderer(specBindings);
+  const rowBindings = { ...specBindings };
+  for (const [id, { drag }] of Object.entries(styleMembers)) {
+    if (drag && specBindings[drag]) rowBindings[id] = specBindings[drag];
+  }
+  const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), rowBindings, anchors);
+  const renderControl = createControlRenderer(rowBindings);
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
-  const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
-    ?? CATALOGUE.filter(entry => entry.kind === "part");
+  const ids = requestedEntries ?? CATALOGUE.filter(entry => entry.kind === "part").map(entry => entry.id);
+  const entries = ids.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined).map(styleEntry);
   const panels = entries.map((entry, index) => {
     const tabs = entry.tabs.map((tab, index) => {
       const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
@@ -312,6 +317,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
   var data = JSON.parse(boot.textContent);
+  var styleMembers = data.styleMembers || {};
+  // Where the canvas and the preset share a height, mount the drag
+  // widget once, on the main row. Its presets write the same size axis.
+  Object.keys(styleMembers).forEach(function (id) {
+    var drag = styleMembers[id].drag;
+    if (drag && data.bindings[drag]) data.bindings[id] = data.bindings[drag];
+  });
   // FULL-V2 (ruling C-30): the new editor's value picker is "Insert a value". The picker (dynamic/var-picker.ts) is
   // shared with the classic editor, whose bytes stay as they are, so its words change here, just before it opens.
   (function valuePickerTitle() {
@@ -714,7 +726,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         field.appendChild(note);
       }
     }
-    if (custom) showCustom(id, field, record, stored);
+    if (custom && !(styleMembers[id] && typeof stored === 'number')) showCustom(id, field, record, stored);
     if (lockPath) {
       each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
       if (widgets.lock && widgets.lock.populate) {
@@ -774,10 +786,40 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }
+  // Inline inputs have no separate row. Use their original scalar bindings
+  // so edits still go through the same binder and record provider.
+  function readMember(id) {
+    var b = data.bindings[id];
+    if (!b || b.kind !== 'scalar') return;
+    var session = sessions[b.owner];
+    if (!session || !acceptsType(b, session.owner.record.type)) return;
+    if (session.inline && own(session.inline, id)) {
+      var next = session.inline[id];
+      return next === b.absentOption || next === false && b.presence ? undefined :
+        b.valueMap ? (b.valueMap.find(function (item) { return item.option === next; }) || {}).stored : next;
+    }
+    return readPath(session === primary ? session.display : session.owner.record, b.path);
+  }
+  function writeMember(id, value) {
+    var b = data.bindings[id];
+    if (!b || b.kind !== 'scalar') return;
+    var session = sessions[b.owner];
+    if (!session || bindField(id, session) === undefined) return;
+    if (value === undefined) value = b.presence ? false : b.absentOption;
+    if (!session.inline) session.inline = Object.create(null);
+    session.inline[id] = value;
+    onInput(id);
+  }
   function readControl(id) {
+    var session = inputSessions[id];
+    if (session && session.inline && own(session.inline,id)) return session.inline[id];
     var field = fields[id];
     if (!field) return undefined;
     var type = field.getAttribute('data-insp-type');
+    // The exact editor can display a finer value over an already edited
+    // preset. Preserve that preset for Reset and its own validation.
+    var preset = field.inspectorPreset && field.inspectorPreset();
+    if (preset !== undefined) return inputValue(type, preset, data.bindings[id]);
     if (type === 'chips' || type === 'pics') {
       var pressed = buttonLabels(field.querySelectorAll('[data-insp-option][aria-pressed="true"]'));
       return data.bindings[id] && data.bindings[id].multi ? pressed.join(' + ') : pressed[0];
@@ -813,7 +855,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;
-      if (condition) fields[id].hidden = condition.equals.indexOf(readControl(condition.control)) === -1;
+      if (condition && fields[id]) fields[id].hidden = condition.equals.indexOf(readControl(condition.control)) === -1;
+    });
+    // Several neighbouring controls can require the same missing funnel.
+    // Show each reason once per group and keep it on every disabled field.
+    if (!panel) return;
+    var reasons = new Map();
+    each(panel, '[data-insp-tab="Style"] [data-insp-unavailable-reason]', function (note) {
+      var field = note.parentNode, group = field.parentNode;
+      if (field.hidden) return;
+      if (!reasons.has(group)) reasons.set(group, new Set());
+      var seen = reasons.get(group);
+      note.hidden = seen.has(note.textContent);
+      if (note.hidden) field.setAttribute('aria-description', note.textContent);
+      else field.removeAttribute('aria-description');
+      seen.add(note.textContent);
     });
   }
   function ownedPath(session, path) {
@@ -852,14 +908,51 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function currentPath(session, path) {
     return pathForRecord(session.owner.record, path, session.rowPaths[path]);
   }
+  // Custom picture dimensions already existed before the media sizing
+  // change. Tag only a newly written pixel value. An untouched legacy
+  // axis or a change to another control must never migrate a picture.
+  var picturePixels = 'props.dyn.picture_pixels';
+  function pictureAxis(id) {
+    return id === 'part-picture/style/width' ? 'width' : id === 'part-picture/style/height' ? 'height' : null;
+  }
+  function collectPictureSize(id, scratch, slot, impl) {
+    var axis = pictureAxis(id);
+    var path = 'design_overrides.size.' + axis;
+    var before = readPath(scratch, path);
+    impl.collect(scratch, slot, widgetContext(id));
+    var next = readPath(scratch, path);
+    var peer = axis === 'width' ? 'height' : 'width';
+    var other = readPath(scratch, 'design_overrides.size.' + peer);
+    var pixels = readPath(scratch, picturePixels);
+    // True covers all custom axes. Name the edited axis when the other
+    // one was already typed in the old editor and still uses field sizing.
+    var keep = other?.exact && (pixels === true || pixels === peer);
+    if (next && next.exact === true) {
+      if (!before?.exact || before.custom_px !== next.custom_px) writePath(scratch, picturePixels, other?.exact && !keep ? axis : true);
+    } else if (before && before.exact === true) {
+      writePath(scratch, picturePixels, keep ? true : undefined);
+    }
+  }
+  // The legacy groups used to select the dynamic engine even for
+  // server-painted text. Keep an existing size on its original path and
+  // route. A newly entered size and its provenance reset together.
+  function collectTextSize(id, scratch, group) {
+    var value = readControl(id);
+    if (value == null || !Number.isFinite(Number(value))) return;
+    var look = readPath(scratch, group);
+    var fresh = !look || !Object.keys(look).length || look.css_size === true;
+    writePath(scratch, group + '.size_px', value === '' ? undefined : Number(value));
+    writePath(scratch, group + '.css_size', value !== '' && fresh ? true : undefined);
+  }
   function bindField(id, session) {
     var binding = data.bindings[id];
     if (binding.kind === 'widget') {
       if (binding.forTypes && session.owner.name === 'part' && !acceptsType(binding, session.owner.record.type)) return;
       var owns = binding.owns.filter(function (path) { return ownedPath(session, path) !== undefined; });
+      if (pictureAxis(id)) owns.push(picturePixels);
       // The callback key identifies the slot even when two slots use one widget.
       if (owns.length || !binding.owns.length) {
-        session.bindings[id] = { kind: 'widget', widget: id, covers: [id].concat(binding.covers), owns: owns, row: activeRow };
+        session.bindings[id] = { kind: 'widget', widget: id, covers: binding.covers.includes(id) ? binding.covers : [id].concat(binding.covers), owns: owns, row: activeRow };
         session.bindings[id].covers.forEach(function (control) { inputSessions[control] = session; });
       }
     } else if (binding.kind === 'scalar') {
@@ -868,6 +961,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (!typed && !acceptsType(binding, type)) return;
       if (typed) binding = Object.assign({}, binding, { path: binding.typePaths[type], forTypes: [type] });
       var path = ownedPath(session, binding.path);
+      if (path === 'props.dyn.text_look.size_px' || path === 'props.dyn.title_appearance.size_px') {
+        var group = path.slice(0, path.lastIndexOf('.'));
+        session.bindings[id] = { kind: 'widget', widget: id, covers: [id], cssSize: group, owns: [path, group + '.css_size'] };
+        inputSessions[id] = session;
+        return path;
+      }
       if (path !== undefined) {
         var usesRow = path !== binding.path;
         if (binding.valueMap) binding.valueMap.forEach(function (item) {
@@ -917,6 +1016,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (note) {
       field.removeAttribute('data-insp-unavailable');
       field.removeAttribute('aria-disabled');
+      field.removeAttribute('aria-description');
       if (slot && slot.inspectorOwnerInert) {
         slot.removeAttribute('inert');
         delete slot.inspectorOwnerInert;
@@ -1038,6 +1138,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // panel that is visible now, leaving every other input and widget in place.
   function showOwner(name, session) {
     if (name === primaryOwner || !own(sessions, name)) return;
+    if (widgets['exact-style']?.unmount) widgets['exact-style'].unmount();
     sessions[name] = session;
     Object.keys(inputSessions).forEach(function (id) {
       if (inputSessions[id].owner.name === name) delete inputSessions[id];
@@ -1050,6 +1151,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       updateVisibility();
       mountColours();
+      if (widgets['exact-style']?.connect) widgets['exact-style'].connect();
     } finally { populating = wasPopulating; }
   }
   function providerSession(name) {
@@ -1236,6 +1338,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
       if (backButton.parentNode !== panel) panel.insertBefore(backButton, panel.firstChild);
     } else if (backButton && backButton.parentNode) backButton.parentNode.removeChild(backButton);
+    if (widgets['exact-style']?.unmount) widgets['exact-style'].unmount();
     Object.keys(sources).forEach(clearSource);
     fields = Object.create(null);
     coveredFields = Object.create(null);
@@ -1247,6 +1350,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       return;
     }
     sessions[name] = primary;
+    primary.display = shown;
+    primary.inline = null;
     primary.bindings = Object.create(null);
     primary.rowPaths = Object.create(null);
     panel.hidden = false;
@@ -1256,6 +1361,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       each(panel, '[data-insp-control]', function (field) {
         var id = field.getAttribute('data-insp-control');
         if (id === '${sourceSwitchId}' && field.closest('[data-insp-sources]')) return;
+        // Pending rows have no editing contract. Keep them out of widget shortcuts too.
+        if (field.hasAttribute('data-insp-pending')) return;
         fields[id] = field;
         var covering = field.getAttribute('data-insp-covered-by');
         if (covering) {
@@ -1265,6 +1372,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       // Mount only after every covered field is available, in any catalogue order.
       Object.keys(fields).forEach(function (id) {
+        Object.values(styleMembers[id] || {}).forEach(function (member) {
+          var owner = recordOwner(data.bindings[member]);
+          if (owner && !own(sessions,owner)) sessions[owner] = providerSession(owner);
+        });
         var fieldOwner = recordOwner(data.bindings[id]);
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
@@ -1345,6 +1456,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
     updateVisibility();
+    widgets['exact-style']?.visibility?.(id);
     // Paint a widget preview after its event handlers finish. A synchronous
     // subscriber or Save can request the same draft during the event.
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
@@ -1358,7 +1470,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       repaintSharedRows(id, session);
       refreshHiddenPart(id, session);
       var binding = session.bindings[id];
-      if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
+      if (fields[id] && binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
         updateScalarSource(id, binding, scalarValue(binding, session.draft.record, binding.path),
           fields[id].querySelector('[data-insp-input]'));
       }
@@ -1441,7 +1553,19 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings = Object.assign(Object.create(null), bindings);
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
-    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+    // Project the final owner of each touched look after ordinary widgets
+    // have written their groups. A widget can also own unrelated settings.
+    var input = session.state;
+    var replaced = widgets['exact-style']?.replaced(session);
+    if (replaced?.length) {
+      var cleanup = 'replaced-look';
+      bindings = Object.assign(Object.create(null),bindings);
+      bindings[cleanup] = {kind:'widget',widget:cleanup,covers:[cleanup],owns:replaced};
+      input = Object.assign({},input,{touched:new Set(input.touched).add(cleanup)});
+    }
+    var result = binderCollect(input, bindings, readControl, function (id, scratch) {
+      if (bindings[id]?.cssSize) return collectTextSize(id, scratch, bindings[id].cssSize);
+      if (id === cleanup) { replaced.forEach(function (path) { writePath(scratch,path,undefined); }); return; }
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
         session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
@@ -1451,9 +1575,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) {
         if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
+        else if (pictureAxis(id)) collectPictureSize(id, scratch, slot, impl);
         else impl.collect(scratch, slot, widgetContext(id));
       }
     }, function (control, path, before, after) {
+      if (control === cleanup) control = 'Style';
       if (control === swatchPath) control = 'Theme colours';
       if (session.clears && session.clears[control]) control = 'Back to the funnel default';
       var bound = session.rowPaths[path];
@@ -1917,6 +2043,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
       each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
       placeSourceSwitch();
+      ${lazyWidgetsUrl ? "requestStyleTab();" : ""}
       return;
     }
     var field = event.target.closest('[data-insp-control]');
@@ -1940,7 +2067,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (handler) {
         var ctx = controlContext(id, primaryOwner);
         ctx.record = activeRecord;
-        ctx.caption = actionButton.textContent;
+        ctx.caption = actionButton.getAttribute('data-insp-option') || actionButton.getAttribute('data-insp-caption') || actionButton.textContent;
         handler(ctx);
       }
       return;
@@ -1988,12 +2115,271 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   ${publishFieldsScript}
   ${widgetClientTable(!!lazyWidgetsUrl)}
   ${lazyWidgetsLoader(lazyWidgetsUrl)}
+  ${lazyWidgetsUrl ? styleTabLoader() : ""}
   ${numberRangeScript}
   ${offerFieldsScript()}
   if (initialPopupRule) Promise.resolve().then(function () {
     if (initialPopupRule) popupRuleNotFound();
   });
 }());`;
+}
+
+// Opening a tab doesn't imply an edit. Stand in for Custom until the first
+// explicit request, keeping the existing preset and drag widgets operational.
+function styleTabLoader(): string {
+  const url = styleWidgetChunk()?.url;
+  if (!url) return "function requestStyleTab() {}";
+  return `
+  var loadingStyle, launchers = [];
+  function clearLaunchers() {
+    var handoffs = launchers.map(function (dispose) { return dispose(); }).filter(Boolean);
+    launchers = [];
+    return handoffs;
+  }
+  function loadStyle(field, edge, resume) {
+    var selection = primary, owner = panel;
+    if (!loadingStyle) {
+      loadingStyle = fetch(${jsonForScriptTag(url)}, { credentials:'same-origin' })
+        .then(function (reply) {
+          if (!reply.ok || !(reply.headers.get('content-type') || '').startsWith('text/javascript')) throw Error('Styles unavailable');
+          return reply.text();
+        }).then(function (code) {
+          eval(code);
+          var handoffs = clearLaunchers();
+          // Bind only the new widget to the latest draft. A slow reply may
+          // arrive during a text edit or after navigation to another part.
+          if (!panel || !activeRecord) return;
+          var slot = panel.querySelector('[data-insp-widget-slot="exact-style"]');
+          if (slot) {
+            var id = slot.getAttribute('data-insp-covers'), session = inputSessions[id];
+            if (session) populateWidget(id, fields[id], data.bindings[id], draftRecord(session));
+          }
+          widgets['exact-style'].connect();
+          handoffs.forEach(function (apply) { apply(); });
+        });
+    }
+    loadingStyle.then(function () {
+      if (!field || selection !== primary || owner !== panel) return;
+      var chip = field.querySelector(edge ? '[data-insp-option="Edge to edge"]' : '[data-exact-custom]');
+      if (chip) chip.click();
+      else field.querySelector('[data-exact-choice], [data-insp-input]')?.focus();
+      if (resume) resume();
+    }, function () {
+      loadingStyle = null;
+      if (selection !== primary || owner !== panel || !panel || panel.querySelector('[data-insp-style-retry]')) return;
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry styles';
+      retry.setAttribute('data-insp-style-retry','');
+      retry.addEventListener('click', function () { retry.remove(); loadStyle(field,edge,resume); });
+      (field || panel).appendChild(retry);
+      launchers.push(function () { retry.remove(); });
+    });
+  }
+  // Some chips replaced existing numeric inputs. Keep those native fields
+  // responsive even on a slow connection. Only a committed, valid scalar on
+  // an unset preset can go straight to its original binder. Pass unfinished
+  // typing and finer values to the new editor once it takes over.
+  function nativeNumbers(field, members) {
+    if (!members.length) return;
+    var box = document.createElement('div');
+    box.className = 'studio-segmented lg-insp-chips';
+    box.setAttribute('aria-busy','true');
+    var inputs = members.map(function (control) {
+      var input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'form-input';
+      input.placeholder = control.label;
+      input.setAttribute('aria-label',control.label);
+      input.setAttribute('data-inline-key',control.exact);
+      var binding = data.bindings[control.id];
+      Object.assign(input,binding.number);
+      input.addEventListener('input',function (e) { e.stopPropagation(); });
+      input.addEventListener('change',function (e) {
+        e.stopPropagation();
+        var id = field.getAttribute('data-insp-control');
+        if (input.validity && !input.validity.valid || readMember(id) !== undefined || primary.state.touched.has(id)) return;
+        writeMember(control.id,inputValue('num',input.value,binding));
+      });
+      box.appendChild(input);
+      return input;
+    });
+    field.appendChild(box);
+    inputs[0].focus();
+    launchers.push(function () { if (box.parentNode) box.parentNode.removeChild(box); });
+    return function () {
+      inputs.forEach(function (input) {
+        if (!input.value) return;
+        var next = field.querySelector('[data-inline-key="' + input.getAttribute('data-inline-key') + '"]');
+        if (next && next.value !== input.value) {
+          next.value = input.value;
+          next.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      });
+    };
+  }
+  // A person can also type a custom value into an existing number field.
+  // Keep ordinary edits native. If the legacy grid cannot represent the
+  // number, let the exact widget see the previous value before replaying it.
+  function watchNumber(field, rule) {
+    var input = field.querySelector('[data-insp-input]');
+    if (!input || !rule) return;
+    var previous = input.value, pending;
+    function editedNumber(event) {
+      var n = Number(input.value);
+      var finer = rule.step && !Number.isInteger((n - (rule.min || 0)) / rule.step);
+      if (input.value === '' || !finer && !(n < rule.min || n > rule.max)) {
+        pending = undefined;
+        previous = input.value;
+        return;
+      }
+      event.stopImmediatePropagation();
+      pending = input.value;
+      // A first digit below the minimum may still become a native number.
+      if (finer || event.type === 'change') loadStyle();
+    }
+    input.addEventListener('input',editedNumber,true);
+    input.addEventListener('change',editedNumber,true);
+    launchers.push(function () {
+      input.removeEventListener('input',editedNumber,true);
+      input.removeEventListener('change',editedNumber,true);
+      if (!widgets['exact-style'] || pending === undefined) return;
+      input.value = previous;
+      return function () {
+        var next = field.querySelector('[data-insp-input]');
+        if (!next) {
+          field.querySelector('[data-exact-custom]')?.click();
+          next = field.querySelector('[data-inline-key]');
+        }
+        if (!next) return;
+        next.value = pending;
+        next.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+    });
+  }
+  function customLauncher(field, members, inset) {
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    var row = field.querySelector('.lg-insp-chips, .lg-insp-pics');
+    if (!row && slot && slot.querySelector('[data-insp-option]')?.parentNode === slot) row = slot;
+    var number = field.getAttribute('data-insp-type') === 'num';
+    if (number) watchNumber(field,data.bindings[field.getAttribute('data-insp-control')]?.number);
+    if (!number && (!row || !row.querySelector('[data-insp-option]'))) return;
+    var existing = row && row.querySelector('[data-insp-option="Custom"]');
+    var chip = existing || document.createElement('button');
+    if (!existing) {
+      chip.type = 'button';
+      chip.textContent = 'Custom';
+      chip.setAttribute('aria-pressed','false');
+      if (number) chip.className = 'btn btn-sm';
+      (row || field).appendChild(chip);
+    }
+    // Intercept even a native Custom chip before its legacy drag handler.
+    var resume;
+    function open(e) {
+      e.stopImmediatePropagation();
+      if (!resume) resume = nativeNumbers(field,members);
+      loadStyle(field,false,resume);
+    }
+    // Edge to edge opens the custom inset editor on the same width row.
+    if (inset && row) {
+      var edge = row.querySelector('[data-insp-option="Edge to edge"]');
+      var extra = !edge;
+      if (extra) {
+        edge = document.createElement('button');
+        edge.type = 'button';
+        edge.textContent = 'Edge to edge';
+        edge.setAttribute('data-insp-option','Edge to edge');
+        row.appendChild(edge);
+      }
+      var openInset = function (e) { e.stopImmediatePropagation(); loadStyle(field,true); };
+      edge.addEventListener('click',openInset,true);
+      launchers.push(function () {
+        edge.removeEventListener('click',openInset,true);
+        if (extra && edge.parentNode) edge.parentNode.removeChild(edge);
+      });
+    }
+    chip.setAttribute('data-exact-custom','');
+    chip.addEventListener('click',open,true);
+    var drag = slot && (slot.r6m05 || slot.m04ControlId) ? slot : field.heightPixels && field;
+    if (drag) drag.styleDragged = function () { loadStyle(); };
+    launchers.push(function () {
+      if (drag) delete drag.styleDragged;
+      chip.removeEventListener('click',open,true);
+      chip.removeAttribute('data-exact-custom');
+      if (!existing && chip.parentNode) chip.parentNode.removeChild(chip);
+    });
+  }
+  // Button width presets are an independent native input on the size row.
+  function widthChoices(field, id) {
+    var row = document.createElement('div');
+    row.className = 'studio-segmented lg-insp-chips';
+    row.setAttribute('aria-label','Width');
+    row.setAttribute('data-inline-key','widthPreset');
+    data.bindings[id].valueMap.forEach(function (item) {
+      var choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = item.option;
+      choice.setAttribute('aria-pressed',String(readMember(id) === item.stored));
+      choice.addEventListener('click',function (event) {
+        event.stopPropagation();
+        writeMember(id,item.option);
+        each(row,'button',function (b) { b.setAttribute('aria-pressed',String(b === choice)); });
+      });
+      row.appendChild(choice);
+    });
+    field.appendChild(row);
+    launchers.push(function () { if (row.parentNode) row.parentNode.removeChild(row); });
+  }
+  function requestStyleTab() {
+    if (widgets['exact-style'] || !panel || !activeRecord || launchers.length) return;
+    var entry = panel.getAttribute('data-insp-entry');
+    var saved = false, tabs = new Set();
+    data.entries[entry].controls.forEach(function (control, index, controls) {
+      var id = control.id, field = fields[id], b = data.bindings[id];
+      if (control.exact && readMember(id) !== undefined) saved = true;
+      if (!field) return;
+      if (control.custom || b?.widget === 'exact-style') tabs.add(field.closest('[data-insp-tab]'));
+      if (b?.widget === 'exact-style') {
+        var session = inputSessions[id];
+        var values = session && readPath(session === primary ? primary.display : session.owner.record, b.owns[0]);
+        if (values && Object.keys(values[entry] || {}).length) saved = true;
+        return;
+      }
+      if (!control.custom && !field.heightPixels) return;
+      if (readMember(id)?.custom_px !== undefined || field.heightPixels?.value !== undefined) saved = true;
+      // Inline children immediately follow their parent in catalogue order.
+      var members = [], inset = false;
+      for (var i = index + 1; controls[i]?.inline; i++) {
+        var child = controls[i];
+        if (child.exact === 'inset') inset = true;
+        else if (child.exact && data.bindings[child.id]?.number && child.exact !== 'alpha') members.push(child);
+      }
+      if (field.getAttribute('data-insp-type') !== 'color') customLauncher(field,members,inset);
+      var width = styleMembers[id]?.widthPreset;
+      if (width && data.bindings[width]?.valueMap) widthChoices(field,width);
+    });
+    var size = activeRecord.design_overrides?.size;
+    if (saved || size?.height?.custom_px !== undefined || size?.width?.custom_px !== undefined) {
+      // Don't allow an older preset to race its saved override.
+      tabs.forEach(function (tab) {
+        if (!tab) return;
+        tab.inert = true;
+        tab.setAttribute('aria-busy','true');
+        launchers.push(function () { tab.inert = false; tab.removeAttribute('aria-busy'); });
+      });
+      loadStyle();
+    }
+  }
+  root.addEventListener('click',function (event) {
+    if (widgets['exact-style'] || !panel || !event.target.closest) return;
+    var details = event.target.closest('summary')?.parentNode;
+    if (!details || details.open || details.closest('[data-insp-entry]') !== panel) return;
+    if (details.hasAttribute('data-insp-own') || details.querySelector('[data-insp-widget-slot="exact-style"]')) loadStyle();
+  },true);
+  on('populate', function () {
+    clearLaunchers();
+    requestStyleTab();
+  });`;
 }
 
 // FULL-FD / FULL-FK (ruling C-25): the full-editor widgets of the served Studio page. The page loads the chunk file
@@ -2009,7 +2395,7 @@ function lazyWidgetsLoader(url: string | undefined): string {
   return `var lazyWidgetIds = ${jsonForScriptTag(ids)};
   var lazyWidgetsLoad = null;
   function runLazyWidgets(lgLazyWidgetCode) {
-    // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
+    // Register the chunk in the same closure as the inline widgets.
     eval(lgLazyWidgetCode);
     lazyWidgetIds = [];
   }
@@ -2062,19 +2448,35 @@ provideChunkBootstrap(servedBootstrapJson);
 export function inspectorBootstrapJson(): string {
   const specBindings = mergedBindings();
   const anchors = valueAnchorBindings(specBindings);
-  const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
+  const launchers = styleWidgetChunk()?.launchers;
+  // The preset choices are already in the rendered Style controls. The
+  // bootstrap needs their labels for Changes, not a second menu per row.
+  const entries = Object.fromEntries(CATALOGUE.map(styleEntry).map(entry => [entry.id, {
     name: entry.name,
     tabs: entry.tabs,
-    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
+    controls: flattenControls(entry.controls).map(({ id, tab, t, label, options, inline }) => {
+      const binding = specBindings[id];
+      const custom = launchers?.has(id) || binding?.kind === "widget" && ["r6-m04", "r6-m05"].includes(binding.widget)
+        || binding?.kind === "scalar" && binding.path === "layout.width"
+        || binding?.kind === "action" && binding.action === "plan-height";
+      return { id, t, label, options: tab === "Style" ? undefined : options ?? [],
+        ...(custom && { custom: true }), ...(inline && { inline: true,
+          exact: ["alias", "drag", "widthPreset"].includes(inline) ? undefined : inline }) };
+    })
       // The hidden value store is named like the catalogue's own row in "Changes".
       .concat(anchors[entry.id + VALUE_ANCHOR_SUFFIX] ? [{ id: entry.id + VALUE_ANCHOR_SUFFIX, t: "group", label: "Values from answers", options: [] }] : []),
   }]));
+  // Keep the native drag and width preset bindings. The deferred widget
+  // installs its own configuration and the remaining inline member links.
+  const native = Object.fromEntries(Object.entries(styleMembers).filter(([, row]) => row.drag || row.widthPreset)
+    .map(([id, { drag, widthPreset }]) => [id, { drag, widthPreset }]));
+  for (const [id, binding] of Object.entries(styleBindings)) specBindings[id] = { ...binding, config: undefined };
   const widgets = inspectorWidgets().map(({ id, owns, source }) => ({
     id, owns, kind: source.kind,
     ...(source.kind === "legacy-dom" && { selector: source.selector }),
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
-  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
+  return jsonForScriptTag({ entries, styleMembers: native, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
 }
 
 export function entryForNode(
@@ -2117,19 +2519,19 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
       binding: { kind: "widget", widget: "advanced", owns: ["props", "layout", "conditional"] },
     },
     // content-schema.ts:2473–2485 and ui-section-studio.ts:12091–12098.
-    "Width in its row": stdChips("layout.width", "existing:layout.width", "Auto", {
+    "Row width": stdChips("layout.width", "existing:layout.width", "Auto", {
       Small: "s", Medium: "m", Large: "l", Full: "full",
     }),
-    "Fine-tune position (up to 48 px each way)": {
+    "Nudge": {
       t: "btns", options: ["← 4 px", "→ 4 px", "↑ 4 px", "↓ 4 px", "Reset"],
       binding: { kind: "action", action: "nudge" },
     },
     // dynamic/l3/options.ts:457–462 limits this option to containers. None removes the whole group: the l3 validator
     // refuses an empty pull_up ("Choose a spacing step"), so clearing only .step would leave a section Save refuses.
-    "Pull up over the part above": withClears(stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
+    "Pull up": withClears(stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
       Small: "sm", Medium: "md", Large: "lg",
     }, L3_CONTAINER_TYPES), { None: ["props.dyn.pull_up"] }),
-    "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
+    "Vertical spacing": stdChips("props.dyn.spacing.space_above_below",
       "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
     "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up",
       ...(entryId === "part-create-account" ? [] : ["Fade down"]), "Slide in", "Pop"], binding: timeline },
@@ -2153,7 +2555,7 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   const motionIds: ControlId[] = [];
   for (const control of flattenControls(entry.controls)) {
     // S0 mechanism hooks (spec/std/<Mxx>.ts) first: a hook that binds a control wins over the standard form (R6 M05:
-    // the containers-only "Pull up over the part above" form on GetApp, InPageProgress, PlanStages, Rating, Story, Timer).
+    // the containers-only "Pull up" form on GetApp, InPageProgress, PlanStages, Rating, Story, Timer).
     let hooked: Binding | undefined;
     for (const hook of [stdM01, stdM02, stdM03, stdM04, stdM05, stdM06, stdM07, stdM08]) {
       hooked = hook(entryId, control);

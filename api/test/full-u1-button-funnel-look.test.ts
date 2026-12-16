@@ -26,7 +26,7 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(name, SNAP)
 const sections = read<{ public_id: string; content_json: string }[]>("leadgen_sections.json");
 const funnels = read<{ id: number; public_id: string; quote_id: number; theme_json: string | null }[]>("leadgen_funnels.json");
 const themes = read<Record<string, Record<string, unknown>>>("kv/lg-funnel-themes.json");
-const useLook = "Use this look for every part of this kind";
+const useLook = "Set as default";
 
 function page(options: { look: string; colours?: boolean; theme?: "saved" | "gone" | "inline"; otherFunnels?: number;
   confirmed?: boolean }) {

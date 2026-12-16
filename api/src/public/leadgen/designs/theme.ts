@@ -1594,6 +1594,8 @@ export interface EffectiveTokens {
   theme_controls?: ThemeRecordControls;
   theme_typography?: ThemeRecordTypography;
   progressTrack?: string;
+  pinnedArea?: true;
+  shrinkLogo?: true;
 }
 
 export function followTheme(source: EffectiveTokens | EffectiveFunnelDesign): boolean {
@@ -2263,6 +2265,12 @@ export function resolveTokens(
   // Pass the authored Track to the frame only. In-page progress parts keep their own look.
   const track = record?.dyn?.visuals?.track ?? theme.dyn?.visuals?.track;
   if (typeof track === "string") result.progressTrack = track;
+  // Only the existence of an area is needed to compose an inline
+  // pinned button. Exact values stay in the theme's stylesheet.
+  const frame = record?.dyn?.exact_frame?.["theme-frame"] ?? theme.dyn?.exact_frame?.["theme-frame"];
+  const progress = record?.dyn?.exact_frame?.["theme-progress"] ?? theme.dyn?.exact_frame?.["theme-progress"];
+  if (isRecord(progress) && isRecord(progress.marker) && progress.marker.fit === "scale-down") result.shrinkLogo = true;
+  if (isRecord(frame) && isRecord(frame.pinned) && Object.keys(frame.pinned).length) result.pinnedArea = true;
   return result;
 }
 

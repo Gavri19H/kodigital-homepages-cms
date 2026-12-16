@@ -1,3 +1,5 @@
+import { styleRowIds } from "./helpers/catalogue-rows";
+import { styleMembers } from "../src/admin/leadgen/inspector/spec/exact-style";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -21,7 +23,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = CATALOGUE.find(item => item.id === "part-multi-select")!;
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
-  return controls.flatMap(control => control.items ? leaves(control.items) : control.t === "note" ? [] : [control]);
+  return controls.flatMap(control => [...(control.t === "note" || control.t === "group" ? [] : [control]), ...leaves(control.items ?? [])]);
 }
 const controls = leaves(entry.controls);
 function id(label: string, tab?: string): string {
@@ -133,9 +135,9 @@ it("matches each contract key to its actual owner and stored path", () => {
     "KR7-PART-03": "props.dyn.choice_look.card_colour",
   };
   for (const [label, key] of [
-    ["Exact card width", "KR7-PART-01"], ["Exact card height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
+    ["width", "KR7-PART-01"], ["height", "KR7-PART-02"], ["Card colour", "KR7-PART-03"],
   ] as const) {
-    const controlId = id(label);
+    const controlId = label === "Card colour" ? id(label) : styleMembers[entry.id + "/style/answer-height"]![label]!;
     expect(spec.bindings[controlId]).toMatchObject({ kind: "scalar", owner: "part", key, path: paths[key] });
     expect(ALL_KEYS.find(def => def.id === key), controlId).toMatchObject({ owner: "3", backs: expect.arrayContaining([controlId]) });
   }
@@ -153,7 +155,7 @@ it("opens copied section 40 byte-for-byte and saves a single validated edit with
   expect(entryForNode(node)).toBe(entry.id);
   expect(collect(load(node, { live: true }), spec.bindings, unexpected, unexpected)).toEqual({ changed: false, record: node, paths: [] });
   const { client, field, panel } = open(node);
-  expect(panel.querySelectorAll("[data-insp-control]").map(row => row.getAttribute("data-insp-control"))).toEqual(controls.map(control => control.id));
+  expect(panel.querySelectorAll("[data-insp-control]").map(row => row.getAttribute("data-insp-control"))).toEqual(styleRowIds("part-multi-select"));
   const opened = client.collect(node);
   expect(opened.changed).toBe(false);
   content.components[index] = opened.record;

@@ -133,6 +133,9 @@ export const ownColoursScript = `
             : /^(part-text|part-trust)\\/style\\/box-colour$/.test(id) ? 'box-strength' : '';
           if (strength) {
             var row = fields[id.split('/')[0] + '/style/' + strength];
+            // The Card group reveals Strength when it collects the colour.
+            // Flush a deferred collection before editing that dependent row.
+            if (row && row.hidden && inputSessions[id]) draftRecord(inputSessions[id]);
             var solid = row && row.querySelector('[data-insp-option="Solid"]');
             if (solid && solid.getAttribute('aria-pressed') !== 'true') solid.click();
           }
@@ -152,7 +155,19 @@ export const ownColoursScript = `
         picker.disabled = code.disabled = !!blocked();
         add.disabled = !!blocked() || !hex;
       }
-      select.addEventListener('change', sync);
+      select.addEventListener('change', function (event) {
+        sync();
+        // This picker is shared with More style. An ordinary pick belongs to
+        // the original field (including its owner, clear rules and Strength).
+        // Let the exact editor handle an existing override, opacity changes
+        // and the Continue fill whose look can override the theme colour.
+        // A nested widget picker (e.g. Rating) needs its own change handler.
+        if (field.getAttribute('data-insp-type') !== 'color' || field.querySelector('.lg-insp-colour select') !== select) return;
+        if (!field.inspectorPreset || field.inspectorPreset() !== undefined || id === 'part-button/style/colour') return;
+        if (!ownHex(select.value) && !(literal && /^#[0-9a-f]{6}$/i.test(select.value))) return;
+        event.stopImmediatePropagation();
+        onInput(id);
+      });
       picker.addEventListener('change', function () { choose(picker.value); });
       code.addEventListener('change', function () { choose(code.value); });
       code.addEventListener('input', function () {

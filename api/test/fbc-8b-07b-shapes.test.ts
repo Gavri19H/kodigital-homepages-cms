@@ -51,13 +51,19 @@ async function openShapes(dyn?: Record<string, Record<string, unknown>>) {
   document.querySelector('[data-insp-tab-btn="Shapes"]')!.click();
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   const option = (id: string, label: string) => field(id).querySelector(`[data-insp-option="${label}"]`)!;
-  const radius = field(exact).querySelector("input")!;
-  await vi.waitFor(() => expect(radius.disabled).toBe(false));
+  await vi.waitFor(() => expect(option(corners, "Soft").disabled).toBe(false));
+  const radiusInput = () => {
+    if (!field(corners).querySelector('[data-inline-key="corners"]')) field(corners).querySelector("[data-exact-custom]")!.click();
+    const radius = field(corners).querySelector('[data-inline-key="corners"]')!;
+    expect(radius.disabled).toBe(false);
+    return radius;
+  };
   function setRadius(value: number) {
+    const radius = radiusInput();
     radius.value = String(value);
     radius.fire("input");
   }
-  return { client, field, option, radius, setRadius, kv, put, fetch, original, saved: () => getThemeRecord(kv, theme.id) };
+  return { client, field, option, get radius() { return radiusInput(); }, setRadius, kv, put, fetch, original, saved: () => getThemeRecord(kv, theme.id) };
 }
 
 it("binds all three Shapes controls to the saved theme key", () => {
@@ -76,7 +82,11 @@ it.each([
   const ui = await openShapes(dyn);
   if (dyn?.shape.corners === "bevel") {
     for (const id of [corners, borders]) {
-      expect(ui.field(id).querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+      const saved = ui.field(id).querySelector("[data-insp-custom-kept]")!;
+      expect(saved.getAttribute("title")).toBe(id === corners ? "bevel" : "hairline");
+      expect(saved.disabled).toBe(true);
+      expect(saved.textContent).toBe(id === corners ? "bevel" : "Custom (kept)");
+      expect(ui.field(id).querySelectorAll("button").filter(b => b.textContent.startsWith("Custom"))).toHaveLength(1);
     }
   }
   expect(ui.radius.value).toBe(dyn?.shape.radius_px === 0 ? "0" : "");

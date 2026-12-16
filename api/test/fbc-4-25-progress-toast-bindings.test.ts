@@ -141,10 +141,11 @@ it("keeps a custom width through populate and a picture edit, and applies drawn 
   expect(JSON.stringify(untouched.record)).toBe(before);
   expect(JSON.stringify(node)).toBe(before);
   expect(field(progress + "/style/more-placement/pull-up-over-the-part-above").hidden).toBe(false);
-  const custom = field(progress + "/style/more-placement/width-in-its-row").querySelector("[data-insp-custom-kept]")!;
-  expect(custom.textContent).toBe("Custom (kept)");
-  expect(custom.disabled).toBe(true);
-  expect(custom.getAttribute("aria-pressed")).toBe("true");
+  const rowWidth = field(progress + "/style/more-placement/width-in-its-row");
+  expect(rowWidth.querySelector("[data-insp-custom-kept]")).toBeNull();
+  expect(rowWidth.querySelectorAll("[data-exact-custom]")).toHaveLength(1);
+  expect(rowWidth.querySelector("[data-exact-custom]")?.getAttribute("aria-pressed")).toBe("true");
+  expect(rowWidth.querySelector('[data-inline-key="width"]')?.value).toBe("320");
   expect(field(look).querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option")).toBe("Numbered");
   expect(field(progress + "/animation/fills-to-the-current-step").querySelector('[aria-pressed="true"]')?.textContent).toBe("At once");
   expect(field(progress + "/animation/current-step").querySelector('[aria-pressed="true"]')?.textContent).toBe("Still");

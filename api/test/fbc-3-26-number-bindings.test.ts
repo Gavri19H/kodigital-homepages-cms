@@ -23,11 +23,12 @@ afterAll(() => { vi.unstubAllGlobals(); });
 const entry = CATALOGUE.find(item => item.id === "part-number")!;
 const ids = allControlsOf([entry.id]);
 function leaves(rows: readonly CatalogueControl[]): CatalogueControl[] {
-  return rows.flatMap(row => row.items ? leaves(row.items) : row.t === "note" ? [] : [row]);
+  return rows.flatMap(row => [...(row.t === "note" || row.t === "group" ? [] : [row]), ...leaves(row.items ?? [])]);
 }
 const controls = leaves(entry.controls);
 function idOf(label: string) {
-  const matches = controls.filter(control => control.label === label);
+  const matches = controls.filter(control => !control.inline && (label === "Question label"
+    ? control.tab === "Content" && control.label === label : control.label === label || control.tab + "/" + control.label === label));
   expect(matches, label).toHaveLength(1);
   return matches[0]!.id;
 }
@@ -187,14 +188,14 @@ it("projects the required message, text alignment and spacing while preserving s
   const node = { ...base, props: { ...base.props, helper: "Your age: {{v:age}}", dyn } };
   const text = "Enter your weight to continue.";
   const result = edit(node, {
-    "If it is not answered, say": text, "Text in the box": "Centre", "Space above and below (overrides the section gap)": "Small",
+    "If it is not answered, say": text, "Text alignment": "Centre", "Vertical spacing": "Small",
   });
   const additions = { messages: { if_not_answered: text }, input_look: { text_box: "centre" }, spacing: { space_above_below: "s" } };
   expect(result.record).toEqual({ ...node, props: { ...node.props, dyn: { ...dyn, ...additions } } });
   const saved = result.record as LeadgenComponentNode;
   expect(validateSectionContent({ components: [saved] }).errors).toEqual([]);
   expect(projectSectionComponents([saved])[0]?.dyn).toMatchObject(additions);
-  const inherited = edit(saved, { "Text in the box": "Left" });
+  const inherited = edit(saved, { "Text alignment": "Left" });
   expect(inherited.paths).toEqual(["props.dyn.input_look.text_box"]);
   expect(inherited.record).toEqual({ ...node, props: { ...node.props, dyn: { ...dyn, ...additions, input_look: {} } } });
   expect(validateSectionContent({ components: [inherited.record] }).errors).toEqual([]);
@@ -228,13 +229,13 @@ it("shows a saved custom size, seeds only a new Number and removes only the labe
   const field = (label: string) => document.querySelector(`[data-insp-control="${idOf(label)}"]`)!;
   // C-31 item 1 (X1): a new Number also starts with its catalogue Animation default (How it appears: Fade up).
   expect(inspector.seedNewPart(saved.type)).toEqual({ dyn: { input_look: { text_box: "left" }, motion: { enter: "fade_up" } } });
-  expect(field("Box height").querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
+  expect(field("Box size").querySelector('[data-inline-key="height"]')?.value).toBe("56");
   const colours = field("Icon colour").querySelectorAll("option").map(option => option.value);
   expect(colours.sort()).toEqual([...LEADGEN_THEME_ROLES, "Theme: Muted text"].sort());
   const opened = inspector.collect(saved);
   expect(opened.changed).toBe(false);
   expect(JSON.stringify(opened.record)).toBe(JSON.stringify(saved));
-  const label = field("Question label on the page").querySelector('[data-l2="look-label"]')!;
+  const label = field("Style/Question label").querySelector('[data-l2="look-label"]')!;
   expect(label.value).toBe("hidden");
   label.value = "";
   label.fire("change");

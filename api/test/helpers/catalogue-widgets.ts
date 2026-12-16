@@ -2,6 +2,7 @@ import { Script } from "node:vm";
 import { inspectorClientScript, renderInspectorV2 } from "../../src/admin/leadgen/inspector/engine";
 import { dynInspectorGroups } from "../../src/admin/leadgen/dynamic/slots";
 import type { WidgetBinding } from "../../src/admin/leadgen/inspector/types";
+import { styleMembers } from "../../src/admin/leadgen/inspector/spec/exact-style";
 import { miniDocument } from "./mini-dom";
 import { bindings, get, type Data } from "./catalogue-edits";
 import { isDeepStrictEqual } from "node:util";
@@ -47,7 +48,10 @@ export function panel(entry: string) {
     state.content.components = [node];
     api.populate(entry, node, { owner: b.owner ?? "part" }, true);
     if (api.collect(node).changed) throw Error("Untouched write");
-    const field = document.querySelector('[data-insp-control="' + (b.config?.sameField ? b.covers[0] : id) + '"]')!;
+    const parent = Object.keys(styleMembers).find(key => Object.values(styleMembers[key]!).includes(id));
+    const field = document.querySelector('[data-insp-control="' + (parent ?? (b.config?.sameField ? b.covers[0] : id)) + '"]')!;
+    const pixels = b.widget === "r6-p05-2" && id.includes("/exact-");
+    if (pixels) field.querySelector("[data-exact-custom]")!.click();
     const preferred: Data = {
       "how-it-appears": "Fade up", starts: "When scrolled into view", "keeps-drawing-attention": "Pulse",
       height: "Large", width: "Small",
@@ -55,18 +59,22 @@ export function panel(entry: string) {
     const options = field.querySelectorAll("[data-insp-option]").filter(o => o.getAttribute("aria-pressed") !== "true" && !o.disabled);
     const pick = options.find(o => o.getAttribute("data-insp-option") === (option ?? preferred[id.split("/").at(-1)!])) ??
       options.find(o => !/^(None|No|Default|Auto|Funnel default|Off|Full|Theme)/.test(o.getAttribute("data-insp-option")!));
-    const input = field.querySelector("input,textarea,select");
+    const input = pixels ? field.querySelector('[data-inline-key="' + b.config!.mode + '"]') : field.querySelector("input,textarea,select");
     if (b.config?.groupKey === "answer_media" && id.endsWith("/place")) {
       for (const radio of field.querySelectorAll('input[type="radio"]')) radio.checked = radio.value === "right";
       field.querySelector('input[value="right"]')!.fire("change");
-    } else if (pick) pick.click();
+    } else if (pick && !pixels) pick.click();
     else if (input) {
       if (input.tagName === "SELECT") {
         const choice = input.querySelectorAll("option").find(o => o.value && o.value !== input.value && !o.disabled);
         if (!choice) throw Error("no options");
         input.value = choice.value;
       } else if (input.getAttribute("type") === "checkbox" || input.getAttribute("role") === "switch") input.checked = !input.checked;
-      else input.value = input.getAttribute("type") === "number" ? id.includes("/exact-") ? "111" : id.endsWith("stage-change-takes") ? "0.5" : "2" : /link|url/.test(id) ? "https://example.org/sample" : "Sample edit";
+      else if (input.getAttribute("type") === "number") {
+        // The toast used to clamp 2 to 8. The merged editor can also store
+        // 2 in exact_style, so exercise the native minimum directly.
+        input.value = pixels ? "111" : id === "part-answer-toast/style/text-size" ? "8" : id.endsWith("stage-change-takes") ? "0.5" : "2";
+      } else input.value = /link|url/.test(id) ? "https://example.org/sample" : "Sample edit";
       input.fire("input");
       input.fire("change");
     } else throw Error("custom");
@@ -76,6 +84,9 @@ export function panel(entry: string) {
     const owned = b.widget === "r6-p05-2" && id.includes("/exact-") ? ["design_overrides.size." + b.config!.mode] : b.owns;
     const destination = owned.find(path => !isDeepStrictEqual(get(record, path), get(before, path)));
     if (!destination) throw Error("unowned");
+    if (id === "part-answer-toast/style/text-size" && record.props.dyn.answer_toast.text_size_px !== 8) {
+      throw Error("Missing native toast size");
+    }
     return { record, destination, expected: get(record, destination) };
   };
 }

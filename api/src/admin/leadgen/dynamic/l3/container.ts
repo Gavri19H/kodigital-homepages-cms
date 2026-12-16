@@ -984,10 +984,10 @@ const stick: DynInspectorGroup = {
 const cardColour: DynInspectorGroup = {
   lane: "l3", key: "card_colour", target: { kind: "component", forTypes: ["CardPanel"] },
   tab: "content", title: "Card colour",
-  html: () => `${picked("card_colour", "Card colour", '<option value="">Theme card</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
+  html: v2 => `${picked("card_colour", "Card colour", '<option value="">Theme card</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
   ${picked("card_colour_strength", "Strength", '<option value="">Light tint</option><option value="solid">Solid</option>')}
-  ${picked("card_colour_text", "Text colour on the card", '<option value="">Automatic</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
-  <p class="form-help">Light tint: a light tint of the picked theme colour fills the card and a stronger tint draws its border. Solid: the colour itself fills the card and its text takes the theme's matching text colour, or the text colour you pick (Solid only).</p>`,
+  ${picked("card_colour_text", "Text colour on the card", '<option value="">Automatic</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}${v2 ? "" : `
+  <p class="form-help">Light tint: a light tint of the picked theme colour fills the card and a stronger tint draws its border. Solid: the colour itself fills the card and its text takes the theme's matching text colour, or the text colour you pick (Solid only).</p>`}`,
   script: `
     window.__LG_STUDIO_DYN__.group('card_colour', {
       populate: function (node, root) {
