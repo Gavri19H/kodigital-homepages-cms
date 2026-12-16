@@ -277,9 +277,9 @@ export async function seedFixP1Funnel(
                 auto_advance: true,
                 // §3.4 defaults: applied once on section entry as
                 // default_applied; clicking the SAME value converts to
-                // user_confirmed_default. STRING form — the runtime stores
-                // the data-lg-choice attribute string.
-                defaultValue: "true",
+                // user_confirmed_default. Boolean: the section save check
+                // (content-schema.ts) refuses the old "true" string form.
+                defaultValue: true,
               },
             },
           ],

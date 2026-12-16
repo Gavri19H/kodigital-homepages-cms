@@ -46,6 +46,9 @@ interface ShareApi { public_id: string; name: string; share_pct: number; setting
 interface BucketApi { public_id: string; shares: ShareApi[] }
 
 // Set the auction's click choice and the first share's fill. `fill` null = fill off.
+// A spare card only fills an EMPTY slot (applyBackfill), so the fill case shows
+// up to 2 cards with the lowest accepted bid at 90% of the top bid: Acme (12.50)
+// takes slot 1, Zenith (9.75) falls below 11.25 and becomes the hidden spare.
 async function configure(click: "keep" | "new_tab_hide", fill: "on_nothing_left" | null): Promise<void> {
   const auctionUrl = `${LG_API}/auctions/${seeded.auctionId}`;
   const buckets = (await (await admin.get(`${auctionUrl}/buckets`)).json()) as { items: BucketApi[] };
@@ -61,8 +64,8 @@ async function configure(click: "keep" | "new_tab_hide", fill: "on_nothing_left"
             name: first.name,
             share_pct: first.share_pct,
             settings: fill === null
-              ? { ...first.settings, show_at_most: 0, backfill: "disabled", backfill_trigger: "on_slot_exhaustion" }
-              : { ...first.settings, show_at_most: 1, backfill: "enabled", backfill_trigger: fill },
+              ? { ...first.settings, floor_type: "percentage_of_max", floor_value: 10, show_at_most: 0, backfill: "disabled", backfill_trigger: "on_slot_exhaustion" }
+              : { ...first.settings, floor_type: "percentage_of_max", floor_value: 90, show_at_most: 2, backfill: "enabled", backfill_trigger: fill },
           },
         ],
       },
@@ -129,9 +132,11 @@ test.describe("ticket 11 D3: click opens a new tab and hides that company", () =
     test.setTimeout(90_000);
     await configure("new_tab_hide", "on_nothing_left");
     await reachResults(page);
-    // Show at most 1: the best bid is shown, the other company waits hidden.
+    // Acme is shown; Zenith is on the page as the hidden "nothing else left" spare.
     await expect(card(page, "Acme Life")).toBeVisible();
-    await expect(page.locator('a.lg-banner[data-lg-reserve="empty"]')).toBeHidden();
+    await expect(page.locator('a.lg-banner[data-lg-reserve="empty"]')).toHaveCount(1);
+    await expect(card(page, "Zenith Shield")).toHaveAttribute("data-lg-reserve", "empty");
+    await expect(card(page, "Zenith Shield")).toBeHidden();
 
     const [popup] = await Promise.all([context.waitForEvent("page"), card(page, "Acme Life").click()]);
     await popup.close();

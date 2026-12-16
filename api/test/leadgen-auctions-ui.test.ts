@@ -206,6 +206,19 @@ describeDb("leadgen auction list page (§9.5)", () => {
     expect(html).toContain("data-lg-analytics");
   });
 
+  // #11 (review 12): the list has no stored column picker; the only saved column choice is a bookmarked
+  // link. One naming the two removed columns must still load, in both editors, with the Type filter kept.
+  it("an old bookmarked list link naming the removed columns still loads", async () => {
+    const { env } = newHarness();
+    for (const editor of ["", "&inspector=1"]) {
+      const res = await admin.request(`/admin/leadgen/auction?type=dynamic&columns=winner_logic,backfill&sort=winner_logic${editor}`, {}, env);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      for (const col of ["Winner logic", "Multi-offer / Backfill", 'data-column="Winner"']) expect(html, col).not.toContain(col);
+      expect(html).toMatch(editor ? /<option value="dynamic" selected/ : /aria-label="Auction type · Dynamic"/);
+    }
+  });
+
   it("renders an empty-state when there are no auctions", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/auction");
