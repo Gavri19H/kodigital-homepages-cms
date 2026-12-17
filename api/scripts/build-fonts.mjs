@@ -20,7 +20,7 @@ const FONTSOURCE_VERSION = "5.3.0";
 const CDN = "https://cdn.jsdelivr.net/npm/@fontsource";
 
 // ---------------------------------------------------------------------------
-// The curated set (9 families). Every family here is OFL-1.1 licensed (SIL
+// The curated set (12 families). Every family here is OFL-1.1 licensed (SIL
 // Open Font License) EXCEPT where noted; all are redistributable and safe to
 // self-host. `family` is the EXACT CSS font-family name (must match the
 // quoted name in theme.ts THEME_FONT_STACKS and what styles.ts scans for).
@@ -41,6 +41,12 @@ const CURATED = [
   { family: "Lexend", pkg: "lexend", category: "body", weights: [400, 600], license: "OFL-1.1" },
   // T12 (walk-fit GAP-W4). Appended last: the emitted order of the 8 above is unchanged.
   { family: "Roboto", pkg: "roboto", category: "body", weights: [400, 700], license: "OFL-1.1" },
+  // S8-5 (CONTRACT §8 B1): the three original theme-record fonts. Appended last:
+  // the emitted order of the 9 above is unchanged. styles.ts loads them only
+  // when a font slot starts with the theme record's own stack.
+  { family: "Newsreader", pkg: "newsreader", category: "display-serif", weights: [400, 600, 700], license: "OFL-1.1" },
+  { family: "Inter", pkg: "inter", category: "body", weights: [400, 600, 700], license: "OFL-1.1" },
+  { family: "Roboto Mono", pkg: "roboto-mono", category: "body", weights: [400, 700], license: "OFL-1.1" },
 ];
 
 async function fetchBuffer(url) {
@@ -168,10 +174,12 @@ async function main() {
 ${licenseNotes.join("\n")}
 // -----------------------------------------------------------------------
 //
-// BYTE-COMPAT: the base design families ('Sora'/'Literata'/'Newsreader') and
-// the back-compat theme ids (literata/sora/system) are intentionally ABSENT
-// here — a legacy/v1 funnel never matches a self-hosted family, so it emits no
-// @font-face and renders byte-identically to pre-P6.
+// BYTE-COMPAT: the base design families ('Sora'/'Literata') and the
+// back-compat theme ids (literata/sora/system) are intentionally ABSENT here.
+// 'Newsreader', 'Inter' and 'Roboto Mono' are present, but styles.ts loads them
+// only for a slot that starts with the theme record's own stack, so the base
+// design's 'Newsreader',serif headline emits no @font-face and a legacy/v1
+// funnel renders byte-identically to pre-P6.
 `;
 
   const body = `
