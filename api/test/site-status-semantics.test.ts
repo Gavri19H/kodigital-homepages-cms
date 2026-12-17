@@ -179,7 +179,7 @@ function makeAdminDb(opts: {
         },
         async first<T = unknown>(): Promise<T | null> {
           calls.push({ sql, binds });
-          if (sql.indexOf("SELECT id, name, status, activity FROM sites") >= 0) {
+          if (sql.indexOf("SELECT id, name, status, site_activity AS activity FROM sites") >= 0) {
             return opts.existing as unknown as T;
           }
           if (
@@ -310,7 +310,7 @@ describe("T36-AC2 illegal status transition is rejected; active implies a reconc
     expect(res.status).toBe(200);
     const update = findCall(calls, "UPDATE sites SET");
     expect(update, "the legal activation persists via UPDATE sites").toBeDefined();
-    // UPDATE sites SET name = ?, status = ?, activity = ?, ... — bind[1] is status.
+    // UPDATE sites SET name = ?, status = ?, activity = 'main', site_activity = ?, ... — bind[1] is status.
     expect(update!.binds[1]).toBe("active");
     noOutbound();
   });

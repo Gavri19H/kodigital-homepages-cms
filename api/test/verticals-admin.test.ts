@@ -233,7 +233,7 @@ describeDb("X01 Part C — Add vertical", () => {
     expect(noName.json.code).toBe("NAME_REQUIRED");
 
     const count = sdb.prepare("SELECT COUNT(*) AS n FROM verticals").get() as { n: number };
-    expect(count.n).toBe(9); // the seeded 9, nothing added
+    expect(count.n).toBe(10); // the seeded 10 (0098 added games), nothing added
   });
 });
 

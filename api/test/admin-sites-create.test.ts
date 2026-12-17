@@ -292,7 +292,7 @@ describe("admin sites endpoints — list/get/update (T13)", () => {
   it("PATCH /api/admin/sites/:id rejects an invalid status value", async () => {
     const { db } = makeFakeDb([
       {
-        match: "SELECT id, name, status, activity FROM sites WHERE id = ?",
+        match: "SELECT id, name, status, site_activity AS activity FROM sites WHERE id = ?",
         row: {
           id: "st_one",
           name: "Existing",

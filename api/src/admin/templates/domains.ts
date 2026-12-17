@@ -210,7 +210,7 @@ function renderModal(verticalOptions: string): string {
     + '</div>'
     + '<div class="form-group">'
     + '<label for="new-site-activity" class="form-label">Activity</label>'
-    + '<select id="new-site-activity" name="activity" class="form-select"><option value="main" selected>main</option></select>'
+    + '<select id="new-site-activity" name="activity" class="form-select"><option value="main" selected>main</option><option value="gaming">gaming</option></select>'
     + '</div>'
     + '<p id="new-site-error" class="alert alert-error" hidden role="alert"></p>'
     + '<div class="modal-actions">'

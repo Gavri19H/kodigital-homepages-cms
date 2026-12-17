@@ -362,7 +362,7 @@ const DELETE_SCHEMA = `
 CREATE TABLE verticals (slug TEXT PRIMARY KEY, label TEXT);
 CREATE TABLE sites (
   id TEXT PRIMARY KEY, name TEXT, domain TEXT, vertical_slug TEXT,
-  activity TEXT, status TEXT, settings_version INTEGER DEFAULT 0,
+  activity TEXT, site_activity TEXT NOT NULL DEFAULT 'main', status TEXT, settings_version INTEGER DEFAULT 0,
   last_provisioned_at INTEGER, created_at INTEGER DEFAULT (unixepoch()),
   updated_at INTEGER DEFAULT (unixepoch())
 );

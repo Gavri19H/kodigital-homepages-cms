@@ -727,7 +727,7 @@
   },
   "QUEUE worker.queue": {
     "effect": "none",
-    "reason": "Generates starter text and images before the provisioning launch step activates the tenant and queues its purge (src/site-provisioning/steps.ts:2267, src/site-provisioning/steps.ts:2113)."
+    "reason": "Generates starter text and images before the provisioning launch step activates the tenant and queues its purge (src/site-provisioning/steps.ts:2287, src/site-provisioning/steps.ts:2130)."
   },
   "SCHEDULED worker.scheduled": {
     "effect": "purges",

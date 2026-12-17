@@ -358,3 +358,16 @@ export const MAIN_ADS_DEFAULTS: ReadonlyArray<readonly [string, string]> = [
   ["ad_in_content_position", "3"],
   ["ads_txt_content", "# Google\ngoogle.com, pub-7363945854111112, DIRECT, f08c47fec0942fa0\ngoogle.com, pub-9921975498447740, DIRECT, f08c47fec0942fa0\n"],
 ];
+
+// Ad defaults for activity='gaming' sites. Same GAM network, AdSense publisher
+// and ads.txt as main, but NO gam_unit_* keys (the gaming worker names its own
+// ad units) and refresh OFF ('0' = off: parseRefreshSeconds in
+// src/public/ads.ts and the Settings screen hint "0 = off, minimum 30").
+export const GAMING_ADS_DEFAULTS: ReadonlyArray<readonly [string, string]> = [
+  ["ads_enabled", "1"],
+  ["ad_provider", "gam"],
+  ["gam_network_code", "22649417900"],
+  ["adsense_publisher_id", "pub-9921975498447740"],
+  ["ad_refresh_seconds", "0"],
+  ["ads_txt_content", "# Google\ngoogle.com, pub-7363945854111112, DIRECT, f08c47fec0942fa0\ngoogle.com, pub-9921975498447740, DIRECT, f08c47fec0942fa0\n"],
+];
