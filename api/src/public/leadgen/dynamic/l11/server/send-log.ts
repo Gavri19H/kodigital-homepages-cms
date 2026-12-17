@@ -100,3 +100,22 @@ export function sendReason(status: number | undefined, code?: string, type?: str
   const words = [code, type].filter((part): part is string => part !== undefined && WORD.test(part));
   return [`HTTP ${status}`, ...words].join(" · ");
 }
+
+// One send result → the stored outcome, status and closed-vocabulary reason. The error text itself is
+// only searched for two platform words (platformError); it is never stored.
+export function outcomeOf(
+  result: { ok: boolean; status?: number; error?: string; permanent?: boolean },
+  request?: { url: string; headers?: Record<string, string>; body?: string },
+): { outcome: SendOutcome; httpStatus: number | null; reason: string | null } {
+  const { status } = result;
+  const httpStatus = status ?? null;
+  if (result.ok) return { outcome: "accepted", httpStatus, reason: sendReason(status) };
+  if (status !== undefined) {
+    const { code, type } = platformError(result.error, request);
+    return { outcome: result.permanent ? "refused" : "retrying", httpStatus, reason: sendReason(status, code, type) };
+  }
+  if (result.permanent) return { outcome: "not_sent", httpStatus, reason: LOCAL_REASONS.missingKey };
+  const reason = result.error === "Request timed out" ? LOCAL_REASONS.timeout
+    : result.error === "Could not resolve connector keys" ? LOCAL_REASONS.keys : LOCAL_REASONS.network;
+  return { outcome: "retrying", httpStatus, reason };
+}

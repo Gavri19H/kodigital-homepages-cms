@@ -15,6 +15,7 @@ import { loadConnectorsArea } from "./area-cache";
 import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
 import { markSeen, recordFailure } from "./outbox";
 import { sendBuilt } from "./send";
+import { LOCAL_REASONS, logSend, outcomeOf } from "./send-log";
 import { applyTransforms } from "./transforms";
 
 interface EventBody {
@@ -229,21 +230,27 @@ function alertFailure(env: Env, connector: Connector, envelope: DynEventEnvelope
 }
 
 async function deliverRequest(
-  env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest,
+  env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest, event: string,
 ) {
   const result = await sendBuilt(env, request, { connectorId: connector.id });
-  if (result.ok) return;
-  const error = result.error ?? "Partner request failed";
-  if (result.permanent) {
-    // An HTTP response can echo picked values. Only send local diagnostics to Slack.
-    await alertFailure(env, connector, envelope, result.status,
-      result.status === undefined ? error : "Partner rejected the request with HTTP " + result.status);
-    return;
+  if (!result.ok) {
+    const error = result.error ?? "Partner request failed";
+    if (result.permanent) {
+      // An HTTP response can echo picked values. Only send local diagnostics to Slack.
+      await alertFailure(env, connector, envelope, result.status,
+        result.status === undefined ? error : "Partner rejected the request with HTTP " + result.status);
+    } else {
+      await recordFailure(env.DB, {
+        quoteId, connectorId: connector.id, connectorName: connector.name, moment: envelope.moment,
+        eventId: envelope.event_id, reqKey: request.key, request, status: result.status, error, test: envelope.test,
+      }, Date.now());
+    }
   }
-  await recordFailure(env.DB, {
-    quoteId, connectorId: connector.id, connectorName: connector.name, moment: envelope.moment,
-    eventId: envelope.event_id, reqKey: request.key, request, status: result.status, error, test: envelope.test,
-  }, Date.now());
+  // F7: one log row per request, after delivery's own writes; logSend never throws.
+  await logSend(env.DB, {
+    quoteId, connectorId: connector.id, moment: envelope.moment, event, test: envelope.test, attempt: 1,
+    ...outcomeOf(result, request),
+  });
 }
 
 // A failed outbox write must not shorten the lifetime of its sibling sends.
@@ -259,9 +266,13 @@ async function deliverCell(env: Env, quoteId: number, connector: Connector, cell
     requests = await buildCellRequests(connector, cell, ctx, preset);
   } catch {
     await alertFailure(env, connector, ctx.envelope, undefined, "Could not build the partner request");
+    await logSend(env.DB, {
+      quoteId, connectorId: connector.id, moment: ctx.envelope.moment, event: cell.event, test: ctx.envelope.test,
+      outcome: "not_sent", reason: LOCAL_REASONS.build,
+    });
     return;
   }
-  await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request)));
+  await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request, cell.event)));
 }
 
 export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
