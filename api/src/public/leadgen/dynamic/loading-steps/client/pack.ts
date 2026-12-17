@@ -114,9 +114,18 @@ function startVisit(host: HTMLElement, comp: Component, section: string): Visit 
     }
     rows.forEach(paint => paint(elapsed));
   }
+  // Like l6/client/core.ts announce(): each whole percent once; no tick runs while held.
+  let percent = 0;
+  function announce(elapsed: number) {
+    const reached = totalMs > 0 ? elapsed / totalMs : 1;
+    while (percent < 100 && (percent + 1) / 100 <= reached) {
+      window.dispatchEvent?.(new CustomEvent("part_percent", { detail: { part, section, percent: ++percent } }));
+    }
+  }
   function tick(now: number) {
     const elapsed = Math.max(0, now - start);
     draw(elapsed);
+    announce(elapsed);
     if (elapsed < totalMs) frame = requestAnimationFrame(tick);
     else {
       frame = undefined;
