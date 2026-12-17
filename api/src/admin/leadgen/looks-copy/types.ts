@@ -28,13 +28,14 @@ export type Rule = {
   of: number;
 };
 
-/** A card that breaks a rule: "different here". */
+/** A card that breaks a rule: "different here". `item` names the element when the card's elements of the role disagree. */
 export type Exception = {
   card: string;
   role: string;
   prop: string;
   value: string;
   width: number;
+  item?: string;
 };
 
 export type Proposal = { rules: Rule[]; exceptions: Exception[] };

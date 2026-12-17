@@ -9,6 +9,10 @@
 //   4. Always keep the per-kind gap rule, never the pair-gap rules     -> test 4 red.
 //   5. Stop dropping content / follow-on rows (only-in-*, pos.x.*,
 //      part "content")                                                 -> test 5 red.
+//   6. Emit a card-level exception when the card's elements disagree  -> test 1 red.
+//
+// a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
+// of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import type { Observation } from "../src/admin/leadgen/looks-copy/types";
@@ -55,6 +59,23 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(propose(same, { visible: () => false }).exceptions).toEqual([
       { card: "c06", role: "part-x › title", prop: "space.above", value: "20px", width: 390 },
     ]);
+
+    // a3b: c07 has two elements of the role, one on the rule and one off -> one exception naming that element.
+    // c08's two elements both differ with the same value -> one card-level exception, no item.
+    const els: Observation[] = ["c01", "c02", "c03"].map((c) => row({ origCard: c, oursCard: c, orig: "16px" }));
+    els.push(row({ origCard: "c07", oursCard: "c07", el: "el-1", item: "Hello", orig: "16px" }));
+    els.push(row({ origCard: "c07", oursCard: "c07", el: "el-2", item: "Small print", orig: "9px" }));
+    els.push(row({ origCard: "c08", oursCard: "c08", el: "el-1", item: "Hello", orig: "22px" }));
+    els.push(row({ origCard: "c08", oursCard: "c08", el: "el-2", item: "Small print", orig: "22px" }));
+    const pe = propose(els, allVisible);
+    expect(pe.rules).toEqual([
+      { role: "part-x › title", prop: "type.size", value: "16px", width: "all", cards: 4, covered: 4, of: 7 },
+    ]);
+    expect(pe.exceptions).toEqual([
+      { card: "c07", role: "part-x › title", prop: "type.size", value: "9px", width: 390, item: "Small print" },
+      { card: "c08", role: "part-x › title", prop: "type.size", value: "22px", width: 390 },
+    ]);
+    expect(pe.exceptions[1]).not.toHaveProperty("item");
   });
 
   it("2. the same rows in two different orders give byte-identical output", () => {
@@ -84,8 +105,12 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       "part-a › body|c04|390",
       "part-a › body|c04|1280",
       "part-m › note|c02|390",
+      "part-m › note|c05|390",
       "part-m › note|c02|1280",
     ]);
+    expect(a.exceptions.find((e) => e.card === "c05")).toEqual({
+      card: "c05", role: "part-m › note", prop: "space.above", value: "9px", width: 390, item: "el-1",
+    });
     expect(stableStringify({ b: 1, a: { d: [{ z: 1, y: 2 }], c: "x" } })).toBe('{"a":{"c":"x","d":[{"y":2,"z":1}]},"b":1}');
   });
 

@@ -72,12 +72,23 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
     for (const c of w.cards) {
       rule.of += c.rows.length;
       rule.covered += c.rows.filter((r) => r.orig === rule.value).length;
-      if (c.value === rule.value) {
-        rule.cards += 1;
+      if (c.value === rule.value) rule.cards += 1;
+      // Rows off the rule, minus known-invisible ones (orig != ours and not visible).
+      const off = c.rows.filter((r) => r.orig !== rule.value && !(r.orig !== r.ours && !visible(r)));
+      if (!off.length) continue;
+      // All the card's elements agree -> one card-level exception; else one per (element, value).
+      if (c.rows.every((r) => r.orig === c.value)) {
+        exceptions.push({ card: c.card, role, prop, value: c.value, width: w.width });
         continue;
       }
-      const knownInvisible = c.rows.every((r) => r.orig !== r.ours && !visible(r));
-      if (!knownInvisible) exceptions.push({ card: c.card, role, prop, value: c.value, width: w.width });
+      const seen = new Set<string>();
+      for (const r of off) {
+        const item = r.item ?? r.el;
+        const k = `${item}\u0000${r.orig}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        exceptions.push({ card: c.card, role, prop, value: r.orig, width: w.width, item });
+      }
     }
   }
   const rules = hasDesktop ? [all, desktop] : [all];
@@ -117,6 +128,6 @@ export function propose(observations: Observation[], opts: { visible(row: Observ
   }
 
   rules.sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
-  exceptions.sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || a.width - b.width || cmp(a.card, b.card));
+  exceptions.sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || a.width - b.width || cmp(a.card, b.card) || cmp(a.item ?? "", b.item ?? ""));
   return { rules, exceptions };
 }

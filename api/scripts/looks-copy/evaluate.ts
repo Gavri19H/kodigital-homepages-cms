@@ -55,8 +55,9 @@ function main(argv: string[]) {
   const maxW = Math.max(...cfg.sources.map(s => s.width));
   const rulesBy = new Map<string, Rule>();
   for (const r of proposal.rules) rulesBy.set(K(r.role, r.prop, r.width), r);
-  const exBy = new Map<string, string>();
-  for (const e of proposal.exceptions) exBy.set(K(e.role, e.prop, e.width, e.card), e.value);
+  // card-level or element-level: an exception for (role, prop, width, card) with the cause's value closes it
+  const exBy = new Set<string>();
+  for (const e of proposal.exceptions) exBy.add(K(e.role, e.prop, e.width, e.card, e.value));
   // the (base role, prop) the proposal uses for a cause; space.above -> the kept kind/pair rule
   const target = (c: Cause): [string, string][] => {
     if (c.prop !== 'space.above') return [[c.role, c.prop]];
@@ -86,7 +87,7 @@ function main(argv: string[]) {
     let ex = false; const miss: string[] = [];
     for (const [w, cs] of Object.entries(c.cards)) for (const card of cs) {
       if (ruleAt(role, prop, Number(w))?.value === c.orig) continue;
-      if (exBy.get(K(role, prop, Number(w), card)) === c.orig) { ex = true; continue; }
+      if (exBy.has(K(role, prop, Number(w), card, c.orig))) { ex = true; continue; }
       if (!miss.length) { const y = why(c, w, card); reasons.set(y, (reasons.get(y) ?? 0) + 1); }
       miss.push(`${card}@${w}`);
     }
