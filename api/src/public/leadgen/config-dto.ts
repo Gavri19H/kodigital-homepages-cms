@@ -25,7 +25,8 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
-import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
+import { decideEngine } from "./look/engine";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
@@ -1126,7 +1127,7 @@ export function buildPublicConfig(
   if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
   // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
   // so a ruled layout (published above with no public option) is dropped again.
-  const dynamic = usesDynamic(config);
+  const dynamic = decideEngine({ config }) === "dyn";
   if (!dynamic) {
     for (const section of sections) {
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);

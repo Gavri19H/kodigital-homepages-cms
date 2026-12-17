@@ -90,7 +90,8 @@ import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
-import { packsFor, usesDynamic } from "./dynamic/registry";
+import { packsFor } from "./dynamic/registry";
+import { decideEngine, readEngineMarker } from "./look/engine";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1284,7 +1285,8 @@ function renderFunnelShell(
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const dynamicPage = decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn";
   const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],

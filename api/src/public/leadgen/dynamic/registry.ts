@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
+import { decideEngine } from "../look/engine";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
@@ -414,7 +415,7 @@ export function packsFor(
     }
   }
   const always = dynAlwaysPacks();
-  if (always.length > 0 && usesDynamic(config, themeDyn)) {
+  if (always.length > 0 && decideEngine({ config, themeDyn }) === "dyn") {
     for (const { pack } of always) first.add(pack);
   }
   if (dynFields(config)?.prior_answers === true) first.add("l1-prior"); // #14: only funnels with "Show earlier answers in later boxes" on
@@ -423,7 +424,7 @@ export function packsFor(
   // data-lg-maps only on these two question types. It joins the first list so
   // every engine host (served page, studio preview) has it before boot wires
   // the fields, exactly where the classic runtime does.
-  if (!first.has("l1-inputs") && !later.has("l1-inputs") && usesDynamic(config, themeDyn) &&
+  if (!first.has("l1-inputs") && !later.has("l1-inputs") && decideEngine({ config, themeDyn }) === "dyn" &&
     config.sections.some(section => [...componentsIn(section.components)]
     .some(component => component.type === "AddressAutocompleteQuestion" || component.type === "ZIPInputQuestion"))) {
     first.add("l1-maps");
