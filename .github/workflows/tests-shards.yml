@@ -1,0 +1,85 @@
+name: Tests (shards)
+
+# Full test suite split into parallel shards (LOOKS mission, S1-7).
+# Runs on every push to looks/** branches; deploy.yml is untouched.
+# workflow_call lets another workflow reuse the same shards later.
+
+on:
+  push:
+    branches: ['looks/**']
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: tests-shards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shard:
+    name: tests ${{ matrix.shard }}/8
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Tests (shard ${{ matrix.shard }}/8)
+        run: npx vitest run --shard=${{ matrix.shard }}/8 --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.shard }}-8.json
+
+      - name: Upload shard report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-${{ matrix.shard }}
+          path: api/.vitest-reports/*
+          include-hidden-files: true
+          retention-days: 3
+
+  merge:
+    name: tests merged total
+    if: ${{ !cancelled() }}
+    needs: [shard]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download shard reports
+        uses: actions/download-artifact@v4
+        with:
+          path: api/.vitest-reports
+          pattern: blob-*
+          merge-multiple: true
+
+      - name: Merged total
+        run: npx vitest run --merge-reports --reporter=default
