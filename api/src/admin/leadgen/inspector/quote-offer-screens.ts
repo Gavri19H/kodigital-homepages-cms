@@ -57,7 +57,7 @@ const calls = Object.keys(PRESETS.app_account.operations ?? {}).map(op => [op, C
 // "Add a connection" captions (catalogue) -> the connector editor's choices (connectors-ui.ts data-l11-choice).
 const ADD_CHOICES: Record<string, string> = {
   "Amplitude": "amplitude", "Facebook": "facebook_server", "Google Analytics": "ga4_server", "Google Ads": "google_ads",
-  "AppLovin": "applovin", "Loops": "loops", "App account": "app_account", "Web address": "web",
+  "AppLovin": "applovin", "Loops": "loops", "App account": "app_account", "Pixel": "pixel", "Web address": "web",
 };
 const connectionTabs = CATALOGUE.find(entry => entry.id === "scr-connections")?.tabs ?? [];
 
@@ -272,6 +272,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (connector.preset === 'ga4_server' || connector.kind === 'google_ads') return 'Google';
     if (connector.kind === 'applovin' || connector.preset === 'loops') return 'AppLovin and Loops';
     if (connector.kind === 'app_account') return 'App account';
+    if (connector.kind === 'pixel') return 'Pixel';
     return 'Web address';
   }
   var row = null;
