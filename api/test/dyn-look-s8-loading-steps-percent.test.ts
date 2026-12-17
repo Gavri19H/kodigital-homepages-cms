@@ -47,7 +47,8 @@ function page(props: Record<string, unknown>) {
   hooks.renderComponent(toPublicComponent(node), host);
   hooks.screenEnter(0, { section_public_id: "main" }, el);
   const popup = (name: string) => win.dispatchEvent(new CustomEvent(name, { detail: { popup: "ask" } }));
-  return { percents, popup, part: host.getAttribute("data-lg-dyn-id") ?? "q_loader" };
+  const bars = () => host.querySelectorAll('[role="progressbar"]').map(row => row.getAttribute("aria-valuenow"));
+  return { win, percents, popup, bars, part: host.getAttribute("data-lg-dyn-id") ?? "q_loader" };
 }
 
 it("reports 1..100 once each, none while paused, same part/section identity as l6", () => {
@@ -68,6 +69,26 @@ it("keeps reporting while a pop-up is open when the part does not pause", () => 
   const p = page({ steps });
   vi.advanceTimersByTime(1600);
   p.popup("popup_shown");
+  vi.advanceTimersByTime(10000);
+  expect(p.percents.map(d => d.percent)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
+});
+
+// Driven finding (M4): a pop-up rule on part_percent opens INSIDE the fill's own frame; the fill must stop there.
+it("a pop-up opened by a percent holds the fill at that percent until it closes", () => {
+  const p = page({ steps, pause_for_popup: true });
+  p.win.addEventListener("part_percent", event => {
+    if ((event as CustomEvent).detail.percent === 40) p.popup("popup_shown");
+  });
+  vi.advanceTimersByTime(3200);
+  expect(p.percents.at(-1)!.percent).toBe(40);
+  const atOpen = p.bars();
+  vi.advanceTimersByTime(2000);
+  expect(p.percents.at(-1)!.percent).toBe(40);
+  expect(p.bars()).toEqual(atOpen);
+  p.popup("popup_closed");
+  vi.advanceTimersByTime(100);
+  const resumed = p.bars().map(Number);
+  atOpen.map(Number).forEach((value, i) => expect(resumed[i]).toBeGreaterThanOrEqual(value));
   vi.advanceTimersByTime(10000);
   expect(p.percents.map(d => d.percent)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
 });
