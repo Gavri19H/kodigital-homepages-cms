@@ -159,7 +159,7 @@ function browserChannel(plan: PublicConnectorsPlan, connector: Connector): Brows
   }
 }
 
-const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key"] as const;
+const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key", "name_var"] as const;
 
 // Copy only the known call settings, and only when no stored value is a saved key reference.
 function publicPixel(connector: Connector): NonNullable<PublicConnectorsPlan["px"]>[number] | undefined {
