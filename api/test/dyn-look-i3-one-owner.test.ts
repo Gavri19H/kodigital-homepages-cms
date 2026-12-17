@@ -134,6 +134,57 @@ export function checkOneOwner(s: StoredRecords, rows: readonly MapRow[], role: s
   return problems;
 }
 
+// S2-R2R3 (interface review F1, m): every binding kind is seeded. Besides restore's valueMap plant, each case seeds,
+// for every look row of the role mapped to the key whose owner the scope holds (restore's reach: part ← "part" of the
+// part's entry, funnel ← "frame" and, in an inline theme_json, "funnel-theme"/"theme" dyn.* fields, theme ← "theme"):
+// binding.path of a row without valueMap, each binding.owns path, each binding.clears path (array form and every
+// option's paths of the per-option record) and, at part scope, binding.typePaths[<the node's type>]. After every
+// new-panel save (preset chip, exact value, reset) none of them may hold a value.
+export type SeedKind = "path" | "owns" | "clears" | "clears-record" | "typePaths";
+export interface Seed { kind: SeedKind; owner: string; path: string }
+type SeedBinding = NonNullable<MapRow["binding"]> & {
+  owns?: readonly string[];
+  clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
+  typePaths?: Readonly<Record<string, string>>;
+};
+
+/** The old fields of `row` to seed at `scope` (a part node of type `nodeType`); [] when its owner is not kept there. */
+export function seedPathsOf(row: MapRow, scope: Scope, nodeType?: string): Seed[] {
+  const b = row.binding as SeedBinding | null | undefined;
+  const owner = b?.owner ?? "";
+  if (!b || !OLD_OWNERS[scope][owner]) return [];
+  const out: Seed[] = [];
+  if (!b.valueMap?.length && b.path) out.push({ kind: "path", owner, path: b.path });
+  for (const path of b.owns ?? []) out.push({ kind: "owns", owner, path });
+  if (Array.isArray(b.clears)) for (const path of b.clears) out.push({ kind: "clears", owner, path });
+  else for (const path of Object.values(b.clears ?? {}).flat()) out.push({ kind: "clears-record", owner, path });
+  const typed = scope === "part" && nodeType && b.typePaths && Object.hasOwn(b.typePaths, nodeType) ? b.typePaths[nodeType] : undefined;
+  if (typed) out.push({ kind: "typePaths", owner, path: typed });
+  const seen = new Set<string>();
+  return out.filter(s => {
+    const id = `${s.owner} ${s.path}`;
+    if (!s.path || s.path.split(".").includes("$row") || seen.has(id)) return false;
+    seen.add(id);
+    return !(scope === "funnel" && owner === "theme" && !s.path.startsWith("dyn."));
+  });
+}
+
+/** Writes `value` at every seed path of `record` (shorter paths first, so a deeper seed keeps its own leaf). */
+export function seedRecord(record: Obj, seeds: readonly Seed[], value: unknown): void {
+  for (const s of [...seeds].sort((a, b) => a.path.split(".").length - b.path.split(".").length)) {
+    const segs = s.path.split(".");
+    let at = record;
+    for (const seg of segs.slice(0, -1)) at = isObj(at[seg]) ? at[seg] as Obj : (at[seg] = {}) as Obj;
+    at[segs.at(-1)!] = value;
+  }
+}
+
+/** I3 seed check (pure): every seed still holding a value after a save, as one problem; [] when none is left. */
+export function seedsLeft(s: StoredRecords, scope: Scope, seeds: readonly Seed[], where: string): string[] {
+  const left = seeds.filter(seed => valuesAt(OLD_OWNERS[scope][seed.owner]?.(s), seed.path).length > 0);
+  return left.length ? [`${where}: seeded old field left [${left.map(x => `${x.kind} ${x.owner}:${x.path}`).join(", ")}]`] : [];
+}
+
 // ---- real part ----
 
 interface LookModule {
@@ -371,6 +422,41 @@ async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> 
   return checkOneOwner(readStored(h, c.scope, c.role), l.rows, c.role, c.key, c.scope, op);
 }
 
+/** After restore: seeds every binding kind's old fields (seedPathsOf) of the case's rows into the stored records. */
+function seedOwned(h: Harness, l: Loaded, c: Case): Seed[] {
+  const plant = (record: Obj, owner: string, entry?: string, nodeType?: string): Seed[] => {
+    const seeds = l.rows.filter(r => r.kind === "look" && r.role === c.role && r.binding?.owner === owner
+      && rowKeys(r).includes(c.key) && (!entry || r.entry === entry)).flatMap(r => seedPathsOf(r, c.scope, nodeType));
+    seedRecord(record, seeds, c.value);
+    return seeds;
+  };
+  if (c.scope === "theme") {
+    const all = JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>;
+    const seeds = plant(all[h.themeId]!, "theme");
+    if (seeds.length) h.store.set(THEMES_KEY, JSON.stringify(all));
+    return seeds;
+  }
+  if (c.scope === "funnel") {
+    const r = h.db.prepare("SELECT theme_json, frame_config_json FROM leadgen_funnels WHERE id = ?").get(h.funnel.id) as Obj;
+    const theme = parseObj(r.theme_json), frame = parseObj(r.frame_config_json);
+    const inline = Object.keys(theme).length > 0 && !("theme_id" in theme);
+    const themeSeeds = inline ? [...plant(theme, "funnel-theme"), ...plant(theme, "theme")] : [];
+    const frameSeeds = plant(frame, "frame");
+    if (themeSeeds.length || frameSeeds.length) {
+      h.db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ? WHERE id = ?").run(
+        themeSeeds.length ? JSON.stringify(theme) : r.theme_json, frameSeeds.length ? JSON.stringify(frame) : r.frame_config_json, h.funnel.id);
+    }
+    return [...themeSeeds, ...frameSeeds];
+  }
+  const part = h.parts.get(c.role)!;
+  const row = h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(part.sectionId) as Obj;
+  const content = parseObj(row.content_json);
+  const node = nodeAt(content, part.nodePath);
+  const seeds = plant(node, "part", part.entry, typeof node.type === "string" ? node.type : undefined);
+  if (seeds.length) h.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(content), part.sectionId);
+  return seeds;
+}
+
 afterAll(() => { vi.unstubAllGlobals(); });
 
 describe("real save plans on the fixture", () => {
@@ -386,12 +472,17 @@ describe("real save plans on the fixture", () => {
     const t0 = Date.now();
     const n = { cases: 0, orders: 0, ops: 0, planted: 0 };
     const problems: string[] = [];
+    const perRole = new Map<string, number>(); // S2-R2R3: cases run per test role (0 = the role was tested vacuously)
+    const seeded: Record<SeedKind, number> = { path: 0, owns: 0, clears: 0, "clears-record": 0, typePaths: 0 };
+    let roles: readonly string[] = [];
     try {
       const l = await loadLook();
+      roles = l.roles;
       const h = await setup(l);
       outer: for (const role of l.roles) {
         for (const c of casesFor(h, l, role, problems)) {
           n.cases++;
+          perRole.set(role, (perRole.get(role) ?? 0) + 1);
           for (const order of orders(c.ops)) {
             if (Date.now() - started > BUDGET_MS || problems.length > 200) {
               problems.push(`stopped after ${n.orders} orders (${Date.now() - started} ms incl. setup, ${problems.length} problems)`);
@@ -399,9 +490,12 @@ describe("real save plans on the fixture", () => {
             }
             n.orders++;
             n.planted += restore(h, l, c.scope, c.role, c.key);
+            const seeds = seedOwned(h, l, c);
+            for (const s of seeds) seeded[s.kind]++;
             for (const op of order) {
               n.ops++;
               const found = await apply(h, l, c, op);
+              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c.scope, c.role), c.scope, seeds, `${c.scope} ${c.role} ${c.key} after ${op}`));
               problems.push(...found.map(p => `${p} (order ${order.join(">")})`));
               if (found.length) break;
             }
@@ -410,7 +504,9 @@ describe("real save plans on the fixture", () => {
       }
     } finally {
       console.log(`i3_cases=${n.cases} i3_orders=${n.orders} i3_ops=${n.ops} i3_old_planted=${n.planted} i3_problems=${problems.length} i3_ms=${Date.now() - t0}`);
+      console.log(`i3_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, perRole.get(r) ?? 0])))} i3_seeded=${JSON.stringify(seeded)}`);
     }
+    expect(roles.filter(role => !perRole.get(role)), "test roles that ran 0 cases").toEqual([]);
     expect({ count: problems.length, first: problems.slice(0, 40) }).toEqual({ count: 0, first: [] });
   }, 60_000);
 });
@@ -459,5 +555,80 @@ describe("planted", () => {
       `part ${role} ${key} after reset: 1 stored locations, want 0 [old part:design_overrides.corners]`,
       `part ${role} ${key} after reset: old field left [old part:design_overrides.corners]`,
     ]);
+  });
+});
+
+describe("planted", () => {
+  const role = "answer_card";
+  const key = "box.corners.all";
+  const base = { entry: "part-choice", kind: "look", look_kind: "value", role, look: [key], options: {}, desktop: false };
+  // One row per binding kind, all mapped to (answer_card, box.corners.all) at owner "part".
+  const rows: MapRow[] = [
+    { ...base, control: "planted/style/corner-size", binding: { owner: "part", path: "", valueMap: [], owns: ["design_overrides.card_radius"] } as SeedBinding },
+    { ...base, control: "planted/style/corner-px", binding: { owner: "part", path: "design_overrides.corners_px", valueMap: [], clears: ["design_overrides.corners_custom"] } as SeedBinding },
+    { ...base, control: "planted/style/corner-step", binding: { owner: "part", path: "props.dyn.card_look.radius", valueMap: [],
+      clears: { None: ["props.dyn.card_look.radius_style"], Small: ["props.dyn.card_look.radius_note"] } } as SeedBinding },
+  ];
+  const typed: MapRow = { ...base, control: "planted/style/corner-typed",
+    binding: { owner: "part", path: "props.radius", valueMap: [], typePaths: { ButtonAnswerGroup: "props.answer_radius", ImageChoice: "props.image_radius" } } as SeedBinding };
+  const all = [...rows, typed];
+  const at = (node: Obj): StoredRecords => ({ part: { section: {}, node } });
+  const seededNode = (seeds: readonly Seed[]): Obj => {
+    const node: Obj = { type: "ButtonAnswerGroup", design_overrides: { corners: "rounded" } };
+    seedRecord(node, seeds, 12);
+    return node;
+  };
+  const dropLeaf = (record: Obj, path: string) => {
+    const segs = path.split(".");
+    let parent: unknown = record;
+    for (const seg of segs.slice(0, -1)) parent = isObj(parent) ? parent[seg] : undefined;
+    if (isObj(parent)) delete parent[segs.at(-1)!];
+  };
+
+  it("seeds: every binding kind is seeded at its owner's scope (typePaths: the node's type only)", () => {
+    expect(all.flatMap(r => seedPathsOf(r, "part", "ButtonAnswerGroup")).map(s => `${s.kind} ${s.owner}:${s.path}`)).toEqual([
+      "owns part:design_overrides.card_radius",
+      "path part:design_overrides.corners_px", "clears part:design_overrides.corners_custom",
+      "path part:props.dyn.card_look.radius", "clears-record part:props.dyn.card_look.radius_style",
+      "clears-record part:props.dyn.card_look.radius_note",
+      "path part:props.radius", "typePaths part:props.answer_radius",
+    ]);
+    expect(all.flatMap(r => seedPathsOf(r, "theme"))).toEqual([]);
+    expect(all.flatMap(r => seedPathsOf(r, "funnel"))).toEqual([]);
+  });
+
+  it("seeds: a save plan that clears only binding.path is caught by the owns/clears/typePaths seeds", () => {
+    const seeds = all.flatMap(r => seedPathsOf(r, "part", "ButtonAnswerGroup"));
+    const where = `part ${role} ${key} after exact`;
+    // Clean proof: every seed removed + the new key → nothing left.
+    const clean = seededNode(seeds);
+    for (const s of seeds) dropLeaf(clean, s.path);
+    clean.look = { [role]: { [key]: 12 } };
+    expect(seedsLeft(at(clean), "part", seeds, where)).toEqual([]);
+    // The bad plan: the new key set, only each row's binding.path removed.
+    const bad = seededNode(seeds);
+    for (const r of all) if (r.binding?.path) dropLeaf(bad, r.binding.path);
+    bad.look = { [role]: { [key]: 12 } };
+    expect(checkOneOwner(at(bad), all, role, key, "part", "exact")).toEqual([]); // the binding.path check alone misses it
+    expect(seedsLeft(at(bad), "part", seeds, where)).toEqual([`${where}: seeded old field left [`
+      + "owns part:design_overrides.card_radius, clears part:design_overrides.corners_custom, "
+      + "clears-record part:props.dyn.card_look.radius_style, clears-record part:props.dyn.card_look.radius_note, "
+      + "typePaths part:props.answer_radius]"]);
+  });
+
+  it("seeds: the real save plan (look/save.ts) clears binding.path, owns, clears and the per-option clears record", async () => {
+    const { lookSavePlanner, lookSaveRequests } = await import("../src/public/leadgen/look/save");
+    const plan = lookSavePlanner({ declareElements: () => [{ role }] });
+    const seeds = rows.flatMap(r => seedPathsOf(r, "part", "ButtonAnswerGroup"));
+    expect(seeds.map(s => s.kind)).toEqual(["owns", "path", "clears", "path", "clears-record", "clears-record"]);
+    for (const [op, changes] of [["exact", { [key]: 12 }], ["reset", { [key]: null }]] as const) {
+      const current = { section: { content_json: { components: [seededNode(seeds)] } }, nodePath: [0], entry: "part-choice" };
+      const requests = lookSaveRequests(plan({ scope: "part", targetId: "sec_planted", current, rows: rows as never, role, changes }));
+      expect(requests).toHaveLength(1);
+      const saved = ((requests[0]!.body as Obj).content_json as { components: Obj[] }).components[0]!;
+      expect(seedsLeft(at(saved), "part", seeds, `part ${role} ${key} after ${op}`)).toEqual([]);
+      expect(checkOneOwner(at(saved), rows, role, key, "part", op)).toEqual([]);
+      expect(saved.design_overrides).toEqual({ corners: "rounded" });
+    }
   });
 });
