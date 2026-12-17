@@ -1589,27 +1589,22 @@ describeDb("N20 — Themes manager: fresh-first ordering, legacy labelled and st
     // cannot show.
     expect(headlineBlock).toContain(">Newsreader<");
     expect(headlineBlock, "the suffix must not be back on the option text").not.toContain("(shows as default font)");
-    // …the qualifier is carried ONCE, as the heading of the group that holds
-    // the not-served families, and the stored family is inside that group.
-    const group = headlineBlock.slice(headlineBlock.indexOf("<optgroup"), headlineBlock.indexOf("</optgroup>"));
-    expect(group, "the not-served group must be present when one is stored").toContain('label="Shows as default font"');
-    expect(group).toContain('value="Newsreader" selected');
-    expect(group).toContain('value="Inter"');
-    expect(group).toContain('value="Roboto Mono"');
-    // …and again under the control, where an operator who never opens the
-    // dropdown still reads it.
-    expect(html).toContain('data-tm-font-note="tm-headline-font"');
-    expect(html.slice(html.indexOf('data-tm-font-note="tm-headline-font"'))).toContain(">Shows as default font<");
-    // fresh-first: a self-hosted family's option index precedes the group.
+    // CR-S8-7 (CONTRACT §8 B1): Newsreader, Inter and Roboto Mono are now
+    // served, so they are normal offered options — no not-served group, no caption.
+    expect(headlineBlock).not.toContain("<optgroup");
+    expect(headlineBlock).toContain('value="Inter"');
+    expect(headlineBlock).toContain('value="Roboto Mono"');
+    expect(html).not.toContain('data-tm-font-note="tm-headline-font"');
+    expect(html).not.toContain("Shows as default font");
     expect(headlineBlock.indexOf(">Poppins<")).toBeGreaterThan(-1);
-    expect(headlineBlock.indexOf(">Poppins<")).toBeLessThan(headlineBlock.indexOf("<optgroup"));
 
     const bodyBlock = fontSelectBlockById(html, "tm-body-font");
     expect(bodyBlock).toContain('value="Roboto Mono" selected');
     expect(bodyBlock).toContain(">Roboto Mono<");
     expect(bodyBlock).not.toContain("(shows as default font)");
-    expect(bodyBlock.slice(bodyBlock.indexOf("<optgroup"))).toContain('label="Shows as default font"');
-    expect(html).toContain('data-tm-font-note="tm-body-font"');
+    // CR-S8-7 (CONTRACT §8 B1): no not-served group or caption on the body select either.
+    expect(bodyBlock).not.toContain("<optgroup");
+    expect(html).not.toContain('data-tm-font-note="tm-body-font"');
   });
 
   it("EXECUTED (BLOCKER-2 fail-before, bottled): the OLD suffixed label does not fit the manager's REAL box in the family it names, and the NEW label does", async () => {
@@ -2667,15 +2662,18 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
     expect(railFontSelects.length).toBe(2);
 
     const served = [...LEADGEN_SELF_HOSTED_FONT_FAMILIES].sort();
+    // CR-S8-7 (CONTRACT §8 B1): the three record-only families B1 now serves
+    // are offered by the manager; the rail's inline-id vocabulary has no id for them.
+    const recordOnly = ["Newsreader", "Inter", "Roboto Mono"];
     for (const select of railFontSelects) {
-      expect(offeredTexts(select).sort(), `rail ${attr(select.attrs, "data-theme-key")}`).toEqual(served);
+      expect(offeredTexts(select).sort(), `rail ${attr(select.attrs, "data-theme-key")}`).toEqual(served.filter((n) => !recordOnly.includes(n)));
     }
     for (const select of managerFontSelects(managerHtml)) {
       expect(offeredTexts(select).sort(), `manager ${attr(select.attrs, "id")}`).toEqual(served);
     }
-    // …and the two surfaces offer them in the SAME order, not merely the same
-    // set (one vocabulary, one reading order).
-    expect(offeredTexts(railFontSelects[0] as ParsedSelect)).toEqual(offeredTexts(managerFontSelects(managerHtml)[0] as ParsedSelect));
+    // …and the two surfaces offer the shared families in the SAME order, not
+    // merely the same set (one vocabulary, one reading order).
+    expect(offeredTexts(railFontSelects[0] as ParsedSelect)).toEqual(offeredTexts(managerFontSelects(managerHtml)[0] as ParsedSelect).filter((n) => !recordOnly.includes(n))); // CR-S8-7 (CONTRACT §8 B1)
   });
 
   // FIX ROUND F13 (BLOCKER-2) — the two surfaces now say the not-served
@@ -2717,16 +2715,15 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
     const railPhrase = ((railOption as ParsedOption).text.match(/\(([^)]+)\)/) ?? [])[1];
     expect(railPhrase, `the rail option text must carry the qualifier: ${(railOption as ParsedOption).text}`).toBeDefined();
 
-    // the manager's words, taken from the real group heading and the real
-    // caption of the real page
-    const groupLabel = (managerHtml.match(/<optgroup label="([^"]+)"/) ?? [])[1];
-    expect(groupLabel, "the manager must carry a not-served group heading").toBeDefined();
-    const caption = (managerHtml.match(/data-tm-font-note="tm-headline-font"[^>]*>([^<]+)</) ?? [])[1];
-    expect(caption, "the manager must carry the caption under the control").toBeDefined();
+    // CR-S8-7 (CONTRACT §8 B1): Newsreader / Roboto Mono are served now, so
+    // the manager has no not-served group or caption to compare; the rail half
+    // (literata, still unserved) keeps its wording check.
+    expect(managerHtml).not.toContain("<optgroup");
+    expect(managerHtml).not.toContain("<div data-tm-font-note=");
+    expect(managerHtml).not.toContain("Shows as default font");
+    expect((managerHtml.match(/<option value="Newsreader" selected/) ?? []).length).toBe(1);
 
     const norm = (s: string): string => s.trim().toLowerCase();
-    expect(norm(groupLabel as string)).toBe(norm(railPhrase as string));
-    expect(norm(caption as string)).toBe(norm(railPhrase as string));
     expect(norm(railPhrase as string)).toBe("shows as default font");
     // …and the manager says it for the family that is really stored, not as a
     // permanent decoration: a theme on a vendored family has neither.
@@ -2756,9 +2753,9 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
     const bodyStored = (body as ParsedSelect).options.find((o) => o.value === "Roboto Mono");
     expect((bodyStored as ParsedOption).selected).toBe(true);
     expect((bodyStored as ParsedOption).hidden).toBe(false);
-    // the OTHER non-vendored families are present as values but not offered
+    // CR-S8-7 (CONTRACT §8 B1): Inter is served now, so it is a normal offered option
     const inter = (headline as ParsedSelect).options.find((o) => o.value === "Inter");
-    expect((inter as ParsedOption).hidden).toBe(true);
+    expect((inter as ParsedOption).hidden).toBe(false);
 
     // "renders exactly as today": the stored names still resolve through the
     // untouched THEME_RECORD_FONT_STACKS table.
