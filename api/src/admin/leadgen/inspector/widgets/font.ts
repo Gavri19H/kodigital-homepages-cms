@@ -10,7 +10,8 @@ import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "font";
 
-export const THEME_RECORD_FONT_LEGACY_NAMES: ReadonlySet<ThemeRecordFontName> = new Set(["Newsreader", "Inter", "Roboto Mono"]);
+// B1: every offered theme-record font is served
+export const THEME_RECORD_FONT_LEGACY_NAMES: ReadonlySet<ThemeRecordFontName> = new Set();
 export const FONT_NOT_SERVED_NOTE = "Shows as default font";
 export const THEME_FONT_PREVIEW_CSS = selfHostedFontFaceCss(LEADGEN_SELF_HOSTED_FONT_FAMILIES);
 const fontScreen = CATALOGUE.find(entry => entry.id === "theme-fonts")!;
