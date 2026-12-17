@@ -26,6 +26,7 @@ interface EventBody {
   fb_fired?: string[];
   page: { url: string; referrer: string };
   test_token?: string;
+  notes?: Array<{ k: string; m: string; a: boolean }>;
 }
 
 const BODY_LIMIT = 64 * 1024;
@@ -54,6 +55,13 @@ function validFormatContexts(contexts: unknown): boolean {
   });
 }
 
+// D11 browser notes: closed shape {k: cell key, m: moment, a: script answered}, at most 50 per POST.
+function validNotes(notes: unknown): boolean {
+  return Array.isArray(notes) && notes.length <= 50 && notes.every(note => record(note)
+    && Object.keys(note).length === 3 && typeof note.k === "string" && note.k !== "" && note.k.length <= 80
+    && typeof note.m === "string" && moments.has(note.m) && typeof note.a === "boolean");
+}
+
 function validBody(value: unknown): value is EventBody {
   if (!record(value) || !record(value.envelope) || !record(value.page)) return false;
   const { envelope, page } = value;
@@ -67,7 +75,8 @@ function validBody(value: unknown): value is EventBody {
     && (value.formatContexts === undefined || validFormatContexts(value.formatContexts))
     && (value.fb_fired === undefined || strings(value.fb_fired))
     && typeof page.url === "string" && typeof page.referrer === "string"
-    && (value.test_token === undefined || typeof value.test_token === "string");
+    && (value.test_token === undefined || typeof value.test_token === "string")
+    && (value.notes === undefined || validNotes(value.notes));
 }
 
 async function readEvent(request: Request): Promise<EventBody | 400 | 413> {
@@ -229,6 +238,12 @@ function alertFailure(env: Env, connector: Connector, envelope: DynEventEnvelope
   });
 }
 
+// The browser pack notes only Facebook (browser on), Google Ads, AppLovin and pixel cells.
+function browserNoted(connector: Connector): boolean {
+  return connector.kind === "google_ads" || connector.kind === "applovin" || connector.kind === "pixel"
+    || (connector.kind === "facebook" && connector.facebook?.browser === true);
+}
+
 async function deliverRequest(
   env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest, event: string,
 ) {
@@ -312,8 +327,17 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
       if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
     }
   }
-  if (queued.length) {
-    c.executionCtx.waitUntil(finishAll(queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx))));
+  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx));
+  // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
+  for (const note of body.notes ?? []) {
+    const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);
+    const connector = cell && connectors.get(cell.connector_id);
+    if (!cell || !connector || !browserNoted(connector)) continue;
+    work.push(logSend(c.env.DB, {
+      quoteId, connectorId: connector.id, moment: note.m, event: cell.event, test,
+      outcome: note.a ? "browser_sent" : "browser_failed", reason: note.a ? LOCAL_REASONS.browserOk : LOCAL_REASONS.browserFail,
+    }));
   }
+  if (work.length) c.executionCtx.waitUntil(finishAll(work));
   return c.json({ accepted: queued.length }, 202);
 }
