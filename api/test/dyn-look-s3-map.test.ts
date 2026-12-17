@@ -146,7 +146,8 @@ describe("dyn-look-s3-map", () => {
         const values = Object.keys(r.options ?? {}).length ? Object.keys(r.options!) : [1];
         for (const value of values) {
           // older-engine fixture: a TextBlock with no dyn / display_mode / continue_timing key anywhere
-          const current = { components: [{ type: "TextBlock", props: { text: "x" } }] };
+          const node = { type: "TextBlock", props: { text: "x" } };
+          const current = { section: { components: [node] }, node, nodePath: [0] }; // draw-api §4 part-scope current
           const plan = planLookSave({ scope: "part", targetId: "s3-fixture", current, rows: [r], control: { id: r.control, value } } as never);
           for (const req of lookSaveRequests(plan)) if (hasEngineKey(req.body)) out.push(`${r.control}=${String(value)} writes an engine key`);
         }
