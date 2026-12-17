@@ -1,7 +1,7 @@
 import { isAnswered } from "../../../runtime/dependencies";
 import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { splitName } from "../shared/picks";
-import type { ProjectedCell } from "../shared/project";
+import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import { reportingUrl, type Runners } from "./core";
 import { pickBrowserTemplate } from "./picks";
 
@@ -71,6 +71,7 @@ function loadScript(src: string) {
   script.async = true;
   script.setAttribute("src", src);
   document.head.appendChild(script);
+  return script;
 }
 
 // Both SDKs drain real arguments objects, then install their dispatch method
@@ -238,6 +239,57 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
   win.axon("track", event, payload);
 }
 
+type PixelEntry = NonNullable<PublicConnectorsPlan["px"]>[number];
+type Vendor = any;
+const pixelGlobals = new Set<string>();
+const pixelIds = new Set<string>();
+
+function send(vendor: Vendor, style: string, verb: string, args: unknown[]) {
+  if (style === "fn") vendor(verb, ...args);
+  else if (style === "method") vendor[verb](...args);
+  else vendor.push(verb, ...args);
+}
+
+// One runner for every saved pixel connection: a stub that queues calls until the vendor script answers.
+function customPixel(entry: PixelEntry, event: string, fields: Fields) {
+  const host = window as Vendor;
+  const { global, style, init, track, dispatch, queue, version, id_key, name_var } = entry.call;
+  if (!pixelGlobals.has(global)) {
+    if (host[global] !== undefined) return;
+    let stub: Vendor;
+    if (style === "fn") {
+      const calls: unknown[][] = [];
+      // Real arrays: some scripts read the queue as arrays, the rest replay it with apply.
+      stub = (...args: unknown[]) => { if (dispatch && stub[dispatch]) stub[dispatch](...args); else calls.push(args); };
+      stub[queue ?? "queue"] = calls;
+      if (version) stub.version = version;
+    } else {
+      stub = [];
+      if (style === "method") for (const verb of [init, track]) if (verb) stub[verb] = (...args: unknown[]) => { [].push.call(stub, [verb, ...args] as never); };
+    }
+    host[global] = stub;
+    if (name_var) host[name_var] = global;
+    pixelGlobals.add(global);
+  }
+  const script = loadScript(entry.u);
+  const key = global + " " + entry.id;
+  if (!pixelIds.has(key)) {
+    pixelIds.add(key);
+    const q = host[global];
+    if (style === "method") {
+      // Record the id the way TikTok's base code does.
+      (q._i ??= {})[entry.id] = Object.assign([], { _u: entry.u.split("?")[0] });
+      (q._t ??= {})[entry.id] = Date.now();
+      (q._o ??= {})[entry.id] = {};
+    }
+    if (style !== "push") { if (init) send(q, style, init, [entry.id]); }
+    else if (init) script?.addEventListener("load", () => {
+      if (typeof host[init] === "function") host[global] = new host[init]({ [id_key ?? "id"]: entry.id, q: host[global] });
+    });
+  }
+  send(host[global], style, track, [event, { ...fields }]);
+}
+
 export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
   if (ctx.test || !cell.e || cell.c === "s" || cell.c === "app") return [];
   const read = ctx.values;
@@ -262,6 +314,8 @@ export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
     if (cell.c === "fb" && plan.fb?.pixel_ids.length) return facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
     if (cell.c === "gads" && plan.gads) googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props);
     if (cell.c === "al" && plan.al) appLovin(win, plan.al.event_key, cell.e, fields, user, ctx.props);
+    const pixel = cell.c === "px" ? plan.px?.find(entry => entry.c === cell.x) : undefined;
+    if (pixel) customPixel(pixel, cell.e, fields);
   } catch { /* A refused SDK load or call leaves the purchase's delivery status intact. */ }
   return [];
 }
