@@ -66,6 +66,9 @@ export const STATE_NAMES = [...LOOK_SHAPE.states.names] as readonly StateName[];
 /** Reserved non-role key of a theme's or a funnel's looks (F11); refused on a part. */
 export const CUSTOM_STYLING = "custom_styling";
 export const CUSTOM_STYLING_MAX = 20_000;
+/** `<` (closes the style element: </style>, <script>), @import (with or without CSS comments between @ and the word),
+ *  the full-width ＠ and small ﹫, and any backslash (CSS escapes can spell either). */
+const UNSAFE_STYLING = /[<\\＠﹫]|@(?:\s|\/\*[\s\S]*?\*\/)*import/i;
 
 const AFTER = "place.above_after.";
 const AFTER_SPEC = "place.above_after.<role>";
@@ -262,6 +265,9 @@ export function lookValidator(shape: LookShape): {
         if (where === "part") add(role, "Custom styling can be set on a theme or a funnel, not on a single part.");
         else if (typeof settings !== "string" || settings.length > CUSTOM_STYLING_MAX) {
           add(role, `Custom styling must be text of at most ${CUSTOM_STYLING_MAX} characters.`);
+        } else if (UNSAFE_STYLING.test(settings)) {
+          // Trust boundary (review security must): the text is written inside a <style> element on live pages.
+          add(role, "Custom styling cannot contain \"<\", \"@import\", \"＠\" or backslash escapes.");
         }
         continue;
       }
