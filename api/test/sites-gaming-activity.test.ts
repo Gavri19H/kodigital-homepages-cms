@@ -248,27 +248,29 @@ describe.skipIf(!hasSqlite)("sites API — activity main | gaming", () => {
     expect(siteCount()).toBe(0);
   });
 
-  it("PATCH switches activity, leaves it unchanged when empty, trims ' main ', and refuses 'Gaming' / 'other'", async () => {
+  it("PATCH never changes activity: same value or empty is fine, a switch is 409, bad values 400", async () => {
     const created = await call(db, "POST", "/api/admin/sites", { domain: "c.example", vertical_slug: "home" });
     const id = (created.json.resource as { id: string }).id;
 
     const toGaming = await call(db, "PATCH", `/api/admin/sites/${id}`, { activity: "gaming" });
-    expect(toGaming.status).toBe(200);
-    expect((toGaming.json.resource as { activity: string }).activity).toBe("gaming");
-    expect(row(id)).toEqual({ activity: "main", site_activity: "gaming" });
+    expect(toGaming.status).toBe(409);
+    expect(toGaming.json.error).toBe("activity cannot be changed after a site is created");
+    expect(row(id)).toEqual({ activity: "main", site_activity: "main" });
 
     expect((await call(db, "PATCH", `/api/admin/sites/${id}`, { name: "Renamed" })).status).toBe(200);
-    expect(row(id)).toEqual({ activity: "main", site_activity: "gaming" });
+    expect((await call(db, "PATCH", `/api/admin/sites/${id}`, { activity: " main " })).status).toBe(200);
+    expect(row(id)).toEqual({ activity: "main", site_activity: "main" });
 
     for (const activity of ["Gaming", "other"]) {
       const bad = await call(db, "PATCH", `/api/admin/sites/${id}`, { activity });
       expect(bad.status, activity).toBe(400);
       expect(bad.json.error).toBe("activity must be 'main' or 'gaming'");
-      expect(row(id)).toEqual({ activity: "main", site_activity: "gaming" });
     }
 
-    expect((await call(db, "PATCH", `/api/admin/sites/${id}`, { activity: " main " })).status).toBe(200);
-    expect(row(id)).toEqual({ activity: "main", site_activity: "main" });
+    const g = await call(db, "POST", "/api/admin/sites", { domain: "g.example", vertical_slug: "games", activity: "gaming" });
+    const gid = (g.json.resource as { id: string }).id;
+    expect((await call(db, "PATCH", `/api/admin/sites/${gid}`, { activity: "main" })).status).toBe(409);
+    expect(row(gid)).toEqual({ activity: "main", site_activity: "gaming" });
   });
 });
 

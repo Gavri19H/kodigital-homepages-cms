@@ -364,6 +364,11 @@ export async function updateSiteHandler(
   if (nextActivity.length > 0 && !VALID_SITE_ACTIVITIES.has(nextActivity)) {
     return c.json({ error: ACTIVITY_ERROR }, 400);
   }
+  // A site's activity is fixed at creation: switching it later would not move
+  // the site's Cloudflare route to the other worker, leaving it half-moved.
+  if (nextActivity.length > 0 && nextActivity !== existing.activity) {
+    return c.json({ error: "activity cannot be changed after a site is created" }, 409);
+  }
 
   const name = nextName.length > 0 ? nextName : existing.name;
   const status = nextStatus.length > 0 ? nextStatus : existing.status;
