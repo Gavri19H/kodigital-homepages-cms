@@ -27,6 +27,7 @@ import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver"
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
 import { decideEngine } from "./look/engine";
+import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
@@ -99,6 +100,9 @@ export interface PublicSectionComponent {
   conditional?: LeadgenComponentConditional;
   design_preset?: string;
   design_overrides?: LeadgenDesignOverrides;
+  // draw-api v1 §2/§8: the part's own sparse look, copied as stored (the page's part look sheet reads it here; the
+  // markup's root gets the matching data-lg-look). Absent ⇒ byte-identical config.
+  look?: Looks;
   props: Record<string, unknown>;
   dyn?: Record<string, unknown>;
   client_validation?: Record<string, unknown>;
@@ -663,6 +667,7 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   if (node.conditional !== undefined) component.conditional = node.conditional;
   if (node.design_preset !== undefined) component.design_preset = node.design_preset;
   if (node.design_overrides !== undefined) component.design_overrides = node.design_overrides;
+  if (node.look !== undefined) component.look = node.look;
 
   const today = isoToday();
   const clientValidation = buildClientValidation(node, today);

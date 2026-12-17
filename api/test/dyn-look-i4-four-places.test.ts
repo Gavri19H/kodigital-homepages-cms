@@ -325,7 +325,7 @@ async function drawAll(h: Harness, record: Obj): Promise<Record<Place, string>> 
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
   const design = h.today.design(h.variant.funnel_design_id as string | null);
   const tokens = resolveTokens(design, parse(h.funnel.theme_json) as Parameters<typeof resolveTokens>[1], null, record as unknown as ThemeRecord);
-  const canvasTheme: CanvasTheme = Object.assign({ design: tokens.design, roles: tokens.roles }, { looks: record.looks });
+  const canvasTheme: CanvasTheme = Object.assign({ design: tokens.design, roles: tokens.roles }, { looks: record.looks as CanvasTheme["looks"] });
   return {
     page: h.today.page(h.input, record),
     canvas: h.today.canvas(parse(h.section.content_json) as Parameters<Renderer["canvas"]>[0], design,

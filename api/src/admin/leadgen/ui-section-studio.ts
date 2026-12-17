@@ -177,6 +177,7 @@ import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../p
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
+import { LOOK_SCOPE, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
@@ -1282,7 +1283,9 @@ function studioCanvasRestingHtml(
 
 // R5-REV-D: the same --lg-dyn-role-* block the preview endpoint adds (sections-handlers.ts previewDynRoleCss), so a
 // saved Text soft box is drawn on the first paint too. A unit with no dynamic setting keeps its bytes.
-export type CanvasTheme = Pick<EffectiveTokens, "design" | "roles">;
+// draw-api v1 §8: `looks` = the funnel's theme looks, already merged (mergeThemeLooks: the saved theme's overlaid by the
+// funnel's own); drawn after that block with the parts' own looks. No looks → the canvas keeps its bytes.
+export type CanvasTheme = Pick<EffectiveTokens, "design" | "roles"> & { looks?: Looks };
 function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[] {
   return nodes.map(node => ({
     type: node.type,
@@ -1294,9 +1297,13 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
     ...(Array.isArray(node.children) && { children: canvasPackComponents(node.children as LeadgenComponentNode[]) }),
   }));
 }
-function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"]): string {
+function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"], looks: Looks | undefined,
+  breakpoints: LookBreakpoints): string {
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
-  return decideEngine({ config }) === "dyn" ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) : "";
+  return decideEngine({ config }) === "dyn"
+    ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
+      themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
+    : "";
 }
 
 export function studioCanvasDocument(
@@ -1316,7 +1323,7 @@ export function studioCanvasDocument(
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
-    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles));
+    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles, theme?.looks, (theme?.design ?? design).breakpoints));
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`

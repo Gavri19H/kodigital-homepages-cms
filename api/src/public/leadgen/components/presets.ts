@@ -42,6 +42,8 @@ import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPic
 import { isPictureRadius, stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
+import { lookAttrs } from "../look/css";
+import type { Looks } from "../look/shape";
 import { withPartHeight } from "../dynamic/r6-m04/height";
 import { COMPONENT_CATALOG } from "./registry";
 import { isTextSizePx } from "./typography";
@@ -5998,8 +6000,12 @@ function mergePartAttr(name: string, current: string | undefined, value: string)
 }
 
 function withServerAttrs(node: DynamicComponentNode, html: string, context?: DynPreviewContext, classicStudio = false): string {
-  const options = node.props?.dyn;
-  if (!html || typeof options !== "object" || options === null || Array.isArray(options)) return html;
+  // draw-api v1 §4: a part with a drawable look gets its data-lg-look tag on the root, with or without props.dyn
+  // ({} when it has none → the html is returned unchanged).
+  const look = lookAttrs(node as { look?: Looks });
+  const dyn = node.props?.dyn;
+  const options = typeof dyn === "object" && dyn !== null && !Array.isArray(dyn) ? dyn : {};
+  if (!html || (options !== dyn && !Object.keys(look).length)) return html;
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
@@ -6023,6 +6029,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string, context?: Dyn
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
   }
+  for (const [name, value] of Object.entries(look)) attrs.set(name, esc(value));
   if (attrs.size === 0) return html;
 
   // Presets can place a label or field wrapper before their hydration root.
