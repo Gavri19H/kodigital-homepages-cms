@@ -53,6 +53,40 @@ export const CLOUDFLARE_PROVISIONING_API_TOKEN =
 export const PROVISIONING_WORKER_SCRIPT_NAME =
   "kodigital-homepages-cms-worker" as const;
 
+// Worker script for activity='gaming' sites (built and deployed from the
+// gaming-worker repo, not this one).
+export const GAMING_WORKER_SCRIPT_NAME = "kodigital-gaming-worker" as const;
+
+export type SiteActivity = "main" | "gaming";
+
+// The ONE reader of a site's activity for provisioning (sites.site_activity,
+// migration 0098; the legacy sites.activity is always 'main'). A missing row or
+// an unexpected value is 'main' (today's behaviour), and so is a schema without
+// the column (pre-0098). Any OTHER read error: by default 'main' as well, but
+// with strict=true it is thrown, so a step that would act differently for a
+// gaming site (skip it, or attach the route to the gaming worker) fails and is
+// retried instead of guessing.
+export async function readSiteActivity(
+  db: D1Database,
+  site_id: string,
+  opts: { strict?: boolean } = {},
+): Promise<SiteActivity> {
+  try {
+    const row = await db
+      .prepare("SELECT site_activity FROM sites WHERE id = ? LIMIT 1")
+      .bind(site_id)
+      .first<{ site_activity: string | null }>();
+    return row?.site_activity === "gaming" ? "gaming" : "main";
+  } catch (e) {
+    if (opts.strict && !/no such column/i.test(String(e))) throw e;
+    return "main";
+  }
+}
+
+export function workerScriptForActivity(activity: SiteActivity): string {
+  return activity === "gaming" ? GAMING_WORKER_SCRIPT_NAME : PROVISIONING_WORKER_SCRIPT_NAME;
+}
+
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4";
 
 export interface CloudflareRouteMutationInput {
@@ -475,7 +509,7 @@ async function markDomainAttached(
 }
 
 async function findAttachedWorkerRoute(
-  routesUrl: string, headers: Record<string, string>, pattern: string,
+  routesUrl: string, headers: Record<string, string>, pattern: string, script: string,
 ): Promise<string | null> {
   const response = await fetch(routesUrl, { method: "GET", headers }).catch(() => null);
   if (!response?.ok) return null;
@@ -483,7 +517,7 @@ async function findAttachedWorkerRoute(
     .catch(() => null);
   if (body?.success !== true || !Array.isArray(body.result)) return null;
   const route = body.result.find(r => r?.pattern === pattern);
-  return route?.script === PROVISIONING_WORKER_SCRIPT_NAME && typeof route.id === "string" ? route.id : null;
+  return route?.script === script && typeof route.id === "string" ? route.id : null;
 }
 
 // The single Cloudflare-mutation boundary used by the runner. Real route
@@ -571,15 +605,17 @@ export async function runCloudflareRouteMutation(
   const routesUrl = `${CLOUDFLARE_API_BASE}/zones/${zone.zone_id}/workers/routes`;
   const pattern = `${input.hostname}/*`;
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  // Read only on the live path, so dry-run receipts stay exactly as before.
+  const script = workerScriptForActivity(await readSiteActivity(ctx.db, input.site_id, { strict: true }));
   const routeRes = await fetch(routesUrl, {
-    method: "POST", headers, body: JSON.stringify({ pattern, script: PROVISIONING_WORKER_SCRIPT_NAME }),
+    method: "POST", headers, body: JSON.stringify({ pattern, script }),
   });
   const routeBody = await routeRes.json<CloudflareReply<{ id?: string }>>().catch(() => null);
   let routeId = typeof routeBody?.result?.id === "string" ? routeBody.result.id : "";
   if (!routeRes.ok || routeBody?.success !== true) {
     const duplicate = routeRes.status === 409 ||
       (Array.isArray(routeBody?.errors) && routeBody.errors.some(e => e?.code === 10020));
-    const existingId = duplicate ? await findAttachedWorkerRoute(routesUrl, headers, pattern) : null;
+    const existingId = duplicate ? await findAttachedWorkerRoute(routesUrl, headers, pattern, script) : null;
     if (!existingId) {
       const error = `route attach HTTP ${routeRes.status}`;
       await recordCachePurgeLog(ctx, input, { status: "failed", response: JSON.stringify({ error }) });
