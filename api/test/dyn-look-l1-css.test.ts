@@ -45,6 +45,8 @@ beforeAll(async () => { i4 = await import("./dyn-look-i4-four-places.test"); }, 
 const ROOT = "#lg-funnel-root";
 /** The shared scope root every place passes (S2 lead review m3/F4). */
 const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
+/** The shipped role files with every element removed: a role with no elements draws nothing. */
+const STUBS = ROLES.map(def => ({ ...def, elements: [] }));
 const BP = { desktopMin: "640px" };
 const DESKTOP = "@container lg-page (min-width: 640px)";
 const container = (scope: string) => `body:has(${scope}){container:lg-page / inline-size!important}`;
@@ -187,8 +189,8 @@ describe("lookCss (L1)", () => {
       42, "x", [], { headline: null }, { headline: [] }, { headline: "x" }]) {
       expect(css(looks), JSON.stringify(looks)).toBe("");
     }
-    // The shipped role files have no elements yet: nothing to aim at.
-    expect(lookCss(SCOPE, L({ headline: { "text.size": 20 } }), BP)).toBe("");
+    // A role file with no elements: nothing to aim at.
+    expect(lookCss(SCOPE, L({ headline: { "text.size": 20 } }), BP, { roles: STUBS })).toBe("");
     expect(css({ sub_line: { "text.size": 20 } })).toBe("");
     // A stored solid fill type alone writes nothing of its own.
     expect(css({ headline: { "box.fill.type": "solid" } })).toBe("");
@@ -610,8 +612,8 @@ describe("lookAttrs (L1)", () => {
     expect(lookAttrs({ look: L({ sub_line: { "text.size": 19 } }) }, { roles })).toEqual({});
     expect(lookAttrs({ look: L({ headline: { "text.size": 999 } }) }, { roles })).toEqual({});
     expect(lookAttrs(null as never, { roles })).toEqual({});
-    // Today (shipped role stubs, no elements) every node keeps its bytes.
-    expect(lookAttrs({ look })).toEqual({});
+    // Roles with no elements: every node keeps its bytes.
+    expect(lookAttrs({ look }, { roles: STUBS })).toEqual({});
     const node = { type: "QuestionHeadline", look };
     const id = lookAttrs(node, { roles })["data-lg-look"];
     expect(id).toMatch(/^[0-9a-f]{12}$/);
@@ -658,7 +660,7 @@ describe("funnelLooksOf, mergeThemeLooks, themeLookSheet, partLookSheet (L1)", (
     const sheet = partLookSheet(SCOPE, nodes, BP, { roles });
     expect(sheet).toBe(css(a, { partScope: `[data-lg-look="${idA}"]` }) + css(b, { partScope: `[data-lg-look="${idB}"]` }));
     expect(sheet.split(`[data-lg-look="${idA}"]`)).toHaveLength(3);
-    expect(partLookSheet(SCOPE, nodes, BP)).toBe("");
+    expect(partLookSheet(SCOPE, nodes, BP, { roles: STUBS })).toBe("");
     for (const bad of [null, undefined, "x", 1, {}]) expect(partLookSheet(SCOPE, bad, BP, { roles })).toBe("");
   });
 });

@@ -308,6 +308,9 @@ const rule = (list: readonly string[], decls: readonly Decl[]) => {
     (display ? `${selectors.map(sel => sel.replace(PSEUDO_END, ":not([hidden])$1")).join(",")}{display:${display[1]}}` : "");
 };
 
+/** The ONE shared scope root of the four places (draw-api §8, review m4): page / preview / Play root and the canvas. */
+export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
+
 // --- the writer ------------------------------------------------------------------------------------------------------
 
 /**

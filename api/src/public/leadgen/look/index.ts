@@ -31,7 +31,7 @@ export { decideEngine, readEngineMarker } from "./engine";
 export type { Engine, EngineInput } from "./engine";
 export { effectiveLook, lookSources } from "./project";
 export type { LookSource, OldFieldSource, StoredLooks } from "./project";
-export { funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet } from "./css";
+export { LOOK_SCOPE, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet } from "./css";
 export type { LookBreakpoints, LookCssOptions } from "./css";
 export { lookSaveRequests, planLookSave } from "./save";
 export type { LookChanges, LookClear, LookSaveInput, LookSavePlan, LookSaveRequest } from "./save";
