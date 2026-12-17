@@ -1,8 +1,8 @@
 import { DYN_MOMENTS, type DynMoment } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { browserDestinationKey, hasVaultReference, isCellEvent, isRegisterMessageText, isRegisterWait, REGISTER_MESSAGE_KEYS,
-  SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector, type ConnectorKind, type ConnectorsArea,
-  type FieldSource, type Transform } from "./model";
+import { browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText, isRegisterWait,
+  pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector,
+  type ConnectorKind, type ConnectorsArea, type FieldSource, type PixelCall, type Transform } from "./model";
 
 interface ProjectedField {
   n: string;
@@ -13,7 +13,9 @@ interface ProjectedField {
 
 export interface ProjectedCell {
   k: string;
-  c: "s" | "fb" | "gads" | "al" | "app";
+  c: "s" | "fb" | "gads" | "al" | "app" | "px";
+  /** Pixel connection id, for "px" cells. */
+  x?: string;
   e?: string;
   op?: Cell["op"];
   msg?: Cell["messages"];
@@ -30,6 +32,7 @@ export interface PublicConnectorsPlan {
   gads?: { tag_id: string };
   al?: { event_key: string };
   app?: { base_url: string };
+  px?: Array<{ c: string; u: string; id: string; call: PixelCall }>;
   m: Partial<Record<DynMoment, ProjectedCell[]>>;
 }
 
@@ -146,7 +149,34 @@ function browserChannel(plan: PublicConnectorsPlan, connector: Connector): Brows
       if (!connector.app_account) return undefined;
       plan.app ??= { base_url: connector.app_account.base_url };
       return "app";
+    case "pixel": {
+      if (plan.px?.some(entry => entry.c === connector.id)) return "px";
+      const entry = publicPixel(connector);
+      if (!entry) return undefined;
+      (plan.px ??= []).push(entry);
+      return "px";
+    }
   }
+}
+
+const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key"] as const;
+
+// Copy only the known call settings, and only when no stored value is a saved key reference.
+function publicPixel(connector: Connector): NonNullable<PublicConnectorsPlan["px"]>[number] | undefined {
+  const spec = connector.pixel;
+  if (!isRecord(spec) || !isRecord(spec.call) || typeof spec.script_url !== "string" || typeof spec.pixel_id !== "string"
+      || hasVaultReference(spec.script_url) || hasVaultReference(spec.pixel_id)) return undefined;
+  const u = pixelScriptUrl(spec);
+  if (!isConnectorUrl(u)) return undefined;
+  const call: Record<string, string> = {};
+  for (const key of PIXEL_CALL_KEYS) {
+    const value: unknown = spec.call[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || hasVaultReference(value)) return undefined;
+    call[key] = value;
+  }
+  if (!call.global || !call.track || !call.style) return undefined;
+  return { c: connector.id, u, id: spec.pixel_id, call: call as unknown as PixelCall };
 }
 
 function usesServerKey(field: CellField): boolean {
@@ -193,6 +223,7 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
   const channel = browserChannel(plan, connector);
   if (!channel) return undefined;
   const result: ProjectedCell = { k: cell.key, c: channel, e: cell.event, f: fields, r: rules };
+  if (channel === "px") result.x = connector.id;
   if (typeof cell.op === "string") result.op = cell.op;
   if (connector.kind === "app_account" && cell.op === "register") {
     if (isRecord(cell.messages)) {
@@ -234,6 +265,12 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
           || hasVaultReference(cell.rules.how_often) || !publicFilter(cell.rules.screens) || !publicFilter(cell.rules.parts)) continue;
       const server = connector.kind === "web"
         || (connector.kind === "facebook" && connector.facebook?.server === true && !cell.rules.browser_only);
+      if (connector.kind === "pixel") {
+        // Browser-only and keyed by connection id: never part of the one-destination-per-kind map.
+        const browser = browserCell(plan, cell, connector, secretRefs, false);
+        if (browser) (plan.m[row.moment] ??= []).push(browser);
+        continue;
+      }
       const destination = browserDestinationKey(connector);
       if (destination !== undefined) {
         const browser = browserCell(plan, cell, connector, secretRefs, server);
