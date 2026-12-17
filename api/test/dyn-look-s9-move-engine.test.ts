@@ -178,7 +178,7 @@ describe.skipIf(!hasSqlite)("S9 §5 move case 1 · no look save switches an olde
     for (const save of SAVES) {
       const plans = [
         planLookSave({ scope: "theme", targetId: theme, current: themeRecord.item, rows: [], ...save }),
-        planLookSave({ scope: "funnel", targetId: funnel, current: { theme_id: theme }, rows: [], ...save }),
+        planLookSave({ scope: "funnel", targetId: funnel, current: { theme: { theme_id: theme }, frame: {} }, rows: [], ...save }),
       ];
       for (const plan of plans) {
         for (const request of lookSaveRequests(plan)) {

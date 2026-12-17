@@ -42,10 +42,10 @@ const parts = [
 ];
 const helpPopup = { section_public_id: "lgs_help", display_mode: "popup",
   components: [{ type: "TextBlock", question_id: "help_text", props: { text: "Help text" } }] };
-const unset = lookFixture({ engine: "dyn", parts, sections: [helpPopup], quoteAreas: { popups: { rules: [rule] } } });
+const unset = lookFixture({ engine: "dyn", parts, sections: [helpPopup], quoteAreas: [{ area: "popups", settings: { rules: [rule] } }] });
 const set = lookFixture({
   engine: "dyn", parts, sections: [helpPopup], theme: { dyn: { popups: { shape: "side_drawer" } } },
-  quoteAreas: { popups: { rules: [{ ...rule, shape: "side_drawer" }] } },
+  quoteAreas: [{ area: "popups", settings: { rules: [{ ...rule, shape: "side_drawer" }] } }],
 });
 
 const theme = {
