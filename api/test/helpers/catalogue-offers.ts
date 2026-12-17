@@ -127,6 +127,12 @@ export function connectionField(leaf: string, before: Data): [string, unknown] {
   const connector = before.connectors[0];
   if (leaf === "pixels") return ["connectors.0.facebook.pixel_ids", ["987654321098765"]];
   if (leaf === "headers") return ["connectors.0.web.headers", [{ name: "X-Example", value: "yes" }]];
+  // F4 (CR-S7-3): the Pixel tab's Platform choice is stored as the pixel connection's preset.
+  if (leaf === "platform") {
+    before.connectors[0] = { id: connector.id, kind: "pixel", name: "Pixel", pixel: { script_url: "https://example.com/pixel.js?id={id}",
+      pixel_id: "P1", call: { global: "px", style: "fn", init: "init", track: "track" } } };
+    return ["connectors.0.pixel.preset", "reddit"];
+  }
   if (leaf === "test-email-endings") {
     connector.preset = "loops";
     return ["connectors.0.web.test_address_pattern", "@example.org"];
