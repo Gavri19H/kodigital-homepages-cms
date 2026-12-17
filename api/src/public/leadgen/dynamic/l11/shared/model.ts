@@ -34,6 +34,8 @@ export interface PixelCall {
   queue?: string;
   version?: string;
   id_key?: string;
+  /** Window property some loaders read to find the global's name (set to `global` before the script loads). */
+  name_var?: string;
 }
 
 /** A browser-only pixel: script address (may hold "{id}") + pixel id + call shape. */
