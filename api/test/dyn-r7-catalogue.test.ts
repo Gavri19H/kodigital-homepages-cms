@@ -93,7 +93,7 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "quote-area:check_preferences": 1,
     "part": 9,
     "section": 24,
-    "quote-area:connectors": 19,
+    "quote-area:connectors": 23, // F4 (CR-S7-3): + the Pixel tab's Platform, Name, Script address and Pixel ID
     "lead-offer": 84,
     "product-offer": 44,
     "traffic-split": 44,
@@ -101,13 +101,13 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "theme": 1
   });
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2963, kept: 2963, cases: 9436, otherWidgets: 274 });
+    .toEqual({ checked: 2967, kept: 2967, cases: 9440, otherWidgets: 274 });
   if (!withBrowser) return;
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2963, kept: 2963, drawn: 2196, runtime: 529, cases: 9436, otherWidgets: 274 });
+  }).toEqual({ checked: 2967, kept: 2967, drawn: 2196, runtime: 529, cases: 9440, otherWidgets: 274 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {
