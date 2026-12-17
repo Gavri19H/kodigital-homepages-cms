@@ -17,6 +17,8 @@
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
 import type { FunnelDesign } from "./registry";
+// Type only: look/shape.ts reads this module's font list when it loads.
+import type { Looks } from "../look/shape";
 
 // ---------------------------------------------------------------------------
 // 03 §3.6 validation problem shape (shared by frame + theme validators; the
@@ -804,19 +806,45 @@ export interface VariantThemeOverrides {
 
 // A theme_json value that references a theme RECORD by id rather than
 // carrying inline settings. Mutually exclusive with the legacy ThemeJson keys
-// (§10.1 "NULL ⇒ legacy default look" — a {theme_id} value is the ONLY key
-// present; validateTheme rejects a mix of theme_id + legacy keys).
+// (§10.1 "NULL ⇒ legacy default look" — validateTheme rejects a mix of
+// theme_id + legacy keys). Looks (draw-api v1 §2, D9/B3): beside theme_id it
+// may also hold the funnel's own `looks` and the engine marker `engine`; they
+// are not theme settings, so a reference stays a reference (the funnel keeps
+// its saved theme and its engine).
 export interface ThemeIdRef {
   theme_id: string;
 }
+
+const THEME_REF_KEYS: ReadonlySet<string> = new Set(["theme_id", "looks", "engine"]);
 
 export function isThemeIdRef(value: unknown): value is ThemeIdRef {
   return (
     isRecord(value) &&
     typeof value["theme_id"] === "string" &&
     value["theme_id"].trim() !== "" &&
-    Object.keys(value).length === 1
+    Object.keys(value).every(key => THEME_REF_KEYS.has(key))
   );
+}
+
+// What a funnel's theme_json (stored text or parsed value) holds, ignoring `looks` and `engine` (not theme settings,
+// draw-api v1 §2): "none" = no theme of its own (NULL, unreadable, {} or only looks/engine), "ref" = theme_id plus
+// only looks/engine (a saved theme), "inline" = any other key (its own theme). Storing a look or the engine marker
+// on a funnel with no theme_json never makes it read as having its own theme.
+export type ThemeJsonKind = "none" | "ref" | "inline";
+
+export function themeJsonKind(value: unknown): ThemeJsonKind {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return "none";
+    }
+  }
+  if (!isRecord(parsed)) return "none";
+  const keys = Object.keys(parsed).filter(key => key !== "looks" && key !== "engine");
+  if (keys.length === 0) return "none";
+  return keys.length === 1 && keys[0] === "theme_id" ? "ref" : "inline";
 }
 
 // §10.4 record example's 7 authoring roles — a CURATED subset of the 14
@@ -1503,6 +1531,8 @@ export interface ThemeRecord {
   // Absent => byte-identical.
   card_defaults?: ThemeCardDefaults;
   scales?: ThemeRecordScales;
+  // Looks (draw-api v1 §2): the saved theme's look values per page element. Absent => byte-identical.
+  looks?: Looks;
 }
 
 export interface ThemeRecordScales {
@@ -2949,7 +2979,8 @@ export { compositeHexOver, parseHexColor, relativeLuminance };
 // but flagged (legacy-literal rule, §9.3/§9.4). `theme` is non-null iff no
 // error-severity problem was found (warnings alone keep the theme). v3.1
 // §10.1: a `{theme_id}` reference is ALSO accepted — structurally only (a
-// non-empty string, alone); the referenced id's EXISTENCE is a KV lookup this
+// non-empty string, alone or beside `looks` / `engine`, isThemeIdRef); the
+// referenced id's EXISTENCE is a KV lookup this
 // pure validator cannot perform (the write-path handler checks it, §10.1).
 //
 // `theme` KEEPS the `ThemeJson | null` declared shape (not widened to
@@ -2982,6 +3013,10 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   "field_defaults",
   // C-34: the funnel's own dyn group (groups are checked by the admin PUT; here only its shape).
   "dyn",
+  // Looks (draw-api v1 §2): the funnel's own look values and the engine marker are not theme settings. They are
+  // checked where they are saved (the admin PUT); here they never make the inline theme invalid.
+  "looks",
+  "engine",
 ]);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -3154,7 +3189,7 @@ export function validateTheme(raw: unknown): ThemeValidation {
       push(
         "error",
         "theme.theme_id",
-        Object.keys(raw).length > 1
+        Object.keys(raw).some(key => !THEME_REF_KEYS.has(key))
           ? "theme_id can't be combined with other theme settings."
           : "theme_id must be a non-empty string.",
       );

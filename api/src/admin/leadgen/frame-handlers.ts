@@ -32,7 +32,7 @@ import {
   type FrameTemplateDef,
   type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
-import { isThemeIdRef, resolveTokens, validateTheme } from "../../public/leadgen/designs/theme";
+import { isThemeIdRef, resolveTokens, themeJsonKind, validateTheme } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
@@ -48,7 +48,7 @@ import { mintPublicId } from "../../leadgen/ids";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
+import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
 import {
   bumpActiveVariantContentVersions,
@@ -268,7 +268,10 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).
-  if (body["theme_json"] === undefined && body["dyn"] !== undefined) return putFunnelOwnDyn(c, funnel, body["dyn"]);
+  // Looks (draw-api v1 §2, D9/B3): {looks} (alone or with dyn) merges the funnel's own look values per key.
+  if (body["theme_json"] === undefined && (body["dyn"] !== undefined || body["looks"] !== undefined)) {
+    return putFunnelOwnDyn(c, funnel, body["dyn"], body["looks"]);
+  }
 
   const rawBody = body["theme_json"];
   if (!isRecord(rawBody)) {
@@ -285,7 +288,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   if (validation.theme === null) {
     return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   }
-  if (!isThemeIdRef(validation.theme)) {
+  if (themeJsonKind(validation.theme) !== "ref") {
     if (raw["dyn"] !== undefined) {
       const errors: Record<string, string> = {};
       mergeThemeDyn(raw["dyn"], undefined, errors);
@@ -294,8 +297,36 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
       // C-34: an inline theme saved without the dyn group keeps the funnel's own style settings (editors that do not
       // show them never clear them).
       const stored = parsedJsonRecord(funnel.theme_json);
-      if (stored !== null && !("theme_id" in stored) && isRecord(stored["dyn"])) raw = { ...raw, dyn: stored["dyn"] };
+      if (stored !== null && themeJsonKind(stored) === "inline" && isRecord(stored["dyn"])) {
+        raw = { ...raw, dyn: stored["dyn"] };
+      }
     }
+  }
+
+  // Looks (draw-api v1 §2): the funnel's own looks in a theme_json are checked like a {looks} save. A theme_json
+  // without them keeps the stored ones (C-34: an editor that does not show them never clears them), on a saved-theme
+  // switch too. The engine marker is never set or cleared here: a body may only repeat the stored one, and a body
+  // without it keeps it. Nothing stored → the body is saved as it is (byte-identical to before).
+  const storedTheme = parsedJsonRecord(funnel.theme_json);
+  if (rawBody["engine"] !== undefined && rawBody["engine"] !== storedTheme?.["engine"]) {
+    return c.json(
+      {
+        error: "Validation failed",
+        fields: { engine: "The page engine can't be changed with the theme. Leave it out." },
+      },
+      400,
+    );
+  }
+  if (rawBody["looks"] !== undefined) {
+    const errors: Record<string, string> = {};
+    const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors);
+    if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+    raw = { ...raw };
+    if (looks === undefined) delete raw["looks"];
+    else raw["looks"] = looks;
+  }
+  for (const key of ["looks", "engine"] as const) {
+    if (rawBody[key] === undefined && storedTheme?.[key] !== undefined) raw = { ...raw, [key]: storedTheme[key] };
   }
 
   // v3.1 §10.1 assignment write-path: theme_json may be a {theme_id}
@@ -347,9 +378,16 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
 
 // C-34: PUT /funnels/:id/theme {dyn} — the funnel's own saved-theme style settings (message look, picture tiles…) for
 // a funnel with no saved theme. Only the named groups change; the rest of theme_json is kept as stored. Empty → NULL.
-async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, patch: unknown): Promise<Response> {
+// Looks (draw-api v1 §2, D9/B3): {looks} merges the funnel's own look values per key into theme_json.looks — beside
+// theme_id when the funnel uses a saved theme, inside its own theme otherwise — and changes no other key.
+async function putFunnelOwnDyn(
+  c: AdminContext,
+  funnel: LeadgenFunnelRow,
+  patch: unknown,
+  looksPatch?: unknown,
+): Promise<Response> {
   let stored = parsedJsonRecord(funnel.theme_json);
-  if (stored !== null && "theme_id" in stored) {
+  if (patch !== undefined && stored !== null && themeJsonKind(stored) === "ref") {
     // FULL-V2 (C-34): a saved theme deleted after it was assigned is no saved theme. Every render already draws such
     // a funnel as one with no theme (resolveTokens: an absent record degrades to the base design), so the first own
     // setting replaces the dangling reference and the look changes only by that setting.
@@ -357,15 +395,24 @@ async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, patch:
     if (typeof ref !== "string" || await themeRecordExists(c.env.CACHE, ref)) {
       return c.json({ error: "This funnel uses a saved theme. Change this setting on that theme." }, 409);
     }
-    stored = null;
+    // The funnel's own looks and its engine marker are not the deleted theme's: they stay.
+    const own = Object.fromEntries(Object.entries(stored).filter(([key]) => key === "looks" || key === "engine"));
+    stored = Object.keys(own).length > 0 ? own : null;
   }
   const errors: Record<string, string> = {};
-  const current = { dyn: isRecord(stored?.["dyn"]) ? stored["dyn"] : undefined };
-  const dyn = mergeThemeDyn(patch, current as Parameters<typeof mergeThemeDyn>[1], errors);
-  if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   const next: Record<string, unknown> = { ...(stored ?? {}) };
-  delete next["dyn"];
-  if (dyn !== undefined) next["dyn"] = dyn;
+  if (patch !== undefined) {
+    const current = { dyn: isRecord(stored?.["dyn"]) ? stored["dyn"] : undefined };
+    const dyn = mergeThemeDyn(patch, current as Parameters<typeof mergeThemeDyn>[1], errors);
+    delete next["dyn"];
+    if (dyn !== undefined) next["dyn"] = dyn;
+  }
+  if (looksPatch !== undefined) {
+    const looks = mergeLooks(looksPatch, stored?.["looks"], "funnel", errors);
+    if (looks === undefined) delete next["looks"];
+    else next["looks"] = looks;
+  }
+  if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   const validation = validateTheme(next);
   if (validation.theme === null) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   const serialized = Object.keys(next).length === 0 ? null : JSON.stringify(next);
