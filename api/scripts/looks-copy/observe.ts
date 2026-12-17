@@ -44,12 +44,77 @@ function boxOf(rows: InvRow[], r: InvRow, W: number): InvRow | null {
 }
 const pageBg = (inv: Inv) => { const big = inv.rows.filter(r => !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5); return big.length ? big[big.length - 1]!.bg : (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg); };
 
-type Add = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, noise?: string | null) => void;
+// ---------- where our element is stored: section, part type, part index ----------
+/** Section id, part type (data-component-type of the part root) and 0-based index of that part among the section's parts of the same type, in DOM order. Empty on frame elements. */
+export interface Loc { section?: string; partType?: string; partIndex?: number }
+const SEC = /data-lg-section-id=([^,\]\s|]+)/, CT = /data-component-type=([A-Za-z]+)/;
+const FRAME_ROOT = /^lg-frame\.lg-frame--[\w-]+\[data-lg-ready=1\]$/;
+const inBox = (r: InvRow, o: InvRow) => { const [x, y, w, h] = r.box, [X, Y, W, H] = o.box; return x >= X - 2 && x + w <= X + W + 2 && y >= Y - 2 && y + h <= Y + H + 2; };
+const clsKey = (r: InvRow) => (r.lc || (r.cls || '').replace(/\./g, ' ')).trim().split(/\s+/).join('.');
+const locCache = new WeakMap<Inv, Map<InvRow, Loc>>();
+export function locateAll(inv: Inv): Map<InvRow, Loc> {
+  const hit = locCache.get(inv); if (hit) return hit;
+  const rows = inv.rows, n = rows.length, out = new Map<InvRow, Loc>();
+  const area = (j: number) => rows[j]!.box[2] * rows[j]!.box[3];
+  const direct = rows.map(r => r.da?.match(SEC)?.[1] ?? r.anc?.match(SEC)?.[1]);
+  const own = rows.map(r => r.pseudo ? undefined : r.da?.match(CT)?.[1]);
+  const sec = direct.slice();
+  // ancestor chain cut short, or inside the content mount without a section id: the smallest enclosing row that carries one
+  for (let i = 0; i < n; i++) {
+    const r = rows[i]!; if (sec[i] || r.pseudo || !r.anc) continue;
+    if (!/lg-content/.test(r.anc) && FRAME_ROOT.test(r.anc.split(' < ').pop()!)) continue;
+    let best = -1;
+    for (let j = 0; j < n; j++) if (j !== i && direct[j] && inBox(r, rows[j]!) && (best < 0 || area(j) < area(best))) best = j;
+    if (best >= 0) sec[i] = direct[best];
+  }
+  // part roots in DOM order: rows whose own data carries a part type, and part elements seen only in ancestor chains
+  const roots: { section: string; type: string }[] = [];
+  const rowRoot = new Map<number, number>(), open = new Map<string, number>();
+  const addRoot = (section: string, type: string) => roots.push({ section, type }) - 1;
+  // the nearest earlier row of this section that has a part type, encloses row i and has these classes
+  const rowFor = (i: number, cls: string, type?: string) => { for (let j = i - 1; j >= 0; j--) if (sec[j] === sec[i] && own[j] && (!type || own[j] === type) && inBox(rows[i]!, rows[j]!) && clsKey(rows[j]!) === cls) return j; return -1; };
+  const rootIdx: (number | undefined)[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = sec[i]; if (!s || rows[i]!.pseudo) continue;
+    if (own[i]) { rowRoot.set(i, addRoot(s, own[i]!)); rootIdx[i] = rowRoot.get(i); }
+    const chain = rows[i]!.anc ? rows[i]!.anc!.split(' < ') : [];
+    const cut = chain.findIndex(g => SEC.test(g)); const near = cut < 0 ? chain : chain.slice(0, cut);
+    // part elements of the chain that are not rows: one root per unbroken run of rows inside them
+    const keys = new Map<string, number>(); let nearest: number | undefined;
+    for (let k = 0; k < near.length; k++) {
+      const t = near[k]!.match(CT)?.[1]; if (!t) continue;
+      const j = rowFor(i, near[k]!.replace(/\[.*$/, ''), t);
+      const v = j >= 0 ? rowRoot.get(j)! : (keys.set(s + ' ' + near.slice(k).join(' < '), -1), -1);
+      if (nearest === undefined) nearest = v >= 0 ? v : -1 - k;
+    }
+    for (const key of [...open.keys()]) if (!keys.has(key)) open.delete(key);
+    for (const key of keys.keys()) if (!open.has(key)) open.set(key, addRoot(s, key.match(CT)![1]!));
+    if (rootIdx[i] === undefined && nearest !== undefined) rootIdx[i] = nearest >= 0 ? nearest : open.get(s + ' ' + near.slice(-1 - nearest).join(' < '));
+    // no part type in the chain: the direct parent, when it is an enclosing row with a part type
+    if (rootIdx[i] === undefined && near.length) { const j = rowFor(i, near[0]!.replace(/\[.*$/, '')); if (j >= 0) rootIdx[i] = rowRoot.get(j); }
+  }
+  const index = roots.map((r, k) => roots.slice(0, k).filter(q => q.section === r.section && q.type === r.type).length);
+  for (let i = 0; i < n; i++) {
+    const s = sec[i], k = rootIdx[i]; if (!s || rows[i]!.pseudo) continue;
+    out.set(rows[i]!, k === undefined ? { section: s } : { section: s, partType: roots[k]!.type, partIndex: index[k]! });
+  }
+  locCache.set(inv, out); return out;
+}
+/** Where a row of `inv` is stored; a row from a side capture (hover) is matched to the same element of `inv`. */
+function locIn(inv: Inv, r?: InvRow | null): Loc | undefined {
+  if (!r) return undefined; const all = locateAll(inv); const hit = all.get(r); if (hit || inv.rows.includes(r)) return hit;
+  const same = inv.rows.filter(z => !z.pseudo && z.tag === r.tag && z.lc === r.lc && z.da === r.da && z.anc === r.anc);
+  const d = (z: InvRow) => Math.hypot(z.box[0] - r.box[0], z.box[1] - r.box[1]);
+  const best = same.sort((a, b) => d(a) - d(b))[0]; return best && all.get(best);
+}
+
+type Add = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, noise?: string | null, at?: Loc) => void;
 
 // ---------- properties of the settled page ----------
 function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const PG: Role = { part: 'theme-frame', el: 'page/column', key: 'theme-frame › page/column' };
   const pbo = pageBg(io), pbu = pageBg(iu);
+  const L = (r?: InvRow | null) => locIn(iu, r);
   add(PG, 'page.bg', pbo, pbu, 'page', dE(pbo, pbu) < 2.3 ? 'colour difference below 2.3 dE (not visible)' : null);
   const col = (inv: Inv) => { const c = inv.rows.filter(r => !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0]; return c ? { x: c.box[0], w: c.box[2], bg: c.bg || 'none', sh: ns(c.sh) } : null; };
   if (W >= 700) {
@@ -65,11 +130,11 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     if (best) { used.add(best); matched.push([r, best]); }
     else add(TEXT, 'text.only-in-original', r.t!.slice(0, 50), '—', r.t!.slice(0, 30), EMOJI.test(r.t!) ? 'colour emoji only' : null);
   }
-  for (const x of tu) if (!used.has(x)) add(TEXT, 'text.only-in-ours', '—', x.t!.slice(0, 50), x.t!.slice(0, 30), /lg-runtime-notice|lg-label/.test(x.lc || '') ? 'runtime notice or hidden label' : EMOJI.test(x.t!) ? 'colour emoji only' : x.box[2] <= 1 && x.box[3] <= 1 ? 'element at most 1 px' : null);
+  for (const x of tu) if (!used.has(x)) add(TEXT, 'text.only-in-ours', '—', x.t!.slice(0, 50), x.t!.slice(0, 30), /lg-runtime-notice|lg-label/.test(x.lc || '') ? 'runtime notice or hidden label' : EMOJI.test(x.t!) ? 'colour emoji only' : x.box[2] <= 1 && x.box[3] <= 1 ? 'element at most 1 px' : null, L(x));
   const usedBox = new Set<string>();
   for (const [r, x] of matched) {
     const role = roleOf(x, iu.rows); const el = r.t!.slice(0, 30); const emoji = EMOJI.test(r.t!);
-    const chk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(role, prop, ov, uv, el, noise);
+    const chk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(role, prop, ov, uv, el, noise, L(x));
     if (r.fs && x.fs) { const d = Math.abs(px(r.fs) - px(x.fs)); chk('text.size', r.fs, x.fs, d < 0.5 ? 'under 0.5 px' : emoji && d < 2 ? 'emoji under 2 px' : null); }
     if (r.fw && x.fw) chk('text.weight', r.fw, x.fw, emoji ? 'weight on a colour emoji (no effect)' : null);
     if (r.ff && x.ff) chk('text.font', r.ff.toLowerCase(), x.ff.toLowerCase(), emoji ? 'font on a colour emoji' : null);
@@ -87,7 +152,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     chk(kind, Math.round(ex0) + 'px' + (ctr ? ' (centre)' : ''), Math.round(ex1) + 'px' + (ctr ? ' (centre)' : ''), Math.abs(ex0 - ex1) > 2 ? null : 'within 2 px');
     if (!bo && !bu) continue;
     const brole = bu ? roleOf(bu, iu.rows) : role;
-    const bchk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(brole, prop, ov, uv, el, noise);
+    const bchk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(brole, prop, ov, uv, el, noise, L(bu ?? x));
     if (!bo || !bu) {
       const invisible = (b: InvRow | null, pg?: string) => !b || (!(b.b && nb(b.b) !== 'none') && shAlpha(b.sh) < 0.05 && (!b.bg || dE(b.bg, pg) < 2.3) && !b.bgi);
       bchk('box.presence', bo ? `${bo.bg || ''} ${bo.box[2]}x${bo.box[3]}` : 'no box', bu ? `${bu.bg || ''} ${bu.box[2]}x${bu.box[3]}` : 'no box', invisible(bo, pageBg(io)) && invisible(bu, pageBg(iu)) ? 'box has no visible edge (fill = page, no border/shadow)' : null);
@@ -104,17 +169,17 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     bchk('box.padding', bo.pad || '0', bu.pad || '0', null);
     const fp = (inv: Inv, b: InvRow) => inv.rows.filter(z => z.pseudo && z.box.join() === b.box.join()).map(q => `${q.tag.split(':').pop()} ${q.w}x${q.h} ${q.bg || ''} ${nb(q.b) !== 'none' ? q.b : ''} ${q.br || ''}`.replace(/\s+/g, ' ').trim()).join(' + ') || 'none';
     const ans = /(choice|multi|picture-answers|yes-no)/.test(brole.part); const pel = ans ? 'answer tick/circle' : 'decoration';
-    add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el);
+    add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el, null, L(bu));
   }
   const ms = matched.slice().sort((a, b) => a[0].box[1] - b[0].box[1]); let pv: [InvRow, InvRow] | null = null;
   for (const [r, x] of ms) {
     if (pv) {
       const go = r.box[1] - pv[0].box[1]; const bo0 = r.box[1] - (pv[0].box[1] + pv[0].box[3]), bu0 = x.box[1] - (pv[1].box[1] + pv[1].box[3]);
-      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', r.t!.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px'); }
+      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', r.t!.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px', L(x)); }
     }
     pv = [r, x];
   }
-  if (ms.length) { const [r, x] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', r.t!.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px'); }
+  if (ms.length) { const [r, x] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', r.t!.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px', L(x)); }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
   const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
   for (const a of po) {
@@ -122,12 +187,12 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     for (const b of pu) { if (usedP.has(b)) continue; const d = Math.hypot(b.box[0] + b.box[2] / 2 - ca[0], b.box[1] + b.box[3] / 2 - ca[1]); if (d < bd) { bd = d; best = b; } }
     if (!best || bd > 80) { add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag); continue; }
     usedP.add(best); const role = roleOf(best, iu.rows); const el = (a.src || a.tag) + '↔' + (best.src || best.tag);
-    add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px');
+    add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px', L(best));
     const ra = radN(a.br), rb = radN(best.br);
-    add(role, 'picture.corners', a.br || '0', best.br || '0', el, ra === rb ? 'same radius' : ra >= a.box[2] / 2 && rb >= best.box[2] / 2 ? 'both fully round' : null);
-    if (a.tag === 'img' && best.tag === 'img') add(role, 'picture.fit', a.fit, best.fit, el, (a.fit || '') !== (best.fit || '') ? null : 'same fit');
+    add(role, 'picture.corners', a.br || '0', best.br || '0', el, ra === rb ? 'same radius' : ra >= a.box[2] / 2 && rb >= best.box[2] / 2 ? 'both fully round' : null, L(best));
+    if (a.tag === 'img' && best.tag === 'img') add(role, 'picture.fit', a.fit, best.fit, el, (a.fit || '') !== (best.fit || '') ? null : 'same fit', L(best));
   }
-  for (const b of pu) if (!usedP.has(b)) add(PIC, 'picture.only-in-ours', '—', `${b.tag} ${b.box[2]}x${b.box[3]} ${b.src || ''}`, b.src || b.tag);
+  for (const b of pu) if (!usedP.has(b)) add(PIC, 'picture.only-in-ours', '—', `${b.tag} ${b.box[2]}x${b.box[3]} ${b.src || ''}`, b.src || b.tag, null, L(b));
   const fx = (inv: Inv) => inv.rows.filter(r => !r.pseudo && r.pos && /fixed|sticky/.test(r.pos) && r.box[3] > 8 && r.box[3] < inv.ih * 0.9).map(r => r.pos!.split(' ')[0] + ' ' + ((r.box[1] - (inv.sy || 0)) < 200 ? 'top' : 'bottom') + ' h' + r.box[3]).sort().join('; ');
   add({ part: 'theme-header', el: 'pinned rows', key: 'theme-header › pinned rows' }, 'pinned.layers', fx(io) || 'none', fx(iu) || 'none', 'pinned');
   return matched;
@@ -152,7 +217,7 @@ function motionDiff(o: CaptureCard, u: CaptureCard, matched: [InvRow, InvRow][],
   for (const [r, x] of matched) {
     const a = mo[norm(r.t)], b = mu[norm(x.t)]; if (!a && !b) continue;
     const same = a && b && Math.abs(a.start - b.start) <= 150 && Math.abs((a.stop - a.start) - (b.stop - b.start)) <= 200 && Math.abs(a.dy - b.dy) <= 6 && Math.abs(a.dx - b.dx) <= 6 && Math.sign(Math.round(a.dop * 5)) === Math.sign(Math.round(b.dop * 5));
-    add(roleOf(x, iu.rows), 'motion.enter', mdesc(a), mdesc(b), r.t!.slice(0, 30), same ? 'within motion tolerance' : null);
+    add(roleOf(x, iu.rows), 'motion.enter', mdesc(a), mdesc(b), r.t!.slice(0, 30), same ? 'within motion tolerance' : null, locIn(iu, x));
   }
 }
 
@@ -165,7 +230,7 @@ function lookAt(inv: Inv, text: string, W: number) {
   return { text: r.c, weight: r.fw, fill: b ? (b.bg || 'none') + (b.bgi ? ' ' + b.bgi.slice(0, 40) : '') : 'no box', border: b ? nb(b.b) : 'none', shadow: b ? ns(b.sh) : 'none', tf: b && b.tf || '', marks: ps || 'none', row: r, boxRow: b };
 }
 const esc = (s: string) => s.replace(/[.*+?()[\]{}|^$\\]/g, '\\$&');
-function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null) => void) {
+function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => void) {
   const pk = (c: CaptureCard) => {
     const p = c.picks && c.picks[0]; if (!p || !/^click |^option /.test(p.what)) return null;
     const t = p.what.replace(/^(click|option) /, '').replace(/\\s\*|\\s\+/g, ' ').replace(/[\^$\\]/g, '').split(/\n|\|/)[0]!.trim();
@@ -175,8 +240,9 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
   };
   const po = pk(o), pu = pk(u);
   if (po && pu && po.after && pu.after) {
-    const role = roleOf(pu.after.boxRow || pu.after.row, (u.picks![0]!.inv || u.picks![0]!.inv150)!.rows);
-    for (const k of LOOKKEYS) add(role, 'state.picked.' + k, po.after[k], pu.after[k], po.t.slice(0, 30), 'picked', (k === 'fill' || k === 'text') && dE(po.after[k], pu.after[k]) < 2.3 ? 'colour difference below 2.3 dE' : null);
+    const pinv = (u.picks![0]!.inv || u.picks![0]!.inv150)!;
+    const role = roleOf(pu.after.boxRow || pu.after.row, pinv.rows); const at = locIn(pinv, pu.after.boxRow || pu.after.row);
+    for (const k of LOOKKEYS) add(role, 'state.picked.' + k, po.after[k], pu.after[k], po.t.slice(0, 30), 'picked', (k === 'fill' || k === 'text') && dE(po.after[k], pu.after[k]) < 2.3 ? 'colour difference below 2.3 dE' : null, at);
   }
   const big = (rows: InvRow[]) => rows.filter(z => !z.pseudo).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
   const HK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['text', z => z.c || ''], ['tf', z => z.tf || ''], ['op', z => String(z.op)]];
@@ -186,7 +252,7 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
     const a = ho.find(x => x.k === k), b = hu.find(x => x.k === k); if (!a || !b) continue;
     const f = (x: typeof a) => x.delta ? Object.entries(x.delta).map(e => e.join(': ')).join('; ') || 'no change' : 'n/a';
     const role = b.row ? roleOf(b.row, (u.inv || u.inv400)!.rows) : { key: k, part: '?', el: k };
-    add(role, 'state.hover', f(a), f(b), k, 'hover');
+    add(role, 'state.hover', f(a), f(b), k, 'hover', null, locIn((u.inv || u.inv400)!, b.row));
   }
   const er = (c: CaptureCard, inv: Inv) => {
     if (!c.err) return null; if (c.err.accepted) return { accepted: true } as const; const t = c.err.submit || c.err.typed; if (!t || !t.inv) return { none: true } as const;
@@ -197,22 +263,25 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
   };
   const ef = (e: ReturnType<typeof er>) => !e ? 'not tried' : 'accepted' in e ? 'value accepted (no error)' : 'none' in e ? 'no capture' : `${e.buttonOff ? 'button off; ' : ''}${e.msg.length ? 'message ' + e.msg.map(m => `"${m.t.slice(0, 30)}" ${m.c} ${m.fs}`).join(' + ') : 'no message'}${e.inputBorder && e.inputBorder.split(' → ')[0] !== e.inputBorder.split(' → ')[1] ? '; input border ' + e.inputBorder : ''}`;
   const eo = er(o, io), eu = er(u, iu);
-  if (eo && eu) add({ key: 'part-number › input', part: 'part-number', el: 'input' }, 'state.error', ef(eo), ef(eu), 'invalid value', 'error');
-  const off = (inv: Inv) => { const b = inv.rows.find(z => !z.pseudo && z.dis && /button/.test(z.tag)); return b ? `${b.bg || 'none'} text ${b.c || ''} op ${b.op}` : null; };
+  if (eo && eu) add({ key: 'part-number › input', part: 'part-number', el: 'input' }, 'state.error', ef(eo), ef(eu), 'invalid value', 'error', null, locIn(iu, iu.rows.find(z => z.tag === 'input')));
+  const offRow = (inv: Inv) => inv.rows.find(z => !z.pseudo && z.dis && /button/.test(z.tag));
+  const off = (inv: Inv) => { const b = offRow(inv); return b ? `${b.bg || 'none'} text ${b.c || ''} op ${b.op}` : null; };
   const oo = off(io), ou = off(iu);
-  if (oo && ou) add({ key: 'part-button › button', part: 'part-button', el: 'button' }, 'state.off', oo, ou, 'button', 'off');
+  if (oo && ou) add({ key: 'part-button › button', part: 'part-button', el: 'button' }, 'state.off', oo, ou, 'button', 'off', null, locIn(iu, offRow(iu)));
 }
 
 /** Every compared look property of one paired card (original `o`, ours `u`) at screen width `width`. */
 export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsRow[] {
   const io = o.inv || o.inv400, iu = u.inv || u.inv400; if (!io || !iu) return [];
   const rows: ObsRow[] = [];
-  const put = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null) => {
+  const put = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => {
     const r: ObsRow = { funnel: '', width, origCard: o.n, oursCard: u.n, part: role.part, el: role.el, role: role.key, prop, orig: String(ov), ours: String(uv), item, state };
-    if (noise && r.orig !== r.ours) r.noise = noise; rows.push(r);
+    if (noise && r.orig !== r.ours) r.noise = noise;
+    if (at?.section) { r.section = at.section; if (at.partType) { r.partType = at.partType; r.partIndex = at.partIndex; } }
+    rows.push(r);
   };
-  const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise) => put(role, prop, ov, uv, item, 'settled', noise));
-  motionDiff(o, u, matched, iu, (role, prop, ov, uv, item, noise) => put(role, prop, ov, uv, item, 'enter', noise));
+  const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'settled', noise, at));
+  motionDiff(o, u, matched, iu, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'enter', noise, at));
   states(o, u, io, iu, width, put);
   const ms = (c: CaptureCard) => c.autoLeftMs ? c.autoLeftMs + 'ms' : 'waits for tap';
   put({ key: 'section-settings › timing', part: 'section-settings', el: 'timing' }, 'timing.auto-advance', ms(o), ms(u), 'card', 'timing', Math.abs((o.autoLeftMs || 0) - (u.autoLeftMs || 0)) > 300 ? null : 'within 300 ms');

@@ -10,12 +10,16 @@
 //   5. Stop dropping content / follow-on rows (only-in-*, pos.x.*,
 //      part "content")                                                 -> test 5 red.
 //   6. Emit a card-level exception when the card's elements disagree  -> test 1 red.
+//   7. (a5) Adapter emits a key not in the shape (skip its shape check)
+//      -> validateProposalV1 issues != []                              -> test 6 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
+import { toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
-import type { Observation } from "../src/admin/leadgen/looks-copy/types";
+import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
+import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
 
 function row(o: Partial<Observation>): Observation {
   return {
@@ -174,5 +178,78 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       rules: [{ role: "part-x › title", prop: "type.size", value: "14px", width: "all", cards: 3, covered: 3, of: 3 }],
       exceptions: [],
     });
+  });
+
+  it("6. every emitted key exists in the look shape", () => {
+    // A mini shape in the same JSON form as look-shape.v1.json; it has no text.letter_spacing on purpose.
+    const shape: LookShape = {
+      values: {
+        "text.size": { px: [6, 200] },
+        "text.colour": "colour",
+        "box.fill.colour": "colour",
+        "box.corners.all": { px: [0, 999] },
+        "place.above": { px: [-400, 400] },
+        "place.above_after.<role>": { px: [-400, 400] },
+      },
+      states: { names: ["picked"], values: { fill: "colour" } },
+      motion: { phases: ["in"], values: { type: { enum: ["none", "fade", "slide"] }, distance: { px: [-400, 400] }, delay_ms: { int: [0, 10000] }, duration_ms: { int: [0, 5000] } } },
+      roles: [{ id: "headline" }, { id: "answer_card" }, { id: "answer_text" }],
+      desktop: { suffix: "@desktop" },
+      colour_roles: ["brand_primary"],
+    };
+    const at = (s: string, i: number) => ({ section: s, partType: "part-demo", partIndex: i });
+    const rows: Observation[] = [];
+    for (const w of [390, 1280])
+      for (const c of ["c01", "c02", "c03", "c04"]) {
+        const odd = c === "c04" && w === 390;
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-h › headline", prop: "text.size", orig: odd ? "20px" : w === 390 ? "24px" : "32px", ...(c === "c04" ? at("s-4", 0) : {}) }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-h › headline", prop: "text.letter-spacing", orig: "0.5px" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text", prop: "box.fill", orig: "#ffffff" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text", prop: "text.colour", orig: c === "c03" ? "#222222" : "#111111" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text (below headline)", prop: "space.above", orig: "16px" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text (below answer card+text)", prop: "space.above", orig: "8px" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text", prop: "state.picked.fill", orig: "#ff0000@0.5", state: "picked" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card+text", prop: "motion.enter", orig: "fade-in slide 16px 0→400ms" }));
+      }
+    const p = propose(rows, allVisible);
+    const v1 = toV1(p, rows, { funnel: "f-demo", shape });
+
+    expect(validateProposalV1(v1, shape)).toEqual([]);
+    expect(v1.theme).toEqual({
+      answer_card: {
+        "box.fill.colour": "#FFFFFF",
+        "motion.in.delay_ms": 0, "motion.in.distance": 16, "motion.in.duration_ms": 400, "motion.in.type": "slide",
+        "place.above_after.answer_card": 8,
+        "place.above_after.headline": 16,
+        "state.picked.fill": "#FF000080",
+      },
+      answer_text: { "text.colour": "#111111" },
+      headline: { "text.size": 24, "text.size@desktop": 32 },
+    });
+    // c04's phone exception becomes a part look; its desktop target (the 32px rule) differs, so key@desktop too.
+    expect(v1.parts).toEqual([
+      { card: "c04", section: "s-4", partType: "part-demo", partIndex: 0, role: "headline", key: "text.size", value: 20 },
+      { card: "c04", section: "s-4", partType: "part-demo", partIndex: 0, role: "headline", key: "text.size@desktop", value: 32 },
+    ]);
+    // A measured prop whose key the shape lacks -> unmapped, never in theme; an exception with no located part -> unmapped.
+    expect(v1.unmapped).toEqual([
+      { role: "part-a › answer card+text", prop: "text.colour", value: "#222222", where: "exception", reason: "part not located", n: 2 },
+      { role: "part-h › headline", prop: "text.letter-spacing", value: "0.5px", where: "rule", reason: "key not in shape: text.letter_spacing", n: 1 },
+    ]);
+    expect(v1.counts).toEqual({ rules: 9, exceptions: 3, themeKeys: 11, partKeys: 2, unmapped: 3 });
+
+    // Same rows in another order -> byte-identical; filters keep only what was asked.
+    expect(stableStringify(toV1(propose([...rows].reverse(), allVisible), [...rows].reverse(), { funnel: "f-demo", shape }))).toBe(stableStringify(v1));
+    const only = toV1(p, rows, { funnel: "f-demo", shape, roles: ["headline"], rulesOnly: true });
+    expect(Object.keys(only.theme)).toEqual(["headline"]);
+    expect(only.parts).toEqual([]);
+
+    // The validator itself refuses keys, roles and values outside the shape.
+    const bad = { ...v1, theme: { ...v1.theme, headline: { "text.letter_spacing": 1, "text.size": 3 }, dyn: { "text.size": 12 } } };
+    expect(validateProposalV1(bad, shape)).toEqual([
+      "theme: key not in shape: text.letter_spacing",
+      'theme: headline.text.size = 3: not whole pixels in range',
+      "theme: forbidden role name: dyn",
+    ]);
   });
 });

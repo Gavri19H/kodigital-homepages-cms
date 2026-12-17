@@ -88,4 +88,8 @@ export interface ObsRow {
   item: string;
   state: string;
   noise?: string;
+  /** Where our element is stored (absent on frame elements): section id, part type, 0-based index of the part among same-type parts of the section in DOM order. */
+  section?: string;
+  partType?: string;
+  partIndex?: number;
 }

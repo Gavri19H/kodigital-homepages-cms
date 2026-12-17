@@ -1,0 +1,273 @@
+// Pure adapter (no fs, no DOM; Worker-safe): a measured proposal -> look-shape v1 stored keys and values.
+// Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
+import { lookIssue } from "./proposal-schema";
+import type { Exception, LookShape, LookValue, Observation, PartLook, Proposal, ProposalV1, Rule, Unmapped } from "./types";
+
+type Pairs = [string, LookValue][];
+/** Converts one measured value to stored (key, value) pairs, or returns why it cannot. */
+type Conv = (v: string) => Pairs | string;
+
+// ---- value readers (formats written by the measurement capture) ----
+const PX = /^(-?\d+(?:\.\d+)?)px$/;
+const px = (v: string): number | null => { const m = PX.exec(v); return m ? Math.round(Number(m[1])) : v === "0" ? 0 : null; };
+/** "#rrggbb", "#rrggbb@0.5" (alpha) or "none" (no paint) -> "#RRGGBB[AA]". */
+function colour(v: string): string | null {
+  if (v === "none") return "#00000000";
+  const m = /^#([0-9a-f]{6})(?:@([0-9.]+))?$/i.exec(v);
+  if (!m) return null;
+  const a = m[2] === undefined ? "" : Math.round(Number(m[2]) * 255).toString(16).padStart(2, "0");
+  return `#${m[1]}${a}`.toUpperCase();
+}
+const one = (key: string, x: LookValue | null, why: string): Pairs | string => (x === null ? why : [[key, x]]);
+const pick = (key: string, map: Record<string, LookValue>, why: string): Conv => (v) => one(key, map[v] ?? null, why);
+
+/** "1/1/1/1 solid #DDDDDD" (one width, one colour) -> width, style, colour. */
+function border(v: string): { width: number; style: string; colour: string } | string {
+  const m = /^([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+) (\S+) (\S+)$/.exec(v);
+  const c = m ? colour(m[6] ?? "") : null;
+  if (!m || !c || new Set(m.slice(1, 5)).size > 1) return "border differs by side";
+  return { width: Math.round(Number(m[1])), style: m[5] ?? "", colour: c };
+}
+/** "#000000@0.1 0px 4px 12px 0px" (one outer shadow) -> parts. */
+function shadow(v: string): { x: number; y: number; blur: number; spread: number; colour: string } | string {
+  if (v === "none") return { x: 0, y: 0, blur: 0, spread: 0, colour: "#00000000" };
+  const m = /^(\S+) (-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px (-?[\d.]+)px$/.exec(v);
+  const c = m ? colour(m[1] ?? "") : null;
+  if (!m || !c) return "inset, layered or cut-off shadow";
+  const [x, y, blur, spread] = m.slice(2, 6).map((n) => Math.round(Number(n))) as [number, number, number, number];
+  return { x, y, blur, spread, colour: c };
+}
+/** "12px" | "50%" | "12px/0px/12px/0px" (distinct values only) -> corner keys. */
+const corners: Conv = (v) => {
+  const n = v.split("/").map((s) => (/%$/.test(s) ? (parseFloat(s) >= 50 ? 999 : null) : px(s))).map((x) => (x !== null && x >= 999 ? 999 : x));
+  if (n.some((x) => x === null)) return "percent or oval corners";
+  if (n.length === 1) return [["box.corners.all", n[0] as number]];
+  if (n.length === 4) return (["tl", "tr", "br", "bl"] as const).map((k, i) => [`box.corners.${k}`, n[i] as number]);
+  return "corners differ but the measure kept only the distinct values";
+};
+const pad: Conv = (v) => {
+  const n = v === "0" ? [0, 0, 0, 0] : v.split("/").map(Number);
+  if (n.length !== 4 || n.some((x) => !Number.isFinite(x))) return "padding not t/r/b/l";
+  return (["top", "right", "bottom", "left"] as const).map((k, i) => [`box.pad.${k}`, Math.round(n[i] as number)]);
+};
+const sizePx = (key: string): Conv => (v) => { const n = px(v); return one(key, n === null ? null : `${n}px`, "not a pixel size"); };
+const pxKey = (key: string): Conv => (v) => one(key, px(v), "not a pixel size");
+const colourKey = (key: string): Conv => (v) => one(key, colour(v), "gradient or picture, not one colour");
+function motionIn(v: string): Pairs | string {
+  if (v === "no movement") return [["motion.in.type", "none"]];
+  const m = /^(fade-in |fade-out )?(slide (-?\d+)px )?(sideways -?\d+px )?(\d+)→(\d+)ms$/.exec(v);
+  if (!m) return "motion not readable";
+  if (m[1] === "fade-out " || m[4]) return "fade-out or sideways entry has no v1 value";
+  const start = Number(m[5]), stop = Number(m[6]);
+  const out: Pairs = [["motion.in.type", m[2] ? "slide" : m[1] ? "fade" : "none"]];
+  if (m[2]) out.push(["motion.in.distance", Number(m[3])]);
+  out.push(["motion.in.delay_ms", start], ["motion.in.duration_ms", stop - start]);
+  return out;
+}
+
+/** The one mapping table. roles: measured element -> v1 role ([box role, text role] when one element is both; {prop: role} for page/column).
+ *  props: measured property -> stored keys. `desktop` = the value only exists on wide pages, so it is always stored as key@desktop. */
+export const TABLE: {
+  roles: Record<string, string | [string, string] | Record<string, string>>;
+  props: Record<string, { conv: Conv; desktop?: true }>;
+} = {
+  roles: {
+    headline: "headline", "sub-line": "sub_line", "body text": "body_text", "helper text": "helper_text", "legal text": "legal_text",
+    highlight: "highlight", "highlight number": "big_number", chip: "chip",
+    "answer card": "answer_card", "answer card+text": ["answer_card", "answer_text"], "answer text": "answer_text",
+    "answer icon/picture": "answer_picture", "answer tick/circle": "answer_tick",
+    button: "button", "button+text": ["button", "button_text"], "button text": "button_text",
+    input: "input", "unit switch": "unit_switch", "input label": "field_label", "question label": "field_label",
+    "info card": "info_card", "info card text": "info_card_text", "group box": "group_box", picture: "picture",
+    "chart/scale/tab label": "chart_label", "chart drawing": "chart_drawing", "review card": "review_card", "review text": "review_text",
+    "progress row": "progress_row", "progress label": "progress_row", "header row": "header_row", "header text": "header_row",
+    "page/column": { "page.bg": "page", "column.box": "column" }, "pinned rows": "pinned_bar",
+  },
+  props: {
+    "text.size": { conv: pxKey("text.size") },
+    "text.weight": { conv: (v) => one("text.weight", /^\d+$/.test(v) ? Number(v) : null, "weight not a number") },
+    "text.font": { conv: (v) => one("text.font", v.trim() || null, "no font") },
+    "text.colour": { conv: colourKey("text.colour") },
+    "text.letter-spacing": { conv: (v) => { const n = v === "normal" ? 0 : PX.test(v) ? parseFloat(v) : null; return one("text.letter_spacing", n === null ? null : Math.round(n * 10) / 10, "not a pixel spacing"); } },
+    "text.line-height": { conv: (v) => { const n = px(v); return one("text.line_height", n === null ? null : `${n}px`, "\"normal\" line height has no v1 value"); } },
+    "text.case": { conv: pick("text.case", { uppercase: "upper", lowercase: "lower", capitalize: "title", none: "none" }, "case not in the list") },
+    "text.align": { conv: pick("text.align", { left: "left", center: "center", right: "right", justify: "justify" }, "alignment not in the list") },
+    "text.italic": { conv: pick("text.italic", { italic: true, oblique: true, normal: false }, "style not italic/normal") },
+    "text.decoration": { conv: pick("text.decoration", { none: "none", underline: "underline", "line-through": "strike" }, "decoration not in the list") },
+    "box.fill": { conv: colourKey("box.fill.colour") },
+    "box.border": { conv: (v) => { if (v === "none") return [["box.border.style", "none"]]; const b = border(v); return typeof b === "string" ? b : [["box.border.width", b.width], ["box.border.style", b.style], ["box.border.colour", b.colour]]; } },
+    "box.corners": { conv: corners },
+    "picture.corners": { conv: corners },
+    "box.shadow": { conv: (v) => { const s = shadow(v); return typeof s === "string" ? s : [["box.shadow.x", s.x], ["box.shadow.y", s.y], ["box.shadow.blur", s.blur], ["box.shadow.spread", s.spread], ["box.shadow.colour", s.colour]]; } },
+    "box.padding": { conv: pad },
+    "box.width": { conv: sizePx("size.width") },
+    "box.height": { conv: sizePx("size.height") },
+    "picture.size": { conv: (v) => { const m = /^(\d+)x(\d+)$/.exec(v); return m ? [["size.width", `${m[1]}px`], ["size.height", `${m[2]}px`]] : "size not WxH"; } },
+    "space.above": { conv: pxKey("place.above") },
+    "space.first-top": { conv: () => "distance from the page top, not a gap (follows from the gaps above it)" },
+    "page.bg": { conv: colourKey("box.fill.colour") },
+    "column.box": { desktop: true, conv: (v) => { const m = /^(\d+)px wide at x-?\d+ (\S+)/.exec(v); const c = m ? colour(m[2] ?? "") : null; return m ? [["size.max_width", Number(m[1])], ...(c ? ([["box.fill.colour", c]] as Pairs) : [])] : "no column box"; } },
+    "state.picked.fill": { conv: colourKey("state.picked.fill") },
+    "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
+    "state.picked.shadow": { conv: (v) => { if (v === "none") return [["state.picked.shadow", "none"]]; const s = shadow(v); return typeof s === "string" ? s : [["state.picked.shadow", s]]; } },
+    "state.picked.text": { conv: colourKey("state.picked.text_colour") },
+    "motion.enter": { conv: motionIn },
+  },
+};
+
+const AFTER = "space.above_after.";
+const BELOW = / \(below (.+)\)$/;
+const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+const same = (a: LookValue | undefined, b: LookValue | undefined) => JSON.stringify(a) === JSON.stringify(b);
+const elOf = (role: string) => role.replace(BELOW, "").split(" › ").slice(1).join(" › ");
+
+/** v1 role of a measured element for one property (undefined = no v1 role). */
+function v1Role(el: string, prop: string): string | undefined {
+  const r = TABLE.roles[el];
+  if (typeof r === "string" || r === undefined) return r;
+  if (Array.isArray(r)) return prop.startsWith("text.") ? r[1] : r[0];
+  return r[prop];
+}
+
+/** (v1 role, stored pairs, desktop-only) for one measured (role, prop, value), or why not. */
+function convert(role: string, prop: string, value: string, shape: LookShape): { role: string; pairs: Pairs; desktop: boolean } | string {
+  const el = elOf(role);
+  const v1 = v1Role(el, prop);
+  if (!v1) return `no v1 role for "${el}"`;
+  if (!shape.roles.some((r) => r.id === v1)) return "role not in shape";
+  if (prop.startsWith(AFTER)) {
+    const before = v1Role(prop.slice(AFTER.length), "space.above");
+    const n = px(value);
+    if (!before) return `no v1 role for preceding "${prop.slice(AFTER.length)}"`;
+    return n === null ? "not a pixel size" : { role: v1, pairs: [[`place.above_after.${before}`, n]], desktop: false };
+  }
+  const row = TABLE.props[prop];
+  if (!row) return "no v1 key for this property";
+  const pairs = row.conv(value);
+  return typeof pairs === "string" ? pairs : { role: v1, pairs, desktop: !!row.desktop };
+}
+
+type Loc = { section: string; partType: string; partIndex: number };
+type Slot = { base: Omit<PartLook, "value">; phone?: LookValue; desk?: LookValue; src: Exception };
+
+export function toV1(
+  p: Proposal,
+  obs: Observation[],
+  o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean },
+): ProposalV1 {
+  const { shape } = o;
+  const suffix = shape.desktop.suffix;
+  const keepRole = (r: string | undefined) => !o.roles || (r !== undefined && o.roles.includes(r));
+  const unm = new Map<string, Unmapped>();
+  const miss = (x: Rule | Exception, where: Unmapped["where"], reason: string, v1?: string) => {
+    if (o.roles && !keepRole(v1)) return;
+    const k = [x.role, x.prop, x.value, where, reason].join("\u0000");
+    const u = unm.get(k);
+    if (u) u.n += 1;
+    else unm.set(k, { role: x.role, prop: x.prop, value: x.value, where, reason, n: 1 });
+  };
+  /** Converted pairs that pass the shape; the rest go to unmapped. */
+  const good = (x: Rule | Exception, where: Unmapped["where"]) => {
+    const c = convert(x.role, x.prop, x.value, shape);
+    if (typeof c === "string") return miss(x, where, c, v1Role(elOf(x.role), x.prop)), null;
+    if (!keepRole(c.role)) return null;
+    const pairs = c.pairs.filter(([k, v]) => { const i = lookIssue(c.role, k, v, shape); return i ? (miss(x, where, i, c.role), false) : true; });
+    return { ...c, pairs };
+  };
+
+  // Theme: one key per rule; "desktop" rules (and desktop-only props) get the suffix.
+  // Two measured roles can land on one v1 key: the rule that covers more rows wins, the other goes to unmapped.
+  const theme: Record<string, Record<string, LookValue>> = {};
+  const rules = [...p.rules].sort((a, b) => b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
+  for (const r of rules) {
+    const c = good(r, "rule");
+    if (!c) continue;
+    for (const [k, v] of c.pairs) {
+      const key = r.width === "desktop" || c.desktop ? k + suffix : k;
+      const t = (theme[c.role] ??= {});
+      if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
+      else t[key] = v;
+    }
+  }
+
+  // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
+  const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
+  const phoneW = widths[0];
+  const deskW = widths.length > 1 ? widths[widths.length - 1] : undefined;
+  const byCard = new Map<string, Observation[]>();
+  for (const x of obs) {
+    const k = `${x.origCard}\u0000${x.width}`;
+    byCard.set(k, [...(byCard.get(k) ?? []), x]);
+  }
+  const locate = (e: Exception): Loc[] => {
+    const after = e.prop.startsWith(AFTER) ? e.prop.slice(AFTER.length) : null;
+    const locs = new Map<string, Loc>();
+    for (const x of byCard.get(`${e.card}\u0000${e.width}`) ?? []) {
+      const kind = BELOW.exec(x.role)?.[1] ?? "none";
+      const propOk = after !== null ? x.prop === "space.above" && kind === after : x.prop === e.prop;
+      if (!propOk || x.role.replace(BELOW, "") !== e.role || x.orig !== e.value) continue;
+      if (e.item !== undefined && (x.item ?? x.el) !== e.item) continue;
+      if (x.section === undefined || x.partType === undefined || x.partIndex === undefined) continue;
+      locs.set(`${x.section}\u0000${x.partType}\u0000${x.partIndex}`, { section: x.section, partType: x.partType, partIndex: x.partIndex });
+    }
+    return [...locs.values()];
+  };
+  const slots = new Map<string, Slot>();
+  const exceptions = o.rulesOnly ? [] : p.exceptions.filter((e) => !o.cards || o.cards.includes(e.card));
+  exceptions.sort((a, b) => a.width - b.width || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.card, b.card) || cmp(a.item ?? "", b.item ?? ""));
+  for (const e of exceptions) {
+    const at = e.width === phoneW ? "phone" : e.width === deskW ? "desk" : null;
+    if (!at) { miss(e, "exception", "width is neither phone nor desktop", v1Role(elOf(e.role), e.prop)); continue; }
+    const c = good(e, "exception");
+    if (!c || !c.pairs.length) continue;
+    const locs = locate(e);
+    if (!locs.length) { miss(e, "exception", "part not located", c.role); continue; }
+    for (const loc of locs)
+      for (const [k, v] of c.pairs) {
+        const key = c.desktop ? k + suffix : k;
+        const id = [loc.section, loc.partType, loc.partIndex, c.role, key, e.item ?? ""].join("\u0000");
+        const s: Slot = slots.get(id) ?? { base: { card: e.card, ...loc, role: c.role, key, ...(e.item !== undefined ? { item: e.item } : {}) }, src: e };
+        slots.set(id, s);
+        const slot = c.desktop ? "desk" : at;
+        if (s[slot] !== undefined && !same(s[slot], v)) miss(e, "exception", `${c.role}.${key} already set on this part`, c.role);
+        else s[slot] = v;
+      }
+  }
+  /** What the theme gives this part on desktop: the desktop rule, else the "all" rule. */
+  const deskTarget = (s: Slot): LookValue | undefined => {
+    const r = p.rules.find((x) => x.role === s.src.role && x.prop === s.src.prop && x.width === "desktop") ??
+      p.rules.find((x) => x.role === s.src.role && x.prop === s.src.prop && x.width === "all");
+    const c = r && convert(r.role, r.prop, r.value, shape);
+    return c && typeof c !== "string" ? c.pairs.find(([k]) => k === s.base.key)?.[1] : undefined;
+  };
+  const parts: PartLook[] = [];
+  for (const s of slots.values()) {
+    const { base, phone, desk } = s;
+    const desktopOnly = base.key.endsWith(suffix);
+    const d = desk ?? (phone !== undefined && deskW !== undefined && !desktopOnly ? deskTarget(s) : undefined);
+    if (phone !== undefined) parts.push({ ...base, value: phone });
+    if (d !== undefined && !same(d, phone)) parts.push({ ...base, key: desktopOnly ? base.key : base.key + suffix, value: d });
+  }
+  parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
+
+  const sortedTheme: ProposalV1["theme"] = {};
+  for (const r of Object.keys(theme).sort(cmp)) {
+    const keys = theme[r] ?? {};
+    sortedTheme[r] = Object.fromEntries(Object.keys(keys).sort(cmp).map((k) => [k, keys[k] as LookValue]));
+  }
+  const unmapped = [...unm.values()].sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.where, b.where) || cmp(a.value, b.value) || cmp(a.reason, b.reason));
+  return {
+    version: 1,
+    funnel: o.funnel,
+    theme: sortedTheme,
+    parts,
+    unmapped,
+    counts: {
+      rules: rules.length,
+      exceptions: exceptions.length,
+      themeKeys: Object.values(sortedTheme).reduce((n, k) => n + Object.keys(k).length, 0),
+      partKeys: parts.length,
+      unmapped: unmapped.reduce((n, u) => n + u.n, 0),
+    },
+  };
+}
