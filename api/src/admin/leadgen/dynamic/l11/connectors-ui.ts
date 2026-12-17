@@ -530,6 +530,46 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     });
   }
 
+  var answerLabels = {
+    accepted: 'Accepted', refused: 'Refused', retrying: 'Will retry', not_sent: 'Not sent',
+    browser_sent: 'Sent from browser', browser_failed: 'Browser failed'
+  };
+  var sendLogView = 0;
+
+  // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
+  function sendLog(parent, connector) {
+    var view = sendLogView;
+    var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
+    fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors/' + encodeURIComponent(connector.id) + '/sends', {
+      credentials: 'same-origin'
+    }).then(function (response) {
+      if (!response.ok) throw new Error('sends');
+      return response.json();
+    }).then(function (rows) { return { rows: rows }; }, function () { return { failed: true }; }).then(function (result) {
+      if (view !== sendLogView) return;
+      var wrap = element(parent, 'div');
+      wrap.setAttribute('style', 'overflow-x:auto');
+      var table = element(wrap, 'table', 'table');
+      element(table, 'caption', '', 'Last 50 sends');
+      var head = element(element(table, 'thead'), 'tr');
+      ['Time (UTC)', 'Moment', 'Event', 'Answer', 'Reason', 'Test'].forEach(function (name) {
+        element(head, 'th', '', name).setAttribute('scope', 'col');
+      });
+      var body = element(table, 'tbody');
+      var rows = result.rows || [];
+      if (!rows.length) {
+        element(element(body, 'tr'), 'td', 'form-help', result.failed ? 'Could not load the sends.' : 'No sends yet.').setAttribute('colspan', '6');
+        return;
+      }
+      rows.forEach(function (row) {
+        var tr = element(body, 'tr');
+        var answer = row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
+        [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), momentLabels[row.moment] || '', row.event,
+          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text) { element(tr, 'td', '', text); });
+      });
+    });
+  }
+
   function edit(draft, choice, isNew) {
     fields.textContent = '';
     editorStatus.textContent = '';
@@ -649,6 +689,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); }, keys.refresh);
       else closeDialog(editor);
     };
+    sendLogView++;
+    if (!isNew) sendLog(fields, draft);
     openDialog(editor);
     name.focus();
   }
