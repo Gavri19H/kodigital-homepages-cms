@@ -412,22 +412,29 @@ async function ensureAuction(quoteId: number): Promise<{ id: number }> {
     `${LG}/auctions?quote=${quoteId}`,
   );
   const existing = list.items.find((a) => a.auction_name === AUCTION_NAME);
-  if (existing !== undefined) return { id: existing.id };
-  const created = await call<{ id: number }>("POST", `${LG}/auctions`, {
-    auction_name: AUCTION_NAME,
-    quote_id: quoteId,
-    auction_type: "dynamic",
-    winner_logic: "highest_bid",
-    floor_type: "percentage_of_max",
-    floor_value: 10,
-    multi_offer: "enabled",
-    banner_slots_count: 5,
-    max_carriers_per_offer: 3,
-    max_total_carriers: 10,
-    timeout_ms: 2500,
-    status: "active",
+  const id = existing !== undefined
+    ? existing.id
+    : (await call<{ id: number }>("POST", `${LG}/auctions`, { auction_name: AUCTION_NAME, quote_id: quoteId, status: "active" })).id;
+  await setShareSettings(id);
+  return { id };
+}
+
+// #11: who wins, the floor, the card counts and the wait are per Bucket share (auction create ignores them).
+// Every auction ends with "Everyone else" holding one share; set it through the buckets endpoint (settings only,
+// so the turn counts stay). Idempotent: the same values every run.
+async function setShareSettings(auctionId: number): Promise<void> {
+  const { items } = await call<{ items: Array<{ public_id: string; shares: Array<{ public_id: string; name: string; share_pct: number; settings: Record<string, unknown> }> }> }>(
+    "GET",
+    `${LG}/auctions/${auctionId}/buckets`,
+  );
+  const bucket = items[items.length - 1]!;
+  await call("PATCH", `${LG}/auctions/${auctionId}/buckets/${bucket.public_id}`, {
+    shares: bucket.shares.map((s, i) => ({
+      public_id: s.public_id, name: s.name, share_pct: s.share_pct,
+      settings: i > 0 ? s.settings : { ...s.settings, winner_logic: "highest_bid", floor_type: "percentage_of_max", floor_value: 10,
+        multi_offer: "enabled", show_at_most: 5, per_offer_at_most: 3, timeout_ms: 2500 },
+    })),
   });
-  return { id: created.id };
 }
 
 // PUT /auctions/:id/offers is a REPLACE-SET (idempotent-safe every run).

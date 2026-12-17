@@ -1042,7 +1042,7 @@ const hostRecordsScript = String.raw`
       label: 'Traffic split card look', noun: 'traffic split', kind: 'auction', method: 'PUT',
       url: function (id) { return api + '/auctions/' + encodeURIComponent(id) + '/banner'; },
       read: function (body) {
-        return { mode: body.mode, banner_config_json: body.banner_config_json === undefined ? null : body.banner_config_json };
+        return { banner_config_json: body.banner_config_json === undefined ? null : body.banner_config_json };
       },
       body: function (record, paths) {
         var body = {};

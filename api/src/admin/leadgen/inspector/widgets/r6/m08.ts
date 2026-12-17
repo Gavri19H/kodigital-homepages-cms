@@ -99,7 +99,7 @@ const funnelsScript = `
               ? Promise.resolve({ href: '/admin/leadgen/quotes/' + encodeURIComponent(q.public_id) + '/edit#tab=builder',
                   name: label + ': choose an auction' })
               : m08.auction(id).then(function (a) {
-                  return a ? { href: '/admin/leadgen/auction/' + encodeURIComponent(a.public_id) + '/edit?tab=rules',
+                  return a ? { href: '/admin/leadgen/auction/' + encodeURIComponent(a.public_id) + '/edit?tab=rules&screen=scr-funnel-offer-rules',
                     name: label + ': ' + a.auction_name } : null;
                 }));
           });

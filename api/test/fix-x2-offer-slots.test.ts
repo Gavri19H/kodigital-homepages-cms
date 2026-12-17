@@ -146,10 +146,11 @@ describe("FIX-X2 offer slots never say the editor part could not be found", () =
     for (const text of BANNED) expect(texts(field(BUTTONS))).not.toContain(text);
   });
 
-  it("no saved token and a split without buckets: the slots explain the state instead of 'could not be found'", () => {
+  // #11: every split has buckets (Everyone else), so the pickers' slot only waits for them to load.
+  it("no saved token and the bucket pickers not drawn: the slots explain the state instead of 'could not be found'", () => {
     const { field } = open([TOKEN, BUCKET], undefined);
     expect(field(TOKEN).textContent).toContain("No token is saved");
-    expect(field(BUCKET).textContent).toContain("This split has no buckets");
+    expect(field(BUCKET).textContent).toContain("The Bucket and Share pickers show once this split’s buckets load");
     for (const id of [TOKEN, BUCKET]) for (const text of BANNED) expect(texts(field(id)), id).not.toContain(text);
   });
 

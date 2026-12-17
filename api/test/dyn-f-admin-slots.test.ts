@@ -87,8 +87,10 @@ describe("empty admin registries", () => {
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
     // "When a card is clicked", "Who goes where", the share summary, the share page and the new rule form.
-    ["auction", "2bba678adeda5a574527ce6215ed095aeebc6173542ba1caa903bfc4785e1a9d"],
-    [auctionPath, "f2f7f7b58e6ebf063ae6a877a10caacb228435337a142e96393a5b37cbf1348a"],
+    // #11 review: the shared styles keep unit words on one line (.lg-inline .form-help: white-space:nowrap);
+    // The rule form says "Order" and "On", and rule rows "order N", as the mock does. 2bba678a… and f2f7f7b5… before.
+    ["auction", "44bff37fbe9618a4bf1789a4c35d1ef4ee43bba5c803548b0d0e897b1d23639e"],
+    [auctionPath, "32bb0f77345c9e7430e9fb1c68e565d6e9b0202246af380e4411c7a99ef1c904"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

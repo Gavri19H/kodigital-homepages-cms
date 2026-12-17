@@ -169,8 +169,8 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       ["offers/search", "Search", "lg-a-offer-search-btn", "participating"],
       ["offers/offer-buttons", "Save offers", "lg-a-participating-save", "participating"],
       ["who-goes-where/bucket/bucket-buttons", "Save bucket", "lg-bk-save", "rules"],
-      ["rules/rule/rule-buttons", "Add rule", "lg-a-rule-add", "rules"],
-      ["rules/how-a-condition-is-built/condition-buttons", "+ or", "choose-or", "rules"],
+      ["who-goes-where/rule/rule-buttons", "Add rule", "lg-a-rule-add", "rules"],
+      ["who-goes-where/how-a-condition-is-built/condition-buttons", "+ or", "choose-or", "rules"],
       ["try-a-visitor/try", "Try this visitor", "lg-a-simulate", "simulator"],
       ["settings/settings-buttons", "Save settings", "lg-a-save", "settings"],
     ] as const;

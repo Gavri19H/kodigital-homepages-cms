@@ -67,8 +67,9 @@ describe("FULL-U1 SB-2 — the first named progress step saves", () => {
 describe("FULL-U1 SB-3 — Fill from offer (moved to the share page by #11)", () => {
   it("is covered by the share page block, saved with the bucket's shares; Settings no longer has it", () => {
     expect(bindings["scr-traffic-split/settings/fill-from-offer"]).toBeUndefined();
-    const share = Object.values(bindings).find((b: any) => b?.kind === "widget" && b.config?.selector === "[data-share-settings]") as any;
-    expect(share).toMatchObject({ widget: "offers-legacy", owns: ["shares"] });
+    // The share block moves the share page's trail first, its settings card with it.
+    const share = Object.values(bindings).find((b: any) => b?.kind === "widget" && b.config?.selector === "[data-share-crumb]") as any;
+    expect(share).toMatchObject({ widget: "offers-legacy", owns: ["shares"], config: { with: ["[data-share-settings]"] } });
     expect(share.covers).toContain("scr-traffic-split/who-goes-where/share/fill-from-offer");
   });
 });

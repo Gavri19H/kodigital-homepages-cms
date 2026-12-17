@@ -7,7 +7,7 @@ const entry = "scr-traffic-split";
 const catalogue = CATALOGUE.find(item => item.id === entry)!;
 const tab = (name: string) => (label: string) => controlId(entry, name, label);
 
-// Nested labels are scoped to their catalogue group, including Rule › Partner card match.
+// Nested labels are scoped to their catalogue group (Bucket, Share, Rule, How a condition is built).
 function group(tabName: string, groupName: string) {
   const id = controlId(entry, tabName, groupName);
   const children = catalogue.controls.find(item => item.id === id)!.items!;
@@ -23,9 +23,9 @@ const offers = tab("Offers");
 const who = tab("Who goes where");
 const bucket = group("Who goes where", "Bucket");
 const share = group("Who goes where", "Share");
-const rules = tab("Rules");
-const rule = group("Rules", "Rule");
-const condition = group("Rules", "How a condition is built");
+// #11: the Rules tab is gone; a share's rules open on its share page (Who goes where › … › Open).
+const rule = group("Who goes where", "Rule");
+const condition = group("Who goes where", "How a condition is built");
 const visitor = tab("Try a visitor");
 const raw = group("Try a visitor", "Advanced");
 const settings = tab("Settings");
@@ -48,9 +48,15 @@ function stateBlock(selector: string, absent: string, owns: readonly string[], f
   const binding = block(selector, owns, first, ...others)[first]!;
   return { [first]: { ...binding, config: { selector, absent } } };
 }
-// A split with buckets keeps its rules per share (ui-auctions.ts renderRulesPanel, Buckets list mode).
-const perShare = "This split sorts visitors into buckets, so its rules belong to a share: open them with a share’s "
-  + "“Open rules” in Who goes where › Buckets.";
+// #11: a state block that carries its own headings and labels (the share's rules card, the rule form): the row title is hidden.
+function ownBlock(selector: string, absent: string, owns: readonly string[], first: string, ...others: string[]): Record<string, WidgetBinding> {
+  const binding = stateBlock(selector, absent, owns, first, ...others)[first]!;
+  return { [first]: { ...binding, config: { ...binding.config, ownLabel: true } } };
+}
+// #11: every split has buckets and its rules belong to a share; the share page (?share=) draws them, the
+// buckets list draws the buckets (ui-auctions.ts renderRulesPanel).
+const openShare = "Open a share (Who goes where › Edit bucket › Open) to see and add its rules.";
+const shareOpen = "A share is open below. Use Who goes where in its trail to get back to the buckets.";
 
 function readout(describe: string, source: ReadOnlyBinding["source"] = "computed"): ReadOnlyBinding {
   return { kind: "readonly", owner: "offer", source, describe };
@@ -106,31 +112,33 @@ export const part: EntrySpecPart = {
 
     // The list owns its existing reorder/toggle/delete actions. The form keeps its
     // share template, conditions carrier and error slots together (ui-auctions.ts:1391,2863).
-    ...block("[data-buckets-list], [data-buckets-empty], [data-buckets-error]", [], who("Buckets")),
-    ...block("#lg-bk-form", ["name", "conditions_json", "shares"], bucket("Bucket name"),
+    ...stateBlock("[data-buckets-list], [data-buckets-empty], [data-buckets-error]", shareOpen, [], who("Buckets")),
+    ...stateBlock("#lg-bk-form", shareOpen, ["name", "conditions_json", "shares"], bucket("Bucket name"),
       bucket("If the visitor’s answers match (all of these)"), bucket("Shares (must add up to 100%)"), bucket("Total")),
     [bucket("Bucket buttons")]: { kind: "action", action: "auction-bucket-buttons" },
     // #11: the share page (ui-auctions.ts renderShareSettingsCard) saves its settings in the bucket's PATCH { shares }.
-    ...stateBlock("[data-share-settings]", "Open a share (Who goes where › Edit bucket › Open) to set how its auction runs.",
-      ["shares"], share("Wait for partners at most"), ...[
+    // Its trail (which bucket and share are open) moves in first, the settings card with it.
+    [share("Wait for partners at most")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: ["shares"],
+      covers: [share("Wait for partners at most"), ...[
         "Winner", "Lowest accepted bid", "Lowest accepted bid value", "Lowest accepted bid counts",
         "Warn when offers are paid differently", "Show", "Include fixed-price offers", "Show at most",
         "From one offer, at most", "Fill empty slots", "Fill them", "Fill from offer",
-      ].map(share)),
+      ].map(share)],
+      config: { selector: "[data-share-crumb]", with: ["[data-share-settings]"], ownLabel: true,
+        absent: "Open a share (Who goes where › Edit bucket › Open) to set how its auction runs." } },
     [share("Share buttons")]: { kind: "action", action: "auction-share-buttons" },
+    // The share's rules card: grouped list, its row buttons, "+ Add a rule" and "← Back to Buckets".
+    // The card and the rule form carry their own headings ("Rules", "Add a rule"), so their row titles are hidden.
+    ...ownBlock("[data-share-rules]", openShare, [], share("Waterfalls"), share("Show or hide rules")),
     // L9b-08 GET /dyn/l8/quotes/:quote_id/answer-buckets supplies the values.
     // Display comparisons whose buckets include this auction_public_id. Editing a
     // value belongs to its source section, where lock.ts:192 reads the same route.
     [who("Answer values the buckets read")]: readout("answer-buckets", "usage"),
 
-    // The current editor chooses a share via its Open rules links (?share=...), or
-    // opens the all-visitors rules at the same URL when the split has no buckets.
-    [rules("Rules for")]: { kind: "link", to: "?tab=rules" },
-    ...stateBlock("#lg-a-rules-list", perShare, [], rules("Waterfalls"), rules("Show or hide rules")),
     // Keep the builder intact. Edit/Cancel show and hide it as a unit. saveRule
     // sends tiers for a waterfall, tier_offer_ids for a group and target_offer_id
     // for one offer. The current share supplies share_id only on creation.
-    ...stateBlock("#lg-a-rule-builder", perShare, [
+    ...ownBlock("#lg-a-rule-builder", openShare, [
       "rule_level", "action", "priority", "target_offer_id", "tier_offer_ids",
       "tiers", "carrier_match_json", "conditions_json", "strictly_override", "enabled",
     ], rule("Applies to"), ...[
@@ -152,8 +160,7 @@ export const part: EntrySpecPart = {
     [visitor("Bucket")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
       covers: [visitor("Bucket"), visitor("Share")],
       config: { selector: "[data-sim-buckets]", ownLabel: true,
-        absent: "This split has no buckets, so every visitor takes the normal path. "
-          + "Add a bucket in Who goes where › Buckets to force one here." } },
+        absent: "The Bucket and Share pickers show once this split’s buckets load (every split has Everyone else)." } },
     // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
     // #11 (0097): every split now has buckets, so this message is what shows.
     ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: the buckets pick the share’s waterfall (force one with Bucket and Share).",

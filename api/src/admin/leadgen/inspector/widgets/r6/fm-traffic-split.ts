@@ -119,7 +119,9 @@ export const trafficSplitActionsScript = String.raw`
     var form = document.getElementById('lg-bk-form');
     return tsForm(ctx, form && !form.hidden ? '#lg-bk-save' : null, 'rules');
   });
-  if (!tsNative) inspector.action('auction-share-buttons', function (ctx) { return tsForm(ctx, '#lg-s-save', 'rules'); });
+  if (!tsNative) inspector.action('auction-share-buttons', function (ctx) {
+    if (!p17Click('#lg-s-save') && p17Field(ctx.controlId)) p17Status(p17Field(ctx.controlId), 'Open a share first (Who goes where › Edit bucket › Open).');
+  });
   if (!tsNative) inspector.action('auction-rule-buttons', function (ctx) {
     if (tsCaption(ctx) === 'Cancel') return tsCancel(ctx, '#lg-a-rule-cancel');
     return tsForm(ctx, '#lg-a-rule-add', 'rules');

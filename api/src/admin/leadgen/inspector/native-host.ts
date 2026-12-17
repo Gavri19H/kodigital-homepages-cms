@@ -23,7 +23,7 @@ export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "pro
 
 export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[]>> = {
   "lead-offer": ["scr-lead-offer"],
-  // The funnel eligibility and redirect rules panel is on the split editor's Rules tab (ui-auctions.ts).
+  // The funnel eligibility and redirect rules panel is on the split page's ?tab=rules, labelled Who goes where (ui-auctions.ts).
   "traffic-split": ["scr-traffic-split", "scr-funnel-offer-rules"],
   "product-offer": ["scr-product-offer"],
   "product-split": ["scr-product-offer-split"],
@@ -198,10 +198,10 @@ function nativeOwnersScript(page: NativePage): string {
       var parts = String(path).split('.');
       var key = parts[0];
       if (owner === 'lead-offer') setNamed(document.getElementById('lg-editor-form'), key, record[key]);
-      else if (owner === 'traffic-split' && splitInputs[key]) setInput(document.getElementById(splitInputs[key]), record[key]);
+      else if (owner === 'traffic-split' && splitInputs[key]) { setInput(document.getElementById(splitInputs[key]), record[key]);
+        Array.prototype.forEach.call(document.querySelectorAll('[data-chips-for="' + splitInputs[key] + '"] [data-insp-option]'), function (b) { var on = b.getAttribute('data-insp-option') === String(record[key]); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); }); }
       else if (owner === 'offer-banner') {
-        if (key === 'mode') Array.prototype.forEach.call(document.querySelectorAll('[data-banner-mode]'), function (el) { setInput(el, record.mode); });
-        else if (key === 'banner_config_json') {
+        if (key === 'banner_config_json') {
           var config = record.banner_config_json || {};
           Array.prototype.forEach.call(document.querySelectorAll('[data-banner-config]'), function (el) {
             setInput(el, config[el.getAttribute('data-banner-config')]);

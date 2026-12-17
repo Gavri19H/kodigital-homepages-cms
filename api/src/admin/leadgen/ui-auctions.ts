@@ -142,7 +142,7 @@ const LG_AUCTIONS_STYLES = `
 .lg-apanel{display:none}
 .lg-apanel.active{display:block}
 .lg-scalars{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-.lg-inline{display:flex;align-items:center;gap:8px;margin-top:6px}.lg-inline .form-input{width:110px}.lg-inline .form-help{margin:0}.lg-inline .lg-insp-chips{width:auto}
+.lg-inline{display:flex;align-items:center;gap:8px;margin-top:6px}.lg-inline .form-input{width:110px}.lg-inline .form-help{margin:0;white-space:nowrap}.lg-inline .lg-insp-chips{width:auto}
 @media (max-width:640px){.lg-scalars{grid-template-columns:1fr}}
 .lg-floor-input{display:flex;align-items:center;gap:6px}
 .lg-affix{color:var(--c-muted);font-weight:600}
@@ -1120,7 +1120,7 @@ function renderWaterfallRow(
   <div class="lg-rule-grid">
     <span><strong>Waterfall</strong></span>
     <span data-rule-share>${inShare ? "whole share" : escapeHtml(shareLabel(r.traffic_share_pct))}</span>
-    <span>priority ${r.priority}${r.enabled ? "" : " · disabled"}</span>
+    <span>order ${r.priority}${r.enabled ? "" : " · disabled"}</span>
   </div>
   <ol class="lg-waterfall-tiers" data-waterfall-tiers>${tierItems}</ol>
   <p class="form-help">${hasConditions ? `Only visitors matching: ${ifSentence(r.conditions_json, fields)} The rest of this share gets the normal auction.` : "Every visitor in this share."}</p>
@@ -1134,31 +1134,43 @@ function renderWaterfallRow(
 // action in the operator's words. include_only / allow_list are one action
 // and exclude / block_list another (auction-rules.ts INCLUDE/EXCLUDE_ACTIONS);
 // the list says what happens to THIS rule's offers or carriers.
-const RULE_LEVEL_WORDS: Record<string, string> = { offer: "Offer-level", tier: "Tier-level", carrier: "Carrier-level" };
+const RULE_LEVEL_WORDS: Record<string, string> = { offer: "Offer-level", tier: "Tier-level", carrier: "Companies" };
 function ruleThenWords(level: string, action: string): string {
   const show = action === "include_only" || action === "allow_list";
   const hide = action === "exclude" || action === "block_list";
   if (!show && !hide) return action;
   if (level === "tier") return show ? "show only these offers, together" : "hide these offers";
-  if (level === "carrier") return show ? "show only the matching carriers" : "hide the matching carriers";
+  if (level === "carrier") return show ? "show only" : "hide";
   return show ? "show only this offer" : "hide this offer";
+}
+
+// #11 (screens section 4): a company rule reads "Companies · THEN hide Progressive, Geico · from any offer".
+function ruleCompanies(match: unknown): string {
+  const m = (match ?? {}) as { carrier_names?: unknown; carrier_keys?: unknown };
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+  const all = [...list(m.carrier_names), ...list(m.carrier_keys)];
+  return all.length > 0 ? all.join(", ") : "no companies";
 }
 
 function renderRuleRow(r: LeadgenAuctionRuleApi, names: Map<number, string>, live: Set<number>, fields: readonly RuleBuilderField[]): string {
   const conditions = JSON.stringify(r.conditions_json ?? { groups: [] });
-  const carrierMatch = r.carrier_match_json === null || r.carrier_match_json === undefined ? "" : JSON.stringify(r.carrier_match_json);
+  const company = r.rule_level === "carrier";
+  const showOnly = r.action === "include_only" || r.action === "allow_list";
+  // For a company rule strictly_override is "If none of them is there" (Show only only; 1 = Show nothing, K10).
+  const override = !r.strictly_override ? "" : company ? "" : " · overrides other rules";
+  const ifNone = company && showOnly ? ` · if none of them is there: ${r.strictly_override ? "show nothing" : "show the others"}` : "";
   return `<div class="lg-rule-row" data-rule-id="${escapeHtml(r.public_id)}" data-rule-level="${escapeHtml(r.rule_level)}">
   <div class="lg-rule-grid">
-    <span><strong>${escapeHtml(RULE_LEVEL_WORDS[r.rule_level] ?? r.rule_level)}</strong> rule</span>
-    <span data-rule-then>THEN <strong>${escapeHtml(ruleThenWords(r.rule_level, r.action))}</strong></span>
-    <span>priority ${r.priority}${r.strictly_override ? " · overrides other rules" : ""}${r.enabled ? "" : " · disabled"}${r.traffic_share_pct !== null ? ` · <span data-rule-share>${escapeHtml(shareLabel(r.traffic_share_pct))}</span>` : ""}</span>
+    <span><strong>${escapeHtml(RULE_LEVEL_WORDS[r.rule_level] ?? r.rule_level)}</strong>${company ? "" : " rule"}</span>
+    <span data-rule-then>THEN <strong>${escapeHtml(ruleThenWords(r.rule_level, r.action))}${company ? ` ${escapeHtml(ruleCompanies(r.carrier_match_json))}` : ""}</strong></span>
+    <span>order ${r.priority}${override}${r.enabled ? "" : " · disabled"}${r.traffic_share_pct !== null ? ` · <span data-rule-share>${escapeHtml(shareLabel(r.traffic_share_pct))}</span>` : ""}</span>
   </div>
   ${
     r.rule_level === "tier"
       ? `<p class="form-help" data-rule-tier-offers>offers: ${tierOfferList(r.tiers?.[0]?.offer_ids ?? [], names, live)} ${r.action === "include_only" || r.action === "allow_list" ? "(shown together)" : "(hidden)"}</p>`
       : r.rule_level === "offer"
         ? `<p class="form-help" data-rule-target>offer: ${r.target_offer_id === null ? EM_DASH : tierOfferList([r.target_offer_id], names, live)}</p>`
-        : `<p class="form-help">carrier match: <code>${escapeHtml(carrierMatch || "{}")}</code></p>`
+        : `<p class="form-help" data-rule-companies>from ${r.target_offer_id === null ? "any offer" : tierOfferList([r.target_offer_id], names, live)}${ifNone}</p>`
   }
   <p class="form-help">IF: ${ifSentence(r.conditions_json, fields)}</p>
   ${ruleToggleButton(r)}
@@ -1598,10 +1610,10 @@ function renderRulesPanel(
       : `${waterfalls.length > 0 ? `<h4>Waterfalls</h4>${inShare ? "" : renderWaterfallCoverage(waterfalls)}${waterfalls.map((w) => renderWaterfallRow(w, names, live, fields, inShare)).join("")}` : ""}
 ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : ""}
 <h4>Offer-level</h4>${offerRules.map(row).join("") || `<p class="form-help">None.</p>`}
-<h4>Carrier-level</h4>${carrierRules.map(row).join("") || `<p class="form-help">None.</p>`}`;
+<h4>Companies</h4>${carrierRules.map(row).join("") || `<p class="form-help">None.</p>`}`;
 
   // Buckets list mode: no flat rules list and no rule form (every rule sits in
-  // a share; "Open rules" opens one).
+  // a share; its "Open" opens it).
   if (listMode && view !== null) {
     return `<div class="lg-apanel" data-panel="rules">
   ${renderBucketsCard(view, fields)}
@@ -1653,7 +1665,7 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
     ${chipsField("lg-r-level", "Applies to", "offer", [["offer", "One offer"], ["tier", "A group of offers"], ["carrier", "Companies"]], "", " data-rule-level-field")}
     ${chipsField("lg-r-action", "Then", "include_only", [["include_only", "Show only"], ["exclude", "Hide"], ["waterfall", "Waterfall"]], "Hide acts before the floor and the winner. Show only acts after the floor and before the winner.")}
     <div class="form-group">
-      <label class="form-label" for="lg-r-priority">Priority</label>
+      <label class="form-label" for="lg-r-priority">Order</label>
       <input id="lg-r-priority" type="number" class="form-input" step="1" value="100" />
     </div>
     <div class="form-group" data-rule-waterfall-field hidden>
@@ -1694,7 +1706,7 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
       ${fieldsBlob}
     </div>
     ${switchField("lg-r-strictly", "Overrides other rules", false, " data-rule-strictly-field")}
-    <label class="lg-check"><input type="checkbox" id="lg-r-enabled" checked /> enabled</label>
+    <label class="lg-check"><input type="checkbox" id="lg-r-enabled" checked /> On</label>
     <div><button type="button" class="btn btn-primary" id="lg-a-rule-add">Add rule</button> <button type="button" class="btn btn-outline" id="lg-a-rule-cancel" hidden>Cancel</button></div>
     <p id="lg-a-rule-msg" class="form-help" hidden></p>
   </div>

@@ -14,7 +14,7 @@ vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
 const entry = "scr-traffic-split";
-const tabs = ["Offers", "Who goes where", "Rules", "Try a visitor", "Settings", "Card look", "Used by", "Reports"];
+const tabs = ["Offers", "Who goes where", "Try a visitor", "Settings", "Card look", "Used by", "Reports"];
 function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
   return controls.flatMap(c => c.items ? leaves(c.items) : c.t === "note" ? [] : [c]);
 }
@@ -29,8 +29,9 @@ const answerValuesId = entry + "/who-goes-where/answer-values-the-buckets-read";
 it("claims each drawn control once and names the prerequisite for each outstanding binding", () => {
   // #11: Who goes where gains the Share page (13 settings + Save); Rules swaps Share of visitors and Card match for
   // Companies, From offer and If none of them is there; Settings keeps 8; Card look loses Cards made and its four
-  // boxes; List › New split loses Type.
-  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 21, 24, 11, 8, 4, 4, 2]);
+  // boxes; List › New split loses Type. #11 review: the Rules tab is gone; its rule list, rule form and condition guide
+  // sit under Who goes where with the share page (21 + 24 - the "Rules for" picker = 44).
+  expect(tabs.map(tab => controls.filter(c => c.tab === tab).length)).toEqual([7, 44, 11, 8, 4, 4, 2]);
   expect(controls.filter(c => c.tab === "List")).toHaveLength(9);
   const claims = bindings.flatMap(([id, b]) => b.kind === "widget" ? [...new Set([id, ...b.covers])] : [id]);
   for (const c of controls.filter(c => tabs.includes(c.tab))) {
@@ -166,15 +167,17 @@ describe.skipIf(!hasSqlite)("scr-traffic-split on the admin auction routes", () 
     for (const [page, suffix, input, path] of [
       [flat, "offers/offers-in-this-split", "[data-part-enabled]", "offers"],
       [bucketPage, "who-goes-where/bucket/shares-must-add-up-to-100", "[data-bk-shares]", "shares"],
-      [share, "rules/rule/waterfall-steps", "[data-waterfall-tiers-editor]", "tiers"],
-      [share, "rules/how-a-condition-is-built/condition", "[data-rule-cond-mount]", "conditions_json"],
-      [share, "rules/rule/companies", "[data-company-tags]", "carrier_match_json"],
+      [share, "who-goes-where/rule/waterfall-steps", "[data-waterfall-tiers-editor]", "tiers"],
+      [share, "who-goes-where/how-a-condition-is-built/condition", "[data-rule-cond-mount]", "conditions_json"],
+      [share, "who-goes-where/rule/companies", "[data-company-tags]", "carrier_match_json"],
       [share, "who-goes-where/share/winner", "#lg-s-winner", "shares"],
       [share, "who-goes-where/share/fill-from-offer", "#lg-s-source", "shares"],
     ] as const) {
       const binding = widgets.find(([, b]) => b.covers.includes(entry + "/" + suffix))?.[1];
       expect(binding?.owns, suffix).toContain(path);
-      expect(page.querySelector(String(binding?.config?.selector))?.querySelector(input), suffix).toBeTruthy();
+      // A block moves its selector's element and the elements in config.with (the share page: trail, then settings).
+      const moved = [binding?.config?.selector, ...((binding?.config?.with as string[] | undefined) ?? [])].map(sel => page.querySelector(String(sel)));
+      expect(moved.some(el => el?.querySelector(input)), suffix).toBe(true);
     }
     const confirm = widgets.find(([, b]) => b.covers.includes(entry + "/used-by/delete/type-the-name-to-confirm"))![1];
     expect(confirm.owns).toEqual([]);

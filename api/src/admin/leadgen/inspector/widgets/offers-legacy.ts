@@ -243,6 +243,8 @@ registerInspectorWidget({
         reason.setAttribute('data-offers-legacy-absent', '');
         reason.textContent = config.absent;
         slot.appendChild(reason);
+        // #11: the rows this missing block would edit are not drawn as empty copies under its line either.
+        Object.keys(ctx.covered || {}).forEach(function (id) { if (ctx.covered[id] && ctx.covered[id] !== slot.closest('[data-insp-control]')) ctx.covered[id].hidden = true; });
         return;
       }
       var link = document.createElement('a');

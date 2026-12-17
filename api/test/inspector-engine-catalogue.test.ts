@@ -42,8 +42,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // R7 V1 documents the additional signal icons.
   // R7 V3 explains when the separate final value becomes available.
   // #11 adds 11 notes on the traffic split (the click choice and moved-settings lines, the Share page, the rule form,
-  // Card look) and drops the mixed-payout warning note from Settings.
-  expect(notes).toHaveLength(891);
+  // Card look) and drops the mixed-payout warning note from Settings. #11 review: the Rules tab is gone (its rules open
+  // on the share page), so its "Rules for" note and the "No buckets yet" note go: -2.
+  expect(notes).toHaveLength(889);
   expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   const groups = nodes.filter(c => c.t === "group");
@@ -74,8 +75,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // #11 on the traffic split: +1 When a card is clicked, +14 Share page (13 settings + Save), +3 rule form (Companies,
   // From offer, If none of them is there; "Wins over other rules" renamed "Overrides other rules"); -16 moved Settings
   // fields, -2 rule fields (Share of visitors, Card match), -5 Card look (Cards made and its four boxes), -1 New split
-  // Type. Net -6; 19 marked new (the renamed toggle included).
-  expect(controls).toHaveLength(3628);
+  // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
+  // share page's trail says which share is open): -1.
+  expect(controls).toHaveLength(3627);
   const added = controls.filter(c => c.isNew);
   expect(added).toHaveLength(692);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
