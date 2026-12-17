@@ -50,7 +50,7 @@ describe("role registry (L1)", () => {
     for (const [i, role] of ROLES.entries()) {
       expect(role.owner, role.id).toBe(RAW.roles[i]!.owner);
       expect(role.label, role.id).toMatch(/^[A-Z][a-z]*(?:[ -][a-z]+)*$/);
-      expect(role.frame === true, role.id).toBe(FRAME_ROLES.includes(role.id));
+      if (FRAME_ROLES.includes(role.id)) for (const el of role.elements) expect(["frame", "page"], `${role.id} ${el.selector}`).toContain(el.part);
       expect(Array.isArray(role.elements), role.id).toBe(true);
     }
     expect(new Set(ROLES.map(r => r.label)).size).toBe(ROLES.length);
@@ -63,7 +63,7 @@ describe("role registry (L1)", () => {
         states: { picked: '&.sel, &[aria-checked="true"]', hover: "&:hover" },
       }),
       def("card_text", { elements: [{ part: "part-choice", selector: ".card-title" }, { part: "part-text", selector: "p" }] }),
-      def("row", { frame: true, elements: [{ part: "frame", selector: ".row" }], states: { off: "&[hidden]" } }),
+      def("row", { elements: [{ part: "frame", selector: ".row" }], states: { off: "&[hidden]" } }),
     ], ["card", "card_text", "row"]);
     expect(reg.declareElements("part-choice")).toEqual([
       { role: "card", selector: ".grid > .card",
@@ -73,11 +73,11 @@ describe("role registry (L1)", () => {
       { role: "card_text", selector: ".card-title" },
     ]);
     expect(reg.declareElements("part-text")).toEqual([{ role: "card_text", selector: "p" }]);
-    expect(reg.declareElements("frame")).toEqual([{ role: "row", selector: ".row", states: { off: ".row[hidden]" } }]);
+    expect([reg.declareElements("frame"), reg.declareElements("page")]).toEqual([[], []]);
     expect(reg.declareElements("part-unknown")).toEqual([]);
     expect(reg.roleSelectors("card")).toEqual([".grid > .card", ".group > .btn"]);
     expect(reg.roleSelectors("nope")).toEqual([]);
-    expect(reg.roleById("row")?.frame).toBe(true);
+    expect(reg.roleById("row")?.elements.map(e => e.part)).toEqual(["frame"]);
     expect(reg.roleById("nope")).toBeUndefined();
   });
 
@@ -108,5 +108,58 @@ describe("planted", () => {
   it("an unknown state name throws", () => {
     const bad = { ...def("a"), states: { clicked: "&:active" } } as unknown as RoleDef;
     expect(() => roleRegistry([bad], ["a"])).toThrow(/"a" has a state "clicked"/);
+  });
+});
+
+// Element model v1 (draw-api §5; CR-S4-1, CR-S4-2, CR-S5-2; slice 3.4 follow-up 2). Added cases only.
+describe("element model v1 (L1)", () => {
+  const ids = ["card", "badge", "bar", "card_text"];
+  const model = () => [
+    def("card", { elements: [{ part: "part-choice", selector: ".card" }] }),
+    def("badge", {
+      elements: [{ part: "part-choice", selector: ".tick", pseudo: "::after" }, { part: "part-choice", selector: ".badge" }],
+      states: { picked: "&.on, .card.sel .badge" },
+    }),
+    def("bar", { elements: [{ part: "frame", selector: ".frame-bar" }, { part: "page", selector: ".toast" },
+      { part: "part-sticky", selector: ".sticky-bar" }] }),
+    def("card_text", { elements: [{ part: "part-choice", selector: ".text", within: "card" }] }),
+  ];
+
+  it("declareElements never returns frame/page elements, keeps pseudo and within, and resolves ancestor states per element", () => {
+    const reg = roleRegistry(model(), ids);
+    expect(reg.declareElements("frame")).toEqual([]);
+    expect(reg.declareElements("page")).toEqual([]);
+    expect(reg.declareElements("part-sticky")).toEqual([{ role: "bar", selector: ".sticky-bar" }]);
+    expect(reg.declareElements("part-choice")).toEqual([
+      { role: "card", selector: ".card" },
+      { role: "badge", selector: ".tick", pseudo: "::after", states: { picked: ".tick.on" } },
+      { role: "badge", selector: ".badge", states: { picked: ".badge.on, .card.sel .badge" } },
+      { role: "card_text", selector: ".text", within: "card" },
+    ]);
+    expect(reg.roleSelectors("bar")).toEqual([".frame-bar", ".toast", ".sticky-bar"]);
+    expect(ROLES.some(r => "frame" in r)).toBe(false);
+  });
+
+  it("refuses a within that names the role itself or no shape role", () => {
+    const self = model().map(r => r.id === "card_text" ? { ...r, elements: [{ part: "part-choice", selector: ".text", within: "card_text" }] } : r);
+    expect(() => roleRegistry(self, ids)).toThrow(/"card_text" has an element inside itself/);
+    const unknown = model().map(r => r.id === "card_text" ? { ...r, elements: [{ part: "part-choice", selector: ".text", within: "nope" }] } : r);
+    expect(() => roleRegistry(unknown, ids)).toThrow(/"card_text" has an element within "nope", which is not a role of the look shape/);
+  });
+
+  it("refuses an ancestor-state part that does not end with one of the role's element selectors", () => {
+    for (const bad of [".card.sel .other", ".card.sel .badge-x", ".card.sel .badge .x", ".card.sel"]) {
+      const reg = model().map(r => r.id === "badge" ? { ...r, states: { picked: `&.on, ${bad}` } } : r);
+      expect(() => roleRegistry(reg, ids), bad).toThrow(/"badge" state "picked" has the part ".*" without "&" that does not end with one of the role's element selectors/);
+    }
+    for (const good of [".card.sel .badge", ".card.sel > .badge", ".x + .badge", ".badge"]) {
+      const reg = model().map(r => r.id === "badge" ? { ...r, states: { picked: good } } : r);
+      expect(() => roleRegistry(reg, ids), good).not.toThrow();
+    }
+  });
+
+  it("refuses a pseudo-element written inside a selector", () => {
+    const reg = model().map(r => r.id === "badge" ? { ...r, elements: [{ part: "part-choice", selector: ".tick::after" }] } : r);
+    expect(() => roleRegistry(reg, ids)).toThrow(/"badge" has the element ".tick::after" with a pseudo-element in its selector/);
   });
 });
