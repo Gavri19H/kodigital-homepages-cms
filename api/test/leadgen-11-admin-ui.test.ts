@@ -6,7 +6,7 @@
 // The rendered pages are checked in leadgen-11-admin-api.test.ts (it has the D1 harness).
 
 import { describe, expect, it } from "vitest";
-import { companyTagsToMatch, matchToCompanyTags, shareSummary } from "../src/admin/leadgen/ui-auctions";
+import { companyTagsToMatch, matchToCompanyTags, renderRulesPanel, ruleCompanies, shareSummary, type BucketsView } from "../src/admin/leadgen/ui-auctions";
 import { embedFn } from "../src/admin/leadgen/embed-fn";
 import { evaluateCarrierRules } from "../src/leadgen/auction-rules";
 import { defaultShareSettings } from "../src/admin/leadgen/auctions-handlers";
@@ -47,5 +47,24 @@ describe("#11 C7 — a share's summary line", () => {
     expect(shareSummary({ settings: { ...settings, floor_type: "absolute_bid", floor_value: 3, show_at_most: 0, per_offer_at_most: 0 }, rule_count: 0, has_waterfall: false })).toBe(
       "Highest bid · $3 floor · winner only · no card limit, no limit per offer · 0 rules",
     );
+  });
+});
+
+describe("#11 re-review — rules panel edge states", () => {
+  const view = (over: Partial<BucketsView>): BucketsView => ({
+    loaded: false, rulesInShares: true, buckets: [], auctionRuleCount: 0, editorPath: "/admin/leadgen/auction/lga_x/edit",
+    share: null, shareMissing: false, clickBehavior: "keep", companiesSeen: [], ...over,
+  } as BucketsView);
+  it("buckets that fail to load draw no rule list and no rule form (rules belong to a share)", () => {
+    const html = renderRulesPanel([], [], [], false, view({}));
+    expect(html).toContain("Couldn't load the Buckets");
+    expect(html).not.toContain('id="lg-a-rule-builder"');
+    expect(html).not.toContain('id="lg-a-rules-list"');
+  });
+  it("a database before Buckets keeps its flat rules and the rule form", () => {
+    expect(renderRulesPanel([], [], [], false, view({ rulesInShares: false }))).toContain('id="lg-a-rule-builder"');
+  });
+  it("a company rule with no companies reads 'every company'", () => {
+    expect(ruleCompanies(null)).toBe("every company");
   });
 });

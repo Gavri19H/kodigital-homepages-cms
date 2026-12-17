@@ -91,7 +91,9 @@ describe("empty admin registries", () => {
     // The rule form says "Order" and "On", and rule rows "order N", as the mock does. 2bba678a… and f2f7f7b5… before.
     // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
     ["auction", "44bff37fbe9618a4bf1789a4c35d1ef4ee43bba5c803548b0d0e897b1d23639e"],
-    [auctionPath, "093ab98f20339db387cb36e1ae857ea5db275d5c25ba74d9c57022a6bd050de5"],
+    // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
+    // 093ab98f… before.
+    [auctionPath, "b5d961251907291d350d9a0e2d91399762175832fa9f6a68cee64c5489cf84c3"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

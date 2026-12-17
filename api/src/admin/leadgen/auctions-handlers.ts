@@ -1595,7 +1595,7 @@ function conflictEntries(
 // Does the rules table have the 0084 share link? False on a database that
 // predates 0084 (a deploy that lands before its migration, or an older test
 // fixture): the rule routes then work exactly as before.
-async function rulesHaveShares(db: D1Database): Promise<boolean> {
+export async function rulesHaveShares(db: D1Database): Promise<boolean> {
   try {
     await db.prepare("SELECT share_id FROM leadgen_auction_rules LIMIT 0").all();
     return true;
@@ -1893,7 +1893,7 @@ async function prepareRule(
   let priority = base?.priority ?? 100;
   if (body["priority"] !== undefined) {
     const raw = body["priority"];
-    if (typeof raw !== "number" || !Number.isInteger(raw)) errors["priority"] = "priority must be an integer";
+    if (typeof raw !== "number" || !Number.isInteger(raw)) errors["priority"] = "order must be a whole number";
     else priority = raw;
   }
   let enabled = base?.enabled ?? 1;

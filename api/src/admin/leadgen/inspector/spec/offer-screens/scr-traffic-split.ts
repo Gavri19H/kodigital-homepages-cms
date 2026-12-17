@@ -53,6 +53,18 @@ function ownBlock(selector: string, absent: string, owns: readonly string[], fir
   const binding = stateBlock(selector, absent, owns, first, ...others)[first]!;
   return { [first]: { ...binding, config: { ...binding.config, ownLabel: true } } };
 }
+// #11: a block whose missing-state line is true only on the split page (offers-legacy config.onSplitPage), or only
+// while a share is open there (shareOnly); config.hideGroup hides its group there instead. Elsewhere it keeps its
+// normal text.
+function withHiddenRows(bindings: Record<string, WidgetBinding>, hideRows: string[]): Record<string, WidgetBinding> {
+  const [[first, binding]] = Object.entries(bindings) as [[string, WidgetBinding]];
+  return { [first]: { ...binding, config: { ...binding.config, hideRows } } };
+}
+function pageBlock(selector: string, page: { onSplitPage?: string; shareOnly?: boolean; hideGroup?: boolean },
+  owns: readonly string[], first: string, ...others: string[]): Record<string, WidgetBinding> {
+  const binding = block(selector, owns, first, ...others)[first]!;
+  return { [first]: { ...binding, config: { selector, ...page } } };
+}
 // #11: every split has buckets and its rules belong to a share; the share page (?share=) draws them, the
 // buckets list draws the buckets (ui-auctions.ts renderRulesPanel).
 const openShare = "Open a share (Who goes where › Edit bucket › Open) to see and add its rules.";
@@ -112,8 +124,10 @@ export const part: EntrySpecPart = {
 
     // The list owns its existing reorder/toggle/delete actions. The form keeps its
     // share template, conditions carrier and error slots together (ui-auctions.ts:1391,2863).
-    ...stateBlock("[data-buckets-list], [data-buckets-empty], [data-buckets-error]", shareOpen, [], who("Buckets")),
-    ...stateBlock("#lg-bk-form", shareOpen, ["name", "conditions_json", "shares"], bucket("Bucket name"),
+    // #11: while a share is open on the split page, Buckets says so once and the Bucket form's group hides. In the
+    // Studio (no split page) both keep their normal text.
+    ...pageBlock("[data-buckets-list], [data-buckets-empty], [data-buckets-error]", { onSplitPage: shareOpen, shareOnly: true }, [], who("Buckets")),
+    ...pageBlock("#lg-bk-form", { hideGroup: true, shareOnly: true }, ["name", "conditions_json", "shares"], bucket("Bucket name"),
       bucket("If the visitor’s answers match (all of these)"), bucket("Shares (must add up to 100%)"), bucket("Total")),
     [bucket("Bucket buttons")]: { kind: "action", action: "auction-bucket-buttons" },
     // #11: the share page (ui-auctions.ts renderShareSettingsCard) saves its settings in the bucket's PATCH { shares }.
@@ -124,7 +138,8 @@ export const part: EntrySpecPart = {
         "Warn when offers are paid differently", "Show", "Include fixed-price offers", "Show at most",
         "From one offer, at most", "Fill empty slots", "Fill them", "Fill from offer",
       ].map(share)],
-      config: { selector: "[data-share-crumb]", with: ["[data-share-settings]"], ownLabel: true,
+      // The settings card has its own Save, so the Share buttons row hides while the card is here (hideRows).
+      config: { selector: "[data-share-crumb]", with: ["[data-share-settings]"], ownLabel: true, hideRows: [share("Share buttons")],
         absent: "Open a share (Who goes where › Edit bucket › Open) to set how its auction runs." } },
     [share("Share buttons")]: { kind: "action", action: "auction-share-buttons" },
     // The share's rules card: grouped list, its row buttons, "+ Add a rule" and "← Back to Buckets".
@@ -138,7 +153,8 @@ export const part: EntrySpecPart = {
     // Keep the builder intact. Edit/Cancel show and hide it as a unit. saveRule
     // sends tiers for a waterfall, tier_offer_ids for a group and target_offer_id
     // for one offer. The current share supplies share_id only on creation.
-    ...ownBlock("#lg-a-rule-builder", openShare, [
+    // The rule form has its own Add rule / Save changes / Cancel, so the Rule buttons row hides while it is here.
+    ...withHiddenRows(ownBlock("#lg-a-rule-builder", openShare, [
       "rule_level", "action", "priority", "target_offer_id", "tier_offer_ids",
       "tiers", "carrier_match_json", "conditions_json", "strictly_override", "enabled",
     ], rule("Applies to"), ...[
@@ -147,21 +163,23 @@ export const part: EntrySpecPart = {
     ].map(rule), ...[
       "Question or visitor fact", "Custom field name", "Condition", "Value", "Value type (typed values)",
       'From / To (for "between")', 'Values (for "in list")',
-    ].map(condition)),
+    ].map(condition)), [rule("Rule buttons")]),
     [rule("Rule buttons")]: { kind: "action", action: "auction-rule-buttons" },
     [condition("Condition buttons")]: { kind: "action", action: "auction-condition-buttons" },
 
     // These controls edit only the existing POST /simulate request.
     ...block("#lg-sim-funnel", [], visitor("Funnel")),
     ...block("#lg-sim-answer-picker", [], visitor("Answers")),
-    // FIX-X2: the simulator draws the Bucket and Share pickers only for a split with buckets (ui-auctions.ts
-    // bucketPicker); without buckets every visitor takes the normal path, and the slot says so. The moved pickers
-    // carry their own labels ("Bucket", "Share"), so the row's label is hidden (ownLabel: never "Bucket Bucket").
+    // FIX-X2: the simulator draws the Bucket and Share pickers once the split's buckets load (ui-auctions.ts
+    // bucketPicker; #11: every split has Everyone else). Until then the split page says so; elsewhere (the Studio)
+    // the slot says where the pickers are. The moved pickers carry their own labels ("Bucket", "Share"), so the row's
+    // label is hidden (ownLabel: never "Bucket Bucket").
     [visitor("Bucket")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
       covers: [visitor("Bucket"), visitor("Share")],
       config: { selector: "[data-sim-buckets]", ownLabel: true,
-        absent: "The Bucket and Share pickers show once this split’s buckets load (every split has Everyone else)." } },
-    // The picker exists only for a split without buckets that has a waterfall (ui-auctions.ts renderSimulatorPanel).
+        onSplitPage: "The Bucket and Share pickers show once this split’s buckets load (every split has Everyone else).",
+        absent: "Pick a Bucket and Share on the split’s own page (Traffic splits › Edit › Try a visitor)." } },
+    // The waterfall path picker was drawn only for a split without buckets (ui-auctions.ts renderSimulatorPanel).
     // #11 (0097): every split now has buckets, so this message is what shows.
     ...stateBlock("#lg-sim-waterfall", "No waterfall to pick: the buckets pick the share’s waterfall (force one with Bucket and Share).",
       [], visitor("Waterfall path")),
@@ -179,7 +197,7 @@ export const part: EntrySpecPart = {
 
     [usage("Funnel versions using this split")]: readout("variants_referencing", "usage"),
     [usage("Status buttons")]: { kind: "action", action: "auction-status-buttons" },
-    // Keep the list page's delete dialog, including the exact-name check (ui-auctions.ts:341,501).
+    // Keep the list page's delete dialog, including the exact-name check (ui-auctions.ts:359,526).
     // The operator's confirmation is transient and never edits auction_name.
     ...block("#lg-auction-delete-modal", [], deletion("Type the name to confirm")),
     [deletion("Delete window buttons")]: { kind: "action", action: "auction-delete-buttons" },

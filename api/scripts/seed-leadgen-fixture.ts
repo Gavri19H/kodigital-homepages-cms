@@ -423,11 +423,13 @@ async function ensureAuction(quoteId: number): Promise<{ id: number }> {
 // Every auction ends with "Everyone else" holding one share; set it through the buckets endpoint (settings only,
 // so the turn counts stay). Idempotent: the same values every run.
 async function setShareSettings(auctionId: number): Promise<void> {
-  const { items } = await call<{ items: Array<{ public_id: string; shares: Array<{ public_id: string; name: string; share_pct: number; settings: Record<string, unknown> }> }> }>(
+  const { items } = await call<{ items: Array<{ public_id: string; name: string; shares: Array<{ public_id: string; name: string; share_pct: number; settings: Record<string, unknown> }> }> }>(
     "GET",
     `${LG}/auctions/${auctionId}/buckets`,
   );
-  const bucket = items[items.length - 1]!;
+  // #11: the share settings go to the "Everyone else" Bucket's first share.
+  const bucket = items.find((b) => b.name === "Everyone else");
+  if (bucket === undefined || bucket.shares.length === 0) throw new Error("setShareSettings: the split has no \"Everyone else\" Bucket");
   await call("PATCH", `${LG}/auctions/${auctionId}/buckets/${bucket.public_id}`, {
     shares: bucket.shares.map((s, i) => ({
       public_id: s.public_id, name: s.name, share_pct: s.share_pct,

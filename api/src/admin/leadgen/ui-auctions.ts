@@ -52,7 +52,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynBannerDesigns } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
-import type { AuctionOfferCapToday } from "./auctions-handlers";
+import { rulesHaveShares, type AuctionOfferCapToday } from "./auctions-handlers";
 import { embedFn } from "./embed-fn";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
 // to the Auction tab via the NEW self-contained, REST-driven
@@ -1145,11 +1145,11 @@ function ruleThenWords(level: string, action: string): string {
 }
 
 // #11 (screens section 4): a company rule reads "Companies · THEN hide Progressive, Geico · from any offer".
-function ruleCompanies(match: unknown): string {
+export function ruleCompanies(match: unknown): string {
   const m = (match ?? {}) as { carrier_names?: unknown; carrier_keys?: unknown };
   const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
   const all = [...list(m.carrier_names), ...list(m.carrier_keys)];
-  return all.length > 0 ? all.join(", ") : "no companies";
+  return all.length > 0 ? all.join(", ") : "every company";
 }
 
 function renderRuleRow(r: LeadgenAuctionRuleApi, names: Map<number, string>, live: Set<number>, fields: readonly RuleBuilderField[]): string {
@@ -1228,6 +1228,8 @@ function liveOfferOptions(participating: ParticipatingOffer[]): Array<[number, s
 export interface BucketsView {
   // GET /auctions/:id/buckets answered (false on a load error).
   loaded: boolean;
+  // #11: the database keeps rules in shares (0084+); a database before that has no Buckets and flat rules.
+  rulesInShares?: boolean;
   buckets: AuctionBucketApi[];
   // Rules that sit in no share (they don't run while the Auction has Buckets).
   auctionRuleCount: number;
@@ -1579,7 +1581,7 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
   </div>`;
 }
 
-function renderRulesPanel(
+export function renderRulesPanel(
   rules: LeadgenAuctionRuleApi[],
   participating: ParticipatingOffer[],
   fields: readonly RuleBuilderField[] = [],
@@ -1622,6 +1624,8 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
   }
 
   const bucketsTop = view !== null && !inShare ? `${renderBucketsCard(view, fields)}\n  ${view.loaded ? renderBucketForm(fieldsFailed, "") : ""}` : "";
+  // #11: rules belong to a share, so when the buckets fail to load there is no rule list or rule form to show.
+  if (view !== null && !inShare && !view.loaded && view.rulesInShares) return `<div class="lg-apanel" data-panel="rules">\n  ${bucketsTop}\n</div>`;
   const rulesCard =
     inShare && view !== null && view.share !== null
       ? `<div class="card" data-share-rules>
@@ -2203,6 +2207,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
   const rulesRes = await apiJson<{ items: LeadgenAuctionRuleApi[]; companies_seen?: CompanySeen[] }>(c.env, rulesPath);
   const bucketsView: BucketsView = {
     loaded: bucketsRes.ok,
+    rulesInShares: bucketsRes.ok || await rulesHaveShares(c.env.DB),
     buckets,
     auctionRuleCount: bucketsRes.ok ? Number(bucketsRes.body.auction_rule_count) || 0 : 0,
     editorPath: `/admin/leadgen/auction/${encoded}/edit`,
