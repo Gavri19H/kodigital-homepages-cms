@@ -89,6 +89,8 @@ export interface MapBinding {
   owner: string;
   path: string;
   valueMap: readonly { option: string; stored: unknown; path?: string }[];
+  owns?: readonly string[];
+  clears?: readonly string[];
 }
 
 /** One mapping row = look-shape.v1.json `mapping_row` (11 fields). */

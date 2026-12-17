@@ -190,7 +190,8 @@ export function lookValidator(shape: LookShape): {
       const n = numberIn(v, stored, unit);
       return n !== undefined && (!whole || Number.isInteger(n)) && inRange(n, range) && onStep(n, range[0], spec.step);
     };
-    if (spec.px) return ranged(spec.px, "px", true);
+    // A px value is a whole number unless the rule gives a step (text.size: steps of 0.5, as num checks its step).
+    if (spec.px) return ranged(spec.px, "px", spec.step === undefined);
     if (spec.int) return ranged(spec.int, "", true);
     if (spec.num) return ranged(spec.num, spec.unit ?? "", false);
     if (spec.pct) return ranged(spec.pct, "%", false);
@@ -214,7 +215,7 @@ export function lookValidator(shape: LookShape): {
       const names = either(spec.enum.map(e => `"${e}"`));
       return inOneOf || spec.enum.length <= 2 ? names : `one of ${names}`;
     }
-    if (spec.px) return `a whole number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
+    if (spec.px) return `a ${spec.step === undefined ? "whole " : ""}number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
     if (spec.int) return `a whole number from ${spec.int[0]} to ${spec.int[1]}${steps}`;
     if (spec.num) {
       const unit = stored ? ` ending in "${spec.unit ?? ""}"` : spec.unit === "px" ? " (in pixels)" : "";

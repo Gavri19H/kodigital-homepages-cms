@@ -225,3 +225,33 @@ describe("planted", () => {
     expect(caught).toEqual(CASES.filter(c => Object.values(c.sources).some(s => s.from === "old")).map(c => c.name));
   });
 });
+
+// S2-lead ruling on 3.6a: one rule turns an old stored colour into a look colour, for reading (effectiveLook) and for
+// a control writing through its row (planLookSave): own_xxxxxx → #xxxxxx, #rgb → #rrggbb, nothing else.
+describe("oldToLook (old stored value → look value)", () => {
+  it("colour rules: own_xxxxxx → #xxxxxx, #rgb → #rrggbb; everything else unchanged", async () => {
+    const { oldToLook, lookSpecOf } = await import("../src/public/leadgen/look/project");
+    const colour = lookSpecOf(FILL);
+    expect(colour).toBe("colour");
+    expect(oldToLook("own_1a2B3c", colour)).toBe("#1a2B3c");
+    expect(oldToLook("#a1F", colour)).toBe("#aa11FF");
+    for (const same of ["#aa11ff", "#aa11ff80", "accent", "own_12345", "own_1234567", "#ab", "#abcd", "red", 3, null, true]) {
+      expect(oldToLook(same, colour)).toBe(same);
+    }
+    // Not a colour rule: never converted.
+    expect(oldToLook("#abc", lookSpecOf("text.size"))).toBe("#abc");
+    expect(oldToLook("own_1a2b3c", lookSpecOf("box.corners.all"))).toBe("own_1a2b3c");
+    expect(oldToLook("own_1a2b3c", undefined)).toBe("own_1a2b3c");
+    expect(lookSpecOf("state.picked.fill")).toBe("colour");
+    expect(lookSpecOf("box.fill.colour@desktop")).toBe("colour");
+    expect(lookSpecOf("box.nope")).toBeUndefined();
+  });
+
+  it("effectiveLook reads an own colour and a short hex through a value row", () => {
+    const fill = row("fill", "part", "props.dyn.card_look.fill", [FILL]);
+    const read = (stored: unknown) => effectiveLook(ROLE, { rows: [fill], old: { part: { node: { props: { dyn: { card_look: { fill: stored } } } } } } });
+    expect(read("own_0a0b0c")).toEqual({ [FILL]: "#0a0b0c" });
+    expect(read("#abc")).toEqual({ [FILL]: "#aabbcc" });
+    expect(read("not_a_colour")).toEqual({});
+  });
+});

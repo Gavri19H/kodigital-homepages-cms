@@ -18,8 +18,12 @@
 // Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
+import { ownColourHex } from "../designs/colour";
 import type { MapRow } from "./map/index";
-import { validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type RoleId } from "./shape";
+import {
+  LOOK_SHAPE, parseLookKey, validateLook,
+  type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
+} from "./shape";
 
 /** The old-field records of one level, as stored today: the part's component node and section record, the funnel's
  *  (or saved) theme record and the funnel's frame config. */
@@ -55,6 +59,27 @@ const OWNERS: Readonly<Record<LookScope, Readonly<Record<string, keyof OldFieldS
   theme: { theme: "theme" },
 };
 const DESKTOP = "@desktop";
+const SHORT_HEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
+
+/** The shape rule of a stored look key (desktop twin included); undefined for an unknown key. */
+export function lookSpecOf(key: LookKey): LookSpec | undefined {
+  const info = parseLookKey(key);
+  if (!info) return undefined;
+  const name = info.base.split(".")[2] ?? "";
+  if (info.group === "state") return LOOK_SHAPE.states.values[name];
+  if (info.group === "motion") return LOOK_SHAPE.motion.values[name];
+  return LOOK_SHAPE.values[info.afterRole ? "place.above_after.<role>" : info.base];
+}
+
+/** An old field's stored value as a look value of `spec` (S2-lead ruling on 3.6a): for a colour rule a custom pick
+ *  own_xxxxxx is #xxxxxx and a short #rgb is #rrggbb; nothing else changes. The one rule for reading old fields
+ *  (effectiveLook) and for an existing control writing through its row (planLookSave). */
+export function oldToLook(value: unknown, spec: LookSpec | undefined): unknown {
+  const colour = spec === "colour" || (typeof spec === "object" && !!spec.oneOf?.includes("colour"));
+  if (!colour || typeof value !== "string") return value;
+  const short = SHORT_HEX.exec(value);
+  return ownColourHex(value) ?? (short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value);
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
@@ -88,7 +113,7 @@ function project(row: MapRow, stored: unknown): [LookKey, unknown][] {
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
-    : row.look_kind === "preset" ? [] : row.look.map(k => [k, stored]);
+    : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k))]);
   return pairs.map(([k, v]) => [row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k, v]);
 }
 
