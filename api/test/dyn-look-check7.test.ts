@@ -1,0 +1,128 @@
+// Check 7 (CONTRACT §9; S2 slice 3.7): "every control draws what it saves", measured in a real browser. Owner: "the
+// sections are, in the CMS logic, a designless card, and the theme define the design language" — a look saved on the
+// theme for a role must show on that role's elements in all four drawing places (page, canvas, preview, Play).
+// For each role × place × width, ONE browser page (scripts/dyn-look/check7.ts checkLoad): the place without the look
+// is measured, a look holding a sample for every key of the phase is saved through the real admin handler
+// (PATCH /themes/:id), the place is redrawn and every element of the role is measured. One test per
+// role × place × width × key, titled `<role> <place> <width> <key>`, so the gate counts passed/total.
+// Roles: env LOOKS_CHECK7_ROLES (a regex over role ids; unset = all). A role with no elements yet, and a phase state a
+// role does not declare, are printed once as skipped by design (not tests). No Chromium → every test is skipped (the
+// gate counts a skip as not passed, on purpose).
+// describe("planted") runs every time: a lookCss copy that drops text.letter_spacing (the drawn sheet replaced by it
+// before loading) must turn the first element role's letter_spacing tests on the page red.
+import { existsSync } from "node:fs";
+import { chromium, type Browser } from "playwright";
+import { afterAll, describe, expect, it } from "vitest";
+import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import { LOOK_SCOPE, ROLES, lookCss, type LookValue, type RoleDef } from "../src/public/leadgen/look/index";
+import { PLACES, drawPlace, saveLook, setup, teardown, type Place } from "./helpers/dyn-look-check7-pages";
+
+const TIMEOUT = 300_000;
+const hasBrowser = existsSync(chromium.executablePath());
+const test = hasBrowser ? it : it.skip;
+const rolePattern = new RegExp(`^(?:${process.env.LOOKS_CHECK7_ROLES || ".*"})$`);
+const selected = ROLES.filter(role => rolePattern.test(role.id));
+const tested = selected.filter(role => role.elements.length > 0);
+
+if (!hasBrowser) console.log("check7 skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
+const noElements = selected.filter(role => role.elements.length === 0).map(role => role.id);
+if (noElements.length) console.log(`check7 skipped by design (role has no elements yet): ${noElements.join(", ")}`);
+for (const role of tested) {
+  const { skipped } = phaseKeys(role);
+  if (skipped.length) console.log(`check7 skipped by design (${role.id} has no such state): ${skipped.join(", ")}`);
+}
+
+let browser: Promise<Browser> | undefined;
+let queue: Promise<unknown> = Promise.resolve();
+type Plant = (html: string, look: Record<string, LookValue>) => string;
+
+/** One page load for role × place × width, run one at a time (the saves share one fixture store). */
+function run(role: RoleDef, place: Place, width: Width, plant?: Plant): Promise<LoadResult> {
+  const next = queue.then(async () => {
+    const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
+    try {
+      // No network: every request the documents make is answered 404.
+      await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
+      return await checkLoad({
+        page, role,
+        async draw(look) {
+          const h = await setup();
+          if (!look) return drawPlace(h, place, h.record);
+          const record = await saveLook(h, role.id, look);
+          if (typeof record === "string") throw new Error(record);
+          const html = await drawPlace(h, place, record);
+          return plant ? plant(html, look) : html;
+        },
+      });
+    } finally { await page.close(); }
+  });
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+const loads = new Map<string, Promise<LoadResult>>();
+const loadOf = (role: RoleDef, place: Place, width: Width) => {
+  const id = `${role.id} ${place} ${width}`;
+  let pending = loads.get(id);
+  if (!pending) loads.set(id, pending = run(role, place, width));
+  return pending;
+};
+
+afterAll(async () => {
+  let passed = 0, total = 0;
+  for (const [id, pending] of loads) {
+    const result = await pending.catch(() => undefined);
+    if (!result) { console.log(`check7 ${id} load failed`); continue; }
+    const ok = [...result.results.values()].filter(r => r.ok).length;
+    passed += ok; total += result.results.size;
+    console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements)`);
+  }
+  console.log(`check7_json ${JSON.stringify({ passed, total, loads: loads.size })}`);
+  await (await browser?.catch(() => undefined))?.close();
+  await teardown();
+}, TIMEOUT);
+
+for (const role of tested) {
+  const { keys } = phaseKeys(role);
+  for (const place of PLACES) {
+    for (const width of WIDTHS) {
+      for (const key of keys) {
+        test(`${role.id} ${place} ${width} ${key}`, async () => {
+          const result = (await loadOf(role, place, width)).results.get(key);
+          if (!result?.ok) throw new Error(`${role.id} ${place} ${width}: ${result?.message ?? "not measured"}`);
+        }, TIMEOUT);
+      }
+    }
+  }
+}
+
+describe("planted", () => {
+  const role = tested[0] ?? ROLES.find(r => r.elements.length > 0);
+  const KEY = "text.letter_spacing";
+  for (const width of WIDTHS) {
+    test(`a lookCss copy that drops ${KEY} turns ${role?.id ?? "(no role)"} page ${width} ${KEY} red`, async () => {
+      expect(role, "a look role with elements").toBeDefined();
+      const h = await setup();
+      const { breakpoints } = h.today.design(h.variant.funnel_design_id as string | null);
+      let replaced = 0;
+      const plant: Plant = (html, look) => {
+        if (!(KEY in look)) return html;
+        // The sheet the one writer draws for this look, and a copy of it without the key.
+        const sheet = lookCss(LOOK_SCOPE, { [role!.id]: look }, breakpoints);
+        const { [KEY]: _dropped, ...rest } = look;
+        const planted = lookCss(LOOK_SCOPE, { [role!.id]: rest }, breakpoints);
+        if (sheet && html.includes(sheet)) { replaced++; return html.replace(sheet, planted); }
+        return html;
+      };
+      const [real, planted] = [await loadOf(role!, "page", width), await run(role!, "page", width, plant)];
+      expect(replaced, "the page carries the look sheet the writer draws").toBe(1);
+      expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
+      const red = planted.results.get(KEY);
+      expect(red?.ok, red?.message).toBe(false);
+      expect(red?.message).toContain("letter-spacing");
+      // Only the dropped key turns red.
+      const changed = [...planted.results].filter(([key, r]) => r.ok !== real.results.get(key)?.ok).map(([key]) => key);
+      expect(changed).toEqual([KEY]);
+    }, TIMEOUT);
+  }
+});
