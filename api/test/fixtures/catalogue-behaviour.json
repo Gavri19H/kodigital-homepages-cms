@@ -594,6 +594,8 @@
   "scr-traffic-split/who-goes-where/rule/on": "server / evaluateOfferRules",
   "scr-traffic-split/who-goes-where/rule/order": "server / evaluateOfferRules",
   "scr-traffic-split/who-goes-where/rule/companies": "server / evaluateCarrierRules",
+  "scr-traffic-split/who-goes-where/rule/from-offer": "server / evaluateCarrierRules",
+  "scr-traffic-split/who-goes-where/rule/if-none-of-them-is-there": "server / unmetShowOnlyRules",
   "scr-traffic-split/who-goes-where/rule/then": "server / evaluateOfferRules",
   "scr-traffic-split/who-goes-where/rule/overrides-other-rules": "server / evaluateOfferRules",
   "scr-traffic-split/who-goes-where/share/include-fixed-price-offers": "server / surfaceCarriers",

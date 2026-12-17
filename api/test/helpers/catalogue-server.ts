@@ -253,6 +253,13 @@ function split(path: string, node: Data, row: Data) {
     expect(unmetShowOnlyRules([{ ...rule, strictly_override: 1 } as never], [{ carrier_key: "other", offer_public_id: "a" } as never], {}).size).toBe(0);
     return "unmetShowOnlyRules";
   }
+  if (path === "target_offer_id" && row.rule_level === "carrier") {
+    // "From offer": a company rule acts only on that offer's cards.
+    const rule = { action: row.action, carrier_match: row.carrier_match_json, target_offer_id: String(row.target_offer_id), enabled: 1, conditions: { groups: [] } };
+    const hidden = (offer_public_id: string) => evaluateCarrierRules([rule as never], { carrier_key: "demo", offer_public_id }, {}).excluded_pre_floor;
+    expect([hidden(String(row.target_offer_id)), hidden("other")]).toEqual([true, false]);
+    return "evaluateCarrierRules";
+  }
   if (path === "carrier_match_json") {
     const blocked = (carrier_key: string) => evaluateCarrierRules([{ action: row.action, carrier_match: row[path] }], { carrier_key }, {}).excluded_pre_floor;
     expect([blocked("demo"), blocked("other")]).toEqual([true, false]);
