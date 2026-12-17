@@ -174,7 +174,8 @@ it.each(cases)("saves $look on $type and decorates the original answer buttons i
   expect(component.dyn).toEqual({ choice_look: value });
   expect(packsFor({ sections: [{ components: [component] }] } as LeadgenPublicConfig).first).toContain("l2-choice");
 
-  const attr = look === "pills" || look === "side_by_side" ? null : look;
+  // CR-S8-3 (CONTRACT §8 B4): an explicit side_by_side is marked; pills stay unmarked.
+  const attr = look === "pills" ? null : look;
   expect(group.serverAttrs!(value, node)).toEqual(attr ? { "data-l2-look": attr } : {});
   const html = render(node);
   const original = render(question(type));
