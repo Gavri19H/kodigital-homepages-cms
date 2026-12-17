@@ -5,7 +5,8 @@ set -euo pipefail
 export AWS_PAGER="" AWS_REGION="${AWS_REGION:-us-east-1}"
 FN=cms-fixed-ip-relay
 DIR="$(cd "$(dirname "$0")" && pwd)"
-ZIP="$(mktemp -d)/relay.zip"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+ZIP="$TMP/relay.zip"
 
 node --test "$DIR/index.test.mjs"
 (cd "$DIR" && zip -q "$ZIP" index.mjs)

@@ -4,7 +4,7 @@ Relay address: `https://vgu2dtedrpqcr66t7esjyzi6ma0tnxmc.lambda-url.us-east-1.on
 
 | # | Scenario | How | Expected |
 |---|---|---|---|
-| 1 | Unit tests | `node --test infra/fixed-ip-relay/index.test.mjs` | 11 pass, 0 fail |
+| 1 | Unit tests | `node --test infra/fixed-ip-relay/index.test.mjs` | 14 pass, 0 fail |
 | 2 | Outgoing address | `curl <relay>/__ip` | `{"ip":"3.213.216.118"}` |
 | 3 | Unlisted host refused | `curl <relay>/example.com/` | `403 {"error":"host_not_allowed"}` |
 | 4 | Partner reached (after the partner approves the address) | Offer Test tool, Test environment, relay address | The partner's own JSON answer, not a Cloudflare "you have been blocked" page |
