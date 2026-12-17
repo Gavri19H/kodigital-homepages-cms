@@ -161,7 +161,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!object(input, path, PIXEL_KEYS)) return;
     for (const key of PIXEL_KEYS) noVault(input[key], path + "." + key);
     if (input.preset !== undefined && !choice(input.preset, PIXEL_PRESET_KEYS)) issue(path + ".preset", "invalid_preset", "Choose a supported pixel preset.");
-    if (typeof input.pixel_id !== "string" || !PIXEL_ID.test(input.pixel_id)) {
+    if (typeof input.pixel_id !== "string" || !PIXEL_ID.test(input.pixel_id) || PIXEL_RESERVED.includes(input.pixel_id)) {
       issue(path + ".pixel_id", "invalid_pixel", "Enter a pixel ID of 1 to 64 letters, digits, dots, colons, dashes, or underscores.");
     }
     const address = typeof input.script_url === "string" && typeof input.pixel_id === "string"
