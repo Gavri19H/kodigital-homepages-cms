@@ -1,0 +1,122 @@
+// Pure proposer (no fs, no DOM, no Node APIs; Worker-safe).
+// Theme first: one rule per (role, property); an exception only where a card breaks the rule.
+import type { Exception, Observation, Proposal, Rule } from "./types";
+
+const BELOW = / \(below (.+)\)$/;
+
+function cmp(a: string | number, b: string | number): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** JSON with object keys sorted at every level (arrays keep their order). */
+export function stableStringify(x: unknown): string {
+  return JSON.stringify(sortKeys(x));
+}
+
+function sortKeys(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(sortKeys);
+  if (x && typeof x === "object") {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(x).sort(cmp)) out[k] = sortKeys((x as Record<string, unknown>)[k]);
+    return out;
+  }
+  return x;
+}
+
+/** Most frequent value; tie -> smallest string. */
+function mode(values: string[]): string {
+  const counts: Record<string, number> = Object.create(null);
+  for (const v of values) counts[v] = (counts[v] ?? 0) + 1;
+  let best = "";
+  let bestN = -1;
+  for (const v of Object.keys(counts).sort(cmp)) {
+    const n = counts[v] ?? 0;
+    if (n > bestN) [best, bestN] = [v, n];
+  }
+  return best;
+}
+
+function bucket<T>(items: T[], key: (t: T) => string): [string, T[]][] {
+  const out: Record<string, T[]> = Object.create(null);
+  for (const t of items) (out[key(t)] ??= []).push(t);
+  return Object.keys(out)
+    .sort(cmp)
+    .map((k) => [k, out[k] ?? []]);
+}
+
+function isFollowOn(r: Observation): boolean {
+  return /only-in-/.test(r.prop) || /^pos\.x\./.test(r.prop) || r.part === "content";
+}
+
+type GroupResult = { rules: Rule[]; exceptions: Exception[]; covered: number };
+
+/** Steps 3, 4 and 6 for one (role, prop) group of rows. */
+function buildGroup(role: string, prop: string, rows: Observation[], visible: (r: Observation) => boolean): GroupResult {
+  const widths = bucket(rows, (r) => String(r.width))
+    .map(([, rs]) => ({ width: rs[0]?.width ?? 0, cards: bucket(rs, (r) => r.origCard) }))
+    .sort((a, b) => a.width - b.width);
+  const perWidth = widths.map((w) => {
+    const cards = w.cards.map(([card, rs]) => ({ card, rows: rs, value: mode(rs.map((r) => r.orig)) }));
+    return { width: w.width, cards, ruleValue: mode(cards.map((c) => c.value)) };
+  });
+  const phone = perWidth[0];
+  const widest = perWidth[perWidth.length - 1];
+  if (!phone || !widest) return { rules: [], exceptions: [], covered: 0 };
+  const hasDesktop = widest !== phone && widest.ruleValue !== phone.ruleValue;
+
+  const all: Rule = { role, prop, value: phone.ruleValue, width: "all", cards: 0, covered: 0, of: 0 };
+  const desktop: Rule = { role, prop, value: widest.ruleValue, width: "desktop", cards: 0, covered: 0, of: 0 };
+  const exceptions: Exception[] = [];
+  for (const w of perWidth) {
+    const rule = hasDesktop && w === widest ? desktop : all;
+    for (const c of w.cards) {
+      rule.of += c.rows.length;
+      rule.covered += c.rows.filter((r) => r.orig === rule.value).length;
+      if (c.value === rule.value) {
+        rule.cards += 1;
+        continue;
+      }
+      const knownInvisible = c.rows.every((r) => r.orig !== r.ours && !visible(r));
+      if (!knownInvisible) exceptions.push({ card: c.card, role, prop, value: c.value, width: w.width });
+    }
+  }
+  const rules = hasDesktop ? [all, desktop] : [all];
+  return { rules, exceptions, covered: rules.reduce((s, r) => s + r.covered, 0) };
+}
+
+export function propose(observations: Observation[], opts: { visible(row: Observation): boolean }): Proposal {
+  const rows = observations.filter((r) => !isFollowOn(r));
+  const rules: Rule[] = [];
+  const exceptions: Exception[] = [];
+  const keep = (g: GroupResult) => {
+    rules.push(...g.rules);
+    exceptions.push(...g.exceptions);
+  };
+
+  // Every prop except space.above: base = role.
+  for (const [, rs] of bucket(rows.filter((r) => r.prop !== "space.above"), (r) => `${r.role}\u0000${r.prop}`)) {
+    const first = rs[0];
+    if (first) keep(buildGroup(first.role, first.prop, rs, opts.visible));
+  }
+
+  // space.above: role is "<base> (below <kind>)". Per-kind rule vs pair rules; pairs win only if they cover more rows.
+  const gaps = rows
+    .filter((r) => r.prop === "space.above")
+    .map((r) => {
+      const m = BELOW.exec(r.role);
+      return { base: m ? r.role.slice(0, m.index) : r.role, kind: m?.[1] ?? "none", row: r };
+    });
+  for (const [base, gs] of bucket(gaps, (g) => g.base)) {
+    const perKind = buildGroup(base, "space.above", gs.map((g) => g.row), opts.visible);
+    const pairs = bucket(gs, (g) => g.kind).map(([kind, ks]) =>
+      buildGroup(base, `space.above_after.${kind}`, ks.map((g) => g.row), opts.visible),
+    );
+    const pairCovered = pairs.reduce((s, p) => s + p.covered, 0);
+    if (pairCovered > perKind.covered) pairs.forEach(keep);
+    else keep(perKind);
+  }
+
+  rules.sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
+  exceptions.sort((a, b) => cmp(a.role, b.role) || cmp(a.prop, b.prop) || a.width - b.width || cmp(a.card, b.card));
+  return { rules, exceptions };
+}

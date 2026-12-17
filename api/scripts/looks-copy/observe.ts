@@ -1,0 +1,238 @@
+// Observation rows: for every paired card (ours vs original), one row per compared look property, read
+// from frozen captures. Port of the evidence-pack measurement (property layer, motion, states, timing):
+// same value strings and thresholds, but equal values are kept too, and a difference the measurement
+// would discard for a value reason keeps its row with the reason in `noise`. Picture-diff drops are not ported.
+// usage: npx tsx scripts/looks-copy/observe.ts <oursDir> <origDir> [--min-ours <n>] [--funnel <label>]
+
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { norm, pairCards } from './pair';
+import { roleOf, type Role } from './roles';
+import type { CaptureCard, Inv, InvRow, ObsRow } from './types';
+
+const px = (v?: string) => parseFloat(v as string);
+const hexRgb = (h?: string) => { const m = (h || '').match(/^#([0-9A-F]{6})/i); if (!m) return null; const v = parseInt(m[1]!, 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255] as const; };
+const lab = (c: readonly number[]) => {
+  const f = (x: number) => { x /= 255; return x > 0.04045 ? Math.pow((x + 0.055) / 1.055, 2.4) : x / 12.92; };
+  const [r, g, b] = c.map(f) as [number, number, number];
+  const t = (v: number) => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  const X = t((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), Y = t(r * 0.2126 + g * 0.7152 + b * 0.0722), Z = t((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)] as const;
+};
+const dE = (a?: string, b?: string) => { const x = hexRgb(a), y = hexRgb(b); if (!x || !y) return 99; const p = lab(x), q = lab(y); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+const EMOJI = /^[\p{Extended_Pictographic}‍️\s]+$/u;
+const nb = (x?: string) => (!x || /\bnone$/.test(x) || /^0\/0\/0\/0/.test(x)) ? 'none' : x;
+const ns = (x?: string) => (!x || x === 'none') ? 'none' : x;
+const shAlpha = (s?: string) => { if (!s || s === 'none') return 0; const m = s.match(/@([0-9.]+)/g); return m ? Math.max(...m.map(x => +x.slice(1))) : 1; };
+const radN = (r?: string) => { if (!r) return 0; const v = px(r.split('/')[0]); return r.includes('%') ? (v >= 50 ? 9999 : v) : v; };
+const left = (a?: string) => (a || '').replace('start', 'left');
+const decorated = (x: InvRow) => !!(x.bg || nb(x.b) !== 'none' || ns(x.sh) !== 'none' || x.br);
+const TEXT: Role = { part: 'content', el: 'text', key: 'content › text' };
+const PIC: Role = { part: 'content', el: 'picture', key: 'content › picture' };
+
+// the box that draws around a text row (itself when it is decorated, else the smallest decorated row around it)
+function boxOf(rows: InvRow[], r: InvRow, W: number): InvRow | null {
+  if (r.self || (r.t && !r.pseudo && (r.bg || r.bgi || nb(r.b) !== 'none' || ns(r.sh) !== 'none')) || /^(button|input|select|textarea)$/.test(r.tag) && (r.bg || nb(r.b) !== 'none' || ns(r.sh) !== 'none' || r.br)) return r;
+  let best: InvRow | null = null;
+  for (const x of rows) {
+    if (x === r || x.pseudo || !decorated(x)) continue;
+    const [X, Y, Wd, Hd] = x.box, [x0, y0, w0, h0] = r.box;
+    if (X <= x0 + 1 && Y <= y0 + 1 && X + Wd >= x0 + w0 - 1 && Y + Hd >= y0 + h0 - 1 && (!best || Wd * Hd < best.box[2] * best.box[3])) best = x;
+  }
+  return best && best.box[3] < 400 && best.box[2] < (W >= 1000 ? 900 : W) ? best : null;
+}
+const pageBg = (inv: Inv) => { const big = inv.rows.filter(r => !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5); return big.length ? big[big.length - 1]!.bg : (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg); };
+
+type Add = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, noise?: string | null) => void;
+
+// ---------- properties of the settled page ----------
+function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
+  const PG: Role = { part: 'theme-frame', el: 'page/column', key: 'theme-frame › page/column' };
+  const pbo = pageBg(io), pbu = pageBg(iu);
+  add(PG, 'page.bg', pbo, pbu, 'page', dE(pbo, pbu) < 2.3 ? 'colour difference below 2.3 dE (not visible)' : null);
+  const col = (inv: Inv) => { const c = inv.rows.filter(r => !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0]; return c ? { x: c.box[0], w: c.box[2], bg: c.bg || 'none', sh: ns(c.sh) } : null; };
+  if (W >= 700) {
+    const co = col(io), cu = col(iu); const fmt = (c: ReturnType<typeof col>) => c ? `${c.w}px wide at x${c.x} ${c.bg}${c.sh !== 'none' ? ' shadow' : ''}` : 'no column box';
+    add(PG, 'column.box', fmt(co), fmt(cu), 'content column', !co !== !cu || (co && cu && (Math.abs(co.w - cu.w) > 2 || co.bg !== cu.bg)) ? null : 'column width within 2 px and same fill');
+  }
+  add(PG, 'page.sideways-scroll', io.sw + '/' + io.iw, iu.sw + '/' + iu.iw, 'page', iu.sw > iu.iw + 1 ? null : 'our page is not wider than the screen');
+  const tu = iu.rows.filter(r => r.t && !r.pseudo), to = io.rows.filter(r => r.t && !r.pseudo);
+  const used = new Set<InvRow>(); const matched: [InvRow, InvRow][] = [];
+  for (const r of to) {
+    const k = norm(r.t); let best = tu.find(x => !used.has(x) && norm(x.t) === k);
+    if (!best) best = tu.find(x => { if (used.has(x)) return false; const a = norm(x.t); return a.length > 3 && k.length > 3 && (a.includes(k) || k.includes(a)) && Math.min(a.length, k.length) / Math.max(a.length, k.length) > 0.6; });
+    if (best) { used.add(best); matched.push([r, best]); }
+    else add(TEXT, 'text.only-in-original', r.t!.slice(0, 50), '—', r.t!.slice(0, 30), EMOJI.test(r.t!) ? 'colour emoji only' : null);
+  }
+  for (const x of tu) if (!used.has(x)) add(TEXT, 'text.only-in-ours', '—', x.t!.slice(0, 50), x.t!.slice(0, 30), /lg-runtime-notice|lg-label/.test(x.lc || '') ? 'runtime notice or hidden label' : EMOJI.test(x.t!) ? 'colour emoji only' : x.box[2] <= 1 && x.box[3] <= 1 ? 'element at most 1 px' : null);
+  const usedBox = new Set<string>();
+  for (const [r, x] of matched) {
+    const role = roleOf(x, iu.rows); const el = r.t!.slice(0, 30); const emoji = EMOJI.test(r.t!);
+    const chk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(role, prop, ov, uv, el, noise);
+    if (r.fs && x.fs) { const d = Math.abs(px(r.fs) - px(x.fs)); chk('text.size', r.fs, x.fs, d < 0.5 ? 'under 0.5 px' : emoji && d < 2 ? 'emoji under 2 px' : null); }
+    if (r.fw && x.fw) chk('text.weight', r.fw, x.fw, emoji ? 'weight on a colour emoji (no effect)' : null);
+    if (r.ff && x.ff) chk('text.font', r.ff.toLowerCase(), x.ff.toLowerCase(), emoji ? 'font on a colour emoji' : null);
+    if (r.c && x.c) chk('text.colour', r.c, x.c, emoji ? 'text colour on a colour emoji (does not repaint it)' : dE(r.c, x.c) < 2.3 ? 'colour difference below 2.3 dE' : null);
+    if (r.ls && x.ls) { const a = r.ls === 'normal' ? 0 : px(r.ls), b = x.ls === 'normal' ? 0 : px(x.ls); chk('text.letter-spacing', r.ls, x.ls, Math.abs(a - b) < 0.1 ? 'normal vs 0 / under 0.1 px' : null); }
+    if (r.lh && x.lh) { const a = r.lh === 'normal' ? px(r.fs) * 1.2 : px(r.lh), b = x.lh === 'normal' ? px(x.fs) * 1.2 : px(x.lh); chk('text.line-height', r.lh, x.lh, Math.abs(a - b) <= 1.5 ? 'under 1.5 px (normal = 1.2 x size)' : (r.box[3] < (a * 1.6) && x.box[3] < (b * 1.6) && Math.abs(r.box[3] - x.box[3]) <= 2) ? 'single line, same height' : null); }
+    chk('text.case', r.tt || 'none', x.tt || 'none', null);
+    if (r.al && x.al) chk('text.align', left(r.al), left(x.al), (r.box[2] < 0.5 * W && Math.abs(r.box[0] - x.box[0]) <= 2) ? 'alignment inside a box that hugs the text (no effect)' : null);
+    chk('text.italic', r.fst || 'normal', x.fst || 'normal', null); chk('text.decoration', r.td || 'none', x.td || 'none', null);
+    chk('text.opacity', r.op, x.op, Math.abs((r.op || 1) - (x.op || 1)) > 0.1 ? null : 'opacity difference 0.1 or less');
+    const bo = boxOf(io.rows, r, W), bu = boxOf(iu.rows, x, W);
+    // centred text: compare centres, not element edges
+    const ctr = left(r.al) === 'center' && left(x.al) === 'center'; const ex0 = ctr ? r.box[0] + r.box[2] / 2 : r.box[0], ex1 = ctr ? x.box[0] + x.box[2] / 2 : x.box[0];
+    const kind = r.al && x.al && left(r.al) !== left(x.al) ? 'pos.x.alignment' : bo && bu && Math.abs(bo.box[0] - bu.box[0]) <= 2 ? 'pos.x.inner-layout' : 'pos.x.column';
+    chk(kind, Math.round(ex0) + 'px' + (ctr ? ' (centre)' : ''), Math.round(ex1) + 'px' + (ctr ? ' (centre)' : ''), Math.abs(ex0 - ex1) > 2 ? null : 'within 2 px');
+    if (!bo && !bu) continue;
+    const brole = bu ? roleOf(bu, iu.rows) : role;
+    const bchk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(brole, prop, ov, uv, el, noise);
+    if (!bo || !bu) {
+      const invisible = (b: InvRow | null, pg?: string) => !b || (!(b.b && nb(b.b) !== 'none') && shAlpha(b.sh) < 0.05 && (!b.bg || dE(b.bg, pg) < 2.3) && !b.bgi);
+      bchk('box.presence', bo ? `${bo.bg || ''} ${bo.box[2]}x${bo.box[3]}` : 'no box', bu ? `${bu.bg || ''} ${bu.box[2]}x${bu.box[3]}` : 'no box', invisible(bo, pageBg(io)) && invisible(bu, pageBg(iu)) ? 'box has no visible edge (fill = page, no border/shadow)' : null);
+      continue;
+    }
+    const bk = 'box:' + bo.box.join() + bu.box.join(); if (usedBox.has(bk)) continue; usedBox.add(bk);
+    bchk('box.width', bo.box[2] + 'px', bu.box[2] + 'px', Math.abs(bo.box[2] - bu.box[2]) > 2 ? null : 'within 2 px');
+    bchk('box.height', bo.box[3] + 'px', bu.box[3] + 'px', Math.abs(bo.box[3] - bu.box[3]) > 2 ? null : 'within 2 px');
+    bchk('box.fill', (bo.bg || 'none') + (bo.bgi ? ' ' + bo.bgi.slice(0, 60) : ''), (bu.bg || 'none') + (bu.bgi ? ' ' + bu.bgi.slice(0, 60) : ''), bo.bg && bu.bg && !bo.bgi && !bu.bgi && dE(bo.bg, bu.bg) < 2.3 ? 'colour difference below 2.3 dE' : null);
+    bchk('box.border', nb(bo.b), nb(bu.b), null);
+    const ro = radN(bo.br), ru = radN(bu.br);
+    bchk('box.corners', bo.br || '0', bu.br || '0', (ro >= Math.min(bo.box[2], bo.box[3]) / 2 && ru >= Math.min(bu.box[2], bu.box[3]) / 2) ? 'both fully round (e.g. 9999 vs 999 px)' : Math.abs(ro - ru) <= 1 ? 'under 1 px' : null);
+    bchk('box.shadow', ns(bo.sh), ns(bu.sh), shAlpha(bo.sh) < 0.05 && shAlpha(bu.sh) < 0.05 ? 'both shadows invisible (alpha < 0.05)' : null);
+    bchk('box.padding', bo.pad || '0', bu.pad || '0', null);
+    const fp = (inv: Inv, b: InvRow) => inv.rows.filter(z => z.pseudo && z.box.join() === b.box.join()).map(q => `${q.tag.split(':').pop()} ${q.w}x${q.h} ${q.bg || ''} ${nb(q.b) !== 'none' ? q.b : ''} ${q.br || ''}`.replace(/\s+/g, ' ').trim()).join(' + ') || 'none';
+    const ans = /(choice|multi|picture-answers|yes-no)/.test(brole.part); const pel = ans ? 'answer tick/circle' : 'decoration';
+    add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el);
+  }
+  const ms = matched.slice().sort((a, b) => a[0].box[1] - b[0].box[1]); let pv: [InvRow, InvRow] | null = null;
+  for (const [r, x] of ms) {
+    if (pv) {
+      const go = r.box[1] - pv[0].box[1]; const bo0 = r.box[1] - (pv[0].box[1] + pv[0].box[3]), bu0 = x.box[1] - (pv[1].box[1] + pv[1].box[3]);
+      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', r.t!.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px'); }
+    }
+    pv = [r, x];
+  }
+  if (ms.length) { const [r, x] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', r.t!.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px'); }
+  const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
+  const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
+  for (const a of po) {
+    const ca = [a.box[0] + a.box[2] / 2, a.box[1] + a.box[3] / 2] as const; let best: InvRow | null = null, bd = 1e9;
+    for (const b of pu) { if (usedP.has(b)) continue; const d = Math.hypot(b.box[0] + b.box[2] / 2 - ca[0], b.box[1] + b.box[3] / 2 - ca[1]); if (d < bd) { bd = d; best = b; } }
+    if (!best || bd > 80) { add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag); continue; }
+    usedP.add(best); const role = roleOf(best, iu.rows); const el = (a.src || a.tag) + '↔' + (best.src || best.tag);
+    add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px');
+    const ra = radN(a.br), rb = radN(best.br);
+    add(role, 'picture.corners', a.br || '0', best.br || '0', el, ra === rb ? 'same radius' : ra >= a.box[2] / 2 && rb >= best.box[2] / 2 ? 'both fully round' : null);
+    if (a.tag === 'img' && best.tag === 'img') add(role, 'picture.fit', a.fit, best.fit, el, (a.fit || '') !== (best.fit || '') ? null : 'same fit');
+  }
+  for (const b of pu) if (!usedP.has(b)) add(PIC, 'picture.only-in-ours', '—', `${b.tag} ${b.box[2]}x${b.box[3]} ${b.src || ''}`, b.src || b.tag);
+  const fx = (inv: Inv) => inv.rows.filter(r => !r.pseudo && r.pos && /fixed|sticky/.test(r.pos) && r.box[3] > 8 && r.box[3] < inv.ih * 0.9).map(r => r.pos!.split(' ')[0] + ' ' + ((r.box[1] - (inv.sy || 0)) < 200 ? 'top' : 'bottom') + ' h' + r.box[3]).sort().join('; ');
+  add({ part: 'theme-header', el: 'pinned rows', key: 'theme-header › pinned rows' }, 'pinned.layers', fx(io) || 'none', fx(iu) || 'none', 'pinned');
+  return matched;
+}
+
+// ---------- motion from the sampler ----------
+interface Move { start: number; stop: number; dop: number; dx: number; dy: number }
+function motionOf(c: CaptureCard): Record<string, Move> {
+  const out: Record<string, Move> = {};
+  for (const x of c.motion || []) {
+    if (!x.from || !x.to) continue; const t = (x.lab.match(/"([^"]+)"/) || [])[1];
+    const dop = Number(x.to[0]) - Number(x.from[0]), dx = Number(x.to[1]) - Number(x.from[1]), dy = Number(x.to[2]) - Number(x.from[2]);
+    if (Math.abs(dop) < 0.05 && Math.abs(dx) < 3 && Math.abs(dy) < 3) continue;
+    out[t ? norm(t) : x.lab] = { start: x.first, stop: x.last, dop: Math.round(dop * 100) / 100, dx, dy };
+  }
+  return out;
+}
+const qz = (v: number, s: number) => Math.round(v / s) * s;
+const mdesc = (e?: Move) => e ? `${e.dop > 0.05 ? 'fade-in ' : e.dop < -0.05 ? 'fade-out ' : ''}${Math.abs(e.dy) >= 3 ? 'slide ' + qz(-e.dy, 8) + 'px ' : ''}${Math.abs(e.dx) >= 3 ? 'sideways ' + qz(-e.dx, 8) + 'px ' : ''}${qz(e.start, 200)}→${qz(e.stop, 200)}ms` : 'no movement';
+function motionDiff(o: CaptureCard, u: CaptureCard, matched: [InvRow, InvRow][], iu: Inv, add: Add) {
+  const mo = motionOf(o), mu = motionOf(u);
+  for (const [r, x] of matched) {
+    const a = mo[norm(r.t)], b = mu[norm(x.t)]; if (!a && !b) continue;
+    const same = a && b && Math.abs(a.start - b.start) <= 150 && Math.abs((a.stop - a.start) - (b.stop - b.start)) <= 200 && Math.abs(a.dy - b.dy) <= 6 && Math.abs(a.dx - b.dx) <= 6 && Math.sign(Math.round(a.dop * 5)) === Math.sign(Math.round(b.dop * 5));
+    add(roleOf(x, iu.rows), 'motion.enter', mdesc(a), mdesc(b), r.t!.slice(0, 30), same ? 'within motion tolerance' : null);
+  }
+}
+
+// ---------- states ----------
+const LOOKKEYS = ['text', 'weight', 'fill', 'border', 'shadow', 'tf', 'marks'] as const;
+function lookAt(inv: Inv, text: string, W: number) {
+  const r = inv.rows.find(z => !z.pseudo && z.t && norm(z.t) === norm(text)); if (!r) return null;
+  const b = boxOf(inv.rows, r, W);
+  const ps = b ? inv.rows.filter(z => z.pseudo && z.box.join() === b.box.join()).map(z => `${z.tag.split(':').pop()} ${z.bg || ''} ${nb(z.b) !== 'none' ? z.b : ''} ${z.t ? '"' + z.t + '"' : ''}`.replace(/\s+/g, ' ').trim()).join(' + ') : '';
+  return { text: r.c, weight: r.fw, fill: b ? (b.bg || 'none') + (b.bgi ? ' ' + b.bgi.slice(0, 40) : '') : 'no box', border: b ? nb(b.b) : 'none', shadow: b ? ns(b.sh) : 'none', tf: b && b.tf || '', marks: ps || 'none', row: r, boxRow: b };
+}
+const esc = (s: string) => s.replace(/[.*+?()[\]{}|^$\\]/g, '\\$&');
+function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null) => void) {
+  const pk = (c: CaptureCard) => {
+    const p = c.picks && c.picks[0]; if (!p || !/^click |^option /.test(p.what)) return null;
+    const t = p.what.replace(/^(click|option) /, '').replace(/\\s\*|\\s\+/g, ' ').replace(/[\^$\\]/g, '').split(/\n|\|/)[0]!.trim();
+    const after = p.inv || p.inv150; if (!after || !t) return null;
+    const rowA = after.rows.find(z => !z.pseudo && z.t && new RegExp('^\\s*' + esc(t.slice(0, 40)), 'i').test(z.t)); if (!rowA) return null;
+    return { t: rowA.t!, after: lookAt(after, rowA.t!, W) };
+  };
+  const po = pk(o), pu = pk(u);
+  if (po && pu && po.after && pu.after) {
+    const role = roleOf(pu.after.boxRow || pu.after.row, (u.picks![0]!.inv || u.picks![0]!.inv150)!.rows);
+    for (const k of LOOKKEYS) add(role, 'state.picked.' + k, po.after[k], pu.after[k], po.t.slice(0, 30), 'picked', (k === 'fill' || k === 'text') && dE(po.after[k], pu.after[k]) < 2.3 ? 'colour difference below 2.3 dE' : null);
+  }
+  const big = (rows: InvRow[]) => rows.filter(z => !z.pseudo).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+  const HK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['text', z => z.c || ''], ['tf', z => z.tf || ''], ['op', z => String(z.op)]];
+  const hv = (c: CaptureCard) => (c.hover || []).map(h => { const a = h.rest && big(h.rest), b = h.hov && big(h.hov); if (!a || !b) return { k: h.k, delta: null, row: undefined }; const d: Record<string, string> = {}; for (const [k, f] of HK) if (f(a) !== f(b)) d[k] = f(a) + ' → ' + f(b); return { k: h.k, delta: d, row: b }; });
+  const ho = hv(o), hu = hv(u);
+  for (const k of ['answer', 'button']) {
+    const a = ho.find(x => x.k === k), b = hu.find(x => x.k === k); if (!a || !b) continue;
+    const f = (x: typeof a) => x.delta ? Object.entries(x.delta).map(e => e.join(': ')).join('; ') || 'no change' : 'n/a';
+    const role = b.row ? roleOf(b.row, (u.inv || u.inv400)!.rows) : { key: k, part: '?', el: k };
+    add(role, 'state.hover', f(a), f(b), k, 'hover');
+  }
+  const er = (c: CaptureCard, inv: Inv) => {
+    if (!c.err) return null; if (c.err.accepted) return { accepted: true } as const; const t = c.err.submit || c.err.typed; if (!t || !t.inv) return { none: true } as const;
+    const before = new Set(inv.rows.filter(z => z.t).map(z => norm(z.t)));
+    const msg = t.inv.rows.filter(z => z.t && !z.pseudo && !before.has(norm(z.t)) && !/^\d+$/.test(z.t)).map(z => ({ t: z.t!.slice(0, 50), c: z.c, fs: z.fs }));
+    const inp = t.inv.rows.find(z => z.tag === 'input'), inp0 = inv.rows.find(z => z.tag === 'input'); const btn = t.inv.rows.filter(z => /button/.test(z.tag) && z.dis).length;
+    return { msg: msg.slice(0, 2), inputBorder: inp0 && inp ? (nb(inp0.b) + ' → ' + nb(inp.b)) : '', buttonOff: c.err.ctaEnabled === false || btn > 0 };
+  };
+  const ef = (e: ReturnType<typeof er>) => !e ? 'not tried' : 'accepted' in e ? 'value accepted (no error)' : 'none' in e ? 'no capture' : `${e.buttonOff ? 'button off; ' : ''}${e.msg.length ? 'message ' + e.msg.map(m => `"${m.t.slice(0, 30)}" ${m.c} ${m.fs}`).join(' + ') : 'no message'}${e.inputBorder && e.inputBorder.split(' → ')[0] !== e.inputBorder.split(' → ')[1] ? '; input border ' + e.inputBorder : ''}`;
+  const eo = er(o, io), eu = er(u, iu);
+  if (eo && eu) add({ key: 'part-number › input', part: 'part-number', el: 'input' }, 'state.error', ef(eo), ef(eu), 'invalid value', 'error');
+  const off = (inv: Inv) => { const b = inv.rows.find(z => !z.pseudo && z.dis && /button/.test(z.tag)); return b ? `${b.bg || 'none'} text ${b.c || ''} op ${b.op}` : null; };
+  const oo = off(io), ou = off(iu);
+  if (oo && ou) add({ key: 'part-button › button', part: 'part-button', el: 'button' }, 'state.off', oo, ou, 'button', 'off');
+}
+
+/** Every compared look property of one paired card (original `o`, ours `u`) at screen width `width`. */
+export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsRow[] {
+  const io = o.inv || o.inv400, iu = u.inv || u.inv400; if (!io || !iu) return [];
+  const rows: ObsRow[] = [];
+  const put = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null) => {
+    const r: ObsRow = { funnel: '', width, origCard: o.n, oursCard: u.n, part: role.part, el: role.el, role: role.key, prop, orig: String(ov), ours: String(uv), item, state };
+    if (noise && r.orig !== r.ours) r.noise = noise; rows.push(r);
+  };
+  const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise) => put(role, prop, ov, uv, item, 'settled', noise));
+  motionDiff(o, u, matched, iu, (role, prop, ov, uv, item, noise) => put(role, prop, ov, uv, item, 'enter', noise));
+  states(o, u, io, iu, width, put);
+  const ms = (c: CaptureCard) => c.autoLeftMs ? c.autoLeftMs + 'ms' : 'waits for tap';
+  put({ key: 'section-settings › timing', part: 'section-settings', el: 'timing' }, 'timing.auto-advance', ms(o), ms(u), 'card', 'timing', Math.abs((o.autoLeftMs || 0) - (u.autoLeftMs || 0)) > 300 ? null : 'within 300 ms');
+  return rows;
+}
+
+function main(argv: string[]) {
+  const pos: string[] = []; let minOurs = '', funnel = '';
+  for (let i = 0; i < argv.length; i++) { const a = argv[i]!; if (a === '--min-ours') minOurs = argv[++i] ?? ''; else if (a === '--funnel') funnel = argv[++i] ?? ''; else pos.push(a); }
+  const [oursDir, origDir] = pos; if (!oursDir || !origDir) { console.error('usage: observe.ts <oursDir> <origDir> [--min-ours <n>] [--funnel <label>]'); process.exit(2); }
+  const load = (d: string) => JSON.parse(readFileSync(join(d, 'cards.json'), 'utf8')) as { w?: number; cards: CaptureCard[] };
+  const ours = load(oursDir), orig = load(origDir);
+  const width = orig.w || ours.w || Number(basename(origDir).match(/(\d+)$/)?.[1]);
+  if (!width) { console.error('cannot tell the screen width of ' + origDir); process.exit(2); }
+  if (!funnel) funnel = basename(oursDir).split('-ours-')[0]!;
+  const rows: ObsRow[] = [];
+  for (const [u, o] of pairCards(ours.cards, orig.cards)) if (u && o && (!minOurs || u.n >= minOurs)) rows.push(...observePair(o, u, width).map(r => ({ ...r, funnel })));
+  const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  rows.sort((a, b) => cmp(a.origCard, b.origCard) || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.item, b.item) || cmp(a.orig, b.orig) || cmp(a.ours, b.ours));
+  process.stdout.write(JSON.stringify({ rows }) + '\n');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
