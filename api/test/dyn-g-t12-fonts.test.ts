@@ -36,9 +36,9 @@ const BEFORE: Record<string, string> = {
   "inline:dm_sans": "394981eb7b009040",
   "inline:work_sans": "7010e32a2508e1f1",
   "inline:lexend": "2229b28c895433f7",
-  "record:Newsreader": "52f8625aee1b6473", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
-  "record:Inter": "7a9a27f16d1594a4", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
-  "record:Roboto Mono": "b1e11d9f0c3e7ff4", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Newsreader": "ea80e3cc766b2b37", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Inter": "570929ff313315c5", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Roboto Mono": "99fb987b408692fe", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
   "record:Poppins": "b9e81dac2e9a1dd8", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
   "record:Space Grotesk": "f47e6f823e33a5d2", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
   "record:Fraunces": "94fe60548bd19d2f", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
