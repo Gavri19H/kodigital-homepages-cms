@@ -134,7 +134,8 @@ it("recognises stored side_by_side and restores the default without losing a sib
   expect(saved).toEqual(withLayout(yesNo, { label: "hidden" }));
   expect(validateSectionContent({ components: [saved] }).errors).toEqual([]);
   const html = renderComponent(saved, defaultFunnelDesign);
-  expect(html).toBe(renderComponent(node, defaultFunnelDesign));
+  // CR-S8-8 (CONTRACT §8 B4): an explicit side_by_side is now marked; otherwise identical.
+  expect(html).toBe(renderComponent(node, defaultFunnelDesign).replace(' data-l2-look="side_by_side"', ""));
   const page = visiblePage(funnelChromeCss(defaultFunnelDesign), `<main data-funnel-design="default-funnel">${html}</main>`);
   const grid = page.visible.find(el => el.el.attrs.get("role") === "radiogroup")!;
   expect(grid.style.get("grid-template-columns")?.value).toBe("repeat(2, minmax(0, 1fr))");
