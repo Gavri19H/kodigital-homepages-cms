@@ -79,9 +79,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
   // share page's trail says which share is open): -1.
   // S7 F4 (CR-S7-1): Pixel tab Platform, Name, Script address, Pixel ID: +4.
-  expect(controls).toHaveLength(3631);
+  expect(controls).toHaveLength(3636); // CR-S8-10 (CONTRACT §8 F8): +5 "when-picked-set"
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(692);
+  expect(added).toHaveLength(697); // CR-S8-10 (CONTRACT §8 F8)
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
       ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),

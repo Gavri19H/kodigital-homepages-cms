@@ -3,7 +3,6 @@ import { ok } from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANSWER_SETS_CLASSIC_NOTE, ANSWER_SETS_UNCHECKED_NOTE, groups } from "../src/admin/leadgen/dynamic/l2/answer-sets";
-import { registerDynInspectorGroup } from "../src/admin/leadgen/dynamic/slots";
 import { dynInspectorGroupsFor, studioDynClient, studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
@@ -94,7 +93,7 @@ describe("an older-engine funnel never gets the option", () => {
   it("is drawn only in the full editor, so the classic Studio's bytes do not move", () => {
     ensureDynamicRegistered();
     const before = { client: studioDynClient(false)?.script, panels: JSON.stringify(studioDynInspectorPanels(false)) };
-    registerDynInspectorGroup(group);
+    // Registered by registerL2Admin (CR-S8-10); dyn-x5-flag-off-bytes pins the classic bytes themselves.
     expect(group.v2Only).toBe(true);
     expect(dynInspectorGroupsFor(false).map(g => g.key)).not.toContain("answer_sets");
     expect(dynInspectorGroupsFor(true).map(g => g.key)).toContain("answer_sets");
