@@ -124,7 +124,7 @@
   "mapping_row": {
     "control": "<catalogue control id, e.g. part-choice/style/border>",
     "entry": "part-…|theme-…|part-defaults|screen-settings",
-    "binding": {"owner": "…", "path": "…", "valueMap": "…"},
+    "binding": {"kind": "scalar|widget|action|readonly|\"\" (no binding)", "owner": "…", "path": "… (\"\" for a widget)", "valueMap": [{"option": "<editor label>", "stored": "<stored value>", "path?": "<C6 own path>"}], "owns?": ["<widget-owned path>"], "clears?": "[\"<path>\"] or per option {\"<option label>\": [\"<path>\"]}", "typePaths?": {"<part type>": "<path>"}},
     "kind": "look|behaviour|content",
     "look_kind": "value|preset|state|motion (look rows only)",
     "role": "<role id>",

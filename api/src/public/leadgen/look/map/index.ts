@@ -2,8 +2,9 @@
 // designless card, and the theme define the design language" — each existing editor control is a row that says which
 // look value it means. One file per catalogue entry, `<entry>.json`: a JSON array of that entry's rows in catalogue
 // order, one row per line (S3–S5 edit rows in place). Every Style/Animation control of the part entries and every
-// theme-level look control has exactly one row: 1,620 (universe: scripts/dyn-look/map-list.ts; rule tests
-// dyn-look-i5-parity and dyn-look-l1-map). A row with kind "" is listed, not mapped yet.
+// theme-level look control (CONTRACT §22 X8: every theme-frame group, screen-settings Look + Flow) has exactly one
+// row: 1,703 (universe: scripts/dyn-look/map-list.ts; rule tests dyn-look-i5-parity and dyn-look-l1-map). A row with
+// kind "" is listed, not mapped yet.
 // `_`-prefixed files (_template.json) are examples, not rows: never imported here.
 //
 // The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
@@ -84,13 +85,27 @@ export type MapKind = "" | "look" | "behaviour" | "content";
 export type MapLookKind = "" | "value" | "preset" | "state" | "motion";
 export type MapOwner = "" | "S2" | "S3" | "S4" | "S5";
 
-/** Today's binding of the control (read from the inspector bindings by map-list.ts). */
+/** The inspector binding kind (inspector/types.ts Binding); "" = the control has no binding. */
+export type MapBindingKind = "" | "scalar" | "widget" | "action" | "readonly";
+
+/** Today's binding of the control (read from the inspector bindings by map-list.ts), cut to what says which stored
+ *  fields the control writes (look-shape `mapping_row`.binding). owns / clears / typePaths only when the binding has
+ *  them. */
 export interface MapBinding {
+  /** Every map file row has it (dyn-look-l1-map); optional only for rows built by hand. */
+  kind?: MapBindingKind;
   owner: string;
+  /** "" for a widget (its paths are `owns`). */
   path: string;
+  /** `option` = the editor label, `stored` = the value in the data (C6 `path`: stored there instead). */
   valueMap: readonly { option: string; stored: unknown; path?: string }[];
+  /** widget: the paths the widget owns (WidgetBinding.owns). */
   owns?: readonly string[];
-  clears?: readonly string[];
+  /** scalar: sibling paths a touched edit removes (inspector/types.ts ScalarBinding.clears): the array form (WC-3) or
+   *  the per-option record (WC-4: option label → paths). Readers branch on Array.isArray. */
+  clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
+  /** scalar: part type → the path that type stores the value at (ScalarBinding.typePaths). */
+  typePaths?: Readonly<Record<string, string>>;
 }
 
 /** One mapping row = look-shape.v1.json `mapping_row` (11 fields). */
@@ -102,7 +117,8 @@ export interface MapRow {
   look_kind: MapLookKind;
   role: RoleId | "";
   look: readonly LookKey[];
-  /** preset rows: control option (the valueMap `option`) → the look values its chip writes. */
+  /** preset rows: option key → the look values its chip writes. The key is the STORED value of the old field (the
+   *  valueMap `stored`; its JSON text for a non-string), never the editor label (the valueMap `option`). */
   options: Readonly<Record<string, LookValues>>;
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;

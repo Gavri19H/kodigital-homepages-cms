@@ -16,10 +16,12 @@ const LOOK = "src/public/leadgen/look";
 const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v1.json`;
 const RULE_TESTS = join(API, "../../../interface/rule-tests.txt");
-const UNIVERSE_SIZE = 1620;
+const UNIVERSE_SIZE = 1703;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+// X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
+const G1_SKIP = /^theme-frame\/(?!background\/)/;
 const FIXTURE = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-map-list.json"), "utf8")) as {
   base: string; count: number; controls: string[];
 };
@@ -60,7 +62,7 @@ export function checkParity(
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) mapped.add(id); }
-    else if (phase === "G2" || G1_FILES.includes(r.entry ?? "")) problems.push(`not mapped (${phase}): ${id}`);
+    else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id))) problems.push(`not mapped (${phase}): ${id}`);
   }
   for (const u of universe) if (!seen.has(u.control)) problems.push(`missing row: ${u.control}`);
   for (const [id, n] of seen) if (n > 1) problems.push(`duplicate row: ${id} (${n} rows)`);
@@ -113,7 +115,7 @@ function loadLook() {
 const universe = mapUniverse();
 
 describe("universe", () => {
-  it("universe is 1,620 at BASE", () => {
+  it("universe is 1,703 at BASE", () => {
     expect(new Set(universe.map(u => u.control)).size).toBe(universe.length);
     expect(universe).toHaveLength(UNIVERSE_SIZE);
   });

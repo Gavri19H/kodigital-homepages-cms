@@ -100,7 +100,9 @@ function held(row: MapRow, scope: LookScope): boolean {
 function oldPaths(row: MapRow, scope: LookScope): string[] {
   if (!held(row, scope)) return [];
   const b = row.binding;
-  const paths = [b.path, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...(b.clears ?? [])];
+  // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
+  const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
+  const paths = [b.path, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
   return [...new Set(paths.filter((p): p is string => typeof p === "string" && p !== ""))]
     .filter(p => !(scope === "funnel" && b.owner === "theme" && !p.startsWith("dyn.")));
 }
