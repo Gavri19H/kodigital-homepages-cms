@@ -48,6 +48,7 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "text_lower", label: "lower case", for: ["text", "choice"] },
   { id: "text_capitalised", label: "Capitalised", for: ["text", "choice"] },
   { id: "text_caps", label: "CAPITALS", for: ["text", "choice"] },
+  { id: "country_name", label: "Country name (IL \u2192 Israel)", for: ["text", "choice"] },
 ];
 
 export const SLIDER_FORMAT_IDS: readonly string[] = /* @__PURE__ */ FORMAT_DEFS.flatMap(({ id }) =>
@@ -103,6 +104,19 @@ export function formatLetters(text: string, id: string, locale: string): string 
     if (!(error instanceof RangeError)) throw error;
   }
   return text;
+}
+
+// A two-letter country code shown as its name in the page language; anything else stays as stored.
+function countryName(value: unknown, locale: string): string {
+  const code = asText(value).trim();
+  if (!/^[A-Za-z]{2}$/.test(code)) return asText(value);
+  try {
+    return new Intl.DisplayNames(locale || undefined, { type: "region", fallback: "none" }).of(code.toUpperCase()) ?? code;
+  } catch (error) {
+    // A runtime without DisplayNames, or a malformed stored language tag, keeps the code.
+    if (error instanceof RangeError || error instanceof TypeError) return code;
+    throw error;
+  }
 }
 
 function roundedWithSuffix(value: number, suffix: string, round?: SpanRound): string {
@@ -191,6 +205,7 @@ export function formatValue(value: unknown, format: string | undefined, ctx: For
     const pair = name && words.split("/").find(part => part.indexOf(name + "=") === 0);
     return pair ? pair.slice(name.length + 1) : name;
   }
+  if (formatId === "country_name") return countryName(value, ctx.locale);
   if (!formatId || formatId === "as_is") return asText(value);
   if (formatId === "yesno") return value && value !== "false" && value !== "0" ? "Yes" : "No";
   try {
