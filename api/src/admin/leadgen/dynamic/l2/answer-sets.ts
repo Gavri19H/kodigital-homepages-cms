@@ -6,8 +6,14 @@ import type { DynInspectorGroup } from "../slots";
 // Newer-engine funnels only: a stored props.dyn turns a classic funnel's page onto the dyn engine, so the rows stay
 // hidden until every funnel using this section answers dyn_engine: true (GET /funnels/:id/engine, C-37), and the
 // collector writes nothing while they are hidden. X5: drawn only in the full editor (v2Only).
-const REF_LABELS: Record<string, string> = { "ready:price_country": "Price country", "ready:visitor_country": "Country" };
-const refs = ANSWER_SET_REFS.map(ref => ({ ref, label: REF_LABELS[ref] ?? ref, country: ref.endsWith("_country") }));
+const REF_BOXES: Record<(typeof ANSWER_SET_REFS)[number], { label: string; hint: string; max: number; upper: boolean }> = {
+  "ready:price_country": { label: "Price country", hint: "e.g. GB", max: 2, upper: true },
+  "ready:visitor_country": { label: "Country", hint: "e.g. US", max: 2, upper: true },
+  "ready:price_currency": { label: "Currency", hint: "e.g. EUR", max: 3, upper: true },
+  "ready:price_plan": { label: "Plan", hint: "plan key", max: 60, upper: false },
+  "ready:answer_label": { label: "Label", hint: "any text", max: 60, upper: false },
+};
+const refs = ANSWER_SET_REFS.map(ref => ({ ref, ...REF_BOXES[ref] }));
 const forTypes = answerSetGroups[0]!.forTypes;
 
 export const ANSWER_SETS_CLASSIC_NOTE = "Only on funnels that run on the newer page engine. A funnel using this screen runs on the older one.";
@@ -18,7 +24,7 @@ function html(): string {
     <p class="form-help" data-l2="sets-note" role="status" hidden></p>
     <div data-l2="sets-body" hidden>
       <div data-l2="sets-rows"></div>
-      <p class="form-help">Two-letter country code, such as US or GB. Leave blank to change nothing.</p>
+      <p class="form-help">Countries take a two-letter code, currencies a three-letter one. Prices show in that currency; payment keeps the offer's own. Plan takes the plan key from the offer. Leave blank to change nothing.</p>
     </div>
     <template data-l2="sets-answer-template">
       <fieldset class="form-group">
@@ -86,7 +92,7 @@ const script = `
 
   function cleaned(entry, value) {
     var text = String(value || '').trim();
-    return entry.country ? text.toUpperCase() : text;
+    return entry.upper ? text.toUpperCase() : text;
   }
 
   // answer value -> { ref: typed value } for the displayed boxes.
@@ -121,12 +127,8 @@ const script = `
         var input = field.querySelector('input');
         input.setAttribute('data-value', value);
         input.setAttribute('data-var', entry.ref);
-        if (entry.country) {
-          input.setAttribute('maxlength', '2');
-          input.setAttribute('placeholder', 'e.g. US');
-        } else {
-          input.setAttribute('maxlength', '60');
-        }
+        input.setAttribute('maxlength', String(entry.max));
+        input.setAttribute('placeholder', entry.hint);
         input.value = row && typeof row.value === 'string' ? row.value : '';
         box.appendChild(field);
       });

@@ -115,11 +115,27 @@ describe("the answer row edits round-trip", () => {
     expect(view.box("true", "ready:price_country").parentNode!.querySelector("span")!.textContent).toBe("Price country");
     expect(view.box("true", "ready:visitor_country").parentNode!.querySelector("span")!.textContent).toBe("Country");
     expect(view.box("false", "ready:price_country").getAttribute("maxlength")).toBe("2");
+    const boxes = ["ready:price_country", "ready:visitor_country", "ready:price_currency", "ready:price_plan", "ready:answer_label"];
+    expect(view.root.querySelectorAll('[data-l2="sets-value"][data-value="true"]').map(input => input.getAttribute("data-var"))).toEqual(boxes);
+    expect(boxes.map(ref => view.box("true", ref).parentNode!.querySelector("span")!.textContent))
+      .toEqual(["Price country", "Country", "Currency", "Plan", "Label"]);
+    expect(boxes.map(ref => view.box("true", ref).getAttribute("maxlength"))).toEqual(["2", "2", "3", "60", "60"]);
 
     view.type("true", "ready:price_country", " il ");
     expect(JSON.stringify(node.props!.dyn.answer_sets)).toBe('{"true":[{"var":"ready:price_country","value":"IL"}]}');
     const [option] = dynOptionGroupsFor("answer_sets");
     expect(option!.validate(node.props!.dyn.answer_sets, node as never)).toEqual([]);
+
+    // Currency is upper-cased like a country; plan and label keep what was typed (trimmed).
+    view.type("false", "ready:price_currency", "eur");
+    view.type("false", "ready:price_plan", "yearly");
+    view.type("false", "ready:answer_label", " Not yet ");
+    expect(node.props!.dyn.answer_sets.false).toEqual([
+      { var: "ready:price_currency", value: "EUR" }, { var: "ready:price_plan", value: "yearly" }, { var: "ready:answer_label", value: "Not yet" },
+    ]);
+    expect(option!.validate(node.props!.dyn.answer_sets, node as never)).toEqual([]);
+    for (const ref of ["ready:price_currency", "ready:price_plan", "ready:answer_label"]) view.type("false", ref, "");
+    expect(Object.keys(node.props!.dyn.answer_sets)).toEqual(["true"]);
 
     // Reopening shows the saved value; clearing it removes the answer's key (and the empty map).
     await view.open(node);
