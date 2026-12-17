@@ -32,6 +32,10 @@ const nodes: LeadgenComponentNode[] = [
   { type: "TextBlock", question_id: "tag", props: { role: "category_label", text: "Next step" } },
 ];
 
+// CR-S8-14 (CONTRACT §8 B1): Newsreader, Inter and Roboto Mono are served when a saved theme picks them, so the
+// current output adds their @font-face blocks; everything else is unchanged.
+const withoutServedFaces = (s: string): string => s.replace(/(?:@font-face\{font-family:'(?:Newsreader|Inter|Roboto Mono)';[^}]*\})+\n?/g, "");
+const served = (drawn: ReturnType<typeof draw>) => ({ ...drawn, baseCss: withoutServedFaces(drawn.baseCss), css: withoutServedFaces(drawn.css) });
 function draw(renderer: typeof current, inline: Parameters<typeof resolveTokens>[1], frame: FrameConfig, record?: ThemeRecord) {
   const tokens = renderer.resolveTokens(renderer.base, inline, null, record);
   const parts = renderer.renderSectionComponents(nodes, tokens.design as typeof current.base);
@@ -203,9 +207,9 @@ describe("live frame, stylesheet and serialized token bytes", () => {
     for (const typography of [theme.typography, { ...theme.typography, font_media: "fonts/brand.woff2" }]) {
       const record = { ...theme, typography };
       const expected = draw(previous, assigned, {}, record);
-      expect(draw(current, assigned, {}, record)).toEqual(expected);
+      expect(served(draw(current, assigned, {}, record))).toEqual(expected);
       const defaults = { ...typography, line_height: "normal", small_labels: "capitals_spaced" } as const;
-      expect(draw(current, assigned, { section_slot: { padding: "m" } }, { ...record, typography: defaults })).toEqual(expected);
+      expect(served(draw(current, assigned, { section_slot: { padding: "m" } }, { ...record, typography: defaults }))).toEqual(expected);
     }
   });
 });

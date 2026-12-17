@@ -163,6 +163,9 @@ function reference(revision: string): typeof current {
   }
 }
 
+// CR-S8-14 (CONTRACT §8 B1): Newsreader, Inter and Roboto Mono are served when a saved theme picks them, so the
+// current output adds their @font-face blocks; everything else is unchanged.
+const withoutServedFaces = (s: string): string => s.replace(/(?:@font-face\{font-family:'(?:Newsreader|Inter|Roboto Mono)';[^}]*\})+\n?/g, "");
 function bytes(api: typeof current, theme: Parameters<typeof resolveTokens>[1], record?: ThemeRecord) {
   const tokens = api.resolveTokens(api.base, theme, null, record);
   return [JSON.stringify(tokens), api.funnelChromeCss(tokens.design),
@@ -186,8 +189,8 @@ describe("serialized tokens and complete stylesheets", () => {
     const ref = { theme_id: record.id };
     for (const original of [record, withControls(record, labelAndFocus)]) {
       const expected = bytes(recordBaseline, ref, original);
-      expect(bytes(current, ref, original)).toEqual(expected);
-      expect(bytes(current, ref, withControls(original, { field_look: "outline" }))).toEqual(expected);
+      expect(bytes(current, ref, original).map(withoutServedFaces)).toEqual(expected);
+      expect(bytes(current, ref, withControls(original, { field_look: "outline" })).map(withoutServedFaces)).toEqual(expected);
     }
   });
 });
