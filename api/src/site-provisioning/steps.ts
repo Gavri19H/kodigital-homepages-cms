@@ -4,7 +4,7 @@
 // 16 canonical step keys advance a site_creation_jobs row one step per
 // POST /api/admin/sites/:id/provision/next call. T17 wired placeholder
 // handlers; T18 added dry-run gating for CF-mutation steps; T19 swapped
-// create_site_settings for a 13-key base seed (+ activity='main' ad
+// create_site_settings for a 13-key base seed (+ per-activity ad
 // defaults); T20 swapped the legal-pages
 // placeholder for variable-aware rendering via legal-renderer.ts;
 // Phase 6 / T9 swapped six steps for AI-or-fallback generators that
@@ -23,7 +23,7 @@
 //   - T34.AC1: 16 step-key literals in STEP_KEYS; index 15 is
 //     update_launch_readiness
 //   - T19.AC1: 13 base site-settings-key literals in DEFAULT_SETTING_SEED
-//     (+ MAIN_ADS_DEFAULTS for activity='main' sites — see default-settings.ts)
+//     (+ MAIN_ADS_DEFAULTS or GAMING_ADS_DEFAULTS by site activity — see default-settings.ts)
 //   - T9.AC1..AC5: imports of generateSiteTagline/Description, generateAboutPage,
 //     generateLogoImage/Prompt, generateFeatureImage/Prompt, generateStarterArticlePlan/Article
 
@@ -34,8 +34,9 @@ import { hostTag, siteTag } from "../edge/tags";
 import { renderLegalPagesForSite } from "./legal-renderer";
 import { warmHomepageInProcess } from "../cache/warm";
 import { DEFAULT_ROBOTS_TXT } from "../public/sitemap";
-import { DEFAULT_CONSENT_HEAD_HTML, MAIN_ADS_DEFAULTS } from "./default-settings";
+import { DEFAULT_CONSENT_HEAD_HTML, GAMING_ADS_DEFAULTS, MAIN_ADS_DEFAULTS } from "./default-settings";
 import {
+  readSiteActivity,
   resolveSiteHostname,
   runCloudflareRouteMutation,
   runCloudflareZoneValidation,
@@ -103,6 +104,25 @@ export const STEP_KEYS: readonly StepKey[] = [
 ];
 
 export const TOTAL_STEPS: number = STEP_KEYS.length;
+
+// Steps a gaming site (sites.site_activity='gaming') skips: the gaming worker
+// brings its own content, so the CMS builds no categories, AI copy, images,
+// starter articles, homepage cache or homepage smoke tests for it. The runner
+// applies this list at one choke point (advanceNextStep) and finalizes each as
+// 'skipped'. Double-quoted on purpose: the single-quoted step-key literals
+// above are what the T34.AC1 grep counts.
+export const GAMING_SKIPPED_STEPS: ReadonlySet<StepKey> = new Set<StepKey>([
+  "allocate_vertical_categories",
+  "generate_tagline_and_site_description",
+  "generate_about_page",
+  "generate_logo_mark",
+  "generate_feature_image",
+  "generate_15_homepage_articles",
+  "generate_or_assign_article_images",
+  "publish_starter_articles",
+  "warm_homepage_cache",
+  "run_site_smoke_tests",
+]);
 
 export interface StepContext {
   env: Env;
@@ -316,15 +336,13 @@ async function seedDefaultSiteSettings(
   const domain = (site && typeof site.domain === "string" && site.domain.length > 0)
     ? site.domain
     : "";
-  // Ad defaults are seeded ONLY for the canonical activity='main' tenant type
-  // (sites.activity, NOT NULL DEFAULT 'main'); other kinds get the base seed
-  // only. Read via a SEPARATE query so the name/domain query above — and its
-  // many provisioning test stubs — stays byte-identical.
-  const activityRow = await ctx.db
-    .prepare("SELECT activity FROM sites WHERE id = ? LIMIT 1")
-    .bind(ctx.site_id)
-    .first<{ activity: string | null }>();
-  const isMain = !!activityRow && activityRow.activity === "main";
+  // Ad defaults depend on the site's activity (sites.site_activity, read by
+  // readSiteActivity, which falls back to 'main'): main sites get
+  // MAIN_ADS_DEFAULTS, gaming sites GAMING_ADS_DEFAULTS. Read via a SEPARATE
+  // query so the name/domain query above — and its many provisioning test
+  // stubs — stays byte-identical.
+  const activity = await readSiteActivity(ctx.db, ctx.site_id);
+  const adDefaults = activity === "gaming" ? GAMING_ADS_DEFAULTS : MAIN_ADS_DEFAULTS;
   // Thirteen canonical base site-settings keys (every site, any activity). Each
   // key string below is the single-quoted literal counted by T19.AC1 (one match
   // per line × 13). Values are deterministic — re-running against the same
@@ -357,17 +375,16 @@ async function seedDefaultSiteSettings(
     // Already allow-listed + sanitized (#52); editable in the admin Advanced tab.
     ['consent_head_html', DEFAULT_CONSENT_HEAD_HTML],
   ];
-  // Build the seed list DEDUPED so the counter reflects real rows. For
-  // activity='main' sites the shared ad config (issue #3) comes FIRST so the
-  // real ads.txt wins the INSERT OR IGNORE, then the base keys the ad set did
-  // NOT already provide — the two sets overlap only on ads_txt_content (base
-  // seeds it as '', which must not pre-empt the real value). Non-main sites get
-  // the base seed alone. INSERT OR IGNORE stays idempotent and never clobbers a
-  // later operator edit on re-provision.
-  const adKeys = new Set(MAIN_ADS_DEFAULTS.map(([k]) => k));
+  // Build the seed list DEDUPED so the counter reflects real rows. The
+  // activity's ad config (issue #3) comes FIRST so the real ads.txt wins the
+  // INSERT OR IGNORE, then the base keys the ad set did NOT already provide —
+  // the two sets overlap only on ads_txt_content (base seeds it as '', which
+  // must not pre-empt the real value). INSERT OR IGNORE stays idempotent and
+  // never clobbers a later operator edit on re-provision.
+  const adKeys = new Set(adDefaults.map(([k]) => k));
   const seedPairs: ReadonlyArray<readonly [string, string]> = [
-    ...(isMain ? MAIN_ADS_DEFAULTS : []),
-    ...DEFAULT_SETTING_SEED.filter(([k]) => !(isMain && adKeys.has(k))),
+    ...adDefaults,
+    ...DEFAULT_SETTING_SEED.filter(([k]) => !adKeys.has(k)),
   ];
   let seeded = 0;
   for (const [k, v] of seedPairs) {
@@ -2264,6 +2281,9 @@ export async function processProvisionMessage(
     .bind(msg.site_id, msg.unit_index)
     .first<ArticleUnitRow>();
   if (!unit) return "skip";
+  // Gaming sites never build starter articles (GAMING_SKIPPED_STEPS); a message
+  // left in the queue from before an activity change is dropped, not run.
+  if ((await readSiteActivity(db, msg.site_id)) === "gaming") return "skip";
   if (msg.stage === "text") {
     if (unit.text_status === "done" || unit.text_status === "failed") return "skip";
     return await generateOneTextUnit(ctx, unit);

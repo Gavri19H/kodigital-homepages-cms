@@ -73,6 +73,11 @@ interface JobLookupRow {
   site_id: string;
 }
 
+// Site activities (sites.site_activity CHECK, migration 0098). The API field
+// is still called `activity`; the legacy sites.activity column stays 'main'.
+const VALID_SITE_ACTIVITIES: ReadonlySet<string> = new Set(["main", "gaming"]);
+const ACTIVITY_ERROR = "activity must be 'main' or 'gaming'";
+
 // The five legal status VALUES (mirrors the sites.status CHECK constraint in
 // 0002_phase3_multi_site_schema.sql). An input outside this set is a 400.
 const VALID_SITE_STATUSES: ReadonlySet<string> = new Set([
@@ -134,7 +139,7 @@ export async function listSitesHandler(
   c: Context<{ Bindings: Env }>,
 ): Promise<Response> {
   const result = await c.env.DB.prepare(
-    "SELECT id, name, domain, vertical_slug, activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites ORDER BY created_at DESC, id DESC LIMIT 500",
+    "SELECT id, name, domain, vertical_slug, site_activity AS activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites ORDER BY created_at DESC, id DESC LIMIT 500",
   ).all<SiteRow>();
   return c.json({ resource: result.results ?? [] });
 }
@@ -147,7 +152,7 @@ export async function getSiteHandler(
     return c.json({ error: "Invalid site id" }, 400);
   }
   const row = await c.env.DB.prepare(
-    "SELECT id, name, domain, vertical_slug, activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites WHERE id = ? LIMIT 1",
+    "SELECT id, name, domain, vertical_slug, site_activity AS activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites WHERE id = ? LIMIT 1",
   )
     .bind(id)
     .first<SiteRow>();
@@ -188,8 +193,8 @@ export async function createSiteHandler(
   if (verticalSlug.length === 0) {
     return c.json({ error: "vertical_slug is required" }, 400);
   }
-  if (activity !== "main") {
-    return c.json({ error: "activity must be 'main'" }, 400);
+  if (!VALID_SITE_ACTIVITIES.has(activity)) {
+    return c.json({ error: ACTIVITY_ERROR }, 400);
   }
 
   const verticalRow = await c.env.DB.prepare(
@@ -238,7 +243,7 @@ export async function createSiteHandler(
 
   try {
     await c.env.DB.prepare(
-      "INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES (?, ?, ?, ?, ?, 'draft')",
+      "INSERT INTO sites (id, name, domain, vertical_slug, activity, site_activity, status) VALUES (?, ?, ?, ?, 'main', ?, 'draft')",
     )
       .bind(siteId, siteName, domain, verticalSlug, activity)
       .run();
@@ -301,7 +306,7 @@ export async function updateSiteHandler(
   }
 
   const existing = await c.env.DB.prepare(
-    "SELECT id, name, status, activity FROM sites WHERE id = ? LIMIT 1",
+    "SELECT id, name, status, site_activity AS activity FROM sites WHERE id = ? LIMIT 1",
   )
     .bind(id)
     .first<{ id: string; name: string; status: string; activity: string }>();
@@ -356,8 +361,8 @@ export async function updateSiteHandler(
       }
     }
   }
-  if (nextActivity.length > 0 && nextActivity !== "main") {
-    return c.json({ error: "activity must be 'main'" }, 400);
+  if (nextActivity.length > 0 && !VALID_SITE_ACTIVITIES.has(nextActivity)) {
+    return c.json({ error: ACTIVITY_ERROR }, 400);
   }
 
   const name = nextName.length > 0 ? nextName : existing.name;
@@ -366,7 +371,7 @@ export async function updateSiteHandler(
   const domains = await loadSiteDomains(c.env.DB, id);
 
   await c.env.DB.prepare(
-    "UPDATE sites SET name = ?, status = ?, activity = ?, updated_at = unixepoch() WHERE id = ?",
+    "UPDATE sites SET name = ?, status = ?, activity = 'main', site_activity = ?, updated_at = unixepoch() WHERE id = ?",
   )
     .bind(name, status, activity, id)
     .run();
@@ -377,7 +382,7 @@ export async function updateSiteHandler(
   });
 
   const row = await c.env.DB.prepare(
-    "SELECT id, name, domain, vertical_slug, activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites WHERE id = ? LIMIT 1",
+    "SELECT id, name, domain, vertical_slug, site_activity AS activity, status, settings_version, last_provisioned_at, created_at, updated_at FROM sites WHERE id = ? LIMIT 1",
   )
     .bind(id)
     .first<SiteRow>();

@@ -32,6 +32,8 @@ const Q1_DEFAULTS: Record<string, string> = {
   tech: "everyday people choosing and using technology",
   lifestyle: "adults looking for practical ideas for everyday life",
   jobs: "job seekers and people growing their careers",
+  // Migration 0098 adds the 'games' Vertical (gaming sites) with its audience.
+  games: "people who enjoy playing free online games",
 };
 
 function vid(sdb: SqliteDb, slug: string): number {
@@ -42,10 +44,10 @@ function audienceOf(sdb: SqliteDb, slug: string): string | null {
 }
 
 describeDb("X06 migration 0070 — Vertical audiences", () => {
-  it("gives the 9 Verticals the Q1 default audiences", () => {
+  it("gives the 9 Verticals the Q1 default audiences (and 0098's games its own)", () => {
     const sdb = createDb();
     const rows = sdb.prepare("SELECT slug, audience FROM verticals ORDER BY slug").all() as Array<{ slug: string; audience: string | null }>;
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     for (const r of rows) expect(r.audience, r.slug).toBe(Q1_DEFAULTS[r.slug]);
   });
 });
@@ -55,7 +57,7 @@ describeDb("X06 Verticals API — audience", () => {
     const sdb = createDb();
     const list = await call(sdb, "GET", "/api/admin/verticals");
     const rows = list.json.resource as Array<{ slug: string; audience: string | null }>;
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     for (const r of rows) expect(r.audience, r.slug).toBe(Q1_DEFAULTS[r.slug]);
   });
 
@@ -133,7 +135,7 @@ describeDb("X06 Verticals API — audience", () => {
     expect(bad.json.error).toBe(MSG);
     const long = await call(sdb, "POST", "/api/admin/verticals", { name: "Pets", slug: "pets", audience: "a".repeat(201) });
     expect(long.status).toBe(400);
-    expect((sdb.prepare("SELECT COUNT(*) AS n FROM verticals").get() as { n: number }).n).toBe(9);
+    expect((sdb.prepare("SELECT COUNT(*) AS n FROM verticals").get() as { n: number }).n).toBe(10);
   });
 
   it("the Verticals screen shows the saved audiences", async () => {

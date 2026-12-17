@@ -15,6 +15,7 @@ import {
   STARTER_ARTICLE_TARGET,
   MAX_UNIT_ATTEMPTS,
   getStepKeyForIndex,
+  GAMING_SKIPPED_STEPS,
   type StepHandlerResult,
   type StepKey,
 } from "./steps";
@@ -35,6 +36,7 @@ const PROVISIONING_MAX_ITERATIONS =
   TOTAL_STEPS + MAX_UNIT_ATTEMPTS * 2 * STARTER_ARTICLE_TARGET + 2;
 import {
   isCloudflareMutationStep,
+  readSiteActivity,
   resolveSiteHostname,
   runCloudflareRouteMutation,
 } from "./cloudflare-interfaces";
@@ -531,7 +533,19 @@ export async function advanceNextStep(env: Env, db: D1Database, job: JobRow): Pr
   await upsertStepRow(db, job.id, step_key, index, inputJson);
   let result: StepHandlerResult;
   try {
-    if (isCloudflareMutationStep(step_key)) {
+    // The ONE gaming skip point, ahead of both the Cloudflare and the registry
+    // path. Activity is read only for skippable steps, so the other steps (and
+    // every main site's results) run exactly as before.
+    if (GAMING_SKIPPED_STEPS.has(step_key) && (await readSiteActivity(db, job.site_id)) === "gaming") {
+      result = {
+        status: "skipped",
+        output: JSON.stringify({
+          step: step_key,
+          skipped: true,
+          reason: "gaming site: served by the gaming worker, which brings its own content",
+        }),
+      };
+    } else if (isCloudflareMutationStep(step_key)) {
       const hostname = await resolveSiteHostname(db, job.site_id);
       const m = await runCloudflareRouteMutation(
         { env, db },
