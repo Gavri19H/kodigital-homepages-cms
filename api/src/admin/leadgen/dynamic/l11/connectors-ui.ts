@@ -1,4 +1,5 @@
-import type { Connector, ConnectorKind, PresetKey } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import { PIXEL_PRESET_KEYS, type Connector, type ConnectorKind, type PresetKey } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pixel-presets";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { escapeHtml } from "../../../templates/layout";
@@ -16,7 +17,7 @@ type Choice = {
   preset?: PresetKey;
   label: string;
   help?: string;
-  settings: Partial<Pick<Connector, "web" | "facebook" | "google_ads" | "applovin" | "app_account">>;
+  settings: Partial<Pick<Connector, "web" | "facebook" | "google_ads" | "applovin" | "app_account" | "pixel">>;
   keyFields?: Array<{ name: string; label: string }>;
 };
 
@@ -28,6 +29,10 @@ const choices: Choice[] = [
   })),
   { key: "google_ads", kind: "google_ads", label: "Google Ads", settings: { google_ads: { tag_id: "" } } },
   { key: "applovin", kind: "applovin", label: "AppLovin", settings: { applovin: { event_key: "" } } },
+  // One Pixel connection; the platforms are saved presets of it (shared/pixel-presets.ts).
+  { key: "pixel", kind: "pixel", label: "Pixel",
+    help: `Any browser pixel: a script address, a pixel ID and the event plan. Ready-made: ${PIXEL_PRESET_KEYS.map(key => PIXEL_PRESETS[key].label).join(", ")}; Custom takes any script.`,
+    settings: { pixel: { preset: PIXEL_PRESET_KEYS[0], script_url: PIXEL_PRESETS[PIXEL_PRESET_KEYS[0]!].script_url, pixel_id: "", call: PIXEL_PRESETS[PIXEL_PRESET_KEYS[0]!].call } } },
 ];
 
 const callNames = {
@@ -96,6 +101,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
   var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
+  var pixelKeys = ${jsonForScriptTag(PIXEL_PRESET_KEYS)};
+  var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
   var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
   var list = find('[data-l11-list]');
@@ -570,10 +577,27 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     });
   }
 
+  // A new Pixel connection takes its preset's default cells, one new row per moment it has none in.
+  function withPresetCells(plan, connector) {
+    var cells = pixelPresets[connector.pixel.preset].cells;
+    var next = plan.slice();
+    Object.keys(cells).forEach(function (moment) {
+      var added = cells[moment].map(function (cell) {
+        return { key: crypto.randomUUID(), connector_id: connector.id, event: cell.event, fields: clone(cell.fields || []), rules: {} };
+      });
+      var index = next.findIndex(function (row) { return row.moment === moment; });
+      if (index < 0) next.push({ moment: moment, cells: added });
+      else next[index] = Object.assign({}, next[index], { cells: next[index].cells.concat(added) });
+    });
+    return next;
+  }
+
   function edit(draft, choice, isNew) {
     fields.textContent = '';
     editorStatus.textContent = '';
     editor.querySelector('h3').textContent = choice.label;
+    var platform = draft.kind === 'pixel' ? field(fields, 'Platform', 'pixel_preset', 'select', draft.pixel.preset || '',
+      pixelKeys.map(function (key) { return [key, pixelPresets[key].label]; }).concat([['', 'Custom']])) : undefined;
     var name = field(fields, 'Name', 'name', 'text', draft.name);
     var initialName = name.value;
     var readers = [];
@@ -660,6 +684,58 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       readers.push(function () { if (base.value !== initialBase) draft.app_account.base_url = base.value; });
       accountCalls(fields, draft.id);
     }
+    if (draft.kind === 'pixel') {
+      var px = draft.pixel;
+      var call = px.call;
+      var platformHelp = element(platform.parentNode, 'p', 'form-help');
+      var script = field(fields, 'Script address', 'script_url', 'text', px.script_url);
+      var pixelId = field(fields, 'Pixel ID', 'pixel_id', 'text', px.pixel_id);
+      var custom = element(fields, 'div');
+      var globalName = field(custom, 'Global name', 'pixel_global', 'text', call.global);
+      var style = field(custom, 'Call style', 'pixel_style', 'select', call.style,
+        [['fn', 'Function calls'], ['method', 'Method calls'], ['push', 'Queue calls']]);
+      var initVerb = field(custom, 'Init verb', 'pixel_init', 'text', call.init || '');
+      var trackVerb = field(custom, 'Track verb', 'pixel_track', 'text', call.track);
+      var initial = { platform: platform.value, script: script.value, id: pixelId.value };
+      var shown = platform.value;
+      var showPlatform = function () {
+        var preset = pixelPresets[platform.value];
+        platformHelp.textContent = preset ? preset.help : 'Any script address; {id} in it is replaced by the pixel ID.';
+        custom.hidden = !!preset;
+      };
+      if (isNew && pixelPresets[shown] && name.value === choice.label) name.value = pixelPresets[shown].label;
+      platform.addEventListener('change', function () {
+        var preset = pixelPresets[platform.value];
+        if (preset) {
+          if (pixelPresets[shown] && name.value === pixelPresets[shown].label) name.value = preset.label;
+          call = clone(preset.call);
+          script.value = preset.script_url;
+          globalName.value = call.global;
+          style.value = call.style;
+          initVerb.value = call.init || '';
+          trackVerb.value = call.track;
+        }
+        shown = platform.value;
+        showPlatform();
+      });
+      showPlatform();
+      readers.push(function () {
+        if (script.value !== initial.script) px.script_url = script.value.trim();
+        if (pixelId.value !== initial.id) px.pixel_id = pixelId.value.trim();
+        if (platform.value) {
+          if (platform.value === initial.platform) return;
+          px.preset = platform.value;
+          px.call = call;
+          return;
+        }
+        delete px.preset;
+        // Custom edits the four verbs on top of the call it started from.
+        var next = Object.assign({}, call, { global: globalName.value.trim(), style: style.value, track: trackVerb.value.trim() });
+        if (initVerb.value.trim()) next.init = initVerb.value.trim();
+        else delete next.init;
+        if (JSON.stringify(next) !== JSON.stringify(px.call)) px.call = next;
+      });
+    }
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
       var plan = area.plan;
@@ -674,6 +750,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       if (name.value !== initialName) draft.name = name.value;
       readers.forEach(function (read) { read(); });
+      if (isNew && draft.kind === 'pixel' && draft.pixel.preset) plan = withPresetCells(plan, draft);
       if (!isNew && plan === area.plan && JSON.stringify(draft) === original) {
         closeDialog(editor);
         return true;
