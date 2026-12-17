@@ -284,6 +284,7 @@ jobs:
       #   - 0094_dynfunnel_spare_a.sql
       #   - 0094_leadgen_bot_check.sql
       #   - 0095_dynfunnel_spare_b.sql
+      #   - 0095_leadgen_funnel_show_prior_answers.sql
       #   - 0096_leadgen_card_state_own_rows.sql
       - name: Apply D1 migrations to production (kodigital-homepages-cms-db)
         if: inputs.target_env == 'production'

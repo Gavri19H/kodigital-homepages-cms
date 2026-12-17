@@ -599,6 +599,8 @@ export interface LeadgenFunnelRow {
   // so a pre-0064 row (no column) still types.
   meta_pixel_id?: string | null;
   bot_check?: number; // 0094 (#13): 1 = Google reCAPTCHA bot check on; absent before 0094
+  // 0095 (#14): 1 = show earlier answers in later boxes. Optional so a pre-0095 row still types.
+  show_prior_answers?: number;
 }
 
 export interface LeadgenFunnelApi {
@@ -617,6 +619,8 @@ export interface LeadgenFunnelApi {
   // 0064: the funnel's Facebook (Meta) pixel id, or null.
   meta_pixel_id: string | null;
   bot_check?: number; // 0094 (#13): 1 = Google reCAPTCHA bot check on; absent before 0094
+  // 0095 (#14): 1 = show earlier answers in later boxes.
+  show_prior_answers: number;
 }
 
 // leadgen_funnel_ab_tests — row shape is already API-stable.

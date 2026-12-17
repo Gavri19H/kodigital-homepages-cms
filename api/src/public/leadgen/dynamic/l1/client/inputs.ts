@@ -8,6 +8,7 @@ import { EVENT_DYN_VARS } from "../../shared/actions";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
 import type { Spans } from "./fill";
+import { zipTown } from "./zip-town";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
@@ -547,15 +548,10 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
 
     timer = setTimeout(async () => {
       try {
-        const response = await fetch("/lg/dyn/l1/zip-town?zip=" + zip, { cache: "no-store" });
-        if (!response.ok) return;
-        const town = await response.json();
+        const town = await zipTown(zip);
+        if (!town) return;
         if (edit !== revision || input.value.trim() !== zip) return;
-        if (typeof town?.city !== "string" || typeof town.state !== "string") return;
-        const city = town.city.trim();
-        const state = town.state.trim();
-        if (!city || !state) return;
-        line.textContent = city + ", " + state;
+        line.textContent = town.city + ", " + town.state;
         // render.toggleHidden hides the whole boxed field, or the bare input's helper siblings.
         line.hidden = input.hidden && !input.closest(".lg-field-boxed");
         box.after(line);

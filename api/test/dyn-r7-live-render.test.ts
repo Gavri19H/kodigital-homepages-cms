@@ -43,7 +43,7 @@ const liveAssets = {
   "legal.3203a801.js": "legal.03bbbd26.js",
   "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
   "l1-calc.7b23fd75.js": "l1-calc.2892f1cc.js",
-  "l1-inputs.deb0d0ea.js": "l1-inputs.c2cff0db.js",
+  "l1-inputs.04a4eabb.js": "l1-inputs.c2cff0db.js",
   "l3-picture.e02521e7.js": "l3-picture.9f32cc55.js",
   "l9.81e3ecc2.js": "l9.540fc791.js",
   "timer.70450ab3.js": "timer.456bef4c.js",

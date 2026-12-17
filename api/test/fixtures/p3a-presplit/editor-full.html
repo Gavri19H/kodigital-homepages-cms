@@ -711,6 +711,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
           <a id="lg-auction-rules" hidden>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
         <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-funnel-bot-check" /> Check visitors for bots (Google reCAPTCHA)</label><p class="form-help">Bot score for auction rules and Buckets · Google loads after the page is ready</p></div>
+        <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-show-prior-answers" /> Show earlier answers in later boxes</label><p class="form-help">Later boxes show the visitor's earlier answers, and ZIP parts fill the questions they pick.</p></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
     </div>
@@ -754,7 +755,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       </div>
     </div>
   </div>
-  <script type="application/json" id="lg-board-data">{"quote_public_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","activity":"quote_funnel","vertical":"life","default_funnel_id":1,"shared_page_id":null,"shared_sections":[],"shared_slots":[],"funnels":[{"public_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","id":1,"name":"\u003cb>Quote\u003c/b> — Funnel A","display_order":1,"is_default":true,"active_variant_public_id":"lgn_01M7T3480NXYVSYAP84VRG386H","arms":1,"frame_template_id":null,"settings":{"variant_public_id":"lgn_01M7T3480NXYVSYAP84VRG386H","lander_enabled":false,"lander_headline":"","lander_subheadline":"","lander_hero_media_url":"","funnel_design_id":"default","auction_id":null,"meta_pixel_id":"","bot_check":false},"pages_tag":"\"02cb8e5ef991e78381f9995b0af8affa701528a6b12a75e0d193c8e54df844b0\"","pages":[{"page_id":"lgpg_01M7T3480Q8CWS083MFZWNCVEZ","name":null,"saved_index":0,"slots":[{"slot_id":1,"kind":"fixed","section_ids":["lgs_01M7T3480NCM9A5P1PFA87TTM4"],"allocations":null,"rules":null}]},{"page_id":"lgpg_01M7T3480QWR3HFVPCY64XH0CN","name":null,"saved_index":1,"slots":[{"slot_id":2,"kind":"fixed","section_ids":["lgs_01M7T3480NWB7ZEE7RYGB83EB2"],"allocations":null,"rules":null}]}]}],"sections":[{"id":2,"public_id":"lgs_01M7T3480NWB7ZEE7RYGB83EB2","name":"Second","activity":"quote_funnel","vertical":"health"},{"id":1,"public_id":"lgs_01M7T3480NCM9A5P1PFA87TTM4","name":"\u003ci>First\u003c/i>","activity":"quote_funnel","vertical":"life"}],"templates":[{"id":"centered","label":"Centered card"},{"id":"header-footer","label":"Site header + footer"},{"id":"header-cta","label":"Header + call CTA"},{"id":"full-background","label":"Full background"},{"id":"white-trust","label":"White + trust bar"},{"id":"minimal","label":"Minimal"}]}</script>
+  <script type="application/json" id="lg-board-data">{"quote_public_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","activity":"quote_funnel","vertical":"life","default_funnel_id":1,"shared_page_id":null,"shared_sections":[],"shared_slots":[],"funnels":[{"public_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","id":1,"name":"\u003cb>Quote\u003c/b> — Funnel A","display_order":1,"is_default":true,"active_variant_public_id":"lgn_01M7T3480NXYVSYAP84VRG386H","arms":1,"frame_template_id":null,"settings":{"variant_public_id":"lgn_01M7T3480NXYVSYAP84VRG386H","lander_enabled":false,"lander_headline":"","lander_subheadline":"","lander_hero_media_url":"","funnel_design_id":"default","auction_id":null,"meta_pixel_id":"","bot_check":false,"show_prior_answers":false},"pages_tag":"\"02cb8e5ef991e78381f9995b0af8affa701528a6b12a75e0d193c8e54df844b0\"","pages":[{"page_id":"lgpg_01M7T3480Q8CWS083MFZWNCVEZ","name":null,"saved_index":0,"slots":[{"slot_id":1,"kind":"fixed","section_ids":["lgs_01M7T3480NCM9A5P1PFA87TTM4"],"allocations":null,"rules":null}]},{"page_id":"lgpg_01M7T3480QWR3HFVPCY64XH0CN","name":null,"saved_index":1,"slots":[{"slot_id":2,"kind":"fixed","section_ids":["lgs_01M7T3480NWB7ZEE7RYGB83EB2"],"allocations":null,"rules":null}]}]}],"sections":[{"id":2,"public_id":"lgs_01M7T3480NWB7ZEE7RYGB83EB2","name":"Second","activity":"quote_funnel","vertical":"health"},{"id":1,"public_id":"lgs_01M7T3480NCM9A5P1PFA87TTM4","name":"\u003ci>First\u003c/i>","activity":"quote_funnel","vertical":"life"}],"templates":[{"id":"centered","label":"Centered card"},{"id":"header-footer","label":"Site header + footer"},{"id":"header-cta","label":"Header + call CTA"},{"id":"full-background","label":"Full background"},{"id":"white-trust","label":"White + trust bar"},{"id":"minimal","label":"Minimal"}]}</script>
 </div>
   <div class="lg-qpanel" data-panel="templates">
   <style>
@@ -11568,7 +11569,8 @@ if (!document.getElementById('toast-animations')) {
     }
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
     var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
-    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, fields: collectFunnelSettings(), saved: s };
+    var sp = fsById('lg-show-prior-answers'); if (sp) { sp.checked = s.show_prior_answers === true; }
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (save) { save.disabled = false; }
     show(fsettingsEl);
@@ -11654,6 +11656,9 @@ if (!document.getElementById('toast-animations')) {
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
       showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
     }
+    var spEl = fsById('lg-show-prior-answers');
+    var nextPrior = spEl ? spEl.checked : opened.prior;
+    var priorChanged = nextPrior !== opened.prior;
     var fsettingsFunnel = opened.funnel;
     var body = dialog.querySelector('.lg-fsettings-body');
     btn.disabled = true;
@@ -11670,7 +11675,7 @@ if (!document.getElementById('toast-animations')) {
         if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !botChanged) { closeFunnelSettings(); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
       var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
@@ -11679,12 +11684,13 @@ if (!document.getElementById('toast-animations')) {
         opened.fields = fields;
       }) : Promise.resolve();
       return put.then(function () {
-        if (!pixelChanged && !botChanged) { return; }
-        // Only what changed is sent (JSON drops the undefined one).
-        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined }).then(function (res) {
+        if (!pixelChanged && !botChanged && !priorChanged) { return; }
+        // Only what changed is sent (JSON drops the undefined ones).
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
+          if (priorChanged) { opened.prior = nextPrior; opened.saved.show_prior_answers = nextPrior; }
         });
       }).then(function () {
         hide(dialog);

@@ -1123,6 +1123,7 @@ export function buildPublicConfig(
     config.vehicle = { snapshot: vehicleSnapshot, base: VEHICLE_API_BASE };
   }
   if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
+  if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
   // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
   // so a ruled layout (published above with no public option) is dropped again.
   const dynamic = usesDynamic(config);

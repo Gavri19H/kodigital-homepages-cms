@@ -588,6 +588,11 @@ function funnelBotCheckOf(f: FunnelNode | null): boolean {
   return f !== null && (f as { bot_check?: unknown }).bot_check === 1;
 }
 
+// 0095 (#14): "Show earlier answers in later boxes" — true only for the stored 1.
+function funnelShowPriorOf(f: FunnelNode | null): boolean {
+  return f !== null && (f as { show_prior_answers?: unknown }).show_prior_answers === 1;
+}
+
 function renderFunnelSettingsDialog(
   designs: Array<{ id: string; label: string }>,
   auctions: AuctionListItem[],
@@ -595,6 +600,7 @@ function renderFunnelSettingsDialog(
   currentMetaPixel = "",
   currentBotCheck = false,
   builder = false,
+  showPrior = false,
 ): string {
   const currentDesignId = current !== null ? getFunnelDesign(current.funnel_design_id).id : null;
   const designOptions = designs
@@ -624,6 +630,7 @@ function renderFunnelSettingsDialog(
           <a id="lg-auction-rules"${currentAuction ? ` href="${rulesHref(currentAuction)}"` : " hidden"}>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="${escapeHtml(currentMetaPixel)}" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
         <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-funnel-bot-check"${currentBotCheck ? " checked" : ""} /> Check visitors for bots (Google reCAPTCHA)</label><p class="form-help">Bot score for auction rules and Buckets · Google loads after the page is ready</p></div>
+        <div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-show-prior-answers"${showPrior ? " checked" : ""} /> Show earlier answers in later boxes</label><p class="form-help">Later boxes show the visitor's earlier answers, and ZIP parts fill the questions they pick.</p></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
     </div>
@@ -705,6 +712,7 @@ function funnelSettingsForBlob(f: FunnelNode, builder: boolean): Record<string, 
     // 0064: funnel-level (not a variant field) — saved by its own PATCH.
     meta_pixel_id: funnelMetaPixelOf(f),
     bot_check: funnelBotCheckOf(f),
+    show_prior_answers: funnelShowPriorOf(f),
   };
 }
 
@@ -815,7 +823,7 @@ export function renderBuilderPanel(
     </div>
   </div>
   ${renderBoardMenus()}
-  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), funnelBotCheckOf(currentFunnel), builder)}
+  ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), funnelBotCheckOf(currentFunnel), builder, funnelShowPriorOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
   <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates, builder)}</script>
@@ -5990,7 +5998,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
     var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
-    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, fields: collectFunnelSettings(), saved: s };
+    var sp = fsById('lg-show-prior-answers'); if (sp) { sp.checked = s.show_prior_answers === true; }
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (save) { save.disabled = false; }${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
@@ -6093,6 +6102,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
       showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
     }
+    var spEl = fsById('lg-show-prior-answers');
+    var nextPrior = spEl ? spEl.checked : opened.prior;
+    var priorChanged = nextPrior !== opened.prior;
     var fsettingsFunnel = opened.funnel;
     var body = dialog.querySelector('.lg-fsettings-body');
     btn.disabled = true;
@@ -6109,7 +6121,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !botChanged) { closeFunnelSettings(); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
       var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
@@ -6118,12 +6130,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         opened.fields = fields;
       }) : Promise.resolve();
       return put.then(function () {
-        if (!pixelChanged && !botChanged) { return; }
-        // Only what changed is sent (JSON drops the undefined one).
-        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined }).then(function (res) {
+        if (!pixelChanged && !botChanged && !priorChanged) { return; }
+        // Only what changed is sent (JSON drops the undefined ones).
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
+          if (priorChanged) { opened.prior = nextPrior; opened.saved.show_prior_answers = nextPrior; }
         });
       }).then(function () {
         hide(dialog);
