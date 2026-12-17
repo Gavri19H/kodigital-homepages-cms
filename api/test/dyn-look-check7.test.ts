@@ -13,7 +13,7 @@
 import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
-import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import { NOT_APPLICABLE, WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadResult, type Width } from "../scripts/dyn-look/check7";
 import { LOOK_SCOPE, ROLES, lookCss, type LookValue, type RoleDef } from "../src/public/leadgen/look/index";
 import { PLACES, drawPlace, saveLook, setup, teardown, type Place } from "./helpers/dyn-look-check7-pages";
 
@@ -82,9 +82,12 @@ afterAll(async () => {
   await teardown();
 }, TIMEOUT);
 
+const na = Object.entries(NOT_APPLICABLE).filter(([k]) => selected.some(role => k.startsWith(`${role.id} `)));
+if (na.length) console.log(`check7 skipped by design (not applicable): ${na.map(([k, why]) => `${k} — ${why}`).join("; ")}`);
+
 for (const role of tested) {
-  const { keys } = phaseKeys(role);
-  for (const place of PLACES) {
+  const keys = phaseKeys(role).keys.filter(key => !NOT_APPLICABLE[`${role.id} key ${key}`]);
+  for (const place of PLACES.filter(place => !NOT_APPLICABLE[`${role.id} ${place}`])) {
     for (const width of WIDTHS) {
       for (const key of keys) {
         test(`${role.id} ${place} ${width} ${key}`, async () => {

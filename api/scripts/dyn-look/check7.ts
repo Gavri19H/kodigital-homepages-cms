@@ -32,6 +32,15 @@ export type Width = (typeof WIDTHS)[number];
 export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }>> = {
   390: { width: 390, height: 844 }, 1280: { width: 1280, height: 900 },
 };
+/** Role × place or role × key pairs check 7 does not test, each with the reason (lead decisions, S2-R6 measurements).
+ *  Printed once as "skipped by design"; never a silent skip. Keyed `<role> <place>` or `<role> key <key>`. */
+export const NOT_APPLICABLE: Readonly<Record<string, string>> = {
+  "progress_row canvas": "the edit canvas draws the section without the frame (a section is a designless card); the editor's frame view is the Preview pane",
+  "page key place.above_after.<role>": "the page root has no element before it",
+  "column key place.above_after.<role>": "the column is the first element of its slot / section",
+  "progress_row key place.above_after.<role>": "no role element sits before the progress region (header_row only once S5 gives it the header region)",
+};
+
 /** The shape's one key per preceding role (stored as place.above_after.<role id>). */
 export const AFTER_KEY = "place.above_after.<role>";
 /** Keys other stored keys of the same look hide completely: saved alone, in a second save of the same page. */
