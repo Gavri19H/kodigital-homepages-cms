@@ -336,7 +336,9 @@ function saveProblems(planner: Planner, requester: Requester, cases: readonly Ca
 describe("planLookSave / lookSaveRequests tables", () => {
   it(`${CASES.length} cases hold`, () => {
     expect(headlineRows.map(r => [r.control, r.look_kind, r.role, r.look, r.owner])).toEqual([
+      ["part-headline/style/size", "preset", "headline", ["text.size"], "S2"],
       ["part-headline/style/exact-size", "value", "headline", ["text.size"], "S2"],
+      ["part-headline/style/weight", "preset", "headline", ["text.weight"], "S2"],
       ["part-headline/style/text-colour", "value", "headline", ["text.colour"], "S2"],
     ]);
     expect(saveProblems(testPlanner, lookSaveRequests)).toEqual([]);
