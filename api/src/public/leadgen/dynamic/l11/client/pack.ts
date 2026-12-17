@@ -9,9 +9,10 @@ export function setAccountRunner(fn: Runners["account"], format?: Runners["forma
   runners.format = format;
   runners.signup = signup;
 }
-export function setPixelRunner(fn: Runners["pixel"], parts?: Runners["parts"]) {
+export function setPixelRunner(fn: Runners["pixel"], parts?: Runners["parts"], notes?: Runners["notes"]) {
   runners.pixel = fn;
   runners.parts = parts;
+  runners.notes = notes;
 }
 
 let core: ReturnType<typeof createCore> | undefined;
