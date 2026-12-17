@@ -1,3 +1,4 @@
+import { CATALOGUE } from "../../catalogue.generated";
 import type { ScalarBinding, ValueMapEntry, WidgetBinding } from "../../types";
 import { controlId, type EntrySpecPart } from "./shared";
 
@@ -19,6 +20,15 @@ function connectorField(field: string, valueMap?: ValueMapEntry[]): ScalarBindin
   const path = "connectors.$row." + field;
   return { kind: "scalar", owner: "quote-area:connectors", path, key: "existing:" + path, ...(valueMap && { valueMap }) };
 }
+
+// The Pixel tab comes with S7's staged catalogue patch; until that catalogue ships, its rows are not drawn or bound.
+const pixelTab = CATALOGUE.find(item => item.id === entry)?.tabs.includes("Pixel") ?? false;
+// dynamic/l11/shared/model.ts PixelSpec. The same record can have several pixel connections.
+const pixelFields: Record<string, ScalarBinding> = pixelTab ? {
+  [id("Pixel", "Name")]: connectorField("name"),
+  [id("Pixel", "Script address")]: connectorField("pixel.script_url"),
+  [id("Pixel", "Pixel ID")]: connectorField("pixel.pixel_id"),
+} : {};
 
 // The selected connector supplies $row. Check 4 probes versioned connectors samples (conformance.ts).
 export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
@@ -42,6 +52,7 @@ export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
   [id("Web address", "Body type")]: connectorField("web.body", [
     { option: "Structured data", stored: "json" }, { option: "Address parameters", stored: "query" }, { option: "Form", stored: "form" },
   ]),
+  ...pixelFields,
 };
 
 // Fields bound on the selected connector (contract scr-connections, WC-9b, WC-9b-3).
@@ -51,6 +62,7 @@ const walkFields = [
   id("AppLovin and Loops", "Test mode: only send for test email addresses"),
   id("App account", "Address of the app account system"), id("Web address", "Name"), id("Web address", "Address"),
   id("Web address", "Method"), id("Web address", "Body type"),
+  ...Object.keys(pixelFields),
 ];
 
 // The catalogue draws API version without options, so a scalar value map would invent one (conformance check 5).
@@ -75,6 +87,8 @@ export const part: EntrySpecPart = {
     ...editor("Google", "Conversion label", "google_ads", '[name="conversion_label"]', "plan"),
     ...editor("AppLovin and Loops", "Loops API key", "loops", '[name="api_key"]'),
     ...editor("AppLovin and Loops", "Test email endings", "loops", '[name="test_address_pattern"]', "web.test_address_pattern"),
+    // Choosing a platform refills the script address and the call (connectors-ui.ts edit()).
+    ...(pixelTab ? editor("Pixel", "Platform", "pixel", '[name="pixel_preset"]', "pixel") : {}),
     ...editor("Web address", "Headers", "web",
       '[name="header_name"], [name="header_source"], [name="header_value"], [name="key_name"], h4 + div + button', "web.headers"),
     // The builder board edits the funnel pixel in Funnel settings (quotes-tabs/funnel.ts:5096).
