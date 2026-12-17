@@ -32,7 +32,9 @@ export interface Runners {
   account(cell: ProjectedCell, ctx: RunnerContext & {
     quotePublicId: string; emit: LgDynRuntime["emit"]; answers: LgDynEngineApi["answers"];
   }): Promise<true | void> | void;
-  pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean }): string[];
+  pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean; moment?: DynMoment }): string[];
+  // Pixel pack (D11): settled browser notes {cell key, moment, script answered}, at most 50, oldest first.
+  notes?: () => BrowserNote[];
   // Shipped by the account pack, which the connectors area always loads with this one:
   // the main pack has no bytes left within its budget.
   format?: typeof serverFormatContext;
@@ -45,6 +47,8 @@ export interface Runners {
 export const ACCOUNT_PACK = "l11-account";
 export const PIXEL_PACK = "l11-pixels";
 
+export interface BrowserNote { k: string; m: string; a: boolean }
+
 interface Delivery {
   envelope: DynEventEnvelope;
   cells: string[];
@@ -52,6 +56,7 @@ interface Delivery {
   formatContexts?: Record<string, PickFormatContext>;
   fb_fired: string[];
   page: { url: string; referrer: string };
+  notes?: BrowserNote[];
 }
 
 const endpoint = "/lg/dyn/events";
@@ -292,7 +297,10 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
         }
       }
       props.attribution = attribution;
-      queue.add({ envelope, cells: servers.map(cell => cell.k), values: picked, formatContexts, fb_fired: [...fired], page }, send);
+      // D11: browser notes ride this POST; they never cause one. None on a test visit.
+      const notes = token() || ready["ready:test_visit"] === true ? undefined : runners.notes?.();
+      queue.add({ envelope, cells: servers.map(cell => cell.k), values: picked, formatContexts, fb_fired: [...fired], page,
+        ...(notes?.length ? { notes } : {}) }, send);
     }
     let dispatched = false;
     const onHide = () => { if (!dispatched) deliver(false); };
@@ -302,7 +310,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
         for (const cell of cells) {
           if (cell.c === "s" || cell.c === "app" || !allowed(cell)) continue;
           try {
-            for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false })) fired.add(id);
+            for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false, moment })) fired.add(id);
           } catch { /* A blocked browser pixel cannot suppress the server post. */ }
           if (moment === "purchase" && cell.c === "gads" && published === props) {
             ready["ready:m_google_conversion"] = props.google_conversion;
