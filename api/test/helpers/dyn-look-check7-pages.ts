@@ -36,23 +36,27 @@ const parse = (text: unknown): unknown => typeof text === "string" && text !== "
 export interface Check7Harness {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
   funnel: Row; variant: Row; section: Row; input: ResolvedActivatedFunnel; body: Record<string, unknown>;
+  /** The Preview pane's request (frame_context + match_live): the "preview" place. `body` is Play's. */
+  paneBody: Record<string, unknown>;
   today: Renderer; admin: AdminRenderer;
   /** The saved theme record as the fixture holds it (no looks saved). */
   record: Obj;
 }
 
 // The request Play sends for one screen (studio/play.ts sectionBody + screenDocument), themed by its funnel (as I4).
-function playBody(section: Row, funnel: Row, variant: Row): Record<string, unknown> {
+// `pane`: the Preview pane's request instead — the editor opened from the funnel (studio/preview.ts: frame_context +
+// match_live), which draws the frame around the section (S2-R6: the editor's frame view).
+function playBody(section: Row, funnel: Row, variant: Row, pane = false): Record<string, unknown> {
   const content = section.content_json as string;
   const body = previewRequestBody({ content, designOverrides: parse(section.design_overrides_json), viewport: "mobile",
-    funnelPublicId: null });
+    funnelPublicId: pane ? funnel.public_id as string : null, ...(pane && { variantPublicId: variant.public_id as string }) });
   Object.assign(body, {
     ...(variant.funnel_design_id !== null && { design_id: variant.funnel_design_id }),
     section_public_id: section.public_id, headline: section.headline_text, subheadline: section.subheadline_text,
     continue_mode: section.continue_mode, address_validation_enabled: section.address_validation_enabled === 1,
     design_overrides: parse(section.design_overrides_json), continue_timing: parse(section.continue_timing_json),
     dyn: parse(section.dyn_json), display_mode: section.display_mode,
-    runtime: true, theme_from: { funnel_public_id: funnel.public_id, variant_public_id: variant.public_id },
+    ...(!pane && { runtime: true, theme_from: { funnel_public_id: funnel.public_id, variant_public_id: variant.public_id } }),
   });
   if (/"(conditional|continue_visible_when|requiredWhen)"/.test(content)) body.play_screen = true;
   return body;
@@ -89,7 +93,7 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj): Pr
     return canvasPage(h.today.canvas(parse(h.section.content_json) as Parameters<Renderer["canvas"]>[0], design,
       { headline_text: h.section.headline_text as string, subheadline_text: h.section.subheadline_text as string }, theme));
   }
-  return replyDocument(await h.admin[place](h.env.DB, h.env, h.body));
+  return replyDocument(await h.admin[place](h.env.DB, h.env, place === "preview" ? h.paneBody : h.body));
 }
 
 let harness: Promise<Check7Harness> | undefined;
@@ -126,7 +130,7 @@ export function setup(): Promise<Check7Harness> {
       ?? { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };
     const [{ today }, { today: adminToday }] = await Promise.all([renderers(), adminRenderers()]);
     const input = await today.resolve(env.DB, site, funnel, variant);
-    return { db, env, store, themesJson, themeId, funnel, variant, section, input, body: playBody(section, funnel, variant),
+    return { db, env, store, themesJson, themeId, funnel, variant, section, input, body: playBody(section, funnel, variant), paneBody: playBody(section, funnel, variant, true),
       today, admin: adminToday, record: (themes as Record<string, Obj>)[themeId]! };
   })();
 }

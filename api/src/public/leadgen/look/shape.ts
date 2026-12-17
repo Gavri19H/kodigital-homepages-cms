@@ -33,6 +33,8 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | {
   object?: Readonly<Record<string, LookSpec>>;
   cubicBezier?: string;
   note?: string;
+  /** Roles this value is not offered on (X17: place.above_after on page): validateLook rejects it there, the panel hides it. */
+  not_on?: readonly string[];
 };
 
 export interface LookShape {
@@ -278,6 +280,10 @@ export function lookValidator(shape: LookShape): {
         const path = `${role}.${key}`;
         const hit = resolve(key);
         if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
+        if (typeof hit.spec === "object" && hit.spec.not_on?.includes(role)) {
+          add(path, `${hit.label} is not offered on the ${words(role)}.`);
+          continue;
+        }
         if (value === null || value === undefined) {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
@@ -312,6 +318,12 @@ export function lookKeyCount(): number {
 /** Shape and range check of stored looks `{ [role]: { [key]: value } }` at a scope. Unknown role or key, a wrong
  *  value and a null value (not storable: the save layer turns null into removal) are issues; an empty role object is
  *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
+/** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
+export function lookKeyOffered(role: string, key: string): boolean {
+  const spec = SHIPPED.resolve(key)?.spec;
+  return spec !== undefined && !(typeof spec === "object" && spec.not_on?.includes(role));
+}
+
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
 }

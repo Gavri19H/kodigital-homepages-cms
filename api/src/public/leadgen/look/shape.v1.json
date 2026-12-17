@@ -65,7 +65,7 @@
     "place.gap": {"px": [0, 400]},
     "place.layout": {"enum": ["stack", "row", "grid"]},
     "place.columns": {"int": [1, 6]},
-    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role"}
+    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page)", "not_on": ["page"]}
   },
   "states": {
     "names": ["picked", "hover", "pressed", "off", "wrong"],

@@ -15,6 +15,7 @@
 // network (the caller routes every request to 404).
 import type { Page } from "playwright";
 import {
+  lookKeyOffered,
   LOOK_SCOPE, LOOK_SHAPE, ROLES, roleById, validateLook,
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
@@ -36,7 +37,7 @@ export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }
  *  Printed once as "skipped by design"; never a silent skip. Keyed `<role> <place>` or `<role> key <key>`. */
 export const NOT_APPLICABLE: Readonly<Record<string, string>> = {
   "progress_row canvas": "the edit canvas draws the section without the frame (a section is a designless card); the editor's frame view is the Preview pane",
-  "page key place.above_after.<role>": "the page root has no element before it",
+  "progress_row play": "Play's screen document has no frame: Play takes the progress region and its sheet from the frame reply (studio/play.ts assemble: headerPreview.html + .css), the same reply check 7 measures as preview",
   "column key place.above_after.<role>": "the column is the first element of its slot / section",
   "progress_row key place.above_after.<role>": "no role element sits before the progress region (header_row only once S5 gives it the header region)",
 };
@@ -50,7 +51,9 @@ const LATER = new Set(["box.corners.all"]);
  *  and every state value of each PHASE_STATES state the role declares; `skipped` = phase states it does not declare
  *  (nothing can reach them on this role, so they are not tests). */
 export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[] } {
-  const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!));
+  // A value not offered on this role (shape `not_on`, X17) is no look-shape value of it: the panel hides it.
+  const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
+    lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
   const states = PHASE_STATES.filter(name => role.states?.[name]);
   const stateKeys = states.flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`));
   return { keys: [...base, ...stateKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };

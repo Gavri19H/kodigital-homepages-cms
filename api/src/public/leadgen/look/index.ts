@@ -9,6 +9,7 @@ export {
   STATE_NAMES,
   lookKeyCount,
   parseLookKey,
+  lookKeyOffered,
   validateLook,
 } from "./shape";
 export type {
