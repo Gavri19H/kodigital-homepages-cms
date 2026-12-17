@@ -110,8 +110,11 @@ export function formatLetters(text: string, id: string, locale: string): string 
 function countryName(value: unknown, locale: string): string {
   const code = asText(value).trim();
   if (!/^[A-Za-z]{2}$/.test(code)) return asText(value);
+  // Typed locally: the runtime lib target predates Intl.DisplayNames.
+  const Names = (Intl as { DisplayNames?: new (locale: string | undefined, options: object) => { of(code: string): string | undefined } }).DisplayNames;
+  if (!Names) return code;
   try {
-    return new Intl.DisplayNames(locale || undefined, { type: "region", fallback: "none" }).of(code.toUpperCase()) ?? code;
+    return new Names(locale || undefined, { type: "region", fallback: "none" }).of(code.toUpperCase()) ?? code;
   } catch (error) {
     // A runtime without DisplayNames, or a malformed stored language tag, keeps the code.
     if (error instanceof RangeError || error instanceof TypeError) return code;
