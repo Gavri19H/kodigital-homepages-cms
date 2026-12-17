@@ -96,7 +96,9 @@ function readPath(record: unknown, path: string): unknown {
 
 /** The old field's stored value for `row` in `record`, or undefined. */
 function storedValue(row: MapRow, record: unknown): unknown {
-  const path = row.binding?.path ?? "";
+  // A part type listed in typePaths stores the value at its own path (ScalarBinding.typePaths, WC-4).
+  const type = row.binding?.owner === "part" && isObj(record) && typeof record["type"] === "string" ? record["type"] : "";
+  const path = (type && row.binding.typePaths?.[type]) || (row.binding?.path ?? "");
   if (!path) return undefined;
   const at = readPath(record, path);
   if (at !== undefined) return at;

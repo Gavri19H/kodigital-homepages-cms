@@ -96,13 +96,15 @@ function held(row: MapRow, scope: LookScope): boolean {
   return !(scope === "funnel" && owner === "theme" && path !== "" && !path.startsWith("dyn."));
 }
 
-/** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears. */
-function oldPaths(row: MapRow, scope: LookScope): string[] {
+/** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
+ *  listed in typePaths, that type's own path too. */
+function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown): string[] {
   if (!held(row, scope)) return [];
   const b = row.binding;
   // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
   const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
-  const paths = [b.path, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
+  const typePath = b.owner === "part" && typeof nodeType === "string" ? b.typePaths?.[nodeType] : undefined;
+  const paths = [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
   return [...new Set(paths.filter((p): p is string => typeof p === "string" && p !== ""))]
     .filter(p => !(scope === "funnel" && b.owner === "theme" && !p.startsWith("dyn.")));
 }
@@ -191,7 +193,7 @@ function clearsFor(rows: readonly MapRow[], role: RoleId, scope: LookScope, reco
     if (row.kind !== "look" || row.role !== role || !held(row, scope) || !rowKeys(row).some(k => changed.has(k))) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
-    for (const path of oldPaths(row, scope)) {
+    for (const path of oldPaths(row, scope, records.node?.["type"])) {
       const id = `${owner} ${path}`;
       if (seen.has(id) || !holds(record, path)) continue;
       const gap = clearGap(scope, owner, path);
