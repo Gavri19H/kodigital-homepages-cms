@@ -1,4 +1,4 @@
-import { DYN_READY_GLOBAL, GLOBAL_TEST_TOKEN } from "../../shared/actions";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { LinkCodes } from "../../shared/attribution";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { stripSecretAnswers } from "../../l12/client/progress";
@@ -11,11 +11,14 @@ export type OfferState = {
   /** Only an add-on picker owns a native radio group. */
   radioGroup?: string;
   onPick?: (key: string) => void;
+  source?: OfferSource;
   request?: Promise<OfferAnswer>;
   // Undefined while loading, null after a failed request.
   answer?: OfferAnswer | null;
   error?: { status: number; code: string };
   autoRetries?: number;
+  /** The price country the current request was made for. */
+  country?: string;
 };
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime;
@@ -66,7 +69,31 @@ function readJson<T>(key: string, local = false): T | undefined {
   } catch { /* Ignore damaged data. */ }
 }
 
+const PRICE_COUNTRY = "ready:price_country";
+let watchingCountry = false;
+
+// "When picked, set" a price country (l2/client/answer-sets.ts): prices show in that country's currency.
+function priceCountry(): string | undefined {
+  const value = typeof window === "object" ? window[DYN_READY_GLOBAL]?.[PRICE_COUNTRY] : undefined;
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{2}$/.test(code) ? code : undefined;
+}
+
+function refreshForCountry(event: Event): void {
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  if (!ids?.includes(PRICE_COUNTRY) || paymentInFlight()) return;
+  const country = priceCountry();
+  for (const state of Object.values(offers)) {
+    if (state.source && state.request && state.country !== country) notify(offerState(state.source));
+  }
+}
+
 export function initOfferPage(quoteId: string): void {
+  // DOM-free test hosts boot the offer page without a window.
+  if (!watchingCountry && typeof window === "object" && typeof window.addEventListener === "function") {
+    watchingCountry = true;
+    window.addEventListener(EVENT_DYN_VARS, refreshForCountry);
+  }
   if (quote === quoteId) return;
   quote = quoteId;
   testVisit = undefined;
@@ -164,7 +191,7 @@ export function canRetryOffer(state?: OfferState): boolean {
     (status === 0 || status >= 500 || status === 408 || status === 429);
 }
 
-async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
+async function requestOffer(source: OfferSource, country: string | undefined): Promise<OfferAnswer> {
   const link = readJson<LinkCodes>("lg_dyn_link_codes");
   const response = await fetch("/lg/dyn/l8/offer", {
     method: "POST",
@@ -172,6 +199,7 @@ async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
     body: JSON.stringify({
       quote, source, visitor: visitorKey(), test: window[GLOBAL_TEST_TOKEN], force,
       codes: link && { discount: link.discount, referral: link.referral },
+      ...(country && { country }),
     }),
   });
   const answer: (OfferAnswer & { error?: string }) | null = await response.json().catch(error => {
@@ -188,15 +216,21 @@ async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
 function offerState(source: OfferSource, retry = false): OfferState {
   const key = "auction" in source ? source.auction : source.offer;
   const state: OfferState = offers[key] ||= { key, views: new Map() };
-  if (!state.request || (retry && canRetryOffer(state))) {
+  state.source = source;
+  const country = priceCountry();
+  if (!state.request || (state.country !== country && !paymentInFlight()) || (retry && canRetryOffer(state))) {
     state.answer = undefined;
     state.error = undefined;
-    const request = state.request = requestOffer(source);
+    state.country = country;
+    const request = state.request = requestOffer(source, country);
     request.then(answer => {
+      // A newer request (another price country) supersedes this one.
+      if (state.request !== request) return;
       state.autoRetries = 0;
       state.answer = answer;
       notify(state);
     }, error => {
+      if (state.request !== request) return;
       state.error = error instanceof OfferError ? error : { status: 0, code: "network_error" };
       state.answer = null;
       const retries = state.autoRetries ?? 0;
