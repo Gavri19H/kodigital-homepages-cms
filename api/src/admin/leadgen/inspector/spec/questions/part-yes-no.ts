@@ -98,6 +98,8 @@ const bindings: Record<ControlId, Binding> = {
     kind: "widget", widget: "offer-map", owner: "section", config: { use: "offer-map" }, covers: [mapping], owns: ["answer_maps"],
   },
   // The mode owns its companion fields. The Studio collector validates a timed move, message or pop-up as a group.
+  // F8 (CONTRACT §8): "When picked, set" — newer-engine funnels only, new editor only.
+  [control("when-picked-set")]: { kind: "widget", widget: "dyn-group", config: { groupKey: "answer_sets" }, owns: ["props.dyn.answer_sets"], covers: [control("when-picked-set")] },
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", owns: ["props.dyn.after_answer"], covers: [afterAnswer],
     config: { groupKey: "after_answer" },

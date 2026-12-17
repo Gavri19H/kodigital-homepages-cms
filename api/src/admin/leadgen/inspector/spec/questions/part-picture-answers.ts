@@ -164,6 +164,8 @@ const bindings: Record<ControlId, Binding> = {
   [requiredWhen]: widget(requiredWhen, "rules", ["props.requiredWhen"], { use: "required-when" }),
   [control("if-it-is-not-answered-say")]: field("props.dyn.messages.if_not_answered", "K5b-04", { absentOption: "" }),
   [mapping]: { ...widget(mapping, offerMap, ["answer_maps"], { use: offerMap }), owner: "section" },
+  // F8 (CONTRACT §8): "When picked, set" — newer-engine funnels only, new editor only.
+  [control("when-picked-set")]: { kind: "widget", widget: "dyn-group", config: { groupKey: "answer_sets" }, owns: ["props.dyn.answer_sets"], covers: [control("when-picked-set")] },
   [afterAnswer]: widget(afterAnswer, "dyn-group", ["props.dyn.after_answer"], { groupKey: "after_answer" }),
   [control("message-look")]: field("dyn.toast.style", "dynamic/l5/looks.ts:32", {
     owner: "theme", absentOption: "Soft", valueMap: choices({ Soft: "soft", Solid: "solid", Outline: "outline" }),

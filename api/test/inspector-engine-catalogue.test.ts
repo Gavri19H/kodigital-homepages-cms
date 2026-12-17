@@ -77,9 +77,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // fields, -2 rule fields (Share of visitors, Card match), -5 Card look (Cards made and its four boxes), -1 New split
   // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
   // share page's trail says which share is open): -1.
-  expect(controls).toHaveLength(3627);
+  expect(controls).toHaveLength(3632); // CR-S8-10 (CONTRACT §8 F8)
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(692);
+  expect(added).toHaveLength(697); // CR-S8-10 (CONTRACT §8 F8)
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
       ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),

@@ -143,6 +143,8 @@ const bindings: Record<ControlId, Binding> = {
   [control("if-it-is-not-answered-say")]: {
     kind: "scalar", owner: "part", path: "props.dyn.messages.if_not_answered", key: "K5b-04", absentOption: "",
   },
+  // F8 (CONTRACT §8): "When picked, set" — newer-engine funnels only, new editor only.
+  [control("when-picked-set")]: { kind: "widget", widget: "dyn-group", config: { groupKey: "answer_sets" }, owns: ["props.dyn.answer_sets"], covers: [control("when-picked-set")] },
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" },
     owns: ["props.dyn.after_answer"], covers: [afterAnswer],

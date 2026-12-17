@@ -149,6 +149,8 @@ const choiceBindings: Record<ControlId, Binding> = {
   },
   [choiceId("if-it-is-not-answered-say")]: choiceField("props.dyn.messages.if_not_answered", "K5b-04", { absentOption: "" }),
   // The mode, delay, pop-up and answer-specific messages are collected together. Some modes require a companion field.
+  // F8 (CONTRACT §8): "When picked, set" — newer-engine funnels only, new editor only.
+  [choiceId("when-picked-set")]: { kind: "widget", widget: "dyn-group", config: { groupKey: "answer_sets" }, owns: ["props.dyn.answer_sets"], covers: [choiceId("when-picked-set")] },
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, owns: ["props.dyn.after_answer"],
     covers: [afterAnswer],
