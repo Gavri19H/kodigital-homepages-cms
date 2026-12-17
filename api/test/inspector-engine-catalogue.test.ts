@@ -44,7 +44,8 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // #11 adds 11 notes on the traffic split (the click choice and moved-settings lines, the Share page, the rule form,
   // Card look) and drops the mixed-payout warning note from Settings. #11 review: the Rules tab is gone (its rules open
   // on the share page), so its "Rules for" note and the "No buckets yet" note go: -2.
-  expect(notes).toHaveLength(889);
+  // S7 F4 (CR-S7-1): the Pixel tab note.
+  expect(notes).toHaveLength(890);
   expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   const groups = nodes.filter(c => c.t === "group");
@@ -77,7 +78,8 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // fields, -2 rule fields (Share of visitors, Card match), -5 Card look (Cards made and its four boxes), -1 New split
   // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
   // share page's trail says which share is open): -1.
-  expect(controls).toHaveLength(3627);
+  // S7 F4 (CR-S7-1): Pixel tab Platform, Name, Script address, Pixel ID: +4.
+  expect(controls).toHaveLength(3631);
   const added = controls.filter(c => c.isNew);
   expect(added).toHaveLength(692);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
