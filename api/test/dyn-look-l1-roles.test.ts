@@ -73,7 +73,7 @@ describe("role registry (L1)", () => {
       { role: "card_text", selector: ".card-title" },
     ]);
     expect(reg.declareElements("part-text")).toEqual([{ role: "card_text", selector: "p" }]);
-    expect([reg.declareElements("frame"), reg.declareElements("page")]).toEqual([[], []]);
+    expect(reg.declareElements("frame")).toEqual([{ role: "row", selector: ".row", states: { off: ".row[hidden]" } }]);
     expect(reg.declareElements("part-unknown")).toEqual([]);
     expect(reg.roleSelectors("card")).toEqual([".grid > .card", ".group > .btn"]);
     expect(reg.roleSelectors("nope")).toEqual([]);
@@ -125,10 +125,10 @@ describe("element model v1 (L1)", () => {
     def("card_text", { elements: [{ part: "part-choice", selector: ".text", within: "card" }] }),
   ];
 
-  it("declareElements never returns frame/page elements, keeps pseudo and within, and resolves ancestor states per element", () => {
+  it("declareElements returns frame/page elements under their place, keeps pseudo and within, and resolves ancestor states per element", () => {
     const reg = roleRegistry(model(), ids);
-    expect(reg.declareElements("frame")).toEqual([]);
-    expect(reg.declareElements("page")).toEqual([]);
+    expect(reg.declareElements("frame")).toEqual([{ role: "bar", selector: ".frame-bar" }]);
+    expect(reg.declareElements("page")).toEqual([{ role: "bar", selector: ".toast" }]);
     expect(reg.declareElements("part-sticky")).toEqual([{ role: "bar", selector: ".sticky-bar" }]);
     expect(reg.declareElements("part-choice")).toEqual([
       { role: "card", selector: ".card" },

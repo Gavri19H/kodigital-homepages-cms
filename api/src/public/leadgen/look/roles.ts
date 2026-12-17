@@ -12,7 +12,8 @@ import { LOOK_ROLES, STATE_NAMES, type RoleId, type StateName } from "./shape";
 export type RoleOwner = "S2" | "S3" | "S4" | "S5";
 
 /** Element places that belong to no part: a frame region, or a page-level surface (pop-up host, answer toast). Theme
- *  scope only: never written with [data-lg-look], never returned by declareElements. */
+ *  scope only: never written with [data-lg-look] (lookCss skips them in part scope). declareElements("frame" | "page")
+ *  returns them, as the frame hook (S5, S9) reads them. */
 export const THEME_ONLY_PARTS: ReadonlySet<string> = new Set(["frame", "page"]);
 
 export interface RoleElement {
@@ -141,7 +142,7 @@ export function roleRegistry(defs: readonly RoleDef[], shapeRoles: readonly Role
       const out: DeclaredElement[] = [];
       for (const def of defs) {
         for (const el of def.elements) {
-          if (el.part !== partType || THEME_ONLY_PARTS.has(el.part)) continue;
+          if (el.part !== partType) continue;
           const states = resolveStates(el.selector, def.states);
           out.push({ role: def.id, selector: el.selector, ...(states && { states }),
             ...(el.pseudo && { pseudo: el.pseudo }), ...(el.within && { within: el.within }) });
