@@ -1,0 +1,310 @@
+// The look shape in code (draw-api v1 §2, §4): the 106 look values every role uses, key parsing and validateLook.
+// Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language" — a role
+// is a designless element; these values are the design language a theme, a funnel or a part stores for it.
+// shape.v1.json is a byte copy of interface/look-shape.v1.json. Pure: no I/O; runs in the Worker and in tests.
+import type { DynIssue } from "../dynamic/registry";
+import { THEME_RECORD_FONT_NAMES } from "../designs/theme";
+import shapeJson from "./shape.v1.json";
+
+export type RoleId = string;
+/** A shape key, optionally + "@desktop". */
+export type LookKey = string;
+export type LookValue = string | number | boolean | number[] | Record<string, unknown>;
+export type LookValues = Record<LookKey, LookValue>;
+export type Looks = Record<RoleId, LookValues>;
+export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong";
+export type MotionPhase = "in" | "out";
+export type LookGroup = "box" | "text" | "size" | "place" | "state" | "motion";
+/** Where a look is stored: the saved theme, the funnel's own theme record, or a part (section component node). */
+export type LookScope = "theme" | "funnel" | "part";
+
+type Range = readonly [number, number];
+/** One value rule of the shape (`values`, `states.values`, `motion.values`, `curve`). */
+export type LookSpec = "colour" | "font" | "bool" | "curve" | {
+  enum?: readonly string[];
+  px?: Range;
+  int?: Range;
+  num?: Range;
+  pct?: Range;
+  step?: number;
+  unit?: string;
+  oneOf?: readonly LookSpec[];
+  stored?: string;
+  object?: Readonly<Record<string, LookSpec>>;
+  cubicBezier?: string;
+  note?: string;
+};
+
+export interface LookShape {
+  version: number;
+  colour_roles: readonly string[];
+  desktop: { suffix: string };
+  values: Readonly<Record<string, LookSpec>>;
+  states: { names: readonly string[]; values: Readonly<Record<string, LookSpec>> };
+  motion: { phases: readonly string[]; values: Readonly<Record<string, LookSpec>> };
+  curve: LookSpec;
+  count: Readonly<Record<string, number>>;
+  roles: readonly { id: string; owner: string; added?: string }[];
+  g1_roles: readonly string[];
+  [field: string]: unknown;
+}
+
+export interface LookKeyInfo {
+  group: LookGroup;
+  /** The key without "@desktop". */
+  base: string;
+  desktop: boolean;
+  state?: StateName;
+  phase?: MotionPhase;
+  afterRole?: RoleId;
+}
+
+export const LOOK_SHAPE = shapeJson as unknown as LookShape;
+export const LOOK_ROLES: readonly RoleId[] = LOOK_SHAPE.roles.map(r => r.id);
+export const G1_ROLES: readonly RoleId[] = [...LOOK_SHAPE.g1_roles];
+export const STATE_NAMES = [...LOOK_SHAPE.states.names] as readonly StateName[];
+/** Reserved non-role key of a theme's or a funnel's looks (F11); refused on a part. */
+export const CUSTOM_STYLING = "custom_styling";
+export const CUSTOM_STYLING_MAX = 20_000;
+
+const AFTER = "place.above_after.";
+const AFTER_SPEC = "place.above_after.<role>";
+const BOX_GROUPS = new Set<string>(["box", "text", "size", "place"]);
+const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
+
+/** Plain-English names for the editor user's messages. A key missing here falls back to its words. */
+const LABELS: Readonly<Record<string, string>> = {
+  "box.fill.type": "Fill type", "box.fill.colour": "Fill colour", "box.fill.colour2": "Second fill colour",
+  "box.fill.angle": "Gradient angle", "box.overlay.colour": "Overlay colour", "box.overlay.direction": "Overlay direction",
+  "box.border.width": "Border width", "box.border.colour": "Border colour", "box.border.style": "Border style",
+  "box.corners.all": "Corners", "box.corners.tl": "Top-left corner", "box.corners.tr": "Top-right corner",
+  "box.corners.br": "Bottom-right corner", "box.corners.bl": "Bottom-left corner",
+  "box.shadow.x": "Shadow left-right offset", "box.shadow.y": "Shadow up-down offset", "box.shadow.blur": "Shadow blur",
+  "box.shadow.spread": "Shadow spread", "box.shadow.colour": "Shadow colour",
+  "box.pad.top": "Top padding", "box.pad.right": "Right padding", "box.pad.bottom": "Bottom padding", "box.pad.left": "Left padding",
+  "text.font": "Font", "text.size": "Text size", "text.weight": "Text weight", "text.colour": "Text colour",
+  "text.letter_spacing": "Letter spacing", "text.line_height": "Line height", "text.case": "Letter case",
+  "text.italic": "Italic", "text.decoration": "Underline or strike-through", "text.align": "Text alignment",
+  "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
+  "place.above": "Space above", "place.below": "Space below", "place.left": "Space on the left", "place.right": "Space on the right",
+  "place.align": "Alignment", "place.gap": "Space between items", "place.layout": "Layout", "place.columns": "Columns",
+};
+const STATE_LABELS: Readonly<Record<string, string>> = {
+  picked: "Picked", hover: "Hover", pressed: "Pressed", off: "Off", wrong: "Wrong-answer",
+};
+const STATE_VALUE_LABELS: Readonly<Record<string, string>> = {
+  fill: "fill colour", border_colour: "border colour", border_width: "border width", shadow: "shadow",
+  text_colour: "text colour", opacity: "opacity", scale: "scale", tick: "tick", time_ms: "change time in milliseconds",
+  curve: "change curve",
+};
+const PHASE_LABELS: Readonly<Record<string, string>> = { in: "Entrance", out: "Exit" };
+const MOTION_VALUE_LABELS: Readonly<Record<string, string>> = {
+  type: "animation", distance: "distance", duration_ms: "duration in milliseconds", delay_ms: "delay in milliseconds",
+  curve: "curve",
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const own = (table: Readonly<Record<string, string>>, k: string): string | undefined => Object.hasOwn(table, k) ? table[k] : undefined;
+const words = (s: string) => s.replace(/[._]/g, " ");
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const list = (items: readonly string[]) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+const either = (items: readonly string[], sep = " or ") =>
+  items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")}${sep}${items.at(-1)}`;
+
+interface Resolved { info: LookKeyInfo; spec: LookSpec; label: string }
+
+/** @internal Key parsing and validation over a given shape. `validateLook` uses the shipped shape; the L1 test
+ *  builds one over a mutated copy to prove its table catches a validator that skips a rule. */
+export function lookValidator(shape: LookShape): {
+  resolve(key: unknown): Resolved | null;
+  validate(v: unknown, where: LookScope): DynIssue[];
+} {
+  const roles: ReadonlySet<string> = new Set(shape.roles.map(r => r.id));
+  const colours: ReadonlySet<string> = new Set(shape.colour_roles);
+  const suffix = shape.desktop.suffix;
+  const values = new Map(Object.entries(shape.values));
+  const states: ReadonlySet<string> = new Set(shape.states.names);
+  const stateValues = new Map(Object.entries(shape.states.values));
+  const phases: ReadonlySet<string> = new Set(shape.motion.phases);
+  const motionValues = new Map(Object.entries(shape.motion.values));
+
+  function resolve(key: unknown): Resolved | null {
+    if (typeof key !== "string") return null;
+    const desktop = key.endsWith(suffix);
+    const base = desktop ? key.slice(0, -suffix.length) : key;
+    const at = (info: Omit<LookKeyInfo, "base" | "desktop">, spec: LookSpec | undefined, label: string): Resolved | null =>
+      spec === undefined ? null : { info: { ...info, base, desktop }, spec, label: desktop ? `${label} on desktop` : label };
+    const parts = base.split(".");
+    const [group, name, value] = parts;
+    if (group === "state") {
+      if (parts.length !== 3 || !states.has(name!) || !stateValues.has(value!)) return null;
+      const label = `${own(STATE_LABELS, name!) ?? capital(words(name!))} ${own(STATE_VALUE_LABELS, value!) ?? words(value!)}`;
+      return at({ group, state: name as StateName }, stateValues.get(value!), label);
+    }
+    if (group === "motion") {
+      if (parts.length !== 3 || !phases.has(name!) || !motionValues.has(value!)) return null;
+      const label = `${own(PHASE_LABELS, name!) ?? capital(words(name!))} ${own(MOTION_VALUE_LABELS, value!) ?? words(value!)}`;
+      return at({ group, phase: name as MotionPhase }, motionValues.get(value!), label);
+    }
+    if (base.startsWith(AFTER)) {
+      const after = base.slice(AFTER.length);
+      if (!roles.has(after)) return null;
+      return at({ group: "place", afterRole: after }, values.get(AFTER_SPEC), `Space above after ${/^[aeiou]/.test(after) ? "an" : "a"} ${words(after)}`);
+    }
+    if (!BOX_GROUPS.has(group!)) return null;
+    return at({ group: group as LookGroup }, values.get(base), own(LABELS, base) ?? capital(words(base.slice(group!.length + 1))));
+  }
+
+  /** The number in `v`: a JSON number, or for a stored string form the text before `unit` ("24px", "50%", "1.3x"). */
+  const numberIn = (v: unknown, stored: boolean, unit: string): number | undefined => {
+    if (!stored) return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+    if (typeof v !== "string" || !v.endsWith(unit)) return undefined;
+    const text = v.slice(0, v.length - unit.length);
+    return NUMBER_TEXT.test(text) ? Number(text) : undefined;
+  };
+  const inRange = (n: number, [lo, hi]: Range) => n >= lo && n <= hi;
+  const onStep = (n: number, lo: number, step: number | undefined) => {
+    if (step === undefined) return true;
+    const q = (n - lo) / step;
+    return Math.abs(q - Math.round(q)) < 1e-6;
+  };
+  const isBezier = (v: unknown) => Array.isArray(v) && v.length === 4
+    && v.every(n => typeof n === "number" && Number.isFinite(n))
+    && inRange(v[0], [0, 1]) && inRange(v[2], [0, 1]) && inRange(v[1], [-2, 3]) && inRange(v[3], [-2, 3]);
+
+  function ok(spec: LookSpec, v: unknown, stored = false): boolean {
+    if (typeof spec === "string") {
+      if (spec === "colour") return typeof v === "string" && (colours.has(v) || HEX.test(v));
+      if (spec === "font") return typeof v === "string" && FONTS.has(v);
+      if (spec === "bool") return typeof v === "boolean";
+      if (spec === "curve") return ok(shape.curve, v);
+      return false;
+    }
+    if (spec.enum) return typeof v === "string" && spec.enum.includes(v);
+    const ranged = (range: Range, unit: string, whole: boolean) => {
+      const n = numberIn(v, stored, unit);
+      return n !== undefined && (!whole || Number.isInteger(n)) && inRange(n, range) && onStep(n, range[0], spec.step);
+    };
+    if (spec.px) return ranged(spec.px, "px", true);
+    if (spec.int) return ranged(spec.int, "", true);
+    if (spec.num) return ranged(spec.num, spec.unit ?? "", false);
+    if (spec.pct) return ranged(spec.pct, "%", false);
+    if (spec.oneOf) return spec.oneOf.some(alt => ok(alt, v, stored || typeof spec.stored === "string"));
+    if (spec.object) return objectProblem(spec.object, v, "") === null;
+    if (spec.cubicBezier !== undefined) return isBezier(v);
+    return false;
+  }
+
+  /** What a valid value is, in plain English ("a whole number from 0 to 999"). */
+  function describe(spec: LookSpec, stored = false, inOneOf = false): string {
+    if (typeof spec === "string") {
+      if (spec === "colour") return "a theme colour (such as brand_primary) or a hex colour (such as #1A2B3C)";
+      if (spec === "font") return `one of these fonts: ${either([...FONTS])}`;
+      if (spec === "bool") return "true or false";
+      if (spec === "curve") return describe(shape.curve);
+      return "a valid value";
+    }
+    const steps = spec.step === undefined ? "" : ` in steps of ${spec.step}`;
+    if (spec.enum) {
+      const names = either(spec.enum.map(e => `"${e}"`));
+      return inOneOf || spec.enum.length <= 2 ? names : `one of ${names}`;
+    }
+    if (spec.px) return `a whole number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
+    if (spec.int) return `a whole number from ${spec.int[0]} to ${spec.int[1]}${steps}`;
+    if (spec.num) {
+      const unit = stored ? ` ending in "${spec.unit ?? ""}"` : spec.unit === "px" ? " (in pixels)" : "";
+      return `a number from ${spec.num[0]} to ${spec.num[1]}${steps}${unit}`;
+    }
+    if (spec.pct) return `a percent from ${spec.pct[0]} to ${spec.pct[1]}${steps}${stored ? ' ending in "%"' : ""}`;
+    if (spec.oneOf) {
+      const s = stored || typeof spec.stored === "string";
+      return either(spec.oneOf.map(alt => describe(alt, s, true)), ", or ");
+    }
+    if (spec.object) return `settings for ${list(Object.keys(spec.object))}`;
+    if (spec.cubicBezier !== undefined) return "four numbers [x1, y1, x2, y2] with x1 and x2 from 0 to 1 and y1 and y2 from -2 to 3";
+    return "a valid value";
+  }
+
+  /** null when `v` is an object with exactly the listed settings, each valid; else one message. */
+  function objectProblem(fields: Readonly<Record<string, LookSpec>>, v: unknown, label: string): string | null {
+    const names = Object.keys(fields);
+    if (!isObj(v)) return `${label} must be ${describe({ object: fields })}.`;
+    const keys = Object.keys(v);
+    if (keys.length !== names.length || !keys.every(k => names.includes(k))) {
+      return `${label} must have exactly these settings: ${list(names)}.`;
+    }
+    for (const name of names) {
+      const field = fields[name]!;
+      if (!ok(field, v[name])) return `${label} ${words(name)} must be ${describe(field)}.`;
+    }
+    return null;
+  }
+
+  function valueProblem(spec: LookSpec, v: unknown, label: string): string | null {
+    if (ok(spec, v)) return null;
+    const object = typeof spec === "string" ? undefined : spec.object ?? spec.oneOf?.find(
+      (alt): alt is Exclude<LookSpec, string> => typeof alt !== "string" && !!alt.object)?.object;
+    if (object && isObj(v)) return objectProblem(object, v, label);
+    return `${label} must be ${describe(spec)}.`;
+  }
+
+  function validate(v: unknown, where: LookScope): DynIssue[] {
+    const issues: DynIssue[] = [];
+    const add = (path: string, message: string) => { issues.push({ path, code: "invalid_look", message }); };
+    if (!isObj(v)) {
+      add("", "Looks must be a set of page elements, each with its own look settings.");
+      return issues;
+    }
+    for (const [role, settings] of Object.entries(v)) {
+      if (role === CUSTOM_STYLING) {
+        if (where === "part") add(role, "Custom styling can be set on a theme or a funnel, not on a single part.");
+        else if (typeof settings !== "string" || settings.length > CUSTOM_STYLING_MAX) {
+          add(role, `Custom styling must be text of at most ${CUSTOM_STYLING_MAX} characters.`);
+        }
+        continue;
+      }
+      if (!roles.has(role)) { add(role, `"${role}" is not a known page element.`); continue; }
+      if (!isObj(settings)) { add(role, `The look of ${words(role)} must be a set of look settings.`); continue; }
+      for (const [key, value] of Object.entries(settings)) {
+        const path = `${role}.${key}`;
+        const hit = resolve(key);
+        if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
+        if (value === null || value === undefined) {
+          add(path, `${hit.label} is empty. Leave it out to use the default.`);
+          continue;
+        }
+        const problem = valueProblem(hit.spec, value, hit.label);
+        if (problem) add(path, problem);
+      }
+    }
+    return issues;
+  }
+
+  return { resolve, validate };
+}
+
+const SHIPPED = lookValidator(LOOK_SHAPE);
+
+/** Parses a stored look key ("box.fill.colour", "text.size@desktop", "state.picked.fill", "motion.in.curve",
+ *  "place.above_after.headline"); null when it is not one of the shape's keys. */
+export function parseLookKey(key: string): LookKeyInfo | null {
+  return SHIPPED.resolve(key)?.info ?? null;
+}
+
+/** Look values per role: the shape's `values` (place.above_after.<role> counted once) + every state × state value +
+ *  every motion phase × motion value (= count.total, 106). */
+export function lookKeyCount(): number {
+  const s = LOOK_SHAPE;
+  return Object.keys(s.values).length
+    + s.states.names.length * Object.keys(s.states.values).length
+    + s.motion.phases.length * Object.keys(s.motion.values).length;
+}
+
+/** Shape and range check of stored looks `{ [role]: { [key]: value } }` at a scope. Unknown role or key, a wrong
+ *  value and a null value (not storable: the save layer turns null into removal) are issues; an empty role object is
+ *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
+export function validateLook(v: unknown, where: LookScope): DynIssue[] {
+  return SHIPPED.validate(v, where);
+}

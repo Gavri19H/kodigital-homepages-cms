@@ -1,0 +1,29 @@
+// Public API of the look system (draw-api v1 §4). The look shape is here now; the M3 slices add lookCss, lookAttrs,
+// declareElements, decideEngine, the engine marker and the save plan.
+export {
+  CUSTOM_STYLING,
+  CUSTOM_STYLING_MAX,
+  G1_ROLES,
+  LOOK_ROLES,
+  LOOK_SHAPE,
+  STATE_NAMES,
+  lookKeyCount,
+  parseLookKey,
+  validateLook,
+} from "./shape";
+export type {
+  LookGroup,
+  LookKey,
+  LookKeyInfo,
+  LookScope,
+  LookShape,
+  LookSpec,
+  LookValue,
+  LookValues,
+  Looks,
+  MotionPhase,
+  RoleId,
+  StateName,
+} from "./shape";
+export { ROLES, declareElements, roleById, roleSelectors } from "./roles";
+export type { DeclaredElement, RoleDef, RoleElement, RoleOwner } from "./roles";
