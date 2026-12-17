@@ -57,7 +57,7 @@ function motionIn(v: string): Pairs | string {
   if (v === "no movement") return [["motion.in.type", "none"]];
   const m = /^(fade-in |fade-out )?(slide (-?\d+)px )?(sideways -?\d+px )?(\d+)→(\d+)ms$/.exec(v);
   if (!m) return "motion not readable";
-  if (m[1] === "fade-out " || m[4]) return "fade-out or sideways entry has no v1 value";
+  if (m[1] === "fade-out " || m[4]) return "fade-out or sideways entry has no v1 value (CONTRACT §22 X13)";
   const start = Number(m[5]), stop = Number(m[6]);
   const out: Pairs = [["motion.in.type", m[2] ? "slide" : m[1] ? "fade" : "none"]];
   if (m[2]) out.push(["motion.in.distance", Number(m[3])]);
@@ -116,6 +116,7 @@ export const TABLE: {
 };
 
 const AFTER = "space.above_after.";
+const FRAME_ROLES = new Set(["page", "column", "header_row", "progress_row", "pinned_bar", "popup", "footer_row"]);
 const BELOW = / \(below (.+)\)$/;
 const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
 const same = (a: LookValue | undefined, b: LookValue | undefined) => JSON.stringify(a) === JSON.stringify(b);
@@ -220,6 +221,8 @@ export function toV1(
     if (!at) { miss(e, "exception", "width is neither phone nor desktop", v1Role(elOf(e.role), e.prop)); continue; }
     const c = good(e, "exception");
     if (!c || !c.pairs.length) continue;
+    // ponytail: frame roles are theme-level in v1 (CONTRACT §22 X13); listed as named residuals for G2
+    if (FRAME_ROLES.has(c.role)) { miss(e, "exception", "frame role is theme-level in v1 (CONTRACT §22 X13)", c.role); continue; }
     const locs = locate(e);
     if (!locs.length) { miss(e, "exception", "part not located", c.role); continue; }
     for (const loc of locs)
