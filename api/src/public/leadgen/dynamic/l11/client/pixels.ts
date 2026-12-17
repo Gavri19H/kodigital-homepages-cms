@@ -289,7 +289,9 @@ function customPixel(entry: PixelEntry, event: string, fields: Fields): boolean 
   const host = window as Vendor;
   const { global, style, init, track, dispatch, queue, version, id_key, name_var } = entry.call;
   if (!pixelGlobals.has(global)) {
-    if (host[global] !== undefined) return false;
+    // Every setting that names a page global: never take a name the page already has (its own runtime, a handler
+    // set to null, an inherited property) or the pixel's own global.
+    if (global in host || (name_var !== undefined && (name_var === global || name_var in host))) return false;
     let stub: Vendor;
     if (style === "fn") {
       const calls: unknown[][] = [];

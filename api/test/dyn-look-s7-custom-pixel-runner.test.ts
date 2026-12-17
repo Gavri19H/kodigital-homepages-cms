@@ -49,7 +49,7 @@ describe("S7 custom pixel runner", () => {
     expect(b.win.snaptr).toBeUndefined();
     expect(b.run(pxCell("snap", "PAGE_VIEW"))).toEqual([]);
     expect(b.srcs()).toEqual([snap.u]);
-    b.run(pxCell("snap", "PURCHASE", [fixed("price", 9), fixed("currency", "USD"), fixed("user_data.em", "a@b.example")]));
+    b.run(pxCell("snap", "PURCHASE", [fixed("price", 9), fixed("currency", "USD"), fixed("user_data.em", "a@example.com")]));
     expect(b.srcs()).toEqual([snap.u]);
     expect(b.win.snaptr.queue).toEqual([
       ["init", "p1"], ["track", "PAGE_VIEW", {}], ["track", "PURCHASE", { price: 9, currency: "USD" }],
@@ -146,5 +146,26 @@ describe("S7 custom pixel runner", () => {
       b.run(pxCell(global, "Lead"));
     }
     expect(b.srcs()).toEqual([snap.u, plain.u, tt.u, bare.u, bing.u]);
+  });
+
+  // Review finding (CONTRACT §8 F4 closed patterns): no call setting that names a page global may overwrite a name
+  // the page already has (the funnel's own runtime, a handler set to null) or the pixel's own global.
+  it("never overwrites a page name through any setting that names a global", async () => {
+    const runtime = { mark: 1 };
+    const named = (c: string, name_var: string) => entry(c, { global: c + "q", style: "method", track: "track", name_var }, "p1");
+    const own = named("own", "ownq");
+    const pixels = [named("rt", "__LG_DYN__"), named("handler", "onerror"), own,
+      entry("glob", { global: "__LG_DYN__", style: "fn", track: "track" }, "p2"), entry("nul", { global: "onerror", style: "fn", track: "track" }, "p3")];
+    const b = await browser(pixels);
+    b.win.__LG_DYN__ = runtime;
+    b.win.onerror = null;
+    for (const px of pixels) expect(b.run(pxCell(px.c, "Lead"))).toEqual([]);
+    expect(b.win.__LG_DYN__).toBe(runtime);
+    expect(runtime).toEqual({ mark: 1 });
+    expect(b.win.onerror).toBeNull();
+    expect(b.win.ownq).toBeUndefined();
+    expect(b.win.rtq).toBeUndefined();
+    expect(b.win.handlerq).toBeUndefined();
+    expect(b.srcs()).toEqual([]);
   });
 });
