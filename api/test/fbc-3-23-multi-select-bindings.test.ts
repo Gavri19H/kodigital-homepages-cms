@@ -85,11 +85,11 @@ function open(node: LeadgenComponentNode) {
   return { client, panel, field: (label: string, tab?: string) => panel.querySelector(`[data-insp-control="${id(label, tab)}"]`)! };
 }
 
-it("accounts for the 83 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
+it("accounts for the 84 catalogue controls exactly once, including shared widget rows and explained dependencies", () => {
   const ids = allControlsOf([entry.id]);
   const prefix = entry.id + "/";
   expect(ids).toEqual(controls.map(control => control.id));
-  expect(ids).toHaveLength(83);
+  expect(ids).toHaveLength(84); // CR-S8-12 (CONTRACT §8 F8)
   expect(ids).toContain("part-multi-select/style/minimum-answer-height");
   expect(ids).toContain("part-multi-select/style/corner-radius");
   expect(ids).toContain("part-multi-select/style/card-shadow");

@@ -89,7 +89,7 @@ function unexpected(id: string): never {
 
 it("accounts for every catalogue control once, preserves the shared bindings, and maps each offered label", () => {
   const ids = engine.allControlsOf([entry.id]);
-  expect(ids).toHaveLength(86);
+  expect(ids).toHaveLength(87); // CR-S8-12 (CONTRACT §8 F8)
   expect(ids).toContain("part-choice/style/minimum-answer-height");
   expect(ids).toContain("part-choice/style/corner-radius");
   expect(ids).toContain("part-choice/style/card-shadow");
