@@ -23,7 +23,7 @@ const VAULT_NAME = /^[a-z][a-z0-9_]{1,47}$/;
 const VAULT_TOKEN = /\{\{vault:([^{}]*)\}\}/g;
 const SPAN_TOKEN = new RegExp(`^(?:${SPAN_TOKEN_RE.source})$`);
 const PIXEL_KEYS = ["preset", "script_url", "pixel_id", "call"];
-const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key"];
+const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key", "name_var"];
 const PIXEL_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PIXEL_NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,31}$/;
 const PIXEL_TRACK = /^[A-Za-z_]{1,32}$/;
@@ -171,7 +171,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!object(call, path + ".call", PIXEL_CALL_KEYS)) return;
     for (const key of PIXEL_CALL_KEYS) noVault(call[key], path + ".call." + key);
     if (!choice(call.style, ["fn", "method", "push"])) issue(path + ".call.style", "invalid_style", "Choose function, method, or queue calls.");
-    for (const key of ["global", "init", "dispatch", "queue", "track"]) {
+    for (const key of ["global", "init", "dispatch", "queue", "name_var", "track"]) {
       const value = call[key];
       if (value === undefined && key !== "global" && key !== "track") continue;
       const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
