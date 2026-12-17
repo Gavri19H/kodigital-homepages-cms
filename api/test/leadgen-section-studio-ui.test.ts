@@ -18,7 +18,7 @@
 // serves 'lg-studio-canvas-frame' as a frame object whose contentDocument
 // owns the '#lg-studio-canvas-render' mount.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -9816,5 +9816,273 @@ describeDb("OWNER 2026-09-28 review round 1 — answer keys, Other values, typed
     // identical lists → ONE box for the Offer (writes both fields)
     probe.run(`state.answer_maps[1].output_value_map = JSON.parse(JSON.stringify(state.answer_maps[0].output_value_map));`);
     expect((probe.run(`providerBoxGroups(${f.id}, '${REVENUE_FIELD}')`) as unknown[]).length).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ticket #12 — "Street 2" in the Address part. The REAL served island, sliced
+// and run in node:vm against a small fake DOM (env is "node"), the same way the
+// address-identity tests drive buildAddressRow / populateMapsTab.
+// ---------------------------------------------------------------------------
+
+interface T12El {
+  tag: string;
+  className: string;
+  value: string;
+  checked: boolean;
+  hidden: boolean;
+  disabled: boolean;
+  selected: boolean;
+  type: string;
+  textContent: string;
+  innerHTML: string;
+  readonly firstChild: T12El | null;
+  attrs: Record<string, string>;
+  children: T12El[];
+  parentNode: T12El | null;
+  listeners: Record<string, Array<(this: T12El) => void>>;
+  addEventListener: ReturnType<typeof vi.fn>;
+  setAttribute(k: string, v: string): void;
+  getAttribute(k: string): string | null;
+  appendChild(c: T12El): T12El;
+  removeChild(c: T12El): void;
+  insertBefore(c: T12El, ref: T12El | null): T12El;
+  querySelector(sel: string): T12El | null;
+  querySelectorAll(sel: string): T12El[];
+  fire(ev: string): void;
+}
+
+function t12El(tag: string, text = ""): T12El {
+  const el = {
+    tag, className: "", value: "", checked: false, hidden: false, disabled: false, selected: false, type: "",
+    textContent: text, attrs: {} as Record<string, string>, children: [] as T12El[], parentNode: null as T12El | null,
+    listeners: {} as Record<string, Array<(this: T12El) => void>>,
+    set innerHTML(_v: string) { el.children.length = 0; },
+    get innerHTML() { return ""; },
+    get firstChild() { return el.children[0] ?? null; },
+    // A spy, so a test can count how many listeners a control was given.
+    addEventListener: vi.fn((ev: string, fn: (this: T12El) => void) => { (el.listeners[ev] ||= []).push(fn); }),
+    setAttribute(k: string, v: string) { el.attrs[k] = String(v); },
+    getAttribute(k: string) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k]! : null; },
+    appendChild(c: T12El) { el.children.push(c); c.parentNode = el as T12El; return c; },
+    removeChild(c: T12El) { const i = el.children.indexOf(c); if (i >= 0) el.children.splice(i, 1); },
+    insertBefore(c: T12El, ref: T12El | null) { const i = ref ? el.children.indexOf(ref) : -1; el.children.splice(i < 0 ? el.children.length : i, 0, c); c.parentNode = el as T12El; return c; },
+    querySelectorAll(sel: string): T12El[] {
+      const name = (/^\[([a-zA-Z0-9-]+)\]$/.exec(sel) ?? [])[1];
+      const out: T12El[] = [];
+      const walk = (n: T12El): void => { if (name !== undefined && Object.prototype.hasOwnProperty.call(n.attrs, name)) out.push(n); n.children.forEach(walk); };
+      el.children.forEach(walk);
+      return out;
+    },
+    querySelector(sel: string) { return el.querySelectorAll(sel)[0] ?? null; },
+    fire(ev: string) { for (const fn of (el.listeners[ev] ?? []).slice()) fn.call(el as T12El); },
+  };
+  return el as unknown as T12El;
+}
+const t12Text = (el: T12El): string => el.textContent + el.children.map(t12Text).join("");
+
+const T12_FUNCS = [
+  "trimStr", "clearChildren", "typeMeta", "isContainerType", "capsOf", "cap", "typeLabel", "walkTree", "findRefIn",
+  "findRef", "selectedNode", "internalFieldsOf", "ensureObj", "cleanupEmpty", "addrCell", "addressRowMoveBtn",
+  "addressMapsEnabled", "addressFieldsOf", "buildAddressRow", "usedAddressKinds", "renderAddressAddMenu",
+  "addAddressField", "collectAddressFields", "mapsConfigOf", "mapsConfigEnabledOf", "mapsJobsOf", "mapsAnyJobOn",
+  "mapsValidateCopyFor", "populateMapsTab",
+] as const;
+
+function t12Probe(html: string, content: unknown, routes: Record<string, T12El>, all: Record<string, T12El[]> = {}): StudioProbe {
+  const island = studioIsland(html);
+  const meta = extractJsonBlob(html, "lg-studio-meta");
+  const sandbox = {
+    state: { content: JSON.parse(JSON.stringify(content)) as { components: unknown[] } },
+    studioMeta: meta,
+    MAX_DEPTH: (meta["max_depth"] as number) ?? 4,
+    selectedQuestionId: null,
+    document: {
+      createElement: (tag: string) => t12El(tag),
+      createTextNode: (t: string) => t12El("#text", String(t)),
+      getElementById: () => null,
+      querySelector: (sel: string) => routes[sel] ?? null,
+      querySelectorAll: (sel: string) => all[sel] ?? (routes[sel] ? [routes[sel]!] : []),
+    },
+  } as unknown as StudioSandbox;
+  const source = [
+    "function afterModelChange() {}",
+    "function applyCanvasDecoration() {}",
+    "function showRefusal() {}",
+    "function selectComponent() {}",
+    ...["var ADDRESS_FIELD_KINDS =", "var ADDRESS_FIELD_MENU_LABELS =", "var ADDRESS_DEFAULT_LABELS =", "var ADDRESS_DEFAULT_FIELDS ="].map((l) => sliceIslandLine(island, l)),
+    ...T12_FUNCS.map((n) => sliceIslandFunction(island, n)),
+  ].join("\n");
+  runInNewContext(source, sandbox);
+  return { sandbox, run: (expr: string): unknown => runInNewContext(expr, sandbox) };
+}
+
+const T12_MAPS_ON = { enabled: true, jobs: { validate: false, auction: false, autocomplete: true } };
+const T12_FIELDS = [{ field: "street" }, { field: "street2", mode: "manual" }, { field: "city" }, { field: "state" }, { field: "zip" }];
+const t12Address = (props: Record<string, unknown> = {}, qid = "q_addr", internal = "address") =>
+  ({ type: "AddressAutocompleteQuestion", question_id: qid, internal_field: internal, ...(Object.keys(props).length ? { props } : {}) });
+
+describeDb("ticket #12 — Street 2 in the Address part (studio)", () => {
+  // Street 2 ships in the default editor only; the ?inspector=1 fallback keeps today's bytes (X5).
+  async function page(): Promise<string> {
+    const { env } = newHarness();
+    return getHtml(env, `/admin/leadgen/sections/${(await createSection(env)).public_id}/edit`);
+  }
+  function addressEditor(html: string, props: Record<string, unknown>) {
+    const rows = t12El("div");
+    rows.setAttribute("data-address-rows", "");
+    const menu = t12El("div");
+    const probe = t12Probe(html, { components: [t12Address(props)] }, { "[data-address-rows]": rows, "[data-address-add-menu]": menu });
+    probe.sandbox.selectedQuestionId = "q_addr";
+    const fields = (props["fields"] as unknown[] | undefined) ?? [];
+    fields.forEach((_f, i) => rows.appendChild(probe.run(`buildAddressRow(selectedNode().props.fields[${i}], addressMapsEnabled(selectedNode()))`) as T12El));
+    const rowEls = (): T12El[] => rows.querySelectorAll("[data-address-row]");
+    const kindSel = (row: T12El): T12El => row.querySelector("[data-address-field-kind]")!;
+    const modeSel = (row: T12El): T12El => row.querySelector("[data-address-field-mode]")!;
+    const autoOpt = (row: T12El): T12El => modeSel(row).children.find((o) => o.value === "autofill")!;
+    const stored = (): unknown => (probe.run("selectedNode().props") as Record<string, unknown>)["fields"];
+    return { probe, menu, rowEls, kindSel, modeSel, autoOpt, stored };
+  }
+
+  it("B1: '+ Add field' offers Street 2 (default label 'Street address 2'); once added, its menu item is disabled", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }, { field: "city", mode: "autofill" }] });
+    ed.probe.run("renderAddressAddMenu(selectedNode())");
+    const item = (): T12El => ed.menu.children.find((b) => b.getAttribute("data-address-add-kind") === "street2")!;
+    expect(ed.menu.children.map((b) => t12Text(b))).toEqual(["Street", "Street 2", "City", "State", "ZIP", "Full address"]);
+    expect(item().disabled).toBe(false);
+    item().fire("click");
+    const row = ed.rowEls()[2]!;
+    expect(ed.kindSel(row).value).toBe("street2");
+    expect(row.querySelector("[data-address-field-label]")!.getAttribute("placeholder")).toBe("Street address 2");
+    expect(item().disabled, "a second Street 2 is refused").toBe(true);
+  });
+
+  it("B2: a new Street 2 row is Manual with Autofill greyed (one change listener); switching it to City re-enables Autofill while Maps is on", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }] });
+    ed.probe.run("addAddressField('street2')");
+    const row = ed.rowEls()[1]!;
+    expect(ed.modeSel(row).value).toBe("manual");
+    expect(ed.autoOpt(row).disabled).toBe(true);
+    expect(ed.stored()).toEqual([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }]);
+    expect(ed.kindSel(row).addEventListener.mock.calls.filter((c) => c[0] === "change"), "exactly one change listener").toHaveLength(1);
+    ed.kindSel(row).value = "city";
+    ed.kindSel(row).fire("change");
+    expect(ed.autoOpt(row).disabled).toBe(false);
+    // a stored Street 2 row with no mode (reads as Autofill elsewhere) still SHOWS Manual
+    const legacy = ed.probe.run("buildAddressRow({ field: 'street2' }, true)") as T12El;
+    expect(ed.modeSel(legacy).value).toBe("manual");
+    expect(ed.autoOpt(legacy).disabled).toBe(true);
+  });
+
+  it("B2 refused: switching a City row (Autofill) to Street 2 saves mode 'manual', never 'autofill'", async () => {
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street", mode: "autofill" }, { field: "city", mode: "autofill" }] });
+    const row = ed.rowEls()[1]!;
+    expect(ed.modeSel(row).value).toBe("autofill");
+    ed.kindSel(row).value = "street2";
+    ed.kindSel(row).fire("change");
+    expect(ed.modeSel(row).value).toBe("manual");
+    expect(ed.autoOpt(row).disabled).toBe(true);
+    expect(ed.stored()).toEqual([{ field: "street", mode: "autofill" }, { field: "street2", mode: "manual" }]);
+  });
+
+  it("a Street 2 row with no mode, switched to Street, saves mode manual", async () => {
+    // Shown as Manual (Street 2 is never Autofill); saving without a mode would make the live page read Autofill.
+    const ed = addressEditor(await page(), { maps: T12_MAPS_ON, fields: [{ field: "street2" }, { field: "city", mode: "manual" }] });
+    const row = ed.rowEls()[0]!;
+    expect(ed.modeSel(row).value).toBe("manual");
+    ed.kindSel(row).value = "street";
+    ed.kindSel(row).fire("change");
+    expect(ed.stored()).toEqual([{ field: "street", mode: "manual" }, { field: "city", mode: "manual" }]);
+  });
+
+  it("classic ?inspector=1 keeps a saved Street 2 row when another box is edited and saved", async () => {
+    // The classic fallback stays frozen (X5) and has no Street 2 word, but its collector is lossless.
+    // (Checked in a real browser too: the Field box shows blank there and the saved row is unchanged.)
+    const { env } = newHarness();
+    const classic = await studioPage(env, (await createSection(env)).public_id);
+    expect(classic).not.toContain("street2: 'Street 2'");
+    const fields = [{ field: "street", mode: "manual" }, { field: "street2", mode: "manual", label: "Apt / Suite" }, { field: "city", mode: "manual" }];
+    const ed = addressEditor(classic, { fields });
+    const city = ed.rowEls()[2]!.querySelector("[data-address-field-label]")!;
+    city.value = "Town";
+    city.fire("input");
+    expect(ed.stored()).toEqual([fields[0], fields[1], { field: "city", mode: "manual", label: "Town" }]);
+  });
+
+  it("B3: the Mapping tab lists address_street2 only for an Address that shows it; no props.fields still lists exactly the four", async () => {
+    const html = await page();
+    const keys = (props: Record<string, unknown>): unknown => {
+      const probe = mappingProbe(html, { components: [t12Address(props)] }, { activity: "a", vertical: "v", offers: [] });
+      return (probe.run("liveAnswerKeysOf(findRef('q_addr').node, {})") as Array<{ key: string }>).map((k) => k.key);
+    };
+    expect(keys({ fields: T12_FIELDS })).toEqual(["address_street", "address_street2", "address_city", "address_state", "address_zip"]);
+    expect(keys({})).toEqual(["address_street", "address_city", "address_state", "address_zip"]);
+    // Its "Where the answer goes" heading says the role word, never the raw key part.
+    const probe = mappingProbe(html, { components: [t12Address({ fields: T12_FIELDS })] }, { activity: "a", vertical: "v", offers: [] });
+    probe.run(sliceIslandFunction(studioIsland(html), "answerKeyPartLabel"));
+    expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street2')")).toBe("Street 2");
+    expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street')")).toBe("Street");
+  });
+
+  it("B4: the rules pickers list 'Address — Street 2' only for an Address that shows it; without it, exactly today's four", async () => {
+    const html = await page();
+    const rules = (props: Record<string, unknown>) => {
+      const probe = studioProbe(html, { components: [t12Address(props)] });
+      const fields = probe.run("internalFieldsOf()") as string[];
+      return { fields, labels: probe.run(`sectionFieldLabels(${JSON.stringify(fields)}, '')`) as Record<string, string> };
+    };
+    const withRow = rules({ fields: T12_FIELDS });
+    expect(withRow.fields).toEqual(["address", "address_street", "address_city", "address_state", "address_zip", "address_street2"]);
+    expect(withRow.labels["address_street2"]).toBe("Address — Street 2");
+    const without = rules({});
+    expect(without.fields).toEqual(["address", "address_street", "address_city", "address_state", "address_zip"]);
+    expect(Object.values(without.labels).some((l) => l.includes("Street 2"))).toBe(false);
+  });
+
+  function fillPicker(html: string, components: unknown[], qid: string): Record<string, T12El> {
+    const slots: Record<string, T12El> = {};
+    for (const s of ["street", "city", "state", "zip"]) {
+      slots[s] = t12El("select");
+      slots[s]!.setAttribute("data-maps-fill-slot", s);
+    }
+    const routes: Record<string, T12El> = {};
+    for (const k of ["maps-enabled-toggle", "maps-jobs-block", "maps-zero-job-banner", "maps-validate-copy", "maps-autocomplete-copy", "maps-degradation-note", "maps-fills-block"]) {
+      routes[`[data-${k}]`] = t12El("div");
+    }
+    const probe = t12Probe(html, { components }, routes, { "[data-maps-fill-slot]": Object.values(slots), "[data-maps-job]": [] });
+    probe.sandbox.selectedQuestionId = qid;
+    probe.run("populateMapsTab(selectedNode(), typeMeta(selectedNode().type))");
+    return slots;
+  }
+
+  it("B5: an Address's own Street 2 is never offered as its own fill target; a sibling question's key still is", async () => {
+    const slots = fillPicker(await page(), [
+      t12Address({ maps: T12_MAPS_ON, fields: T12_FIELDS }),
+      { type: "FreeTextQuestion", question_id: "q_town", internal_field: "town_field", props: { label: "Town" } },
+    ], "q_addr");
+    for (const s of ["street", "city", "state", "zip"]) {
+      const values = slots[s]!.children.map((o) => o.value);
+      expect(values, s).toContain("town_field");
+      expect(values, s).not.toContain("address_street2");
+    }
+  });
+
+  it("B6: another Address's Street 2 is shown as 'already answered by …'; without its row it does not appear at all", async () => {
+    const html = await page();
+    const picker = (aFields: unknown[]) => fillPicker(html, [
+      t12Address({ label: "Home", fields: aFields }, "q_a", "addrA"),
+      t12Address({ maps: T12_MAPS_ON }, "q_b", "addrB"),
+    ], "q_b");
+    const withRow = picker(T12_FIELDS);
+    for (const s of ["street", "city", "state", "zip"]) {
+      const opt = withRow[s]!.children.find((o) => o.value === "addrA_street2")!;
+      expect(opt, s).toBeDefined();
+      expect(opt.textContent).toBe("addrA_street2 — already answered by Home");
+      expect(opt.disabled).toBe(true);
+    }
+    const without = picker([{ field: "street" }, { field: "city" }, { field: "state" }, { field: "zip" }]);
+    for (const s of ["street", "city", "state", "zip"]) {
+      expect(without[s]!.children.map((o) => o.value), s).not.toContain("addrA_street2");
+    }
   });
 });

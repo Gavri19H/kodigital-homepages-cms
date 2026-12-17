@@ -40,7 +40,7 @@ function recordedAnswerFields({ type, internal_field, question_id, props = {} }:
     const maps = props.maps as { fills?: Record<string, unknown> } | undefined;
     const configured = fields.map(spec => spec?.field);
     // The renderer falls back to the default set when an old list has an invalid row.
-    const slots = configured.length && configured.every(slot => slot === "full_address" || defaultAddressSlots.includes(slot))
+    const slots = configured.length && configured.every(slot => slot === "full_address" || slot === "street2" || defaultAddressSlots.includes(slot))
       ? configured : defaultAddressSlots;
     return slots.map(slot => {
       if (slot === "full_address") return { slot, field: base };

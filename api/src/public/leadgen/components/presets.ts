@@ -4089,7 +4089,7 @@ interface LeadgenAddressFieldSpec {
   hasCustomPattern: boolean;
 }
 
-const ADDRESS_FIELD_KINDS: readonly LeadgenAddressFieldKind[] = ["street", "city", "state", "zip", "full_address"];
+const ADDRESS_FIELD_KINDS: readonly LeadgenAddressFieldKind[] = ["street", "street2", "city", "state", "zip", "full_address"];
 
 function readAddressFieldSpecs(node: LeadgenComponentNode): LeadgenAddressFieldSpec[] | undefined {
   const raw = node.props?.["fields"];
@@ -4121,6 +4121,7 @@ function readAddressFieldSpecs(node: LeadgenComponentNode): LeadgenAddressFieldS
 
 const ADDRESS_FIELD_DEFAULT_LABEL: Record<Exclude<LeadgenAddressFieldKind, "full_address">, string> = {
   street: "Street address",
+  street2: "Street address 2",
   city: "City",
   state: "State",
   zip: "ZIP code",
@@ -4571,7 +4572,7 @@ function renderAddressFieldSet(
       const fillsForMapsConfig: Record<string, string> = {};
       if (isAutocompleteField) {
         for (const other of specs) {
-          if (other === f || other.mode !== "autofill" || other.field === "full_address") continue;
+          if (other === f || other.mode !== "autofill" || other.field === "full_address" || other.field === "street2") continue;
           // P8-5 H1: the RESOLVED name, so the wire fill target is always the
           // key a rendered box really carries — never a key the collision
           // resolution just declined to put on one.
@@ -4611,7 +4612,9 @@ function renderAddressFieldSet(
       const input =
         `<input class="lg-input" type="text" data-lg-input${inputStyleAttr}` +
         `${isMultiField ? attr("id", fieldId) : ""}${attr("placeholder", ctx?.picture_branding !== undefined && i === 0 ? propStr(node, "placeholder") ?? label : label)}${attr("aria-label", label)}` +
-        (isAutocompleteField ? ` autocomplete="street-address" data-address-autocomplete="true"` : "") +
+        (isAutocompleteField
+          ? ` autocomplete="street-address" data-address-autocomplete="true"`
+          : kind === "street2" ? ` autocomplete="address-line2"` : "") +
         formatAttrs +
         (f.required ? " required" : "") +
         `>`;

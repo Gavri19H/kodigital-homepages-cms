@@ -30,20 +30,23 @@ if (probe.error) throw probe.error;
 // Script selection, order and every byte of the resulting tags remain covered.
 const liveAssets = {
   "engine.fd5d3bb2.js": "engine.bbd5ca1c.js",
-  "highlight.154dc8d7.js": "highlight.971d2bc7.js",
+  "highlight.4b0ab627.js": "highlight.971d2bc7.js",
   "iconlist.67ebc273.js": "iconlist.b8443f56.js",
-  "l1.d894772e.js": "l1.aeb6d54f.js",
-  "l1-slider.f6ce65d1.js": "l1-slider.b8df4a6e.js",
-  "l2-units.33b05e86.js": "l2-units.4c5edb83.js",
+  "l1.803226f8.js": "l1.aeb6d54f.js",
+  "l1-slider.17f30bec.js": "l1-slider.b8df4a6e.js",
+  "l2-units.c3399918.js": "l2-units.4c5edb83.js",
   "l3-layout.76b0b917.js": "l3-layout.8515e041.js",
   "l3-scratch.629dfaa7.js": "l3-scratch.fefc6b6b.js",
   "l3-stick.bf3602f3.js": "l3-stick.7d2075ac.js",
   "l6-charts.b5d6d838.js": "l6-charts.6d77a61a.js",
-  "l6-text.75438219.js": "l6-text.f5866509.js",
+  "l6-text.31bbfb19.js": "l6-text.f5866509.js",
   "legal.3203a801.js": "legal.03bbbd26.js",
+  "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
+  "l1-calc.7b23fd75.js": "l1-calc.2892f1cc.js",
+  "l1-inputs.deb0d0ea.js": "l1-inputs.c2cff0db.js",
+  "l3-picture.e02521e7.js": "l3-picture.9f32cc55.js",
   "l9.81e3ecc2.js": "l9.540fc791.js",
   "timer.70450ab3.js": "timer.456bef4c.js",
-  "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
