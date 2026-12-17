@@ -44,6 +44,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
+import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
   getThemeRecord,
@@ -777,6 +778,9 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   if (JSON.stringify(current) === JSON.stringify(record)) {
     return c.json({ item: current, items: Object.values(existing) });
   }
+  // Slice 3.1c: a save that would switch a funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
+  if (refused) return c.json(refused, 409);
 
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);

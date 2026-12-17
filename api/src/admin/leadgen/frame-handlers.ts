@@ -50,6 +50,7 @@ import { mintPublicId } from "../../leadgen/ids";
 // projection's effective_tokens.
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
+import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -208,6 +209,9 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     projection["bumped_variants"] = 0;
     return c.json(projection);
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized })] });
+  if (refused) return c.json(refused, 409);
 
   await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET frame_config_json = ?, updated_at = unixepoch() WHERE id = ?",
@@ -363,6 +367,9 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
     projection["bumped_variants"] = 0;
     return c.json(projection);
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { theme_json: serialized })] });
+  if (refused) return c.json(refused, 409);
 
   await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?",
@@ -421,6 +428,9 @@ async function putFunnelOwnDyn(
     projection["bumped_variants"] = 0;
     return c.json(projection);
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused (C-37: the funnel's own dyn never does).
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { theme_json: serialized })] });
+  if (refused) return c.json(refused, 409);
   // C-37: a classic-engine page never draws these settings, so its served bytes (content version included) stay as
   // they are; a dyn-engine page refreshes like any theme change.
   const dynEngine = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id);
@@ -864,6 +874,9 @@ async function applyFrameTemplateToVariant(
       };
   const preview = { ...result, changes, confirmations: changes.length ? confirmations : ["This version’s layout stays the same."] };
   if (dryRun) return c.json({ ...preview, applied: false });
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { variants: [rowAfterSave(variant, { frame_template_id: templateId })] });
+  if (refused) return c.json(refused, 409);
 
   // As in quotes-handlers.ts:4979, the pointer and cache version move in
   // one statement. The SQL guard also makes concurrent identical applies a no-op.
@@ -965,6 +978,10 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   // what this apply computes) leaves the column exactly as it was.
   const serialized = JSON.stringify(applied.merged);
   const materialise = templateDefaults !== null && funnel.frame_config_json !== serialized;
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel,
+    { frame_template_id: templateId, frame_config_json: materialise ? serialized : undefined })] });
+  if (refused) return c.json(refused, 409);
   if (materialise) {
     await c.env.DB.prepare(
       "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, updated_at = unixepoch() WHERE id = ?",

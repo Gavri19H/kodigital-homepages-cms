@@ -33,6 +33,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
+import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition } from "../../public/leadgen/serve";
@@ -108,6 +109,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
+import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -1584,6 +1586,10 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     c.header("ETag", await sectionRevision(sectionRowToApi(existing)));
     return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
   }
+  // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
+  const refused = await engineSwitchRefusal(c.env, { sections: [rowAfterSave(existing,
+    { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })] });
+  if (refused) return c.json(refused, 409);
 
   const contentChanged = value.content_json !== existing.content_json;
   if (contentChanged && !mappingWrites.length &&
@@ -2022,8 +2028,13 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
     const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null);
     let swapped;
-    if (variant) swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements);
-    else await c.env.DB.batch(statements);
+    if (variant) {
+      // Slice 3.1c: the copy takes the section's place on this version.
+      const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, replaces: src.id,
+        section: { ...src, id: toSectionId!, public_id: publicId, status: "active" } }] });
+      if (refused) return c.json(refused, 409);
+      swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements);
+    } else await c.env.DB.batch(statements);
 
     const dup = await resolveSectionRow(c.env.DB, publicId);
     if (!dup) return c.json({ error: "Duplicate failed" }, 500);
@@ -2084,6 +2095,7 @@ interface SectionPreviewFrame {
   themeRecord?: ThemeRecordDyn | null;
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn); the theme record's values win.
   funnelDyn?: ThemeDyn;
+  funnelLooks?: Looks;
   liveConfig?: LeadgenPublicConfig | null;
   // draw-api §7: the funnel's stored engine marker (theme_json.engine = "dyn"; readEngineMarker), an engine input.
   engineMarker?: boolean;
@@ -2397,6 +2409,7 @@ async function resolveSectionPreviewFrame(
       progressCounter,
       themeRecord: naturalThemeRecord,
       funnelDyn: funnelOwnDyn(effectiveThemeJson),
+      funnelLooks: funnelLooksOf(effectiveThemeJson),
       liveConfig: live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign),
       engineMarker: readEngineMarker(funnel.theme_json),
       composition,
@@ -2484,12 +2497,17 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // the Card colour). The visitor page defines them in its dynamic theme sheet; the Studio canvas and preview
 // get the same block for the theme they draw, so the operator sees the visitor's colours. A unit with no
 // dynamic setting keeps its stylesheet bytes.
+// draw-api §8 (S2-3.5): `looks` adds the look sheets under the shared scope root — the theme looks given, then the
+// draft parts' own looks (the edits not saved yet). Newer engine only; absent ⇒ unchanged bytes.
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector = false, previewOverride?: Engine,
+  looks?: { saved?: Looks; funnel?: Looks; breakpoints: LookBreakpoints },
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   return decideEngine({ config, previewOverride }) === "dyn"
-    ? dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") : "";
+    ? dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") +
+      (looks ? themeLookSheet(LOOK_SCOPE, looks, looks.breakpoints) + partLookSheet(LOOK_SCOPE, nodes, looks.breakpoints) : "")
+    : "";
 }
 
 async function previewRuntimeScripts(
@@ -2578,6 +2596,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let themeTokens: EffectiveTokens | null = null;
   let pickedThemeRecord: ThemeRecordDyn | null = null;
   let pickedFunnelDyn: ThemeDyn | undefined;
+  let pickedFunnelLooks: Looks | undefined;
   if (typeof rawThemeId === "string" && rawThemeId.trim() !== "") {
     const themeRecord = pickedThemeRecord = await getThemeRecord(c.env.CACHE, rawThemeId.trim());
     if (themeRecord === null) {
@@ -2696,6 +2715,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const record = (themed.frame.themeRecord ?? null) as ThemeRecord | null;
     pickedThemeRecord = record;
     pickedFunnelDyn = themed.frame.funnelDyn;
+    pickedFunnelLooks = themed.frame.funnelLooks;
     themeEngineMarker = themed.frame.engineMarker;
     themeFrameTemplate = themed.frame.composition?.frame.template ?? null;
     themeTokens = themed.frame.composition?.effectiveTokens
@@ -2940,13 +2960,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
       canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign) : "";
+      frame.funnelDyn, renderDesign,
+      { saved: ((pickedThemeRecord ?? frame.themeRecord) as ThemeRecord | null)?.looks, funnel: frame.funnelLooks }) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector, previewOverride) +
+      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector, previewOverride, dynPage ? { breakpoints: frame.design.breakpoints } : undefined) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -2991,7 +3012,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes, previewOverride), unitDesign, sectionCtx.preview.theme) +
-      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, previewOverride) +
+      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, previewOverride, inspector
+        ? { saved: (pickedThemeRecord as ThemeRecord | null)?.looks, funnel: pickedFunnelLooks, breakpoints: unitDesign.breakpoints }
+        : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
         ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : ""),
@@ -3092,7 +3115,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign)
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign,
+        { saved: (pickedThemeRecord as ThemeRecord | null)?.looks, funnel: pickedFunnelLooks })
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>

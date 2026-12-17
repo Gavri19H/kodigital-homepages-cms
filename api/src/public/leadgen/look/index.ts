@@ -36,3 +36,6 @@ export { LOOK_SCOPE, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLoo
 export type { LookBreakpoints, LookCssOptions } from "./css";
 export { lookSaveRequests, planLookSave } from "./save";
 export type { LookChanges, LookClear, LookSaveInput, LookSavePlan, LookSaveRequest } from "./save";
+// Slice 3.1c (engine guard): types only. Its functions are imported from ./engine-guard directly: it reads the stored
+// funnel (resolver, serve, config-dto), and content-schema.ts imports this index.
+export type { EngineChange, EngineRefusal, FunnelEngines } from "./engine-guard";

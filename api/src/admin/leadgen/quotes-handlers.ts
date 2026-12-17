@@ -29,6 +29,7 @@ import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
+import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -2563,6 +2564,10 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
     return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(existing, { funnel_name: funnelName, status,
+    meta_pixel_id: metaPixelId, bot_check: botCheck, show_prior_answers: showPrior })] });
+  if (refused) return c.json(refused, 409);
 
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
@@ -4580,6 +4585,9 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const pageIndex = page === "new" ? oldPages.length : page - 1;
   if (page !== "new" && !oldPages[pageIndex]) return invalid({ page: "Choose an existing page or a new page at the end." });
   if (!source) return invalid({ [`pages.${pageIndex}.slots.${oldPages[pageIndex]?.slots.length ?? 0}.section_id`]: describeUnknownSectionRef(sectionId) });
+  // Slice 3.1c: a placement that would switch the funnel's engine is refused (a copy draws as its source).
+  const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, section: source }] });
+  if (refused) return c.json(refused, 409);
 
   // A fresh clone id can be retried. Keep the chosen version and page snapshot
   // throughout: a concurrent board change must never redirect a placement.
