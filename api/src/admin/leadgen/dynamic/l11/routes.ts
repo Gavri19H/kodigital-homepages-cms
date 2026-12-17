@@ -4,6 +4,7 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
+import { listSends, SEND_LOG_LIMIT } from "../../../../public/leadgen/dynamic/l11/server/send-log";
 import type { Cell, Connector, ConnectorsArea, PlanRow } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { validateConnectorsArea, validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { hiddenAnswerOptions } from "../../../../public/leadgen/dynamic/l2/shared/secret-rules";
@@ -69,6 +70,22 @@ export async function readConnectorSections(db: D1Database, quoteId: number) {
 async function quoteForRequest(c: AdminContext, param = "quote_id") {
   return c.env.DB.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
     .bind(c.req.param(param) ?? "").first<{ id: number }>();
+}
+
+// Same connector id rule as validate.ts.
+const CONNECTOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// F7: the last sends of one connection of this quote (rows are scoped by the quote in the address).
+async function getSends(c: AdminContext): Promise<Response> {
+  const connectorId = c.req.param("connector_id") ?? "";
+  if (!CONNECTOR_ID.test(connectorId)) return c.json({ error: "Use a connector ID in UUID format." }, 400);
+  const quote = await quoteForRequest(c);
+  if (!quote) return c.json({ error: "Funnel not found." }, 404);
+  const rows = await listSends(c.env.DB, quote.id, connectorId, SEND_LOG_LIMIT);
+  return c.json(rows.map(row => ({
+    at: row.created_at, moment: row.moment, event: row.event, outcome: row.outcome,
+    http_status: row.http_status, reason: row.reason, attempt: row.attempt, test: row.test === 1,
+  })));
 }
 
 async function getConnectors(c: AdminContext): Promise<Response> {
@@ -409,6 +426,7 @@ export const ROUTES: DynAdminRoute[] = [
     lane: "l11", method: "PUT", path, handler: c => putConnectors(c, validateConnectorsForSave),
     publicChange: { quoteId: async c => c.get("l11SavedQuoteId") ?? null },
   },
+  { lane: "l11", method: "GET", path: path + "/:connector_id/sends", handler: getSends },
   { lane: "l11", method: "GET", path: "l11/connectors/sources", handler: listCopySources },
   { lane: "l11", method: "GET", path: copyPath, handler: copyFrom },
   { lane: "l11", method: "POST", path: copyPath + "/preview", handler: copyFrom },
