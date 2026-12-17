@@ -20161,11 +20161,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     }
     var mappedByPath = {};
     var requiredMapped = 0;
-    var hardError = false;
+    var hardError = false;${inspector ? " var ownIncomplete = false;" : ""}
     var st;
     for (i = 0; i < edges.length; i++) {
       st = edgeMapState(edges[i], offer);
-      if (st === 'type_mismatch' || st === 'orphaned') { hardError = true; }
+      if (st === 'type_mismatch' || st === 'orphaned') { hardError = true; }${inspector ? " else if (st !== 'complete') { ownIncomplete = true; }" : ""}
       if (st === 'complete' && requiredByPath[edges[i].offer_payload_field_path] === true && mappedByPath[edges[i].offer_payload_field_path] !== true) {
         mappedByPath[edges[i].offer_payload_field_path] = true;
         requiredMapped += 1;
@@ -20175,7 +20175,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!selected && edges.length === 0) { name = 'not_selected'; }
     else if (edges.length === 0) { name = 'selected'; }
     else if (hardError) { name = 'invalid'; }
-    else if (requiredMapped < requiredTotal) { name = 'incomplete'; }
+    else if (${inspector ? "ownIncomplete" : "requiredMapped < requiredTotal"}) { name = 'incomplete'; }
     else { name = 'complete'; }
     return { state: name, selected: selected || edges.length > 0, required_total: requiredTotal, required_mapped: requiredMapped, mapped_edges: edges.length };
   }
@@ -20247,18 +20247,18 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var badge = document.querySelector('[data-studio-mapping-badge]');
     if (!badge || !offersData) { return; }
     var list = offersList();
-    var total = 0, mapped = 0, i, live;
+    var total = 0, mapped = 0, i, live${inspector ? ", publishable = true" : ""};
     for (i = 0; i < list.length; i++) {
       live = offerLiveState(list[i]);
       if (!live.selected) { continue; }
       total += live.required_total;
-      mapped += live.required_mapped;
+      mapped += live.required_mapped;${inspector ? " if (live.state === 'invalid' || live.state === 'incomplete') { publishable = false; }" : ""}
     }
     var complete = total > 0 && mapped === total;
     badge.textContent = ${inspector ? "'Mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
     badge.setAttribute('data-mapping-complete', complete ? 'true' : 'false');
     badge.setAttribute('data-mapping-total', String(total));
-    badge.setAttribute('data-publishable', complete ? 'true' : 'false');
+    badge.setAttribute('data-publishable', ${inspector ? "publishable" : "complete"} ? 'true' : 'false');
     // mirror renderStudioTopBar's own color logic (studio-tokens STUDIO_COLOR
     // success/successTintAlt/muted/issuesChipBg) so the badge's green/neutral
     // state stays live-accurate — className is left untouched (the SSR badge

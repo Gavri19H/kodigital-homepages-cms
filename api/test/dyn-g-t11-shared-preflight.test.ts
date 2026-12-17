@@ -140,7 +140,7 @@ async function seedQuote(h: H): Promise<{ quote: string; quoteId: number; varian
   expect(put.status, JSON.stringify(put.json)).toBe(200);
   const saved = put.json["activation_preflight"] as Verdict;
   expect(saved.problems.map((p) => p.path)).toContain("activation.shared_page");
-  expect(h.kv.has(`lg-preflight:${variant}`), "variant save stored the advisory verdict").toBe(true);
+  expect(h.kv.has(`lg-preflight:v2:${variant}`), "variant save stored the advisory verdict").toBe(true);
   return { quote, quoteId, variant };
 }
 
@@ -207,7 +207,7 @@ describe.skipIf(!hasSqlite)("T11: a section put on the Shared first page through
     expect((await call(h, "PUT", `${API}/quotes/${quote}/shared-page`, boardSharedSave)).status).toBe(200);
     // A variant save AFTER the shared change stores a verdict that is already current.
     expect((await call(h, "PUT", `${API}/variants/${variant}`, { sections: [{ section_id: S2, position: 0 }] })).status).toBe(200);
-    const raw = h.kv.get(`lg-preflight:${variant}`)!;
+    const raw = h.kv.get(`lg-preflight:v2:${variant}`)!;
     const res = await admin.request(storedPath(quote, variant), { method: "GET" }, h.env);
     const body = (await res.json()) as { activation_preflight: unknown };
     expect(JSON.stringify(body.activation_preflight)).toBe(raw);

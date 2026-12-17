@@ -540,8 +540,10 @@ describeDb("leadgen quotes pages — ES5-only inline scripts", () => {
 // ---------------------------------------------------------------------------
 
 // A dynamic offer with REQUIRED provider fields, SELECTED on the section,
-// with NO answer maps → missing_required_provider_fields (the normative
-// §5.2 example: current_insurance.carrier + current_insurance.carrier_months).
+// and the card's OWN stored row pointing at a field the schema does not have
+// (#27: a required field missing from one card no longer blocks, the card's own
+// broken row does) → orphaned_provider_fields. The schema keeps the normative
+// §5.2 example fields: current_insurance.carrier + current_insurance.carrier_months.
 function seedSelectedOfferMissingRequired(
   sdb: SqliteDb,
   sectionId: number,
@@ -583,6 +585,16 @@ function seedSelectedOfferMissingRequired(
   sdb
     .prepare("INSERT INTO leadgen_section_available_offers (section_id, offer_id, selected, mapping_state) VALUES (?, ?, 1, 'selected')")
     .run(sectionId, offer.id);
+  // The card's own orphaned row, written straight into the test DB (0036 + 0069 columns).
+  sdb
+    .prepare(
+      `INSERT INTO leadgen_section_answer_maps
+         (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id,
+          payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type,
+          required_for_offer, mapping_status, validation_status)
+       VALUES (?, ?, 'q1', 'k', 'f', 'string', ?, ?, ?, 'current_insurance.gone', 'string', 0, 'complete', 'ok')`,
+    )
+    .run(mintPublicId("answer_field_map"), sectionId, offer.id, schema.id, schemaPublic);
   return { offerPublicId };
 }
 
@@ -666,10 +678,10 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     expect(html).toContain('data-preflight-state="blocked"');
     // contract C28, L10-02
     expect(html).toContain("Cannot activate this funnel.");
-    expect(html).toContain('data-preflight-code="missing_required_provider_fields"');
+    expect(html).toContain('data-preflight-code="orphaned_provider_fields"');
     // the normative §5.2 operator copy pattern, verbatim
     expect(html).toContain(
-      "Section: ZIP · Offer: NextInsure · Missing required provider fields: current_insurance.carrier, current_insurance.carrier_months",
+      "Section: ZIP · Offer: NextInsure · Mapped provider fields no longer exist in the active payload schema: current_insurance.gone",
     );
     expect(html).toContain(`href="/admin/leadgen/sections/${sectionPublicId}/edit#mapping"`);
     expect(html).toContain(">Open Section Mapping</a>");

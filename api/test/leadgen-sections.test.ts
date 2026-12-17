@@ -9,6 +9,7 @@ import {
   edgeValidationStatus,
   mappingCompleteness,
   rebuildDerivedIndexes,
+  requiredFieldGaps,
   sectionValidationStatus,
   toMappingStatusColumn,
   validateMappingReferences,
@@ -368,7 +369,10 @@ describe("sectionValidationStatus — §12.11 publish gate", () => {
     expect(verdict.offers[0]?.reasons.length).toBeGreaterThan(0);
   });
 
-  it("error when a selected Offer has an unmapped required field (§35.1)", () => {
+  // #27: was "error when a selected Offer has an unmapped required field (§35.1)".
+  // A required field may live on another card of the path; that is now checked
+  // per funnel path (requiredFieldGaps), so the card itself is ok.
+  it("#27: ok when a selected Offer maps none of its required fields on this card (checked per funnel path)", () => {
     const rebuilt = rebuildDerivedIndexes({
       content: CONTENT,
       answerMaps: [],
@@ -376,8 +380,8 @@ describe("sectionValidationStatus — §12.11 publish gate", () => {
       selectedOfferIds: new Set([1]),
     });
     const verdict = sectionValidationStatus(rebuilt);
-    expect(verdict.status).toBe("error");
-    expect(verdict.publishable).toBe(false);
+    expect(verdict.status).toBe("ok");
+    expect(verdict.publishable).toBe(true);
   });
 
   it("publishable when a selected Offer has 0 required fields (nothing to map)", () => {
@@ -391,6 +395,98 @@ describe("sectionValidationStatus — §12.11 publish gate", () => {
     const verdict = sectionValidationStatus(rebuilt);
     expect(verdict.status).toBe("ok");
     expect(verdict.publishable).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #27: the card verdict counts only the card's own rows
+// ---------------------------------------------------------------------------
+
+describe("#27 — card verdict from the card's own rows only", () => {
+  const offerSchemas = new Map([[1, offerSchema()]]);
+  // A non-required field of the partner, complete; the required data.insured lives on another card.
+  const otherField = edge({ offer_payload_field_path: "data.name", provider_expected_type: "string", required_for_offer: false });
+
+  it("allow: maps 0 of 1 required fields, own rows complete → complete, ok, publishable (counts kept)", () => {
+    const rebuilt = rebuildDerivedIndexes({ content: CONTENT, answerMaps: [otherField], offerSchemas });
+    expect(rebuilt.answerMaps[0]?.mapping_completeness).toBe("complete");
+    expect(rebuilt.availableOffers[0]).toMatchObject({ mapping_state: "complete", required_fields_total: 1, required_fields_mapped: 0 });
+    const verdict = sectionValidationStatus(rebuilt);
+    expect(verdict.offers[0]?.validation_status).toBe("ok");
+    expect(verdict.offers[0]?.reasons).toEqual([]);
+    expect(verdict.publishable).toBe(true);
+  });
+
+  it("refuse: an own missing_required edge stays incomplete + error", () => {
+    const rebuilt = rebuildDerivedIndexes({ content: CONTENT, answerMaps: [edge({ internal_field: "" })], offerSchemas });
+    expect(rebuilt.availableOffers[0]?.mapping_state).toBe("incomplete");
+    const verdict = sectionValidationStatus(rebuilt);
+    expect(verdict.offers[0]?.validation_status).toBe("error");
+    expect(verdict.publishable).toBe(false);
+  });
+
+  it("refuse: an own orphaned or type-mismatch edge stays invalid + error", () => {
+    for (const bad of [edge({ offer_payload_field_path: "data.ghost" }), edge({ provider_expected_type: "string" })]) {
+      const rebuilt = rebuildDerivedIndexes({ content: CONTENT, answerMaps: [otherField, bad], offerSchemas });
+      expect(rebuilt.availableOffers[0]?.mapping_state).toBe("invalid");
+      const verdict = sectionValidationStatus(rebuilt);
+      expect(verdict.offers[0]?.validation_status).toBe("error");
+      expect(verdict.publishable).toBe(false);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #27: required partner fields per funnel path
+// ---------------------------------------------------------------------------
+
+describe("requiredFieldGaps", () => {
+  const asked = new Map<number, ReadonlySet<string>>([
+    [1, new Set(["7|lead.zip"])],
+    [2, new Set(["7|lead.zip"])],
+    [3, new Set(["7|lead.name"])],
+  ]);
+  const req = [{ offer_id: 7, paths: ["lead.zip"] }];
+
+  it("allow: the field is on a fixed slot → no gap", () => {
+    expect(requiredFieldGaps([[3], [1]], asked, req)).toEqual([]);
+  });
+
+  it("allow: the field is on both choices of an A/B slot → no gap", () => {
+    expect(requiredFieldGaps([[3], [1, 2]], asked, req)).toEqual([]);
+  });
+
+  it("allow: the same partner listed twice in required (and a repeated path) → one result per path", () => {
+    const dup = [
+      { offer_id: 7, paths: ["lead.zip", "lead.phone", "lead.phone"] },
+      { offer_id: 7, paths: ["lead.phone", "lead.email"] },
+    ];
+    expect(requiredFieldGaps([[1]], asked, dup)).toEqual([{ offer_id: 7, path: "lead.phone", severity: "error" }]);
+  });
+
+  it("refuse: the field is on no slot → error", () => {
+    expect(requiredFieldGaps([[3]], asked, req)).toEqual([{ offer_id: 7, path: "lead.zip", severity: "error" }]);
+  });
+
+  it("refuse: the field is on one of two choices → warning", () => {
+    expect(requiredFieldGaps([[1, 3]], asked, req)).toEqual([{ offer_id: 7, path: "lead.zip", severity: "warning" }]);
+  });
+
+  it("refuse: a slot with zero choices does not count as always asked", () => {
+    expect(requiredFieldGaps([[]], asked, req)).toEqual([{ offer_id: 7, path: "lead.zip", severity: "error" }]);
+    expect(requiredFieldGaps([[], [1, 3]], asked, req)).toEqual([{ offer_id: 7, path: "lead.zip", severity: "warning" }]);
+  });
+
+  it("refuse: a key for another partner does not count; output keeps required order then path order", () => {
+    const two = [
+      { offer_id: 9, paths: ["lead.zip", "lead.name"] },
+      { offer_id: 7, paths: ["lead.email", "lead.zip"] },
+    ];
+    expect(requiredFieldGaps([[1], [3]], asked, two)).toEqual([
+      { offer_id: 9, path: "lead.zip", severity: "error" },
+      { offer_id: 9, path: "lead.name", severity: "error" },
+      { offer_id: 7, path: "lead.email", severity: "error" },
+    ]);
   });
 });
 

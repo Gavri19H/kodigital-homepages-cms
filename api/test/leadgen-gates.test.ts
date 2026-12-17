@@ -347,6 +347,45 @@ function seedSectionWithComponents(sdb: SqliteDb, components: unknown[]): { id: 
   return { id: row.id, public_id: publicId };
 }
 
+// #27: one stored leadgen_section_answer_maps row written straight into the test
+// DB (columns copied from 0036 + 0069; same insert shape as sections-handlers.ts).
+// Defaults describe a COMPLETE row: answer type string -> a string provider field.
+function insertAnswerMap(
+  sdb: SqliteDb,
+  row: {
+    sectionId: number;
+    offerId: number;
+    schemaId: number;
+    schemaPublicId: string;
+    path: string;
+    status?: "complete" | "incomplete" | "type_mismatch" | "orphaned";
+    internalField?: string;
+    required?: boolean;
+  },
+): void {
+  const status = row.status ?? "complete";
+  sdb
+    .prepare(
+      `INSERT INTO leadgen_section_answer_maps
+         (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id,
+          payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type,
+          required_for_offer, mapping_status, validation_status)
+       VALUES (?, ?, 'q1', 'k', ?, 'string', ?, ?, ?, ?, 'string', ?, ?, ?)`,
+    )
+    .run(
+      mintPublicId("answer_field_map"),
+      row.sectionId,
+      row.internalField ?? "f",
+      row.offerId,
+      row.schemaId,
+      row.schemaPublicId,
+      row.path,
+      row.required === true ? 1 : 0,
+      status,
+      status === "complete" ? "ok" : "error",
+    );
+}
+
 async function seedActivatedFunnel(env: Env, sdb: SqliteDb, slug: string): Promise<{ variantId: string; funnelId: string; quoteId: string; sectionId: number }> {
   const createRes = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: `Q ${slug}`, activity: "quote_funnel", verticals: ["life"] }), env);
   expect(createRes.status, `create quote: ${await createRes.clone().text()}`).toBe(201);
@@ -1157,8 +1196,9 @@ describeDb("PUT /auctions/:id/offers — per-offer eligibility warnings, save ac
 // ===========================================================================
 
 describeDb("R5 — quote activation preflight", () => {
-  // A quote whose section SELECTS an offer with an unmapped REQUIRED provider
-  // field → the normative 409 report.
+  // A quote whose section SELECTS an offer and carries its OWN orphaned row (a
+  // field the schema no longer has) → the normative 409 report (#27: a required
+  // field missing from one card no longer blocks; the card's own broken row does).
   async function seedBlockedQuote(env: Env, sdb: SqliteDb): Promise<{ quoteId: string; sectionPublicId: string; offerPublicId: string; sectionName: string; offerName: string }> {
     const createRes = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: "Blocked Q", activity: "quote_funnel", verticals: ["life"] }), env);
     expect(createRes.status).toBe(201);
@@ -1201,6 +1241,9 @@ describeDb("R5 — quote activation preflight", () => {
     sdb
       .prepare("INSERT INTO leadgen_section_available_offers (section_id, offer_id, selected, mapping_state) VALUES (?, ?, 1, 'selected')")
       .run(section.id, offer.id);
+    // #27: a card is judged only by its OWN rows. The card's own row points at a
+    // field the partner's schema no longer has (written straight into the test DB).
+    insertAnswerMap(sdb, { sectionId: section.id, offerId: offer.id, schemaId: schema.id, schemaPublicId: schemaPublic, path: "gone.field" });
     return { quoteId: quote.public_id, sectionPublicId: sectionRow.public_id, offerPublicId, sectionName: sectionRow.section_name, offerName: "NextInsure" };
   }
 
@@ -1220,13 +1263,13 @@ describeDb("R5 — quote activation preflight", () => {
     expect(j.quote_id).toBe(seeded.quoteId);
     expect(j.funnel_id).toMatch(/^lgf_/);
     expect(j.funnel_variant_id).toMatch(/^lgn_/);
-    const block = j.blocks.find((b) => b.code === "missing_required_provider_fields");
+    const block = j.blocks.find((b) => b.code === "orphaned_provider_fields");
     expect(block, JSON.stringify(j.blocks)).toBeDefined();
     expect(block!.section_id).toBe(seeded.sectionPublicId);
     expect(block!.section_name).toBe(seeded.sectionName);
     expect(block!.offer_id).toBe(seeded.offerPublicId);
     expect(block!.offer_name).toBe(seeded.offerName);
-    expect(block!.fields).toEqual(["carrier"]);
+    expect(block!.fields).toEqual(["gone.field"]);
     expect(block!.fix_links).toEqual({
       section_mapping: `/admin/leadgen/sections/${seeded.sectionPublicId}/edit#mapping`,
       offer_schema: `/admin/leadgen/offers/${seeded.offerPublicId}/edit#payload`,
@@ -1278,7 +1321,7 @@ describeDb("R5 — quote activation preflight", () => {
     const j = (await putRes.json()) as { activation_preflight: { ok: boolean; funnel_variant_id: string } };
     expect(j.activation_preflight.ok).toBe(true);
     expect(j.activation_preflight.funnel_variant_id).toBe(variantId);
-    const stored = store.get(`lg-preflight:${variantId}`);
+    const stored = store.get(`lg-preflight:v2:${variantId}`);
     expect(stored, "stored verdict in KV").toBeDefined();
     expect((JSON.parse(stored!) as { ok: boolean }).ok).toBe(true);
   });
@@ -1866,5 +1909,543 @@ describeDb("X11 — a live visitor's failed request never blocks the Offer (real
     const v = await visitor(h, variantId, 200);
     expect(v.excluded).toContain("test_failed");
     expect(v.providerCalls).toBe(0);
+  });
+});
+
+// ===========================================================================
+// #27 — required partner fields are judged on each funnel's auction PATH
+// (shared first page + the funnel's own pages), not on each card.
+// Everything goes through the real admin API; rows the API cannot make (a
+// partner, an auction, a card's own stored mapping rows) are written straight
+// into the test DB with column lists copied from migrations 0036/0069.
+// ===========================================================================
+
+describeDb("#27 — required fields per auction path", () => {
+  const REQ = "tracking.ni_zc";
+  const OTHER = "other.a";
+  const SCHEMA_WITH_REQUIRED = JSON.stringify({
+    version: 1,
+    root: {
+      type: "object",
+      children: [
+        { path: REQ, name: "ni_zc", type: "string", source: "answer", internal_field: "zip", required: true },
+        { path: OTHER, name: "a", type: "string", source: "answer", internal_field: "a" },
+      ],
+    },
+  });
+  const SCHEMA_OPTIONAL_ONLY = JSON.stringify({
+    version: 1,
+    root: { type: "object", children: [{ path: OTHER, name: "a", type: "string", source: "answer", internal_field: "a" }] },
+  });
+
+  interface Partner {
+    id: number;
+    publicId: string;
+    name: string;
+    schemaId: number | null;
+    schemaPublicId: string;
+    placementIds: number[];
+  }
+
+  // Same offer / schema / placement columns as seedDynamicAuctionForVariant, minus the auction.
+  function addPartner(
+    sdb: SqliteDb,
+    name: string,
+    o: { schemaJson?: string | null; status?: "active" | "paused" | "archived"; placements?: number; callsProviderApi?: 0 | 1 } = {},
+  ): Partner {
+    const publicId = mintPublicId("offer");
+    sdb
+      .prepare(
+        `INSERT INTO leadgen_offers
+           (public_id, offer_name, provider, activity, vertical, conversion_tracking_method, offer_type,
+            calls_provider_api, bid_source, request_execution_mode, static_bid_currency, banner_url_template,
+            static_fallback_banner_url, request_method, endpoint_production, endpoint_staging,
+            cap_enabled, cap_amount, cap_timezone, cap_count_by, status)
+         VALUES (?, ?, ?, 'quote_funnel', 'life', 's2s_postback', 'cpc', ?, 'response', 'server', 'USD', NULL,
+                 'https://static.example/click', 'POST', 'https://provider.example/quote', 'https://staging.provider.example/quote',
+                 1, 100, 'UTC', 'clicks', ?)`,
+      )
+      .run(publicId, name, `Prov ${publicId.slice(-4)}`, o.callsProviderApi ?? 1, o.status ?? "active");
+    const offer = sdb.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(publicId) as { id: number };
+    let schemaId: number | null = null;
+    const schemaPublicId = mintPublicId("payload_schema_version");
+    if (o.schemaJson !== null) {
+      sdb
+        .prepare(
+          "INSERT INTO leadgen_offer_payload_schemas (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source) VALUES (?, ?, 1, ?, ?, 1, 'manual')",
+        )
+        .run(schemaPublicId, offer.id, o.schemaJson ?? SCHEMA_WITH_REQUIRED, CARRIER_PARSE);
+      schemaId = (sdb.prepare("SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?").get(schemaPublicId) as { id: number }).id;
+      sdb.prepare("UPDATE leadgen_offers SET active_payload_schema_id = ? WHERE id = ?").run(schemaId, offer.id);
+    }
+    const placementIds: number[] = [];
+    for (let i = 0; i < (o.placements ?? 1); i++) {
+      const pub = mintPublicId("offer_placement");
+      sdb
+        .prepare("INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, is_default) VALUES (?, ?, ?, ?)")
+        .run(pub, offer.id, `plc-${publicId.slice(-4)}-${i}`, i === 0 ? 1 : 0);
+      placementIds.push((sdb.prepare("SELECT id FROM leadgen_offer_placements WHERE public_id = ?").get(pub) as { id: number }).id);
+    }
+    // A passed Test-tab verdict keeps the partner eligible (0057), as in seedDynamicAuctionForVariant.
+    sdb
+      .prepare("INSERT INTO leadgen_provider_request_log (offer_public_id, environment, status_code) VALUES (?, 'production', 200)")
+      .run(publicId);
+    sdb.prepare("UPDATE leadgen_offers SET last_test_status = 'passed', last_test_at = unixepoch(), last_test_source = 'test' WHERE public_id = ?").run(publicId);
+    return { id: offer.id, publicId, name, schemaId, schemaPublicId, placementIds };
+  }
+
+  // One dynamic auction; each member is one auction row per placement (enabled by default).
+  function addAuction(sdb: SqliteDb, members: Array<{ partner: Partner; enabled?: boolean }>): number {
+    const auctionPublic = mintPublicId("auction");
+    sdb
+      .prepare(
+        `INSERT INTO leadgen_auctions
+           (public_id, auction_name, auction_type, winner_logic, floor_type, floor_value, multi_offer,
+            surface_static_bid_offers, banner_slots_count, max_carriers_per_offer, max_total_carriers,
+            backfill, backfill_trigger, remove_clicked_offers, removal_scope, timeout_ms, carrier_normalization_version, status)
+         VALUES (?, 'A', 'dynamic', 'highest_bid', 'percentage_of_max', 10, 'enabled', 1, 5, 3, 10, 'disabled', 'on_slot_exhaustion', 1, 'offer', 2500, 1, 'active')`,
+      )
+      .run(auctionPublic);
+    const auctionId = (sdb.prepare("SELECT id FROM leadgen_auctions WHERE public_id = ?").get(auctionPublic) as { id: number }).id;
+    for (const m of members) {
+      for (const placementId of m.partner.placementIds) {
+        sdb
+          .prepare("INSERT INTO leadgen_auction_offers (auction_id, offer_placement_id, offer_id, static_order, enabled) VALUES (?, ?, ?, 0, ?)")
+          .run(auctionId, placementId, m.partner.id, m.enabled === false ? 0 : 1);
+      }
+    }
+    return auctionId;
+  }
+
+  // Select a partner on a card and give the card its OWN stored mapping rows.
+  function selectOn(
+    sdb: SqliteDb,
+    section: { id: number },
+    partner: Partner,
+    rows: Array<{ path: string; status?: "complete" | "incomplete" | "type_mismatch" | "orphaned"; internalField?: string; required?: boolean }>,
+  ): void {
+    sdb
+      .prepare("INSERT INTO leadgen_section_available_offers (section_id, offer_id, selected, mapping_state) VALUES (?, ?, 1, 'complete')")
+      .run(section.id, partner.id);
+    for (const r of rows) {
+      insertAnswerMap(sdb, { sectionId: section.id, offerId: partner.id, schemaId: partner.schemaId as number, schemaPublicId: partner.schemaPublicId, ...r });
+    }
+  }
+
+  interface Q27 {
+    quotePublicId: string;
+    quoteId: number;
+    funnels: Array<{ publicId: string; name: string; variant: string }>;
+  }
+  async function newQuote(env: Env, sdb: SqliteDb, extraFunnels: string[] = []): Promise<Q27> {
+    const res = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: "Q27", activity: "quote_funnel", verticals: ["life"] }), env);
+    expect(res.status, `create quote: ${await res.clone().text()}`).toBe(201);
+    const quote = (await res.json()) as { id: number; public_id: string; funnels: Array<{ public_id: string; variants: Array<{ public_id: string }> }> };
+    const funnels = [{ publicId: quote.funnels[0]!.public_id, variant: quote.funnels[0]!.variants[0]!.public_id }];
+    for (const name of extraFunnels) {
+      const r = await admin.request(`${API}/quotes/${quote.public_id}/funnels`, jsonInit("POST", { funnel_name: name }), env);
+      expect(r.status, `create funnel: ${await r.clone().text()}`).toBe(201);
+      const f = (await r.json()) as { public_id: string; variants: Array<{ public_id: string }> };
+      funnels.push({ publicId: f.public_id, variant: f.variants[0]!.public_id });
+    }
+    return {
+      quotePublicId: quote.public_id,
+      quoteId: quote.id,
+      funnels: funnels.map((f) => ({
+        ...f,
+        name: (sdb.prepare("SELECT funnel_name FROM leadgen_funnels WHERE public_id = ?").get(f.publicId) as { funnel_name: string }).funnel_name,
+      })),
+    };
+  }
+
+  // The shared first page through the REAL admin API (as dyn-g-t11-shared-preflight does).
+  async function putShared(env: Env, q: Q27, sectionPublicIds: string[]): Promise<void> {
+    const res = await admin.request(
+      `${API}/quotes/${q.quotePublicId}/shared-page`,
+      jsonInit("PUT", { slots: sectionPublicIds.map((id) => ({ kind: "fixed", section_id: id })) }),
+      env,
+    );
+    expect(res.status, `shared page: ${await res.clone().text()}`).toBe(200);
+  }
+  async function putCards(env: Env, variant: string, sectionIds: number[]): Promise<void> {
+    const res = await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: sectionIds.map((id, position) => ({ section_id: id, position })) }), env);
+    expect(res.status, `variant cards: ${await res.clone().text()}`).toBe(200);
+  }
+  function linkAuction(sdb: SqliteDb, variant: string, auctionId: number): void {
+    sdb.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE public_id = ?").run(auctionId, variant);
+  }
+
+  interface P {
+    path: string;
+    scope: string;
+    severity: string;
+    message: string;
+    fix_url?: string;
+  }
+  interface Verdict {
+    ok: boolean;
+    blocks: Array<{ section_id: string; section_name: string; offer_id: string; code: string; fields: string[] }>;
+    problems: P[];
+    computed_at?: number;
+  }
+  async function getVerdict(env: Env, quote: string): Promise<Verdict> {
+    const res = await admin.request(`${API}/quotes/${quote}/activation`, {}, env);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { activation_preflight: Verdict }).activation_preflight;
+  }
+  async function putActivation(env: Env, quote: string): Promise<{ status: number; body: { problems?: P[]; blocks?: Verdict["blocks"]; activation_preflight?: Verdict } }> {
+    const res = await admin.request(`${API}/quotes/${quote}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: `s${Math.random().toString(36).slice(2, 8)}` }), env);
+    return { status: res.status, body: (await res.json()) as never };
+  }
+  const reqProblems = (ps: P[] | undefined): P[] => (ps ?? []).filter((p) => p.path.startsWith("mapping.required."));
+  const errMsg = (offer: string, funnel: string): string => `${offer} needs "${REQ}", but no screen in "${funnel}" asks it.`;
+  const warnMsg = (offer: string, funnel: string): string => `${offer} needs "${REQ}", but only some visitors of "${funnel}" are asked it.`;
+
+  it("a. Home Insurance shape: the field is asked on the shared first card only; two later cards map other fields -> 200, no required block, no mapping.required row", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    const c2 = seedSection(sdb);
+    selectOn(sdb, shared, p, [{ path: REQ }]);
+    selectOn(sdb, c1, p, [{ path: OTHER }]);
+    selectOn(sdb, c2, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id, c2.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: p }]));
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const v = r.body.activation_preflight!;
+    expect(v.blocks.filter((b) => b.code === "missing_required_provider_fields")).toEqual([]);
+    expect(reqProblems(v.problems)).toEqual([]);
+  });
+
+  it("b. the field is asked on no page of the path -> 409 with one error row (exact message, scope mapping, fix_url)", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: p }]));
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(reqProblems(r.body.problems)).toEqual([
+      {
+        path: `mapping.required.${q.funnels[0]!.variant}.${p.publicId}.${REQ}`,
+        scope: "mapping",
+        severity: "error",
+        message: errMsg("QuinStreetHome", q.funnels[0]!.name),
+        fix_url: `/admin/leadgen/quotes/${q.quotePublicId}/edit`,
+      },
+    ]);
+    // The card itself is NOT blamed any more.
+    expect((r.body.blocks ?? []).filter((b) => b.code === "missing_required_provider_fields")).toEqual([]);
+  });
+
+  it("c. the field is on one of two choices of an A/B slot -> 200 with one WARNING (exact message), never a block", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const a = seedSection(sdb);
+    const b = seedSection(sdb);
+    selectOn(sdb, a, p, [{ path: REQ }]);
+    selectOn(sdb, b, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    const ab = await admin.request(
+      `${API}/variants/${q.funnels[0]!.variant}`,
+      jsonInit("PUT", { pages: [{ slots: [{ kind: "ab", allocations: [{ section_id: a.id, bp: 5000 }, { section_id: b.id, bp: 5000 }] }] }] }),
+      env,
+    );
+    expect(ab.status, await ab.clone().text()).toBe(200);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: p }]));
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(reqProblems(r.body.activation_preflight!.problems)).toEqual([
+      {
+        path: `mapping.required.${q.funnels[0]!.variant}.${p.publicId}.${REQ}`,
+        scope: "mapping",
+        severity: "warning",
+        message: warnMsg("QuinStreetHome", q.funnels[0]!.name),
+        fix_url: `/admin/leadgen/quotes/${q.quotePublicId}/edit`,
+      },
+    ]);
+  });
+
+  it("d. a partner selected on cards but NOT in the funnel's auction -> no mapping.required row", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const onCards = addPartner(sdb, "OnCardsOnly");
+    const inAuction = addPartner(sdb, "AuctionPartner", { schemaJson: SCHEMA_OPTIONAL_ONLY });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, onCards, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: inAuction }]));
+
+    expect(reqProblems((await getVerdict(env, q.quotePublicId)).problems)).toEqual([]);
+  });
+
+  it("e. an auction partner selected on NO card, its field asked nowhere -> error, PUT 409", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "Unselected");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: p }]));
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    const rows = reqProblems(r.body.problems);
+    expect(rows.map((x) => [x.severity, x.message])).toEqual([["error", errMsg("Unselected", q.funnels[0]!.name)]]);
+  });
+
+  it("f. a card's OWN required row with an empty question still blocks, naming that card", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "NextInsure");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: REQ, status: "incomplete", internalField: "", required: true }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    const name = (sdb.prepare("SELECT section_name FROM leadgen_sections WHERE id = ?").get(c1.id) as { section_name: string }).section_name;
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    const block = (r.body.blocks ?? []).find((b) => b.code === "missing_required_provider_fields");
+    expect(block, JSON.stringify(r.body.blocks)).toBeDefined();
+    expect(block!.section_name).toBe(name);
+    expect(block!.fields).toEqual([REQ]);
+  });
+
+  it("g. two funnels share one first page whose card has an orphaned row -> exactly ONE orphaned_provider_fields block", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb, ["Second funnel"]);
+    const p = addPartner(sdb, "NextInsure");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    const c2 = seedSection(sdb);
+    selectOn(sdb, shared, p, [{ path: "gone.field" }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    await putCards(env, q.funnels[1]!.variant, [c2.id]);
+
+    const v = await getVerdict(env, q.quotePublicId);
+    const orphaned = v.blocks.filter((b) => b.code === "orphaned_provider_fields");
+    expect(orphaned.length, JSON.stringify(v.blocks)).toBe(1);
+    expect(orphaned[0]!.section_id).toBe(shared.public_id);
+    expect(orphaned[0]!.fields).toEqual(["gone.field"]);
+  });
+
+  it("p. the SAME card with an orphaned row on two funnels -> exactly ONE block for it", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb, ["Second funnel"]);
+    const p = addPartner(sdb, "NextInsure");
+    const shared = seedSection(sdb);
+    const card = seedSection(sdb);
+    selectOn(sdb, card, p, [{ path: "gone.field" }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [card.id]);
+    await putCards(env, q.funnels[1]!.variant, [card.id]);
+
+    const r = await putActivation(env, q.quotePublicId);
+    expect(r.status).toBe(409);
+    const v = await getVerdict(env, q.quotePublicId);
+    expect(v.blocks.map((b) => [b.section_id, b.code, b.fields]), JSON.stringify(v.blocks)).toEqual([[card.public_id, "orphaned_provider_fields", ["gone.field"]]]);
+  });
+
+  it("q. a static partner (calls_provider_api = 0) in the auction, its field asked nowhere -> no row (the engine never sends it a lead)", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const staticOne = addPartner(sdb, "StaticOne", { callsProviderApi: 0 });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: staticOne }]));
+
+    expect(reqProblems((await getVerdict(env, q.quotePublicId)).problems)).toEqual([]);
+  });
+
+  it("r. the auction-path check throws on a variant save -> the save still succeeds (best effort, warning logged); the activation gate stays fail-closed", async () => {
+    const { sdb, env, store } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    const variant = q.funnels[0]!.variant;
+    linkAuction(sdb, variant, addAuction(sdb, [{ partner: p }]));
+    // Only the #27 partner read fails (its own SQL), so everything else in the save runs as usual.
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    const boom = vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => {
+      if (sql.includes("o.calls_provider_api = 1")) throw new Error("boom");
+      return realPrepare(sql);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await putCards(env, variant, [c1.id]); // asserts the save's 200
+      expect(warn.mock.calls.some((c) => c[0] === "leadgen preflight: auction path check skipped")).toBe(true);
+      const stored = JSON.parse(String(store.get(`lg-preflight:v2:${variant}`))) as Verdict;
+      expect(reqProblems(stored.problems)).toEqual([]);
+      // the gate never treats an unknown result as a pass (fail-closed: it errors instead of activating)
+      const gate = await admin.request(`${API}/quotes/${q.quotePublicId}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: "s27r" }), env);
+      expect(gate.status).toBe(500);
+    } finally {
+      warn.mockRestore();
+      boom.mockRestore();
+    }
+  });
+
+  it("h. two funnels on one auction, only one missing the field -> exactly one error, naming that funnel", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb, ["Second funnel"]);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const hasIt = seedSection(sdb);
+    const lacksIt = seedSection(sdb);
+    selectOn(sdb, hasIt, p, [{ path: REQ }]);
+    selectOn(sdb, lacksIt, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [hasIt.id]);
+    await putCards(env, q.funnels[1]!.variant, [lacksIt.id]);
+    const auctionId = addAuction(sdb, [{ partner: p }]);
+    linkAuction(sdb, q.funnels[0]!.variant, auctionId);
+    linkAuction(sdb, q.funnels[1]!.variant, auctionId);
+
+    const rows = reqProblems((await getVerdict(env, q.quotePublicId)).problems);
+    expect(rows.length, JSON.stringify(rows)).toBe(1);
+    expect(rows[0]!.severity).toBe("error");
+    expect(rows[0]!.message).toBe(errMsg("QuinStreetHome", q.funnels[1]!.name));
+    expect(rows[0]!.path).toBe(`mapping.required.${q.funnels[1]!.variant}.${p.publicId}.${REQ}`);
+  });
+
+  it("i. a disabled auction row and a partner with no active schema -> no mapping.required row, no crash", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const disabled = addPartner(sdb, "DisabledOne");
+    const noSchema = addPartner(sdb, "NoSchema", { schemaJson: null });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: disabled, enabled: false }, { partner: noSchema }]));
+
+    const res = await admin.request(`${API}/quotes/${q.quotePublicId}/activation`, {}, env);
+    expect(res.status).toBe(200);
+    expect(reqProblems(((await res.json()) as { activation_preflight: Verdict }).activation_preflight.problems)).toEqual([]);
+  });
+
+  it("j. a funnel with no auction -> no mapping.required row", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "NotInAnyAuction");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    addAuction(sdb, [{ partner: p }]); // exists, but this funnel's auction_id stays NULL
+
+    expect(reqProblems((await getVerdict(env, q.quotePublicId)).problems)).toEqual([]);
+  });
+
+  it("k. a verdict stored under the OLD key lg-preflight:<variant> is not served; the new v2 key is", async () => {
+    const { sdb, env, store } = newHarness();
+    const q = await newQuote(env, sdb);
+    const variant = q.funnels[0]!.variant;
+    const stale = JSON.stringify({ ok: false, quote_id: q.quotePublicId, funnel_id: "", funnel_variant_id: variant, blocks: [], computed_at: 111, problems: [] });
+    const fresh = JSON.stringify({ ok: true, quote_id: q.quotePublicId, funnel_id: "", funnel_variant_id: variant, blocks: [], computed_at: 222, problems: [] });
+    const url = `${API}/quotes/${q.quotePublicId}/activation?preflight=stored&variant=${encodeURIComponent(variant)}`;
+
+    store.set(`lg-preflight:${variant}`, stale);
+    const old = ((await (await admin.request(url, {}, env)).json()) as { activation_preflight: Verdict }).activation_preflight;
+    expect(old.computed_at, "the old-key verdict must not be served").not.toBe(111);
+
+    store.set(`lg-preflight:v2:${variant}`, fresh);
+    const served = ((await (await admin.request(url, {}, env)).json()) as { activation_preflight: Verdict }).activation_preflight;
+    expect(served.computed_at, "the v2-key verdict is served").toBe(222);
+  });
+
+  it("o. a variant save STORES the auction-path error row, so the panel's stored verdict agrees with the 409", async () => {
+    const { sdb, env, store } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "QuinStreetHome");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    const variant = q.funnels[0]!.variant;
+    linkAuction(sdb, variant, addAuction(sdb, [{ partner: p }]));
+    await putCards(env, variant, [c1.id]);
+
+    const stored = JSON.parse(String(store.get(`lg-preflight:v2:${variant}`))) as Verdict;
+    expect(reqProblems(stored.problems).map((x) => [x.severity, x.message])).toEqual([["error", errMsg("QuinStreetHome", q.funnels[0]!.name)]]);
+    expect((await putActivation(env, q.quotePublicId)).status).toBe(409);
+  });
+
+  it("l. the same partner on TWO placements of one auction, field missing -> exactly one error row", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "TwoPlacements", { placements: 2 });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: OTHER }]);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: p }]));
+    expect(sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_offers WHERE offer_id = ?").get(p.id)).toEqual({ n: 2 });
+
+    const rows = reqProblems((await getVerdict(env, q.quotePublicId)).problems);
+    expect(rows.map((x) => [x.severity, x.message])).toEqual([["error", errMsg("TwoPlacements", q.funnels[0]!.name)]]);
+  });
+
+  it("m. a partner whose status is not 'active' (paused) in the auction, field missing -> no problem", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const paused = addPartner(sdb, "PausedOne", { status: "paused" });
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    linkAuction(sdb, q.funnels[0]!.variant, addAuction(sdb, [{ partner: paused }]));
+
+    expect(reqProblems((await getVerdict(env, q.quotePublicId)).problems)).toEqual([]);
+  });
+
+  it("n. the shared-page loader throws -> the preflight still returns, funnel cards are still checked, a log line is written", async () => {
+    const { sdb, env } = newHarness();
+    const q = await newQuote(env, sdb);
+    const p = addPartner(sdb, "NextInsure");
+    const shared = seedSection(sdb);
+    const c1 = seedSection(sdb);
+    selectOn(sdb, c1, p, [{ path: "gone.field" }]); // a funnel card with its own orphaned row
+    await putShared(env, q, [shared.public_id]);
+    await putCards(env, q.funnels[0]!.variant, [c1.id]);
+    // loadRealQuotePageRows reads leadgen_funnel_pages.quote_id: take the column away.
+    runSql(sdb, "ALTER TABLE leadgen_funnel_pages RENAME COLUMN quote_id TO quote_id_gone");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const res = await admin.request(`${API}/quotes/${q.quotePublicId}/activation`, {}, env);
+      expect(res.status, await res.clone().text()).toBe(200);
+      const v = ((await res.json()) as { activation_preflight: Verdict }).activation_preflight;
+      expect(v.blocks.filter((b) => b.code === "orphaned_provider_fields").map((b) => b.section_id)).toEqual([c1.public_id]);
+      const lines = warn.mock.calls.map((c) => String(c[0]));
+      expect(lines, JSON.stringify(lines)).toContain("leadgen preflight: shared first page skipped");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
