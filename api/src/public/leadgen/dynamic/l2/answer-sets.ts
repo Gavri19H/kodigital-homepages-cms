@@ -1,21 +1,37 @@
-import type { DynIssue, DynOptionGroupDef } from "../registry";
+import type { DynIssue, DynOptionGroupDef, DynReadyVariable } from "../registry";
 
 // F8 "When picked, set": per answer value, the funnel values that answer writes.
 export const ANSWER_SETS_KEY = "answer_sets";
 export type AnswerSet = { var: string; value: string };
 export type AnswerSets = Record<string, AnswerSet[]>;
 
-// The price country only steers the offer's display currency. The visitor country
-// is the one computed ready value it makes sense to overwrite. Checkout values
-// (currency, chosen plan) are republished by the checkout itself (l9/client/guards.ts).
-export const ANSWER_SET_REFS = ["ready:price_country", "ready:visitor_country"] as const;
+// CONTRACT §8 F8: price country, currency, plan, a label; the visitor country is the computed ready value an answer may
+// overwrite. Price country and currency steer the offer's display currency only (the charge keeps the offer's own);
+// the plan preselects an offer plan until the visitor picks one; the label is free text that copy and rules can read.
+// The checkout republishes its own facts under other names (ready:currency, ready:plan_key; l9/client/guards.ts).
+export const ANSWER_SET_REFS = [
+  "ready:price_country", "ready:visitor_country", "ready:price_currency", "ready:price_plan", "ready:answer_label",
+] as const;
+export type AnswerSetRef = (typeof ANSWER_SET_REFS)[number];
 const MAX_VALUE = 60;
 const MAX_SETS = 10;
-const COUNTRY = /^[A-Z]{2}$/;
 
-export const answerSetCountry = (value: unknown): string | undefined => {
-  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
-  return COUNTRY.test(code) ? code : undefined;
+const code = (pattern: RegExp) => (text: string) => (pattern.test(text.toUpperCase()) ? text.toUpperCase() : undefined);
+const COUNTRY = { read: code(/^[A-Z]{2}$/), message: "Enter a two-letter country code, such as US or GB." };
+const VALUE_RULES: Record<AnswerSetRef, { read: (text: string) => string | undefined; message: string }> = {
+  "ready:price_country": COUNTRY,
+  "ready:visitor_country": COUNTRY,
+  "ready:price_currency": { read: code(/^[A-Z]{3}$/), message: "Enter a three-letter currency code, such as EUR or GBP." },
+  "ready:price_plan": {
+    read: text => (/^[A-Za-z0-9_-]+$/.test(text) ? text : undefined),
+    message: "Enter the plan key from the offer: letters, digits, - or _.",
+  },
+  "ready:answer_label": { read: text => (text.includes("{{") ? undefined : text), message: 'Use plain text without "{{".' },
+};
+
+// The label an answer sets, offered wherever a ready value can be shown or tested.
+export const ANSWER_LABEL_READY: DynReadyVariable = {
+  lane: "l2", group: "Ready-made", id: "ready:answer_label", label: "Label set by an answer", valueType: "text",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,21 +65,15 @@ function readAnswerSets(raw: unknown, node: Record<string, unknown>): { sets: An
     for (const [i, row] of list.entries()) {
       const at = `${path}[${i}]`;
       if (!isRecord(row) || !(ANSWER_SET_REFS as readonly unknown[]).includes(row.var)) {
-        return invalid(`${at}.var`, "Choose Price country or Country.");
+        return invalid(`${at}.var`, "Choose Price country, Country, Currency, Plan or Label.");
       }
-      if (rows.some(seen => seen.var === row.var)) return invalid(`${at}.var`, "Set each value once per answer.");
-      const { value } = row;
-      if (typeof value !== "string" || !value.trim() || [...value].length > MAX_VALUE) {
-        return invalid(`${at}.value`, `Enter a value of 1 to ${MAX_VALUE} characters.`);
-      }
-      const ref = row.var as string;
-      if (!ref.endsWith("_country")) {
-        rows.push({ var: ref, value });
-        continue;
-      }
-      const country = answerSetCountry(value);
-      if (!country) return invalid(`${at}.value`, "Enter a two-letter country code, such as US or GB.");
-      rows.push({ var: ref, value: country });
+      const ref = row.var as AnswerSetRef;
+      if (rows.some(seen => seen.var === ref)) return invalid(`${at}.var`, "Set each value once per answer.");
+      const text = typeof row.value === "string" ? row.value.trim() : "";
+      if (!text || [...text].length > MAX_VALUE) return invalid(`${at}.value`, `Enter a value of 1 to ${MAX_VALUE} characters.`);
+      const value = VALUE_RULES[ref].read(text);
+      if (value === undefined) return invalid(`${at}.value`, VALUE_RULES[ref].message);
+      rows.push({ var: ref, value });
     }
     if (rows.length) sets[key] = rows;
   }

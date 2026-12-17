@@ -27,6 +27,8 @@ type CheckoutInput = {
   codes?: LinkCodes;
   /** A price country an answer set (F8): steers the display currency only. */
   country?: string;
+  /** A display currency an answer set (F8): wins over the price country; the charge keeps the offer's currency. */
+  currency?: string;
   visit?: { id: string; variant_id: string; answers: Record<string, unknown> };
   cf: { country?: string; regionCode?: string };
   userAgent?: string;
@@ -292,8 +294,16 @@ export async function resolveCheckoutOffer(
   const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
   const granted = doc.price_lists.some(list => list.kind === "extra") ? await quoteExtraListKeys(db, quote.id) : new Set<string>();
   // The auction choice and visit context keep the request country; a valid set price country only changes the display currency.
-  const priceCountry = typeof input.country === "string" && /^[A-Z]{2}$/.test(input.country.trim().toUpperCase())
-    ? input.country.trim().toUpperCase() : context.country;
+  const code = (value: unknown, pattern: RegExp) => {
+    const text = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return pattern.test(text) ? text : undefined;
+  };
+  // A set currency shows through the rate row that converts to it ("" = no row: the offer's own currency).
+  const setCurrency = code(input.currency, /^[A-Z]{3}$/);
+  const { currency } = doc.settings;
+  const currencyCountry = setCurrency === undefined ? undefined
+    : setCurrency === currency.code ? "" : currency.rates.find(row => row.currency === setCurrency)?.country;
+  const priceCountry = currencyCountry ?? code(input.country, /^[A-Z]{2}$/) ?? context.country;
   const projection = publicOffer(doc, choice.id, priceCountry, input.codes, nowMs, granted, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),

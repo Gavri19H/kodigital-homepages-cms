@@ -4,13 +4,14 @@ import type { Env } from "../src/env";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import type { LgDynEngineApi } from "../src/public/leadgen/dynamic/client/hooks";
-import { groups } from "../src/public/leadgen/dynamic/l2/answer-sets";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { ANSWER_LABEL_READY, groups } from "../src/public/leadgen/dynamic/l2/answer-sets";
 import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dynamic/l8/model";
 import { readPaymentOffer } from "../src/public/leadgen/dynamic/l8/payment-offer";
 import { resolveCheckoutOffer } from "../src/public/leadgen/dynamic/l8/resolve";
 import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { verifyOfferTicket } from "../src/public/leadgen/dynamic/l8/ticket";
-import { usesDynamic } from "../src/public/leadgen/dynamic/registry";
+import { __resetDynamicRegistryForTests, dynReadyVariables, usesDynamic } from "../src/public/leadgen/dynamic/registry";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../src/public/leadgen/dynamic/shared/actions";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -50,6 +51,35 @@ describe("S8-6 answer sets model", () => {
       expect(bad({ uk: [{ var: "ready:visitor_country", value }] }), String(value)).toEqual(["uk[0].value"]);
     }
     expect(group.project({ uk: [{ var: "ready:price_country", value: "ISR" }] }, choice)).toBeUndefined();
+  });
+
+  it("an answer can also set a currency, a plan and a label (CONTRACT §8 F8)", () => {
+    const all = { uk: [
+      { var: "ready:price_currency", value: " gbp " }, { var: "ready:price_plan", value: "four_weeks" },
+      { var: "ready:answer_label", value: "  Tea lover " }, { var: "ready:price_country", value: "gb" },
+    ] };
+    expect(group.validate(all, choice)).toEqual([]);
+    expect(group.project(all, choice)).toEqual({ uk: [
+      { var: "ready:price_currency", value: "GBP" }, { var: "ready:price_plan", value: "four_weeks" },
+      { var: "ready:answer_label", value: "Tea lover" }, { var: "ready:price_country", value: "GB" },
+    ] });
+    const bad = (ref: string, value: unknown) => group.validate({ uk: [{ var: ref, value }] }, choice).map(issue => issue.path);
+    for (const value of ["EU", "EURO", "E1R", "", 978]) expect(bad("ready:price_currency", value), String(value)).toEqual(["uk[0].value"]);
+    for (const value of ["four weeks", "plan/1", "", "p".repeat(61)]) expect(bad("ready:price_plan", value), value).toEqual(["uk[0].value"]);
+    for (const value of ["Hi {{name}}", " ", "x".repeat(61)]) expect(bad("ready:answer_label", value), value).toEqual(["uk[0].value"]);
+
+    // The label is a ready value copy and rules can pick, registered by the answers lane itself.
+    const lanes = globalThis as { __LG_DYN_LANES_OFF__?: boolean };
+    const off = lanes.__LG_DYN_LANES_OFF__;
+    lanes.__LG_DYN_LANES_OFF__ = false;
+    try {
+      ensureDynamicRegistered();
+      expect(dynReadyVariables().filter(variable => variable.lane === "l2")).toEqual([ANSWER_LABEL_READY]);
+      expect(ANSWER_LABEL_READY).toEqual({ lane: "l2", group: "Ready-made", id: "ready:answer_label", label: "Label set by an answer", valueType: "text" });
+    } finally {
+      __resetDynamicRegistryForTests();
+      lanes.__LG_DYN_LANES_OFF__ = off;
+    }
   });
 
   it("an older-engine part without answer sets stays exactly as today", () => {
@@ -136,6 +166,28 @@ describe("S8-7 visitor answer sets", () => {
     expect(win[DYN_READY_GLOBAL]).toEqual({});
     expect(events[2]).toEqual(["ready:price_country"]);
   });
+
+  it("a restored pick (reload, return from payment) sets its values again when a screen shows", async () => {
+    const { hooks } = await client("l2/client/answer-sets");
+    const sets = group.project({ uk: [{ var: "ready:price_country", value: "GB" }, { var: "ready:answer_label", value: "Tea lover" }] }, choice);
+    let saved: Record<string, unknown> = {};
+    const engine = { config: { sections: [] }, answers: () => saved, current: () => 0 } as unknown as LgDynEngineApi;
+    // A fresh page: the ready store is empty, the stored answer comes back from the visit.
+    hooks.boot(engine);
+    hooks.decorateComponent({ ...choice, internal_field: "where_field", dyn: { answer_sets: sets } } as never, {} as never);
+    hooks.screenEnter(0, {} as never, {} as never);
+    expect(win[DYN_READY_GLOBAL]).toBeUndefined();
+    saved = { where_field: "uk" };
+    hooks.screenEnter(3, {} as never, {} as never);
+    expect(win[DYN_READY_GLOBAL]).toEqual({ "ready:price_country": "GB", "ready:answer_label": "Tea lover" });
+    expect(events).toEqual([["ready:price_country", "ready:answer_label"]]);
+    hooks.screenEnter(4, {} as never, {} as never);
+    expect(events).toHaveLength(1);
+    // A changed stored answer replaces what the restored pick set.
+    saved = { where_field: "jp" };
+    hooks.screenEnter(5, {} as never, {} as never);
+    expect(win[DYN_READY_GLOBAL]).toEqual({});
+  });
 });
 
 describe("S8-8 price country", () => {
@@ -167,6 +219,31 @@ describe("S8-8 price country", () => {
     win.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: ["ready:price_country"] } }));
     expect(fetchCalls).toHaveLength(3);
     expect(fetchCalls[2]!.body).not.toHaveProperty("country");
+
+    // A set currency rides the request too, and a change re-requests.
+    win[DYN_READY_GLOBAL] = { "ready:price_currency": "eur" };
+    win.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: ["ready:price_currency"] } }));
+    expect(fetchCalls).toHaveLength(4);
+    expect(fetchCalls[3]!.body).toMatchObject({ currency: "EUR" });
+    expect(fetchCalls[3]!.body).not.toHaveProperty("country");
+  });
+
+  it("a set plan shows as picked until the visitor picks one", async () => {
+    const offer = await client("l9/client/offer");
+    offer.initOfferPage("lgq_plan");
+    const source = { offer: "lgpo_plan" };
+    let renders = 0;
+    const state = offer.subscribe(source, {} as never, () => renders++);
+    await offer.loadOffer(source);
+    expect(offer.chosenPlan(state)).toBeUndefined();
+    win[DYN_READY_GLOBAL] = { "ready:price_plan": "yearly" };
+    const before = renders;
+    win.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: ["ready:price_plan"] } }));
+    expect(renders).toBe(before + 1);
+    expect(offer.chosenPlan(state)).toBe("yearly");
+    expect(fetchCalls).toHaveLength(1);
+    offer.choosePlan(state, "monthly");
+    expect(offer.chosenPlan(state)).toBe("monthly");
   });
 });
 
@@ -231,6 +308,20 @@ describe("S8-8 server", () => {
     for (const invalid of ["ISR", "", "J", 44, null, { country: "JP" }]) {
       expect((await answer(invalid)).currency, JSON.stringify(invalid)).toEqual(plain.currency);
     }
+    // A set currency shows through its rate row and wins over a set country; the offer's own code shows it unconverted.
+    const inCurrency = async (currency: unknown, country?: string) => {
+      const result = await resolveCheckoutOffer(bindings, bindings.DB,
+        { quote, source: { auction }, visitor, cf: { country: "JP", regionCode: "13" }, currency, ...(country && { country }) } as never, now);
+      if (result.status !== 200) throw new Error("Expected an offer, got " + result.status);
+      return result.body;
+    };
+    expect((await inCurrency("gbp")).currency).toEqual({ code: "USD", display: "GBP", rate: 0.8, decimals: 2 });
+    expect((await inCurrency("GBP", "JP")).currency.display).toBe("GBP");
+    expect((await inCurrency("USD")).currency).toEqual({ code: "USD", display: "USD", rate: 1, decimals: 2 });
+    for (const unknown of ["EUR", "EURO", 7, null]) {
+      expect((await inCurrency(unknown)).currency.display, JSON.stringify(unknown)).toBe("JPY");
+    }
+    expect((await inCurrency("GBP")).arm).toBe("split");
     // The payment ticket and the charge path carry no country: payments charge the offer's own currency.
     const nowSec = now.getTime() / 1000;
     const [withSet, without] = await Promise.all([verifyOfferTicket(bindings, japan.ticket, nowSec), verifyOfferTicket(bindings, plain.ticket, nowSec)]);
