@@ -7,10 +7,12 @@ import {
   BACKOFF_MINUTES, claimDueAlerts, dueRetries, finishAlertPosts, finishPermanent, pruneDelivery, retryFailed, retrySucceeded,
 } from "./outbox";
 import { sendBuilt } from "./send";
+import { LOCAL_REASONS, logSend, outcomeOf, type SendOutcome } from "./send-log";
 
 const MAX_DETAILED_ALERTS = 10;
 const BATCH_SIZE = 50;
 const SEND_FAILED = "Partner request failed";
+const INVALID_STORED = "Invalid stored delivery request";
 const PERMANENT_ERROR_PREFIX = "Permanent partner failure: ";
 const MINUTE_MS = 60_000;
 // Reserve two minutes for the send and D1 writes, then let interrupted claims retry.
@@ -88,11 +90,48 @@ async function postDueAlerts(env: Env, nowMs: number, alert: typeof postDynAlert
   }
 }
 
+// F7: a retry row has no event name. Read it from the quote's saved cells (cell key = third segment of
+// req_key), once per quote per run. Any failure gives "" and never touches delivery.
+type EventNames = Map<number, Promise<Map<string, string>>>;
+
+function eventNames(db: D1Database, quoteId: number): Promise<Map<string, string>> {
+  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'")
+    .bind(quoteId).first<{ json: string }>()
+    .then((row) => {
+      const names = new Map<string, string>();
+      const plan: unknown = row ? (JSON.parse(row.json) as { plan?: unknown }).plan : undefined;
+      for (const entry of Array.isArray(plan) ? plan : []) {
+        for (const cell of isRecord(entry) && Array.isArray(entry.cells) ? entry.cells : []) {
+          if (isRecord(cell) && typeof cell.key === "string" && typeof cell.event === "string") names.set(cell.key, cell.event);
+        }
+      }
+      return names;
+    })
+    .catch(() => new Map<string, string>());
+}
+
+async function logRetry(
+  db: D1Database, names: EventNames, row: RetryRow, logged: { outcome: SendOutcome; httpStatus: number | null; reason: string | null },
+): Promise<void> {
+  try {
+    let quoteNames = names.get(row.quote_id);
+    if (!quoteNames) names.set(row.quote_id, quoteNames = eventNames(db, row.quote_id));
+    const event = (await quoteNames).get(row.req_key.split(":")[2] ?? "") ?? "";
+    await logSend(db, {
+      quoteId: row.quote_id, connectorId: row.connector_id, moment: row.moment, event,
+      attempt: row.attempts + 1, test: Boolean(row.test), ...logged,
+    });
+  } catch {
+    // The log never changes counts, claims, alerts or retry rows.
+  }
+}
+
 export async function runDeliveryRetries(
   env: Env, now: Date, deps?: { fetchImpl?: typeof fetch; alert?: typeof postDynAlert },
 ): Promise<{ sent: number; failed: number; dead: number }> {
   const nowMs = now.getTime();
   const counts = { sent: 0, failed: 0, dead: 0 };
+  const names: EventNames = new Map();
   let rows: Awaited<ReturnType<typeof dueRetries>> = [];
   try {
     rows = await dueRetries(env.DB, nowMs, BATCH_SIZE);
@@ -115,12 +154,13 @@ export async function runDeliveryRetries(
         const result: Awaited<ReturnType<typeof sendBuilt>> = parsed
           ? await sendBuilt(env, parsed.request, { connectorId: row.connector_id }, { fetchImpl: deps?.fetchImpl })
             .catch(() => ({ ok: false, error: SEND_FAILED }))
-          : { ok: false, error: "Invalid stored delivery request" };
+          : { ok: false, error: INVALID_STORED };
         const completionClaim = await claimRetry(env.DB, row, claimUntil, nowMs);
         if (completionClaim === undefined) continue;
         if (result.ok) {
           counts.sent++;
           await retrySucceeded(env.DB, row.id);
+          await logRetry(env.DB, names, row, outcomeOf(result));
           continue;
         }
 
@@ -138,6 +178,9 @@ export async function runDeliveryRetries(
             last_status: result.status ?? null, last_error: storedError,
           }, error, nowMs);
         }
+        const logged = outcomeOf(result, parsed?.request);
+        await logRetry(env.DB, names, row, !parsed ? { ...logged, outcome: "not_sent", reason: LOCAL_REASONS.stored }
+          : terminal || result.permanent ? { ...logged, outcome: "refused" } : logged);
       }
       if (terminal) counts.dead++;
     } catch {
