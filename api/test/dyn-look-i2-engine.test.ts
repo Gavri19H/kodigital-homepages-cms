@@ -184,11 +184,13 @@ function lookKeys(): [string, unknown][] {
   const sample = (spec: unknown): unknown => {
     if (spec === "colour") return "#112233";
     if (spec === "bool") return true;
+    if (spec === "font") return "Inter";
     if (spec === "curve") return sample(shape.curve);
     if (typeof spec !== "object" || spec === null) return spec;
     const s = spec as Spec;
     if (Array.isArray(s.enum)) return s.enum.at(-1);
-    if (Array.isArray(s.oneOf)) return sample(s.oneOf[0]);
+    // A oneOf of units is stored as a string with its unit ("12px"), per the shape's `stored` note.
+    if (Array.isArray(s.oneOf)) return typeof s.stored === "string" && s.stored.includes('"<n>px"') ? "12px" : sample(s.oneOf[0]);
     if (typeof s.object === "object" && s.object !== null) {
       return Object.fromEntries(Object.entries(s.object).map(([key, value]) => [key, sample(value)]));
     }
