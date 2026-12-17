@@ -36,7 +36,7 @@ import {
   FUNNEL_TOKEN_ROLES, THEME_OWN_FONT_FAMILY, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
   funnelPartShape, isDarkPage, parseHexColor,
   readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, readThemeFontMedia, readThemeTextStyle,
-  relativeLuminance,
+  relativeLuminance, THEME_RECORD_FONT_STACKS,
 } from "../theme";
 import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
@@ -129,11 +129,26 @@ const FONT_SLOT_PATHS: ReadonlyArray<readonly [group: string, key: string]> = [
   ["primaryButton", "fontFamily"],
 ];
 
+// S8-5 (CONTRACT §8 B1): the three original theme-record fonts are served,
+// but a slot loads one only when it STARTS WITH that record's own stack. The
+// base design's 'Newsreader',serif headline and an own font placed in front
+// ("lg-own-font",'Newsreader',…) load nothing, so those pages keep their bytes.
+const RECORD_ONLY_FONT_STACKS: ReadonlyMap<string, string> = new Map(
+  (["Newsreader", "Inter", "Roboto Mono"] as const).map(name => [name, THEME_RECORD_FONT_STACKS[name]]),
+);
+
+// Every other served family keeps its rule: any quoted mention loads it.
+function slotLoadsFamily(stack: string, family: string): boolean {
+  const recordStack = RECORD_ONLY_FONT_STACKS.get(family);
+  return recordStack === undefined ? stack.includes(`'${family}'`) : stack.startsWith(recordStack);
+}
+
 // Resolved theme stacks start with the selected family. A system display
 // stack needs no preload, even when the body uses a vendored family.
 export function displayFontPreloadPath(design: DefaultFunnelDesign | EffectiveFunnelDesign): string | undefined {
   for (const [family, path] of LEADGEN_DISPLAY_FONT_PATHS) {
-    if (design.page.fontDisplay.startsWith(`'${family}'`)) return path;
+    const stack = design.page.fontDisplay;
+    if (stack.startsWith(`'${family}'`) && slotLoadsFamily(stack, family)) return path;
   }
 }
 
@@ -147,7 +162,7 @@ function selfHostedFontFacesForDesign(design: DefaultFunnelDesign | EffectiveFun
     const stack = d[group]?.[key];
     if (typeof stack !== "string") continue;
     for (const family of LEADGEN_SELF_HOSTED_FONT_FAMILIES) {
-      if (stack.includes(`'${family}'`)) referenced.add(family);
+      if (slotLoadsFamily(stack, family)) referenced.add(family);
     }
   }
   const bundledFaces = selfHostedFontFaceCss(referenced);
