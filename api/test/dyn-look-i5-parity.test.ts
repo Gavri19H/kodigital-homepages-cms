@@ -26,6 +26,7 @@ const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
 // X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
 const G1_SKIP = /^theme-frame\/(?!background\/)/;
+const G1_ROLES: readonly string[] = ["page", "column", "progress_row", "headline", "answer_card", "answer_text", "answer_picture"];
 const FIXTURE = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-map-list.json"), "utf8")) as {
   base: string; count: number; controls: string[];
 };
@@ -66,7 +67,8 @@ export function checkParity(
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) mapped.add(id); }
-    else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id))) problems.push(`not mapped (${phase}): ${id}`);
+    // X20: an unmapped row reserved for a role that lands after G1 (role set, not a G1 role) is outside the G1 target.
+    else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id) && !(typeof r.role === "string" && r.role !== "" && !G1_ROLES.includes(r.role)))) problems.push(`not mapped (${phase}): ${id}`);
   }
   for (const u of universe) if (!seen.has(u.control)) problems.push(`missing row: ${u.control}`);
   for (const [id, n] of seen) if (n > 1) problems.push(`duplicate row: ${id} (${n} rows)`);
