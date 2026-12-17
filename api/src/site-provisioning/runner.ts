@@ -536,7 +536,7 @@ export async function advanceNextStep(env: Env, db: D1Database, job: JobRow): Pr
     // The ONE gaming skip point, ahead of both the Cloudflare and the registry
     // path. Activity is read only for skippable steps, so the other steps (and
     // every main site's results) run exactly as before.
-    if (GAMING_SKIPPED_STEPS.has(step_key) && (await readSiteActivity(db, job.site_id)) === "gaming") {
+    if (GAMING_SKIPPED_STEPS.has(step_key) && (await readSiteActivity(db, job.site_id, { strict: true })) === "gaming") {
       result = {
         status: "skipped",
         output: JSON.stringify({

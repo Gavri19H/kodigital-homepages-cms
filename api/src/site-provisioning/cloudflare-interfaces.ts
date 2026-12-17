@@ -60,12 +60,16 @@ export const GAMING_WORKER_SCRIPT_NAME = "kodigital-gaming-worker" as const;
 export type SiteActivity = "main" | "gaming";
 
 // The ONE reader of a site's activity for provisioning (sites.site_activity,
-// migration 0098; the legacy sites.activity is always 'main'). Fails safe: a
-// missing row, an unexpected value or a read error is 'main' — today's
-// behaviour — so a hiccup can never turn a main site into a gaming one.
+// migration 0098; the legacy sites.activity is always 'main'). A missing row or
+// an unexpected value is 'main' (today's behaviour), and so is a schema without
+// the column (pre-0098). Any OTHER read error: by default 'main' as well, but
+// with strict=true it is thrown, so a step that would act differently for a
+// gaming site (skip it, or attach the route to the gaming worker) fails and is
+// retried instead of guessing.
 export async function readSiteActivity(
   db: D1Database,
   site_id: string,
+  opts: { strict?: boolean } = {},
 ): Promise<SiteActivity> {
   try {
     const row = await db
@@ -73,7 +77,8 @@ export async function readSiteActivity(
       .bind(site_id)
       .first<{ site_activity: string | null }>();
     return row?.site_activity === "gaming" ? "gaming" : "main";
-  } catch {
+  } catch (e) {
+    if (opts.strict && !/no such column/i.test(String(e))) throw e;
     return "main";
   }
 }
@@ -601,7 +606,7 @@ export async function runCloudflareRouteMutation(
   const pattern = `${input.hostname}/*`;
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   // Read only on the live path, so dry-run receipts stay exactly as before.
-  const script = workerScriptForActivity(await readSiteActivity(ctx.db, input.site_id));
+  const script = workerScriptForActivity(await readSiteActivity(ctx.db, input.site_id, { strict: true }));
   const routeRes = await fetch(routesUrl, {
     method: "POST", headers, body: JSON.stringify({ pattern, script }),
   });

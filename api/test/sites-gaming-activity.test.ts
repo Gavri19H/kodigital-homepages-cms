@@ -377,6 +377,12 @@ describe("readSiteActivity fails safe to main", () => {
     expect(await readSiteActivity(dbReturning(async () => ({ site_activity: "Gaming" })), "s")).toBe("main");
     expect(await readSiteActivity(dbReturning(async () => ({})), "s")).toBe("main");
   });
+
+  it("strict (route attach, gaming skip): a read error is thrown, never guessed; a pre-0098 schema is main", async () => {
+    await expect(readSiteActivity(dbReturning(async () => { throw new Error("D1 down"); }), "s", { strict: true })).rejects.toThrow("D1 down");
+    expect(await readSiteActivity(dbReturning(async () => { throw new Error("D1_ERROR: no such column: site_activity"); }), "s", { strict: true })).toBe("main");
+    expect(await readSiteActivity(dbReturning(async () => ({ site_activity: "gaming" })), "s", { strict: true })).toBe("gaming");
+  });
 });
 
 // Live route attach (dry-run OFF, mutation allowed) with Cloudflare mocked.
