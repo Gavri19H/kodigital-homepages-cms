@@ -89,10 +89,10 @@ function openStudio(copy = copiedGrid()) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 101 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 102 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(101);
+  expect(ids).toHaveLength(102); // CR-S8-12 (CONTRACT §8 F8)
   expect(ids).toContain("part-picture-answers/style/minimum-answer-height");
   expect(ids).toContain("part-picture-answers/style/corner-radius");
   expect(ids).toContain("part-picture-answers/style/card-shadow");
