@@ -70,9 +70,21 @@ const script = `
       var rows = body && body.usage && Array.isArray(body.usage.variants) ? body.usage.variants : null;
       if (!rows) { throw new Error('Could not list the funnels using this section.'); }
       var funnels = [];
+      var quotes = [];
+      function add(list, value) { if (value && list.indexOf(value) === -1) { list.push(value); } }
       rows.forEach(function (row) {
-        if (row && row.funnel_public_id && funnels.indexOf(row.funnel_public_id) === -1) { funnels.push(row.funnel_public_id); }
+        if (!row) { return; }
+        if (!row.funnel_public_id && !row.quote_public_id) { throw new Error('A usage row names no funnel and no quote.'); }
+        // A row with no funnel is quote-wide (the quote's shared page or settings): every funnel of that quote counts.
+        if (row.funnel_public_id) { add(funnels, row.funnel_public_id); } else { add(quotes, row.quote_public_id); }
       });
+      return Promise.all(quotes.map(function (quote) {
+        return readJson(api + 'quotes/' + encodeURIComponent(quote) + '/funnels').then(function (body) {
+          if (!body || !Array.isArray(body.items)) { throw new Error('Could not list the funnels of a quote using this section.'); }
+          body.items.forEach(function (item) { add(funnels, item && item.public_id); });
+        });
+      })).then(function () { return funnels; });
+    }).then(function (funnels) {
       return Promise.all(funnels.map(function (funnel) {
         return readJson(api + 'funnels/' + encodeURIComponent(funnel) + '/engine').then(function (reply) {
           var dyn = reply && reply.dyn_engine;

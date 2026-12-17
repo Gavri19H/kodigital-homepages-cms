@@ -18,13 +18,19 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 afterEach(__resetDynamicRegistryForTests);
 
 // engines: funnel id -> dyn_engine answer (or an HTTP status to fail with).
-function editor(engines: Record<string, boolean | number>, sectionId: string | null = "sec_1") {
+// quotes: quote id -> its funnel ids, for usage rows that are quote-wide (no funnel id: a shared first page).
+function editor(engines: Record<string, boolean | number>, sectionId: string | null = "sec_1", quotes: Record<string, string[]> = {}) {
   const document = miniDocument(`<body><div id="block">${group.html()}</div></body>`);
   const root = document.getElementById("block")!;
   const fetch = vi.fn(async (url: string) => {
     if (url === `/api/admin/leadgen/sections/${sectionId}/usage`) {
-      return Response.json({ usage: { variants: Object.keys(engines).map(id => ({ funnel_public_id: id })), rules: [] }, live_funnels: 1 });
+      const inQuote = Object.values(quotes).flat();
+      const placed = Object.keys(engines).filter(id => !inQuote.includes(id)).map(id => ({ quote_public_id: "q_0", funnel_public_id: id }));
+      const shared = Object.keys(quotes).map(id => ({ quote_public_id: id, funnel_public_id: null }));
+      return Response.json({ usage: { variants: [...placed, ...shared], rules: [] }, live_funnels: 1 });
     }
+    const quote = /\/quotes\/([^/]+)\/funnels$/.exec(url)?.[1];
+    if (quote !== undefined) return Response.json({ items: (quotes[decodeURIComponent(quote)] ?? []).map(id => ({ public_id: id })) });
     const id = /\/funnels\/([^/]+)\/engine$/.exec(url)?.[1];
     const answer = id === undefined ? undefined : engines[decodeURIComponent(id)];
     if (typeof answer === "boolean") return Response.json({ dyn_engine: answer });
@@ -77,6 +83,21 @@ describe("an older-engine funnel never gets the option", () => {
     view.type("true", "ready:price_country", "IL");
     expect(node).toEqual(yesNo());
     expect(node.props!.dyn).toBeUndefined();
+  });
+
+  // Driven finding (M4): a screen on a quote's shared first page has a usage row with no funnel id.
+  it("checks every funnel of a quote that uses the screen on its shared page", async () => {
+    const view = editor({ fn_new: true, fn_old: false }, "sec_1", { q_shared: ["fn_new", "fn_old"] });
+    await view.open(yesNo());
+    expect(view.fetch.mock.calls.map(call => call[0])).toEqual([
+      "/api/admin/leadgen/sections/sec_1/usage", "/api/admin/leadgen/quotes/q_shared/funnels",
+      "/api/admin/leadgen/funnels/fn_new/engine", "/api/admin/leadgen/funnels/fn_old/engine",
+    ]);
+    expect(view.body().hidden).toBe(true);
+    expect(view.note().textContent).toBe(ANSWER_SETS_CLASSIC_NOTE);
+    const dyn = editor({ fn_new: true }, "sec_1", { q_shared: ["fn_new"] });
+    await dyn.open(yesNo());
+    expect(dyn.body().hidden).toBe(false);
   });
 
   it("keeps the boxes hidden and writes nothing when the engine check fails", async () => {
