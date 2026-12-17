@@ -75,17 +75,19 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => db.close());
 
-describe("base and today agree", () => {
+// Identity of base and today is I1 (dyn-look-i1-identity, with the i1-expected list); these only check both renderers draw.
+describe("base and today both draw", () => {
   PICKS.forEach(({ engine, dyn }, i) => {
     for (const place of ["preview", "play"] as const) {
-      it(`${place} of screen ${i + 1} (${engine}-engine funnel) is byte-identical after normalise()`, async () => {
+      it(`${place} of screen ${i + 1} (${engine}-engine funnel) draws with both renderers and the same engine`, async () => {
         const body = bodies[i]!;
         const [base, today] = [await sides.base[place](bindings.DB, bindings, body),
           await sides.today[place](bindings.DB, bindings, body)];
         // The screen's events document runs the engine its funnel runs.
         expect(base.includes("<script data-lg-dyn-engine>")).toBe(dyn);
         expect(base.includes("<script data-lg-runtime-version=")).toBe(!dyn);
-        expect(firstDifference(normalise(base), normalise(today))).toBe("none");
+        expect(today.includes("<script data-lg-dyn-engine>")).toBe(dyn);
+        expect(today.includes("<script data-lg-runtime-version=")).toBe(!dyn);
       });
     }
   });
@@ -95,7 +97,8 @@ describe("planted", () => {
   it("one extra byte from today's presets.ts makes the preview differ", async () => {
     const planted = await adminRenderers({ plantPresetsByte: true });
     const body = bodies[0]!;
-    const [base, today] = [await planted.base.preview(bindings.DB, bindings, body),
+    // today vs today with the planted byte (base and today may differ by approved changes; I1 owns that).
+    const [base, today] = [await sides.today.preview(bindings.DB, bindings, body),
       await planted.today.preview(bindings.DB, bindings, body)];
     expect(firstDifference(normalise(base), normalise(today))).not.toBe("none");
     expect(today.length).toBeGreaterThan(base.length);
