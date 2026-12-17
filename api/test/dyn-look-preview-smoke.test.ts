@@ -10,6 +10,12 @@ import type { Env } from "../src/env";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { normalise } from "./helpers/dyn-look-base";
 import { adminBuildTimes, adminRenderers, type AdminRenderer } from "./helpers/dyn-look-preview";
+import { NO_BASE, baseOrNull } from "./helpers/dyn-look-ci";
+
+// CI has no BASE commit: every case is skipped there, with the reason in the title.
+const BASE = baseOrNull();
+const d = BASE ? describe : describe.skip;
+const t = (title: string) => (BASE ? title : `${title} — ${NO_BASE}`);
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
@@ -50,6 +56,7 @@ function playBody(section: Row, funnel: Row, variant: Row): Record<string, unkno
 }
 
 beforeAll(async () => {
+  if (!BASE) return;
   (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
   store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
   ensureDynamicRegistered();
@@ -76,7 +83,7 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 // Identity of base and today is I1 (dyn-look-i1-identity, with the i1-expected list); these only check both renderers draw.
-describe("base and today both draw", () => {
+d(t("base and today both draw"), () => {
   PICKS.forEach(({ engine, dyn }, i) => {
     for (const place of ["preview", "play"] as const) {
       it(`${place} of screen ${i + 1} (${engine}-engine funnel) draws with both renderers and the same engine`, async () => {
@@ -93,7 +100,7 @@ describe("base and today both draw", () => {
   });
 });
 
-describe("planted", () => {
+d(t("planted"), () => {
   it("one extra byte from today's presets.ts makes the preview differ", async () => {
     const planted = await adminRenderers({ plantPresetsByte: true });
     const body = bodies[0]!;

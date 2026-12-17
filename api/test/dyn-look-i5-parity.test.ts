@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { itRedUntil } from "./helpers/dyn-look-ci";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
@@ -144,7 +145,7 @@ describe("real mapping rows", () => {
     expect(parity.listed).toBe(UNIVERSE_SIZE);
   });
 
-  it(`rows are well formed and the ${phase} target is mapped`, () => {
+  itRedUntil("M4")(`rows are well formed and the ${phase} target is mapped`, () => {
     expect(result().problems).toEqual([]);
   });
 });

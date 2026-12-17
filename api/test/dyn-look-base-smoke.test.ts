@@ -4,6 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { ResolvedActivatedFunnel as Funnel } from "../src/public/leadgen/resolver";
 import { buildTimes, normalise, renderers, type Renderer } from "./helpers/dyn-look-base";
+import { NO_BASE, baseOrNull } from "./helpers/dyn-look-ci";
+
+// CI has no BASE commit: every case is skipped there, with the reason in the title.
+const BASE = baseOrNull();
+const d = BASE ? describe : describe.skip;
+const t = (title: string) => (BASE ? title : `${title} — ${NO_BASE}`);
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
@@ -24,6 +30,7 @@ let sides: { base: Renderer; today: Renderer };
 const rows = new Map<number, { site: unknown; funnel: Funnel["funnel"]; variant: Funnel["variant"] }>();
 
 beforeAll(async () => {
+  if (!BASE) return;
   (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
   for (const id of VARIANTS) {
     const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id=?").get(id) as Funnel["variant"];
@@ -52,7 +59,7 @@ async function page(side: Renderer, id: number): Promise<string> {
 }
 
 // Identity of base and today is I1 (dyn-look-i1-identity, with the i1-expected list); these only check both renderers draw.
-describe("base and today both draw", () => {
+d(t("base and today both draw"), () => {
   for (const id of VARIANTS) {
     it(`visitor page of variant ${id} draws with both renderers`, async () => {
       const [base, today] = [await page(sides.base, id), await page(sides.today, id)];
@@ -74,7 +81,7 @@ describe("base and today both draw", () => {
   }
 });
 
-describe("planted", () => {
+d(t("planted"), () => {
   it("one extra byte from today's presets.ts makes the pages differ", async () => {
     const planted = await renderers({ plantPresetsByte: true });
     // today vs today with the planted byte (base and today may differ by approved changes; I1 owns that).

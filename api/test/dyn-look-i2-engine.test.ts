@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describeRedUntil, itRedUntil } from "./helpers/dyn-look-ci";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
 import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
@@ -152,7 +153,7 @@ describe("scan", () => {
     console.info(`I2 scan: ${direct.length} direct usesDynamic calls on ${lines.size} lines in ${new Set(direct.map(c => c.file)).size} files`);
   });
 
-  describe("scan (red until M3)", () => {
+  describeRedUntil("M3")("scan (red until M3)", () => {
     it("only decideEngine calls usesDynamic", () => {
       const direct = directEngineCalls(files);
       const reason = existsSync(join(src, ENGINE)) ? "calls outside decideEngine" : "look module missing";
@@ -478,7 +479,7 @@ describe("behaviour (green today)", () => {
 
   // The shape's stored place for a funnel's own look: leadgen_funnels.theme_json.looks, beside theme_id or inside an
   // inline theme.
-  it("stored funnel looks (theme_json.looks) leave every engine answer unchanged [red until 3.2b: isThemeIdRef, winningThemeId, funnelOwnDyn must ignore looks]", async () => {
+  itRedUntil("3.2b")("stored funnel looks (theme_json.looks) leave every engine answer unchanged [red until 3.2b: isThemeIdRef, winningThemeId, funnelOwnDyn must ignore looks]", async () => {
     const found: string[] = [];
     for (const [key, value] of lookKeys()) {
       for (const f of picked) {
