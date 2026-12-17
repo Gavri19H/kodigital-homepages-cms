@@ -25,6 +25,8 @@ type CheckoutInput = {
   test?: string;
   force?: string;
   codes?: LinkCodes;
+  /** A price country an answer set (F8): steers the display currency only. */
+  country?: string;
   visit?: { id: string; variant_id: string; answers: Record<string, unknown> };
   cf: { country?: string; regionCode?: string };
   userAgent?: string;
@@ -289,7 +291,10 @@ export async function resolveCheckoutOffer(
   if (reportVisit) return saveReachedOffer(db, quote.id, input.visit, nowSec);
   const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
   const granted = doc.price_lists.some(list => list.kind === "extra") ? await quoteExtraListKeys(db, quote.id) : new Set<string>();
-  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, granted, promo);
+  // The auction choice and visit context keep the request country; a valid set price country only changes the display currency.
+  const priceCountry = typeof input.country === "string" && /^[A-Z]{2}$/.test(input.country.trim().toUpperCase())
+    ? input.country.trim().toUpperCase() : context.country;
+  const projection = publicOffer(doc, choice.id, priceCountry, input.codes, nowMs, granted, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
     t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,
