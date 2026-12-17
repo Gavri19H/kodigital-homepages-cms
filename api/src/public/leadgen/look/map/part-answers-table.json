@@ -1,0 +1,4 @@
+[
+{"control":"part-answers-table/style/show-saved-values-on-the-preview-editor-only","entry":"part-answers-table","binding":{"owner":"part","path":"","valueMap":[]},"kind":"","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"","owner":""},
+{"control":"part-answers-table/style/show-which-offer-each-answer-reaches-editor-only","entry":"part-answers-table","binding":{"owner":"part","path":"","valueMap":[]},"kind":"","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"","owner":""}
+]

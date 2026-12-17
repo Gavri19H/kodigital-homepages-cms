@@ -1,0 +1,156 @@
+// Mapping rows (draw-api v1 §6; look-shape.v1.json `mapping_row`). Owner: "the sections are, in the CMS logic, a
+// designless card, and the theme define the design language" — each existing editor control is a row that says which
+// look value it means. One file per catalogue entry, `<entry>.json`: a JSON array of that entry's rows in catalogue
+// order, one row per line (S3–S5 edit rows in place). Every Style/Animation control of the part entries and every
+// theme-level look control has exactly one row: 1,620 (universe: scripts/dyn-look/map-list.ts; rule tests
+// dyn-look-i5-parity and dyn-look-l1-map). A row with kind "" is listed, not mapped yet.
+// `_`-prefixed files (_template.json) are examples, not rows: never imported here.
+//
+// The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
+// needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
+import type { LookKey, LookValues, RoleId } from "../shape";
+import partButton from "./part-button.json";
+import partChoice from "./part-choice.json";
+import partPictureAnswers from "./part-picture-answers.json";
+import partMultiSelect from "./part-multi-select.json";
+import partYesNo from "./part-yes-no.json";
+import partDropdown from "./part-dropdown.json";
+import partNumber from "./part-number.json";
+import partSlider from "./part-slider.json";
+import partDate from "./part-date.json";
+import partEmail from "./part-email.json";
+import partPhone from "./part-phone.json";
+import partName from "./part-name.json";
+import partAddress from "./part-address.json";
+import partZip from "./part-zip.json";
+import partFreeText from "./part-free-text.json";
+import partAmount from "./part-amount.json";
+import partCar from "./part-car.json";
+import partTickBox from "./part-tick-box.json";
+import partAnswersTable from "./part-answers-table.json";
+import partQuestionGroup from "./part-question-group.json";
+import partContact from "./part-contact.json";
+import partHeadline from "./part-headline.json";
+import partSubheadline from "./part-subheadline.json";
+import partText from "./part-text.json";
+import partHighlight from "./part-highlight.json";
+import partPicture from "./part-picture.json";
+import partBeforeafter from "./part-beforeafter.json";
+import partTable from "./part-table.json";
+import partDivider from "./part-divider.json";
+import partIconlist from "./part-iconlist.json";
+import partTrust from "./part-trust.json";
+import partLegal from "./part-legal.json";
+import partCard from "./part-card.json";
+import partGroup from "./part-group.json";
+import partColumns from "./part-columns.json";
+import partGrid from "./part-grid.json";
+import partSlides from "./part-slides.json";
+import partFoldout from "./part-foldout.json";
+import partSticky from "./part-sticky.json";
+import partLoadingSteps from "./part-loading-steps.json";
+import partRingLoader from "./part-ring-loader.json";
+import partLineChart from "./part-line-chart.json";
+import partBarsChart from "./part-bars-chart.json";
+import partCycle from "./part-cycle.json";
+import partScale from "./part-scale.json";
+import partRating from "./part-rating.json";
+import partReviews from "./part-reviews.json";
+import partTimer from "./part-timer.json";
+import partInPageProgress from "./part-in-page-progress.json";
+import partAnswerToast from "./part-answer-toast.json";
+import partScratch from "./part-scratch.json";
+import partPopup from "./part-popup.json";
+import partPlanStages from "./part-plan-stages.json";
+import partStory from "./part-story.json";
+import partPlanCards from "./part-plan-cards.json";
+import partCheckout from "./part-checkout.json";
+import partExitOffer from "./part-exit-offer.json";
+import partAddonOffer from "./part-addon-offer.json";
+import partCreateAccount from "./part-create-account.json";
+import partGetApp from "./part-get-app.json";
+import themeFonts from "./theme-fonts.json";
+import themeCharts from "./theme-charts.json";
+import partDefaults from "./part-defaults.json";
+import themeHeader from "./theme-header.json";
+import themeProgress from "./theme-progress.json";
+import themeFrame from "./theme-frame.json";
+import themePopups from "./theme-popups.json";
+import screenSettings from "./screen-settings.json";
+
+/** "" = listed, not mapped yet. */
+export type MapKind = "" | "look" | "behaviour" | "content";
+/** look rows only: value = the control's value is the look value; preset = `options` maps each option to look values. */
+export type MapLookKind = "" | "value" | "preset" | "state" | "motion";
+export type MapOwner = "" | "S2" | "S3" | "S4" | "S5";
+
+/** Today's binding of the control (read from the inspector bindings by map-list.ts). */
+export interface MapBinding {
+  owner: string;
+  path: string;
+  valueMap: readonly { option: string; stored: unknown; path?: string }[];
+}
+
+/** One mapping row = look-shape.v1.json `mapping_row` (11 fields). */
+export interface MapRow {
+  control: string;
+  entry: string;
+  binding: MapBinding;
+  kind: MapKind;
+  look_kind: MapLookKind;
+  role: RoleId | "";
+  look: readonly LookKey[];
+  /** preset rows: control option (the valueMap `option`) → the look values its chip writes. */
+  options: Readonly<Record<string, LookValues>>;
+  /** true: the row's keys carry "@desktop". */
+  desktop: boolean;
+  /** behaviour/content rows only. */
+  why: string;
+  owner: MapOwner;
+}
+
+const FILES: readonly (readonly unknown[])[] = [
+  partButton, partChoice, partPictureAnswers, partMultiSelect, partYesNo, partDropdown, partNumber, partSlider,
+  partDate, partEmail, partPhone, partName, partAddress, partZip, partFreeText, partAmount, partCar, partTickBox,
+  partAnswersTable, partQuestionGroup, partContact, partHeadline, partSubheadline, partText, partHighlight,
+  partPicture, partBeforeafter, partTable, partDivider, partIconlist, partTrust, partLegal, partCard, partGroup,
+  partColumns, partGrid, partSlides, partFoldout, partSticky, partLoadingSteps, partRingLoader, partLineChart,
+  partBarsChart, partCycle, partScale, partRating, partReviews, partTimer, partInPageProgress, partAnswerToast,
+  partScratch, partPopup, partPlanStages, partStory, partPlanCards, partCheckout, partExitOffer, partAddonOffer,
+  partCreateAccount, partGetApp, themeFonts, themeCharts, partDefaults, themeHeader, themeProgress, themeFrame,
+  themePopups, screenSettings,
+];
+
+/** Every mapping row, entry files in catalogue order. */
+export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
+
+const DESKTOP = "@desktop";
+
+/** The stored keys a look row writes: `look` and every option's keys, with "@desktop" on a desktop row. */
+function rowKeys(r: MapRow): string[] {
+  const keys = new Set([...r.look, ...Object.values(r.options).flatMap(o => Object.keys(o))]);
+  return [...keys].map(k => r.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k);
+}
+
+function group(keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, readonly MapRow[]> {
+  const out = new Map<string, MapRow[]>();
+  for (const r of MAP_ROWS) for (const k of keysOf(r)) {
+    const list = out.get(k);
+    if (list) list.push(r);
+    else out.set(k, [r]);
+  }
+  return out;
+}
+
+const isLook = (r: MapRow) => r.kind === "look" && r.role !== "";
+const BY_ENTRY = group(r => [r.entry]);
+const BY_ROLE = group(r => isLook(r) ? [r.role] : []);
+const BY_KEY = group(r => isLook(r) ? rowKeys(r).map(k => `${r.role} ${k}`) : []);
+const NONE: readonly MapRow[] = [];
+
+/** The rows of one catalogue entry (= map/<entry>.json), in catalogue order. */
+export const rowsFor = (entry: string): readonly MapRow[] => BY_ENTRY.get(entry) ?? NONE;
+/** The look rows of one role. */
+export const rowsForRole = (role: RoleId): readonly MapRow[] => BY_ROLE.get(role) ?? NONE;
+/** The look rows of one role that write `key` (a shape key, "@desktop" twin for desktop rows). */
+export const rowsForKey = (role: RoleId, key: LookKey): readonly MapRow[] => BY_KEY.get(`${role} ${key}`) ?? NONE;
