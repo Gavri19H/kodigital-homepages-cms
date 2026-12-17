@@ -89,7 +89,7 @@ function readPhase(): Phase {
     return env;
   }
   if (existsSync(RULE_TESTS)) {
-    const m = /^phase:\s*(G1|G2)\s*$/m.exec(readFileSync(RULE_TESTS, "utf8"));
+    const m = /^#?\s*phase:\s*(G1|G2)\s*$/m.exec(readFileSync(RULE_TESTS, "utf8"));
     if (m) return m[1] as Phase;
   }
   return "G1";
