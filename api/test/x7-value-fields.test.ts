@@ -19,7 +19,8 @@ describe("X7 value text box classification", () => {
     expect(rows.map(row => row.control).sort()).toEqual([...textRows].sort());
     // #11: the split's Card look loses Headline, Subheadline, Logo link and Small print, and the rule form swaps
     // Card match (raw data) for Companies (a screen field, no + Value): 537 - 4.
-    expect(rows.length).toBe(533);
+    // F4 (CR-S7-3): + the Pixel tab's Name, Script address and Pixel ID: 533 + 3.
+    expect(rows.length).toBe(536);
     expect(rows.every(row => ["value", "internal", "screen", "attribute"].includes(row.class.kind))).toBe(true);
   });
 
