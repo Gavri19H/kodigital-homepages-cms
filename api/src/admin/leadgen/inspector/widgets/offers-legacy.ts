@@ -244,9 +244,10 @@ registerInspectorWidget({
       // #11: some lines are true only on the split page itself (config.onSplitPage), or only while a share is open
       // there (config.shareOnly, ?share=). Elsewhere (the Studio) the block keeps its normal text. config.hideGroup
       // hides the block's whole group instead of drawing a line (the Bucket form while a share is open).
-      var path = window.location ? window.location.pathname : '';
+      var path = String((window.location && window.location.pathname) || '');
+      var search = String((window.location && window.location.search) || '');
       var onPage = path.indexOf('/admin/leadgen/auction/') === 0 && path.slice(-5) === '/edit' &&
-        (!config.shareOnly || /[?&]share=/.test(window.location.search));
+        (!config.shareOnly || /[?&]share=/.test(search));
       var group = config.hideGroup && onPage ? slot.closest('details.lg-insp-group') : null;
       if (group) { group.hidden = true; return; }
       if (typeof config.onSplitPage === 'string' && config.onSplitPage && onPage) {

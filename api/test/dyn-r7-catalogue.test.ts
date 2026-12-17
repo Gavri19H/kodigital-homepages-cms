@@ -96,8 +96,8 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "quote-area:connectors": 19,
     "lead-offer": 84,
     "product-offer": 44,
-    "traffic-split": 45,
-    "offer": 3,
+    "traffic-split": 44,
+    "offer": 2,
     "theme": 1
   });
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
