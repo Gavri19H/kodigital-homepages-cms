@@ -8,6 +8,7 @@ import { EVENT_DYN_VARS } from "../../shared/actions";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
 import type { Spans } from "./fill";
+import { zipTown } from "./zip-town";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
@@ -78,6 +79,7 @@ export const css = `
 ${row}{flex-direction:row!important;flex-wrap:wrap}
 ${box}{min-width:0;max-width:100%;flex-grow:1;flex-shrink:1;flex-basis:4rem;overflow-wrap:anywhere}
 ${box}[data-l1-box="street"],${box}:first-child:not([data-l1-box]){order:0;flex-basis:100%}
+${box}[data-l1-box="street2"]{order:0;flex-basis:100%}
 ${box}[data-l1-box="city"]{order:1;flex-grow:2;flex-basis:8rem}
 ${box}[data-l1-box="state"]{order:2}
 ${box}[data-l1-box="zip"]{order:3}
@@ -252,7 +254,7 @@ function decorateLayout(part: InputPart, el: HTMLElement): void {
   if (layout !== "street_then_city_state") return;
   const boxes = el.querySelectorAll(".lg-address-field-wrap");
   const fields = part.props.fields;
-  const kinds = Array.isArray(fields) && fields.length === boxes.length && fields.every(spec => defaultFields.includes(spec?.field))
+  const kinds = Array.isArray(fields) && fields.length === boxes.length && fields.every(spec => defaultFields.includes(spec?.field) || spec?.field === "street2")
     ? fields.map(spec => spec.field as string) : defaultFields;
   boxes.forEach((box, index) => {
     const kind = kinds[index];
@@ -546,15 +548,10 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
 
     timer = setTimeout(async () => {
       try {
-        const response = await fetch("/lg/dyn/l1/zip-town?zip=" + zip, { cache: "no-store" });
-        if (!response.ok) return;
-        const town = await response.json();
+        const town = await zipTown(zip);
+        if (!town) return;
         if (edit !== revision || input.value.trim() !== zip) return;
-        if (typeof town?.city !== "string" || typeof town.state !== "string") return;
-        const city = town.city.trim();
-        const state = town.state.trim();
-        if (!city || !state) return;
-        line.textContent = city + ", " + state;
+        line.textContent = town.city + ", " + town.state;
         // render.toggleHidden hides the whole boxed field, or the bare input's helper siblings.
         line.hidden = input.hidden && !input.closest(".lg-field-boxed");
         box.after(line);

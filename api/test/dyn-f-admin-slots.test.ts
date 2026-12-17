@@ -89,8 +89,9 @@ describe("empty admin registries", () => {
     // "When a card is clicked", "Who goes where", the share summary, the share page and the new rule form.
     // #11 review: the shared styles keep unit words on one line (.lg-inline .form-help: white-space:nowrap);
     // The rule form says "Order" and "On", and rule rows "order N", as the mock does. 2bba678a… and f2f7f7b5… before.
+    // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
     ["auction", "44bff37fbe9618a4bf1789a4c35d1ef4ee43bba5c803548b0d0e897b1d23639e"],
-    [auctionPath, "32bb0f77345c9e7430e9fb1c68e565d6e9b0202246af380e4411c7a99ef1c904"],
+    [auctionPath, "093ab98f20339db387cb36e1ae857ea5db275d5c25ba74d9c57022a6bd050de5"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

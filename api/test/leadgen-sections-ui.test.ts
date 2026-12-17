@@ -27,6 +27,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 // save time) — never a hand-built stand-in for the server side of the
 // boundary (E11).
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { rebuildDerivedIndexes, sectionValidationStatus } from "../src/leadgen/sections";
 // D2: ui-question-builder.ts is DELETED — its §12.11 mapping-grid cell-state
 // assertions are ported to test/leadgen-section-studio-ui.test.ts (the studio
 // island's edgeMapState/mapStateNote decode, executed from the served page).
@@ -792,6 +793,33 @@ describe("mappingSummaryOf — edge-level errors block publish (sectionValidatio
   it("an `invalid` offer state → NOT publishable even with complete edges", () => {
     const invalid: AvailableOfferRow = { ...cleanOffer, mapping_state: "invalid" };
     expect(mappingSummaryOf([invalid], [edge("complete")]).publishable).toBe(false);
+  });
+
+  // #27: the verdict is own rows only; the required count stays as information.
+  it("the required field lives on another card → publishable, on the editor AND the server", () => {
+    const elsewhere: AvailableOfferRow = { ...cleanOffer, mapping_state: "complete", required_fields_total: 1, required_fields_mapped: 0 };
+    const ownEdge = { ...edge("complete"), required_for_offer: false };
+    const s = mappingSummaryOf([elsewhere], [ownEdge]);
+    expect(s.publishable).toBe(true);
+    expect(s.required_missing_total).toBe(1);
+    expect(s.required_fields_total).toBe(1);
+    expect(s.required_mapped_total).toBe(0);
+    // the same card through the server rebuild + gate
+    const rebuilt = rebuildDerivedIndexes({
+      content: { components: [{ type: "FreeTextQuestion", question_id: "q1", question_key: "q1", internal_field: "f1", answer_type: "string" }] } as never,
+      answerMaps: [ownEdge] as never,
+      offerSchemas: new Map([[7, {
+        status: "active", activity: "quote_funnel", vertical: "life", active_schema_id: 10, active_schema_public_id: "lgp_TEST",
+        fieldTypes: new Map([["data.f1", "string"], ["data.req", "string"]]), requiredFieldPaths: ["data.req"],
+      }]]) as never,
+    });
+    expect(rebuilt.availableOffers[0]).toMatchObject({ mapping_state: "complete", required_fields_total: 1, required_fields_mapped: 0 });
+    expect(sectionValidationStatus(rebuilt).publishable).toBe(true);
+  });
+
+  it("an `incomplete` offer state → NOT publishable (an own edge that is not complete still blocks)", () => {
+    const incomplete: AvailableOfferRow = { ...cleanOffer, mapping_state: "incomplete" };
+    expect(mappingSummaryOf([incomplete], [edge("incomplete")]).publishable).toBe(false);
   });
 });
 

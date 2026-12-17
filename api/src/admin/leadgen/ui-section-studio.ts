@@ -787,7 +787,7 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = []): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = []): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
@@ -795,6 +795,7 @@ export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields:
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
       types: { ...tileMeta, ...studioTypeMeta() },
       ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
+      ...(mapsFillFields.length ? { maps_fill_fields: mapsFillFields } : {}),
       roles: resolved.roles,
       role_labels: STUDIO_ROLE_LABELS,
       // v3.1 R3 S2-5/6c: the 12 §8.1 leading-icon options (value+label), so the
@@ -3966,6 +3967,8 @@ export function renderSectionStudio(
   inspector?: InspectorContext & { lazyWidgets?: boolean },
   // R5-REV-D: the Preview theme the inspector starts on (inspector.themeId), drawn by the canvas's first paint.
   canvasTheme?: CanvasTheme,
+  // #14 D1: every question of the quote's screens, for the ZIP part's "Also fill these questions" picker.
+  mapsFillFields: readonly RuleBuilderField[] = [],
 ): string {
   ensureDynamicRegistered();
   const lazyWidgetsUrl = inspector?.lazyWidgets ? lazyWidgetChunkUrl() : undefined;
@@ -4044,7 +4047,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
 <style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
@@ -4062,7 +4065,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
 ${renderThemesOverlay()}${moduleStyles}</div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`;
 }
 
@@ -7395,7 +7398,7 @@ const SECTION_STUDIO_SCRIPT = (
       // derivation for the same reason (the label leg names each "<Address> —
       // City" style).
       if (n.type === 'AddressAutocompleteQuestion') {
-        var arRoles = ['street', 'city', 'state', 'zip'];
+        var arRoles = ['street', 'city', 'state', 'zip'];${inspector ? "\n        if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { arRoles.push('street2'); }" : ""}
         var arMaps = n.props && n.props.maps;
         var arFills = (arMaps && typeof arMaps === 'object' && arMaps.fills && typeof arMaps.fills === 'object') ? arMaps.fills : {};
         var arBase = (n.internal_field && trimStr(n.internal_field) !== '') ? trimStr(n.internal_field) : (n.question_id || 'address');
@@ -7435,7 +7438,7 @@ const SECTION_STUDIO_SCRIPT = (
       // (street/city/state/zip text). Same inline derivation as internalFieldsOf
       // (no mapsConfigOf — this reader is vm-probe-sliced standalone too).
       if (n.type === 'AddressAutocompleteQuestion') {
-        var riRoles = ['street', 'city', 'state', 'zip'];
+        var riRoles = ['street', 'city', 'state', 'zip'];${inspector ? "\n        if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { riRoles.push('street2'); }" : ""}
         var riMaps = n.props && n.props.maps;
         var riFills = (riMaps && typeof riMaps === 'object' && riMaps.fills && typeof riMaps.fills === 'object') ? riMaps.fills : {};
         var riBase = (n.internal_field && trimStr(n.internal_field) !== '') ? trimStr(n.internal_field) : (n.question_id || 'address');
@@ -7507,7 +7510,7 @@ const SECTION_STUDIO_SCRIPT = (
         // Address role → "<Address> — City" style (same inline field-name
         // derivation as internalFieldsOf/refFieldInfo; no mapsConfigOf call).
         if (structuredLabel === null && n.type === 'AddressAutocompleteQuestion') {
-          var slRoles = [['street', 'Street'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP']];
+          var slRoles = [['street', 'Street'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP']];${inspector ? "\n          if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { slRoles.splice(1, 0, ['street2', 'Street 2']); }" : ""}
           var slMaps = n.props && n.props.maps;
           var slFills = (slMaps && typeof slMaps === 'object' && slMaps.fills && typeof slMaps.fills === 'object') ? slMaps.fills : {};
           var slBase = (n.internal_field && trimStr(n.internal_field) !== '') ? trimStr(n.internal_field) : (n.question_id || 'address');
@@ -8404,7 +8407,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         // Local, not the module-level ADDRESS_DEFAULT_LABELS: computeIssues is
         // sliced and run STANDALONE by the island vm-probes, so it may only
         // reach the free names those harnesses already provide.
-        var AF_LABELS = { street: 'Street address', city: 'City', state: 'State', zip: 'ZIP code', full_address: 'Address' };
+        var AF_LABELS = { street: 'Street address', ${inspector ? "street2: 'Street address 2', " : ""}city: 'City', state: 'State', zip: 'ZIP code', full_address: 'Address' };
         var afi, afSpec, afRule, afLabel;
         for (afi = 0; afi < node.props.fields.length; afi++) {
           afSpec = node.props.fields[afi];
@@ -11643,7 +11646,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     for (i = 0; i < jobEls.length; i++) {
       k = jobEls[i].getAttribute('data-maps-job');
       jobEls[i].checked = jobs[k] === true;
-    }
+    }${inspector ? `
+    // #14 D2: a ZIP part has no "Suggest while typing" (nothing there types an address). Hidden, never written:
+    // a stored jobs.autocomplete stays stored and ignored.
+    var autoJob = document.querySelector('[data-maps-job="autocomplete"]');
+    var autoRow = (autoJob && autoJob.closest) ? autoJob.closest('.studio-maps-job-row') : null;
+    if (autoRow) { autoRow.hidden = (mode === 'zip'); }` : ""}
     // §9.3 "if on and zero jobs selected: amber banner" — a LIVE mirror of
     // the save-time maps_no_job warning (content-schema.ts), computed
     // instantly from the in-memory node so the operator sees it before Save.
@@ -11657,17 +11665,23 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // on. Populate the 4 per-slot selects from this Section's OTHER
     // internal_field values (self excluded, de-duplicated), pre-selecting
     // each slot's currently stored target.
-    var showFills = enabled && jobs.autocomplete === true;
+    var showFills = enabled && ${inspector ? "(mode === 'zip' || jobs.autocomplete === true)" : "jobs.autocomplete === true"};
     if (fillsBlock) {
       fillsBlock.hidden = !showFills;
-      if (showFills) {
+      if (showFills) {${inspector ? `
+        var fillsExplainer = document.querySelector('[data-maps-fills-explainer]');
+        if (fillsExplainer) {
+          fillsExplainer.textContent = mode === 'zip'
+            ? 'When the ZIP is found, these questions fill, on any screen, in funnels with "Show earlier answers in later boxes" on.'
+            : 'When the visitor picks a suggestion, these fields fill automatically. Pick an existing field or create the default one.';
+        }` : ""}
         var selfField = (node && typeof node.internal_field === 'string') ? node.internal_field : '';
         // Round-4 A-6 (P1a, deliverable 9c): this Address's OWN role sub-fields
         // (the node-namespaced defaults internalFieldsOf lists) are NOT
         // fill-FROM sources for itself — exclude them so the picker offers only
         // real sibling input fields.
         var arBase = (node && node.internal_field && trimStr(node.internal_field) !== '') ? trimStr(node.internal_field) : ((node && node.question_id) ? node.question_id : 'address');
-        var ownRoleNames = {}, orSlots = ['street', 'city', 'state', 'zip'], ors;
+        var ownRoleNames = {}, orSlots = ['street', 'city', 'state', 'zip'], ors;${inspector ? "\n        if (node && node.props && Array.isArray(node.props.fields) && node.props.fields.some(function (f) { return f && f.field === 'street2'; })) { orSlots.push('street2'); }" : ""}
         for (ors = 0; ors < orSlots.length; ors++) { ownRoleNames[arBase + '_' + orSlots[ors]] = true; }
         var allFields = internalFieldsOf();
         var others = [];
@@ -11750,7 +11764,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           };
           if (n.internal_field) { oClaim(n.internal_field); }
           if (n.type === 'AddressAutocompleteQuestion') {
-            var obRoles = ['street', 'city', 'state', 'zip'];
+            var obRoles = ['street', 'city', 'state', 'zip'];${inspector ? "\n            if (n.props && Array.isArray(n.props.fields) && n.props.fields.some(function (f) { return f && f.field === 'street2'; })) { obRoles.push('street2'); }" : ""}
             var obMaps = n.props && n.props.maps;
             var obFills = (obMaps && typeof obMaps === 'object' && obMaps.fills && typeof obMaps.fills === 'object') ? obMaps.fills : {};
             var obBase = (n.internal_field && trimStr(n.internal_field) !== '') ? trimStr(n.internal_field) : (n.question_id || 'address');
@@ -11765,11 +11779,30 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
             oClaim((typeof obF[1] === 'string' && trimStr(obF[1]) !== '') ? trimStr(obF[1]) : 'last');
           }
         });
-        var MAPS_SLOT_LABELS = { street: 'Street', city: 'City', state: 'State', zip: 'ZIP' };
+        var MAPS_SLOT_LABELS = { street: 'Street', city: 'City', state: 'State', zip: 'ZIP' };${inspector ? `
+        // #14 D2 (ZIP only): a ZIP's own box keeps its own key, so no slot is a rename; the other screens'
+        // questions (served by the server as studioMeta.maps_fill_fields) are offered after this screen's own.
+        var extraFills = [], extraKeys = [];
+        if (mode === 'zip') {
+          rendersSlot = { street: false, city: false, state: false, zip: false };
+          if (typeof studioMeta !== 'undefined' && studioMeta && Array.isArray(studioMeta.maps_fill_fields)) {
+            for (i = 0; i < studioMeta.maps_fill_fields.length; i++) {
+              var xf = studioMeta.maps_fill_fields[i];
+              if (xf && typeof xf.internal_field === 'string' && xf.internal_field !== selfField
+                && others.indexOf(xf.internal_field) === -1 && extraKeys.indexOf(xf.internal_field) === -1) {
+                extraKeys.push(xf.internal_field);
+                extraFills.push(xf);
+              }
+            }
+          }
+        }` : ""}
         var selects = document.querySelectorAll('[data-maps-fill-slot]');
         for (i = 0; i < selects.length; i++) {
           sel = selects[i];
-          slot = sel.getAttribute('data-maps-fill-slot');
+          slot = sel.getAttribute('data-maps-fill-slot');${inspector ? `
+          // #14 D2: the lookup returns no street, so a ZIP offers no Street row.
+          var slotRow = sel.closest ? sel.closest('label') : null;
+          if (slotRow) { slotRow.hidden = (mode === 'zip' && slot === 'street'); }` : ""}
           current = (typeof fills[slot] === 'string') ? fills[slot] : '';
           sel.innerHTML = '';
           opt = document.createElement('option');
@@ -11781,7 +11814,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           // node-namespaced name internalFieldsOf already lists as a rule source,
           // so choosing it makes the role a real, mapped, rule-visible field with
           // zero naming decisions.
-          if (current === '' && takenBy[arBase + '_' + slot] === undefined) {
+          if (${inspector ? "mode !== 'zip' && " : ""}current === '' && takenBy[arBase + '_' + slot] === undefined) {
             opt = document.createElement('option');
             opt.value = arBase + '_' + slot;
             // R2 P8-5 H1 re-check: this default name is EXCLUDED from the
@@ -11841,14 +11874,25 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
             if (others[j] === current) { opt.selected = true; }
             sel.appendChild(opt);
           }
-          // A stored target no longer among this Section's fields (the field
+${inspector ? `          for (j = 0; j < extraFills.length; j++) {
+            opt = document.createElement('option');
+            opt.value = extraFills[j].internal_field;
+            opt.textContent = extraFills[j].label;
+            if (takenBy[opt.value] !== undefined && takenBy[opt.value] !== slot) {
+              opt.textContent += ' — already filled by ' + (MAPS_SLOT_LABELS[takenBy[opt.value]] || takenBy[opt.value]);
+              opt.disabled = true;
+            }
+            if (opt.value === current) { opt.selected = true; }
+            sel.appendChild(opt);
+          }
+` : ""}          // A stored target no longer among this Section's fields (the field
           // it named was deleted after being chosen) still shows AS STORED
           // via a synthetic option — honest surfacing, never a silent drop —
           // rather than silently falling back to "Don't fill" while the
           // stale value stays saved underneath (content-schema.ts
           // deliberately performs no dangling-target validation; this is the
           // UI's own honesty check).
-          if (current !== '' && others.indexOf(current) === -1) {
+          if (current !== '' && others.indexOf(current) === -1${inspector ? " && extraKeys.indexOf(current) === -1" : ""}) {
             opt = document.createElement('option');
             opt.value = current;
             opt.textContent = current + ' (missing)';
@@ -16848,9 +16892,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // while Maps is enabled; full_address is only valid alone (enforced by the
   // add-menu + the save gate). Reorder via up/down (the a11y equivalent of the
   // drag handle) + native drag on the handle.
-  var ADDRESS_FIELD_KINDS = ['street', 'city', 'state', 'zip', 'full_address'];
-  var ADDRESS_FIELD_MENU_LABELS = { street: 'Street', city: 'City', state: 'State', zip: 'ZIP', full_address: 'Full address' };
-  var ADDRESS_DEFAULT_LABELS = { street: 'Street address', city: 'City', state: 'State', zip: 'ZIP code', full_address: 'Address' };
+  var ADDRESS_FIELD_KINDS = ['street', ${inspector ? "'street2', " : ""}'city', 'state', 'zip', 'full_address'];
+  var ADDRESS_FIELD_MENU_LABELS = { street: 'Street', ${inspector ? "street2: 'Street 2', " : ""}city: 'City', state: 'State', zip: 'ZIP', full_address: 'Full address' };
+  var ADDRESS_DEFAULT_LABELS = { street: 'Street address', ${inspector ? "street2: 'Street address 2', " : ""}city: 'City', state: 'State', zip: 'ZIP code', full_address: 'Address' };
   var ADDRESS_DEFAULT_FIELDS = [
     { field: 'street', mode: 'autofill' },
     { field: 'city', mode: 'autofill' },
@@ -16931,7 +16975,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       fieldSel.appendChild(kopt);
     }
     fieldSel.value = fieldSpec.field || 'street';
-    fieldSel.addEventListener('change', collectAddressFields);
+    ${inspector ? `// Street 2 is never Autofill (Google never fills it): picking it forces Manual.
+    fieldSel.addEventListener('change', function () {
+      if (fieldSel.value === 'street2') { modeSel.value = 'manual'; autoOpt.disabled = true; }
+      else { autoOpt.disabled = !mapsOn && modeSel.value !== 'autofill'; }
+      collectAddressFields();
+    });` : "fieldSel.addEventListener('change', collectAddressFields);"}
     fieldCell.appendChild(fieldSel);
     wrap.appendChild(fieldCell);
     var labelCell = addrCell('Label');
@@ -16968,8 +17017,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // deployment fact, not an authoring one, and the note under this table
     // already states plainly that a keyless funnel keeps the config and
     // activates it the moment a key exists.
-    var storedAutofill = fieldSpec.mode !== 'manual';
-    autoOpt.disabled = !mapsOn && !storedAutofill;
+    var storedAutofill = ${inspector ? "fieldSpec.field !== 'street2' && " : ""}fieldSpec.mode !== 'manual';
+    autoOpt.disabled = ${inspector ? "fieldSpec.field === 'street2' || (!mapsOn && !storedAutofill)" : "!mapsOn && !storedAutofill"};
     modeSel.value = storedAutofill ? 'autofill' : 'manual';
     modeSel.addEventListener('change', collectAddressFields);
     modeCell.appendChild(modeSel);
@@ -17095,7 +17144,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       clearChildren(listEl);
       listEl.appendChild(buildAddressRow({ field: 'full_address', mode: 'manual' }, mapsOn));
     } else {
-      listEl.appendChild(buildAddressRow({ field: kind, mode: mapsOn ? 'autofill' : 'manual' }, mapsOn));
+      listEl.appendChild(buildAddressRow({ field: kind, mode: ${inspector ? "(mapsOn && kind !== 'street2')" : "mapsOn"} ? 'autofill' : 'manual' }, mapsOn));
     }
     if (menu) { menu.hidden = true; }
     collectAddressFields();
@@ -17165,7 +17214,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       var reqEl = rows[i].querySelector('[data-address-field-required]');
       ${editAddressFields ? `var f = JSON.parse(rows[i].addressSpecJson);
       var shown = rows[i].addressShown;
-      if (kindEl.value !== shown.field) { f.field = kindEl.value; }
+      if (kindEl.value !== shown.field) { f.field = kindEl.value;${inspector ? " f.mode = modeEl.value;" : ""} }
       if (modeEl.value !== shown.mode) { f.mode = modeEl.value; }
       if (labEl.value !== shown.label) {
         var label = trimStr(labEl.value);
@@ -20156,11 +20205,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     }
     var mappedByPath = {};
     var requiredMapped = 0;
-    var hardError = false;
+    var hardError = false;${inspector ? " var ownIncomplete = false;" : ""}
     var st;
     for (i = 0; i < edges.length; i++) {
       st = edgeMapState(edges[i], offer);
-      if (st === 'type_mismatch' || st === 'orphaned') { hardError = true; }
+      if (st === 'type_mismatch' || st === 'orphaned') { hardError = true; }${inspector ? " else if (st !== 'complete') { ownIncomplete = true; }" : ""}
       if (st === 'complete' && requiredByPath[edges[i].offer_payload_field_path] === true && mappedByPath[edges[i].offer_payload_field_path] !== true) {
         mappedByPath[edges[i].offer_payload_field_path] = true;
         requiredMapped += 1;
@@ -20170,7 +20219,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!selected && edges.length === 0) { name = 'not_selected'; }
     else if (edges.length === 0) { name = 'selected'; }
     else if (hardError) { name = 'invalid'; }
-    else if (requiredMapped < requiredTotal) { name = 'incomplete'; }
+    else if (${inspector ? "ownIncomplete" : "requiredMapped < requiredTotal"}) { name = 'incomplete'; }
     else { name = 'complete'; }
     return { state: name, selected: selected || edges.length > 0, required_total: requiredTotal, required_mapped: requiredMapped, mapped_edges: edges.length };
   }
@@ -20242,18 +20291,18 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var badge = document.querySelector('[data-studio-mapping-badge]');
     if (!badge || !offersData) { return; }
     var list = offersList();
-    var total = 0, mapped = 0, i, live;
+    var total = 0, mapped = 0, i, live${inspector ? ", publishable = true" : ""};
     for (i = 0; i < list.length; i++) {
       live = offerLiveState(list[i]);
       if (!live.selected) { continue; }
       total += live.required_total;
-      mapped += live.required_mapped;
+      mapped += live.required_mapped;${inspector ? " if (live.state === 'invalid' || live.state === 'incomplete') { publishable = false; }" : ""}
     }
     var complete = total > 0 && mapped === total;
     badge.textContent = ${inspector ? "'Mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
     badge.setAttribute('data-mapping-complete', complete ? 'true' : 'false');
     badge.setAttribute('data-mapping-total', String(total));
-    badge.setAttribute('data-publishable', complete ? 'true' : 'false');
+    badge.setAttribute('data-publishable', ${inspector ? "publishable" : "complete"} ? 'true' : 'false');
     // mirror renderStudioTopBar's own color logic (studio-tokens STUDIO_COLOR
     // success/successTintAlt/muted/issuesChipBg) so the badge's green/neutral
     // state stays live-accurate — className is left untouched (the SSR badge
@@ -20537,7 +20586,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // a ZIP box records '<base>_zip', never the bare '<base>' — so each part is
   // mapped on its own.
   function addressPartKinds(node) {
-    var KINDS = ['street', 'city', 'state', 'zip', 'full_address'];
+    var KINDS = ['street', ${inspector ? "'street2', " : ""}'city', 'state', 'zip', 'full_address'];
     var raw = node && node.props ? node.props.fields : null, out = [], i;
     if (!raw || !raw.length) { return ['street', 'city', 'state', 'zip']; }
     for (i = 0; i < raw.length; i++) {
@@ -20598,7 +20647,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function answerKeyPartLabel(node, key) {
     var base = trimStr(node && node.internal_field) || String((node && node.question_id) || '');
     var part = key.indexOf(base + '_') === 0 ? key.slice(base.length + 1) : key;
-    var names = { zip: 'ZIP code', street: 'Street', city: 'City', state: 'State', min: 'From', max: 'To', first: 'First name', last: 'Last name' };
+    var names = { zip: 'ZIP code', street: 'Street', ${inspector ? "street2: 'Street 2', " : ""}city: 'City', state: 'State', min: 'From', max: 'To', first: 'First name', last: 'Last name' };
     return names[part] || part;
   }
   function answerTypeOfKey(node, key) {

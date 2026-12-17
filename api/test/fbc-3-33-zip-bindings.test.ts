@@ -8,6 +8,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/parts-questions";
 import { part } from "../src/admin/leadgen/inspector/spec/questions/part-zip";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
+import { questionRuleFields, type RuleBuilderField } from "../src/admin/leadgen/rule-fields";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
@@ -184,7 +185,15 @@ afterAll(() => {
   Reflect.deleteProperty(MiniNode.prototype, "replaceChild");
 });
 
-function openStudio({ row, content, node }: ReturnType<typeof copiedZip>) {
+// What the real section editor serves for a quote whose other screen holds an Address part "addr" (#14 D1).
+const otherScreenQuestions = questionRuleFields([{
+  id: 900, section_name: "Home",
+  content_json: JSON.stringify({ components: [{
+    type: "AddressAutocompleteQuestion", question_id: "q_addr", internal_field: "addr", props: { label: "Where do you live?" },
+  }] }),
+}]);
+
+function openStudio({ row, content, node }: ReturnType<typeof copiedZip>, mapsFillFields: RuleBuilderField[] = []) {
   const view: StudioSectionView = {
     public_id: row.public_id, section_name: "ZIP", status: "draft", activity: "", vertical: "", headline_text: "ZIP code",
     subheadline_text: null, continue_mode: "button", address_validation_enabled: false, content,
@@ -194,7 +203,7 @@ function openStudio({ row, content, node }: ReturnType<typeof copiedZip>) {
   let html: string;
   try {
     html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0,
-      required_missing_total: 0 }, "", false, 0, false, [], { sectionPublicId: row.public_id, live: true, quoteId: null });
+      required_missing_total: 0 }, "", false, 0, false, [], { sectionPublicId: row.public_id, live: true, quoteId: null }, undefined, mapsFillFields);
   } finally { panels.mockRestore(); }
   const data = JSON.stringify(view).replace(/</g, "\\u003c");
   const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${data}</script></body></html>`);
@@ -219,9 +228,9 @@ function openStudio({ row, content, node }: ReturnType<typeof copiedZip>) {
   return { ...studio, field };
 }
 
-it("seeds new ZIP parts, keeps the old part sparse, and saves all five Maps controls from their catalogue rows", () => {
+it("seeds new ZIP parts, keeps the old part sparse, and saves its four Maps controls from their catalogue rows", () => {
   const copy = copiedZip();
-  const studio = openStudio(copy);
+  const studio = openStudio(copy, otherScreenQuestions);
   // C-31 item 1 (X1): a new ZIP also starts with its catalogue Animation default (How it appears: Fade up).
   expect(studio.seed(copy.node.type)).toEqual({
     dyn: { input_look: { text_box: "left" }, zip_town: { show_town_under: true }, motion: { enter: "fade_up" } },
@@ -231,26 +240,39 @@ it("seeds new ZIP parts, keeps the old part sparse, and saves all five Maps cont
   const enabled = studio.field("Check with Google Maps").querySelector("[data-maps-enabled-toggle]")!;
   enabled.checked = true;
   enabled.fire("change");
-  for (const label of ["Check the ZIP is real", "Use in the auction", "Suggest while typing"]) {
+  for (const label of ["Check the ZIP is real", "Use in the auction"]) {
     const input = studio.field(label).querySelector("[data-insp-input]")!;
     expect(input.checked, label).toBe(false);
     input.checked = true;
     input.fire("change");
   }
+  // #14 D2: a ZIP has no "Suggest while typing"; Maps on alone shows the fill block (no job needed for it).
+  expect(studio.field("Suggest while typing").hidden).toBe(true);
   const fills = studio.field("Also fill these questions");
   expect(fills.hidden).toBe(false);
+  const shown = fills.querySelectorAll("select").filter(select => !select.closest("[hidden]")).map(select => select.getAttribute("aria-label"));
+  expect(shown.sort()).toEqual(["Fill ZIP from", "Fill city from", "Fill state from"]);
   const city = fills.querySelectorAll("select").find(select => select.getAttribute("aria-label") === "Fill city from")!;
-  const cityField = copy.node.internal_field + "_city";
-  expect(city.querySelectorAll("option").map(option => option.value)).toContain(cityField);
+  const cityField = "addr_city";
+  const options = city.querySelectorAll("option");
+  expect(options.map(option => option.value)).toContain(cityField);
+  expect(options.find(option => option.value === cityField)!.textContent).toBe("Where do you live? — City");
+  // no "create the default field" option: no ZIP box uses that key
+  expect(options.map(option => option.value)).not.toContain(copy.node.internal_field + "_city");
   city.value = cityField;
   city.fire("change");
   const expected = structuredClone(copy.content);
+  // mapsJobsOf (unchanged) always writes all three job keys, so the untouched one is stored as false.
   expected.components[copy.index]!.props!.maps = {
-    enabled: true, jobs: { validate: true, auction: true, autocomplete: true }, fills: { city: cityField },
+    enabled: true, jobs: { validate: true, auction: true, autocomplete: false }, fills: { city: cityField },
   };
   const json = studio.save().content_json;
   expect(JSON.parse(json)).toEqual(expected);
   expect(validateSectionContent(JSON.parse(json)).errors).toEqual([]);
+  // Maps off: no fill block.
+  enabled.checked = false;
+  enabled.fire("change");
+  expect(studio.field("Also fill these questions").hidden).toBe(true);
 }, 15_000);
 
 it("clears a saved label override and wildcard screen through their group editors while keeping the after-answer icon", () => {

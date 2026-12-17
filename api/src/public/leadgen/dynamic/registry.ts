@@ -417,6 +417,7 @@ export function packsFor(
   if (always.length > 0 && usesDynamic(config, themeDyn)) {
     for (const { pack } of always) first.add(pack);
   }
+  if (dynFields(config)?.prior_answers === true) first.add("l1-prior"); // #14: only funnels with "Show earlier answers in later boxes" on
   // The dynamic engine leaves Places address autocomplete (runtime/maps.ts) to
   // l1-inputs, or to l1-maps when that pack is not served; presets.ts renders
   // data-lg-maps only on these two question types. It joins the first list so

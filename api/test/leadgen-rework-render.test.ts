@@ -17,7 +17,7 @@
 // change) or the handful of deliberately-INTENTIONAL fixes this phase makes
 // (§6.7's under-filled-grid column clamp + wrapped-last-row centering).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -34,6 +34,8 @@ import type { ThemeJson } from "../src/public/leadgen/designs/theme";
 import { effectiveFrame, FRAME_TEMPLATES, DEFAULT_FRAME_TEMPLATE_ID, parseSavedFrameTemplateDefaults } from "../src/public/leadgen/designs/frames";
 import type { EffectiveFrameConfig } from "../src/public/leadgen/designs/frames";
 import { resolveEffectiveFrameOnly } from "../src/public/leadgen/resolver";
+import { toPublicComponent } from "../src/public/leadgen/config-dto";
+import type { LgPublicConfig } from "../src/public/leadgen/runtime/state";
 
 const DESIGN = defaultFunnelDesign;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1097,6 +1099,78 @@ describe("§6.10 / M9 — address renders per props.fields[]", () => {
     } as LeadgenComponentNode;
     expect(() => renderComponent(corrupt, DESIGN)).not.toThrow();
     expect(renderComponent(corrupt, DESIGN)).toContain('data-lg-field="addr_street"');
+  });
+
+  // Ticket #12 — Street 2: a manual box the browser's saved-address fill can
+  // fill (autocomplete="address-line2"), never anchored or filled by Google.
+  const withStreet2 = (fields: unknown[], maps = true): LeadgenComponentNode =>
+    ({
+      type: "AddressAutocompleteQuestion",
+      question_id: "q",
+      internal_field: "addr",
+      props: { ...(maps ? { maps: { enabled: true, jobs: { validate: false, auction: false, autocomplete: true } } } : {}), fields },
+    }) as unknown as LeadgenComponentNode;
+  const mapsJsonOf = (html: string): Record<string, unknown>[] =>
+    [...html.matchAll(/data-lg-maps="([^"]*)"/g)].map((m) => JSON.parse(m[1]!.replace(/&quot;/g, '"')) as Record<string, unknown>);
+
+  it("A2: a multi-box Street 2 gets the default label 'Street address 2'; an authored label wins", () => {
+    const html = renderComponent(withStreet2([{ field: "street", mode: "manual" }, { field: "street2", mode: "manual" }]), DESIGN);
+    expect(html).toContain('<label class="lg-address-field-label" for="lg-addr-addr_street2">Street address 2</label>');
+    const authored = renderComponent(withStreet2([{ field: "street", mode: "manual" }, { field: "street2", mode: "manual", label: "Apt / Suite" }]), DESIGN);
+    expect(authored).toContain('<label class="lg-address-field-label" for="lg-addr-addr_street2">Apt / Suite</label>');
+    expect(authored).not.toContain(">Street address 2</label>");
+  });
+
+  it("A5: the Street 2 box posts addr_street2 with autocomplete=address-line2 and never carries data-lg-maps", () => {
+    const html = renderComponent(withStreet2([
+      { field: "street", mode: "autofill" },
+      { field: "street2", mode: "manual" },
+      { field: "city", mode: "autofill" },
+      { field: "zip", mode: "autofill", validation: "zip5" },
+    ]), DESIGN);
+    const box = /<span class="lg-address-field-wrap" data-lg-field="addr_street2"[^>]*>.*?<\/span>/.exec(html)?.[0] ?? "";
+    expect(box).toContain('autocomplete="address-line2"');
+    expect(box).not.toContain("data-lg-maps");
+    expect(box).not.toContain("data-address-autocomplete");
+    expect(mapsJsonOf(html)).toEqual([{ enable_autocomplete: true, validate: false, fills: { city: "addr_city", zip: "addr_zip" } }]);
+  });
+
+  it("A5: the street box's Maps fill list never names Street 2, even when its row stores no mode (reads as autofill)", () => {
+    const html = renderComponent(withStreet2([{ field: "street" }, { field: "street2" }, { field: "city" }, { field: "zip" }]), DESIGN);
+    const maps = mapsJsonOf(html);
+    expect(maps).toHaveLength(1);
+    expect(maps[0]!["fills"]).toEqual({ city: "addr_city", zip: "addr_zip" });
+    expect(JSON.stringify(maps)).not.toContain("street2");
+    expect(html).toMatch(/data-lg-field="addr_street2"[^>]*><label[^>]*>Street address 2<\/label><input[^>]*autocomplete="address-line2"/);
+  });
+
+  // A7: the dynamic resolver records the same answer keys the renderer posts.
+  // Browser code: loaded at run time (as fbc-9b-04b does) so it stays out of the worker type check.
+  // questionsFor = indexQuestions(config, answerRefNames), cached per config.
+  type Found = { field: string; component?: { question_id?: string } };
+  const indexOf = async (node: LeadgenComponentNode) => {
+    const { questionsFor } = await vi.importActual<{ questionsFor(config: LgPublicConfig): { find(name: string): Found } }>(
+      "../src/public/leadgen/dynamic/l1/client/resolve",
+    );
+    return questionsFor({ sections: [{ components: [toPublicComponent(node)] }] } as unknown as LgPublicConfig);
+  };
+  const addressAt = (fields: unknown[]) =>
+    ({ type: "AddressAutocompleteQuestion", question_id: "q_addr", internal_field: "address", props: { fields } }) as unknown as LeadgenComponentNode;
+
+  it("A7: indexQuestions indexes address_street2 for an Address with [street, street2, zip]", async () => {
+    const node = addressAt([{ field: "street" }, { field: "street2", mode: "manual" }, { field: "zip" }]);
+    const index = await indexOf(node);
+    expect(index.find("address_street2")).toMatchObject({ field: "address_street2", component: expect.objectContaining({ question_id: "q_addr" }) });
+    expect(index.find("address_city").component).toBeUndefined();
+  });
+
+  it("A7: an unknown kind ([street, bogus]) still falls back to the default four", async () => {
+    const index = await indexOf(addressAt([{ field: "street" }, { field: "bogus" }]));
+    for (const key of ["address_street", "address_city", "address_state", "address_zip"]) {
+      expect(index.find(key).component, key).toBeDefined();
+    }
+    expect(index.find("address_bogus").component).toBeUndefined();
+    expect(index.find("address_street2").component).toBeUndefined();
   });
 });
 

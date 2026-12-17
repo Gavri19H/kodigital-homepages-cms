@@ -67,3 +67,12 @@ export const VISITOR_RULE_FIELDS: readonly RuleBuilderField[] = [
     ]),
   },
 ];
+
+// #13: facts only the server knows (Google reCAPTCHA, Funnel settings). Offered only in auction rules and
+// Bucket conditions: never in funnel rules (eligibility / auction entry would turn away a visitor whose
+// score is unknown) and never in browser-checked builders (pop-ups, highlights).
+export const SERVER_VISITOR_RULE_FIELDS: readonly RuleBuilderField[] = [
+  ...VISITOR_RULE_FIELDS,
+  { internal_field: "bot_score", label: "Bot score", group: "visitor", value_type: "number",
+    hint: "0.1 = likely a bot, 0.9 = likely a person. Needs the bot check on in Funnel settings." },
+];

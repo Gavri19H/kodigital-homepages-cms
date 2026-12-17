@@ -260,6 +260,7 @@ export interface AuctionResultLogRowInsert {
   // F27 (0084): this results request's own timings (set by the live route,
   // serve-auction.ts, after the run; absent → not written).
   timing_json?: string;
+  bot_score?: number; // #13 (0094): written only when known
 }
 
 // Serialize a trace to the EXACT leadgen_auction_result_log DDL columns (only

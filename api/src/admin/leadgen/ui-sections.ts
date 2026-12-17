@@ -78,6 +78,7 @@ import { STUDIO_GEOMETRY } from "./studio-tokens";
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
+import { questionRuleFields, type RuleBuilderField } from "./rule-fields";
 import { studioSectionBootstrap } from "./inspector/studio-records";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { STUDIO_LIBRARY_SCRIPT } from "./inspector/studio-library";
@@ -146,11 +147,14 @@ type SectionDetail = LeadgenSectionApi & {
 };
 
 // §12.11 / §35: derive the section-level publish verdict + missing-required
-// count. This MUST agree with sectionValidationStatus() (the authoritative
-// gate), which flags an Offer `error` on EITHER an aggregated unmapped-required
-// count OR a per-edge non-`complete` mapping_status (missing_required /
-// type_mismatch / orphaned). Reading only the aggregated available-offer row
-// misses the edge-level errors, so this also scans the loaded answer-map edges.
+// count. The verdict is "own rows only" (#27) and MUST agree with
+// sectionValidationStatus() (the authoritative gate): an Offer is `error` when
+// its state is invalid/incomplete OR one of this card's own edges is not
+// `complete` (missing_required / type_mismatch / orphaned). Required fields
+// mapped on other cards are checked per funnel path, so the required counts
+// below are plain information and never block. Reading only the aggregated
+// available-offer row misses the edge-level errors, so this also scans the
+// loaded answer-map edges.
 export function mappingSummaryOf(
   availableOffers: readonly AvailableOfferRow[],
   answerMaps: readonly AnswerMapApiRow[],
@@ -165,7 +169,7 @@ export function mappingSummaryOf(
     requiredFieldsTotal += total;
     requiredMappedTotal += mapped;
     if (total > mapped) requiredMissing += total - mapped;
-    if (o.mapping_state === "invalid" || total > mapped) publishable = false;
+    if (o.mapping_state === "invalid" || o.mapping_state === "incomplete") publishable = false;
   }
   // Per-edge errors (sectionValidationStatus parity): any edge that is not
   // `complete` makes the Section unpublishable, exactly as the truth machine
@@ -592,6 +596,21 @@ async function sectionOnlyQuoteId(db: D1Database, sectionId: number): Promise<nu
   return ids.length === 1 && Number.isSafeInteger(ids[0]!.quote_id) ? ids[0]!.quote_id : 0;
 }
 
+// A ZIP part's "Also fill these questions" picker offers the other screens' questions too: every question of
+// every screen the quote shows, with the plain labels the rule pickers use (#14 D1).
+async function quoteQuestionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
+  if (quoteId <= 0) return [];
+  const { results } = await db.prepare(
+    `SELECT DISTINCT s.id AS id, s.section_name AS section_name, s.content_json AS content_json
+     FROM leadgen_funnel_variant_sections fvs
+     JOIN leadgen_sections s ON s.id = fvs.section_id
+     LEFT JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+     WHERE fvs.quote_id = ?1 OR f.quote_id = ?1`,
+  ).bind(quoteId).all<{ id: number; section_name: string; content_json: string | null }>();
+  return questionRuleFields(results ?? []);
+}
+
 async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
@@ -602,6 +621,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
     ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
   const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
+  // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
+  const mapsFillFields = inspectorEnabled ? await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []) : [];
   const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
   const s = data.section;
   const isNew = s === null;
@@ -656,7 +677,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // studio's OWN top-bar back link, renderStudioTopBar) is the one working
   // way back to the list, matching golden.
   // renderSectionStudio sets the shared script export. Capture this request's script before the next await.
-  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme);
+  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields);
   const scripts = inspectorEnabled ? SECTION_STUDIO_SCRIPT + "\n;\n" + STUDIO_LIBRARY_SCRIPT : SECTION_STUDIO_SCRIPT;
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}

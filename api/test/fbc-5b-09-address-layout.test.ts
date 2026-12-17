@@ -155,6 +155,32 @@ it("puts street on its own row and lets city, state and ZIP share the next row u
   }
 });
 
+// Ticket #12 A8: Street 2 sits directly under Street, full width, ahead of City.
+it("puts Street 2 directly under street on its own row, and still falls back for an unknown kind", async () => {
+  const { css, hooks } = await client();
+  const look = { layout_boxes: "street_then_city_state" };
+  const withStreet2 = [fields[0]!, { field: "street2", mode: "manual" }, ...fields.slice(1)];
+  const node = address({ input_look: look }, { fields: withStreet2 });
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+  const doc = miniDocument(render(node));
+  hooks.decorateComponent(project(node), doc.querySelector("[data-lg-question]")!);
+  const tags = (d: ReturnType<typeof miniDocument>) => d.querySelectorAll(".lg-address-field-wrap").map(box => box.getAttribute("data-l1-box"));
+  expect(tags(doc)).toEqual(["street", "street2", "city", "state", "zip"]);
+  for (const viewport of ["mobile", "desktop"] as const) {
+    const boxes = visiblePage(css, doc.root.innerHTML, viewport).visible.filter(el => el.el.classes.has("lg-address-field-wrap"))
+      .sort((a, b) => Number(a.style.get("order")?.value) - Number(b.style.get("order")?.value));
+    expect(boxes.map(el => el.el.attrs.get("data-lg-field"))).toEqual(["property_street", "property_address_street2", "town", "region", "postal"]);
+    expect(boxes.slice(0, 2).map(box => box.style.get("flex-basis")?.value)).toEqual(["100%", "100%"]);
+    expect(boxes.slice(2).every(box => box.style.get("flex-basis")?.value !== "100%")).toBe(true);
+  }
+
+  // Three boxes on the page, but the stored list names an unknown kind: the default tags, as today.
+  const threeBoxes = miniDocument(render(address({ input_look: look }, { fields: [fields[0]!, fields[1]!, fields[3]!] })));
+  const bogus = project(address({ input_look: look }, { fields: [fields[0]!, { field: "bogus" }, fields[3]!] }));
+  hooks.decorateComponent(bogus, threeBoxes.querySelector("[data-lg-question]")!);
+  expect(tags(threeBoxes)).toEqual(["street", "city", "state"]);
+});
+
 // The real engine wires Places, handles the bubbling changes and exposes the
 // recorded answers. Only the SDK and browser surfaces are stand-ins.
 async function openLookup(motion?: string, props?: Record<string, unknown>, reduced = false) {
