@@ -1,5 +1,6 @@
 // Pure adapter (no fs, no DOM; Worker-safe): a measured proposal -> look-shape v1 stored keys and values.
 // Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
+import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { lookIssue } from "./proposal-schema";
 import type { Exception, LookShape, LookValue, Observation, PartLook, Proposal, ProposalV1, Rule, Unmapped } from "./types";
 
@@ -86,7 +87,7 @@ export const TABLE: {
   props: {
     "text.size": { conv: pxKey("text.size") },
     "text.weight": { conv: (v) => one("text.weight", /^\d+$/.test(v) ? Number(v) : null, "weight not a number") },
-    "text.font": { conv: (v) => one("text.font", v.trim() || null, "no font") },
+    "text.font": { conv: (v) => { const f = fontName(v); return f ? [["text.font", f]] : "font not in the CMS font list"; } },
     "text.colour": { conv: colourKey("text.colour") },
     "text.letter-spacing": { conv: (v) => { const n = v === "normal" ? 0 : PX.test(v) ? parseFloat(v) : null; return one("text.letter_spacing", n === null ? null : Math.round(n * 10) / 10, "not a pixel spacing"); } },
     "text.line-height": { conv: (v) => { const n = px(v); return one("text.line_height", n === null ? null : `${n}px`, "\"normal\" line height has no v1 value"); } },
@@ -115,6 +116,11 @@ export const TABLE: {
   },
 };
 
+/** Measured font family (lower-cased, maybe a stack) → the CMS font name, or undefined when the CMS has no such font. */
+const fontName = (v: string): string | undefined => {
+  const first = v.split(",")[0]!.trim().replace(/^["']|["']$/g, "").toLowerCase();
+  return (THEME_RECORD_FONT_NAMES as readonly string[]).find((n) => n.toLowerCase() === first);
+};
 const AFTER = "space.above_after.";
 const FRAME_ROLES = new Set(["page", "column", "header_row", "progress_row", "pinned_bar", "popup", "footer_row"]);
 const BELOW = / \(below (.+)\)$/;
