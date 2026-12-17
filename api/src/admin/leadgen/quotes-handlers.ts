@@ -27,7 +27,8 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -5805,7 +5806,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // branded funnel_id≠funnel_variant_id constructors on the preview path.
   const config: LeadgenPublicConfig = buildPublicConfig(resolved, design);
 
-  const classic = !usesDynamic(config);
+  const classic = decideEngine({ config }) !== "dyn";
   let previewDesign: EffectiveFunnelDesign = design;
   if (!classic) {
     const { frame_config_json, theme_json } = owner.funnel;
@@ -6203,7 +6204,8 @@ export function renderComposedVariantPreview(
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
+  const dynamicPage = decideEngine({ config: liveConfig, themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
   // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +

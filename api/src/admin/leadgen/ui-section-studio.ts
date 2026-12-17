@@ -175,7 +175,8 @@ import { applyPreviewSimMarkup } from "./preview-sim";
 // table (swatch chips, legacy-hex Convert matching) ride the studio meta blob.
 import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../public/leadgen/designs/theme";
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
-import { packsFor, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { packsFor } from "../../public/leadgen/dynamic/registry";
+import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
@@ -1294,8 +1295,8 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
   }));
 }
 function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"]): string {
-  const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as Parameters<typeof usesDynamic>[0];
-  return usesDynamic(config) ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) : "";
+  const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
+  return decideEngine({ config }) === "dyn" ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) : "";
 }
 
 export function studioCanvasDocument(
