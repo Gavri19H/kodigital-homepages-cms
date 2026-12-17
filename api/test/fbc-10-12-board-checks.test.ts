@@ -324,7 +324,7 @@ describe("Facebook pixel changes in Funnel settings", () => {
     expect(stored()).toEqual({ meta_pixel_id: oldPixel });
   });
 
-  it("cancels a clear before either write, then saves the retained headline and a null pixel on confirmation", async () => {
+  it("cancels a clear without sending the pixel but saves the headline, then saves a null pixel on confirmation", async () => {
     await connect([connectionPixel]);
     const ui = await openEditor();
     const { pixel, headline, saveButton } = ui.openSettings();
@@ -339,10 +339,12 @@ describe("Facebook pixel changes in Funnel settings", () => {
     expect(question).toContain(ui.warnings[0]!.message);
     expect(question).toMatch(/Funnel connections/i);
     expect(question).toMatch(/\?\s*$/);
-    expect(ui.writes()).toEqual([]);
-    expect(changes()).toEqual(before);
+    await vi.waitFor(() => expect(ui.writes()).toEqual([
+      { path: api + "/variants/" + variant.public_id, method: "PUT", body: { lander_headline: "New headline" } },
+    ]));
+    expect(stored()).toEqual({ meta_pixel_id: oldPixel });
     expect(headline.value).toBe("New headline");
-    expect(saveButton.disabled).toBe(false);
+    await vi.waitFor(() => expect(saveButton.disabled).toBe(false));
     pixel.value = "";
     saveButton.click();
     await vi.waitFor(() => expect(stored()).toEqual({ meta_pixel_id: null }));
@@ -376,7 +378,7 @@ describe("Facebook pixel changes in Funnel settings", () => {
     expect(ui.window.confirm).not.toHaveBeenCalled();
   });
 
-  it("keeps a cancelled sibling funnel's hidden settings out of the header Save", async () => {
+  it("saves a sibling funnel's headline when its pixel is cancelled and keeps the header Save off it", async () => {
     const sibling = await save("POST", quotePath + "/funnels", { funnel_name: "Family" }) as Funnel;
     await save("PATCH", api + "/funnels/" + sibling.public_id, { meta_pixel_id: connectionPixel });
     await save("PUT", api + "/variants/" + variant.public_id, { lander_headline: "Individual coverage" });
@@ -395,15 +397,18 @@ describe("Facebook pixel changes in Funnel settings", () => {
     ui.window.confirm.mockReturnValueOnce(false);
     saveButton.click();
     await vi.waitFor(() => expect(pixel.value).toBe(connectionPixel));
+    await vi.waitFor(() => expect(ui.writes()).toEqual([
+      { path: api + "/variants/" + sibling.variants[0]!.public_id, method: "PUT", body: { lander_headline: "Unsaved family headline" } },
+    ]));
     expect(headline.value).toBe("Unsaved family headline");
     ui.document.querySelector("[data-funnel-settings-close]")!.click();
     const headerSave = ui.document.getElementById("lg-variant-save")!;
     headerSave.click();
     await vi.waitFor(() => expect(headerSave.disabled).toBe(false));
-    expect(ui.requests().map(r => [r.method, r.path])).toEqual([["POST", checkPath]]);
-    expect(changes()).toEqual(before);
+    expect(ui.requests().map(r => [r.method, r.path])).toEqual([["POST", checkPath], ["PUT", "/api/admin/leadgen/variants/" + sibling.variants[0]!.public_id]]);
+    expect(db.prepare("SELECT meta_pixel_id FROM leadgen_funnels WHERE id=?").get(sibling.id)).toEqual({ meta_pixel_id: connectionPixel });
     expect(db.prepare("SELECT lander_headline FROM leadgen_funnel_variants ORDER BY id").all())
-      .toEqual([{ lander_headline: "Individual coverage" }, { lander_headline: "Family coverage" }]);
+      .toEqual([{ lander_headline: "Individual coverage" }, { lander_headline: "Unsaved family headline" }]);
   });
 
   it("still asks before adding a first pixel when Conversions returns no warnings", async () => {

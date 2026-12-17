@@ -187,7 +187,7 @@
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:455)."
+    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:456)."
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
@@ -317,7 +317,7 @@
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:455)."
+    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:456)."
   },
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
@@ -483,7 +483,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5808)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5820)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",

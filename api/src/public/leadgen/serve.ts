@@ -117,6 +117,7 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
+import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
 // v2.5 redesign §13.3 composition swap: `frame_config_json` NULL → the
 // byte-pinned legacy shell (renderLegacyShell mirrors the historical inline
 // root construction 1:1); non-NULL → the ONE composition path renderQuoteFrame
@@ -1246,6 +1247,8 @@ function renderFunnelShell(
   // is unreadable: the sections render their typed-answer box and the config
   // carries no `vehicle` key.
   vehicle: VehicleRenderData | null = null,
+  // #13: the reCAPTCHA site key when the funnel's bot check is on (botCheckSiteKey); null ⇒ nothing emitted.
+  botCheck: { siteKey: string } | null = null,
 ): string {
   const funnelId = toFunnelId(resolved.funnel.public_id);
   const funnelVariantId = toFunnelVariantId(resolved.variant.public_id);
@@ -1363,6 +1366,7 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
+    (botCheck !== null ? botCheckShellScript(botCheck.siteKey) : "") +
     `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
@@ -1545,7 +1549,8 @@ export async function serveFunnelShell(
     // missing read) is degraded: its Make / Year / Model are text boxes. It is
     // served, never cached (KV, edge or browser), so the next request retries.
     vehicleDegraded = vehicle === null && hasVehicleQuestions(pageNodes);
-    pristine = renderFunnelShell(resolved, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle);
+    const botKey = botCheckSiteKey(c.env, resolved.funnel);
+    pristine = renderFunnelShell(resolved, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle, botKey === null ? null : { siteKey: botKey });
     const ttl = parseNumber(c.env.HTML_CACHE_TTL_SECONDS, DEFAULT_TTL_SECONDS);
     // Write-through stores the PRISTINE shell (visitor-invariant: no Maps key,
     // no per-session assignment dims — only the sentinels).

@@ -598,6 +598,7 @@ export interface LeadgenFunnelRow {
   // 0064: the funnel's Facebook (Meta) pixel id — digits; NULL = none. Optional
   // so a pre-0064 row (no column) still types.
   meta_pixel_id?: string | null;
+  bot_check?: number; // 0094 (#13): 1 = Google reCAPTCHA bot check on; absent before 0094
 }
 
 export interface LeadgenFunnelApi {
@@ -615,6 +616,7 @@ export interface LeadgenFunnelApi {
   frame_template_id: number | null;
   // 0064: the funnel's Facebook (Meta) pixel id, or null.
   meta_pixel_id: string | null;
+  bot_check?: number; // 0094 (#13): 1 = Google reCAPTCHA bot check on; absent before 0094
 }
 
 // leadgen_funnel_ab_tests — row shape is already API-stable.
@@ -983,6 +985,7 @@ export interface LeadgenAuctionResultLogRow {
   // ({rule_id, offer_id, outcome}); NULL when none matched first. Optional: a
   // database without 0066 has no such column.
   redirect_json?: string | null;
+  bot_score?: number | null; // 0094 (#13): the results request's Bot score; NULL = unknown
 }
 
 export interface LeadgenAuctionResultLogApi {
@@ -1000,6 +1003,7 @@ export interface LeadgenAuctionResultLogApi {
   winner_json: LeadgenAuctionWinner | null;
   unfilled_reason: string | null;
   created_at: number;
+  bot_score?: number | null; // 0094 (#13): the results request's Bot score; NULL = unknown
 }
 
 // leadgen_session_clicked_offers — composite PK (funnel_attempt_id, offer_id,

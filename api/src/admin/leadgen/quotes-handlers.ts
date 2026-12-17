@@ -2516,6 +2516,9 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   // the Offer's dataset id; "" / null clears it.
   const priorPixel = typeof existing.meta_pixel_id === "string" ? existing.meta_pixel_id : null;
   let metaPixelId: string | null = priorPixel;
+  // 0094 (#13): the Google reCAPTCHA bot check switch, off by default.
+  const priorBotCheck = existing.bot_check === 1 ? 1 : 0;
+  let botCheck: number = priorBotCheck;
   let touched = false;
   const errors: FieldErrors = {};
   if (body["funnel_name"] !== undefined) {
@@ -2536,11 +2539,17 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
       errors["meta_pixel_id"] = "Facebook pixel ID must be the number shown in Meta Events Manager";
     } else { metaPixelId = id === "" ? null : id; touched = true; }
   }
+  if (body["bot_check"] !== undefined) {
+    const v = body["bot_check"];
+    if (v === true || v === 1) { botCheck = 1; touched = true; }
+    else if (v === false || v === 0) { botCheck = 0; touched = true; }
+    else errors["bot_check"] = "bot_check must be true or false";
+  }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // save that repeats the stored values writes nothing and purges nothing.
-  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel) {
+  if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel && botCheck === priorBotCheck) {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
     return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
   }
@@ -2548,11 +2557,14 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
   ).bind(funnelName, status, existing.id);
-  if (metaPixelId !== priorPixel) {
-    // Publish the shell's pixel and its legacy cache version together.
+  if (metaPixelId !== priorPixel || botCheck !== priorBotCheck) {
+    // Publish the shell's pixel / bot check and its legacy cache version together.
     await c.env.DB.batch([
       funnelWrite,
-      c.env.DB.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = ?").bind(metaPixelId, existing.id),
+      ...(metaPixelId !== priorPixel
+        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = ?").bind(metaPixelId, existing.id)] : []),
+      ...(botCheck !== priorBotCheck
+        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET bot_check = ? WHERE id = ?").bind(botCheck, existing.id)] : []),
       activeVariantVersionBump(c.env.DB, [existing.id]),
     ]);
   } else {

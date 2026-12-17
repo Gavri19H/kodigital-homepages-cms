@@ -1,0 +1,45 @@
+{
+  "name": "REDACTED",
+  "event": {
+    "token": "REDACTED",
+    "siteKey": "REDACTED",
+    "userAgent": "",
+    "userIpAddress": "",
+    "expectedAction": "results",
+    "hashedAccountId": "",
+    "express": false,
+    "requestedUri": "",
+    "wafTokenAssessment": false,
+    "ja3": "",
+    "ja4": "",
+    "headers": [],
+    "firewallPolicyEvaluation": false,
+    "fraudPrevention": "FRAUD_PREVENTION_UNSPECIFIED"
+  },
+  "riskAnalysis": {
+    "score": 0.9,
+    "reasons": [],
+    "extendedVerdictReasons": [],
+    "lastChallengeType": "CHALLENGE_TYPE_UNSPECIFIED",
+    "challenge": "CHALLENGE_UNSPECIFIED",
+    "verifiedBots": [],
+    "detectedBots": []
+  },
+  "tokenProperties": {
+    "valid": true,
+    "invalidReason": "INVALID_REASON_UNSPECIFIED",
+    "hostname": "localhost",
+    "androidPackageName": "",
+    "iosBundleId": "",
+    "action": "results",
+    "clientSignalsFailed": false,
+    "clientProperties": {
+      "userIpAddress": "REDACTED",
+      "userAgent": "REDACTED"
+    },
+    "createTime": "2026-12-16T16:52:09.359Z"
+  },
+  "accountDefenderAssessment": {
+    "labels": []
+  }
+}
