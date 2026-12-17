@@ -50,10 +50,10 @@ const headerSection = { section_public_id: "lgs_head", display_mode: "header", c
 const popupRules = { rules: [{ id: "help", popup: "lgs_help", trigger: { kind: "manual" }, where: [], once: false }] };
 const headerArea = { section: "lgs_head", slots: ["left", "right", "centre"] };
 
-const unset = lookFixture({ engine: "dyn", parts: screenParts, sections: [helpPopup], quoteAreas: { popups: popupRules } });
+const unset = lookFixture({ engine: "dyn", parts: screenParts, sections: [helpPopup], quoteAreas: [{ area: "popups", settings: popupRules }] });
 const set = lookFixture({
   engine: "dyn", parts: screenParts, sections: [headerSection, helpPopup],
-  quoteAreas: { popups: popupRules, header: headerArea },
+  quoteAreas: [{ area: "popups", settings: popupRules }, { area: "header", settings: headerArea }],
 });
 
 function frameInput(frame = effectiveFrame("centered").frame) {

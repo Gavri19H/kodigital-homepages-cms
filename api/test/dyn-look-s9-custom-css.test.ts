@@ -213,10 +213,10 @@ describe("S9 §5 custom styling case 8 · stored at looks.custom_styling, never 
   it("a saved-theme and a funnel-theme save put the box at looks.custom_styling with no engine key at any depth (+ planted dyn variant)", () => {
     const saves = [
       { scope: "theme" as const, targetId: SAVED_THEME.id, current: SAVED_THEME },
-      { scope: "funnel" as const, targetId: "lgf_s9case8", current: { theme_id: SAVED_THEME.id } },
+      { scope: "funnel" as const, targetId: "lgf_s9case8", current: { theme: { theme_id: SAVED_THEME.id }, frame: {} } },
     ];
     for (const save of saves) {
-      const styling = lookSaveRequests(planLookSave({ ...save, rows: [], control: { id: "custom_styling", value: PROBE } }));
+      const styling = lookSaveRequests(planLookSave({ ...save, rows: [], customStyling: PROBE }));
       const role = lookSaveRequests(planLookSave({ ...save, rows: [], role: "headline", changes: { "text.size": 28 } }));
       expect(storageProblems(styling, PROBE), save.scope).toEqual([]);
       expect(storageProblems(role, "").filter(problem => problem.startsWith("forbidden")), save.scope).toEqual([]);
