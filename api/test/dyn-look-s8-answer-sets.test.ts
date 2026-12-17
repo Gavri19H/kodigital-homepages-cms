@@ -171,8 +171,8 @@ describe("S8-8 price country", () => {
 });
 
 describe("S8-8 server", () => {
-  const quote = "lgq_walk";
-  const auction = "lga_walk";
+  const quote = "lgq_sample";
+  const auction = "lga_sample";
   const visitor = "lgv_00000000-0000-4000-8000-000000000000";
   const now = new Date("2026-12-07T12:00:00Z");
   let sqlite: SqliteDb;
@@ -184,9 +184,9 @@ describe("S8-8 server", () => {
     bindings = { ...env(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "s8-answer-sets-fixture" };
     const db = bindings.DB;
     const row = await db.prepare("INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json) VALUES (?, ?, ?, ?)")
-      .bind(quote, "Walk quote", "walk", "[]").run();
+      .bind(quote, "Sample quote", "sample", "[]").run();
     const made = await db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, auction_type, quote_id) VALUES (?, ?, ?, ?)")
-      .bind(auction, "Walk auction", "static", row.meta.last_row_id).run();
+      .bind(auction, "Sample auction", "static", row.meta.last_row_id).run();
     auctionId = made.meta.last_row_id;
   });
   afterEach(() => sqlite.close());
@@ -195,8 +195,8 @@ describe("S8-8 server", () => {
     { country: "JP", currency: "JPY", rate: 155, decimals: 0 }, { country: "GB", currency: "GBP", rate: 0.8, decimals: 2 },
   ] } };
   const seed = (provider: OfferDoc["provider"]) => createProductOffer(bindings.DB, {
-    name: "Walk " + provider, provider, mode: "live",
-    products: [{ key: "plan", name: "Walking plan", kind: "subscription", addon: false, regular_cents: 1200,
+    name: "Sample " + provider, provider, mode: "live",
+    products: [{ key: "plan", name: "Sample plan", kind: "subscription", addon: false, regular_cents: 1200,
       interval: { unit: "week", count: 4 }, provider_ref: "price_fixture_plan", labels: [] }],
     price_lists: [], codes: { from_link: false, items: [] }, settings,
   } satisfies OfferDoc);
@@ -211,7 +211,7 @@ describe("S8-8 server", () => {
     // The second company is left out for visitors in the US: the request country decides, never the set one.
     await bindings.DB.prepare(`INSERT INTO leadgen_dyn_auction_member_rules (public_id, auction_id, product_offer_id, action, conditions_json, enabled)
       SELECT ?, ?, id, 'exclude', ?, 1 FROM leadgen_dyn_product_offers WHERE public_id = ?`)
-      .bind("lgmr_walk_1", auctionId, JSON.stringify({ groups: [{ field: "country", op: "eq", value: "US" }] }), paypro.id!).run();
+      .bind("lgmr_sample_1", auctionId, JSON.stringify({ groups: [{ field: "country", op: "eq", value: "US" }] }), paypro.id!).run();
 
     const answer = async (country?: unknown, cf = { country: "US", regionCode: "NY" }) => {
       const result = await resolveCheckoutOffer(bindings, bindings.DB,
