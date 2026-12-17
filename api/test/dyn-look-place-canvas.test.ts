@@ -56,6 +56,12 @@ describe("public config carries a part's look", () => {
     expect(partLookSheet(SCOPE, projected, bp)).toContain(`[data-lg-look="${lookId(PART_LOOK)}"]`);
   });
 
+  it("a registered dynamic part (Timer) carries its look into the projection too", () => {
+    const timer = { type: "Timer", props: {}, look: PART_LOOK } as unknown as Node;
+    expect(projectSectionComponents([timer]).map(c => c.look)).toEqual([PART_LOOK]);
+    expect(projectSectionComponents([{ ...timer, look: undefined } as unknown as Node]).map(c => c.look)).toEqual([undefined]);
+  });
+
   it("the engine decision strips the projected look (a look never picks the engine)", () => {
     const cfg = (c: unknown[]) => ({ sections: [{ components: c }] }) as unknown as LeadgenPublicConfig;
     expect(decideEngine({ config: cfg(projectSectionComponents([headline({ look: PART_LOOK }), text()])) })).toBe("classic");

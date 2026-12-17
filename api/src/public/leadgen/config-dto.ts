@@ -608,6 +608,8 @@ function projectInSection(
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
         dyn_id: partId(storedNode),
+        // S2-3.5b follow-up: a registered dynamic part's own look reaches the page's part sheet too (absent ⇒ unchanged).
+        ...(storedNode.look !== undefined && { look: storedNode.look as Looks }),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
   // Name subfields need the dynamic engine's group check even when the preset
