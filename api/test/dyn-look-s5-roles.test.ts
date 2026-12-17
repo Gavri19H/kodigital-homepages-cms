@@ -15,10 +15,10 @@ const BREAKPOINTS = { desktopMin: "768px" };
 const S5_ROLES = ["header_row", "pinned_bar", "picture", "popup", "footer_row", "divider"] as const;
 
 // ---------- types ----------
-/** One element entry of a role file: `{ part, selector }`, or per CR-S5-2 `{ frame: "<region>" | "page", selector }`. */
-interface RoleElement { part?: string | null; frame?: string | boolean; selector: string }
-interface RoleDef { id: string; label?: string; owner?: string; elements?: RoleElement[]; states?: Record<string, string>; frame?: boolean; [k: string]: unknown }
-interface Declared { role: string; selector: string; part?: string | null; frame?: string | boolean }
+/** One element entry of a role file (draw-api §5): `part` = a part type, "frame" (frame region) or "page" (page-level surface). */
+interface RoleElement { part: string; selector: string; pseudo?: string; within?: string }
+interface RoleDef { id: string; label?: string; owner?: string; elements?: RoleElement[]; states?: Record<string, string>; [k: string]: unknown }
+interface Declared { role: string; selector: string; part?: string }
 type Looks = Record<string, Record<string, unknown>>;
 type LookCssFn = (scope: string, looks: Looks, bp: { desktopMin: string }, opts?: { partScope?: string }) => string;
 type LookAttrsFn = (node: { look?: Looks }) => Record<string, string>;
@@ -54,8 +54,8 @@ async function loadRole(id: string): Promise<RoleDef> {
 
 // ---------- expected elements (state/S5/scout-elements.md) ----------
 interface Expect {
-  /** part = catalogue part id; frame = frame region name (data-frame-region) or "page". */
-  where: { part: string } | { frame: string };
+  /** part = catalogue part id, or "frame" / "page" (theme-scope elements, draw-api §5). */
+  where: { part: string };
   desc: string;
   /** a selector that satisfies `match` (used to build the planted fixture). */
   sample: string;
@@ -65,14 +65,14 @@ const has = (...subs: string[]) => (s: string): boolean => subs.every((x) => s.i
 
 const EXPECTED: Record<(typeof S5_ROLES)[number], Expect[]> = {
   header_row: [
-    { where: { frame: "header" }, desc: "band .lg-frame-header", sample: ".lg-frame-region.lg-frame-header",
+    { where: { part: "frame" }, desc: "band .lg-frame-header", sample: ".lg-frame-region.lg-frame-header",
       match: (s) => s.includes(".lg-frame-header") && !s.includes(".lg-header-inner") },
-    { where: { frame: "header" }, desc: "row .lg-header-inner", sample: ".lg-frame-header > .lg-header > .lg-header-inner", match: has(".lg-header-inner") },
+    { where: { part: "frame" }, desc: "row .lg-header-inner", sample: ".lg-frame-header > .lg-header > .lg-header-inner", match: has(".lg-header-inner") },
   ],
   pinned_bar: [
     { where: { part: "part-sticky" }, desc: "[data-lg-stick] group", sample: ".lg-stack[data-lg-stick]", match: has("[data-lg-stick") },
     { where: { part: "part-button" }, desc: ".lg-continue with [data-lg-stick]", sample: ".lg-continue[data-lg-stick]", match: has(".lg-continue", "[data-lg-stick") },
-    { where: { frame: "progress" }, desc: "sticky progress .lg-frame-progress--sticky", sample: ".lg-frame-progress.lg-frame-progress--sticky", match: has(".lg-frame-progress--sticky") },
+    { where: { part: "frame" }, desc: "sticky progress .lg-frame-progress--sticky", sample: ".lg-frame-progress.lg-frame-progress--sticky", match: has(".lg-frame-progress--sticky") },
   ],
   picture: [
     { where: { part: "part-picture" }, desc: ".lg-image-block", sample: ".lg-image-block", match: has(".lg-image-block") },
@@ -81,36 +81,24 @@ const EXPECTED: Record<(typeof S5_ROLES)[number], Expect[]> = {
     { where: { part: "part-story" }, desc: "[data-lg-story-slide] img", sample: "[data-lg-story-slide] img", match: has("[data-lg-story-slide", "img") },
   ],
   popup: [
-    { where: { frame: "page" }, desc: "pop-up host .lg-dyn-popup-host", sample: ".lg-dyn-popup-host", match: has(".lg-dyn-popup-host") },
-    { where: { frame: "page" }, desc: "answer toast [data-l2-toast]", sample: "[data-l2-toast]", match: has("[data-l2-toast") },
+    { where: { part: "page" }, desc: "pop-up host .lg-dyn-popup-host", sample: ".lg-dyn-popup-host", match: has(".lg-dyn-popup-host") },
+    { where: { part: "page" }, desc: "answer toast [data-l2-toast]", sample: "[data-l2-toast]", match: has("[data-l2-toast") },
   ],
   // renderFooterRegion (designs/frame.ts:958): class "lg-frame-footer lg-frame-footer--show-…", region "footer".
   footer_row: [
-    { where: { frame: "footer" }, desc: "footer band .lg-frame-footer", sample: ".lg-frame-region.lg-frame-footer", match: has(".lg-frame-footer") },
+    { where: { part: "frame" }, desc: "footer band .lg-frame-footer", sample: ".lg-frame-region.lg-frame-footer", match: has(".lg-frame-footer") },
   ],
   divider: [
     { where: { part: "part-divider" }, desc: ".lg-spacer-line", sample: ".lg-spacer.lg-spacer-line", match: has(".lg-spacer-line") },
   ],
 };
 
-// G1: align with RoleDef once CR-S5-2 is answered. Accepted here: an entry is a frame/page element when it has a
-// `frame` field (a region-name string must equal the expected region; `true` matches any), or when it has no part
-// (`part` missing/null) in a role marked `frame: true`.
-function frameOf(entry: RoleElement, role: Pick<RoleDef, "frame">): string | true | null {
-  if (typeof entry.frame === "string") return entry.frame;
-  if (entry.frame === true) return true;
-  if ((entry.part === undefined || entry.part === null) && role.frame === true) return true;
-  return null;
+function satisfies(e: Expect, entry: RoleElement): boolean {
+  return typeof entry.selector === "string" && e.match(entry.selector) && entry.part === e.where.part;
 }
+const isThemeScope = (part: string): boolean => part === "frame" || part === "page";
 
-function satisfies(e: Expect, entry: RoleElement, role: Pick<RoleDef, "frame">): boolean {
-  if (typeof entry.selector !== "string" || !e.match(entry.selector)) return false;
-  if ("part" in e.where) return entry.part === e.where.part;
-  const f = frameOf(entry, role);
-  return f === true || f === e.where.frame;
-}
-
-const whereText = (e: Expect): string => ("part" in e.where ? e.where.part : `frame ${e.where.frame}`);
+const whereText = (e: Expect): string => e.where.part;
 
 /** Role file check: every expected element is in role.elements. */
 function roleElementProblems(roleId: string, expected: Expect[], role: RoleDef): string[] {
@@ -119,7 +107,7 @@ function roleElementProblems(roleId: string, expected: Expect[], role: RoleDef):
   const elements = Array.isArray(role.elements) ? role.elements : [];
   if (!Array.isArray(role.elements)) problems.push(`roles/${roleId}.ts: role.elements is not an array`);
   for (const e of expected) {
-    if (!elements.some((el) => satisfies(e, el, role))) problems.push(`roles/${roleId}.ts: no element for ${whereText(e)} — ${e.desc}`);
+    if (!elements.some((el) => satisfies(e, el))) problems.push(`roles/${roleId}.ts: no element for ${whereText(e)} — ${e.desc}`);
   }
   return problems;
 }
@@ -128,7 +116,7 @@ function roleElementProblems(roleId: string, expected: Expect[], role: RoleDef):
 function declaredProblems(roleId: string, expected: Expect[], declare: (partType: string) => Declared[]): string[] {
   const problems: string[] = [];
   for (const e of expected) {
-    if (!("part" in e.where)) continue;
+    if (isThemeScope(e.where.part)) continue; // declareElements(partType) returns part elements only (draw-api §5)
     const list = declare(e.where.part) ?? [];
     if (!list.some((d) => d.role === roleId && typeof d.selector === "string" && e.match(d.selector))) {
       problems.push(`declareElements("${e.where.part}") has no ${roleId} element — ${e.desc}`);
@@ -168,12 +156,12 @@ function roleDefaultProblems(roleId: string, role: RoleDef): string[] {
 function syntheticRole(roleId: (typeof S5_ROLES)[number]): RoleDef {
   return {
     id: roleId, label: roleId, owner: "S5",
-    elements: EXPECTED[roleId].map((e) => ("part" in e.where ? { part: e.where.part, selector: e.sample } : { frame: e.where.frame, selector: e.sample })),
+    elements: EXPECTED[roleId].map((e) => ({ part: e.where.part, selector: e.sample })),
   };
 }
 function syntheticDeclare(roleId: (typeof S5_ROLES)[number], drop?: number): (partType: string) => Declared[] {
   const all = EXPECTED[roleId]
-    .flatMap((e, i) => ("part" in e.where && i !== drop ? [{ part: e.where.part, role: roleId as string, selector: e.sample }] : []));
+    .flatMap((e, i) => (!isThemeScope(e.where.part) && i !== drop ? [{ part: e.where.part, role: roleId as string, selector: e.sample }] : []));
   return (partType) => all.filter((d) => d.part === partType);
 }
 const stubLookCss: LookCssFn = (scope, looks) =>
@@ -210,14 +198,14 @@ describe("dyn-look-s5-roles", () => {
     });
     it("planted: a declareElements list missing one expected part element is reported", () => {
       for (const r of S5_ROLES) {
-        const i = EXPECTED[r].findIndex((e) => "part" in e.where);
+        const i = EXPECTED[r].findIndex((e) => !isThemeScope(e.where.part));
         if (i < 0) continue;
         expect(declaredProblems(r, EXPECTED[r], syntheticDeclare(r, i)).length, r).toBeGreaterThan(0);
       }
     });
     it("planted: the band selector alone does not satisfy the header row element", () => {
       const role = syntheticRole("header_row");
-      role.elements = [{ frame: "header", selector: ".lg-frame-region.lg-frame-header" }];
+      role.elements = [{ part: "frame", selector: ".lg-frame-region.lg-frame-header" }];
       expect(roleElementProblems("header_row", EXPECTED.header_row, role).length).toBeGreaterThan(0);
     });
   });
