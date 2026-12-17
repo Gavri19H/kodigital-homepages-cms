@@ -807,7 +807,7 @@ it("keeps the selected quote's format row and the outgoing operator choice when 
   expect(ui.document.getElementById(id)!.getAttribute("aria-label")).toBe("Format for Cycling Walking route");
   // contract fn-values-picker/format/letters, L5b-08
   expect(ui.document.getElementById(id)!.querySelectorAll("option").map(option => option.value))
-    .toEqual(["as_is", "words", "text_lower", "text_capitalised", "text_caps"]);
+    .toEqual(["as_is", "words", "text_lower", "text_capitalised", "text_caps", "country_name"]); // CR-S8-14 (CONTRACT §8 F9)
   expect(ui.document.getElementById(id)!.value).toBe("words");
   expect(next.props.dyn!.vars.spans.s1!.format).toBe("words");
   expect(ui.node.props.dyn!.vars.spans.s1!.format).toBe("as_is");

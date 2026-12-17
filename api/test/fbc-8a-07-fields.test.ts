@@ -241,6 +241,10 @@ describe("live visitor bytes", () => {
   });
 });
 
+// CR-S8-14 (CONTRACT §8 B1): Newsreader, Inter and Roboto Mono are served when a saved theme picks them, so the
+// current output adds their @font-face blocks; everything else is unchanged.
+const withoutServedFaces = (s: string): string => s.replace(/(?:@font-face\{font-family:'(?:Newsreader|Inter|Roboto Mono)';[^}]*\})+\n?/g, "");
+
 it("preserves saved record bytes apart from the active number's ink when field settings are absent or invalid", () => {
   const previous = reference("1647eddb"); // lane HEAD after L6b-02b
   const before = previous.tokens(previous.base, { theme_id: dark.id }, null, dark);
@@ -259,8 +263,8 @@ it("preserves saved record bytes apart from the active number's ink when field s
     expect(tokens.design.input.focusBorderColor).toBe(before.design.input.focusBorderColor);
     expect(JSON.stringify(tokens)).toBe(JSON.stringify(stripped));
     expect(JSON.stringify(tokens)).toBe(JSON.stringify(before));
-    expect(funnelChromeCss(tokens.design)).toBe(previous.css(before.design));
-    expect(funnelChromeCss(tokens.design, scope, { frameRegions: true })).toBe(expected);
+    expect(withoutServedFaces(funnelChromeCss(tokens.design))).toBe(previous.css(before.design));
+    expect(withoutServedFaces(funnelChromeCss(tokens.design, scope, { frameRegions: true }))).toBe(expected);
   }
 });
 
