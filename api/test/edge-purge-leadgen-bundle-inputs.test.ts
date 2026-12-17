@@ -159,7 +159,8 @@ it("a runtime-only auction PATCH preserves a binding version published during it
     }
     return stmt;
   });
-  expect(await write("PATCH", path, { floor_value: 15 })).toMatchObject({ carrier_normalization_version: 2, floor_value: 15 });
+  // #11: floor_value moved to the share; render_mode is still a runtime auction field.
+  expect(await write("PATCH", path, { render_mode: "progressive" })).toMatchObject({ carrier_normalization_version: 2, render_mode: "progressive" });
   expectChanges("leadgen.auction.update", { alpha: [live.publicId], beta: [live.publicId] });
 });
 

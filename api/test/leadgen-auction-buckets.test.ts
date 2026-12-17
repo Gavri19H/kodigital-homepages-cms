@@ -43,8 +43,15 @@ import {
 // A. Pure placement
 // ---------------------------------------------------------------------------
 
+// #11 (0097): every share carries its settings; placement never reads them.
+const SHARE_SETTINGS: AuctionShare["settings"] = {
+  timeout_ms: 2500, winner_logic: "highest_bid", floor_type: "percentage_of_max", floor_value: 10, floor_counts: "all",
+  mixed_payout_warn: 1, multi_offer: "disabled", surface_static_bid_offers: 1, show_at_most: 5, per_offer_at_most: 3,
+  backfill: "disabled", backfill_trigger: "on_slot_exhaustion", backfill_source_offer_id: null,
+};
+
 function share(id: number, pct: number, position = id): AuctionShare {
-  return { id, public_id: `lgas_${String(id).padStart(26, "0")}`, name: `Share ${id}`, share_pct: pct, position };
+  return { id, public_id: `lgas_${String(id).padStart(26, "0")}`, name: `Share ${id}`, share_pct: pct, position, settings: SHARE_SETTINGS };
 }
 
 function bucket(id: number, shares: AuctionShare[], opts: Partial<AuctionBucket> = {}): AuctionBucket {
@@ -399,6 +406,11 @@ interface BucketJson {
 // "Not qualified" (no conditions; hide Fundera and Fora).
 async function buildBusinessLoansBuckets(f: Fixture): Promise<{ qualified: BucketJson; notQualified: BucketJson }> {
   const a = f.auction.public_id;
+  // #11 (C2): the last Bucket catches everyone else, so the catch-all comes
+  // first; "Qualified" is then added above it.
+  const n = await api(f, "POST", `/auctions/${a}/buckets`, { name: "Not qualified", shares: [{ name: "Not qualified", share_pct: 100 }] });
+  expect(n.status, JSON.stringify(n.json)).toBe(201);
+  const notQualified = n.json as unknown as BucketJson;
   const q = await api(f, "POST", `/auctions/${a}/buckets`, {
     name: "Qualified",
     conditions_json: QUALIFIED,
@@ -409,9 +421,6 @@ async function buildBusinessLoansBuckets(f: Fixture): Promise<{ qualified: Bucke
   });
   expect(q.status, JSON.stringify(q.json)).toBe(201);
   const qualified = q.json as unknown as BucketJson;
-  const n = await api(f, "POST", `/auctions/${a}/buckets`, { name: "Not qualified", shares: [{ name: "Not qualified", share_pct: 100 }] });
-  expect(n.status, JSON.stringify(n.json)).toBe(201);
-  const notQualified = n.json as unknown as BucketJson;
   for (const [s, first] of [
     [qualified.shares[0]!, f.fundera],
     [qualified.shares[1]!, f.fora],
@@ -568,6 +577,8 @@ describeDb("F27 Admin API — Buckets and shares", () => {
   it("a Bucket's count restarts (revision + 1) when its conditions or shares change — not on a rename or turning it off", async () => {
     const f = seed();
     const a = f.auction.public_id;
+    // #11 (C2): the catch-all comes first (the last Bucket can't have conditions)
+    expect((await api(f, "POST", `/auctions/${a}/buckets`, { name: "Rest" })).status).toBe(201);
     const b = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "Q", conditions_json: QUALIFIED, shares: [{ name: "A", share_pct: 50 }, { name: "B", share_pct: 50 }] })).json as unknown as BucketJson;
     const [sa, sb] = b.shares as [BucketJson["shares"][0], BucketJson["shares"][0]];
     const patch = (body: unknown) => api(f, "PATCH", `/auctions/${a}/buckets/${b.public_id}`, body);
@@ -621,9 +632,12 @@ describeDb("F27 Admin API — Buckets and shares", () => {
       (await usage(offerId)).kinds.find((k) => k.kind === "auction_rules_targeting")?.count ?? 0;
     // Fora: hidden by a "Not qualified" rule and first in a "Qualified" waterfall.
     expect(await ruleRefs(f.fora.id)).toBe(1);
-    expect((await api(f, "DELETE", `/auctions/${a}/buckets/${notQualified.public_id}`)).status).toBe(200);
-    expect(await ruleRefs(f.fora.id)).toBe(1); // still in a live waterfall
     expect((await api(f, "DELETE", `/auctions/${a}/buckets/${qualified.public_id}`)).status).toBe(200);
+    expect(await ruleRefs(f.fora.id)).toBe(1); // still hidden in a live share
+    // #11 (C2): the last Bucket can't be removed, so a new catch-all takes its place first
+    const rest = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "Everyone else" })).json as unknown as BucketJson;
+    expect((await api(f, "PUT", `/auctions/${a}/buckets/order`, { order: [notQualified.public_id, rest.public_id] })).status).toBe(200);
+    expect((await api(f, "DELETE", `/auctions/${a}/buckets/${notQualified.public_id}`)).status).toBe(200);
     expect(await ruleRefs(f.fora.id)).toBe(0);
     // The rules themselves are untouched (soft delete; cache guard).
     expect((f.sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_rules").get() as { n: number }).n).toBe(4);
@@ -684,17 +698,17 @@ describeDb("F27 cache guard — a Bucket edit never wakes the cache safety net",
       await api(f, "POST", `/auctions/${a}/rules`, { rule_level: "offer", action: "exclude", target_offer_id: target.id });
     }
     const before = safetyNetSnapshot(f.sdb);
-    const one = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "One", conditions_json: QUALIFIED })).json as unknown as BucketJson;
+    // #11 (C2): the first Bucket is the catch-all (it stays last); "Two" goes above it
+    const one = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "One" })).json as unknown as BucketJson;
     expect(one.shares[0]!.rule_count).toBe(2); // the rules moved…
-    const two = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "Two" })).json as unknown as BucketJson;
-    await api(f, "PATCH", `/auctions/${a}/buckets/${one.public_id}`, {
+    const two = (await api(f, "POST", `/auctions/${a}/buckets`, { name: "Two", conditions_json: QUALIFIED })).json as unknown as BucketJson;
+    expect((await api(f, "PATCH", `/auctions/${a}/buckets/${two.public_id}`, {
       name: "Renamed",
       conditions_json: { groups: [] },
-      enabled: false,
-      shares: [{ public_id: one.shares[0]!.public_id, name: "A", share_pct: 60 }, { name: "B", share_pct: 40 }],
-    });
-    await api(f, "PUT", `/auctions/${a}/buckets/order`, { order: [two.public_id, one.public_id] });
-    await api(f, "DELETE", `/auctions/${a}/buckets/${two.public_id}`);
+      shares: [{ public_id: two.shares[0]!.public_id, name: "A", share_pct: 60 }, { name: "B", share_pct: 40 }],
+    })).status).toBe(200);
+    expect((await api(f, "PUT", `/auctions/${a}/buckets/order`, { order: [one.public_id, two.public_id] })).status).toBe(200);
+    expect((await api(f, "DELETE", `/auctions/${a}/buckets/${one.public_id}`)).status).toBe(200);
     expect(safetyNetSnapshot(f.sdb)).toEqual(before); // …and the safety net sees nothing
   });
 
@@ -775,7 +789,9 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
   it("no Bucket matched → the Auction with no rules (every Offer competes), logged as not matched and not counted", async () => {
     const f = seed();
     const { notQualified } = await buildBusinessLoansBuckets(f);
-    await api(f, "DELETE", `/auctions/${f.auction.public_id}/buckets/${notQualified.public_id}`);
+    // #11 (C2): the Admin can no longer remove the last Bucket; an older
+    // auction left without a catch-all is made directly.
+    f.sdb.prepare("UPDATE leadgen_auction_buckets SET deleted_at = unixepoch() WHERE public_id = ?").run(notQualified.public_id);
     const { reply, log } = await visit(f, "nobody", { a1: "no" });
     expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ matched: false, bucket_name: null, share_name: null });
     expect(shown(f, reply)).toEqual(["Fora", "Fundera", "Honest"]);

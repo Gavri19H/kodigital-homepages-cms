@@ -17,7 +17,9 @@ describe("X7 value text box classification", () => {
   it("classifies every catalogue text row exactly once", () => {
     const textRows = CATALOGUE.flatMap(entry => flat(entry.controls).filter(c => c.t === "text" || c.t === "area").map(c => c.id));
     expect(rows.map(row => row.control).sort()).toEqual([...textRows].sort());
-    expect(rows.length).toBe(537);
+    // #11: the split's Card look loses Headline, Subheadline, Logo link and Small print, and the rule form swaps
+    // Card match (raw data) for Companies (a screen field, no + Value): 537 - 4.
+    expect(rows.length).toBe(533);
     expect(rows.every(row => ["value", "internal", "screen", "attribute"].includes(row.class.kind))).toBe(true);
   });
 

@@ -356,7 +356,8 @@ describe.skipIf(!hasSnapshot)("fn-routing › Redirect and eligibility follows t
     }) as { m08: { followLinks(): Promise<unknown> } };
     await inspector.m08.followLinks();
     await settle();
-    const href = "/admin/leadgen/auction/" + auction.public_id + "/edit?tab=rules";
+    // #11: the split editor has no Rules tab; the funnel's redirect and eligibility rules are their own screen.
+    const href = "/admin/leadgen/auction/" + auction.public_id + "/edit?tab=rules&screen=scr-funnel-offer-rules";
     for (const id of redirectIds) {
       for (const a of document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("a[data-insp-follow]")) {
         expect(a.getAttribute("href"), id).toBe(href);

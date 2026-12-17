@@ -169,11 +169,11 @@
   },
   "POST /api/admin/leadgen/auctions": {
     "effect": "none",
-    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:547)."
+    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:649)."
   },
   "DELETE /api/admin/leadgen/auctions/:id": {
     "effect": "none",
-    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:740, src/admin/leadgen/auctions-handlers.ts:800)."
+    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:934, src/admin/leadgen/auctions-handlers.ts:994)."
   },
   "PATCH /api/admin/leadgen/auctions/:id": {
     "effect": "purges",
@@ -182,7 +182,7 @@
   },
   "PUT /api/admin/leadgen/auctions/:id/banner": {
     "effect": "none",
-    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:1968)."
+    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:2229)."
   },
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
@@ -191,35 +191,35 @@
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
-    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:1781)."
+    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2039)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:1877)."
+    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:2135)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:1854)."
+    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2112)."
   },
   "POST /api/admin/leadgen/auctions/:id/buckets": {
     "effect": "none",
-    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:456)."
+    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:559)."
   },
   "PUT /api/admin/leadgen/auctions/:id/buckets/order": {
     "effect": "none",
-    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:627)."
+    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:755)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:587)."
+    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:708)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:651)."
+    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:788)."
   },
   "POST /api/admin/leadgen/auctions/:id/simulate": {
     "effect": "none",
-    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2309)."
+    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2570)."
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
@@ -312,7 +312,7 @@
   },
   "POST /api/admin/leadgen/offers": {
     "effect": "none",
-    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:993)."
+    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:1005)."
   },
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
@@ -322,7 +322,7 @@
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1554, src/admin/leadgen/offers-handlers.ts:1584)."
+    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1566, src/admin/leadgen/offers-handlers.ts:1596)."
   },
   "POST /api/admin/leadgen/offers/:id/creative-preview": {
     "effect": "none",
@@ -330,15 +330,15 @@
   },
   "POST /api/admin/leadgen/offers/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2275)."
+    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2290)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3021, src/public/leadgen/config-dto.ts:919)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3042, src/public/leadgen/config-dto.ts:919)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
-    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3070)."
+    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3091)."
   },
   "POST /api/admin/leadgen/offers/:id/payload/sample-answers": {
     "effect": "none",

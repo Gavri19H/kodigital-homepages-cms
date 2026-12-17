@@ -175,6 +175,28 @@ export function trafficField(leaf: string, path: string, before: Data): [string,
     before.offers = [{ offer_placement_id: a!.placement, static_order: 0 }];
     return ["offers.0.static_bid_override", 5];
   }
+  // #11: the share page's settings (saved on the "Everyone else" share, read back as its settings).
+  if (path === "shares") {
+    before.share_settings = true;
+    const share: Record<string, [string, unknown]> = {
+      "wait-for-partners-at-most": ["timeout_ms", 20], winner: ["winner_logic", "average_bid"],
+      "lowest-accepted-bid": ["floor_type", "absolute_bid"], "lowest-accepted-bid-value": ["floor_value", 0.07],
+      "lowest-accepted-bid-counts": ["floor_counts", "bidding"], "warn-when-offers-are-paid-differently": ["mixed_payout_warn", 0],
+      show: ["multi_offer", "disabled"], "include-fixed-price-offers": ["surface_static_bid_offers", 1],
+      "show-at-most": ["show_at_most", 2], "from-one-offer-at-most": ["per_offer_at_most", 1],
+      "fill-empty-slots": ["backfill", "enabled"], "fill-them": ["backfill_trigger", "on_click"],
+      "fill-from-offer": ["backfill_source_offer_id", a!.id],
+    };
+    // The block owns "shares", so the setting is written under shares.settings.
+    const settings: Data = {};
+    if (leaf === "fill-them" || leaf === "fill-from-offer") settings.backfill = "enabled";
+    if (leaf === "lowest-accepted-bid") settings.floor_value = 0.07;
+    if (leaf === "show") settings.multi_offer = "enabled";
+    if (leaf === "include-fixed-price-offers") settings.surface_static_bid_offers = 0;
+    before.shares = { settings };
+    const [key, value] = share[leaf] ?? share.winner!;
+    return ["shares.settings." + key, value];
+  }
   if (path === "name") {
     Object.assign(before, { name: "Group", shares: [{ name: "First", share_pct: 100 }] });
     if (leaf === "bucket-name") return ["name", "Eligible"];
@@ -182,30 +204,32 @@ export function trafficField(leaf: string, path: string, before: Data): [string,
     return ["shares", [{ name: "First", share_pct: 40 }, { name: "Second", share_pct: 60 }]];
   }
   Object.assign(before, { rule_level: "offer", target_offer_id: a!.id, action: "exclude", conditions_json: { groups: [] } });
-  if (leaf === "applies-to" || leaf === "card-match-raw-data") {
+  // #11: Companies rules (Applies to › Companies): Hide or Show only, From offer, If none of them is there.
+  if (["applies-to", "companies", "from-offer", "if-none-of-them-is-there"].includes(leaf)) {
     delete before.target_offer_id;
+    before.carrier_match_json = { carrier_keys: [leaf === "companies" ? "sample" : "demo"] };
     if (leaf === "applies-to") return ["rule_level", "carrier"];
     before.rule_level = "carrier";
-    before.action = "block_list";
-    return ["carrier_match_json", { carrier_keys: ["demo"] }];
+    if (leaf === "companies") return ["carrier_match_json", { carrier_keys: ["demo"] }];
+    if (leaf === "from-offer") return ["target_offer_id", b!.id];
+    // "If none of them is there": Show nothing (strict, the default) → Show the others.
+    Object.assign(before, { action: "include_only", strictly_override: true });
+    return ["strictly_override", false];
   }
   if (leaf === "offers-in-the-group") {
     delete before.target_offer_id;
     Object.assign(before, { rule_level: "tier", action: "include_only" });
     return ["tier_offer_ids", [a!.id, b!.id]];
   }
-  if (leaf === "waterfall-steps" || leaf === "share-of-visitors") {
+  if (leaf === "waterfall-steps") {
     delete before.target_offer_id;
     before.action = "waterfall";
-    const tiers = [{ offer_ids: [a!.id] }, { offer_ids: [b!.id] }];
-    if (leaf === "waterfall-steps") { before.traffic_share_pct = 60; return ["tiers", tiers]; }
-    before.tiers = tiers;
-    return ["traffic_share_pct", 60];
+    return ["tiers", [{ offer_ids: [a!.id] }, { offer_ids: [b!.id] }]];
   }
   if (leaf === "then") return ["action", "include_only"];
   if (leaf === "offer") return ["target_offer_id", b!.id];
   if (leaf === "order") return ["priority", 57];
-  if (leaf === "wins-over-other-rules") return ["strictly_override", true];
+  if (leaf === "overrides-other-rules") return ["strictly_override", true];
   if (leaf === "on") return ["enabled", false];
   if (leaf === "values-for-in-list") return ["conditions_json", { groups: [{ field: "state", op: "in", values: ["CA", "UT"] }] }];
   if (leaf === "from-to-for-between") return ["conditions_json", { groups: [{ field: "age", op: "range", from: 20, to: 35 }] }];

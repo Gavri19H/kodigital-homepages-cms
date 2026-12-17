@@ -202,8 +202,8 @@ function fields(id: string, b: WidgetBinding, before: Data): [string, unknown] |
         autocomplete: leaf.includes("suggest") }, ...(leaf.includes("fill-") && { fills: { city: "shipping_city" } }) }];
     case "checkout": return checkoutField(leaf, before);
     case "r6-p17":
-      if (b.owner === "offer-banner") return [path, path === "mode" ? "manual" : path.endsWith("logo") ?
-        "https://example.org/logo.webp" : "New banner text"];
+      // #11: "Cards made" (by hand) is gone, so no card-look edit sends mode=manual.
+      if (b.owner === "offer-banner") return [path, path.endsWith("logo") ? "https://example.org/logo.webp" : "New banner text"];
       return;
     case "flow-screen": {
       const values: Data = {

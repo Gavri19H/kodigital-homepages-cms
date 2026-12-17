@@ -131,13 +131,14 @@ export async function openCatalogue() {
         ] } }),
       };
       case "theme": return structuredClone(savedThemeSample);
-      case "traffic-split": return ["name", "offers", "rule_level", "field_map_json"].includes(path) ? { targets } : {};
+      // #11: "shares" is the share page's settings, saved on the "Everyone else" share.
+      case "traffic-split": return ["name", "offers", "rule_level", "field_map_json", "shares"].includes(path) ? { targets } : {};
       case "lead-offer": return path === "cap_fallback_offer_id" ? { fallback: offer.id } : {};
       case "product-offer": return { ...structuredClone(productOfferSample),
         ...(path === "payment_settings.fallback_offer_id" && { fallback: (db.prepare(
           "SELECT public_id FROM leadgen_dyn_product_offers WHERE id=3").get() as Data).public_id }) };
-      case "offer-banner": return { mode: path === "mode" ? "automatic" : "manual", field_map_json: {},
-        ...(path === "mode" && { banner_config_json: { headline: "Manual offer" } }) };
+      // #11: cards are always made from each offer's own card ("By hand" is refused).
+      case "offer-banner": return { mode: "automatic", field_map_json: {} };
       case "quote-area:flow": return { v: 1 };
       case "quote-area:progress": return path === "fill.fills" ? {} : {
         sections: { segments: [{ label: "Intro", screens: ["lgs_01M99E1RJ2A2A406MGG7TPTZ4Z"] }],
@@ -217,9 +218,18 @@ export async function openCatalogue() {
       }
       await request("PUT", split + "/offers", { offers: change.offers ?? targets.map((t: Data) => ({ offer_placement_id: t.placement })) });
       if (change.offers) return { offers: (await request("GET", split + "/offers")).items };
+      // #11: every split ends with "Everyone else"; its share holds the share settings and the rules.
+      const everyone = async () => (await request("GET", split + "/buckets")).items.find((b: Data) => b.name === "Everyone else");
+      const bucket = await everyone();
+      const share = bucket.shares[0];
+      if (change.share_settings) {
+        await request("PATCH", split + "/buckets/" + bucket.public_id, { shares: [{
+          public_id: share.public_id, name: share.name, share_pct: share.share_pct, settings: { ...share.settings, ...change.shares.settings } }] });
+        return { shares: { settings: (await everyone()).shares[0].settings } };
+      }
       const url = split + (change.shares ? "/buckets" : "/rules");
-      const inserted = await request("POST", url, change);
-      const result = await request("GET", url);
+      const inserted = await request("POST", url, change.shares ? change : { ...change, share_id: share.public_id });
+      const result = await request("GET", change.shares ? url : url + "?share=" + share.public_id);
       const found = (result.items ?? result.buckets ?? result.rules).find((r: Data) => r.public_id === inserted.public_id);
       if (found.rule_level === "tier") found.tier_offer_ids = found.tiers[0].offer_ids;
       if (found.shares) found.shares = found.shares.map(({ name, share_pct }: Data) => ({ name, share_pct }));

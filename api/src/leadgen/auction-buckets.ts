@@ -11,8 +11,26 @@
 // The conditions use the one §21.4 evaluator (`conditionsMatch`), so a Bucket
 // and a rule can never disagree on what an answer means.
 
-import type { LeadgenRuleConditions } from "../admin/leadgen/db-types";
+import type { LeadgenAuctionRow, LeadgenRuleConditions } from "../admin/leadgen/db-types";
 import { conditionsMatch, trafficBucket, trafficShareBp } from "./auction-rules";
+
+// #11: who wins and how many cards show, per share (migration 0097). The one
+// definition every layer uses. In both counters 0 means "No limit".
+export interface AuctionShareSettings {
+  timeout_ms: number;
+  winner_logic: LeadgenAuctionRow["winner_logic"];
+  floor_type: LeadgenAuctionRow["floor_type"];
+  floor_value: number;
+  floor_counts: "all" | "bidding";
+  mixed_payout_warn: 0 | 1;
+  multi_offer: LeadgenAuctionRow["multi_offer"];
+  surface_static_bid_offers: 0 | 1;
+  show_at_most: number;
+  per_offer_at_most: number;
+  backfill: LeadgenAuctionRow["backfill"];
+  backfill_trigger: LeadgenAuctionRow["backfill_trigger"] | "on_nothing_left";
+  backfill_source_offer_id: number | null;
+}
 
 export interface AuctionShare {
   id: number;
@@ -20,6 +38,7 @@ export interface AuctionShare {
   name: string;
   share_pct: number;
   position: number;
+  settings: AuctionShareSettings;
 }
 
 export interface AuctionBucket {

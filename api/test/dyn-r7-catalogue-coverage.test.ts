@@ -141,10 +141,11 @@ async function privacy(db: Store, test: Scenario) {
   return "enrichTrackEvents hashed and unmarked";
 }
 
-it("keeps a distinct, bound control for each of the 349 catalogue cases", () => {
+// #11: the split's Type (List › New split and Settings) is gone; its rules and fill settings moved under Who goes where.
+it("keeps a distinct, bound control for each of the 347 catalogue cases", () => {
   const ids = [...cases.runtime, ...cases.storage, ...cases.widgets];
-  expect([cases.runtime.length, cases.storage.length, cases.widgets.length]).toEqual([72, 65, 212]);
-  expect(new Set(ids).size).toBe(349);
+  expect([cases.runtime.length, cases.storage.length, cases.widgets.length]).toEqual([72, 63, 212]);
+  expect(new Set(ids).size).toBe(347);
   const defined = new Set(controls.map(c => c.id));
   expect(ids.filter(id => !defined.has(id))).toEqual([]);
   for (const id of cases.widgets) expect(widgets.get(id)?.covers, id).toContain(id);

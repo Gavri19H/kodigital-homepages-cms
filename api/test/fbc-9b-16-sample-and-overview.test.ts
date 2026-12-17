@@ -78,7 +78,7 @@ it("lists lead and product splits, preserves comparison values and links to the 
     { field: "old_band", op: "not_in", values: [0, "0"] },
     { field: "old_range", op: "range", from: 0, to: 5000 },
   ], false);
-  await createBucket(lead, "Everyone else", []);
+  // #11 (C2): the auction came with "Everyone else" (always last); new Buckets go above it.
   const deleted = await createBucket(lead, "Removed", []);
   await save("DELETE", `/auctions/${lead.public_id}/buckets/${deleted.public_id}`, 200);
 
@@ -124,7 +124,8 @@ it("lists lead and product splits, preserves comparison values and links to the 
       links: { split: leadEditor, funnel_rules: rules, offers: [{ name: "Business lender", href: offerEditor }] },
     },
     {
-      auction_public_id: product.public_id, name: "Checkout", kind: "product", buckets: [],
+      // #11 (C2): every new auction comes with "Everyone else", as migration 0097 gives every auction
+      auction_public_id: product.public_id, name: "Checkout", kind: "product", buckets: [{ name: "Everyone else", fields: [] }],
       links: { split: productEditor, funnel_rules: `/admin/leadgen/auction/${product.public_id}/edit?tab=rules`, offers: [] },
     },
   ] });
@@ -149,7 +150,7 @@ it("names each corrupt bucket, skips the whole row and keeps the original bucket
     skipped.push(bucket.public_id);
   }
   await createBucket(auction, "Eligible", [{ field: "device", op: "eq", value: "mobile" }]);
-  await createBucket(auction, "Catch-all", []);
+  // #11 (C2): the catch-all is the auction's own "Everyone else" (always last).
 
   sqlite.prepare("PRAGMA query_only = ON").run();
   const bucketUrl = api + `/auctions/${auction.public_id}/buckets`;
@@ -165,7 +166,7 @@ it("names each corrupt bucket, skips the whole row and keeps the original bucket
     auction_public_id: auction.public_id, name: "Applications", kind: "lead",
     buckets: [
       { name: "Eligible", fields: [{ field: "device", label: "Device", op: "eq", values: ["mobile"] }] },
-      { name: "Catch-all", fields: [] },
+      { name: "Everyone else", fields: [] },
     ],
     links: { split: editor, funnel_rules: editor + "?tab=rules", offers: [] },
   }] });

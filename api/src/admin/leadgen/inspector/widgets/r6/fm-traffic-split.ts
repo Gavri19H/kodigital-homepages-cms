@@ -19,6 +19,7 @@ export const TRAFFIC_SPLIT_ACTIONS = {
   search: "lg-a-offer-search-btn",
   offers: "auction-offer-buttons",
   bucket: "auction-bucket-buttons",
+  share: "auction-share-buttons",
   rule: "auction-rule-buttons",
   condition: "auction-condition-buttons",
   simulate: "lg-a-simulate",
@@ -118,6 +119,7 @@ export const trafficSplitActionsScript = String.raw`
     var form = document.getElementById('lg-bk-form');
     return tsForm(ctx, form && !form.hidden ? '#lg-bk-save' : null, 'rules');
   });
+  if (!tsNative) inspector.action('auction-share-buttons', function (ctx) { return tsForm(ctx, '#lg-s-save', 'rules'); });
   if (!tsNative) inspector.action('auction-rule-buttons', function (ctx) {
     if (tsCaption(ctx) === 'Cancel') return tsCancel(ctx, '#lg-a-rule-cancel');
     return tsForm(ctx, '#lg-a-rule-add', 'rules');

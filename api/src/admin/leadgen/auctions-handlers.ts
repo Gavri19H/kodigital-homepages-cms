@@ -37,6 +37,7 @@ import { readAnswerBindings } from "../../leadgen/answer-bindings";
 import { buildLeadgenRuntimeContext } from "../../leadgen/runtime-context";
 import { validateBannerFieldMap } from "../../public/leadgen/designs/banner-default/styles";
 import { loadAuctionBundle, runAuction } from "../../public/leadgen/auction/engine";
+import type { AuctionShareSettings } from "../../leadgen/auction-buckets";
 import { isSendOnlyOffer, sendOnlyReasonLabel } from "../../leadgen/send-only";
 import type { FunnelAssignment, ResolvedActivatedFunnel } from "../../public/leadgen/resolver";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
@@ -50,6 +51,7 @@ import {
   parseJsonColumn,
   parsePaging,
   readJsonBody,
+  recomputeAuctionTypes,
   type AdminContext,
 } from "./offers-handlers";
 import type {
@@ -266,13 +268,9 @@ interface AuctionSettings {
 // Merge the §18.1 settings over a baseline (create → DDL defaults; patch →
 // the existing row). Every provided field is validated against the DDL CHECK
 // (enums) / grammar (numerics with `??` defaults, never `||`, so 0 is honored).
-function buildAuctionSettings(
-  body: Record<string, unknown>,
-  base: AuctionSettings,
-): { errors: FieldErrors; value: AuctionSettings } {
-  const errors: FieldErrors = {};
-  const v: AuctionSettings = { ...base };
-
+// The enum / integer / toggle readers both setting validators use (the
+// auction's §18.1 settings and, #11, a Bucket share's settings).
+function settingReaders(body: Record<string, unknown>, errors: FieldErrors) {
   const enumField = <T extends string>(
     key: string,
     allowed: readonly T[],
@@ -303,6 +301,16 @@ function buildAuctionSettings(
     if (t === null) errors[key] = `${key} must be a boolean`;
     else assign(t ? 1 : 0);
   };
+  return { enumField, intField, toggleField };
+}
+
+function buildAuctionSettings(
+  body: Record<string, unknown>,
+  base: AuctionSettings,
+): { errors: FieldErrors; value: AuctionSettings } {
+  const errors: FieldErrors = {};
+  const v: AuctionSettings = { ...base };
+  const { enumField, intField, toggleField } = settingReaders(body, errors);
 
   enumField("auction_type", AUCTION_TYPES, (val) => (v.auction_type = val));
   enumField("winner_logic", WINNER_LOGICS, (val) => (v.winner_logic = val));
@@ -378,6 +386,98 @@ const DEFAULT_SETTINGS: AuctionSettings = {
 
 export { asIntId, buildAuctionSettings, DEFAULT_SETTINGS, trimmedString };
 
+// #11 (K8): a new Bucket's first share runs as a new auction did: the create
+// defaults above. In both counters 0 means "No limit".
+export function defaultShareSettings(): AuctionShareSettings {
+  const d = DEFAULT_SETTINGS;
+  return {
+    timeout_ms: d.timeout_ms,
+    winner_logic: d.winner_logic,
+    floor_type: d.floor_type,
+    floor_value: d.floor_value,
+    floor_counts: "all",
+    mixed_payout_warn: d.mixed_payout_warn ? 1 : 0,
+    multi_offer: d.multi_offer,
+    surface_static_bid_offers: d.surface_static_bid_offers ? 1 : 0,
+    show_at_most: Math.min(d.banner_slots_count, d.max_total_carriers),
+    per_offer_at_most: d.max_carriers_per_offer,
+    backfill: d.backfill,
+    backfill_trigger: d.backfill_trigger,
+    backfill_source_offer_id: d.backfill_source_offer_id,
+  };
+}
+
+export const SHARE_SETTING_KEYS = [
+  "timeout_ms", "winner_logic", "floor_type", "floor_value", "floor_counts", "mixed_payout_warn", "multi_offer",
+  "surface_static_bid_offers", "show_at_most", "per_offer_at_most", "backfill", "backfill_trigger", "backfill_source_offer_id",
+] as const satisfies readonly (keyof AuctionShareSettings)[];
+
+const FLOOR_COUNTS = ["all", "bidding"] as const satisfies readonly AuctionShareSettings["floor_counts"][];
+const SHARE_BACKFILL_TRIGGERS = [...BACKFILL_TRIGGERS, "on_nothing_left"] as const satisfies readonly AuctionShareSettings["backfill_trigger"][];
+export const FILL_NEEDS_A_NUMBER = "Fill needs a number in Show at most.";
+
+// #11 (C1): a share's settings, merged over `base`, with the auction
+// validator's allowed values plus floor_counts and on_nothing_left. Keys are
+// the column names; unknown keys are ignored.
+export function buildShareSettings(
+  raw: unknown,
+  base: AuctionShareSettings,
+): { errors: FieldErrors; value: AuctionShareSettings } {
+  const errors: FieldErrors = {};
+  const v: AuctionShareSettings = { ...base };
+  if (raw === undefined || raw === null) return { errors, value: v };
+  if (!isRecord(raw)) return { errors: { settings: "settings must be an object" }, value: v };
+  const { enumField, intField, toggleField } = settingReaders(raw, errors);
+  enumField("winner_logic", WINNER_LOGICS, (val) => (v.winner_logic = val));
+  enumField("floor_type", FLOOR_TYPES, (val) => (v.floor_type = val));
+  enumField("floor_counts", FLOOR_COUNTS, (val) => (v.floor_counts = val));
+  enumField("multi_offer", MULTI_OFFER_MODES, (val) => (v.multi_offer = val));
+  enumField("backfill", BACKFILL_MODES, (val) => (v.backfill = val));
+  enumField("backfill_trigger", SHARE_BACKFILL_TRIGGERS, (val) => (v.backfill_trigger = val));
+  intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
+  intField("show_at_most", (n) => (v.show_at_most = n), 0);
+  intField("per_offer_at_most", (n) => (v.per_offer_at_most = n), 0);
+  toggleField("mixed_payout_warn", (n) => (v.mixed_payout_warn = n === 1 ? 1 : 0));
+  toggleField("surface_static_bid_offers", (n) => (v.surface_static_bid_offers = n === 1 ? 1 : 0));
+  if (raw["floor_value"] !== undefined) {
+    const n = asFiniteNumber(raw["floor_value"]);
+    if (n === INVALID || n < 0) errors["floor_value"] = "floor_value must be a non-negative number";
+    else v.floor_value = n;
+  }
+  if (raw["backfill_source_offer_id"] !== undefined) {
+    const parsed = asIntId(raw["backfill_source_offer_id"]);
+    if (parsed === INVALID) errors["backfill_source_offer_id"] = "backfill_source_offer_id must be an integer id";
+    else v.backfill_source_offer_id = parsed;
+  }
+  if (errors["show_at_most"] === undefined && v.backfill !== "disabled" && v.show_at_most === 0 && v.backfill_trigger !== "on_nothing_left") {
+    errors["show_at_most"] = FILL_NEEDS_A_NUMBER;
+  }
+  return { errors, value: v };
+}
+
+// One share row's INSERT with every setting (#11, 0097). The share's Bucket is
+// given by its row id, or by its public id when it is inserted in the same batch.
+export function insertShareStatement(
+  db: D1Database,
+  share: { public_id: string; name: string; share_pct: number; position: number; settings: AuctionShareSettings },
+  bucket: { id: number } | { public_id: string },
+  now: number,
+): D1PreparedStatement {
+  const columns = SHARE_SETTING_KEYS.join(", ");
+  const marks = SHARE_SETTING_KEYS.map(() => "?").join(", ");
+  const values = SHARE_SETTING_KEYS.map((k) => share.settings[k]);
+  return "id" in bucket
+    ? db
+        .prepare(`INSERT INTO leadgen_auction_bucket_shares (public_id, bucket_id, name, share_pct, position, created_at, ${columns}) VALUES (?, ?, ?, ?, ?, ?, ${marks})`)
+        .bind(share.public_id, bucket.id, share.name, share.share_pct, share.position, now, ...values)
+    : db
+        .prepare(
+          `INSERT INTO leadgen_auction_bucket_shares (public_id, bucket_id, name, share_pct, position, created_at, ${columns})
+           SELECT ?, id, ?, ?, ?, ?, ${marks} FROM leadgen_auction_buckets WHERE public_id = ?`,
+        )
+        .bind(share.public_id, share.name, share.share_pct, share.position, now, ...values, bucket.public_id);
+}
+
 function rowToSettings(row: LeadgenAuctionRow): AuctionSettings {
   return {
     auction_type: row.auction_type,
@@ -406,7 +506,7 @@ function rowToSettings(row: LeadgenAuctionRow): AuctionSettings {
 
 // FK existence for the optional attribution + backfill-source references — a
 // clean 400 rather than a D1 constraint 500 on a dangling id.
-async function checkFkExists(db: D1Database, table: string, id: number): Promise<boolean> {
+export async function checkFkExists(db: D1Database, table: string, id: number): Promise<boolean> {
   const row = await db.prepare(`SELECT id FROM ${table} WHERE id = ? LIMIT 1`).bind(id).first<{ id: number }>();
   return row !== null;
 }
@@ -503,6 +603,8 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
+  // #11 (C3, #283 review 11): the moved settings are ignored on create exactly as on save.
+  stripMovedAuctionFields(body);
   const errors: FieldErrors = {};
   const auctionName = trimmedString(body["auction_name"]);
   if (auctionName === null) errors["auction_name"] = "auction_name is required";
@@ -568,7 +670,38 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
 
   const row = await c.env.DB.prepare("SELECT * FROM leadgen_auctions WHERE public_id = ? LIMIT 1").bind(publicId).first<LeadgenAuctionRow>();
   if (!row) return c.json({ error: "Insert failed" }, 500);
+  await createEveryoneElse(c.env.DB, row.id);
   return c.json(auctionRowToApi(row), 201);
+}
+
+// #11 (C2): every auction ends with "Everyone else" (no conditions, on) and
+// its one share "Everyone" at 100% with the create defaults, the shape
+// migration 0097 gives the auctions that had no Bucket. Best effort: if it
+// fails (a database before 0097), the auction is still created as before and
+// runs with no Bucket, as every auction did before Buckets.
+async function createEveryoneElse(db: D1Database, auctionId: number): Promise<void> {
+  const bucketPublicId = mintPublicId("auction_bucket");
+  const none: LeadgenRuleConditions = { groups: [] };
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO leadgen_auction_buckets
+             (public_id, auction_id, name, conditions_json, conditions_hash, position, enabled, revision, created_at, updated_at)
+           VALUES (?, ?, 'Everyone else', ?, ?, 1, 1, 1, ?, ?)`,
+        )
+        .bind(bucketPublicId, auctionId, JSON.stringify(none), conditionsHash(none), now, now),
+      insertShareStatement(
+        db,
+        { public_id: mintPublicId("auction_share"), name: "Everyone", share_pct: 100, position: 1, settings: defaultShareSettings() },
+        { public_id: bucketPublicId },
+        now,
+      ),
+    ]);
+  } catch (err) {
+    console.log(JSON.stringify({ event: "leadgen_auction_everyone_else_skipped", auction_id: auctionId, error: String(err) }));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -592,7 +725,21 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
+  // #11 (C3): who wins and how many cards show moved to the Bucket shares, and
+  // the auction type is worked out from the offers (K2). An older client may
+  // still send them: they are ignored, and a body with nothing else writes
+  // nothing (not even updated_at).
+  stripMovedAuctionFields(body);
+  if (Object.keys(body).length === 0) return c.json(auctionRowToApi(row));
+
   const errors: FieldErrors = {};
+
+  let clickBehavior: LeadgenAuctionRow["click_behavior"] | undefined;
+  if (body["click_behavior"] !== undefined) {
+    const raw = body["click_behavior"];
+    if (raw !== "keep" && raw !== "new_tab_hide") errors["click_behavior"] = "click_behavior must be one of keep|new_tab_hide";
+    else clickBehavior = raw;
+  }
 
   let auctionName = row.auction_name;
   if (body["auction_name"] !== undefined) {
@@ -651,6 +798,12 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
   if (value.backfill_source_offer_id !== null && value.backfill_source_offer_id !== row.backfill_source_offer_id && !(await checkFkExists(c.env.DB, "leadgen_offers", value.backfill_source_offer_id))) {
     return c.json({ error: "Validation failed", fields: { backfill_source_offer_id: `offer ${value.backfill_source_offer_id} does not exist` } }, 400);
   }
+  // An unchanged choice (the Settings form always sends it) is not written.
+  if (clickBehavior !== undefined && clickBehavior === (row.click_behavior ?? "keep")) clickBehavior = undefined;
+  if (clickBehavior !== undefined) {
+    const clickError = await clickBehaviorError(c.env.DB, row.id, clickBehavior);
+    if (clickError !== null) return c.json({ error: clickError, fields: { click_behavior: clickError } }, 400);
+  }
 
   const bindingVersion = body["carrier_normalization_version"] === undefined ? null : value.carrier_normalization_version;
   const update = c.env.DB.prepare(
@@ -659,7 +812,7 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
        winner_logic = ?, floor_type = ?, floor_value = ?, mixed_payout_warn = ?, multi_offer = ?, surface_static_bid_offers = ?,
        banner_slots_count = ?, max_carriers_per_offer = ?, max_total_carriers = ?, render_mode = ?, backfill = ?,
        backfill_source_offer_id = ?, backfill_trigger = ?, remove_clicked_offers = ?, removal_scope = ?, timeout_ms = ?,
-       carrier_normalization_version = COALESCE(?, carrier_normalization_version), banner_config_json = ?, status = ?, ${cardSettings === undefined ? "" : "dyn_settings_json = ?, "}updated_at = unixepoch()
+       carrier_normalization_version = COALESCE(?, carrier_normalization_version), banner_config_json = ?, status = ?, ${cardSettings === undefined ? "" : "dyn_settings_json = ?, "}${clickBehavior === undefined ? "" : "click_behavior = ?, "}updated_at = unixepoch()
      WHERE id = ?`,
   )
     .bind(
@@ -667,7 +820,8 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
       value.winner_logic, value.floor_type, value.floor_value, value.mixed_payout_warn, value.multi_offer, value.surface_static_bid_offers,
       value.banner_slots_count, value.max_carriers_per_offer, value.max_total_carriers, value.render_mode, value.backfill,
       value.backfill_source_offer_id, value.backfill_trigger, value.remove_clicked_offers, value.removal_scope, value.timeout_ms,
-      bindingVersion, value.banner_config_json, value.status, ...(cardSettings === undefined ? [] : [cardSettings]), row.id,
+      bindingVersion, value.banner_config_json, value.status, ...(cardSettings === undefined ? [] : [cardSettings]),
+      ...(clickBehavior === undefined ? [] : [clickBehavior]), row.id,
     );
   if (bindingVersion === null) {
     await update.run();
@@ -684,6 +838,46 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_auctions WHERE id = ? LIMIT 1").bind(row.id).first<LeadgenAuctionRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
   return c.json(auctionRowToApi(updated));
+}
+
+// #11 (C3): the settings that moved to the Bucket shares (and the derived
+// auction type, K2). POST and PATCH /auctions ignore them (stripMovedAuctionFields).
+const MOVED_AUCTION_FIELDS = [
+  "auction_type", "winner_logic", "floor_type", "floor_value", "floor_counts", "mixed_payout_warn", "multi_offer",
+  "surface_static_bid_offers", "banner_slots_count", "max_carriers_per_offer", "max_total_carriers", "timeout_ms",
+  "backfill", "backfill_trigger", "backfill_source_offer_id", "remove_clicked_offers", "removal_scope",
+] as const;
+
+function stripMovedAuctionFields(body: Record<string, unknown>): void {
+  for (const key of MOVED_AUCTION_FIELDS) delete body[key];
+}
+
+export const CLICK_HIDE_REDIRECT_ERROR = 'Not allowed with an "After the offer is shown" redirect rule.';
+export const NOTHING_LEFT_NEEDS_CLICK_HIDE =
+  '"When nothing else is left" works only with "Open the partner in a new tab and hide that card".';
+
+// K4: "Open in a new tab and hide" can't run with an "After the offer is shown"
+// redirect rule on a funnel variant using this auction. K11: going back to
+// "Keep the page as it is" while a share fills "When nothing else is left".
+async function clickBehaviorError(db: D1Database, auctionId: number, next: LeadgenAuctionRow["click_behavior"]): Promise<string | null> {
+  if (next === "new_tab_hide") {
+    const rule = await db
+      .prepare(
+        `SELECT 1 AS x FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id
+          WHERE v.auction_id = ? AND r.rule_type = 'redirect_direct_offer' AND r.redirect_show_seconds IS NOT NULL LIMIT 1`,
+      )
+      .bind(auctionId)
+      .first<{ x: number }>();
+    return rule ? CLICK_HIDE_REDIRECT_ERROR : null;
+  }
+  const share = await db
+    .prepare(
+      `SELECT 1 AS x FROM leadgen_auction_bucket_shares s JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
+        WHERE b.auction_id = ? AND b.deleted_at IS NULL AND s.deleted_at IS NULL AND s.backfill_trigger = 'on_nothing_left' LIMIT 1`,
+    )
+    .bind(auctionId)
+    .first<{ x: number }>();
+  return share ? NOTHING_LEFT_NEEDS_CLICK_HIDE : null;
 }
 
 // Round-4 D-8 (lifecycle parity, row R4-38): an Auction is "in use" when any
@@ -1131,6 +1325,8 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
       ).bind(auction.id, p.offer_placement_id, p.offer_id, p.static_order, p.static_bid_override, p.enabled),
     );
   }
+  // #11 (K2): the stored type follows the new offer list, in the same batch.
+  statements.push(recomputeAuctionTypes(c.env.DB, "id = ?", auction.id));
   // Compare membership in the replace transaction. Bids, ordering and
   // replacing one tracking offer with another leave the cached script intact.
   const enabledOffers = parsed.filter(p => p.enabled).map(p => p.offer_id);
@@ -1305,7 +1501,9 @@ function detectRuleConflicts(rules: readonly RuleForConflict[]): { hard: Conflic
       const sameSubject =
         a.rule_level === "offer"
           ? a.target_offer_id !== null && a.target_offer_id === b.target_offer_id
-          : carrierSubject(a.carrier_match) === carrierSubject(b.carrier_match);
+          : // #11 company rules may name one offer; "any offer" (null) overlaps every offer (#283 review 10).
+            (a.target_offer_id === null || b.target_offer_id === null || a.target_offer_id === b.target_offer_id) &&
+            carrierSubject(a.carrier_match) === carrierSubject(b.carrier_match);
       if (!sameSubject) continue;
       const pair: ConflictPair = {
         rule_a: a.key,
@@ -1397,7 +1595,7 @@ function conflictEntries(
 // Does the rules table have the 0084 share link? False on a database that
 // predates 0084 (a deploy that lands before its migration, or an older test
 // fixture): the rule routes then work exactly as before.
-async function rulesHaveShares(db: D1Database): Promise<boolean> {
+export async function rulesHaveShares(db: D1Database): Promise<boolean> {
   try {
     await db.prepare("SELECT share_id FROM leadgen_auction_rules LIMIT 0").all();
     return true;
@@ -1477,7 +1675,48 @@ export async function listAuctionRulesHandler(c: AdminContext): Promise<Response
   )
     .bind(...params)
     .all<LeadgenAuctionRuleRow>();
-  return c.json({ items: (res.results ?? []).map(auctionRuleRowToApi) });
+  return c.json({ items: (res.results ?? []).map(auctionRuleRowToApi), companies_seen: await companiesSeen(c.env.DB, auction.public_id) });
+}
+
+// #11 (C5): the companies this auction's offers showed in the last 7 days,
+// newest first: the rule form's suggestions. Read from the small daily
+// analytics mirror (one row per auction, offer, company and day), by its
+// primary key's first column, so the rules page never scans the provider log
+// on a live database (#283 review 3). At most 200 companies; each is
+// { name, key } (name may be empty). Best effort: an unreadable table gives
+// no suggestions, never a failed rules list.
+// ponytail: only companies that were shown appear (the mirror counts shown
+// cards); a company hidden everywhere can still be typed into the tag box.
+async function companiesSeen(db: D1Database, auctionPublicId: string): Promise<Array<{ name: string; key: string }>> {
+  try {
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+    const res = await db
+      .prepare(
+        `SELECT carrier_key, COALESCE(carrier_name, '') AS carrier_name, MAX(date) AS last_date
+           FROM leadgen_analytics_carrier
+          WHERE auction_public_id = ? AND date >= ?
+          GROUP BY carrier_key, carrier_name
+          ORDER BY last_date DESC, carrier_name ASC, carrier_key ASC
+          LIMIT 1000`,
+      )
+      .bind(auctionPublicId, since)
+      .all<{ carrier_key: string; carrier_name: string }>();
+    const out: Array<{ name: string; key: string }> = [];
+    const seen = new Set<string>();
+    for (const row of res.results ?? []) {
+      const key = (row.carrier_key ?? "").trim();
+      if (key === "") continue;
+      const name = (row.carrier_name ?? "").trim();
+      const id = name !== "" ? `n:${name.toLowerCase()}` : `k:${key}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ name, key });
+      if (out.length >= 200) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 interface PreparedRule {
@@ -1593,9 +1832,12 @@ async function prepareRule(
     const raw = body["action"];
     if (typeof raw !== "string" || !(RULE_ACTIONS as readonly string[]).includes(raw)) {
       errors["action"] = `action must be one of ${RULE_ACTIONS.join("|")}`;
+    } else if (raw === "allow_list" || raw === "block_list") {
+      // #11 (K7): they were copies of Show only and Hide.
+      errors["action"] = "Use Show only or Hide.";
     } else action = raw as LeadgenAuctionRuleAction;
   }
-  if (action === null) errors["action"] = "action is required";
+  if (action === null && errors["action"] === undefined) errors["action"] = "action is required";
   // A waterfall chooses between offers, so it is an offer-level rule by nature.
   if (action === "waterfall" && ruleLevel === null && body["rule_level"] === undefined) {
     ruleLevel = "offer";
@@ -1640,7 +1882,9 @@ async function prepareRule(
     else carrierMatchJson = match === null ? null : JSON.stringify(match);
   }
 
-  let strictly = base?.strictly_override ?? 0;
+  // K10: a new company Show only rule shows nothing when none of its
+  // companies is there (today's strict behaviour), unless it says otherwise.
+  let strictly = base?.strictly_override ?? (ruleLevel === "carrier" && action === "include_only" ? 1 : 0);
   if (body["strictly_override"] !== undefined) {
     const t = asToggle(body["strictly_override"]);
     if (t === null) errors["strictly_override"] = "strictly_override must be a boolean";
@@ -1649,7 +1893,7 @@ async function prepareRule(
   let priority = base?.priority ?? 100;
   if (body["priority"] !== undefined) {
     const raw = body["priority"];
-    if (typeof raw !== "number" || !Number.isInteger(raw)) errors["priority"] = "priority must be an integer";
+    if (typeof raw !== "number" || !Number.isInteger(raw)) errors["priority"] = "order must be a whole number";
     else priority = raw;
   }
   let enabled = base?.enabled ?? 1;
@@ -1664,6 +1908,7 @@ async function prepareRule(
   if (body["traffic_share_pct"] !== undefined) {
     const raw = body["traffic_share_pct"];
     if (raw === null || raw === "") trafficSharePct = null;
+    else if (inShare) errors["traffic_share_pct"] = "Shares split traffic.";
     else if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0 || raw > 100) {
       errors["traffic_share_pct"] = "the share of traffic must be above 0% and at most 100%";
     } else if (Math.abs(raw * 100 - Math.round(raw * 100)) > 1e-9) {
@@ -1710,6 +1955,19 @@ async function prepareRule(
     errors["target_offer_id"] = `offer ${targetOfferId} does not exist`;
     return { errors, value: null };
   }
+  // #11 (C5): a company rule may act on one offer's companies only; that offer
+  // must take part in this auction. Checked when the offer is written, so a
+  // rule whose offer has since left can still be switched off.
+  if (ruleLevel === "carrier" && targetOfferId !== null && body["target_offer_id"] !== undefined) {
+    const inAuction = await db
+      .prepare("SELECT 1 AS x FROM leadgen_auction_offers WHERE auction_id = ? AND offer_id = ? LIMIT 1")
+      .bind(auctionId, targetOfferId)
+      .first<{ x: number }>();
+    if (!inAuction) {
+      errors["target_offer_id"] = "Pick one of this auction's offers.";
+      return { errors, value: null };
+    }
+  }
 
   // A tier can only show an offer that takes part in this auction. Checked when
   // the tiers are written, not on every later PATCH: a waterfall whose offer
@@ -1734,7 +1992,7 @@ async function prepareRule(
     value: {
       rule_level: ruleLevel as LeadgenRuleLevel,
       action: action as LeadgenRuleAction,
-      target_offer_id: ruleLevel === "carrier" || ruleLevel === "tier" || action === "waterfall" ? null : targetOfferId,
+      target_offer_id: ruleLevel === "tier" || action === "waterfall" ? null : targetOfferId,
       conditions_json: conditionsJson,
       conditions_hash: conditionsHashValue,
       carrier_match_json: ruleLevel === "carrier" ? carrierMatchJson : null,
@@ -1933,6 +2191,9 @@ export async function putAuctionBannerHandler(c: AdminContext): Promise<Response
     const raw = body["mode"];
     if (typeof raw !== "string" || !(BANNER_MODES as readonly string[]).includes(raw)) {
       errors["mode"] = `mode must be one of ${BANNER_MODES.join("|")}`;
+    } else if (raw === "manual") {
+      // #11 (K6): "Cards made: By hand" is gone; a card's text comes from its offer.
+      errors["mode"] = "Cards are made from each offer's own card. By hand is no longer available.";
     } else mode = raw as LeadgenBannerMode;
   }
 

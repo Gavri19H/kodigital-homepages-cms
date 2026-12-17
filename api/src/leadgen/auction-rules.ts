@@ -375,6 +375,9 @@ export interface LeadgenCarrierMatch {
 export interface CarrierRuleTarget {
   carrier_key: string;
   carrier_name?: string | null;
+  // #11: the public id of the Offer whose reply carried this carrier (a rule
+  // tied to one Offer touches only that Offer's carriers).
+  offer_public_id?: string;
 }
 
 export interface CarrierRuleInput {
@@ -387,6 +390,14 @@ export interface CarrierRuleInput {
   priority?: number;
   enabled?: number | boolean;
   traffic_share_pct?: number | null;
+  // #11 "From offer": the Offer public id this rule is tied to. null/absent =
+  // any Offer; a string = only that Offer's carriers ("" = an Offer that is
+  // not in this auction, so it touches no carrier).
+  target_offer_id?: string | null;
+  // #11 "If none of them is there" for Show only: 0/false = "Show the others"
+  // (the rule is skipped when none of its companies qualified — see
+  // unmetShowOnlyRules); 1/true or absent = "Show nothing" (today's strict).
+  strictly_override?: number | boolean;
 }
 
 export interface CarrierRuleMatch {
@@ -410,6 +421,11 @@ export interface CarrierRuleVerdict {
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
+}
+
+// #11: a rule tied to one Offer applies only to that Offer's carriers.
+function ruleCoversOffer(rule: CarrierRuleInput, carrier: CarrierRuleTarget): boolean {
+  return rule.target_offer_id === null || rule.target_offer_id === undefined || rule.target_offer_id === carrier.offer_public_id;
 }
 
 // Does this carrier satisfy the carrier_match (identity) part? Absent/empty
@@ -450,6 +466,7 @@ export function evaluateCarrierRules(
 
   for (const rule of rules) {
     if (!isEnabled(rule.enabled)) continue;
+    if (!ruleCoversOffer(rule, carrier)) continue;
     if (!conditionsMatch(rule.conditions, context)) continue;
 
     const identityMatches = carrierMatchMatches(rule.carrier_match, carrier);
@@ -469,6 +486,26 @@ export function evaluateCarrierRules(
   }
 
   return { excluded_pre_floor, include_only_active, included_post_winner, matched };
+}
+
+// #11: the company "Show only" rules set to "Show the others" (non-strict)
+// whose companies are not among `qualified` (the after-floor carriers in the
+// rule's Offer scope, D6). The caller leaves these out of the Show only step,
+// so the others show. A strict rule (or one without the flag) is never
+// returned: with none of its companies there it shows nothing, as today.
+export function unmetShowOnlyRules(
+  rules: readonly CarrierRuleInput[],
+  qualified: readonly CarrierRuleTarget[],
+  context: Readonly<Record<string, unknown>>,
+): Set<CarrierRuleInput> {
+  const unmet = new Set<CarrierRuleInput>();
+  for (const rule of rules) {
+    if (!INCLUDE_ACTIONS.has(rule.action)) continue;
+    if (!(rule.strictly_override === 0 || rule.strictly_override === false)) continue;
+    if (!isEnabled(rule.enabled) || !conditionsMatch(rule.conditions, context)) continue;
+    if (!qualified.some((c) => ruleCoversOffer(rule, c) && carrierMatchMatches(rule.carrier_match, c))) unmet.add(rule);
+  }
+  return unmet;
 }
 
 // Which pipeline phase a carrier rule action applies in (07 §21 ordering):

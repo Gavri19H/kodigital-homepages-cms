@@ -61,16 +61,16 @@ describe("FULL-U1 SB-2 — the first named progress step saves", () => {
 });
 
 // SB-3 / SB-4: page-script wiring; the driven product proof is the Chromium run (FULL-U1 evidence sb3.mjs, sb4.mjs).
-describe("FULL-U1 SB-3 — Fill from offer offers this split's offers and shows its stored value", () => {
-  it("the binding is the split's number column with All remaining as its absent choice", () => {
-    expect(bindings["scr-traffic-split/settings/fill-from-offer"]).toMatchObject({
-      kind: "scalar", path: "backfill_source_offer_id", absentOption: "All remaining", number: { min: 1, step: 1 } });
-  });
-  it("a stored null number column shows its absent choice (engine), the split's offers are its choices (native host)", () => {
-    const engine = readFileSync(new URL("../src/admin/leadgen/inspector/engine.ts", import.meta.url), "utf8");
-    const host = readFileSync(new URL("../src/admin/leadgen/inspector/native-host.ts", import.meta.url), "utf8");
-    expect(engine).toContain("(stored === null && binding.number && binding.absentOption !== undefined && !binding.valueMap)");
-    expect(host).toContain("request(api + '/auctions/' + encodeURIComponent(ids.auction) + '/offers')");
+// #11: Fill from offer moved from the split's Settings to each Bucket share: the editor now moves the share page's
+// own form (its select lists the split's offers and opens on the stored one), so the Settings binding and the native
+// host's offer lookup are gone.
+describe("FULL-U1 SB-3 — Fill from offer (moved to the share page by #11)", () => {
+  it("is covered by the share page block, saved with the bucket's shares; Settings no longer has it", () => {
+    expect(bindings["scr-traffic-split/settings/fill-from-offer"]).toBeUndefined();
+    // The share block moves the share page's trail first, its settings card with it.
+    const share = Object.values(bindings).find((b: any) => b?.kind === "widget" && b.config?.selector === "[data-share-crumb]") as any;
+    expect(share).toMatchObject({ widget: "offers-legacy", owns: ["shares"], config: { with: ["[data-share-settings]"] } });
+    expect(share.covers).toContain("scr-traffic-split/who-goes-where/share/fill-from-offer");
   });
 });
 

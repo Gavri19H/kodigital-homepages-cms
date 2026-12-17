@@ -22,7 +22,7 @@ import { resolveMacros } from "../../src/leadgen/macros";
 import { staticCreativeDisplay } from "../../src/leadgen/static-creative";
 import { staticCarrier } from "../../src/public/leadgen/auction/offer-parse";
 import { applyBackfill, computeFloor, selectWinner, surfaceCarriers, applyRemoveClicked } from "../../src/leadgen/auction-core";
-import { conditionsMatch, evaluateCarrierRules, evaluateOfferRules, ruleAppliesToVisitor } from "../../src/leadgen/auction-rules";
+import { conditionsMatch, evaluateCarrierRules, evaluateOfferRules, ruleAppliesToVisitor, unmetShowOnlyRules } from "../../src/leadgen/auction-rules";
 import { pickShareByTurns } from "../../src/leadgen/auction-buckets";
 import { resolveCheckoutOffer } from "../../src/public/leadgen/dynamic/l8/resolve";
 import { readPaymentOffer } from "../../src/public/leadgen/dynamic/l8/payment-offer";
@@ -246,6 +246,20 @@ function split(path: string, node: Data, row: Data) {
     expect(refill.filled).toMatchObject([{ source: "backfill", slot: 1, carrier_key: "a0" }]);
     return "applyBackfill";
   }
+  if (path === "strictly_override" && row.rule_level === "carrier") {
+    // "Show the others": a Show only rule whose companies are absent steps aside (strict ones never do).
+    const rule = { action: row.action, carrier_match: row.carrier_match_json, strictly_override: row.strictly_override, enabled: 1, conditions: { groups: [] } };
+    expect(unmetShowOnlyRules([rule as never], [{ carrier_key: "other", offer_public_id: "a" } as never], {}).size).toBe(1);
+    expect(unmetShowOnlyRules([{ ...rule, strictly_override: 1 } as never], [{ carrier_key: "other", offer_public_id: "a" } as never], {}).size).toBe(0);
+    return "unmetShowOnlyRules";
+  }
+  if (path === "target_offer_id" && row.rule_level === "carrier") {
+    // "From offer": a company rule acts only on that offer's cards.
+    const rule = { action: row.action, carrier_match: row.carrier_match_json, target_offer_id: String(row.target_offer_id), enabled: 1, conditions: { groups: [] } };
+    const hidden = (offer_public_id: string) => evaluateCarrierRules([rule as never], { carrier_key: "demo", offer_public_id }, {}).excluded_pre_floor;
+    expect([hidden(String(row.target_offer_id)), hidden("other")]).toEqual([true, false]);
+    return "evaluateCarrierRules";
+  }
   if (path === "carrier_match_json") {
     const blocked = (carrier_key: string) => evaluateCarrierRules([{ action: row.action, carrier_match: row[path] }], { carrier_key }, {}).excluded_pre_floor;
     expect([blocked("demo"), blocked("other")]).toEqual([true, false]);
@@ -300,6 +314,17 @@ function split(path: string, node: Data, row: Data) {
   if (path === "removal_scope") {
     expect(applyRemoveClicked([...offers[0]!.carriers, ...offers[1]!.carriers], [offers[0]!.carriers[0]!], row[path])).toEqual(offers[1]!.carriers);
     return "applyRemoveClicked";
+  }
+  // #11: the share page's two card counters (Show at most, From one offer at most) feed the same limits.
+  if (path === "show_at_most" || path === "per_offer_at_most") {
+    const limit = row[path];
+    const total = path === "show_at_most" ? limit : 30;
+    const settings = { multi_offer: "enabled", surface_static_bid_offers: false, banner_slots_count: total, max_total_carriers: total,
+      max_carriers_per_offer: path === "per_offer_at_most" ? limit : 30 };
+    const selected = surfaceCarriers(["a","b"].map((id, i) => ({ offer_public_id: id, bid_source: "cpc",
+      carriers: carriers(id, Array.from({ length: 10 }, (_, j) => 20 - j - i)) })) as never, "a", settings as never);
+    expect(selected).toHaveLength(path === "show_at_most" ? limit : 2 * limit);
+    return "surfaceCarriers";
   }
   if (["multi_offer","surface_static_bid_offers","max_total_carriers","banner_slots_count","max_carriers_per_offer"].includes(path)) {
     const settings = { multi_offer: "enabled", surface_static_bid_offers: false,
@@ -432,6 +457,10 @@ async function connector(path: string, saved: Data) {
 }
 
 export async function serverOutcome(test: Scenario, saved: Data, db: Store) {
+  // #11: a share setting is saved under shares.settings; prove it as the setting itself.
+  if (test.owner === "traffic-split" && test.destination.startsWith("shares.settings.")) {
+    return serverOutcome({ ...test, destination: test.destination.slice("shares.settings.".length) }, saved.shares.settings, db);
+  }
   const { owner, node, destination: path } = test;
   if (path === "choices.0.value_calc") {
     const instant = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 2, 31));

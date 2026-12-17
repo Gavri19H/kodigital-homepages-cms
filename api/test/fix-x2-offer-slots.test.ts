@@ -59,12 +59,12 @@ function pageHtml(rows: string) {
 </body></html>`;
 }
 
-function open(ids: string[], studio: unknown) {
+function open(ids: string[], studio: unknown, href = "https://cms.example/admin/leadgen/sections/lgs_1/edit?inspector=2&quote_id=16") {
   // The engine's owner sessions are not under test here: each control reads the one record populated below.
   const bindings: Record<string, WidgetBinding> = {};
   for (const id of ids) bindings[id] = { ...binding(id), owner: undefined } as WidgetBinding;
   const document = miniDocument(pageHtml(ids.map(id => renderControl(control(id), bindings[id])).join("")));
-  const location = new URL("https://cms.example/admin/leadgen/sections/lgs_1/edit?inspector=2&quote_id=16");
+  const location = new URL(href);
   const window = { location, addEventListener() {}, __LG_INSPECTOR__: undefined as any };
   const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ live_funnels: 0 }) }));
   const context = createContext({ window, document, location, URL, URLSearchParams, Event, fetch,
@@ -146,10 +146,13 @@ describe("FIX-X2 offer slots never say the editor part could not be found", () =
     for (const text of BANNED) expect(texts(field(BUTTONS))).not.toContain(text);
   });
 
-  it("no saved token and a split without buckets: the slots explain the state instead of 'could not be found'", () => {
+  // #11: in the Studio (no split page) the pickers' slot says where they are; the split page's own "load" line
+  // is true only there.
+  it("no saved token and the bucket pickers not drawn: the slots explain the state instead of 'could not be found'", () => {
     const { field } = open([TOKEN, BUCKET], undefined);
     expect(field(TOKEN).textContent).toContain("No token is saved");
-    expect(field(BUCKET).textContent).toContain("This split has no buckets");
+    expect(field(BUCKET).textContent).toContain("Pick a Bucket and Share on the split’s own page");
+    expect(field(BUCKET).textContent).not.toContain("buckets load");
     for (const id of [TOKEN, BUCKET]) for (const text of BANNED) expect(texts(field(id)), id).not.toContain(text);
   });
 
@@ -164,5 +167,25 @@ describe("FIX-X2 offer slots never say the editor part could not be found", () =
     });
     expect(shown.map(label => label.textContent.trim())).toEqual(["Quote"]);
     expect(shown[0]!.getAttribute("for")).toBe("lg-frr-quote");
+  });
+});
+
+// #11 re-review: the share-mode lines are true only on the split page with a share open (?share=).
+describe("#11 share mode lines show only on the split page", () => {
+  const BUCKETS = "scr-traffic-split/who-goes-where/buckets", FORM = "scr-traffic-split/who-goes-where/bucket/bucket-name";
+  const SPLIT = "https://cms.example/admin/leadgen/auction/lga_1/edit";
+  it("with a share open: Buckets says so once and the Bucket group's form line is not repeated", () => {
+    const { field } = open([BUCKETS, FORM, BUCKET], undefined, SPLIT + "?share=lgas_1");
+    expect(field(BUCKETS).textContent).toContain("A share is open below");
+    expect(field(FORM).textContent).not.toContain("A share is open below");
+    expect(field(BUCKET).textContent).toContain("buckets load");
+  });
+  it("in the Studio: no share-mode line and no split-page load line", () => {
+    const { field } = open([BUCKETS, FORM, BUCKET], undefined);
+    for (const id of [BUCKETS, FORM, BUCKET]) expect(field(id).textContent, id).not.toMatch(/A share is open below|buckets load/);
+  });
+  it("on the split page without a share: Buckets keeps its normal text", () => {
+    const { field } = open([BUCKETS], undefined, SPLIT);
+    expect(field(BUCKETS).textContent).not.toContain("A share is open below");
   });
 });

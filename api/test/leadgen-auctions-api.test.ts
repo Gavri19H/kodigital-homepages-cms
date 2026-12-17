@@ -252,14 +252,16 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
     const { res, json } = await createAuction(env, { auction_name: "My Auction", quote_id: quote.id, auction_type: "dynamic" });
     expect(res.status).toBe(201);
     expect(isPublicId("auction", json.public_id)).toBe(true);
-    expect(json.auction_type).toBe("dynamic");
+    expect(json.auction_type).toBe("static"); // #11 (C3/K2): the type is worked out from the offers; a sent one is ignored
     expect(json.winner_logic).toBe("highest_bid");
     expect(json.floor_type).toBe("percentage_of_max");
     expect(json.floor_value).toBe(10);
     expect(json.mixed_payout_warn).toBe(true); // INTEGER 1 → boolean
   });
 
-  it("POST rejects invalid winner_logic / floor_type / multi_offer / backfill / removal_scope enums", async () => {
+  // #11 (C3, #283 review 11): these settings moved to the Bucket shares, so a
+  // create ignores them, bad values included, exactly as a save does.
+  it("POST ignores the moved winner_logic / floor_type / multi_offer / backfill / removal_scope / auction_type, bad values included", async () => {
     const { env } = newHarness();
     const quote = await createQuote(env);
     for (const [field, bad] of [
@@ -271,7 +273,9 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
       ["auction_type", "hybrid"],
     ] as const) {
       const res = await admin.request(`${API}/auctions`, jsonInit("POST", { auction_name: "A", quote_id: quote.id, [field]: bad }), env);
-      expect(res.status, `${field}=${bad} must 400`).toBe(400);
+      expect(res.status, `${field}=${bad} is ignored`).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body[field], field).not.toBe(bad);
     }
   });
 
@@ -288,7 +292,9 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("PATCH honors every §18.1 setting + mixed_payout_warn", async () => {
+  // #11 C3: who wins and how many cards show moved to the Bucket shares; a
+  // PATCH ignores those fields (no write) and still saves the page fields.
+  it("PATCH ignores the settings that moved to the shares (#11) and saves render_mode", async () => {
     const { env } = newHarness();
     const quote = await createQuote(env);
     const { json } = await createAuction(env, { auction_name: "A", quote_id: quote.id });
@@ -312,20 +318,21 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
     );
     expect(patched.status).toBe(200);
     const p = (await patched.json()) as AuctionJson & Record<string, unknown>;
-    expect(p.winner_logic).toBe("sum_bids");
-    expect(p.floor_type).toBe("absolute_bid");
-    expect(p.floor_value).toBe(0);
-    expect(p.multi_offer).toBe("enabled_unique");
-    expect(p.removal_scope).toBe("carrier");
-    expect(p.timeout_ms).toBe(4000);
-    expect(p.mixed_payout_warn).toBe(false);
+    expect(p.render_mode).toBe("progressive");
+    expect(p.winner_logic).toBe("highest_bid");
+    expect(p.floor_type).toBe("percentage_of_max");
+    expect(p.floor_value).toBe(10);
+    expect(p.multi_offer).toBe("disabled");
+    expect(p.timeout_ms).toBe(2500);
+    expect(p.mixed_payout_warn).toBe(true);
   });
 
   it("PATCH rejects an invalid enum with 400", async () => {
     const { env } = newHarness();
     const quote = await createQuote(env);
     const { json } = await createAuction(env, { auction_name: "A", quote_id: quote.id });
-    const res = await admin.request(`${API}/auctions/${json.public_id}`, jsonInit("PATCH", { winner_logic: "nope" }), env);
+    // #11: winner_logic moved to the shares (ignored here); render_mode stays.
+    const res = await admin.request(`${API}/auctions/${json.public_id}`, jsonInit("PATCH", { render_mode: "nope" }), env);
     expect(res.status).toBe(400);
   });
 
@@ -353,10 +360,12 @@ describeDb("leadgen auctions API — CRUD + §18.1 enum validation", () => {
   });
 
   it("GET list filters by type + rejects an invalid type filter", async () => {
-    const { env } = newHarness();
+    const { env, sdb } = newHarness();
     const quote = await createQuote(env);
-    await createAuction(env, { auction_name: "S", quote_id: quote.id, auction_type: "static" });
-    await createAuction(env, { auction_name: "D", quote_id: quote.id, auction_type: "dynamic" });
+    await createAuction(env, { auction_name: "S", quote_id: quote.id });
+    const d = await createAuction(env, { auction_name: "D", quote_id: quote.id });
+    // #11 (K2): the stored type follows the offers; set it directly for the filter
+    sdb.prepare("UPDATE leadgen_auctions SET auction_type = 'dynamic' WHERE id = ?").run(d.json.id);
     const staticOnly = await admin.request(`${API}/auctions?type=static`, {}, env);
     const j = (await staticOnly.json()) as { items: unknown[] };
     expect(j.items.length).toBe(1);
@@ -506,7 +515,8 @@ describeDb("leadgen auctions API — rules (§21 / §21.4)", () => {
     const { json } = await createAuction(env, { auction_name: "A", quote_id: quote.id });
     const res = await admin.request(
       `${API}/auctions/${json.public_id}/rules`,
-      jsonInit("POST", { rule_level: "carrier", action: "block_list", carrier_match_json: { carrier_keys: ["acme"] }, conditions_json: { groups: [] } }),
+      // #11: Block list is gone (Hide does the same).
+      jsonInit("POST", { rule_level: "carrier", action: "exclude", carrier_match_json: { carrier_keys: ["acme"] }, conditions_json: { groups: [] } }),
       env,
     );
     expect(res.status).toBe(201);
@@ -616,20 +626,15 @@ describeDb("leadgen auctions API — banner (§20)", () => {
     expect(JSON.parse(row.field_map_json)).toEqual({ carrier_name: "slot-name", click_url: "slot-cta" });
   });
 
-  it("PUT manual stores banner_config_json on the auction + upserts the banner row", async () => {
+  // #11 (K6): cards are made from each offer's own card; "manual" is refused.
+  it("PUT manual is refused (#11) and writes nothing", async () => {
     const { env, sdb } = newHarness();
     const quote = await createQuote(env);
     const { json } = await createAuction(env, { auction_name: "A", quote_id: quote.id });
     const res = await admin.request(`${API}/auctions/${json.public_id}/banner`, jsonInit("PUT", { mode: "manual", banner_config_json: { headline: "Best rates", cta: "Get quote" } }), env);
-    expect(res.status).toBe(200);
-    const j = (await res.json()) as { mode: string; banner_config_json: unknown };
-    expect(j.mode).toBe("manual");
-    expect(j.banner_config_json).toEqual({ headline: "Best rates", cta: "Get quote" });
-    const aRow = sdb.prepare("SELECT banner_config_json FROM leadgen_auctions WHERE id = ?").get(json.id) as { banner_config_json: string };
-    expect(JSON.parse(aRow.banner_config_json)).toEqual({ headline: "Best rates", cta: "Get quote" });
-    // exactly one banner row (upsert, not duplicate)
+    expect(res.status).toBe(400);
     const count = sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_banners WHERE auction_id = ?").get(json.id) as { n: number };
-    expect(count.n).toBe(1);
+    expect(count.n).toBe(0);
   });
 
   // OWNER 2026-09-01 ("your creative looks horrible"): the card's button text
@@ -1088,7 +1093,7 @@ describeDb("leadgen auctions API — X03 permanent delete (?mode=hard)", () => {
     const o1 = seedOfferWithPlacement(sdb);
     await admin.request(`${API}/auctions/${json.public_id}/offers`, jsonInit("PUT", { offers: [{ offer_placement_id: o1.placement_id }] }), env);
     await admin.request(`${API}/auctions/${json.public_id}/rules`, jsonInit("POST", { rule_level: "carrier", action: "exclude", conditions_json: { groups: [] } }), env);
-    await admin.request(`${API}/auctions/${json.public_id}/banner`, jsonInit("PUT", { mode: "manual", banner_config_json: { headline: "H" } }), env);
+    await admin.request(`${API}/auctions/${json.public_id}/banner`, jsonInit("PUT", { mode: "automatic", banner_config_json: { cta: "H" } }), env);
     const count = (table: string): number =>
       (sdb.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE auction_id = ?`).get(json.id) as { n: number }).n;
     expect(count("leadgen_auction_offers")).toBe(1);

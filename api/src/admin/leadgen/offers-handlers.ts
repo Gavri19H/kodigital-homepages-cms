@@ -132,6 +132,18 @@ export async function commitLeadgenContentChange(
   return Number(affected?.meta.changes ?? 0);
 }
 
+// #11 (K2): an auction's stored type is worked out from its offers, never at
+// run time: "dynamic" when any attached offer (any status) asks its partner for
+// a price, else "static". Run after the offer list or an offer's
+// calls_provider_api changes; a row already right is not written.
+const AUCTION_TYPE_FROM_OFFERS = `CASE WHEN EXISTS (SELECT 1 FROM leadgen_auction_offers ao JOIN leadgen_offers o ON o.id = ao.offer_id
+  WHERE ao.auction_id = leadgen_auctions.id AND o.calls_provider_api = 1) THEN 'dynamic' ELSE 'static' END`;
+export function recomputeAuctionTypes(db: D1Database, auctionWhere: string, id: number): D1PreparedStatement {
+  return db
+    .prepare(`UPDATE leadgen_auctions SET auction_type = ${AUCTION_TYPE_FROM_OFFERS} WHERE ${auctionWhere} AND auction_type IS NOT ${AUCTION_TYPE_FROM_OFFERS}`)
+    .bind(id);
+}
+
 // Every bundle stores clickEvents. A valid funnel pixel already installs the
 // listener, so those consumers need the purge alone.
 export async function auctionClickScriptBump(
@@ -2033,6 +2045,9 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
       );
     }
   }
+  if (updates.has("calls_provider_api")) {
+    statements.push(recomputeAuctionTypes(c.env.DB, "id IN (SELECT auction_id FROM leadgen_auction_offers WHERE offer_id = ?)", existing.id));
+  }
   try {
     await commitOfferChange(c, statements, existing, updates, "leadgen.offer.update");
   } catch (err) {
@@ -2579,15 +2594,21 @@ export async function buildOfferUsageReport(db: D1Database, offerId: number): Pr
   // BLOCKER (adversarial): an Auction using this Offer as its backfill source
   // (leadgen_auctions.backfill_source_offer_id — write-enforced FK) would be
   // left dangling + un-saveable. Blocking.
-  add(
-    "auction_backfill_source",
-    await countRefs(
-      db,
-      `SELECT a.id, a.public_id, a.auction_name AS name, '/admin/leadgen/auction/' || a.public_id || '/edit' AS link
-       FROM leadgen_auctions a WHERE a.backfill_source_offer_id = ? ORDER BY a.auction_name`,
-      offerId,
-    ),
-  );
+  // #11: a Bucket share's "Fill from offer" names the Offer the same way (a
+  // live share of a live Bucket), so it blocks too, naming the auction. Best
+  // effort: a database before 0097 has no such column and reads the auctions
+  // alone, as before.
+  const backfillByAuction = `SELECT a.id, a.public_id, a.auction_name AS name, '/admin/leadgen/auction/' || a.public_id || '/edit' AS link
+       FROM leadgen_auctions a WHERE a.backfill_source_offer_id = ?1`;
+  const backfillSources = await countRefs(
+    db,
+    `${backfillByAuction} OR a.id IN (SELECT b.auction_id FROM leadgen_auction_bucket_shares s
+         JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
+        WHERE s.backfill_source_offer_id = ?1 AND s.deleted_at IS NULL AND b.deleted_at IS NULL)
+     ORDER BY a.auction_name`,
+    offerId,
+  ).catch(() => countRefs(db, `${backfillByAuction} ORDER BY a.auction_name`, offerId));
+  add("auction_backfill_source", backfillSources);
   // MAJOR (adversarial): the §7.4-named kinds that were missing. quotes_indirect
   // (Quotes whose Sections select this Offer) is blocking; region_rules (own —
   // cascade-deleted on clean delete) is INFORMATIONAL (warning-only, never

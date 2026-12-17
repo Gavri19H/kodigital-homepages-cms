@@ -1,4 +1,4 @@
-// P17 (full editor): the 34 offer-screen controls of traffic split, lead offer, product offer, the lead offers and
+// P17 (full editor): the 29 offer-screen controls of traffic split, lead offer, product offer, the lead offers and
 // splits overview and the product-offer split, driven through the real inspector client against the real admin
 // routes on prod-snapshot-3 rows (node:sqlite).
 import { Hono } from "hono";
@@ -41,8 +41,8 @@ function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
 }
 
 describe("P17 claims", () => {
-  it("binds all 34 controls with no pending reason left and registers r6-p17, -2, -3 in order", () => {
-    expect(P17).toHaveLength(34);
+  it("binds all 29 controls with no pending reason left and registers r6-p17, -2, -3 in order", () => {
+    expect(P17).toHaveLength(29); // #11 (K6): Card look's Cards made and its four boxes are gone
     const claimed = new Set(Object.entries(spec.bindings).flatMap(([id, b]) => b.kind === "widget" ? [id, ...b.covers] : [id]));
     for (const id of P17) {
       expect(claimed.has(id), id).toBe(true);
@@ -135,45 +135,42 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
   it("traffic split › Card look: shows the stored banner, untouched collect writes nothing, an edit writes only its own key", async () => {
     const split = "/auctions/lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q";
     // The shape the existing banner form saves (ui-auctions.ts saveBanner): mode + the non-blank copy fields.
-    await api("PUT", split + "/banner", { mode: "manual", banner_config_json: { headline: "Compare lenders", legal: "Rates vary", cta: "SEE RATES" } });
+    // #11 (K6): cards are always made from each offer's own card; the copy left is the button text and the badge.
+    await api("PUT", split + "/banner", { mode: "automatic", banner_config_json: { cta: "SEE RATES", old_caption: "Keep it" } });
     const banner = await api<Record<string, unknown>>("GET", split + "/banner");
     open(13);
     client.populate("scr-traffic-split", banner, { owner: "offer-banner" });
     const input = (suffix: string) => field("scr-traffic-split/card-look/" + suffix).querySelector("input")!;
-    expect(["headline", "subheadline", "logo-link", "small-print", "button-text", "top-card-badge"].map(s => input(s).value))
-      .toEqual(["Compare lenders", "", "", "Rates vary", "SEE RATES", ""]);
-    const chips = field("scr-traffic-split/card-look/cards-made").querySelectorAll("[data-p17-option]");
-    expect(chips.map(c => [c.textContent, c.getAttribute("aria-pressed")])).toEqual([["By hand", "true"], ["From the partner’s reply", "false"]]);
+    expect(["button-text", "top-card-badge"].map(s => input(s).value)).toEqual(["SEE RATES", ""]);
+    expect(doc.querySelector('[data-insp-control="scr-traffic-split/card-look/cards-made"]')).toBeNull();
 
     const before = rowBytes();
     expect(client.collect(banner)).toEqual({ record: banner, changed: false });
 
-    input("subheadline").value = "In two minutes";
-    input("subheadline").fire("input");
+    input("top-card-badge").value = "TOP PICK";
+    input("top-card-badge").fire("input");
     const edited = client.collect(banner) as { record: Record<string, unknown>; changed: boolean };
     expect(edited.changed).toBe(true);
-    expect(edited.record).toEqual({ ...banner, banner_config_json: { ...(banner.banner_config_json as object), subheadline: "In two minutes" } });
-    chips[1]!.click();
-    const both = client.collect(banner) as { record: Record<string, unknown> };
-    expect(both.record.mode).toBe("automatic");
-    expect(banner.banner_config_json).toEqual({ headline: "Compare lenders", legal: "Rates vary", cta: "SEE RATES" });
+    expect(edited.record).toEqual({ ...banner, banner_config_json: { ...(banner.banner_config_json as object), badge: "TOP PICK" } });
+    expect(edited.record.mode).toBe("automatic");
+    expect(banner.banner_config_json).toEqual({ cta: "SEE RATES", old_caption: "Keep it" });
     expect(rowBytes()).toEqual(before);
-    await api("PUT", split + "/banner", { mode: both.record.mode, banner_config_json: both.record.banner_config_json });
+    await api("PUT", split + "/banner", { banner_config_json: edited.record.banner_config_json });
     expect(await api("GET", split + "/banner")).toMatchObject({ mode: "automatic", banner_config_json: {
-      headline: "Compare lenders", subheadline: "In two minutes", legal: "Rates vary", cta: "SEE RATES" } });
+      cta: "SEE RATES", badge: "TOP PICK", old_caption: "Keep it" } });
   });
 
   it("dispatches traffic split actions to the matching forms and confirms archive and reactivation", async () => {
     const auction = await api<{ public_id: string }>("POST", "/auctions", {
-      quote_id: 13, auction_name: "Sample split", auction_type: "static",
+      quote_id: 13, auction_name: "Sample split",
     });
     const confirm = vi.fn(() => false);
     const calls = [
       ["offers/search", "Search", "lg-a-offer-search-btn", "participating"],
       ["offers/offer-buttons", "Save offers", "lg-a-participating-save", "participating"],
       ["who-goes-where/bucket/bucket-buttons", "Save bucket", "lg-bk-save", "rules"],
-      ["rules/rule/rule-buttons", "Add rule", "lg-a-rule-add", "rules"],
-      ["rules/how-a-condition-is-built/condition-buttons", "+ or", "choose-or", "rules"],
+      ["who-goes-where/rule/rule-buttons", "Add rule", "lg-a-rule-add", "rules"],
+      ["who-goes-where/how-a-condition-is-built/condition-buttons", "+ or", "choose-or", "rules"],
       ["try-a-visitor/try", "Try this visitor", "lg-a-simulate", "simulator"],
       ["settings/settings-buttons", "Save settings", "lg-a-save", "settings"],
     ] as const;
@@ -414,17 +411,16 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
   for (const path of ["funnel", "sections"] as const) {
     it(`FULL-FJ Studio host (${path} path): traffic split settings + card look show the stored record; untouched save writes nothing; an edit writes only its own key`, async () => {
       const split = "lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q";
-      await api("PUT", `/auctions/${split}/banner`, { mode: "manual", banner_config_json: { headline: "Compare lenders", cta: "SEE RATES" } });
+      await api("PUT", `/auctions/${split}/banner`, { mode: "automatic", banner_config_json: { badge: "Compare lenders", cta: "SEE RATES" } });
       const auction = await api<Record<string, unknown>>("GET", "/auctions/" + split);
       await studio(path === "funnel" ? 13 : null);
       client.populate("scr-traffic-split", {}, { owner: "screen" });
       await settle();
       const name = idOf("scr-traffic-split", "traffic-split", "auction_name");
-      const headline = idOf("scr-traffic-split", "offer-banner", "banner_config_json.headline");
+      const headline = idOf("scr-traffic-split", "offer-banner", "banner_config_json.badge");
       expect(field(name).getAttribute("data-insp-unavailable")).toBeNull();
       expect(inputOf(name).value).toBe(auction.auction_name);
       expect(inputOf(headline).value).toBe("Compare lenders");
-      expect(field(idOf("scr-traffic-split", "offer-banner", "mode")).querySelector('[aria-pressed="true"]')?.textContent).toBe("By hand");
       expect(doc.querySelectorAll("[data-insp-entry=\"scr-traffic-split\"] [data-insp-unavailable]")
         .filter(n => /traffic-split|offer-banner/.test(String((spec.bindings[n.getAttribute("data-insp-control")!] as { owner?: string })?.owner)))).toEqual([]);
 
@@ -444,14 +440,14 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       expect(report.saved.sort()).toEqual(["offer-banner", "traffic-split"]);
       expect(writes()).toEqual([
         ["PATCH", "/auctions/" + split, { auction_name: "Renamed split" }],
-        ["PUT", `/auctions/${split}/banner`, { banner_config_json: { headline: "Compare lenders today", cta: "SEE RATES" } }],
+        ["PUT", `/auctions/${split}/banner`, { banner_config_json: { badge: "Compare lenders today", cta: "SEE RATES" } }],
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
-      // The settings PATCH changed auction_name; the banner PUT changed only the headline of the split's card copy.
+      // The settings PATCH changed auction_name; the banner PUT changed only the badge of the split's card copy.
       const after = row("leadgen_auctions", `public_id = '${split}'`);
       expect(changedColumns(before, after)).toEqual(["auction_name", "banner_config_json"]);
-      expect(JSON.parse(String(after.banner_config_json))).toEqual({ ...JSON.parse(String(before.banner_config_json)), headline: "Compare lenders today" });
-      expect(await api("GET", `/auctions/${split}/banner`)).toMatchObject({ mode: "manual",
-        banner_config_json: { headline: "Compare lenders today", cta: "SEE RATES" } });
+      expect(JSON.parse(String(after.banner_config_json))).toEqual({ ...JSON.parse(String(before.banner_config_json)), badge: "Compare lenders today" });
+      expect(await api("GET", `/auctions/${split}/banner`)).toMatchObject({ mode: "automatic",
+        banner_config_json: { badge: "Compare lenders today", cta: "SEE RATES" } });
     });
 
     it(`FULL-FJ Studio host (${path} path): lead offer columns show the stored row; untouched save writes nothing; an edit writes only its own column`, async () => {

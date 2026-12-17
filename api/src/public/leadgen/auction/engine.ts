@@ -62,6 +62,7 @@ import {
   type CarrierRuleInput,
   type LeadgenCarrierMatch,
   type OfferRuleInput,
+  unmetShowOnlyRules,
   type WaterfallRuleInput,
 } from "../../../leadgen/auction-rules";
 import {
@@ -70,6 +71,7 @@ import {
   sortBuckets,
   type AuctionBucket,
   type AuctionShare,
+  type AuctionShareSettings,
   type BucketDecision,
   type BucketLogRecord,
   type StoredSharePick,
@@ -422,6 +424,11 @@ function buildRuleSet(
         priority: r.priority,
         enabled: r.enabled,
         traffic_share_pct: trafficSharePct,
+        // #11 A7: "From offer" (by public id, as offer rules; an Offer not in
+        // this auction → "", which touches no carrier) and "If none of them is
+        // there" (Show only: 0 = show the others, 1 = show nothing).
+        target_offer_id: r.target_offer_id === null ? null : offerIdToPublic.get(r.target_offer_id) ?? "",
+        strictly_override: r.strictly_override,
       });
     }
   }
@@ -433,7 +440,10 @@ const RULES_SQL = "SELECT * FROM leadgen_auction_rules WHERE auction_id = ? AND 
 const BUCKETS_SQL =
   "SELECT id, public_id, name, conditions_json, position, enabled, revision FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC";
 const SHARES_SQL =
-  `SELECT s.id, s.public_id, s.bucket_id, s.name, s.share_pct, s.position
+  `SELECT s.id, s.public_id, s.bucket_id, s.name, s.share_pct, s.position,
+          s.timeout_ms, s.winner_logic, s.floor_type, s.floor_value, s.floor_counts, s.mixed_payout_warn,
+          s.multi_offer, s.surface_static_bid_offers, s.show_at_most, s.per_offer_at_most,
+          s.backfill, s.backfill_trigger, s.backfill_source_offer_id
      FROM leadgen_auction_bucket_shares s JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
     WHERE b.auction_id = ? AND b.deleted_at IS NULL AND s.deleted_at IS NULL
     ORDER BY s.position ASC, s.id ASC`;
@@ -447,7 +457,7 @@ const PICK_SQL =
   "SELECT bucket_id, bucket_revision, share_id FROM leadgen_auction_share_picks WHERE auction_id = ? AND visitor_key = ? LIMIT 1";
 
 type BucketRowRaw = { id: number; public_id: string; name: string; conditions_json: string | null; position: number; enabled: number; revision: number };
-type ShareRowRaw = { id: number; public_id: string; bucket_id: number; name: string; share_pct: number; position: number };
+type ShareRowRaw = { id: number; public_id: string; bucket_id: number; name: string; share_pct: number; position: number } & AuctionShareSettings;
 
 interface LoadedRulesAndBuckets {
   rules: LeadgenAuctionRuleRow[];
@@ -467,7 +477,29 @@ function assembleBuckets(
   const sharesByBucket = new Map<number, AuctionShare[]>();
   for (const s of shareRows) {
     const list = sharesByBucket.get(s.bucket_id) ?? [];
-    list.push({ id: s.id, public_id: s.public_id, name: s.name, share_pct: Number(s.share_pct), position: s.position });
+    list.push({
+      id: s.id,
+      public_id: s.public_id,
+      name: s.name,
+      share_pct: Number(s.share_pct),
+      position: s.position,
+      // #11 (0097): who wins and how many cards show, per share.
+      settings: {
+        timeout_ms: s.timeout_ms,
+        winner_logic: s.winner_logic,
+        floor_type: s.floor_type,
+        floor_value: Number(s.floor_value),
+        floor_counts: s.floor_counts,
+        mixed_payout_warn: s.mixed_payout_warn,
+        multi_offer: s.multi_offer,
+        surface_static_bid_offers: s.surface_static_bid_offers,
+        show_at_most: s.show_at_most,
+        per_offer_at_most: s.per_offer_at_most,
+        backfill: s.backfill,
+        backfill_trigger: s.backfill_trigger,
+        backfill_source_offer_id: s.backfill_source_offer_id,
+      },
+    });
     sharesByBucket.set(s.bucket_id, list);
   }
   const buckets: AuctionBucket[] = sortBuckets(
@@ -1193,6 +1225,12 @@ export interface RunAuctionInput {
   // traffic, so it never posts a send-only Offer either (reason
   // "send_only_not_sent_simulator"; the Offer's Test button sends a test lead).
   send_only_simulator?: boolean;
+  // #11 A8: the serving code's dynamic-cards check passed (the page really
+  // runs dynamic cards). Only then does the run fill its own working copy of
+  // the share's fill settings the way prepareBackfill did: a "Fill from offer"
+  // source leaves the slots open for the serving code, any other trigger is
+  // filled now (and revealed later by the page). Absent = exactly today's run.
+  dynamic_cards?: true;
 }
 
 export type RunAuctionStatus = "ok" | "tampered" | "disqualified" | "redirect" | "unfilled" | "no_bid";
@@ -1331,6 +1369,15 @@ export interface RunAuctionResult {
   // share's turn count. Absent when nothing is to be saved (no Bucket
   // matched, a reload of the same share, a forced Simulator path).
   bucket_write?: BucketWrite;
+  // #11 A8: the settings this run used (the visitor's share, else the
+  // auction's), counters already mapped (0 → Number.MAX_SAFE_INTEGER) and the
+  // STORED fill values — the run's dynamic-cards adjustments are not in here.
+  settings: AuctionShareSettings;
+  // #11 A9: the engine-drawn cards carry "open in a new tab and hide": the
+  // auction's click choice is new_tab_hide and no "After the offer is shown"
+  // funnel rule matched this visit (K4). The serving code flags its own cards
+  // with it.
+  click_hide: boolean;
 }
 
 export interface BucketWrite {
@@ -1380,7 +1427,16 @@ function pickLeadSentOffer<T extends { b: AuctionBundleOffer; bid_value: number 
   return best;
 }
 
-function auctionSettings(auction: LeadgenAuctionRow): AuctionCoreSettings {
+// #11: the settings one run uses — the core engine's, plus the ones the
+// engine reads itself. From the auction row until the visitor is placed in a
+// share, then from that share (shareSettings).
+type RunSettings = AuctionCoreSettings &
+  Pick<
+    AuctionShareSettings,
+    "timeout_ms" | "floor_counts" | "mixed_payout_warn" | "show_at_most" | "per_offer_at_most" | "backfill_trigger" | "backfill_source_offer_id"
+  > & { remove_clicked_offers: number };
+
+function auctionSettings(auction: LeadgenAuctionRow): RunSettings {
   return {
     winner_logic: auction.winner_logic,
     floor_type: auction.floor_type,
@@ -1392,6 +1448,66 @@ function auctionSettings(auction: LeadgenAuctionRow): AuctionCoreSettings {
     max_total_carriers: auction.max_total_carriers,
     backfill: auction.backfill,
     removal_scope: auction.removal_scope,
+    timeout_ms: auction.timeout_ms,
+    floor_counts: "all",
+    mixed_payout_warn: auction.mixed_payout_warn === 0 ? 0 : 1,
+    show_at_most: Math.min(auction.banner_slots_count, auction.max_total_carriers),
+    per_offer_at_most: auction.max_carriers_per_offer,
+    backfill_trigger: auction.backfill_trigger,
+    backfill_source_offer_id: auction.backfill_source_offer_id,
+    remove_clicked_offers: auction.remove_clicked_offers,
+  };
+}
+
+// #11: the visitor's share decides who wins and how many cards show. A
+// counter of 0 means "No limit": the largest safe number, never Infinity
+// (applyBackfill turns a non-finite number into 0). "Show at most" is both
+// the card slots and the total, so their old min logic gives the same count.
+// "Remove offers once clicked" and its scope stay frozen on the auction (K5).
+function shareSettings(auction: LeadgenAuctionRow, share: AuctionShare): RunSettings {
+  const s = share.settings;
+  const limit = (n: number): number => (n === 0 ? Number.MAX_SAFE_INTEGER : n);
+  const showAtMost = limit(s.show_at_most);
+  const perOfferAtMost = limit(s.per_offer_at_most);
+  return {
+    winner_logic: s.winner_logic,
+    floor_type: s.floor_type,
+    floor_value: s.floor_value,
+    multi_offer: s.multi_offer,
+    surface_static_bid_offers: s.surface_static_bid_offers !== 0,
+    banner_slots_count: showAtMost,
+    max_carriers_per_offer: perOfferAtMost,
+    max_total_carriers: showAtMost,
+    backfill: s.backfill,
+    removal_scope: auction.removal_scope,
+    timeout_ms: s.timeout_ms,
+    floor_counts: s.floor_counts,
+    mixed_payout_warn: s.mixed_payout_warn,
+    show_at_most: showAtMost,
+    per_offer_at_most: perOfferAtMost,
+    backfill_trigger: s.backfill_trigger,
+    backfill_source_offer_id: s.backfill_source_offer_id,
+    remove_clicked_offers: auction.remove_clicked_offers,
+  };
+}
+
+// #11 A8: the settings the run used, for the serving code (counters already
+// mapped, the stored fill values — never the run's working adjustments).
+function resultSettings(s: RunSettings): AuctionShareSettings {
+  return {
+    timeout_ms: s.timeout_ms,
+    winner_logic: s.winner_logic,
+    floor_type: s.floor_type,
+    floor_value: s.floor_value,
+    floor_counts: s.floor_counts,
+    mixed_payout_warn: s.mixed_payout_warn,
+    multi_offer: s.multi_offer,
+    surface_static_bid_offers: s.surface_static_bid_offers ? 1 : 0,
+    show_at_most: s.show_at_most,
+    per_offer_at_most: s.per_offer_at_most,
+    backfill: s.backfill,
+    backfill_trigger: s.backfill_trigger,
+    backfill_source_offer_id: s.backfill_source_offer_id,
   };
 }
 
@@ -1528,7 +1644,8 @@ export async function runAuction(
   const mintId = input.mintId ?? ulid;
   const nowMs = input.now ?? Date.now();
   const auction = input.bundle.auction;
-  const settings = auctionSettings(auction);
+  // #11 A1: the auction's settings until the visitor is placed in a share.
+  let settings: RunSettings = auctionSettings(auction);
 
   // Step 2: mint the 1:1 instance + result ids up front (needed by the trace).
   const auctionInstanceId = mintId();
@@ -1581,6 +1698,8 @@ export async function runAuction(
       provider_log_rows: [],
       redirect,
       carriers_filtered: [],
+      settings: resultSettings(settings),
+      click_hide: false,
     };
   };
 
@@ -1683,7 +1802,7 @@ export async function runAuction(
     e.funnel_variant_id = input.resolved.variant.public_id;
     e.fbp = fbp;
     e.auction_type = auction.auction_type;
-    e.winner_logic = auction.winner_logic;
+    e.winner_logic = settings.winner_logic;
     e.url = landingUrl;
     e.utm_source = m["utm_source"] ?? "";
     e.utm_medium = m["utm_medium"] ?? "";
@@ -1729,7 +1848,7 @@ export async function runAuction(
   };
 
   // 10 §10.2: auction_start — the auction began (post-anti-tamper).
-  pushEvent("auction_start");
+  const startEvent = pushEvent("auction_start");
 
   // Step 3: re-normalize answers server-side (RED LINE 3 -- never trust client
   // values). Merge each section's normalized answers into one internal space.
@@ -1972,6 +2091,34 @@ export async function runAuction(
   // exactly as before.
   const bucketing = placeInBucket(input, ruleContext, visitorKey);
   const activeRules = bucketing.rules;
+  // #11 A1/A2: from here on the visitor's share decides who wins and how many
+  // cards show. auction_start keeps its place; it carries the share's winner.
+  if (bucketing.share !== null) {
+    settings = shareSettings(auction, bucketing.share);
+    startEvent.winner_logic = settings.winner_logic;
+  }
+  // #11 A9 / K4: "Open the partner in a new tab and hide that card" — never
+  // in a visit where an "After the offer is shown" rule matched (whatever its
+  // outcome), because that screen opens the card by script.
+  const clickHide = auction.click_behavior === "new_tab_hide" && afterRules.length === 0;
+  const renderOpts = clickHide ? { mintId, click_hide: true as const } : { mintId };
+  // #11 A8: the run's working copy of the fill settings (prepareBackfill's two
+  // adjustments, only on a dynamic-cards page). A10 / K11: "When nothing else
+  // is left" cards are built now, on any page, but only with the click flag:
+  // they are the fill cards after the shown ones (source "backfill"), which
+  // the serving code sends hidden and the page reveals after the last click.
+  let fillMode = settings.backfill;
+  let fillTrigger = settings.backfill_trigger;
+  if (fillTrigger === "on_nothing_left" && !clickHide) fillMode = "disabled";
+  if (input.dynamic_cards === true && fillMode !== "disabled") {
+    const source = settings.backfill_source_offer_id;
+    if (source !== null && source !== undefined && input.bundle.offers.some((b) => b.offer.id !== source)) {
+      fillMode = "disabled";
+    } else {
+      fillTrigger = "on_slot_exhaustion";
+    }
+  }
+  if (fillTrigger === "on_nothing_left") fillTrigger = "on_slot_exhaustion";
 
   const offerRulesForVisitor = activeRules.offer_rules.filter((r) =>
     ruleAppliesToVisitor(r.traffic_share_pct, String(r.rule_id ?? ""), visitorKey),
@@ -2134,7 +2281,7 @@ export async function runAuction(
             macros: ctx.macros,
             computed: ctx.computed,
             offer: ctx.offer,
-            timeout_ms: auction.timeout_ms,
+            timeout_ms: settings.timeout_ms,
             carrier_parse_version: b.carrier_parse_version,
             placement_public_id: b.placement_public_id,
             mintId,
@@ -2424,11 +2571,15 @@ export async function runAuction(
     // NOT set the floor (S21). Record carrier_filtered_reason.
     const carriersFiltered: ExplainFilteredCarrier[] = [];
     const afterExclude: WorkingCarrier[] = [];
+    // #11 A7: a company rule tied to one Offer is judged against the Offer
+    // that carried the card.
+    const ruleTarget = (w: WorkingCarrier) => ({
+      carrier_key: w.parsed.carrier_key,
+      carrier_name: w.parsed.carrier_name,
+      offer_public_id: w.offer.offer.public_id,
+    });
     for (const w of working) {
-      const verdict = evaluateCarrierRules(carrierRulesForVisitor, {
-        carrier_key: w.parsed.carrier_key,
-        carrier_name: w.parsed.carrier_name,
-      }, ruleContext);
+      const verdict = evaluateCarrierRules(carrierRulesForVisitor, ruleTarget(w), ruleContext);
       if (verdict.excluded_pre_floor) {
         const reason = verdict.matched.find((m) => m.reason.startsWith("carrier_exclude") || m.reason.startsWith("carrier_block"))?.reason ?? "carrier_excluded";
         carriersFiltered.push({ carrier_key: w.parsed.carrier_key, offer_id: w.offer.offer.public_id, carrier_filtered_reason: reason });
@@ -2441,26 +2592,50 @@ export async function runAuction(
     const floorCarriers: AuctionCarrier[] = afterExclude.map((w) =>
       toAuctionCarrier({ carrier_key: w.parsed.carrier_key }, w.offer.offer.public_id, w.usd_bid),
     );
-    const floorResult = computeFloor(floorCarriers, settings.floor_type, settings.floor_value);
+    // CPC Offers (bid_source=response) are the bidders: the winner-logic
+    // candidates, and (#11 A5) with "counts: Only offers that bid" the only
+    // carriers that set the floor; fixed-price carriers then always qualify.
+    const cpcOfferIds = new Set(sliceCandidates.filter((b) => b.offer.bid_source === "response").map((b) => b.offer.public_id));
+    const floorFromBidsOnly = settings.floor_counts === "bidding";
+    const floorResult = computeFloor(
+      floorFromBidsOnly ? floorCarriers.filter((c) => cpcOfferIds.has(c.offer_public_id)) : floorCarriers,
+      settings.floor_type,
+      settings.floor_value,
+    );
     const qualifiedKeys = new Set(floorResult.qualified.map((c) => metaKey(c.offer_public_id, c.carrier_key)));
-    const belowFloorKeys = new Set(floorResult.below_floor.map((c) => metaKey(c.offer_public_id, c.carrier_key)));
-    // Record below-floor carriers as filtered (available only for backfill).
-    for (const w of afterExclude) {
-      if (belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key))) {
-        carriersFiltered.push({ carrier_key: w.parsed.carrier_key, offer_id: w.offer.offer.public_id, carrier_filtered_reason: "below_floor" });
-      }
+    if (floorFromBidsOnly) {
+      for (const c of floorCarriers) if (!cpcOfferIds.has(c.offer_public_id)) qualifiedKeys.add(metaKey(c.offer_public_id, c.carrier_key));
     }
+    const belowFloorKeys = new Set(floorResult.below_floor.map((c) => metaKey(c.offer_public_id, c.carrier_key)));
 
     // Step 10 (post-winner half): carrier INCLUDE-ONLY restriction. Active when
     // any include rule's context matched; only carriers it matched survive.
+    // #11 A7 (D6): "Show only" is judged on the qualified (after-floor)
+    // carriers: a "Show the others" rule none of whose companies qualified
+    // (in its Offer scope) is left out. The same verdict also keeps a
+    // below-floor carrier out of the fill and spare pool.
     const qualifiedWorking = afterExclude.filter((w) => qualifiedKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)));
+    const unmetShowOnly = unmetShowOnlyRules(carrierRulesForVisitor, qualifiedWorking.map(ruleTarget), ruleContext);
+    const showOnlyRules = unmetShowOnly.size === 0 ? carrierRulesForVisitor : carrierRulesForVisitor.filter((r) => !unmetShowOnly.has(r));
+    const failsShowOnly = (w: WorkingCarrier): boolean => {
+      const verdict = evaluateCarrierRules(showOnlyRules, ruleTarget(w), ruleContext);
+      return verdict.include_only_active && !verdict.included_post_winner;
+    };
+    // Record below-floor carriers as filtered (available only for backfill).
+    for (const w of afterExclude) {
+      const key = metaKey(w.offer.offer.public_id, w.parsed.carrier_key);
+      if (!belowFloorKeys.has(key)) continue;
+      if (failsShowOnly(w)) {
+        belowFloorKeys.delete(key);
+        carriersFiltered.push({ carrier_key: w.parsed.carrier_key, offer_id: w.offer.offer.public_id, carrier_filtered_reason: "carrier_include_only_restriction" });
+        continue;
+      }
+      carriersFiltered.push({ carrier_key: w.parsed.carrier_key, offer_id: w.offer.offer.public_id, carrier_filtered_reason: "below_floor" });
+    }
+
     const includeSurviving: WorkingCarrier[] = [];
     for (const w of qualifiedWorking) {
-      const verdict = evaluateCarrierRules(carrierRulesForVisitor, {
-        carrier_key: w.parsed.carrier_key,
-        carrier_name: w.parsed.carrier_name,
-      }, ruleContext);
-      if (verdict.include_only_active && !verdict.included_post_winner) {
+      if (failsShowOnly(w)) {
         carriersFiltered.push({ carrier_key: w.parsed.carrier_key, offer_id: w.offer.offer.public_id, carrier_filtered_reason: "carrier_include_only_restriction" });
         continue;
       }
@@ -2488,8 +2663,6 @@ export async function runAuction(
       list.push(toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
       eligibleByOffer.set(w.offer.offer.public_id, list);
     }
-    // CPC Offers (bid_source=response) are the winner-logic sliceCandidates.
-    const cpcOfferIds = new Set(sliceCandidates.filter((b) => b.offer.bid_source === "response").map((b) => b.offer.public_id));
     const winnerOffers = [...eligibleByOffer.entries()]
       .filter(([offerId]) => cpcOfferIds.has(offerId))
       .map(([offer_public_id, carriers]) => ({ offer_public_id, carriers }));
@@ -2521,7 +2694,7 @@ export async function runAuction(
 
     // Step 13: remove-clicked (reuse applyRemoveClicked as the authority; keep
     // slot/source by intersecting on the survivor identity, then re-slot).
-    if (auction.remove_clicked_offers === 1 && input.clicked.length > 0) {
+    if (settings.remove_clicked_offers === 1 && input.clicked.length > 0) {
       const survivorIds = new Set(
         applyRemoveClicked(surfaced, input.clicked, settings.removal_scope).map((c) => `${c.offer_public_id} ${c.carrier_key}`),
       );
@@ -2570,7 +2743,7 @@ export async function runAuction(
       };
     };
 
-    const primaryRender = renderBanners(surfaced.map(toRenderCarrier), bannerCtx, bannerConfig, design, { mintId });
+    const primaryRender = renderBanners(surfaced.map(toRenderCarrier), bannerCtx, bannerConfig, design, renderOpts);
     const bannerRenderIds: string[] = [primaryRender.banner_render_id];
     const impressions: CarrierImpression[] = [...primaryRender.impressions];
     let cssOut = primaryRender.css;
@@ -2750,14 +2923,14 @@ export async function runAuction(
   // Step 15: backfill on trigger. The auction-time trigger is
   // on_slot_exhaustion; on_click / on_dismiss are client-fired later (P11).
   let unfilledReason: string | null = null;
-  if (settings.backfill !== "disabled" && auction.backfill_trigger === "on_slot_exhaustion") {
+  if (fillMode !== "disabled" && fillTrigger === "on_slot_exhaustion") {
     const renderedKeys = new Set(renderedSlots.map((s) => `${s.offer_public_id} ${s.carrier_key}`));
     // Remaining pool = qualified-not-rendered, then below-floor (S18.3
     // "below-floor available only for backfill"), excluding clicked.
     const remainingWorking = [...includeSurviving, ...afterExclude.filter((w) => belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)))]
       .filter((w) => !renderedKeys.has(`${w.offer.offer.public_id} ${w.parsed.carrier_key}`));
     let remaining: AuctionCarrier[] = remainingWorking.map((w) => toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
-    if (auction.remove_clicked_offers === 1 && input.clicked.length > 0) {
+    if (settings.remove_clicked_offers === 1 && input.clicked.length > 0) {
       remaining = applyRemoveClicked(remaining, input.clicked, settings.removal_scope);
     }
     const backfill = applyBackfill({
@@ -2772,14 +2945,14 @@ export async function runAuction(
         slot: s.slot,
         carrier_identity: carrierIdentity(carrierMeta.get(metaKey(s.offer_public_id, s.carrier_key))?.parsed.carrier_name, s.carrier_key),
       })),
-      mode: settings.backfill,
+      mode: fillMode,
       bannerSlotsCount: settings.banner_slots_count,
       maxTotalCarriers: settings.max_total_carriers,
       multiOfferUnique: settings.multi_offer === "enabled_unique",
     });
     unfilledReason = backfill.unfilled_reason;
     if (backfill.filled.length > 0) {
-      const backfillRender = renderBanners(backfill.filled.map(toRenderCarrier), bannerCtx, bannerConfig, design, { mintId });
+      const backfillRender = renderBanners(backfill.filled.map(toRenderCarrier), bannerCtx, bannerConfig, design, renderOpts);
       bannerRenderIds.push(backfillRender.banner_render_id);
       impressions.push(...backfillRender.impressions);
       renderedSlots.push(...backfillRender.slots);
@@ -3028,7 +3201,7 @@ export async function runAuction(
     if (candidate.in_draw) {
       const card = renderedCardBrandAndLogo(top, bannerConfig.mode);
       const stayHides: RedirectStayHides =
-        auction.remove_clicked_offers !== 1
+        settings.remove_clicked_offers !== 1
           ? { mode: "none" }
           : settings.removal_scope === "carrier"
             ? { mode: "carrier", carrier_key: top.carrier_key }
@@ -3151,6 +3324,8 @@ export async function runAuction(
     ...(sendOnlyAccepted.length > 0 ? { send_only_accepted: sendOnlyAccepted } : {}),
     ...(leadSent !== null ? { fill_reason: "lead_sent" as const } : {}),
     ...(bucketing.write !== null ? { bucket_write: bucketing.write } : {}),
+    settings: resultSettings(settings),
+    click_hide: clickHide,
   };
 }
 
@@ -3163,7 +3338,14 @@ function placeInBucket(
   input: RunAuctionInput,
   ruleContext: Readonly<Record<string, unknown>>,
   visitorKey: string,
-): { rules: AuctionRuleSet; in_share: boolean; trace: AuctionBucketTrace | null; write: BucketWrite | null } {
+): {
+  rules: AuctionRuleSet;
+  in_share: boolean;
+  trace: AuctionBucketTrace | null;
+  write: BucketWrite | null;
+  // #11: the share whose settings run (null = the auction's own settings).
+  share: AuctionShare | null;
+} {
   const bb = input.bundle.buckets;
   if (bb === undefined || bb.buckets.length === 0) {
     return {
@@ -3176,7 +3358,17 @@ function placeInBucket(
       in_share: false,
       trace: null,
       write: null,
+      share: null,
     };
+  }
+  // #11 K3: the only Bucket is on, has no conditions and one share — a visitor
+  // with nothing to choose. That share runs (in_share, so its waterfall covers
+  // it), with no trace and nothing to remember: no pick, no turn, no
+  // bucket_json, exactly like an auction without Buckets.
+  const only = bb.buckets.length === 1 ? bb.buckets[0] : undefined;
+  if (only !== undefined && only.enabled && (only.conditions === null || only.conditions.groups.length === 0) && only.shares.length === 1) {
+    const share = only.shares[0]!;
+    return { rules: bb.share_rules[String(share.id)] ?? EMPTY_RULE_SET, in_share: true, trace: null, write: null, share };
   }
   // The earlier share is only this visitor's when it was read for this key.
   const stored = bb.visitor_key !== "" && bb.visitor_key === visitorKey ? bb.stored_pick : null;
@@ -3212,6 +3404,7 @@ function placeInBucket(
         buckets_checked: checked,
       },
       write: null,
+      share: null,
     };
   }
   const record: BucketLogRecord = bucketLogRecord(decision);
@@ -3242,6 +3435,7 @@ function placeInBucket(
       buckets_checked: checked,
     },
     write,
+    share: decision.share,
   };
 }
 

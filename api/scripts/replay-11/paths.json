@@ -1,0 +1,931 @@
+{
+ "paths": [
+  {
+   "id": "home-normal",
+   "note": "A Home Insurance: normal",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "home-timeout",
+   "note": "one partner (QuinStreet) times out",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)"
+   },
+   "modes": {
+    "lgo_01KZR5XF3MHPHPX8PF9ADK9CZ9": "timeout"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "home-no-bids",
+   "note": "no partner returns a bid",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)"
+   },
+   "modes": {
+    "*": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "home-click-back-again",
+   "note": "click a card, Back/reload (same attempt), then funnel again",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "reauction",
+    "revisit"
+   ]
+  },
+  {
+   "id": "home-only-adsbymoney",
+   "note": "routing rule Only AdsByMoney (present-only)",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "query": "?utm_source=adsbymoney",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "home-long-funnel",
+   "note": "routing rule Long Funnel -> funnel 25",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "query": "?utm_source=long",
+   "answers": {
+    "field_mrrx441d_188p": "1",
+    "field_mrujqnc5_2e5a": "Single-Family Home",
+    "field_msbsjmy2_507g": "1999",
+    "field_mrrw52az_66n5": "1",
+    "field_mslo16pp_4qmj": "3",
+    "field_mrrvvr8x_c580": "35-44",
+    "field_mrrwp6pf_44wd": "Good (650-719)",
+    "field_mtpkbiip_e74h": "Test",
+    "field_mtpkbiip_hhs8": "Visitor",
+    "field_mtpkodmz_81ck": "replay@example.com",
+    "field_mtpkpdwz_1ec8": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click"
+   ]
+  },
+  {
+   "id": "car-a-normal",
+   "note": "A Car Insurance (6): Try a visitor, normal",
+   "kind": "simulate",
+   "auction": "lga_01M45TM38VS0RTFQA98A9TZ567",
+   "simulate": {
+    "sample_answers": {
+     "car_make": "Toyota",
+     "car_year": "2020",
+     "car_model": "Camry",
+     "car_second": "no",
+     "car_insurer": "GEICO",
+     "car_incidents": "no",
+     "car_credit": "good",
+     "car_home": "own",
+     "car_married": "yes",
+     "car_gender": "male",
+     "car_military": "no",
+     "car_age": "35-44",
+     "car_email": "replay@example.com",
+     "car_phone": "2125550100"
+    }
+   },
+   "steps": []
+  },
+  {
+   "id": "car-a-timeout",
+   "note": "A Car Insurance (6): Try a visitor, partner times out",
+   "kind": "simulate",
+   "auction": "lga_01M45TM38VS0RTFQA98A9TZ567",
+   "simulate": {
+    "sample_answers": {
+     "car_make": "Toyota",
+     "car_year": "2020",
+     "car_model": "Camry",
+     "car_second": "no",
+     "car_insurer": "GEICO",
+     "car_incidents": "no",
+     "car_credit": "good",
+     "car_home": "own",
+     "car_married": "yes",
+     "car_gender": "male",
+     "car_military": "no",
+     "car_age": "35-44",
+     "car_email": "replay@example.com",
+     "car_phone": "2125550100"
+    }
+   },
+   "modes": {
+    "*": "timeout"
+   },
+   "steps": []
+  },
+  {
+   "id": "car-results-normal",
+   "note": "Car Insurance results (7): normal",
+   "host": "insurissimo.com",
+   "slug": "car-insurance",
+   "answers": {
+    "car_make": "Toyota",
+    "car_year": "2020",
+    "car_model": "Camry",
+    "car_second": "no",
+    "car_insurer": "GEICO",
+    "car_incidents": "no",
+    "car_credit": "good",
+    "car_home": "own",
+    "car_married": "yes",
+    "car_gender": "male",
+    "car_military": "no",
+    "car_age": "35-44",
+    "car_email": "replay@example.com",
+    "car_phone": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "car-results-click-again",
+   "note": "click + funnel again",
+   "host": "insurissimo.com",
+   "slug": "car-insurance",
+   "answers": {
+    "car_make": "Toyota",
+    "car_year": "2020",
+    "car_model": "Camry",
+    "car_second": "no",
+    "car_insurer": "GEICO",
+    "car_incidents": "no",
+    "car_credit": "good",
+    "car_home": "own",
+    "car_married": "yes",
+    "car_gender": "male",
+    "car_military": "no",
+    "car_age": "35-44",
+    "car_email": "replay@example.com",
+    "car_phone": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "reauction",
+    "revisit"
+   ]
+  },
+  {
+   "id": "car-results-audience-network",
+   "note": "rule Audience Network -> Contact funnel (disabled in live data)",
+   "host": "insurissimo.com",
+   "slug": "car-insurance",
+   "query": "?utm_campaign=audience_network_classic",
+   "answers": {
+    "car_make": "Toyota",
+    "car_year": "2020",
+    "car_model": "Camry",
+    "car_second": "no",
+    "car_insurer": "GEICO",
+    "car_incidents": "no",
+    "car_credit": "good",
+    "car_home": "own",
+    "car_married": "yes",
+    "car_gender": "male",
+    "car_military": "no",
+    "car_age": "35-44",
+    "car_email": "replay@example.com",
+    "car_phone": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-qualified-fundera-first",
+   "note": "A loans: qualified, share Fundera first (first visitor)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-qualified-fora-first",
+   "note": "A loans: qualified, share Fora first (second visitor)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "warmup": 1,
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-fundera-no-result",
+   "note": "A loans: step 1 Fundera has no result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-fora-first-fundera-no-result",
+   "note": "A loans: Fora-first share, Fundera no result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "warmup": 1,
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-nothing",
+   "note": "A loans: no partner has a result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "*": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-not-qualified",
+   "note": "A loans: not qualified",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "0",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-click-fundera-again",
+   "note": "A loans: click Fundera, funnel again",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "revisit"
+   ]
+  },
+  {
+   "id": "loans-a-fundera-only",
+   "note": "A loans: rule Fundera Only (disabled in live data)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=fundera",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-after-opened",
+   "note": "A loans: After the offer is shown, opened (the page clicks the chosen card with the hidden mark)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click-redirect",
+    "reauction"
+   ]
+  },
+  {
+   "id": "loans-a-after-no-card",
+   "note": "A loans: After the offer is shown, Fundera has no card",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-a-after-stay-here",
+   "note": "A loans: Stay here / Back from the partner: the visitor clicks, the same attempt asks again",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "reauction",
+    "reauction"
+   ]
+  },
+  {
+   "id": "loans-b-qualified-fundera-first",
+   "note": "B loans: qualified, share Fundera first (first visitor)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-qualified-fora-first",
+   "note": "B loans: qualified, share Fora first (second visitor)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "warmup": 1,
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-fundera-no-result",
+   "note": "B loans: step 1 Fundera has no result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-fora-first-fundera-no-result",
+   "note": "B loans: Fora-first share, Fundera no result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "warmup": 1,
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-nothing",
+   "note": "B loans: no partner has a result",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "*": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-not-qualified",
+   "note": "B loans: not qualified",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "0",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-click-fundera-again",
+   "note": "B loans: click Fundera, funnel again",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "revisit"
+   ]
+  },
+  {
+   "id": "loans-b-fundera-only",
+   "note": "B loans: rule Fundera Only (disabled in live data)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one&utm_source=fundera",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-after-opened",
+   "note": "B loans: After the offer is shown, opened (the page clicks the chosen card with the hidden mark)",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click-redirect",
+    "reauction"
+   ]
+  },
+  {
+   "id": "loans-b-after-no-card",
+   "note": "B loans: After the offer is shown, Fundera has no card",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "modes": {
+    "lgo_01KY1ZZ1H28G54TW2BKXRJX6GX": "empty"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "loans-b-after-stay-here",
+   "note": "B loans: Stay here / Back from the partner: the visitor clicks, the same attempt asks again",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one",
+   "answers": {
+    "field_mrujqnc5_2e5a": "2",
+    "field_mruk20kn_l4q4": "true",
+    "field_msrdb5kx_eb3i": "expanding_a_business",
+    "field_msrdoy3j_1dip": "llc",
+    "field_mrulh4c7_6g4v": "construction",
+    "field_mrum8ruj_2sau": "120000",
+    "field_mrumft0a_kks3": "good_660_719",
+    "field_mvnslr7m_3dzy": "Replay Test Co",
+    "field_mrun7kvo_e2ao": "replay@example.com",
+    "field_mrun7kvo_l2s0": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "reauction",
+    "reauction"
+   ]
+  },
+  {
+   "id": "security-normal",
+   "note": "A Home Security: normal",
+   "host": "moneylantern.com",
+   "slug": "home-security",
+   "answers": {
+    "address_zip": "21078",
+    "field_msyff0y3_6ee3": "Professional installation",
+    "field_msyflduv_153f": [
+     "security camera",
+     "motion sensors"
+    ],
+    "field_mupksp32_goe4": "Immediately",
+    "field_msygrr88_5u7q": "replay@example.com",
+    "field_msygrr88_h6j5": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "security-click-again",
+   "note": "click + funnel again",
+   "host": "moneylantern.com",
+   "slug": "home-security",
+   "answers": {
+    "address_zip": "21078",
+    "field_msyff0y3_6ee3": "Professional installation",
+    "field_msyflduv_153f": [
+     "security camera",
+     "motion sensors"
+    ],
+    "field_mupksp32_goe4": "Immediately",
+    "field_msygrr88_5u7q": "replay@example.com",
+    "field_msygrr88_h6j5": "2125550100"
+   },
+   "steps": [
+    "auction",
+    "click",
+    "revisit"
+   ]
+  },
+  {
+   "id": "security-adt-only",
+   "note": "rule ADT Only (present-only)",
+   "host": "moneylantern.com",
+   "slug": "home-security",
+   "query": "?utm_source=adt",
+   "answers": {
+    "address_zip": "21078",
+    "field_msyff0y3_6ee3": "Professional installation",
+    "field_msyflduv_153f": [
+     "security camera",
+     "motion sensors"
+    ],
+    "field_mupksp32_goe4": "Immediately",
+    "field_msygrr88_5u7q": "replay@example.com",
+    "field_msygrr88_h6j5": "2125550100"
+   },
+   "steps": [
+    "auction"
+   ]
+  },
+  {
+   "id": "walk-checkout-empty",
+   "note": "Walk checkout (8): Try a visitor, an empty result",
+   "kind": "simulate",
+   "auction": "lga_01M99E4Z152QH9MCMA25KBGB7C",
+   "simulate": {
+    "sample_answers": {}
+   },
+   "steps": []
+  },
+  {
+   "id": "no-bucket-match",
+   "note": "made-up auction whose last Bucket has conditions, a visitor matching none",
+   "kind": "simulate",
+   "auction": "lga_01NBKT0000000000000000NMTC",
+   "simulate": {
+    "sample_answers": {
+     "field_mrumft0a_kks3": "fair_600_659",
+     "field_mrujqnc5_2e5a": "2"
+    },
+    "funnel_variant_id": "none"
+   },
+   "steps": []
+  }
+ ],
+ "pages": [
+  {
+   "id": "home-default",
+   "host": "insurissimo.com",
+   "slug": "home-insurance"
+  },
+  {
+   "id": "home-long-funnel",
+   "host": "insurissimo.com",
+   "slug": "home-insurance",
+   "query": "?utm_source=long"
+  },
+  {
+   "id": "loans-default",
+   "host": "moneylantern.com",
+   "slug": "business-loans"
+  },
+  {
+   "id": "loans-long-funnel",
+   "host": "moneylantern.com",
+   "slug": "business-loans",
+   "query": "?utm_source=one"
+  },
+  {
+   "id": "security-default",
+   "host": "moneylantern.com",
+   "slug": "home-security"
+  },
+  {
+   "id": "car-default",
+   "host": "insurissimo.com",
+   "slug": "car-insurance"
+  },
+  {
+   "id": "walk-session-1",
+   "host": "thecontentandcareer.com",
+   "slug": "walk",
+   "cookie": "ko_sid=replay-pin-1"
+  },
+  {
+   "id": "walk-session-2",
+   "host": "thecontentandcareer.com",
+   "slug": "walk",
+   "cookie": "ko_sid=replay-pin-2"
+  },
+  {
+   "id": "walk-session-3",
+   "host": "thecontentandcareer.com",
+   "slug": "walk",
+   "cookie": "ko_sid=replay-pin-3"
+  },
+  {
+   "id": "walk-session-4",
+   "host": "thecontentandcareer.com",
+   "slug": "walk",
+   "cookie": "ko_sid=replay-pin-4"
+  }
+ ]
+}

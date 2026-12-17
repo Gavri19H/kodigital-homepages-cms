@@ -203,6 +203,12 @@ registerInspectorWidget({
         Object.keys(ctx.covered || {}).forEach(function (id) {
           if (ctx.covered[id] && ctx.covered[id] !== ownRow) ctx.covered[id].hidden = true;
         });
+        // #11: a moved block with its own buttons (the share settings card's Save, the rule form's Add rule / Cancel)
+        // hides the catalogue's button row for it (config.hideRows), so the buttons show once.
+        (Array.isArray(config.hideRows) ? config.hideRows : []).forEach(function (id) {
+          var dup = document.querySelector('[data-insp-control="' + id + '"]');
+          if (dup) dup.hidden = true;
+        });
         // FULL-U1 (sweep SB-1): a picker that is one column of the binding's record (config.value) saves with it.
         if (config.value) slot.setAttribute('data-offers-legacy-record', '');
         // FIX-X2: a moved block that carries its own <label for> (config.ownLabel) is the row's one label: the row's
@@ -235,6 +241,23 @@ registerInspectorWidget({
         }
         return;
       }
+      // #11: some lines are true only on the split page itself (config.onSplitPage), or only while a share is open
+      // there (config.shareOnly, ?share=). Elsewhere (the Studio) the block keeps its normal text. config.hideGroup
+      // hides the block's whole group instead of drawing a line (the Bucket form while a share is open).
+      var path = String((window.location && window.location.pathname) || '');
+      var search = String((window.location && window.location.search) || '');
+      var onPage = path.indexOf('/admin/leadgen/auction/') === 0 && path.slice(-5) === '/edit' &&
+        (!config.shareOnly || /[?&]share=/.test(search));
+      var group = config.hideGroup && onPage ? slot.closest('details.lg-insp-group') : null;
+      if (group) { group.hidden = true; return; }
+      if (typeof config.onSplitPage === 'string' && config.onSplitPage && onPage) {
+        var pageLine = document.createElement('p');
+        pageLine.className = 'form-help';
+        pageLine.setAttribute('data-offers-legacy-absent', '');
+        pageLine.textContent = config.onSplitPage;
+        slot.appendChild(pageLine);
+        return;
+      }
       // FULL-FN: a block the page draws only in some states (e.g. a split's flat rules list, which a split with
       // buckets keeps per share) says why it is not here, in the words of its binding (config.absent).
       if (typeof config.absent === 'string' && config.absent) {
@@ -243,6 +266,8 @@ registerInspectorWidget({
         reason.setAttribute('data-offers-legacy-absent', '');
         reason.textContent = config.absent;
         slot.appendChild(reason);
+        // #11: the rows this missing block would edit are not drawn as empty copies under its line either.
+        Object.keys(ctx.covered || {}).forEach(function (id) { if (ctx.covered[id] && ctx.covered[id] !== slot.closest('[data-insp-control]')) ctx.covered[id].hidden = true; });
         return;
       }
       var link = document.createElement('a');

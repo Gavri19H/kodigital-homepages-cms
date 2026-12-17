@@ -458,6 +458,10 @@ function checkSplitField(edited: Fields, path: string): string | undefined {
     if (typeof id === "symbol" || (id === null && path === "quote_id")) return `${path} must be an integer id`;
     return;
   }
+  // #11 (D2): the click choice is checked by the split save itself, outside the settings (patchAuctionHandler).
+  if (path === "click_behavior") {
+    return edited[path] === "keep" || edited[path] === "new_tab_hide" ? undefined : "click_behavior must be one of keep|new_tab_hide";
+  }
   const { errors, value } = buildAuctionSettings(edited, auctionDefaults);
   return Object.values(errors)[0] ?? (Object.hasOwn(value, path) ? undefined : `Unknown split setting ${path}`);
 }

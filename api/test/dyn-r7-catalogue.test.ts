@@ -96,18 +96,18 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "quote-area:connectors": 19,
     "lead-offer": 84,
     "product-offer": 44,
-    "traffic-split": 45,
-    "offer": 3,
+    "traffic-split": 44,
+    "offer": 2,
     "theme": 1
   });
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2970, kept: 2970, cases: 9443, otherWidgets: 274 });
+    .toEqual({ checked: 2963, kept: 2963, cases: 9436, otherWidgets: 274 });
   if (!withBrowser) return;
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2970, kept: 2970, drawn: 2201, runtime: 529, cases: 9443, otherWidgets: 274 });
+  }).toEqual({ checked: 2963, kept: 2963, drawn: 2196, runtime: 529, cases: 9436, otherWidgets: 274 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {

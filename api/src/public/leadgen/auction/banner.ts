@@ -55,7 +55,7 @@ import {
 } from "../designs/banner-default/styles";
 import { decodeHtmlEntities, sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
 import type { BannerDesign } from "../designs/registry";
-import type { SurfacedCarrierSource } from "../../../leadgen/auction-core";
+import { carrierIdentity, type SurfacedCarrierSource } from "../../../leadgen/auction-core";
 import type { LeadgenBannerMode } from "../../../admin/leadgen/db-types";
 import { ulid } from "../../../leadgen/ids";
 import { clickoutMetaCardPixel, type ClickoutMetaOffer } from "../../../leadgen/clickout-meta";
@@ -311,6 +311,40 @@ function resolveClickUrl(
   return { url };
 }
 
+// Ticket #11 D2 (decision M-D2, revised): ONE delegated click handler on the
+// `.lg-banners` wrapper (only when click_hide is on), so cards carry no script.
+// A click on a card link (`a[data-lg-hide-on-click]`) opens the same tracking
+// link in a new tab (see below). On the next task it hides every card
+// of the same company in the whole `[data-lg-banners]` mount (several wrappers
+// can sit in one mount: main, fill, "Fill from offer"), with `hidden` +
+// display:none; if no card is then visible it shows the "When nothing else is
+// left" cards of other companies; if there are none it stamps the funnel root
+// data-lg-auction="unfilled" (all that showCompletionState(root,"unfilled")
+// still has to do once results show: the "filled" call already unhid the
+// sections, set data-lg-complete and updated the footer). The company comes
+// from the escaped data attribute and is CSS.escape'd into a selector, so a
+// partner-supplied name never enters the handler text.
+// It opens the card's link in a new tab itself and marks the click handled:
+// the page's own card-tap script (serve.ts LEADGEN_OFFER_TAP_JS) cancels every
+// card click and follows it in the SAME tab, and stands down only for a click
+// already marked handled. Meta's click listener runs earlier (capture phase),
+// so a.href already carries its eid. window.open, not open: an inline handler
+// sees document.open first. Click safety (#283 review 7): Ctrl / Cmd / Shift /
+// Alt clicks and non-left buttons pass straight through to today's behaviour;
+// window.open runs without 'noopener' so a blocked popup is seen (null), and
+// then nothing is marked or hidden, so the tap script makes today's same-tab
+// click; an opened tab gets opener = null at once. Every company clicked in
+// this visit is remembered on the mount (p.lgHid) and kept out of the
+// "When nothing else is left" reveal (#283 review 2).
+export const HIDE_ON_CLICK =
+  "var a=event.target.closest('a[data-lg-hide-on-click]');" +
+  "if(a)if(!(event.button||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)){var w=window.open(a.href,'_blank');" +
+  "if(w){w.opener=null;event.preventDefault();var p=this.closest('[data-lg-banners]')," +
+  "k='[data-lg-company=\\''+CSS.escape(a.dataset.lgCompany)+'\\']',h=p.lgHid=(p.lgHid||[]).concat(k)," +
+  "f=(q,v)=>p.querySelectorAll(q).forEach(c=>c.hidden=c.style.display=v),v=()=>p.querySelector('a:not([hidden])');" +
+  "setTimeout(()=>{f(k,'none');v()||f('[data-lg-reserve=empty]'+h.map(s=>':not('+s+')').join(''),'');" +
+  "v()||(p.closest('[data-lg-auction]').dataset.lgAuction='unfilled')})}}";
+
 // Render one carrier's banner card. `slotData` is the resolved per-field data
 // (automatic: canonical field → value; manual: the static config fields).
 // `href` is the GOVERNED /lg/lc URL (never the raw provider click_url).
@@ -337,6 +371,7 @@ function renderCard(
   ctaLabel: string,
   badgeLabel: string,
   recommended: boolean,
+  clickHide = false,
 ): string {
   const parts: string[] = [];
 
@@ -413,8 +448,22 @@ function renderCard(
   const cta = ctaLabel !== "" ? ctaLabel : DEFAULT_CTA_LABEL;
   parts.push(`<span class="lg-banner-cta">${esc(cta)}</span>`);
 
+  // Ticket #11 D1/D2: with the flag on, a click opens the card in a new tab and
+  // hides that company. The company only ever reaches the handler through
+  // this.dataset (an escaped attribute), never inside the handler text.
+  let hide = "";
+  if (clickHide) {
+    // Best effort: if the company can't be read the card renders exactly as before.
+    try {
+      hide =
+        ` target="_blank" rel="noopener" data-lg-hide-on-click="1"` +
+        ` data-lg-company="${esc(carrierIdentity(entry.carrier.carrier_name, entry.carrier.carrier_key))}"`;
+    } catch {
+      hide = "";
+    }
+  }
   return (
-    `<a class="lg-banner" href="${esc(href)}"` +
+    `<a class="lg-banner" href="${esc(href)}"${hide}` +
     ` data-recommended="${recommended ? "true" : "false"}"` +
     ` data-slot="${entry.slot}" data-carrier-key="${esc(entry.carrier.carrier_key)}"` +
     ` data-offer="${esc(entry.offer_public_id)}"${cardPixelAttrs(entry)}>${parts.join("")}</a>`
@@ -486,7 +535,7 @@ export function renderBanners(
   auction: BannerAuctionContext,
   bannerConfig: BannerRenderConfig,
   design: BannerDesign,
-  opts?: { mintId?: () => string },
+  opts?: { mintId?: () => string; click_hide?: true },
 ): BannerRenderResult {
   const mintId = opts?.mintId ?? ulid;
   const bannerRenderId = mintId();
@@ -569,7 +618,7 @@ export function renderBanners(
     });
     const recommended = entry.source === "winner" && !recommendedGiven;
     if (recommended) recommendedGiven = true;
-    const html = renderCard(entry, governedHref, bannerConfig.mode, slotData, ctaLabel, configuredBadge, recommended);
+    const html = renderCard(entry, governedHref, bannerConfig.mode, slotData, ctaLabel, configuredBadge, recommended, opts?.click_hide === true);
     slots.push({
       slot: entry.slot,
       carrier_key: entry.carrier.carrier_key,
@@ -591,7 +640,8 @@ export function renderBanners(
     });
   }
 
-  const html = `<div class="lg-banners" data-banner-render-id="${esc(bannerRenderId)}">${slots
+  const wrapperHandler = opts?.click_hide === true ? ` onclick="${HIDE_ON_CLICK}"` : "";
+  const html = `<div class="lg-banners" data-banner-render-id="${esc(bannerRenderId)}"${wrapperHandler}>${slots
     .map((s) => s.html)
     .join("")}</div>`;
 

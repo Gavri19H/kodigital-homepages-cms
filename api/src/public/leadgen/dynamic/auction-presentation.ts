@@ -1,4 +1,5 @@
 import type { LeadgenAuctionRow } from "../../../admin/leadgen/db-types";
+import type { AuctionShare, AuctionShareSettings } from "../../../leadgen/auction-buckets";
 import { applyBackfill, applyRemoveClicked, carrierIdentity, toAuctionCarrier, type ClickedRef } from "../../../leadgen/auction-core";
 import { normalizeCarrierBidsToUsd } from "../../../leadgen/fx";
 import { buildLeadgenRuntimeContext } from "../../../leadgen/runtime-context";
@@ -13,36 +14,68 @@ import type { ResolvedActivatedFunnel } from "../resolver";
 
 // The old render mode and backfill values alone must never put a live
 // request on the optional path. A missing setting costs no config or KV read.
-export function wantsDynamicCards(a: LeadgenAuctionRow): boolean {
+// #11: the fill choices live on each share. The shares are already in the
+// loaded bundle, so checking them reads nothing; without shares (a database
+// before 0097) the auction row's own fill choices count, as before.
+export function wantsDynamicCards(a: LeadgenAuctionRow, shares?: readonly Pick<AuctionShare, "settings">[]): boolean {
   try {
     const settings = a.dyn_settings_json;
     if (typeof settings !== "string" || !settings.includes('"dynamic_cards"')) return false;
-    const backfill = a.backfill !== "disabled" && (!!a.backfill_source_offer_id ||
-      a.backfill_trigger === "on_click" || a.backfill_trigger === "on_dismiss");
+    const fills = (shares ?? []).flatMap(share => share.settings ? [share.settings] : []);
+    const backfill = (fills.length ? fills : [a]).some(fillsLater);
     return (a.render_mode === "progressive" || backfill) && JSON.parse(settings)?.dynamic_cards === true;
   } catch {
     return false;
   }
 }
 
+type FillChoice = Pick<AuctionShareSettings, "backfill" | "backfill_trigger" | "backfill_source_offer_id">;
+
+function fillsLater(f: FillChoice): boolean {
+  return f.backfill !== "disabled" && (!!f.backfill_source_offer_id || f.backfill_trigger === "on_click" ||
+    f.backfill_trigger === "on_dismiss" || f.backfill_trigger === "on_nothing_left");
+}
+
+// Every share of the loaded bundle (empty for an auction without Buckets).
+export function bundleShares(bundle: Pick<AuctionBundle, "buckets">): AuctionShare[] {
+  return (bundle.buckets?.buckets ?? []).flatMap(bucket => bucket.shares);
+}
+
+// The settings the engine used. A result without them (an early exit, a
+// hand-built one) falls back to the auction row, which is today's source.
+type UsedSettings = Pick<AuctionShareSettings, "show_at_most" | "multi_offer"> & FillChoice;
+
+function usedSettings(a: LeadgenAuctionRow, result: { settings?: AuctionShareSettings }): UsedSettings {
+  return result.settings ?? { ...a, show_at_most: Math.min(a.banner_slots_count, a.max_total_carriers) };
+}
+
+// 0 means "No limit" (#11 K8), never 0 cards.
+function cardLimit(showAtMost: number): number {
+  return showAtMost === 0 ? Number.MAX_SAFE_INTEGER : showAtMost;
+}
+
 type ReserveSource = Pick<AuctionBundle, "auction" | "offers" | "banner" | "banner_config_json">;
 
-// Always bid with the full bundle. For a specific source, leave the empty
-// slots open until we can select from that offer's own results. Otherwise
-// the auction can fill them now, even for a later click or dismissal.
-export function prepareBackfill(bundle: AuctionBundle): { bundle: AuctionBundle; source?: ReserveSource } {
-  const a = bundle.auction;
-  if (a.backfill === "disabled" || !wantsDynamicCards(a)) return { bundle };
-  if (a.backfill_source_offer_id != null) {
-    const offers = bundle.offers.filter(row => row.offer.id === a.backfill_source_offer_id);
-    if (offers.length < bundle.offers.length) {
-      return {
-        bundle: { ...bundle, auction: { ...a, backfill: "disabled" } },
-        source: { auction: a, offers, banner: bundle.banner, banner_config_json: bundle.banner_config_json },
-      };
-    }
+// "Fill from offer": the empty slots are filled only from that offer's own
+// results, after the run. The engine left them open (it gets dynamic_cards
+// and turns its own fill off for a source that is a real subset); a source
+// that is every offer, or none of them, is filled by the engine as before.
+// K11: "When nothing else is left" cards exist only with the click flag.
+export function reserveSource(
+  bundle: AuctionBundle, result: Partial<Pick<RunAuctionResult, "settings" | "click_hide">>,
+): ReserveSource | undefined {
+  try {
+    const settings = result.settings;
+    const id = settings?.backfill_source_offer_id;
+    if (!settings || settings.backfill === "disabled" || id == null) return undefined;
+    if (settings.backfill_trigger === "on_nothing_left" && !result.click_hide) return undefined;
+    const offers = bundle.offers.filter(row => row.offer.id === id);
+    if (offers.length === bundle.offers.length) return undefined;
+    return { auction: bundle.auction, offers, banner: bundle.banner, banner_config_json: bundle.banner_config_json };
+  } catch {
+    // A bad source keeps the cards the engine drew.
+    return undefined;
   }
-  return { bundle: { ...bundle, auction: { ...a, backfill_trigger: "on_slot_exhaustion" } } };
 }
 
 // Only the final tier can supply reserves. Use its already parsed cards and
@@ -82,8 +115,9 @@ export async function fillFromSource(
   request: Request, resolved: ResolvedActivatedFunnel,
 ): Promise<RunAuctionResult> {
   const a = source.auction;
-  if (!["ok", "unfilled", "no_bid"].includes(result.status) ||
-      result.banners.length >= Math.min(a.banner_slots_count, a.max_total_carriers) ||
+  const settings = usedSettings(a, result);
+  const limit = cardLimit(settings.show_at_most);
+  if (!["ok", "unfilled", "no_bid"].includes(result.status) || result.banners.length >= limit ||
       result.explain.unfilled_reason === "present_only_offer_unavailable") return result;
   try {
     const start = result.events.find(e => e.event_type === "auction_start");
@@ -108,8 +142,8 @@ export async function fillFromSource(
         return { ...card, carrier_identity: carrierIdentity(match?.carrier_name, card.carrier_key) };
       }),
       remaining: a.remove_clicked_offers === 1 ? applyRemoveClicked(remaining, clicked, a.removal_scope) : remaining,
-      mode: a.backfill, bannerSlotsCount: a.banner_slots_count, maxTotalCarriers: a.max_total_carriers,
-      multiOfferUnique: a.multi_offer === "enabled_unique",
+      mode: settings.backfill, bannerSlotsCount: limit, maxTotalCarriers: limit,
+      multiOfferUnique: settings.multi_offer === "enabled_unique",
     });
     const entries = fill.filled.map(slot => {
       const { carrier, row, response } = cards.get(slot.carrier_key)!;
@@ -130,6 +164,8 @@ export async function fillFromSource(
       { mode: source.banner?.mode ?? "automatic", field_map_json: source.banner?.field_map_json,
         banner_config_json: source.banner_config_json },
       getBannerDesign(a.banner_design_id),
+      // #11 S3: "Fill from offer" cards follow the engine's cards.
+      result.click_hide ? { click_hide: true } : undefined,
     );
     return appendReserves(result, render, fill.unfilled_reason, cards, start);
   } catch {
@@ -194,16 +230,32 @@ function appendReserves(
   };
 }
 
-export function presentCards(a: LeadgenAuctionRow, result: Pick<RunAuctionResult, "banners_html" | "banners">) {
-  if (!wantsDynamicCards(a)) return result.banners_html;
+type PresentedResult = Pick<RunAuctionResult, "banners_html" | "banners"> & { settings?: AuctionShareSettings };
+
+export function presentCards(a: LeadgenAuctionRow, result: PresentedResult) {
+  if (!wantsDynamicCards(a, result.settings ? [{ settings: result.settings }] : undefined)) return result.banners_html;
   try { return decorateCards(a, result); }
   catch { return result.banners_html; }
 }
 
-function decorateCards(a: LeadgenAuctionRow, result: Pick<RunAuctionResult, "banners_html" | "banners">) {
+// #11 L-K11: a classic page (no dynamic cards) gets only the "When nothing
+// else is left" marks, so those cards wait hidden there too. Nothing is read.
+export function presentEmptyReserves(a: LeadgenAuctionRow, result: PresentedResult) {
+  if (result.settings?.backfill_trigger !== "on_nothing_left") return result.banners_html;
+  try { return decorateCards({ ...a, render_mode: "all_at_once" }, result); }
+  catch { return result.banners_html; }
+}
+
+// Spare cards keep the click flag the engine or fillFromSource rendered them
+// with; this only adds the reserve and timing marks.
+function decorateCards(a: LeadgenAuctionRow, result: PresentedResult) {
+  const trigger = usedSettings(a, result).backfill_trigger;
   const primary = result.banners.some(card => card.source !== "backfill");
-  const dismiss = a.backfill_trigger === "on_dismiss";
-  const defer = primary && (dismiss || a.backfill_trigger === "on_click") &&
+  const dismiss = trigger === "on_dismiss";
+  // #11 K11: "When nothing else is left" spares wait hidden until the page
+  // has hidden the last shown card.
+  const reserve = dismiss ? "dismiss" : trigger === "on_nothing_left" ? "empty" : "click";
+  const defer = primary && (dismiss || trigger === "on_click" || trigger === "on_nothing_left") &&
     result.banners.some(card => card.source === "backfill");
   const progressive = a.render_mode === "progressive";
   let html = result.banners_html;
@@ -211,7 +263,7 @@ function decorateCards(a: LeadgenAuctionRow, result: Pick<RunAuctionResult, "ban
   for (const [i, card] of result.banners.entries()) {
     const spare = card.source === "backfill";
     let attrs = "";
-    if (defer && spare) attrs += ' data-lg-reserve="' + (dismiss ? "dismiss" : "click") + '" hidden style="display:none"';
+    if (defer && spare) attrs += ' data-lg-reserve="' + reserve + '" hidden style="display:none"';
     if (progressive && i > 0) attrs += ' data-lg-progressive="' + i + '"';
     const button = defer && dismiss && !spare ? '<button type="button" data-lg-dismiss-card>Dismiss</button>' : "";
     html = html.replace(card.html, () => card.html.replace("<a ", "<a" + attrs + " ") + button);

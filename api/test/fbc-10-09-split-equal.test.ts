@@ -45,6 +45,13 @@ async function fixture(db: SqliteDb) {
   const variant = quote.funnels[0]!.variants[0]!;
   const auction = await save("POST", "/auctions", { quote_id: quote.id, auction_name: "Loan offers" }, 201);
   const path = "/auctions/" + auction.public_id;
+  // #11 (C2): a new auction comes with "Everyone else"; these splits are built
+  // the way the live ones were, from no Buckets.
+  const dropEveryoneElse = (auctionId: unknown) => {
+    db.prepare("DELETE FROM leadgen_auction_bucket_shares WHERE bucket_id IN (SELECT id FROM leadgen_auction_buckets WHERE auction_id = ? AND name = 'Everyone else')").run(auctionId);
+    db.prepare("DELETE FROM leadgen_auction_buckets WHERE auction_id = ? AND name = 'Everyone else'").run(auctionId);
+  };
+  dropEveryoneElse(auction.id);
   await save("PUT", "/variants/" + variant.public_id, { auction_id: auction.id });
   await save("POST", "/variants/" + variant.public_id + "/rules", { rule_type: "eligibility",
     conditions_json: { groups: [{ field: "state", op: "in", values: ["OH", "MS"] }] } }, 201);
@@ -72,8 +79,9 @@ async function fixture(db: SqliteDb) {
   const shares = [{ name: "First", share_pct: 60 }, { name: "Second", share_pct: 40 }];
   const conditions = { groups: [{ field: "revenue", op: "gte", value: 100_000 },
     { field: "business", op: "in", values: ["company", "partnership"] }] };
-  const qualified = await save<Bucket>("POST", path + "/buckets", { name: "Qualified", conditions_json: conditions, shares }, 201);
+  // #11 (C2): the catch-all first (it stays last); "Qualified" goes above it
   const fallback = await save<Bucket>("POST", path + "/buckets", { name: "Not qualified", shares }, 201);
+  const qualified = await save<Bucket>("POST", path + "/buckets", { name: "Qualified", conditions_json: conditions, shares }, 201);
   for (const [i, share] of qualified.shares.entries()) {
     await save("POST", path + "/rules", { action: "waterfall", share_id: share.public_id,
       tiers: [{ offer_ids: [offers[i]!.id] }, { offer_ids: [offers[1 - i]!.id] }] }, 201);
@@ -87,6 +95,8 @@ async function fixture(db: SqliteDb) {
   const localPath = "/auctions/" + local.public_id;
   await save("PUT", localPath + "/offers", { offers: placements });
   const conditional = await save<Bucket>("POST", localPath + "/buckets", { name: "Qualified", conditions_json: conditions }, 201);
+  // #11 (C2): the Admin keeps a catch-all last; the genuine no-match auction is made directly.
+  dropEveryoneElse(local.id);
   return { io, save, auction, path, variant, offers, placements, qualified, fallback, local, conditional };
 }
 

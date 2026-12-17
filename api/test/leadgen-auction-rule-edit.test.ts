@@ -330,7 +330,9 @@ function checkedIds(scope: MiniNode, selector: string): number[] {
 }
 
 describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place", () => {
-  it("a waterfall: the form gets 50%, priority 1, the three tiers and the conditions; the heading reads \"Edit rule\"", async () => {
+  // #11: "Share of traffic (%)" left the form (shares split traffic); a saved
+  // % is left as it is.
+  it("a waterfall: the form gets priority 1, the three tiers and the conditions (no % box since #11); the heading reads \"Edit rule\"", async () => {
     const s = await seed();
     const b = await boot(s);
     editButton(b, s.rules.waterfall).click();
@@ -338,7 +340,7 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(b.byId("lg-a-rule-add").textContent).toBe("Save changes");
     expect(b.byId("lg-a-rule-cancel").hidden).toBe(false);
     expect(b.byId("lg-r-action").value).toBe("waterfall");
-    expect(b.byId("lg-r-share").value).toBe("50");
+    expect(b.doc.getElementById("lg-r-share")).toBeNull();
     expect(b.byId("lg-r-priority").value).toBe("1");
     const tiers = b.byId("lg-r-tiers").querySelectorAll("[data-tier]");
     expect(tiers.map((t) => checkedIds(t, "[data-tier-offer]"))).toEqual([[s.ids.fundera], [s.ids.amone], [s.ids.fora, s.ids.honest].sort((x, y) => x - y)]);
@@ -349,35 +351,37 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(b.byId("lg-r-action").focused).toBe(true);
   });
 
-  it("50% → 40% → Save changes: one PATCH to the same rule id (never POST or DELETE), the row is updated in place, the page reloads", async () => {
+  it("priority 1 → 3 → Save changes: one PATCH to the same rule id (never POST or DELETE), the row is updated in place, its % kept, the page reloads", async () => {
     const s = await seed();
     const before = ruleRow(s, s.rules.waterfall);
     const b = await boot(s);
     editButton(b, s.rules.waterfall).click();
-    b.byId("lg-r-share").value = "40";
+    b.byId("lg-r-priority").value = "3";
     b.byId("lg-a-rule-add").click();
     await b.settle();
     expect(b.writes().map((c) => `${c.method} ${c.url}`)).toEqual([`PATCH /api/admin/leadgen/auctions/${encodeURIComponent(s.auctionPub)}/rules/${encodeURIComponent(s.rules.waterfall)}`]);
+    expect(b.writes()[0]?.body).not.toHaveProperty("traffic_share_pct");
     expect(b.writes()[0]?.body).toMatchObject({
       action: "waterfall",
-      traffic_share_pct: 40,
-      priority: 1,
+      priority: 3,
       tiers: [{ offer_ids: [s.ids.fundera] }, { offer_ids: [s.ids.amone] }, { offer_ids: [s.ids.fora, s.ids.honest].sort((x, y) => x - y) }],
     });
     expect(b.reloads()).toBe(1);
     const after = ruleRow(s, s.rules.waterfall);
     expect(after["id"]).toBe(before["id"]);
-    expect(after["traffic_share_pct"]).toBe(40);
+    expect(after["traffic_share_pct"]).toBe(50);
+    expect(after["priority"]).toBe(3);
     expect(JSON.parse(after["conditions_json"] as string)).toEqual({ groups: [{ field: "device", op: "eq", value: "mobile" }] });
     expect((s.sdb.prepare("SELECT COUNT(*) n FROM leadgen_auction_rules").get() as { n: number }).n).toBe(5);
   });
 
-  it("a share that pushes the waterfalls over 100% shows the server's message; the rule stays exactly as it was", async () => {
+  it("a refused save shows the server's message; the rule stays exactly as it was", async () => {
     const s = await seed();
     const before = ruleRow(s, s.rules.waterfall);
     const b = await boot(s);
     editButton(b, s.rules.waterfall).click();
-    b.byId("lg-r-share").value = "80"; // + the other waterfall's 30% = 110%
+    // #11: the % box is gone; an emptied tier is refused instead
+    for (const box of b.byId("lg-r-tiers").querySelectorAll("[data-tier-offer]")) box.checked = false;
     b.byId("lg-a-rule-add").click();
     await b.settle();
     expect(b.writes().map((c) => c.method)).toEqual(["PATCH"]);
@@ -385,27 +389,25 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     const msg = b.byId("lg-a-rule-msg");
     expect(msg.hidden).toBe(false);
     expect(msg.className).toBe("alert alert-error");
-    expect(msg.textContent).toMatch(/100%/);
+    expect(msg.textContent).not.toBe("");
     expect(b.byId("lg-a-rule-add").disabled).toBe(false);
     expect(b.byId("lg-a-rule-heading").textContent).toBe("Edit rule"); // still editing, nothing lost
     expect(ruleRow(s, s.rules.waterfall)).toEqual(before);
   });
 
-  it("an Offer-level rule: target and share load; clearing the share saves \"all traffic\" (null), not the old 30%", async () => {
+  it("an Offer-level rule: its target loads; a save leaves its saved 30% as it was (#11: no % box)", async () => {
     const s = await seed();
     const b = await boot(s);
     editButton(b, s.rules.offer).click();
     expect(b.byId("lg-r-level").value).toBe("offer");
     expect(b.byId("lg-r-action").value).toBe("exclude");
     expect(b.byId("lg-r-target-offer").value).toBe(String(s.ids.amone));
-    expect(b.byId("lg-r-share").value).toBe("30");
     expect(b.byId("lg-r-level").focused).toBe(true);
-    b.byId("lg-r-share").value = "";
     b.byId("lg-a-rule-add").click();
     await b.settle();
     expect(b.writes()[0]?.method).toBe("PATCH");
-    expect(b.writes()[0]?.body).toHaveProperty("traffic_share_pct", null);
-    expect(ruleRow(s, s.rules.offer)["traffic_share_pct"]).toBeNull();
+    expect(b.writes()[0]?.body).not.toHaveProperty("traffic_share_pct");
+    expect(ruleRow(s, s.rules.offer)["traffic_share_pct"]).toBe(30);
     expect(ruleRow(s, s.rules.offer)["target_offer_id"]).toBe(s.ids.amone);
   });
 
@@ -426,17 +428,21 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(JSON.parse(row["tiers_json"] as string)).toEqual({ tiers: [{ offer_ids: [s.ids.fora, s.ids.honest].sort((x, y) => x - y) }] });
   });
 
-  it("a Carrier-level rule: carrier match and \"Overrides other rules\" load; a new priority saves in place", async () => {
+  // #11: a company rule's match loads into the Companies tag box; "Overrides
+  // other rules" is for offer rules only, so a Hide rule's saved value is kept.
+  it("a Carrier-level rule: its companies load as tags; a new priority saves in place, its match and strict value kept", async () => {
     const s = await seed();
     const b = await boot(s);
     editButton(b, s.rules.carrier).click();
     expect(b.byId("lg-r-level").value).toBe("carrier");
-    expect(JSON.parse(b.byId("lg-r-carrier-match").value)).toEqual({ carrier_keys: ["acme"] });
-    expect(b.byId("lg-r-strictly").checked).toBe(true);
+    expect(b.byId("lg-r-company-tags").querySelectorAll(".badge").map((t) => t.textContent)).toEqual(["acme\u00d7"]);
+    expect(b.doc.querySelector("[data-rule-strictly-field]")?.hidden).toBe(true);
     b.byId("lg-r-priority").value = "35";
     b.byId("lg-a-rule-add").click();
     await b.settle();
     expect(b.writes().map((c) => c.method)).toEqual(["PATCH"]);
+    expect(b.writes()[0]?.body).toMatchObject({ carrier_match_json: { carrier_keys: ["acme"] } });
+    expect(b.writes()[0]?.body).not.toHaveProperty("strictly_override");
     expect(ruleRow(s, s.rules.carrier)["priority"]).toBe(35);
     expect(ruleRow(s, s.rules.carrier)["strictly_override"]).toBe(1);
   });
@@ -446,7 +452,7 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     s.sdb.prepare("UPDATE leadgen_auction_rules SET carrier_match_json = NULL WHERE public_id = ?").run(s.rules.carrier);
     const b = await boot(s);
     editButton(b, s.rules.carrier).click();
-    expect(b.byId("lg-r-carrier-match").value).toBe("");
+    expect(b.byId("lg-r-company-tags").querySelectorAll(".badge")).toHaveLength(0);
     b.byId("lg-r-priority").value = "36";
     b.byId("lg-a-rule-add").click();
     await b.settle();
@@ -457,6 +463,8 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
 
   it("an Offer-level rule can become a waterfall (Q2: level and action may change); the rule keeps its id", async () => {
     const s = await seed();
+    // #11: the rule keeps its saved 30% (no % box), so the waterfalls stay within 100%: 50 + 10 + 30
+    s.sdb.prepare("UPDATE leadgen_auction_rules SET traffic_share_pct = 10 WHERE public_id = ?").run(s.rules.waterfall2);
     const before = ruleRow(s, s.rules.offer);
     const b = await boot(s);
     editButton(b, s.rules.offer).click();
@@ -467,7 +475,6 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(tiers.length).toBe(2);
     (tiers[0]?.querySelector(`[data-tier-offer][value="${s.ids.fora}"]`) as MiniNode).checked = true;
     (tiers[1] as MiniNode).querySelector("[data-tier-remove]")?.click();
-    b.byId("lg-r-share").value = "10";
     b.byId("lg-a-rule-add").click();
     await b.settle();
     expect(b.writes().map((c) => c.method)).toEqual(["PATCH"]);
@@ -475,7 +482,7 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(after["id"]).toBe(before["id"]);
     expect(after["action"]).toBe("waterfall");
     expect(after["target_offer_id"]).toBeNull();
-    expect(after["traffic_share_pct"]).toBe(10);
+    expect(after["traffic_share_pct"]).toBe(30); // #11: no % box; the saved value stays
   });
 
   it("Cancel returns the form to \"Add a rule\" with empty fields; \"Add rule\" then creates a new rule (POST)", async () => {
@@ -487,7 +494,6 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(b.byId("lg-a-rule-add").textContent).toBe("Add rule");
     expect(b.byId("lg-a-rule-cancel").hidden).toBe(true);
     expect(b.byId("lg-r-action").value).toBe("include_only");
-    expect(b.byId("lg-r-share").value).toBe("");
     expect(b.byId("lg-r-priority").value).toBe("100");
     expect(b.byId("lg-r-tiers").querySelectorAll("[data-tier]")).toHaveLength(0);
     expect(b.conditions()).toEqual({ groups: [] });
@@ -497,6 +503,24 @@ describeDb("F15 — Edit rule fills the form; Save changes sends PATCH in place"
     expect(b.writes().map((c) => `${c.method} ${c.url}`)).toEqual([`POST /api/admin/leadgen/auctions/${encodeURIComponent(s.auctionPub)}/rules`]);
     expect((s.sdb.prepare("SELECT COUNT(*) n FROM leadgen_auction_rules").get() as { n: number }).n).toBe(6);
     expect(ruleRow(s, s.rules.waterfall)["traffic_share_pct"]).toBe(50); // untouched
+  });
+
+  it("#283 review 1: a company rule 'From offer' whose offer is paused here is kept as a stand-in option, and saving keeps it", async () => {
+    const s = await seed();
+    s.sdb.prepare("UPDATE leadgen_auction_rules SET target_offer_id = ? WHERE public_id = ?").run(s.ids.amone, s.rules.carrier);
+    s.sdb.prepare("UPDATE leadgen_auction_offers SET enabled = 0 WHERE offer_id = ?").run(s.ids.amone);
+    const b = await boot(s);
+    editButton(b, s.rules.carrier).click();
+    expect(b.byId("lg-r-from-offer").value).toBe(String(s.ids.amone));
+    expect(b.doc.querySelector("#lg-r-from-offer [data-rule-temp-target]")?.textContent).toBe(`offer ${s.ids.amone} (not running in this auction)`);
+    b.byId("lg-a-rule-add").click();
+    await b.settle();
+    expect(b.writes().map((c) => c.method)).toEqual(["PATCH"]);
+    expect(b.writes()[0]?.body).toMatchObject({ target_offer_id: s.ids.amone });
+    expect(ruleRow(s, s.rules.carrier)["target_offer_id"]).toBe(s.ids.amone);
+    // Opening another rule removes the stand-in again.
+    editButton(b, s.rules.waterfall).click();
+    expect(b.doc.querySelector("[data-rule-temp-target]")).toBeNull();
   });
 
   it("an offer that left the auction: an Offer-level target is kept; a waterfall tier drops it and says so", async () => {

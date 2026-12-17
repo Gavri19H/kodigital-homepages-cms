@@ -52,7 +52,8 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynBannerDesigns } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
-import type { AuctionOfferCapToday } from "./auctions-handlers";
+import { rulesHaveShares, type AuctionOfferCapToday } from "./auctions-handlers";
+import { embedFn } from "./embed-fn";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
 // to the Auction tab via the NEW self-contained, REST-driven
 // renderRelocatedRulesEditor/RELOCATED_RULES_SCRIPT (ui-rules-builder.ts) — its
@@ -141,6 +142,7 @@ const LG_AUCTIONS_STYLES = `
 .lg-apanel{display:none}
 .lg-apanel.active{display:block}
 .lg-scalars{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.lg-inline{display:flex;align-items:center;gap:8px;margin-top:6px}.lg-inline .form-input{width:110px}.lg-inline .form-help{margin:0;white-space:nowrap}.lg-inline .lg-insp-chips{width:auto}
 @media (max-width:640px){.lg-scalars{grid-template-columns:1fr}}
 .lg-floor-input{display:flex;align-items:center;gap:6px}
 .lg-affix{color:var(--c-muted);font-weight:600}
@@ -148,8 +150,7 @@ const LG_AUCTIONS_STYLES = `
 .lg-part-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--c-border);border-radius:6px;margin-bottom:6px;flex-wrap:wrap}
 .lg-part-row .lg-grow{flex:1;min-width:140px}
 .lg-elig-warn{display:inline-block;background:var(--c-danger-bg,#fdecea);color:var(--c-danger,#8a1f11);border:1px solid var(--c-danger,#e5a49a);border-radius:9999px;padding:2px 10px;font-size:12px}
-.lg-static-only{display:none}
-.lg-auction-static .lg-static-only{display:inline-flex}
+.lg-static-only{display:inline-flex}
 .lg-rule-row{border:1px solid var(--c-border);border-radius:6px;padding:10px;margin-bottom:8px}
 .lg-waterfall-tiers{margin:6px 0;padding:0;list-style:none}
 .lg-waterfall-tiers li{margin:2px 0}
@@ -159,8 +160,6 @@ const LG_AUCTIONS_STYLES = `
 .lg-tier-offers .lg-check{min-width:0;overflow-wrap:anywhere}
 .lg-rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:640px){.lg-rule-grid{grid-template-columns:1fr}}
-.lg-banner-mode-panel{display:none}
-.lg-banner-mode-panel.active{display:block}
 .lg-fieldmap-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .lg-fieldmap-row .lg-fieldmap-key{min-width:140px;font-weight:600}
 .lg-num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -257,9 +256,8 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
   { label: "Name" },
   { label: "Quote" },
   { label: "Type" },
-  { label: "Winner logic" },
+  // #11 (review 12): who wins and the card counts are per Bucket share now, so the list no longer shows them.
   { label: "Offers", numeric: true },
-  { label: "Multi-offer / Backfill" },
   // X03: every row shows its status (the Offers / Quotes / Sections lists
   // already do), so an Archive or a Delete visibly changes something.
   { label: "Status" },
@@ -297,9 +295,7 @@ function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   <td${builder ? " data-row-name" : ""}>${name}</td>
   <td${builder ? ' data-column="Funnel"' : ""}>${escapeHtml(quoteLabel)}</td>
   <td>${escapeHtml(a.auction_type)}</td>
-  <td${builder ? ' data-column="Winner"' : ""}>${escapeHtml(builder ? a.winner_logic.replace(/_/g, " ") : a.winner_logic)}</td>
   <td class="lg-num"${builder ? ' data-column="Offers"' : ""}>${a.participating_count}</td>
-  <td${builder ? ' data-column="Multi-offer / backfill"' : ""}>${escapeHtml(builder ? a.multi_offer.replace(/_/g, " ") : a.multi_offer)} / ${escapeHtml(a.backfill)}</td>
   <td${builder ? " data-row-status" : ""}>${statusBadge(a.status)}</td>
   ${analyticsCells}
   <td${builder ? " data-row-actions" : ""}><div class="table-actions">${builder ? reportButton : ""}
@@ -806,13 +802,6 @@ export async function leadgenAuctionsNewPage(c: UiContext): Promise<Response> {
         </select>
       </div>
     </div>
-    <div class="form-group">
-      <label class="form-label" for="lg-a-type">Auction type *</label>
-      <select id="lg-a-type" name="auction_type" class="form-select">
-        <option value="static">Static (no provider request)</option>
-        <option value="dynamic">Dynamic (provider bids)</option>
-      </select>
-    </div>
     <button type="submit" id="lg-auction-new-save" class="btn btn-primary">Create Auction</button>
     <span class="form-help">The full winner logic, participating offers, rules, and banner are configured in the editor.</span>
   </form>
@@ -840,10 +829,9 @@ const AUCTION_NEW_SCRIPT = `
     ev.preventDefault();
     var name = (document.getElementById('lg-a-name').value || '').trim();
     var quoteRaw = (document.getElementById('lg-a-quote').value || '').trim();
-    var type = (document.getElementById('lg-a-type').value || 'static').trim();
     if (!name) { showErr('Auction name is required.'); return; }
     if (!quoteRaw) { showErr('Quote attribution is required.'); return; }
-    var payload = { auction_name: name, quote_id: parseInt(quoteRaw, 10), auction_type: type };
+    var payload = { auction_name: name, quote_id: parseInt(quoteRaw, 10) };
     var btn = document.getElementById('lg-auction-new-save');
     if (btn) { btn.disabled = true; }
     fetch('/api/admin/leadgen/auctions', {
@@ -892,28 +880,32 @@ function numberField(id: string, label: string, value: number, step = "1", min =
 </div>`;
 }
 
-function toggleField(id: string, label: string, ischecked: boolean): string {
-  return `<div class="form-group">
-  <label class="lg-check"><input type="checkbox" id="${id}"${ischecked ? " checked" : ""} /> ${escapeHtml(label)}</label>
+// #11: the editor's chips (.studio-segmented.lg-insp-chips, one
+// button[data-insp-option][aria-pressed] per choice) over a hidden input that
+// holds the value, so the page's scripts (and the inspector) read and set it
+// like any input. A pressed chip uses the page's primary button look.
+// `shown` presses another chip than the stored value (display only).
+function chipButtons(id: string, label: string, current: string, options: ReadonlyArray<[string, string]>, shown = current): string {
+  const buttons = options
+    .map(([val, text]) => {
+      const on = val === shown;
+      return `<button type="button" class="btn btn-sm ${on ? "btn-primary" : "btn-secondary"}" data-insp-option="${escapeHtml(val)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(text)}</button>`;
+    })
+    .join("");
+  return `<div class="studio-segmented lg-insp-chips" role="group" aria-label="${escapeHtml(label)}" data-chips-for="${id}">${buttons}</div><input type="hidden" id="${id}" value="${escapeHtml(current)}" />`;
+}
+
+function chipsField(id: string, label: string, current: string, options: ReadonlyArray<[string, string]>, help = "", attrs = "", shown = current): string {
+  return `<div class="form-group lg-insp-control"${attrs}>
+  <span class="form-label">${escapeHtml(label)}</span>
+  ${chipButtons(id, label, current, options, shown)}${help ? `\n  <p class="form-help">${escapeHtml(help)}</p>` : ""}
 </div>`;
 }
 
-// §18.3 floor: BOTH labels + the %-suffix / currency-prefix are rendered; the
-// pair for the CURRENT floor_type is shown, the other hidden. The editor script
-// toggles them when floor_type changes ("Floor (% of top bid)" `%`-suffixed vs
-// "Floor (minimum bid)" currency-prefixed).
-function renderFloorField(floorType: string, floorValue: number): string {
-  const isPct = floorType !== "absolute_bid";
-  return `<div class="form-group" data-floor-group>
-  <label class="form-label">
-    <span data-floor-label-pct${isPct ? "" : " hidden"}>Floor (% of top bid)</span>
-    <span data-floor-label-abs${isPct ? " hidden" : ""}>Floor (minimum bid)</span>
-  </label>
-  <div class="lg-floor-input">
-    <span class="lg-affix" data-floor-prefix${isPct ? " hidden" : ""}>$</span>
-    <input id="lg-a-floor-value" type="number" class="form-input" step="0.01" min="0" value="${escapeHtml(String(floorValue))}" />
-    <span class="lg-affix" data-floor-suffix${isPct ? "" : " hidden"}>%</span>
-  </div>
+// #11: the editor's switch (label.lg-insp-toggle > input[role=switch]).
+function switchField(id: string, label: string, on: boolean, attrs = ""): string {
+  return `<div class="form-group lg-insp-control"${attrs}>
+  <label class="lg-check lg-insp-toggle"><input type="checkbox" role="switch" id="${id}"${on ? " checked" : ""} /> ${escapeHtml(label)}</label>
 </div>`;
 }
 
@@ -935,25 +927,20 @@ export function mixedPayoutWarning(enabled: boolean, offers: { offer_type?: stri
   return enabled && types.length > 1 ? types : [];
 }
 
-function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string, builder: boolean): string {
+// #11: the auction keeps only the page: name, quote, look, and one new
+// choice, "When a card is clicked". Who wins and how many cards show (with the
+// warn switch) moved to each Bucket share; "Type" is gone (each offer says how
+// it gets a price); "Remove offers once clicked" and "Remove" left the screen
+// (their stored values stay frozen, K5).
+function renderSettingsPanel(a: LeadgenAuctionApi, quoteName: string | null, quoteOptions: string): string {
   ensureDynamicRegistered();
   const memberPage = dynAdminPages().find(page => page.path === "l8/auctions/:id");
   const memberLink = memberPage
     ? `<a class="btn btn-sm btn-secondary" href="/admin/leadgen/dyn/${escapeHtml(memberPage.path.replace(":id", encodeURIComponent(a.public_id)))}">${escapeHtml(memberPage.title)}</a>`
     : "";
-  // mixed_payout_warn (§18.1): the participating set mixes payout types.
-  const payoutTypes = mixedPayoutWarning(a.mixed_payout_warn, participating);
-  const showWarn = payoutTypes.length > 0;
-  const warnBanner = showWarn && builder
-    ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer absolute bids or per-type floors</div>`
-    : showWarn
-    ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payout types (${escapeHtml(payoutTypes.join(", "))}) in the participating set. <code>percentage_of_max</code> compares USD-normalized bids of different payout types — recommend <strong>absolute_bid</strong> (or per-type floors) for a mixed set.</div>`
-    : "";
-
   return `<div class="lg-apanel active" data-panel="settings">
-  ${warnBanner}
   <fieldset class="card">
-    <legend>Attribution &amp; type</legend>
+    <legend>Attribution</legend>
     <div class="lg-scalars">
       <div class="form-group">
         <label class="form-label" for="lg-a-name">Auction name</label>
@@ -963,62 +950,21 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
         <label class="form-label" for="lg-a-quote">Quote attribution${quoteName ? ` — <span class="form-help">${escapeHtml(quoteName)}</span>` : ""}</label>
         <select id="lg-a-quote" class="form-select">${quoteOptions}</select>
       </div>
-    </div>
-    <div class="lg-scalars">
-      ${selectField("lg-a-type", "Auction type", a.auction_type, [["static", "Static"], ["dynamic", "Dynamic"]], " data-auction-type")}
-      ${selectField("lg-a-winner", "Winner logic", a.winner_logic, [["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"]])}
     </div>${memberLink}
   </fieldset>
 
   <fieldset class="card">
-    <legend>Floor</legend>
+    <legend>Page</legend>
     <div class="lg-scalars">
-      ${selectField("lg-a-floor-type", "Floor type", a.floor_type, [["percentage_of_max", "Percentage of top bid"], ["absolute_bid", "Absolute bid"]], " data-floor-type")}
-      ${renderFloorField(a.floor_type, a.floor_value)}
-    </div>
-  </fieldset>
-
-  <fieldset class="card">
-    <legend>Surfacing, multi-offer &amp; limits</legend>
-    <div class="lg-scalars">
-      ${selectField("lg-a-multi", "Multi-offer", a.multi_offer, [["disabled", "Disabled (winner only)"], ["enabled", "Enabled (all, bid order)"], ["enabled_unique", "Enabled (unique by carrier)"]])}
       ${selectField("lg-a-render", "Render mode", a.render_mode, [["all_at_once", "All at once"], ["progressive", "Progressive"]])}
-    </div>
-    ${toggleField("lg-a-surface-static", "Surface static/CPL-bid offers alongside the winner", a.surface_static_bid_offers)}
-    <div class="lg-scalars">
-      ${numberField("lg-a-slots", "Banner slots count", a.banner_slots_count)}
-      ${numberField("lg-a-max-per-offer", "Max carriers per offer", a.max_carriers_per_offer)}
-    </div>
-    <div class="lg-scalars">
-      ${numberField("lg-a-max-total", "Max total carriers", a.max_total_carriers)}
-      ${numberField("lg-a-timeout", "Provider timeout (ms)", a.timeout_ms, "1", "0")}
-    </div>
-  </fieldset>
-
-  <fieldset class="card">
-    <legend>Backfill</legend>
-    <div class="lg-scalars">
-      ${selectField("lg-a-backfill", "Backfill", a.backfill, [["disabled", "Disabled"], ["enabled", "Enabled"], ["enabled_unique", "Enabled (unique by carrier)"]])}
-      ${selectField("lg-a-backfill-trigger", "Backfill trigger", a.backfill_trigger, [["on_slot_exhaustion", "On slot exhaustion"], ["on_click", "On click"], ["on_dismiss", "On dismiss"]])}
-    </div>
-    ${numberField("lg-a-backfill-source", "Backfill source offer id (blank/0 = all remaining)", a.backfill_source_offer_id ?? 0, "1", "0")}
-  </fieldset>
-
-  <fieldset class="card">
-    <legend>Remove-clicked &amp; normalization</legend>
-    ${toggleField("lg-a-remove-clicked", "Remove clicked offers", a.remove_clicked_offers)}
-    <div class="lg-scalars">
-      ${selectField("lg-a-removal-scope", "Removal scope", a.removal_scope, [["offer", "Offer (whole clicked offer)"], ["carrier", "Carrier (only the clicked carrier)"]])}
-      ${numberField("lg-a-norm-version", "Carrier normalization version", a.carrier_normalization_version, "1", "1")}
-    </div>
-  </fieldset>
-
-  <fieldset class="card">
-    <legend>Banner design &amp; warnings</legend>
-    <div class="lg-scalars">
       ${selectField("lg-a-banner-design", "Banner design", a.banner_design_id, bannerDesignOptions(a.banner_design_id))}
-      ${toggleField("lg-a-mixed-warn", "Warn on mixed payout types", a.mixed_payout_warn)}
     </div>
+    ${numberField("lg-a-norm-version", "Carrier normalization version", a.carrier_normalization_version, "1", "1")}
+    ${chipsField("lg-a-click", "When a card is clicked", a.click_behavior === "new_tab_hide" ? "new_tab_hide" : "keep", [
+      ["keep", "Keep the page as it is"],
+      ["new_tab_hide", "Open the partner in a new tab and hide that card"],
+    ], 'Not allowed with an "After the offer is shown" redirect rule.', " data-click-behavior")}
+    <p class="form-help" data-moved-note>Who wins and how many cards show is set per Bucket share, in Who goes where.</p>
   </fieldset>
 </div>`;
 }
@@ -1058,7 +1004,7 @@ function renderParticipatingPanel(a: LeadgenAuctionApi, participating: Participa
       <button type="button" class="btn btn-secondary" id="lg-a-offer-search-btn">Search</button>
     </div>
     <ul id="lg-a-offer-results" class="lg-picker-results" aria-live="polite"></ul>
-    <div id="lg-a-participating-list" class="lg-auction-${escapeHtml(a.auction_type)}">
+    <div id="lg-a-participating-list">
       ${empty}${rows}
     </div>
     <button type="button" class="btn btn-primary" id="lg-a-participating-save">Save participating offers</button>
@@ -1174,7 +1120,7 @@ function renderWaterfallRow(
   <div class="lg-rule-grid">
     <span><strong>Waterfall</strong></span>
     <span data-rule-share>${inShare ? "whole share" : escapeHtml(shareLabel(r.traffic_share_pct))}</span>
-    <span>priority ${r.priority}${r.enabled ? "" : " · disabled"}</span>
+    <span>order ${r.priority}${r.enabled ? "" : " · disabled"}</span>
   </div>
   <ol class="lg-waterfall-tiers" data-waterfall-tiers>${tierItems}</ol>
   <p class="form-help">${hasConditions ? `Only visitors matching: ${ifSentence(r.conditions_json, fields)} The rest of this share gets the normal auction.` : "Every visitor in this share."}</p>
@@ -1188,31 +1134,43 @@ function renderWaterfallRow(
 // action in the operator's words. include_only / allow_list are one action
 // and exclude / block_list another (auction-rules.ts INCLUDE/EXCLUDE_ACTIONS);
 // the list says what happens to THIS rule's offers or carriers.
-const RULE_LEVEL_WORDS: Record<string, string> = { offer: "Offer-level", tier: "Tier-level", carrier: "Carrier-level" };
+const RULE_LEVEL_WORDS: Record<string, string> = { offer: "Offer-level", tier: "Tier-level", carrier: "Companies" };
 function ruleThenWords(level: string, action: string): string {
   const show = action === "include_only" || action === "allow_list";
   const hide = action === "exclude" || action === "block_list";
   if (!show && !hide) return action;
   if (level === "tier") return show ? "show only these offers, together" : "hide these offers";
-  if (level === "carrier") return show ? "show only the matching carriers" : "hide the matching carriers";
+  if (level === "carrier") return show ? "show only" : "hide";
   return show ? "show only this offer" : "hide this offer";
+}
+
+// #11 (screens section 4): a company rule reads "Companies · THEN hide Progressive, Geico · from any offer".
+export function ruleCompanies(match: unknown): string {
+  const m = (match ?? {}) as { carrier_names?: unknown; carrier_keys?: unknown };
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+  const all = [...list(m.carrier_names), ...list(m.carrier_keys)];
+  return all.length > 0 ? all.join(", ") : "every company";
 }
 
 function renderRuleRow(r: LeadgenAuctionRuleApi, names: Map<number, string>, live: Set<number>, fields: readonly RuleBuilderField[]): string {
   const conditions = JSON.stringify(r.conditions_json ?? { groups: [] });
-  const carrierMatch = r.carrier_match_json === null || r.carrier_match_json === undefined ? "" : JSON.stringify(r.carrier_match_json);
+  const company = r.rule_level === "carrier";
+  const showOnly = r.action === "include_only" || r.action === "allow_list";
+  // For a company rule strictly_override is "If none of them is there" (Show only only; 1 = Show nothing, K10).
+  const override = !r.strictly_override ? "" : company ? "" : " · overrides other rules";
+  const ifNone = company && showOnly ? ` · if none of them is there: ${r.strictly_override ? "show nothing" : "show the others"}` : "";
   return `<div class="lg-rule-row" data-rule-id="${escapeHtml(r.public_id)}" data-rule-level="${escapeHtml(r.rule_level)}">
   <div class="lg-rule-grid">
-    <span><strong>${escapeHtml(RULE_LEVEL_WORDS[r.rule_level] ?? r.rule_level)}</strong> rule</span>
-    <span data-rule-then>THEN <strong>${escapeHtml(ruleThenWords(r.rule_level, r.action))}</strong></span>
-    <span>priority ${r.priority}${r.strictly_override ? " · overrides other rules" : ""}${r.enabled ? "" : " · disabled"}${r.traffic_share_pct !== null ? ` · <span data-rule-share>${escapeHtml(shareLabel(r.traffic_share_pct))}</span>` : ""}</span>
+    <span><strong>${escapeHtml(RULE_LEVEL_WORDS[r.rule_level] ?? r.rule_level)}</strong>${company ? "" : " rule"}</span>
+    <span data-rule-then>THEN <strong>${escapeHtml(ruleThenWords(r.rule_level, r.action))}${company ? ` ${escapeHtml(ruleCompanies(r.carrier_match_json))}` : ""}</strong></span>
+    <span>order ${r.priority}${override}${r.enabled ? "" : " · disabled"}${r.traffic_share_pct !== null ? ` · <span data-rule-share>${escapeHtml(shareLabel(r.traffic_share_pct))}</span>` : ""}</span>
   </div>
   ${
     r.rule_level === "tier"
       ? `<p class="form-help" data-rule-tier-offers>offers: ${tierOfferList(r.tiers?.[0]?.offer_ids ?? [], names, live)} ${r.action === "include_only" || r.action === "allow_list" ? "(shown together)" : "(hidden)"}</p>`
       : r.rule_level === "offer"
         ? `<p class="form-help" data-rule-target>offer: ${r.target_offer_id === null ? EM_DASH : tierOfferList([r.target_offer_id], names, live)}</p>`
-        : `<p class="form-help">carrier match: <code>${escapeHtml(carrierMatch || "{}")}</code></p>`
+        : `<p class="form-help" data-rule-companies>from ${r.target_offer_id === null ? "any offer" : tierOfferList([r.target_offer_id], names, live)}${ifNone}</p>`
   }
   <p class="form-help">IF: ${ifSentence(r.conditions_json, fields)}</p>
   ${ruleToggleButton(r)}
@@ -1270,6 +1228,8 @@ function liveOfferOptions(participating: ParticipatingOffer[]): Array<[number, s
 export interface BucketsView {
   // GET /auctions/:id/buckets answered (false on a load error).
   loaded: boolean;
+  // #11: the database keeps rules in shares (0084+); a database before that has no Buckets and flat rules.
+  rulesInShares?: boolean;
   buckets: AuctionBucketApi[];
   // Rules that sit in no share (they don't run while the Auction has Buckets).
   auctionRuleCount: number;
@@ -1279,6 +1239,46 @@ export interface BucketsView {
   share: { bucket: AuctionBucketApi; share: AuctionShareApi } | null;
   // ?share=… named a share that no longer exists.
   shareMissing: boolean;
+  // #11: the auction's click choice ("When nothing else is left" needs
+  // new_tab_hide, K11) and the companies partners sent lately (rule form).
+  clickBehavior?: string;
+  companiesSeen?: CompanySeen[];
+}
+
+export interface CompanySeen {
+  name: string;
+  key: string;
+}
+
+// #11 (C7): the rule form's Companies tag box. A company picked with a name
+// saves into carrier_names (matched case-blind, auction-rules.ts); one that
+// came with a key only saves into carrier_keys. Embedded into the page script
+// (embedFn), so it stays ES5.
+export function companyTagsToMatch(tags: CompanySeen[]): { carrier_names?: string[]; carrier_keys?: string[] } {
+  var names: string[] = [];
+  var keys: string[] = [];
+  for (var i = 0; i < tags.length; i++) {
+    var tag = tags[i] as CompanySeen;
+    var name = String(tag.name || "").trim();
+    var key = String(tag.key || "").trim();
+    if (name !== "") names.push(name);
+    else if (key !== "") keys.push(key);
+  }
+  var out: { carrier_names?: string[]; carrier_keys?: string[] } = {};
+  if (names.length > 0) out.carrier_names = names;
+  if (keys.length > 0) out.carrier_keys = keys;
+  return out;
+}
+
+// The other way, to edit a saved rule: names first, then keys.
+export function matchToCompanyTags(match: unknown): CompanySeen[] {
+  var m = (match && typeof match === "object" ? match : {}) as { carrier_names?: unknown; carrier_keys?: unknown };
+  var out: CompanySeen[] = [];
+  var names = Array.isArray(m.carrier_names) ? m.carrier_names : [];
+  var keys = Array.isArray(m.carrier_keys) ? m.carrier_keys : [];
+  for (var i = 0; i < names.length; i++) out.push({ name: String(names[i]), key: "" });
+  for (var j = 0; j < keys.length; j++) out.push({ name: "", key: String(keys[j]) });
+  return out;
 }
 
 function pctText(pct: number): string {
@@ -1306,6 +1306,23 @@ function bucketsTabHref(editorPath: string): string {
   return `${editorPath}?tab=rules`;
 }
 
+// #11: a share's one-line summary, e.g. "Highest bid · 10% floor · winner only ·
+// 5 cards, 1 per offer · waterfall" (or "· 2 rules").
+const WINNER_WORDS: Record<string, string> = { highest_bid: "Highest bid", average_bid: "Average bid", sum_bids: "Sum of bids" };
+const SHOW_WORDS: Record<string, string> = { disabled: "winner only", enabled: "all, by bid", enabled_unique: "one per company" };
+export function shareSummary(s: Pick<AuctionShareApi, "settings" | "rule_count" | "has_waterfall">): string {
+  const suffix = s.has_waterfall ? "waterfall" : countWords(s.rule_count, "rule", "rules");
+  const st = s.settings;
+  if (!st) return suffix;
+  const value = Number(Number(st.floor_value).toFixed(2));
+  const floor = st.floor_type === "absolute_bid" ? `$${value} floor` : `${value}% floor`;
+  const cards = st.show_at_most === 0 ? "no card limit" : countWords(st.show_at_most, "card", "cards");
+  const perOffer = st.per_offer_at_most === 0 ? "no limit per offer" : `${st.per_offer_at_most} per offer`;
+  return `${WINNER_WORDS[st.winner_logic] ?? st.winner_logic} · ${floor} · ${SHOW_WORDS[st.multi_offer] ?? st.multi_offer} · ${cards}, ${perOffer} · ${suffix}`;
+}
+
+const LAST_BUCKET_LINE = "Everyone else · always last · no conditions";
+
 // The data the script needs to fill the Bucket form, move Buckets and fill the
 // Simulator's share list. `<` is escaped so the JSON can never close its tag.
 function bucketsDataBlob(buckets: readonly AuctionBucketApi[]): string {
@@ -1315,7 +1332,7 @@ function bucketsDataBlob(buckets: readonly AuctionBucketApi[]): string {
       name: b.name,
       enabled: b.enabled,
       conditions_json: b.conditions_json ?? { groups: [] },
-      shares: b.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct })),
+      shares: b.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct, summary: shareSummary(s) })),
     })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -1332,11 +1349,16 @@ function renderBucketRow(
   const id = escapeHtml(b.public_id);
   const name = escapeHtml(b.name);
   const hasConditions = bucketHasConditions(b);
+  // #11 (C2): the last Bucket catches everyone else; it can't be moved, turned
+  // off or deleted (the server refuses it too).
+  const isLast = index === total - 1;
   const ifLine = hasConditions
     ? `IF: ${ifSentence(b.conditions_json, fields)}`
-    : index === 0
-      ? "No conditions: every visitor."
-      : "No conditions: every visitor who didn't match a Bucket above.";
+    : isLast
+      ? LAST_BUCKET_LINE
+      : index === 0
+        ? "No conditions: every visitor."
+        : "No conditions: every visitor who didn't match a Bucket above.";
   const bar = b.shares
     .map((s, j) => {
       const label = escapeHtml(`${s.name} · ${pctText(s.share_pct)}%`);
@@ -1347,8 +1369,8 @@ function renderBucketRow(
     .map(
       (s, j) => `<div class="lg-bk-share" data-share-row="${escapeHtml(s.public_id)}">
         <i class="lg-bk-dot ${shareColorClass(j)}" aria-hidden="true"></i>
-        <span class="lg-bk-share-text">${escapeHtml(s.name)}<span class="lg-bk-wide"> · ${pctText(s.share_pct)}% · ${countWords(s.rule_count, "rule", "rules")}</span> · <b>${s.visitors_since_edit}</b> ${s.visitors_since_edit === 1 ? "visitor" : "visitors"}<span class="lg-bk-wide"> since last edit</span></span>
-        <a class="btn btn-sm btn-secondary" href="${escapeHtml(shareRulesHref(editorPath, s.public_id))}" data-open-share-rules="${escapeHtml(s.public_id)}">Open rules</a>
+        <span class="lg-bk-share-text">${escapeHtml(s.name)}<span class="lg-bk-wide"> · ${pctText(s.share_pct)}% · <span data-share-summary>${escapeHtml(shareSummary(s))}</span></span> · <b>${s.visitors_since_edit}</b> ${s.visitors_since_edit === 1 ? "visitor" : "visitors"}<span class="lg-bk-wide"> since last edit</span></span>
+        <a class="btn btn-sm btn-secondary" href="${escapeHtml(shareRulesHref(editorPath, s.public_id))}" data-open-share-rules="${escapeHtml(s.public_id)}">Open</a>
       </div>`,
     )
     .join("");
@@ -1358,7 +1380,7 @@ function renderBucketRow(
       ? `<p class="lg-bk-info" data-bucket-warning="unreachable">This Bucket has no conditions, so no Bucket below it can ever be reached. Move it to the end of the list.</p>`
       : "";
   const upDisabled = index === 0 ? " disabled" : "";
-  const downDisabled = index === total - 1 ? " disabled" : "";
+  const downDisabled = index >= total - 2 ? " disabled" : "";
   return `<div class="lg-bk-row${b.enabled ? "" : " lg-bk-off"}" data-bucket-row="${id}">
     <div class="lg-bk-head"><span class="lg-bk-num">${index + 1}</span><strong class="lg-bk-name">${name}</strong>${
       b.enabled
@@ -1370,11 +1392,15 @@ function renderBucketRow(
     <div class="lg-bk-bar" data-bucket-bar>${bar}</div>
     <div class="lg-bk-shares">${shareLines}</div>
     <div class="lg-bk-actions">
-      <button type="button" class="btn btn-sm btn-secondary" data-bucket-edit="${id}">Edit<span class="lg-bk-wide">&nbsp;bucket</span></button>
+      <button type="button" class="btn btn-sm btn-secondary" data-bucket-edit="${id}">Edit<span class="lg-bk-wide">&nbsp;bucket</span></button>${
+        isLast
+          ? ""
+          : `
       <button type="button" class="btn btn-sm btn-secondary" data-bucket-move="up" data-bucket-id="${id}" aria-label="Move ${name} up"${upDisabled}>&#8593;</button>
       <button type="button" class="btn btn-sm btn-secondary" data-bucket-move="down" data-bucket-id="${id}" aria-label="Move ${name} down"${downDisabled}>&#8595;</button>
       <button type="button" class="btn btn-sm btn-secondary" data-bucket-toggle="${id}" data-bucket-enabled="${b.enabled ? "1" : "0"}">${b.enabled ? "Turn off" : "Turn on"}</button>
-      <button type="button" class="btn btn-sm lg-bk-del" data-bucket-delete="${id}" data-bucket-name="${name}">Delete</button>
+      <button type="button" class="btn btn-sm lg-bk-del" data-bucket-delete="${id}" data-bucket-name="${name}">Delete</button>`
+      }
     </div>
   </div>`;
 }
@@ -1399,7 +1425,7 @@ function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[
     ${missing}
     <div class="lg-bk-empty">
       <strong>No Buckets yet</strong>
-      <p class="form-help">This Auction runs its rules below for every visitor, as today. Add a Bucket to place visitors by their answers. Its rules will move into the Bucket's first share.</p>
+      <p class="form-help">Add a Bucket with no conditions: it catches every visitor, and its share sets who wins and how many cards show. This Auction's rules move into that share.</p>
       <button type="button" class="btn btn-sm btn-primary" data-bucket-add>+ Add first bucket</button>
     </div>
     ${msg}
@@ -1441,13 +1467,14 @@ function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[
 // builder's fields when the rule form (which normally holds them) is absent.
 function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
   return `<div class="card lg-bk-card" id="lg-bk-form" data-bucket-form hidden>
-    <p class="lg-bk-crumb">Rules › <b data-bk-form-title>Add bucket</b></p>
+    <p class="lg-bk-crumb">Who goes where › <b data-bk-form-title>Add bucket</b></p>
     <div class="form-group">
       <label class="form-label" for="lg-bk-name">Bucket name</label>
       <input id="lg-bk-name" class="form-input" maxlength="80" autocomplete="off" />
       <p class="lg-bk-err" data-bk-error="name" role="alert" hidden></p>
     </div>
-    <div class="form-group">
+    <p class="form-help" data-bk-last-line hidden>${LAST_BUCKET_LINE}</p>
+    <div class="form-group" data-bk-cond-group>
       <label class="form-label">IF the visitor's answers match (all of these)</label>
       ${fieldsFailed ? `<p class="alert alert-error" data-rule-fields-error>Could not load this auction's funnel questions — reload the page to try again.</p>` : ""}
       <div id="lg-bk-cond-mount" data-bk-cond-mount></div>
@@ -1458,16 +1485,19 @@ function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
     </div>
     <div class="form-group">
       <label class="form-label">Shares (must add up to 100%)</label>
-      <div id="lg-bk-shares" data-bk-shares></div>
+      <div id="lg-bk-shares" class="lg-scalars" data-bk-shares></div>
       <div class="lg-bk-total">
         <button type="button" class="btn btn-sm btn-secondary" id="lg-bk-share-add">+ Add share</button>
         <span class="lg-editor-spacer"></span>
         <span class="badge lg-bk-total-ok" id="lg-bk-total" data-bk-total>Total 100%</span>
       </div>
+      <p class="form-help">A new share starts as a copy of the first.</p>
       <p class="lg-bk-err" data-bk-error="shares" role="alert" hidden></p>
       <template id="lg-bk-share-template"><div class="lg-bk-sharerow" data-bk-share-row>
         <input class="form-input" data-bk-share-name maxlength="80" autocomplete="off" aria-label="Share name" />
+        <p class="form-help" data-bk-share-summary hidden></p>
         <span class="lg-bk-pct"><input type="number" class="form-input" data-bk-share-pct min="0.01" max="100" step="0.01" aria-label="Share of the Bucket (%)" /><span class="lg-affix">%</span></span>
+        <a class="btn btn-sm btn-secondary" data-bk-share-open hidden>Open</a>
         <button type="button" class="btn btn-sm btn-secondary" data-bk-share-up aria-label="Move share up">&#8593;</button>
         <button type="button" class="btn btn-sm btn-secondary" data-bk-share-down aria-label="Move share down">&#8595;</button>
         <button type="button" class="btn btn-sm lg-bk-del" data-bk-share-remove aria-label="Remove share">&#10005;</button>
@@ -1483,7 +1513,75 @@ function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
   </div>`;
 }
 
-function renderRulesPanel(
+// #11 (C7, screens section 3): the share page's top card, "how this share's
+// auction runs": the settings that left the auction. Saved with the Bucket
+// (PATCH …/buckets/:id, every share as it is plus this one's settings), which
+// keeps the Bucket's turn counts (settings only, C1).
+function renderShareSettingsCard(view: BucketsView, participating: ParticipatingOffer[]): string {
+  if (view.share === null) return "";
+  const { bucket, share } = view.share;
+  const st = share.settings;
+  if (!st) return "";
+  const offers = [...offerNamesById(participating)];
+  const sourceOptions: Array<[string, string]> = [["", "All remaining"], ...offers.map(([id, name]): [string, string] => [String(id), name])];
+  if (st.backfill_source_offer_id !== null && !offers.some(([id]) => id === st.backfill_source_offer_id)) {
+    sourceOptions.push([String(st.backfill_source_offer_id), `offer ${st.backfill_source_offer_id} (not in this auction)`]);
+  }
+  const clickHide = view.clickBehavior === "new_tab_hide";
+  const triggers: Array<[string, string]> = [
+    ["on_slot_exhaustion", "When slots run out"],
+    ["on_click", "On click"],
+    ["on_dismiss", "On close"],
+  ];
+  if (clickHide || st.backfill_trigger === "on_nothing_left") triggers.push(["on_nothing_left", "When nothing else is left"]);
+  // auction-core.ts:540: with "All, one per company", fill never repeats a company.
+  const fillShown = st.multi_offer === "enabled_unique" && st.backfill === "enabled" ? "enabled_unique" : st.backfill;
+  const payoutTypes = mixedPayoutWarning(st.mixed_payout_warn === 1, participating);
+  const warn = payoutTypes.length > 0
+    ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer a fixed amount for the lowest accepted bid</div>`
+    : "";
+  const shares = bucket.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct }));
+  const blob = JSON.stringify({ bucket: bucket.public_id, share: share.public_id, shares }).replace(/</g, "\\u003c");
+  const limit = (id: string, label: string, value: number, help: string): string => `<div class="form-group lg-insp-control">
+      <label class="form-label" for="${id}">${escapeHtml(label)}</label>
+      <div class="lg-inline"><input id="${id}" type="number" class="form-input" min="1" step="1" value="${value === 0 ? "" : value}"${value === 0 ? " disabled" : ""} /><span class="form-help">cards</span>
+      <div class="studio-segmented lg-insp-chips" role="group" aria-label="${escapeHtml(label)}: no limit"><button type="button" class="btn btn-sm ${value === 0 ? "btn-primary" : "btn-secondary"}" data-insp-option="nolimit" data-share-nolimit="${id}" aria-pressed="${value === 0 ? "true" : "false"}">No limit</button></div></div>
+      <p class="form-help">${escapeHtml(help)}</p>
+    </div>`;
+  return `<div class="card" data-share-settings>
+    ${warn}
+    <div class="lg-scalars">
+      <div class="form-group lg-insp-control">
+        <label class="form-label" for="lg-s-timeout">Wait for partners at most</label>
+        <div class="lg-inline"><input id="lg-s-timeout" type="number" class="form-input" min="0" step="1" value="${st.timeout_ms}" /><span class="form-help">ms</span></div>
+      </div>
+      ${chipsField("lg-s-winner", "Winner", st.winner_logic, [["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"]])}
+    </div>
+    <div class="form-group lg-insp-control">
+      <span class="form-label">Lowest accepted bid</span>
+      ${chipButtons("lg-s-floor-type", "Lowest accepted bid", st.floor_type, [["percentage_of_max", "% of the top bid"], ["absolute_bid", "A fixed amount"]])}
+      <div class="lg-inline"><input id="lg-s-floor-value" type="number" class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
+      ${chipButtons("lg-s-floor-counts", "Lowest accepted bid counts", st.floor_counts, [["all", "All offers"], ["bidding", "Only offers that bid"]])}</div>
+    </div>
+    ${switchField("lg-s-warn", "Warn when offers are paid differently", st.mixed_payout_warn === 1)}
+    ${chipsField("lg-s-multi", "Show", st.multi_offer, [["disabled", "The winner only"], ["enabled", "All, by bid"], ["enabled_unique", "All, one per company"]], "A waterfall step always shows all its offers.")}
+    ${switchField("lg-s-surface", "Include fixed-price offers", st.surface_static_bid_offers === 1)}
+    <div class="lg-scalars">
+      ${limit("lg-s-show", "Show at most", st.show_at_most, "Most cards a visitor sees at once.")}
+      ${limit("lg-s-per-offer", "From one offer, at most", st.per_offer_at_most, "Most cards one partner can fill.")}
+    </div>
+    ${chipsField("lg-s-backfill", "Fill empty slots", st.backfill, [["disabled", "Off"], ["enabled", "On"], ["enabled_unique", "On, never repeat a company"]], "", "", fillShown)}
+    <div class="lg-scalars">
+      ${selectField("lg-s-trigger", "Fill them", st.backfill_trigger, triggers)}
+      ${selectField("lg-s-source", "Fill from offer", st.backfill_source_offer_id === null ? "" : String(st.backfill_source_offer_id), sourceOptions)}
+    </div>
+    <script type="application/json" id="lg-s-data">${blob}</script>
+    <button type="button" class="btn btn-primary" id="lg-s-save">Save</button>
+    <p id="lg-s-msg" class="form-help" hidden></p>
+  </div>`;
+}
+
+export function renderRulesPanel(
   rules: LeadgenAuctionRuleApi[],
   participating: ParticipatingOffer[],
   fields: readonly RuleBuilderField[] = [],
@@ -1514,10 +1612,10 @@ function renderRulesPanel(
       : `${waterfalls.length > 0 ? `<h4>Waterfalls</h4>${inShare ? "" : renderWaterfallCoverage(waterfalls)}${waterfalls.map((w) => renderWaterfallRow(w, names, live, fields, inShare)).join("")}` : ""}
 ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : ""}
 <h4>Offer-level</h4>${offerRules.map(row).join("") || `<p class="form-help">None.</p>`}
-<h4>Carrier-level</h4>${carrierRules.map(row).join("") || `<p class="form-help">None.</p>`}`;
+<h4>Companies</h4>${carrierRules.map(row).join("") || `<p class="form-help">None.</p>`}`;
 
   // Buckets list mode: no flat rules list and no rule form (every rule sits in
-  // a share; "Open rules" opens one).
+  // a share; its "Open" opens it).
   if (listMode && view !== null) {
     return `<div class="lg-apanel" data-panel="rules">
   ${renderBucketsCard(view, fields)}
@@ -1526,12 +1624,13 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
   }
 
   const bucketsTop = view !== null && !inShare ? `${renderBucketsCard(view, fields)}\n  ${view.loaded ? renderBucketForm(fieldsFailed, "") : ""}` : "";
+  // #11: rules belong to a share, so when the buckets fail to load there is no rule list or rule form to show.
+  if (view !== null && !inShare && !view.loaded && view.rulesInShares) return `<div class="lg-apanel" data-panel="rules">\n  ${bucketsTop}\n</div>`;
   const rulesCard =
     inShare && view !== null && view.share !== null
       ? `<div class="card" data-share-rules>
-    <p class="lg-bk-crumb" data-share-crumb><a href="${escapeHtml(bucketsTabHref(view.editorPath))}">Rules</a> › ${escapeHtml(view.share.bucket.name)} › <b>${escapeHtml(view.share.share.name)} · ${pctText(view.share.share.share_pct)}%</b></p>
-    <h3>Rules for ${escapeHtml(view.share.share.name)}</h3>
-    <p class="form-help">These run only for visitors in this share. They work exactly like the Auction's rules today.</p>
+    <h3>Rules</h3>
+    <p class="form-help">These run only for visitors in this share.</p>
     <div id="lg-a-rules-list">${rulesHtml}</div>
     <script type="application/json" id="lg-a-rules-data">${rulesEditData(rules)}</script>
     <p id="lg-a-rules-msg" class="form-help" hidden></p>
@@ -1549,29 +1648,29 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
   const waterfallHelp = inShare
     ? "Inside a share, a waterfall covers the whole share, because the split is set on the shares."
     : "The waterfalls of an auction split its traffic: together they cover at most 100%.";
+  // #11: the share page opens with the crumb, then how this share's auction
+  // runs (screens section 3), then its rules.
+  const shareTop =
+    inShare && view !== null && view.share !== null
+      ? `<p class="lg-bk-crumb" data-share-crumb><a href="${escapeHtml(bucketsTabHref(view.editorPath))}">Who goes where</a> › ${escapeHtml(view.share.bucket.name)} › <b>${escapeHtml(view.share.share.name)} (${pctText(view.share.share.share_pct)}%)</b></p>
+  ${renderShareSettingsCard(view, participating)}`
+      : "";
+  const companies = view?.companiesSeen ?? [];
+  const companyList = companies
+    .map((co) => `<option value="${escapeHtml(co.name || co.key)}" data-company-name="${escapeHtml(co.name)}" data-company-key="${escapeHtml(co.key)}"></option>`)
+    .join("");
+  const fromOfferOptions = offerChoices.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join("");
   return `<div class="lg-apanel" data-panel="rules">
   ${bucketsTop}
+  ${shareTop}
   ${rulesCard}
   <div class="card" id="lg-a-rule-builder"${inShare ? " hidden" : ""}>
     <h4 id="lg-a-rule-heading">Add a rule</h4>
-    <div class="lg-rule-grid">
-      <div class="form-group" data-rule-level-field>
-        <label class="form-label" for="lg-r-level">Rule level</label>
-        <select id="lg-r-level" class="form-select" data-rule-level-select><option value="offer">Offer-level</option><option value="tier">Tier-level (a group of offers)</option><option value="carrier">Carrier-level</option></select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="lg-r-action">THEN action</label>
-        <select id="lg-r-action" class="form-select"><option value="include_only">Show only</option><option value="exclude">Hide</option><option value="allow_list">Allow list (same as Show only)</option><option value="block_list">Block list (same as Hide)</option><option value="waterfall">Waterfall — offer tiers</option></select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="lg-r-priority">Priority</label>
-        <input id="lg-r-priority" type="number" class="form-input" step="1" value="100" />
-      </div>
-    </div>
-    <div class="form-group" data-rule-share-field>
-      <label class="form-label" for="lg-r-share">Share of traffic (%)</label>
-      <input id="lg-r-share" type="number" class="form-input" min="0.01" max="100" step="0.01" placeholder="all traffic" />
-      <p class="form-help" data-rule-share-help>Leave blank to apply to all traffic. Each visitor keeps the same share for their whole session.</p>
+    ${chipsField("lg-r-level", "Applies to", "offer", [["offer", "One offer"], ["tier", "A group of offers"], ["carrier", "Companies"]], "", " data-rule-level-field")}
+    ${chipsField("lg-r-action", "Then", "include_only", [["include_only", "Show only"], ["exclude", "Hide"], ["waterfall", "Waterfall"]], "Hide acts before the floor and the winner. Show only acts after the floor and before the winner.")}
+    <div class="form-group">
+      <label class="form-label" for="lg-r-priority">Order</label>
+      <input id="lg-r-priority" type="number" class="form-input" step="1" value="100" />
     </div>
     <div class="form-group" data-rule-waterfall-field hidden>
       <label class="form-label">Tiers — the visitor sees the first tier that shows a result</label>
@@ -1589,9 +1688,18 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
       <p class="form-help">When the conditions match: <strong>Show only</strong> shows only these offers, all together (like an offerwall); <strong>Hide</strong> hides them.</p>
       <div class="lg-tier-offers" data-tier-group-offers>${groupBoxes || `<p class="form-help">Add (or enable) participating offers first (Participating Offers tab).</p>`}</div>
     </div>
-    <div class="form-group" data-rule-carrier-field hidden>
-      <label class="form-label" for="lg-r-carrier-match">Carrier match JSON (carrier-level)</label>
-      <textarea id="lg-r-carrier-match" class="form-input" rows="2" placeholder='{"carrier_keys":["acme"]}'></textarea>
+    <div data-rule-carrier-field hidden>
+      <div class="form-group lg-insp-control">
+        <label class="form-label" for="lg-r-company-input">Companies</label>
+        <div id="lg-r-company-tags" data-company-tags></div>
+        <input id="lg-r-company-input" class="form-input" list="lg-r-companies-seen" autocomplete="off" placeholder="Type a company and press Enter" />
+        <datalist id="lg-r-companies-seen">${companyList}</datalist>
+      </div>
+      <div class="form-group lg-insp-control">
+        <label class="form-label" for="lg-r-from-offer">From offer</label>
+        <select id="lg-r-from-offer" class="form-select"><option value="">Any offer</option>${fromOfferOptions}</select>
+      </div>
+      ${chipsField("lg-r-none", "If none of them is there", "1", [["1", "Show nothing"], ["0", "Show the others"]], "", " data-rule-none-field")}
     </div>
     <div class="form-group">
       <label class="form-label">IF — conditions</label>
@@ -1601,16 +1709,18 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
       <input type="hidden" id="lg-r-conditions" value='{"groups":[]}' />
       ${fieldsBlob}
     </div>
-    <label class="lg-check" data-rule-strictly-field><input type="checkbox" id="lg-r-strictly" /> Overrides other rules</label>
-    <label class="lg-check"><input type="checkbox" id="lg-r-enabled" checked /> enabled</label>
+    ${switchField("lg-r-strictly", "Overrides other rules", false, " data-rule-strictly-field")}
+    <label class="lg-check"><input type="checkbox" id="lg-r-enabled" checked /> On</label>
     <div><button type="button" class="btn btn-primary" id="lg-a-rule-add">Add rule</button> <button type="button" class="btn btn-outline" id="lg-a-rule-cancel" hidden>Cancel</button></div>
     <p id="lg-a-rule-msg" class="form-help" hidden></p>
   </div>
 </div>`;
 }
 
+// #11 (K6): cards are always made from each offer's own card: the "By hand"
+// mode and its four boxes (headline, subheadline, logo, small print) are gone,
+// and the save always sends automatic (the server refuses manual).
 function renderBannerPanel(banner: BannerConfig): string {
-  const mode = banner.mode === "manual" ? "manual" : "automatic";
   const fieldMap = (banner.field_map_json && typeof banner.field_map_json === "object") ? (banner.field_map_json as Record<string, unknown>) : {};
   const config = (banner.banner_config_json && typeof banner.banner_config_json === "object") ? (banner.banner_config_json as Record<string, unknown>) : {};
   const cfg = (key: string): string => {
@@ -1627,30 +1737,15 @@ function renderBannerPanel(banner: BannerConfig): string {
   return `<div class="lg-apanel" data-panel="banner">
   <div class="card">
     <h3>Banner builder</h3>
-    <div class="form-group">
-      <label class="form-label">Mode</label>
-      <label class="lg-check"><input type="radio" name="lg-banner-mode" value="manual" data-banner-mode${mode === "manual" ? " checked" : ""} /> Manual (static banner_config_json)</label>
-      <label class="lg-check"><input type="radio" name="lg-banner-mode" value="automatic" data-banner-mode${mode === "automatic" ? " checked" : ""} /> Automatic (canonical Carrier field → slot map)</label>
-    </div>
+    <p class="form-help" data-card-text-help>A card's text comes from its offer: the partner's reply, or the offer's own "Card the visitor sees".</p>
 
-    <div class="lg-banner-mode-panel${mode === "manual" ? " active" : ""}" data-banner-panel="manual">
-      <div class="lg-scalars">
-        <div class="form-group"><label class="form-label" for="lg-b-headline">Headline</label><input id="lg-b-headline" class="form-input" data-banner-config="headline" value="${escapeHtml(cfg("headline"))}" /></div>
-        <div class="form-group"><label class="form-label" for="lg-b-subheadline">Subheadline</label><input id="lg-b-subheadline" class="form-input" data-banner-config="subheadline" value="${escapeHtml(cfg("subheadline"))}" /></div>
-      </div>
-      <div class="lg-scalars">
-        <div class="form-group"><label class="form-label" for="lg-b-logo">Logo URL</label><input id="lg-b-logo" class="form-input" data-banner-config="logo" value="${escapeHtml(cfg("logo"))}" /></div>
-        <div class="form-group"><label class="form-label" for="lg-b-legal">Legal</label><input id="lg-b-legal" class="form-input" data-banner-config="legal" value="${escapeHtml(cfg("legal"))}" /></div>
-      </div>
-    </div>
-
-    <div class="lg-banner-mode-panel${mode === "automatic" ? " active" : ""}" data-banner-panel="automatic">
+    <div data-banner-panel="automatic">
       <p class="form-help">Maps ONLY the canonical normalized Carrier fields → banner slot ids. Saved provider sample responses configure each Offer's parser, not raw auction maps.</p>
       <div id="lg-a-fieldmap">${fieldMapRows}</div>
     </div>
 
     <div class="lg-scalars">
-      <div class="form-group"><label class="form-label" for="lg-b-cta">Button text</label><input id="lg-b-cta" class="form-input" data-banner-config="cta" placeholder="VIEW MY RATE" value="${escapeHtml(cfg("cta"))}" /><p class="form-help">Shown on every card, in both modes. Blank uses VIEW MY RATE.</p></div>
+      <div class="form-group"><label class="form-label" for="lg-b-cta">Button text</label><input id="lg-b-cta" class="form-input" data-banner-config="cta" placeholder="VIEW MY RATE" value="${escapeHtml(cfg("cta"))}" /><p class="form-help">Shown on every card. Blank uses VIEW MY RATE.</p></div>
       <div class="form-group"><label class="form-label" for="lg-b-badge">Winner badge text</label><input id="lg-b-badge" class="form-input" data-banner-config="badge" placeholder="BEST MATCH FOR YOU" value="${escapeHtml(cfg("badge"))}" /><p class="form-help">The pill on the top card only. Blank uses BEST MATCH FOR YOU.</p></div>
     </div>
 
@@ -2015,7 +2110,7 @@ function auctionEditorHtml(
   const subtabs = `<nav class="lg-atabs" aria-label="Auction editor tabs">
   ${tabButton("settings", "Settings")}
   ${tabButton("participating", "Participating Offers")}
-  ${tabButton("rules", "Rules")}
+  ${tabButton("rules", "Who goes where")}
   ${tabButton("banner", "Banner builder")}
   ${tabButton("simulator", "Simulator")}
   ${tabButton("analytics", "Analytics")}
@@ -2025,7 +2120,7 @@ function auctionEditorHtml(
   const answerPicker = renderSimAnswerPicker(simFunnels, ruleFields);
   const sharePublicId = bucketsView?.share?.share.public_id ?? "";
   const panels = openOnTab(
-    `${renderSettingsPanel(a, participating, quoteName, quoteOptions, !!extra.native)}
+    `${renderSettingsPanel(a, quoteName, quoteOptions)}
   ${renderParticipatingPanel(a, participating, activity, verticals, !!extra.native)}
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
   ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId)}
@@ -2109,14 +2204,17 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
     openShare !== null
       ? `/api/admin/leadgen/auctions/${encoded}/rules?share=${encodeURIComponent(openShare.share.public_id)}`
       : `/api/admin/leadgen/auctions/${encoded}/rules`;
-  const rulesRes = await apiJson<{ items: LeadgenAuctionRuleApi[] }>(c.env, rulesPath);
+  const rulesRes = await apiJson<{ items: LeadgenAuctionRuleApi[]; companies_seen?: CompanySeen[] }>(c.env, rulesPath);
   const bucketsView: BucketsView = {
     loaded: bucketsRes.ok,
+    rulesInShares: bucketsRes.ok || await rulesHaveShares(c.env.DB),
     buckets,
     auctionRuleCount: bucketsRes.ok ? Number(bucketsRes.body.auction_rule_count) || 0 : 0,
     editorPath: `/admin/leadgen/auction/${encoded}/edit`,
     share: openShare,
     shareMissing: bucketsRes.ok && shareParam !== "" && openShare === null,
+    clickBehavior: a.click_behavior,
+    companiesSeen: rulesRes.ok ? rulesRes.body.companies_seen ?? [] : [],
   };
   const startTab: EditorTab = shareParam !== "" ? "rules" : parseStartTab(c.req.query("tab"));
   const bannerRes = await apiJson<BannerConfig>(c.env, `/api/admin/leadgen/auctions/${encoded}/banner`);
@@ -2197,7 +2295,7 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
 </div>
 <div class="card">
   <form id="lg-auction-new-form" novalidate>
-    <p class="form-help">Fill in the New split fields above (name, quote, type), then create it.</p>
+    <p class="form-help">Fill in the New split fields above (name and quote), then create it.</p>
     <button type="submit" id="lg-auction-new-save" class="btn btn-primary">Create and open</button>
     <p class="form-help" role="status" data-native-new-split-status hidden></p>
   </form>
@@ -2273,28 +2371,41 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     tabs[ti].addEventListener('click', function () { activate(this.getAttribute('data-tab')); });
   }
 
-  // --- floor label switch (§18.3) -------------------------------------------
-  var floorType = byId('lg-a-floor-type');
-  function syncFloor() {
-    var isPct = (floorType ? floorType.value : 'percentage_of_max') !== 'absolute_bid';
-    setHidden('[data-floor-label-pct]', !isPct);
-    setHidden('[data-floor-label-abs]', isPct);
-    setHidden('[data-floor-suffix]', !isPct);
-    setHidden('[data-floor-prefix]', isPct);
+  // --- #11 chips: a chip sets its hidden input and fires its change --------
+  function syncChips() {
+    var groups = root.querySelectorAll('[data-chips-for]');
+    var i, j;
+    for (i = 0; i < groups.length; i++) {
+      var input = byId(groups[i].getAttribute('data-chips-for'));
+      var current = input ? input.value : '';
+      // auction-core.ts:540: with "All, one per company" fill never repeats a company.
+      if (input && input.id === 'lg-s-backfill' && current === 'enabled' && val('lg-s-multi') === 'enabled_unique') { current = 'enabled_unique'; }
+      var buttons = groups[i].querySelectorAll('[data-insp-option]');
+      for (j = 0; j < buttons.length; j++) {
+        var on = buttons[j].getAttribute('data-insp-option') === current;
+        buttons[j].setAttribute('aria-pressed', on ? 'true' : 'false');
+        buttons[j].className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-secondary');
+      }
+    }
   }
-  if (floorType) { floorType.addEventListener('change', function () { syncFloor(); markDirty(); }); }
-  syncFloor();
+  function setChoice(id, value) {
+    var input = byId(id);
+    if (!input) { return; }
+    input.value = value;
+    syncChips();
+    var ev = document.createEvent('Event');
+    ev.initEvent('change', true, true);
+    input.dispatchEvent(ev);
+  }
+  root.addEventListener('click', function (ev) {
+    var chip = closestWith(ev.target, 'data-insp-option');
+    var group = chip ? closestWith(chip, 'data-chips-for') : null;
+    if (!group || chip.disabled) { return; }
+    setChoice(group.getAttribute('data-chips-for'), chip.getAttribute('data-insp-option'));
+  });
 
-  // --- static-only participating inputs follow auction_type -----------------
-  var typeSel = byId('lg-a-type');
+  // #11: the per-auction price and order show for every offer (no Type).
   var partList = byId('lg-a-participating-list');
-  function syncStatic() {
-    if (!partList) { return; }
-    var tp = typeSel ? typeSel.value : root.getAttribute('data-auction-type');
-    partList.className = 'lg-auction-' + tp;
-  }
-  if (typeSel) { typeSel.addEventListener('change', function () { syncStatic(); markDirty(); }); }
-  syncStatic();
 
   // dirty tracking on any input/change within the editor
   root.addEventListener('input', markDirty);
@@ -2302,30 +2413,15 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
 
   // --- Settings save (PATCH every §18.1 field) ------------------------------
   function saveSettings() {
+    // #11: only what the auction still holds (the rest moved to the shares).
     var payload = {
       auction_name: val('lg-a-name').trim(),
       quote_id: numVal('lg-a-quote'),
-      auction_type: val('lg-a-type'),
-      winner_logic: val('lg-a-winner'),
-      floor_type: val('lg-a-floor-type'),
-      floor_value: numVal('lg-a-floor-value'),
-      multi_offer: val('lg-a-multi'),
       render_mode: val('lg-a-render'),
-      surface_static_bid_offers: isChecked('lg-a-surface-static'),
-      banner_slots_count: numVal('lg-a-slots'),
-      max_carriers_per_offer: numVal('lg-a-max-per-offer'),
-      max_total_carriers: numVal('lg-a-max-total'),
-      timeout_ms: numVal('lg-a-timeout'),
-      backfill: val('lg-a-backfill'),
-      backfill_trigger: val('lg-a-backfill-trigger'),
-      remove_clicked_offers: isChecked('lg-a-remove-clicked'),
-      removal_scope: val('lg-a-removal-scope'),
       carrier_normalization_version: numVal('lg-a-norm-version'),
       banner_design_id: val('lg-a-banner-design'),
-      mixed_payout_warn: isChecked('lg-a-mixed-warn')
+      click_behavior: val('lg-a-click') || 'keep'
     };
-    var bs = numVal('lg-a-backfill-source');
-    payload.backfill_source_offer_id = (bs && bs > 0) ? bs : null;
     hide('lg-auction-error'); hide('lg-auction-ok');
     fetch(apiBase, {
       method: 'PATCH', credentials: 'same-origin',
@@ -2647,17 +2743,15 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     setHidden('[data-rule-offer-field]', isWaterfall || lvl !== 'offer');
     setHidden('[data-rule-tier-field]', isWaterfall || lvl !== 'tier');
     setHidden('[data-rule-carrier-field]', isWaterfall || lvl !== 'carrier');
-    setHidden('[data-rule-strictly-field]', isWaterfall);
+    // #11: "Overrides other rules" is for offer rules only; "If none of them
+    // is there" for Companies + Show only; Companies have no waterfall.
+    setHidden('[data-rule-strictly-field]', isWaterfall || lvl !== 'offer');
+    setHidden('[data-rule-none-field]', lvl !== 'carrier' || (ruleActionSel ? ruleActionSel.value : '') !== 'include_only');
+    var wfChip = root.querySelector('[data-chips-for="lg-r-action"] [data-insp-option="waterfall"]');
+    if (wfChip) { wfChip.hidden = lvl === 'carrier'; }
     setHidden('[data-rule-waterfall-field]', !isWaterfall);
-    // F27: inside a share a waterfall covers the whole share (no share box).
-    setHidden('[data-rule-share-field]', isWaterfall && shareId !== '');
-    var shareHelp = root.querySelector('[data-rule-share-help]');
-    if (shareHelp) {
-      shareHelp.textContent = isWaterfall
-        ? 'Required: the share of visitors who get this waterfall. Each visitor keeps the same path for their whole session.'
-        : 'Leave blank to apply to all traffic. Each visitor keeps the same share for their whole session.';
-    }
     if (isWaterfall && tierNodes().length === 0) { addTier(); addTier(); }
+    syncChips();
   }
   if (ruleLevelSel) { ruleLevelSel.addEventListener('change', syncRuleFields); }
   if (ruleActionSel) { ruleActionSel.addEventListener('change', syncRuleFields); }
@@ -2678,6 +2772,62 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     try { window.lgRulesBuilder.mount(condMount, condOut.value, condOut, { fields: fields }); } catch (e2) { /* the hidden JSON still saves */ }
   }
   window.setTimeout(mountConditionBuilder, 0);
+  // #11: the Companies tag box. A pick from the suggestions keeps its name and
+  // key; typed text is a name. companyTagsToMatch picks names or keys.
+  var companyTagsToMatch = ${embedFn(companyTagsToMatch)};
+  var matchToCompanyTags = ${embedFn(matchToCompanyTags)};
+  var companyTags = [];
+  var companyInput = byId('lg-r-company-input');
+  var companyHost = byId('lg-r-company-tags');
+  function drawCompanyTags() {
+    if (!companyHost) { return; }
+    while (companyHost.firstChild) { companyHost.removeChild(companyHost.firstChild); }
+    var i;
+    for (i = 0; i < companyTags.length; i++) {
+      var tag = makeEl('span', 'badge');
+      tag.appendChild(document.createTextNode(companyTags[i].name || companyTags[i].key));
+      var x = makeEl('button', 'btn btn-sm btn-outline');
+      x.type = 'button';
+      x.setAttribute('data-company-remove', String(i));
+      x.setAttribute('aria-label', 'Remove ' + (companyTags[i].name || companyTags[i].key));
+      x.textContent = '\u00d7';
+      tag.appendChild(x);
+      companyHost.appendChild(tag);
+    }
+  }
+  function addCompany(text) {
+    var raw = String(text || '').trim();
+    if (raw === '') { return; }
+    var tag = { name: raw, key: '' };
+    var opts = root.querySelectorAll('#lg-r-companies-seen option');
+    var i;
+    for (i = 0; i < opts.length; i++) {
+      if (opts[i].value === raw) { tag = { name: opts[i].getAttribute('data-company-name') || '', key: opts[i].getAttribute('data-company-key') || '' }; break; }
+    }
+    for (i = 0; i < companyTags.length; i++) {
+      if (companyTags[i].name.toLowerCase() === tag.name.toLowerCase() && companyTags[i].key === tag.key) { return; }
+    }
+    companyTags.push(tag);
+    drawCompanyTags();
+  }
+  if (companyInput) {
+    companyInput.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter') { return; }
+      ev.preventDefault();
+      addCompany(companyInput.value);
+      companyInput.value = '';
+    });
+    companyInput.addEventListener('change', function () { addCompany(companyInput.value); companyInput.value = ''; });
+  }
+  if (companyHost) {
+    companyHost.addEventListener('click', function (ev) {
+      var idx = ev.target && ev.target.getAttribute ? ev.target.getAttribute('data-company-remove') : null;
+      if (idx === null) { return; }
+      companyTags.splice(parseInt(idx, 10), 1);
+      drawCompanyTags();
+    });
+  }
+  function setCompanyTags(tags) { companyTags = tags || []; drawCompanyTags(); }
   function tierGroupOfferIds() {
     var out = [];
     var boxes = root.querySelectorAll('[data-tier-group-offer]');
@@ -2720,8 +2870,22 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
   function clearTiers() { while (tiersHost && tiersHost.firstChild) { tiersHost.removeChild(tiersHost.firstChild); } }
   function hideMsg(id) { var el = byId(id); if (el) { el.hidden = true; el.textContent = ''; } }
   function dropTempTarget() {
-    var temp = root.querySelector('[data-rule-temp-target]');
-    if (temp && temp.parentNode) { temp.parentNode.removeChild(temp); }
+    root.querySelectorAll('[data-rule-temp-target]').forEach(function (temp) { if (temp.parentNode) { temp.parentNode.removeChild(temp); } });
+  }
+  // Select an offer in a rule's offer dropdown. An offer that left this
+  // auction (or is paused here) is kept as a temporary option, so saving
+  // doesn't drop it (the offer rule and the company rule's "From offer").
+  function keepOffer(id, want) {
+    var sel = byId(id);
+    setField(id, want);
+    if (sel && want !== '' && sel.value !== want) {
+      var opt = document.createElement('option');
+      opt.value = want;
+      opt.textContent = 'offer ' + want + ' (not running in this auction)';
+      opt.setAttribute('data-rule-temp-target', '1');
+      sel.appendChild(opt);
+      sel.value = want;
+    }
   }
   // Ticks the given offers on the boxes found by selector; returns the ids no
   // box exists for (offers no longer running in this auction).
@@ -2757,9 +2921,10 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     setField('lg-r-level', 'offer');
     setField('lg-r-action', 'include_only');
     setField('lg-r-priority', '100');
-    setField('lg-r-share', '');
     setField('lg-r-target-offer', '');
-    setField('lg-r-carrier-match', '');
+    setField('lg-r-from-offer', '');
+    setField('lg-r-none', '1');
+    setCompanyTags([]);
     tickOffers(root, '[data-tier-group-offer]', []);
     setChecked('lg-r-strictly', false);
     setChecked('lg-r-enabled', true);
@@ -2781,9 +2946,9 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     var isWaterfall = rule.action === 'waterfall';
     var missing = [];
     setField('lg-r-level', isWaterfall ? 'offer' : rule.rule_level);
-    setField('lg-r-action', rule.action);
+    // #11: an old allow_list / block_list rule opens as include_only / exclude.
+    setField('lg-r-action', rule.action === 'allow_list' ? 'include_only' : rule.action === 'block_list' ? 'exclude' : rule.action);
     setField('lg-r-priority', String(rule.priority));
-    setField('lg-r-share', rule.traffic_share_pct === null || rule.traffic_share_pct === undefined ? '' : String(rule.traffic_share_pct));
     if (isWaterfall) {
       var t, tiers = rule.tiers || [];
       for (t = 0; t < tiers.length; t++) {
@@ -2795,20 +2960,11 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     } else if (rule.rule_level === 'tier') {
       missing = tickOffers(root, '[data-tier-group-offer]', (rule.tiers && rule.tiers[0]) || []);
     } else if (rule.rule_level === 'offer' && rule.target_offer_id !== null && rule.target_offer_id !== undefined) {
-      var target = byId('lg-r-target-offer');
-      var want = String(rule.target_offer_id);
-      setField('lg-r-target-offer', want);
-      if (target && target.value !== want) {
-        // The target left this auction: keep it, so saving doesn't drop it.
-        var opt = document.createElement('option');
-        opt.value = want;
-        opt.textContent = 'offer ' + want + ' (not running in this auction)';
-        opt.setAttribute('data-rule-temp-target', '1');
-        target.appendChild(opt);
-        target.value = want;
-      }
+      keepOffer('lg-r-target-offer', String(rule.target_offer_id));
     } else if (rule.rule_level === 'carrier') {
-      setField('lg-r-carrier-match', rule.carrier_match_json ? JSON.stringify(rule.carrier_match_json) : '');
+      setCompanyTags(matchToCompanyTags(rule.carrier_match_json));
+      keepOffer('lg-r-from-offer', rule.target_offer_id === null || rule.target_offer_id === undefined ? '' : String(rule.target_offer_id));
+      setField('lg-r-none', rule.strictly_override ? '1' : '0');
     }
     setChecked('lg-r-strictly', rule.strictly_override);
     setChecked('lg-r-enabled', rule.enabled);
@@ -2834,7 +2990,6 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     var lvl = val('lg-r-level');
     var conditions = parseJsonField('lg-r-conditions', { groups: [] });
     if (conditions === null) { showMsg('lg-a-rule-msg', 'Conditions must be valid JSON.', false); return; }
-    var share = numVal('lg-r-share');
     var editing = editingRuleId !== null;
     var payload;
     if (val('lg-r-action') === 'waterfall') {
@@ -2844,7 +2999,6 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
         conditions_json: conditions,
         priority: numVal('lg-r-priority'),
         enabled: isChecked('lg-r-enabled'),
-        traffic_share_pct: share,
         tiers: collectTiers()
       };
     } else {
@@ -2856,23 +3010,20 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
         strictly_override: isChecked('lg-r-strictly'),
         enabled: isChecked('lg-r-enabled')
       };
-      // An edit always sends the share: a cleared box means "all traffic"
-      // again, which leaving it out would not change.
-      if (share !== null || editing) { payload.traffic_share_pct = share; }
       if (lvl === 'offer') { payload.target_offer_id = numVal('lg-r-target-offer'); }
-      else if (lvl === 'tier') { payload.tier_offer_ids = tierGroupOfferIds(); }
-      else if (editing && val('lg-r-carrier-match').trim() === '') {
-        // an edit leaves an empty carrier match as it was saved
-      } else {
-        var cm = parseJsonField('lg-r-carrier-match', {});
-        if (cm === null) { showMsg('lg-a-rule-msg', 'Carrier match must be valid JSON.', false); return; }
-        payload.carrier_match_json = cm;
+      else if (lvl === 'tier') { payload.tier_offer_ids = tierGroupOfferIds(); delete payload.strictly_override; }
+      else {
+        // an edit leaves a rule saved with no companies as it was
+        if (companyTags.length > 0) { payload.carrier_match_json = companyTagsToMatch(companyTags); }
+        else if (!editing) { showMsg('lg-a-rule-msg', 'Pick at least one company.', false); return; }
+        payload.target_offer_id = numVal('lg-r-from-offer');
+        // "If none of them is there" (Show only): Show nothing = strict (K10).
+        // A Hide rule has no such choice: its saved value is left alone.
+        if (payload.action === 'include_only') { payload.strictly_override = val('lg-r-none') !== '0'; }
+        else { delete payload.strictly_override; }
       }
     }
-    // F27: a rule added in a share's rules is saved in that share; a waterfall
-    // there covers the whole share, so it sends no share of traffic (an edit
-    // keeps the value it had, untouched).
-    if (shareId !== '' && payload.action === 'waterfall') { delete payload.traffic_share_pct; }
+    // F27: a rule added in a share's rules is saved in that share.
     if (shareId !== '' && !editing) { payload.share_id = shareId; }
     if (editing && editingMissing.length > 0 && !window.confirm('Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?')) { return; }
     var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
@@ -2935,6 +3086,66 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
       showRuleBuilder();
       if (ruleBuilderCard && ruleBuilderCard.scrollIntoView) { ruleBuilderCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       if (ruleActionSel && ruleActionSel.focus) { ruleActionSel.focus({ preventScroll: true }); }
+    });
+  }
+
+  // --- #11 the share page's settings card -----------------------------------
+  root.addEventListener('click', function (ev) {
+    var btn = closestWith(ev.target, 'data-share-nolimit');
+    if (!btn) { return; }
+    var input = byId(btn.getAttribute('data-share-nolimit'));
+    var on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-secondary');
+    if (input) { input.disabled = on; if (!on && input.value === '') { input.value = '1'; } }
+  });
+  function shareLimit(id) {
+    var btn = root.querySelector('[data-share-nolimit="' + id + '"]');
+    if (btn && btn.getAttribute('aria-pressed') === 'true') { return 0; }
+    return numVal(id);
+  }
+  var shareSave = byId('lg-s-save');
+  if (shareSave) {
+    shareSave.addEventListener('click', function () {
+      var data = {};
+      try { data = JSON.parse(byId('lg-s-data').textContent) || {}; } catch (e) { data = {}; }
+      var source = val('lg-s-source');
+      var settings = {
+        timeout_ms: numVal('lg-s-timeout'),
+        winner_logic: val('lg-s-winner'),
+        floor_type: val('lg-s-floor-type'),
+        floor_value: numVal('lg-s-floor-value'),
+        floor_counts: val('lg-s-floor-counts'),
+        mixed_payout_warn: isChecked('lg-s-warn'),
+        multi_offer: val('lg-s-multi'),
+        surface_static_bid_offers: isChecked('lg-s-surface'),
+        show_at_most: shareLimit('lg-s-show'),
+        per_offer_at_most: shareLimit('lg-s-per-offer'),
+        backfill: val('lg-s-backfill'),
+        backfill_trigger: val('lg-s-trigger'),
+        backfill_source_offer_id: source === '' ? null : parseInt(source, 10)
+      };
+      var shares = [];
+      var i, list = data.shares || [];
+      for (i = 0; i < list.length; i++) {
+        var one = { public_id: list[i].public_id, name: list[i].name, share_pct: list[i].share_pct };
+        if (list[i].public_id === data.share) { one.settings = settings; }
+        shares.push(one);
+      }
+      shareSave.disabled = true;
+      fetch(apiBase + '/buckets/' + encodeURIComponent(data.bucket || ''), {
+        method: 'PATCH', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ shares: shares })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          shareSave.disabled = false;
+          if (res.ok) { dirty = false; window.location.reload(); return; }
+          showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);
+        }, function () {
+          shareSave.disabled = false;
+          showMsg('lg-s-msg', 'Save failed. Check your connection and try again.', false);
+        });
     });
   }
 
@@ -3065,6 +3276,12 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     var nameEl = row.querySelector('[data-bk-share-name]');
     var pctEl = row.querySelector('[data-bk-share-pct]');
     if (share && share.public_id) { row.setAttribute('data-public-id', share.public_id); }
+    // #11: a saved share shows its summary and opens its page; a new one
+    // starts as a copy of the first (the server copies it on save).
+    var summaryEl = row.querySelector('[data-bk-share-summary]');
+    var openEl = row.querySelector('[data-bk-share-open]');
+    if (share && share.public_id && share.summary && summaryEl) { summaryEl.textContent = String(share.summary); summaryEl.hidden = false; }
+    if (share && share.public_id && openEl) { openEl.setAttribute('href', editorPath + '?share=' + encodeURIComponent(share.public_id)); openEl.hidden = false; }
     if (nameEl) { nameEl.value = share && share.name ? String(share.name) : ''; }
     if (pctEl) { pctEl.value = share && share.share_pct !== null && share.share_pct !== undefined ? String(share.share_pct) : ''; }
     return row;
@@ -3100,6 +3317,12 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     if (title) { title.textContent = b ? 'Edit bucket' : 'Add bucket'; }
     var restart = bkPart('[data-bk-note-restart]');
     if (restart) { restart.hidden = !b; }
+    // #11: the last Bucket catches everyone else: no conditions to set.
+    var isLast = !!b && bkBuckets.length > 0 && bkBuckets[bkBuckets.length - 1].public_id === b.public_id;
+    var condGroup = bkPart('[data-bk-cond-group]');
+    var lastLine = bkPart('[data-bk-last-line]');
+    if (condGroup) { condGroup.hidden = isLast; }
+    if (lastLine) { lastLine.hidden = !isLast; }
     var nameEl = byId('lg-bk-name');
     if (nameEl) { nameEl.value = b ? String(b.name || '') : ''; }
     while (bkSharesHost && bkSharesHost.firstChild) { bkSharesHost.removeChild(bkSharesHost.firstChild); }
@@ -3257,42 +3480,19 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     }
   });
 
-  // --- Banner mode toggle + save --------------------------------------------
-  var modeRadios = root.querySelectorAll('[data-banner-mode]');
-  function currentBannerMode() {
-    var i;
-    for (i = 0; i < modeRadios.length; i++) { if (modeRadios[i].checked) { return modeRadios[i].value; } }
-    return 'automatic';
-  }
-  function syncBannerMode() {
-    var mode = currentBannerMode();
-    var mp = root.querySelector('[data-banner-panel="manual"]');
-    var ap = root.querySelector('[data-banner-panel="automatic"]');
-    if (mp) { mp.className = mode === 'manual' ? 'lg-banner-mode-panel active' : 'lg-banner-mode-panel'; }
-    if (ap) { ap.className = mode === 'automatic' ? 'lg-banner-mode-panel active' : 'lg-banner-mode-panel'; }
-  }
-  var mri;
-  for (mri = 0; mri < modeRadios.length; mri++) { modeRadios[mri].addEventListener('change', function () { syncBannerMode(); markDirty(); }); }
-  syncBannerMode();
-
+  // --- Banner save (#11: always automatic) ----------------------------------
   function saveBanner() {
-    var mode = currentBannerMode();
-    var payload = { mode: mode };
-    if (mode === 'automatic') {
-      var map = {};
-      var inputs = root.querySelectorAll('[data-fieldmap-key]');
-      var i;
-      for (i = 0; i < inputs.length; i++) {
-        var k = inputs[i].getAttribute('data-fieldmap-key');
-        var fv = (inputs[i].value || '').trim();
-        if (fv !== '') { map[k] = fv; }
-      }
-      payload.field_map_json = map;
+    var payload = { mode: 'automatic' };
+    var map = {};
+    var inputs = root.querySelectorAll('[data-fieldmap-key]');
+    var i;
+    for (i = 0; i < inputs.length; i++) {
+      var k = inputs[i].getAttribute('data-fieldmap-key');
+      var fv = (inputs[i].value || '').trim();
+      if (fv !== '') { map[k] = fv; }
     }
-    // Card copy is saved in BOTH modes: the shared fields (button text, winner
-    // badge text) apply to an automatic auction too, so an automatic mode that
-    // skipped this save left them unauthorable while the renderer still read
-    // them. Manual mode also saves its static headline/subheadline/logo/legal.
+    payload.field_map_json = map;
+    // The card copy left: button text and winner badge text.
     var config = {};
     var cfgInputs = root.querySelectorAll('[data-banner-config]');
     var j;

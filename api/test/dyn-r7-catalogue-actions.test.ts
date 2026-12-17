@@ -228,7 +228,8 @@ it("saves and resets the whole-funnel look on each question, contact, progress a
 
 const linkIds = controls.filter(c => bindings[c.id]?.kind === "link").map(c => c.id);
 it("accounts for every catalogue link", () => {
-  expect(linkIds).toHaveLength(27);
+  // #11: the split's Rules tab and its "Rules for" link are gone (rules open on the share page).
+  expect(linkIds).toHaveLength(26);
 });
 
 it.skipIf(!hasBrowser)("follows every catalogue link, including the active version's auction, inside an offline browser", async () => {
@@ -243,7 +244,6 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
     "part-create-account/action/saves-to": "/admin/leadgen/quotes/16/edit#tab=dyn-connectors",
     "scr-connections/facebook/funnel-pixel-from-funnels-board-funnel-settings": "#tab=builder",
     "scr-connections/web-address/site-wide-connections": "/admin/conversions/connections",
-    "scr-traffic-split/rules/rules-for": "?tab=rules",
   };
 
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: 16, live: true },
@@ -270,7 +270,7 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
     await page.evaluate(() => (globalThis as Data).__LG_INSPECTOR__.m08.followLinks());
     const frame = page.frame("destination")!;
     for (const id of ids) {
-      const target = id.startsWith("fn-routing/") ? "/admin/leadgen/auction/selected/edit?tab=rules" : destinations[id]!;
+      const target = id.startsWith("fn-routing/") ? "/admin/leadgen/auction/selected/edit?tab=rules&screen=scr-funnel-offer-rules" : destinations[id]!;
       const anchors = page.locator('[data-insp-control="' + id + '"] a');
       expect(await anchors.count(), id).toBeGreaterThan(0);
       for (const a of await anchors.all()) {

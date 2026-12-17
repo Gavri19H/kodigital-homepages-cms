@@ -100,14 +100,13 @@ describe("product-offer shares in the auction editor", () => {
     expect((await admin.request(path + "/split", {}, bindings)).status).toBe(404);
   });
 
-  it("links from Highest bid to the product-offer member editor", async () => {
+  // #11: the winner moved to each Bucket share; the Settings tab keeps the member link.
+  it("links from Settings to the product-offer member editor", async () => {
     const auction = seedAuction(db);
     const response = await admin.request("/admin/leadgen/auction/" + auction.public_id + "/edit", {}, bindings);
     expect(response.status).toBe(200);
     const document = miniDocument(await response.text());
-    expect(document.getElementById("lg-a-winner")?.value).toBe("highest_bid");
-    expect(document.querySelectorAll("#lg-a-winner option").map(option => option.textContent))
-      .toEqual(["Highest bid", "Average bid", "Sum of bids"]);
+    expect(document.getElementById("lg-a-winner")).toBeNull();
     const link = document.querySelectorAll('[data-panel="settings"] a')
       .find(el => el.textContent === "Product offers in this auction");
     const href = link?.getAttribute("href");

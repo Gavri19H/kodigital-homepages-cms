@@ -842,6 +842,7 @@ export interface LeadgenAuctionRow {
   backfill_trigger: LeadgenBackfillTrigger;
   remove_clicked_offers: number;
   removal_scope: LeadgenRemovalScope;
+  click_behavior: "keep" | "new_tab_hide";
   timeout_ms: number;
   carrier_normalization_version: number;
   banner_config_json: string | null;
@@ -855,6 +856,8 @@ export interface LeadgenAuctionRow {
 
 export interface LeadgenAuctionApi {
   dynamic_cards?: boolean;
+  // #11: "When a card is clicked" (0097); the admin reads it from the row.
+  click_behavior?: "keep" | "new_tab_hide";
   id: number;
   public_id: string;
   auction_name: string;

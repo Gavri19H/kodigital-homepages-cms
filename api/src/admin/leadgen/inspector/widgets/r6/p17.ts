@@ -1042,13 +1042,12 @@ const hostRecordsScript = String.raw`
       label: 'Traffic split card look', noun: 'traffic split', kind: 'auction', method: 'PUT',
       url: function (id) { return api + '/auctions/' + encodeURIComponent(id) + '/banner'; },
       read: function (body) {
-        return { mode: body.mode, banner_config_json: body.banner_config_json === undefined ? null : body.banner_config_json };
+        return { banner_config_json: body.banner_config_json === undefined ? null : body.banner_config_json };
       },
       body: function (record, paths) {
         var body = {};
         paths.forEach(function (path) {
           var key = String(path).split('.')[0];
-          if (key === 'mode') body.mode = record.mode;
           if (key === 'banner_config_json') body.banner_config_json = record.banner_config_json || null;
         });
         return body;

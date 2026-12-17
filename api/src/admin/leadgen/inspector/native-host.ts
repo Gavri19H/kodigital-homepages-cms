@@ -23,7 +23,7 @@ export type NativePage = "lead-offer" | "traffic-split" | "product-offer" | "pro
 
 export const NATIVE_SCREEN_ENTRIES: Readonly<Record<NativePage, readonly string[]>> = {
   "lead-offer": ["scr-lead-offer"],
-  // The funnel eligibility and redirect rules panel is on the split editor's Rules tab (ui-auctions.ts).
+  // The funnel eligibility and redirect rules panel is on the split page's ?tab=rules, labelled Who goes where (ui-auctions.ts).
   "traffic-split": ["scr-traffic-split", "scr-funnel-offer-rules"],
   "product-offer": ["scr-product-offer"],
   "product-split": ["scr-product-offer-split"],
@@ -144,20 +144,20 @@ function nativeOwnersScript(page: NativePage): string {
   // "offer": the page's own forms, moved into the panel by offers-legacy; they save through their own buttons and
   // never through this record. On the traffic split page it is also the New split draft (List › New split), which
   // is created (POST /auctions, as the split list's New page does) when saved.
-  var newSplitKeys = ['auction_name', 'quote_id', 'auction_type'];
+  var newSplitKeys = ['auction_name', 'quote_id'];
   function createSplit(record) {
     var name = String(record.auction_name || '').trim();
     var quote = parseInt(record.quote_id, 10);
     if (!name) return Promise.reject(new Error('New split: the name is required.'));
     if (!(quote > 0)) return Promise.reject(new Error('New split: pick the quote it belongs to.'));
-    return request(api + '/auctions', 'POST', { auction_name: name, quote_id: quote, auction_type: record.auction_type || 'static' })
+    return request(api + '/auctions', 'POST', { auction_name: name, quote_id: quote })
       .then(function (created) {
         if (created && created.public_id) go('/admin/leadgen/auction/' + encodeURIComponent(created.public_id) + '/edit');
       });
   }
   inspector.records('offer', {
     label: page === 'traffic-split' ? 'New split' : 'This page',
-    read: function () { return page === 'traffic-split' ? { auction_type: 'static' } : {}; },
+    read: function () { return {}; },
     write: function (record, paths) {
       if (page !== 'traffic-split') return;
       if (paths.some(function (path) { return newSplitKeys.indexOf(String(path).split('.')[0]) !== -1; })) return createSplit(record);
@@ -190,21 +190,18 @@ function nativeOwnersScript(page: NativePage): string {
       setInput(el, value);
     });
   }
-  var splitInputs = { auction_name: 'lg-a-name', quote_id: 'lg-a-quote', auction_type: 'lg-a-type', winner_logic: 'lg-a-winner',
-    floor_type: 'lg-a-floor-type', floor_value: 'lg-a-floor-value', multi_offer: 'lg-a-multi', render_mode: 'lg-a-render',
-    surface_static_bid_offers: 'lg-a-surface-static', banner_slots_count: 'lg-a-slots', max_carriers_per_offer: 'lg-a-max-per-offer',
-    max_total_carriers: 'lg-a-max-total', timeout_ms: 'lg-a-timeout', backfill: 'lg-a-backfill', backfill_trigger: 'lg-a-backfill-trigger',
-    remove_clicked_offers: 'lg-a-remove-clicked', removal_scope: 'lg-a-removal-scope', carrier_normalization_version: 'lg-a-norm-version',
-    banner_design_id: 'lg-a-banner-design', mixed_payout_warn: 'lg-a-mixed-warn', backfill_source_offer_id: 'lg-a-backfill-source' };
+  // #11: who wins and the card counts moved to the share page, which saves through its own Save (auction-share-buttons).
+  var splitInputs = { auction_name: 'lg-a-name', quote_id: 'lg-a-quote', render_mode: 'lg-a-render', click_behavior: 'lg-a-click',
+    carrier_normalization_version: 'lg-a-norm-version', banner_design_id: 'lg-a-banner-design' };
   inspector.afterRecordWrite = function (owner, record, paths) {
     paths.forEach(function (path) {
       var parts = String(path).split('.');
       var key = parts[0];
       if (owner === 'lead-offer') setNamed(document.getElementById('lg-editor-form'), key, record[key]);
-      else if (owner === 'traffic-split' && splitInputs[key]) setInput(document.getElementById(splitInputs[key]), record[key]);
+      else if (owner === 'traffic-split' && splitInputs[key]) { setInput(document.getElementById(splitInputs[key]), record[key]);
+        Array.prototype.forEach.call(document.querySelectorAll('[data-chips-for="' + splitInputs[key] + '"] [data-insp-option]'), function (b) { var on = b.getAttribute('data-insp-option') === String(record[key]); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); }); }
       else if (owner === 'offer-banner') {
-        if (key === 'mode') Array.prototype.forEach.call(document.querySelectorAll('[data-banner-mode]'), function (el) { setInput(el, record.mode); });
-        else if (key === 'banner_config_json') {
+        if (key === 'banner_config_json') {
           var config = record.banner_config_json || {};
           Array.prototype.forEach.call(document.querySelectorAll('[data-banner-config]'), function (el) {
             setInput(el, config[el.getAttribute('data-banner-config')]);
@@ -222,7 +219,7 @@ function nativeOwnersScript(page: NativePage): string {
     });
   };
 
-  // A select the catalogue draws without choices (the split's quote, its backfill offer, its card design, New split's
+  // A select the catalogue draws without choices (the split's quote, its card design, New split's
   // quote) offers the same choices as the page's own select for that column.
   if (page === 'traffic-split') {
     var boot = document.getElementById('lg-inspector-bootstrap');
@@ -241,33 +238,7 @@ function nativeOwnersScript(page: NativePage): string {
         select.appendChild(copy);
       });
     });
-    // FULL-U1 (sweep SB-3): Fill from offer — the page keeps an offer id in a number box, so its choices are this
-    // split's offers (GET /auctions/:id/offers, as the page's own offers table reads them), and it opens on the stored
-    // offer, or on "All remaining" when none is stored. Nothing is written until a different choice is picked.
-    var fillControl = host.querySelector('[data-insp-control$="/fill-from-offer"]');
-    var fillSelect = fillControl && fillControl.querySelector('select[data-insp-input]');
-    if (fillSelect && ids.auction) {
-      var fillPicked = false;
-      fillSelect.addEventListener('change', function () { fillPicked = true; });
-      Promise.all([
-        request(api + '/auctions/' + encodeURIComponent(ids.auction) + '/offers'),
-        request(api + '/auctions/' + encodeURIComponent(ids.auction))
-      ]).then(function (replies) {
-        var seen = {};
-        ((replies[0] && replies[0].items) || []).forEach(function (item) {
-          if (!item || item.offer_id == null || seen[item.offer_id]) return;
-          seen[item.offer_id] = true;
-          if (Array.prototype.some.call(fillSelect.options, function (o) { return o.value === String(item.offer_id); })) return;
-          var option = document.createElement('option');
-          option.value = String(item.offer_id);
-          option.textContent = item.offer_name || ('Offer ' + item.offer_id);
-          fillSelect.appendChild(option);
-        });
-        // The stored offer was drawn before its option existed: show it now (a null shows "All remaining", engine.ts).
-        var stored = replies[1] && replies[1].backfill_source_offer_id;
-        if (!fillPicked && stored != null && stored !== 0) fillSelect.value = String(stored);
-      }, function () {});
-    }
+    // #11: Fill from offer moved to the share page, whose own select lists the split's offers.
   }
 
   // One cached readout per describe: the provider returns what it has and re-registers itself when a load finishes.
@@ -419,6 +390,9 @@ function nativeOwnersScript(page: NativePage): string {
       var form = document.getElementById('lg-bk-form');
       if (caption(ctx) === 'Cancel') { if (!press('#lg-bk-cancel')) status(ctx.controlId, 'Nothing is being edited, so there is nothing to cancel.'); return; }
       if (!form || form.hidden || !press('#lg-bk-save')) status(ctx.controlId, 'Open a bucket first (Buckets › Edit, or + Add bucket).');
+    });
+    inspector.action('auction-share-buttons', function (ctx) {
+      if (!press('#lg-s-save')) status(ctx.controlId, 'Open a share first (Who goes where › Edit bucket › Open).');
     });
     inspector.action('auction-rule-buttons', function (ctx) {
       if (caption(ctx) === 'Cancel') { if (!press('#lg-a-rule-cancel:not([hidden])')) status(ctx.controlId, 'Nothing is being edited, so there is nothing to cancel.'); return; }

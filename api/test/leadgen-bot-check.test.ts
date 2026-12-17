@@ -16,6 +16,7 @@ import app from "../src/index";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
+import { defaultShareSettings } from "../src/admin/leadgen/auctions-handlers";
 import { matchBucket, type AuctionBucket } from "../src/leadgen/auction-buckets";
 import { SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS } from "../src/admin/leadgen/rule-fields-visitor";
 import { BOT_TOKEN_COOKIE, botCheckShellScript, botCheckSiteKey, readBotScore } from "../src/public/leadgen/bot-check";
@@ -293,6 +294,8 @@ describeDb("C1-1 fields", () => {
     vi.stubGlobal("__LG_DYN_LANES_OFF__", false); // the l8 overview route is registered only when the Dynamic lanes are on
     const f = seed();
     const field = await botFieldOf(f);
+    // #11 (C2): the last Bucket takes no conditions, so a catch-all comes first.
+    expect((await adminJson(f, "POST", `/auctions/${f.auctionPublic}/buckets`, { name: "Default" })).status).toBe(201);
     const made = await adminJson(f, "POST", `/auctions/${f.auctionPublic}/buckets`, { name: "Low bot score", conditions_json: { groups: [{ field, op: "lt", value: 0.5 }] } });
     expect(made.status, JSON.stringify(made.json)).toBe(201);
     const ov = await adminJson(f, "GET", "/dyn/l8/split-overview");
@@ -778,9 +781,11 @@ const CLEARED = /ko_rc=;\s*Path=\/lg\/auction;\s*Max-Age=0;\s*SameSite=Strict/i;
 async function bucketed(opts: { on: boolean; question?: boolean }): Promise<Fixture> {
   const f = seed();
   const field = await botFieldOf(f);
+  // #11 (C2): the last Bucket catches everyone else and takes no conditions, so "Default" comes first
+  // and "Low bot score" is added above it.
+  expect((await adminJson(f, "POST", `/auctions/${f.auctionPublic}/buckets`, { name: "Default" })).status).toBe(201);
   const low = await adminJson(f, "POST", `/auctions/${f.auctionPublic}/buckets`, { name: "Low bot score", conditions_json: { groups: [{ field, op: "lt", value: 0.5 }] } });
   expect(low.status, JSON.stringify(low.json)).toBe(201);
-  expect((await adminJson(f, "POST", `/auctions/${f.auctionPublic}/buckets`, { name: "Default" })).status).toBe(201);
   if (opts.question) {
     // a funnel question whose internal field is literally bot_score
     const q = { type: "NumberInputQuestion", question_id: "q_bs", question_key: "bot_score", internal_field: "bot_score", answer_type: "number" };
@@ -912,7 +917,8 @@ describeDb("C1-6 old database (no bot_score column)", () => {
 // C1-7 Unknown matches no operator (the real Bucket matcher)
 // ================================================================================================
 describe("C1-7 unknown bot score matches no operator", () => {
-  const share = { id: 1, public_id: "lgas_1", name: "S", share_pct: 100, position: 1 };
+  // #11: a share carries its own auction settings; the matcher never reads them.
+  const share = { id: 1, public_id: "lgas_1", name: "S", share_pct: 100, position: 1, settings: defaultShareSettings() };
   const bucketOn = (cond: Json): AuctionBucket => ({ id: 1, public_id: "lgab_1", name: "B", conditions: { groups: [{ field: "bot_score", ...cond }] } as AuctionBucket["conditions"], position: 1, enabled: true, revision: 1, shares: [share] });
   // [label, condition, matches 0.3?]
   const table: Array<[string, Json, boolean]> = [

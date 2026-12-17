@@ -34,7 +34,7 @@ import { ctxCapture, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer, at
 import { createDb, env } from "./x06-a2-sqlite";
 import { chromium } from "playwright";
 import { LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
-import { fillFromSource, prepareBackfill, presentCards } from "../../src/public/leadgen/dynamic/auction-presentation";
+import { fillFromSource, presentCards, reserveSource } from "../../src/public/leadgen/dynamic/auction-presentation";
 import { applyBackfill } from "../../src/leadgen/auction-core";
 
 async function product(db: CatalogueDb, path: string, row: Data) {
@@ -162,19 +162,24 @@ async function traffic(db: CatalogueDb, test: Scenario, row: Data) {
   if (node.targets) {
     const a = db.db.prepare("SELECT * FROM leadgen_auctions ORDER BY id DESC LIMIT 1").get();
     const bundle = await loadAuctionBundle(db.environment.DB, a as never, null);
+    // #11: every split has Buckets, so its rules sit in the "Everyone else" share.
+    const rules = Object.values(bundle.buckets?.share_rules ?? {}).find(set =>
+      set.offer_rules.length + set.carrier_rules.length + set.waterfalls.length > 0) ?? bundle;
     if (path === "rule_level") {
-      expect(bundle.carrier_rules).toMatchObject([{ action: "exclude" }]);
-      expect(bundle.offer_rules).toEqual([]);
+      expect(rules.carrier_rules).toMatchObject([{ action: "exclude" }]);
+      expect(rules.offer_rules).toEqual([]);
     } else if (path === "tier_offer_ids") {
       const targets = bundle.offers.map(item => item.offer.public_id);
       expect(targets).toHaveLength(2);
-      expect(evaluateOfferRules(bundle.offer_rules, { candidate_offer_ids: [...targets, "other"], context: {} }).participating).toEqual(targets);
+      expect(evaluateOfferRules(rules.offer_rules, { candidate_offer_ids: [...targets, "other"], context: {} }).participating).toEqual(targets);
     } else if (path === "tiers") {
-      const choices = Array.from({ length: 200 }, (_, i) => pickWaterfall(bundle.waterfalls!, "local", String(i)));
-      expect(choices.some(choice => !choice)).toBe(true);
-      expect(choices.find(Boolean)?.rule.tiers).toEqual(bundle.offers.map(item => ({ offer_ids: [item.offer.public_id] })));
+      // Inside a share a waterfall covers the whole share (no share of visitors).
+      const choices = Array.from({ length: 200 }, (_, i) => pickWaterfall(rules.waterfalls!, "local", String(i)));
+      expect(choices.every(Boolean)).toBe(true);
+      expect(choices[0]?.rule.tiers).toEqual(bundle.offers.map(item => ({ offer_ids: [item.offer.public_id] })));
     } else if (path === "name") {
-      expect(bundle.buckets).toMatchObject({ buckets: [expect.objectContaining({ name: "Eligible" })] });
+      // The new Bucket sits above "Everyone else".
+      expect(bundle.buckets?.buckets.map(b => b.name)).toEqual(["Eligible", "Everyone else"]);
     } else throw Error(path);
     return "loadAuctionBundle and rule selection " + path;
   }
@@ -182,6 +187,10 @@ async function traffic(db: CatalogueDb, test: Scenario, row: Data) {
 }
 
 export async function resolveSaved(test: Scenario, row: Data, db: CatalogueDb): Promise<string | (() => Promise<string>)> {
+  // #11: a share setting is saved under shares.settings; resolve it as the setting itself.
+  if (test.owner === "traffic-split" && test.destination.startsWith("shares.settings.")) {
+    return resolveSaved({ ...test, destination: test.destination.slice("shares.settings.".length) }, row.shares.settings, db);
+  }
   const { owner, destination: path, node, id } = test;
   if (owner === "product-offer") return product(db, path, row);
   if (owner === "traffic-split" || owner === "offer") return traffic(db, test, row);
@@ -349,12 +358,15 @@ async function selectedFill(sourceId: number) {
       ...auction, backfill: "enabled", dyn_settings_json: '{"dynamic_cards":true}',
     }, null);
     input.offers.forEach(({ offer }, index) => Object.assign(offer, {
-      id: index + 6, provider: "local" + index, calls_provider_api: 0, bid_source: "static", static_bid_value: [12, 5, 4][index],
+      // #11: the saved Fill from offer is a real auction offer id; the third (bid 4) offer takes it.
+      id: index === 2 ? sourceId : index + 6, provider: "local" + index, calls_provider_api: 0, bid_source: "static", static_bid_value: [12, 5, 4][index],
     }));
     const run = async (id: number | null) => {
-      const { bundle, source } = prepareBackfill({ ...input, auction: { ...input.auction, backfill_source_offer_id: id } });
-      const primary = await runAuction(bindings, { resolved, bundle, environment: "production",
+      // #11: the engine makes the fill adjustments (dynamic_cards); the source pool is picked after the run.
+      const bundle = { ...input, auction: { ...input.auction, backfill_source_offer_id: id } };
+      const primary = await runAuction(bindings, { resolved, bundle, environment: "production", dynamic_cards: true,
         binding: NO_BINDING, session_id: "local", raw_answers: {}, clicked: [] }, { dryRun: true });
+      const source = reserveSource(bundle, primary);
       const page = source ? await fillFromSource(bindings.DB, source, primary, [], new Request("https://sample.invalid"), resolved) : primary;
       return page.banners.map(card => card.bid);
     };
@@ -368,10 +380,8 @@ async function selectedFill(sourceId: number) {
 async function cardPresentation(row: Data, path: string) {
   if (path === "backfill_source_offer_id") return selectedFill(row.backfill_source_offer_id);
   const auction = { ...row, backfill: "enabled", backfill_source_offer_id: null, dyn_settings_json: '{"dynamic_cards":true}' };
-  const { bundle } = prepareBackfill({ auction, offers: [] } as never);
-  expect(bundle.auction.backfill_trigger).toBe("on_slot_exhaustion");
   const winner = { slot: 1, carrier_key: "one", offer_public_id: "first", source: "winner" as const, bid: 12 };
-  const { filled } = applyBackfill({ mode: bundle.auction.backfill, rendered: [winner],
+  const { filled } = applyBackfill({ mode: "enabled", rendered: [winner],
     remaining: [{ carrier_key: "two", offer_public_id: "second", bid: 5 }], bannerSlotsCount: 2, maxTotalCarriers: 2 });
   const cards = [winner, ...filled];
   const rendered = renderBanners(cards.map(c => ({ ...c, carrier: {
