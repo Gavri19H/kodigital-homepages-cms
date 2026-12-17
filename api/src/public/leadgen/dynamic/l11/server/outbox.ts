@@ -1,4 +1,5 @@
 import { requestShapeForRetry, type BuiltRequest } from "./build";
+import { pruneSendLog } from "./send-log";
 
 export const BACKOFF_MINUTES = [1, 5, 30, 120, 720] as const;
 
@@ -134,4 +135,9 @@ export async function pruneDelivery(db: D1Database, now: number): Promise<void> 
     db.prepare(`DELETE FROM leadgen_dyn_event_retries WHERE status = 'dead' AND created_at < ?
       AND (next_at <= ? OR ${ALERT_ATTEMPTS} IS NULL)`).bind(deadCutoff, deadCutoff),
   ]);
+  try {
+    await pruneSendLog(db);
+  } catch {
+    // The connection log never stops delivery pruning; the next hourly run tries again.
+  }
 }
