@@ -134,7 +134,7 @@ export function renderers(options: { plantPresetsByte?: boolean; sha?: string } 
 
 async function load(sha: string, plant: boolean): Promise<{ base: Renderer; today: Renderer }> {
   const requireBundle = createRequire(import.meta.url);
-  let started = performance.now();
+  const started = performance.now();
   const tree = await baseTree(sha);
   // The cache key covers the commit, the entry and the bundler, so a changed recipe never reuses a stale baseline.
   const recipe = createHash("sha256").update(ENTRY + bundle.toString() + esbuildVersion).digest("hex").slice(0, 12);
@@ -148,14 +148,25 @@ async function load(sha: string, plant: boolean): Promise<{ base: Renderer; toda
   }
   const base = wrap(requireBundle(baseOut) as Renderer);
   buildTimes.baseMs = Math.round(performance.now() - started);
-  started = performance.now();
-  const scratch = mkdtempSync(join(tmpdir(), "dyn-look-today-"));
-  try {
-    await bundle(join(api, "src"), join(scratch, "today.cjs"), plant);
-    const today = wrap(requireBundle(join(scratch, "today.cjs")) as Renderer);
-    buildTimes.todayMs = Math.round(performance.now() - started);
-    return { base, today };
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  return { base, today: await todayRenderer(plant) };
+}
+
+const todays = new Map<boolean, Promise<Renderer>>();
+/** TODAY alone, built once per run and shared with renderers(). It needs no baseline (no base.txt, no LOOKS_BASE), so a
+ *  test that draws only today's page also runs in a plain checkout and in CI. */
+export function todayRenderer(plant = false): Promise<Renderer> {
+  let pending = todays.get(plant);
+  if (!pending) todays.set(plant, pending = (async () => {
+    const started = performance.now();
+    const scratch = mkdtempSync(join(tmpdir(), "dyn-look-today-"));
+    try {
+      await bundle(join(api, "src"), join(scratch, "today.cjs"), plant);
+      const today = wrap(createRequire(import.meta.url)(join(scratch, "today.cjs")) as Renderer);
+      buildTimes.todayMs = Math.round(performance.now() - started);
+      return today;
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+  })());
+  return pending;
 }
 
 /** The one shell normaliser the identity rules share (masks per-request slots; asset names are left to it). */

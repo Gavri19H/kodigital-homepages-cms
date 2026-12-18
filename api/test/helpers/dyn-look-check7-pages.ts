@@ -4,7 +4,7 @@
 // The I4 approach (test/dyn-look-i4-four-places.test.ts setup / saveLook / drawAll), copied here because the I4 test
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
-// through the real admin router, the card drawn by renderers().today (page, canvas) and adminRenderers().today
+// through the real admin router, the card drawn by todayRenderer() (page, canvas) and todayAdminRenderer()
 // (preview, Play). S2-R6-2 (S0: the editor canvas is one of the four places; no "not applicable"): the canvas is the
 // edit canvas opened in the funnel — its re-render with the funnel's frame (canvasRequestBody) painted into the canvas
 // frame document — and Play is the document Play assembles in the browser from its screen and the funnel's frame
@@ -21,8 +21,8 @@ import { ROLES, lookKeyOffered, roleSelectors } from "../../src/public/leadgen/l
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
-import { renderers, type Renderer } from "./dyn-look-base";
-import { adminRenderers, type AdminRenderer } from "./dyn-look-preview";
+import { todayRenderer, type Renderer } from "./dyn-look-base";
+import { todayAdminRenderer, type AdminRenderer } from "./dyn-look-preview";
 import { ctxCapture, makeKvStub, settle } from "./leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./x06-a2-sqlite";
@@ -314,7 +314,8 @@ export function setup(): Promise<Check7Harness> {
       Number(a.id) - Number(b.id))[0]!;
     const site = db.prepare("SELECT * FROM leadgen_site_quotes WHERE quote_id=? ORDER BY enabled DESC").get(funnel.quote_id)
       ?? { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };
-    const [{ today }, { today: adminToday }] = await Promise.all([renderers(), adminRenderers()]);
+    // Today's drawings only: the harness needs no baseline, so its tests also run without base.txt (CI).
+    const [today, adminToday] = await Promise.all([todayRenderer(), todayAdminRenderer()]);
     const input = await today.resolve(env.DB, site, funnel, variant);
     const design = today.design(variant.funnel_design_id as string | null);
     const canvasShell = studioCanvasFrameSrcdoc(parse(section.content_json) as Parameters<Renderer["canvas"]>[0], design,

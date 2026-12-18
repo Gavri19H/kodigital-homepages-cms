@@ -103,7 +103,7 @@ export function adminRenderers(options: { plantPresetsByte?: boolean; sha?: stri
 
 async function load(sha: string, plant: boolean): Promise<{ base: AdminRenderer; today: AdminRenderer }> {
   const requireBundle = createRequire(import.meta.url);
-  let started = performance.now();
+  const started = performance.now();
   const tree = await baseTree(sha);
   // The cache key covers the commit, the entry and the bundler, so a changed recipe never reuses a stale baseline.
   const recipe = createHash("sha256").update(ENTRY + bundle.toString() + esbuildVersion).digest("hex").slice(0, 12);
@@ -117,12 +117,22 @@ async function load(sha: string, plant: boolean): Promise<{ base: AdminRenderer;
   }
   const base = wrap(requireBundle(baseOut) as Module, "base");
   adminBuildTimes.baseMs = Math.round(performance.now() - started);
-  started = performance.now();
-  const scratch = mkdtempSync(join(tmpdir(), "dyn-look-preview-"));
-  try {
-    await bundle(join(api, "src"), join(scratch, "today.cjs"), plant);
-    const today = wrap(requireBundle(join(scratch, "today.cjs")) as Module, "today");
-    adminBuildTimes.todayMs = Math.round(performance.now() - started);
-    return { base, today };
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  return { base, today: await todayAdminRenderer(plant) };
+}
+
+const todays = new Map<boolean, Promise<AdminRenderer>>();
+/** TODAY alone, built once per run and shared with adminRenderers(); needs no baseline (see dyn-look-base todayRenderer). */
+export function todayAdminRenderer(plant = false): Promise<AdminRenderer> {
+  let pending = todays.get(plant);
+  if (!pending) todays.set(plant, pending = (async () => {
+    const started = performance.now();
+    const scratch = mkdtempSync(join(tmpdir(), "dyn-look-preview-"));
+    try {
+      await bundle(join(api, "src"), join(scratch, "today.cjs"), plant);
+      const today = wrap(createRequire(import.meta.url)(join(scratch, "today.cjs")) as Module, "today");
+      adminBuildTimes.todayMs = Math.round(performance.now() - started);
+      return today;
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+  })());
+  return pending;
 }
