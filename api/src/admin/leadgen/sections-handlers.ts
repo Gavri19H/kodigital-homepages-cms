@@ -111,7 +111,8 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { partLookEdits, writePartEdits } from "../../public/leadgen/look/write-through";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -1508,12 +1509,38 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
+  await writeLooksThrough(c, existing, merged);
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   return { existing, body, stored, merged, prepared, guardParts };
+}
+
+// S2-B3a (spec-fix1 R-a; CONTRACT §6 rule 2 "Each value is stored once."): on a section every funnel using it runs on
+// the newer engine, an existing mapped control the save changed is stored as the part's new key through its row, its
+// old fields cleared (look/write-through.ts → planLookSave). A section no funnel uses, or one any older-engine funnel
+// uses, keeps today's path byte for byte (the classic page draws no look). The engine is read only when the save
+// changes a mapped look control.
+async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>): Promise<void> {
+  const raw = merged["content_json"];
+  if (raw === existing.content_json) return;
+  const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
+  if (!isRecord(after)) return;
+  const edits = partLookEdits(parseJsonColumn(existing.content_json), after);
+  if (!edits.length || !(await sectionOnNewerEngine(c, existing))) return;
+  const next = writePartEdits(after, edits);
+  if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
+ *  reading: the served version, decideEngine). */
+async function sectionOnNewerEngine(c: AdminContext, section: LeadgenSectionRow): Promise<boolean> {
+  const ids = await affectedFunnels(c.env.DB, { sections: [section] });
+  if (!ids.length) return false;
+  const engines = await funnelEngines(c.env.DB, c.env, ids);
+  return engines.size > 0 && [...engines.values()].every(engine => engine === "dyn");
 }
 
 // R-TAPVAL: a Ranked list ordered "By the tap order of an answer" (props.dyn.limit.tap_order / tap_rows,

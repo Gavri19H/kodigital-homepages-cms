@@ -124,6 +124,13 @@ function project(row: MapRow, stored: unknown): [LookKey, unknown][] {
   return pairs.map(([k, v]) => [row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k, v]);
 }
 
+/** S2-B3/B4: `row`'s old field in `record` as this file reads it: the stored value (a valueMap entry's `stored` when it
+ *  is kept at its own path) and the look values it means; undefined when the record holds none. */
+export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; look: LookValues } | undefined {
+  const stored = storedValue(row, record);
+  return stored === undefined ? undefined : { stored, look: Object.fromEntries(project(row, stored)) as LookValues };
+}
+
 /** The one walk: per key, the first valid value in precedence order and where it came from. */
 function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; source: LookSource }> {
   const out = new Map<LookKey, { value: LookValue; source: LookSource }>();
