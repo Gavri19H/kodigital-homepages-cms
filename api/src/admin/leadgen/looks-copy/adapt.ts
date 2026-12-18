@@ -85,7 +85,8 @@ export const TABLE: {
     "page/column": { "page.bg": "page", "column.box": "column" }, "pinned rows": "pinned_bar",
   },
   props: {
-    "text.size": { conv: pxKey("text.size") },
+    // Text size keeps half pixels (shape step 0.5): 14.5px must not round to 15.
+    "text.size": { conv: (v) => { const m = PX.exec(v); return one("text.size", m ? Math.round(Number(m[1]) * 2) / 2 : null, "not a pixel size"); } },
     "text.weight": { conv: (v) => one("text.weight", /^\d+$/.test(v) ? Number(v) : null, "weight not a number") },
     "text.font": { conv: (v) => { const f = fontName(v); return f ? [["text.font", f]] : "font not in the CMS font list"; } },
     "text.colour": { conv: colourKey("text.colour") },
@@ -185,6 +186,7 @@ export function toV1(
   // Theme: one key per rule; "desktop" rules (and desktop-only props) get the suffix.
   // Two measured roles can land on one v1 key: the rule that covers more rows wins, the other goes to unmapped.
   const theme: Record<string, Record<string, LookValue>> = {};
+  const src = new Map<string, string>(); // "<v1 role>.<key without @desktop>" -> measured role that set it first
   const rules = [...p.rules].sort((a, b) => b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
   for (const r of rules) {
     const c = good(r, "rule");
@@ -192,8 +194,15 @@ export function toV1(
     for (const [k, v] of c.pairs) {
       const key = r.width === "desktop" || c.desktop ? k + suffix : k;
       const t = (theme[c.role] ??= {});
-      if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
-      else t[key] = v;
+      // Two measured roles on one v1 key: the one covering more rows owns the key at every width, so a desktop-only
+      // rule of the smaller role never overrides the bigger role's value on desktop.
+      const owner = src.get(`${c.role}.${k}`);
+      if (owner !== undefined && owner !== r.role) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measured role (${owner})`, c.role); }
+      else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
+      else { t[key] = v; src.set(`${c.role}.${k}`, r.role); }
+      // A card's picked/hover text colour is the colour of the words inside it: the words (answer_text) carry their
+      // own colour, so they need the state colour too, or they keep their settled colour on the state fill.
+      if (c.role === "answer_card" && /^state\.\w+\.text_colour$/.test(k)) (theme["answer_text"] ??= {})[key] ??= v;
     }
   }
 

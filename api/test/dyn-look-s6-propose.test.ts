@@ -13,6 +13,13 @@
 //   7. (a5) Adapter emits a key not in the shape (skip its shape check)
 //      -> validateProposalV1 issues != []                              -> test 6 red.
 //
+//   8. (G1 r2) Drop the box.* few-cards check (a box measured on a minority of the role's cards becomes a rule) -> test 7 red.
+//   9. (G1 r2) Treat a prop measured only at the widest width as "all" -> test 8 red.
+//  10. (G1 r2) Round text.size to whole pixels -> test 9 red.
+//  11. (G1 r2) Stop copying a card's picked text colour to the words (answer_text) -> test 9 red.
+//  12. (G1 r2) Let a desktop rule of a smaller measured role set the key@desktop -> test 9 red.
+//  13. (G1 r2) Measure gaps between the icon and the words inside one answer card -> test 10 red.
+//
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
@@ -20,6 +27,8 @@ import { toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
+import { observePair } from "../scripts/looks-copy/observe";
+import type { Inv, InvRow } from "../scripts/looks-copy/types";
 
 function row(o: Partial<Observation>): Observation {
   return {
@@ -248,8 +257,91 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const bad = { ...v1, theme: { ...v1.theme, headline: { "text.letter_spacing": 1, "text.size": 3 }, dyn: { "text.size": 12 } } };
     expect(validateProposalV1(bad, shape)).toEqual([
       "theme: key not in shape: text.letter_spacing",
-      'theme: headline.text.size = 3: not whole pixels in range',
+      'theme: headline.text.size = 3: not a pixel step in range',
       "theme: forbidden role name: dyn",
     ]);
+  });
+  // ---- G1 round 2: each fix is a class rule, proven on synthetic rows (no capture data in the repo) ----
+  const mini: LookShape = {
+    values: {
+      "text.size": { px: [6, 200], step: 0.5 },
+      "text.colour": "colour",
+      "box.fill.colour": "colour",
+      "box.pad.top": { px: [0, 400] }, "box.pad.right": { px: [0, 400] }, "box.pad.bottom": { px: [0, 400] }, "box.pad.left": { px: [0, 400] },
+      "size.width": { px: [0, 2000], stored: "<n>px" },
+      "place.above_after.<role>": { px: [-400, 400] },
+    },
+    states: { names: ["picked"], values: { fill: "colour", text_colour: "colour" } },
+    motion: { phases: ["in"], values: {} },
+    roles: [{ id: "answer_card" }, { id: "answer_text" }, { id: "progress_row" }],
+    desktop: { suffix: "@desktop" },
+    colour_roles: [],
+  } as unknown as LookShape;
+  const cards = ["c01", "c02", "c03", "c04", "c05"];
+
+  it("7. a box measured on fewer than half of a role's cards is no theme rule; those cards keep it as exceptions", () => {
+    const rows: Observation[] = [];
+    for (const c of cards) {
+      rows.push(row({ origCard: c, oursCard: c, role: "part-a › answer text", prop: "text.size", orig: "14px" }));
+      if (c === "c01") rows.push(row({ origCard: c, oursCard: c, role: "part-a › answer text", prop: "box.padding", orig: "8/12/8/12" }));
+      if (c !== "c05") rows.push(row({ origCard: c, oursCard: c, role: "part-a › answer card", prop: "box.fill", orig: "#ffffff" }));
+    }
+    const p = propose(rows, allVisible);
+    expect(p.rules.filter((r) => r.prop.startsWith("box.")).map((r) => `${r.role} ${r.prop} ${r.value}`)).toEqual(["part-a › answer card box.fill #ffffff"]);
+    expect(p.exceptions).toEqual([{ card: "c01", role: "part-a › answer text", prop: "box.padding", value: "8/12/8/12", width: 390 }]);
+  });
+
+  it("8. a value measured only at the widest width becomes a desktop rule, never the phone key", () => {
+    const rows: Observation[] = [];
+    for (const c of cards) {
+      rows.push(row({ width: 390, origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.size", orig: "10px" }));
+      rows.push(row({ width: 1280, origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.size", orig: "10px" }));
+      rows.push(row({ width: 1280, origCard: c, oursCard: c, role: "theme-progress › progress row", prop: "box.width", orig: "430px" }));
+    }
+    const p = propose(rows, allVisible);
+    expect(p.rules.map((r) => `${r.role} ${r.prop} ${r.width}`)).toEqual([
+      "theme-progress › progress label text.size all",
+      "theme-progress › progress row box.width desktop",
+    ]);
+  });
+
+  it("9. half-pixel text sizes stay; a card's picked words colour reaches the words; a smaller role never sets another's key@desktop", () => {
+    const rows: Observation[] = [];
+    for (const w of [390, 1280])
+      for (const c of cards) {
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer text", prop: "text.size", orig: "14.5px" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card", prop: "box.fill", orig: "#ffffff" }));
+        rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-a › answer card", prop: "state.picked.text", orig: "#ffffff", state: "picked" }));
+        // a chip-like card+text seen on one card, only at 1280: smaller role, same v1 key answer_card.box.fill.colour
+        if (w === 1280 && c === "c01") rows.push(row({ width: w, origCard: c, oursCard: c, role: "part-b › answer card+text", prop: "box.fill", orig: "#0f1f3d" }));
+      }
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini });
+    expect(v1.theme["answer_text"]).toEqual({ "text.size": 14.5, "state.picked.text_colour": "#FFFFFF" });
+    expect(v1.theme["answer_card"]).toEqual({ "box.fill.colour": "#FFFFFF", "state.picked.text_colour": "#FFFFFF" });
+    expect(v1.unmapped.map((u) => u.reason)).toContain("answer_card.box.fill.colour is set from another measured role (part-a › answer card)");
+  });
+
+  it("10. the icon and the words inside one answer card are placed by their card: gaps run card to card", () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const r = (o: Partial<InvRow> & { box: InvRow["box"] }): InvRow => ({ tag: "div", ...o });
+    const ours = inv([
+      r({ tag: "h1", box: [20, 100, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline" }),
+      ...[0, 1].flatMap((i) => [
+        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], lc: "lg-card", anc: "data-component-type=IconCardAnswerGrid", bg: "#FFFFFF" }),
+        r({ tag: "span", box: [38, 168 + i * 80, 32, 32], lc: "lg-card-icon", anc: "lg-card data-component-type=IconCardAnswerGrid", t: i ? "🚶" : "💻" }),
+        r({ tag: "b", box: [82, 173 + i * 80, 270, 22], anc: "lg-card data-component-type=IconCardAnswerGrid", t: i ? "Answer B" : "Answer A" }),
+      ]),
+    ]);
+    const orig = inv([
+      r({ tag: "h1", box: [20, 100, 350, 30], t: "Question" }),
+      ...[0, 1].flatMap((i) => [
+        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], bg: "#FFFFFF" }),
+        r({ tag: "span", box: [38, 168 + i * 80, 32, 32], t: i ? "🚶" : "💻" }),
+        r({ tag: "b", box: [82, 173 + i * 80, 270, 22], t: i ? "Answer B" : "Answer A" }),
+      ]),
+    ]);
+    const gaps = observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390)
+      .filter((x) => x.prop === "space.above").map((x) => `${x.role} ${x.orig}`);
+    expect(gaps).toEqual(["part-choice › answer card (below headline) 20px", "part-choice › answer card (below answer card) 12px"]);
   });
 });

@@ -51,7 +51,7 @@ function isFollowOn(r: Observation): boolean {
 type GroupResult = { rules: Rule[]; exceptions: Exception[]; covered: number };
 
 /** Steps 3, 4 and 6 for one (role, prop) group of rows. */
-function buildGroup(role: string, prop: string, rows: Observation[], visible: (r: Observation) => boolean): GroupResult {
+function buildGroup(role: string, prop: string, rows: Observation[], visible: (r: Observation) => boolean, ruleless = false, phoneW?: number): GroupResult {
   const widths = bucket(rows, (r) => String(r.width))
     .map(([, rs]) => ({ width: rs[0]?.width ?? 0, cards: bucket(rs, (r) => r.origCard) }))
     .sort((a, b) => a.width - b.width);
@@ -63,8 +63,12 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
   const widest = perWidth[perWidth.length - 1];
   if (!phone || !widest) return { rules: [], exceptions: [], covered: 0 };
   const hasDesktop = widest !== phone && widest.ruleValue !== phone.ruleValue;
+  // Measured only wider than the narrowest width of the run (e.g. a desktop-only frame): the rule is desktop-only.
+  const deskOnly = phoneW !== undefined && phone.width > phoneW;
 
-  const all: Rule = { role, prop, value: phone.ruleValue, width: "all", cards: 0, covered: 0, of: 0 };
+  // Ruleless: no theme value; every measured card becomes an exception (NONE matches no measured value).
+  const NONE = "\u0000none";
+  const all: Rule = { role, prop, value: ruleless ? NONE : phone.ruleValue, width: deskOnly ? "desktop" : "all", cards: 0, covered: 0, of: 0 };
   const desktop: Rule = { role, prop, value: widest.ruleValue, width: "desktop", cards: 0, covered: 0, of: 0 };
   const exceptions: Exception[] = [];
   for (const w of perWidth) {
@@ -91,12 +95,13 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
       }
     }
   }
-  const rules = hasDesktop ? [all, desktop] : [all];
+  const rules = ruleless ? [] : hasDesktop ? [all, desktop] : [all];
   return { rules, exceptions, covered: rules.reduce((s, r) => s + r.covered, 0) };
 }
 
 export function propose(observations: Observation[], opts: { visible(row: Observation): boolean }): Proposal {
   const rows = observations.filter((r) => !isFollowOn(r));
+  const phoneW = rows.length ? Math.min(...rows.map((r) => r.width)) : undefined;
   const rules: Rule[] = [];
   const exceptions: Exception[] = [];
   const keep = (g: GroupResult) => {
@@ -104,10 +109,21 @@ export function propose(observations: Observation[], opts: { visible(row: Observ
     exceptions.push(...g.exceptions);
   };
 
+  // An element's own box (box.*) is a theme value only when at least half the cards showing the role measured it;
+  // otherwise most cards draw that element with no box, and the few that do are exceptions.
+  const roleCards = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const k = r.role.replace(BELOW, "");
+    if (!roleCards.has(k)) roleCards.set(k, new Set());
+    roleCards.get(k)?.add(r.origCard);
+  }
+  const fewCards = (role: string, prop: string, rs: Observation[]) =>
+    prop.startsWith("box.") && new Set(rs.map((r) => r.origCard)).size * 2 < (roleCards.get(role)?.size ?? 0);
+
   // Every prop except space.above: base = role.
   for (const [, rs] of bucket(rows.filter((r) => r.prop !== "space.above"), (r) => `${r.role}\u0000${r.prop}`)) {
     const first = rs[0];
-    if (first) keep(buildGroup(first.role, first.prop, rs, opts.visible));
+    if (first) keep(buildGroup(first.role, first.prop, rs, opts.visible, fewCards(first.role, first.prop, rs), phoneW));
   }
 
   // space.above: role is "<base> (below <kind>)". Per-kind rule vs pair rules; pairs win only if they cover more rows.
@@ -118,9 +134,9 @@ export function propose(observations: Observation[], opts: { visible(row: Observ
       return { base: m ? r.role.slice(0, m.index) : r.role, kind: m?.[1] ?? "none", row: r };
     });
   for (const [base, gs] of bucket(gaps, (g) => g.base)) {
-    const perKind = buildGroup(base, "space.above", gs.map((g) => g.row), opts.visible);
+    const perKind = buildGroup(base, "space.above", gs.map((g) => g.row), opts.visible, false, phoneW);
     const pairs = bucket(gs, (g) => g.kind).map(([kind, ks]) =>
-      buildGroup(base, `space.above_after.${kind}`, ks.map((g) => g.row), opts.visible),
+      buildGroup(base, `space.above_after.${kind}`, ks.map((g) => g.row), opts.visible, false, phoneW),
     );
     const pairCovered = pairs.reduce((s, p) => s + p.covered, 0);
     if (pairCovered > perKind.covered) pairs.forEach(keep);

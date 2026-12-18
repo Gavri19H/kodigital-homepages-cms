@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { norm, pairCards } from './pair';
 import { roleOf, type Role } from './roles';
-import type { CaptureCard, Inv, InvRow, ObsRow } from './types';
+import type { Box, CaptureCard, Inv, InvRow, ObsRow } from './types';
 
 const px = (v?: string) => parseFloat(v as string);
 const hexRgb = (h?: string) => { const m = (h || '').match(/^#([0-9A-F]{6})/i); if (!m) return null; const v = parseInt(m[1]!, 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255] as const; };
@@ -171,15 +171,34 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const ans = /(choice|multi|picture-answers|yes-no)/.test(brole.part); const pel = ans ? 'answer tick/circle' : 'decoration';
     add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el, null, L(bu));
   }
-  const ms = matched.slice().sort((a, b) => a[0].box[1] - b[0].box[1]); let pv: [InvRow, InvRow] | null = null;
-  for (const [r, x] of ms) {
+  // An element inside an answer card is placed by its card: gaps are measured between cards (card box to card box),
+  // never between the icon and the words inside one card. Ours names its cards (part classes); the original does not,
+  // so its card is the largest box around the element that holds no element of another of our cards.
+  const inside = (o: Box, i: Box) => o[0] <= i[0] + 1 && o[1] <= i[1] + 1 && o[0] + o[2] >= i[0] + i[2] - 1 && o[1] + o[3] >= i[1] + i[3] - 1;
+  const boxed = (z: InvRow) => !z.pseudo && ((!!z.bg && !/^#[0-9A-F]{6}00$|transparent/i.test(z.bg)) || nb(z.b) !== 'none');
+  const largest = (rows: InvRow[]) => rows.reduce<InvRow | null>((b, z) => (!b || z.box[2] * z.box[3] > b.box[2] * b.box[3] ? z : b), null);
+  const cu = new Map(matched.map(([, x]) => [x, largest(iu.rows.filter((z) => boxed(z) && inside(z.box, x.box) && /^answer card/.test(roleOf(z, iu.rows).el)))] as const));
+  const cardO = (r: InvRow, x: InvRow): InvRow | null => {
+    const mine = cu.get(x);
+    if (!mine) return null;
+    const others = matched.filter(([, x2]) => cu.get(x2) !== mine).map(([r2]) => r2);
+    return largest(io.rows.filter((z) => boxed(z) && inside(z.box, r.box) && !others.some((r2) => inside(z.box, r2.box))));
+  };
+  const units: [InvRow, InvRow, string][] = [];
+  for (const [r, x] of matched) {
+    const co = cardO(r, x), cx = cu.get(x);
+    const u: [InvRow, InvRow, string] = co && cx ? [co, cx, r.t!] : [r, x, r.t!];
+    if (!units.some((v) => v[0] === u[0])) units.push(u);
+  }
+  const ms = units.sort((a, b) => a[0].box[1] - b[0].box[1]); let pv: [InvRow, InvRow, string] | null = null;
+  for (const [r, x, t] of ms) {
     if (pv) {
       const go = r.box[1] - pv[0].box[1]; const bo0 = r.box[1] - (pv[0].box[1] + pv[0].box[3]), bu0 = x.box[1] - (pv[1].box[1] + pv[1].box[3]);
-      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', r.t!.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px', L(x)); }
+      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', t.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px', L(x)); }
     }
-    pv = [r, x];
+    pv = [r, x, t];
   }
-  if (ms.length) { const [r, x] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', r.t!.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px', L(x)); }
+  if (ms.length) { const [r, x, t] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px', L(x)); }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
   const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
   for (const a of po) {

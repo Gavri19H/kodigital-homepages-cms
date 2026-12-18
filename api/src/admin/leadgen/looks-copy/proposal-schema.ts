@@ -52,7 +52,10 @@ function fits(v: unknown, spec: ValueSpec, shape: LookShape): string | null {
     return (spec.oneOf as ValueSpec[]).some((o) => fits(v, o, shape) === null) ? null : "not an allowed value";
   }
   if (Array.isArray(spec.enum)) return spec.enum.includes(v) ? null : "not in the list";
-  if (spec.px !== undefined) return Number.isInteger(v) && inRange(v as number, spec.px) ? null : "not whole pixels in range";
+  if (spec.px !== undefined) {
+    const step = typeof spec.step === "number" ? spec.step : 1; // text.size: step 0.5
+    return typeof v === "number" && Number.isInteger(v / step) && inRange(v, spec.px) ? null : "not a pixel step in range";
+  }
   if (spec.int !== undefined)
     return Number.isInteger(v) && inRange(v as number, spec.int) && onStep(v as number, spec.step) ? null : "not a whole number in range";
   if (spec.num !== undefined || spec.pct !== undefined)
