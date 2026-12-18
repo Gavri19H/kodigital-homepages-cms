@@ -12,6 +12,7 @@ import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
 import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
+import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
@@ -20,7 +21,7 @@ import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
 import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
-import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
+import { bindingsForDesign, collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
@@ -30,7 +31,8 @@ import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-edit
 import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
-  Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
+  Binding, CatalogueControl, ControlId, DesignBinding, EffectiveDesign, InspectorContext, InspectorRenderOptions,
+  InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -39,7 +41,9 @@ import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
-function mergedBindings(): Record<ControlId, Binding> {
+// CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
+// are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
+function mergedBindings(): Record<ControlId, DesignBinding> {
   return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
 }
 
@@ -165,22 +169,59 @@ function markValueBoxes(entryId: string, html: string, bindings: Readonly<Record
 // X11 (R13 speed): the panel markup depends only on the catalogue, the spec bindings and the registered widgets and
 // inspector groups (never on the record or the request), so the served page builds it once per set of registrations.
 // FULL-INT3: the spec files are part of the key too (a page drawn from other bindings never reuses this markup).
-let servedPanelsMemo: { key: string; specs: readonly unknown[]; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string } | undefined;
+// CR-S8-4: so are the labels byDesign gave for the page's design (none while no binding uses byDesign: today's key).
+let servedPanelsMemo: {
+  key: string; entries: string; spec: Readonly<Record<ControlId, DesignBinding>>;
+  specs: readonly unknown[]; widgets: readonly InspectorWidgetDef[]; groups: readonly unknown[]; html: string;
+} | undefined;
 function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((item, i) => item === b[i]);
 }
 
+// CR-S8-4: the bindings bindingsForDesign resolved for one design (it gives each byDesign binding a new object), or
+// undefined when no binding uses byDesign (it then returns the same record).
+function designResolvedBindings(
+  spec: Readonly<Record<ControlId, DesignBinding>>, bindings: Readonly<Record<ControlId, Binding>>,
+): Record<ControlId, Binding> | undefined {
+  if (bindings === spec) return undefined;
+  const resolved: Record<ControlId, Binding> = Object.create(null);
+  for (const id of Object.keys(bindings)) if (bindings[id] !== spec[id]) resolved[id] = bindings[id]!;
+  return resolved;
+}
+
+/** CR-S8-4 (draw-api §10): renderInspectorV2's options may also carry `design`, the effective design of the place being
+ *  edited (the Studio passes the design its canvas draws with); absent, the design the canvas draws with no Preview
+ *  theme. renderInspectorV2's own type stays as pinned (test/inspector-engine-stubs.test.ts). */
+export type InspectorDesignOptions = InspectorRenderOptions & { design?: EffectiveDesign };
+
 export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
   const requested = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
+  const design = (options as InspectorDesignOptions).design ?? getFunnelDesign(null);
   let filled: string;
+  let designBindings = "";
   if (options.served) {
-    const key = JSON.stringify(requested ?? null), specs = SPEC_FILES, widgets = registeredWidgets(), groups = dynInspectorGroups();
-    if (!servedPanelsMemo || servedPanelsMemo.key !== key || !sameItems(servedPanelsMemo.specs, specs)
-      || !sameItems(servedPanelsMemo.widgets, widgets) || !sameItems(servedPanelsMemo.groups, groups)) {
-      servedPanelsMemo = { key, specs: specs.slice(), widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested) };
+    const entries = JSON.stringify(requested ?? null), specs = SPEC_FILES, widgets = registeredWidgets(), groups = dynInspectorGroups();
+    const memo = servedPanelsMemo;
+    const same = memo !== undefined && memo.entries === entries && sameItems(memo.specs, specs)
+      && sameItems(memo.widgets, widgets) && sameItems(memo.groups, groups);
+    const spec = same ? memo.spec : mergedBindings();
+    const bindings = bindingsForDesign(spec, design);
+    const resolved = designResolvedBindings(spec, bindings);
+    const key = resolved ? entries + "\n" + JSON.stringify(resolved) : entries;
+    if (!same || memo.key !== key) {
+      servedPanelsMemo = { key, entries, spec, specs: specs.slice(), widgets: widgets.slice(), groups: groups.slice(), html: renderPanels(requested, bindings) };
     }
-    filled = servedPanelsMemo.html;
-  } else filled = renderPanels(requested);
+    filled = servedPanelsMemo!.html;
+    // CR-S8-4: the chunk file's bootstrap JSON carries the default design's labels (one file for every page). The
+    // bindings this page's design labels otherwise ride here and replace those (designBindingsFill).
+    if (resolved) {
+      const chunk = bindingsForDesign(spec, getFunnelDesign(null));
+      const own = Object.keys(resolved).filter(id => JSON.stringify(resolved[id]) !== JSON.stringify(chunk[id]));
+      if (own.length) {
+        designBindings = `<script type="application/json" id="lg-inspector-design">${jsonForScriptTag(Object.fromEntries(own.map(id => [id, resolved[id]])))}</script>`;
+      }
+    }
+  } else filled = renderPanels(requested, bindingsForDesign(mergedBindings(), design));
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><button type="button" data-insp-live-text aria-description="Open usage and locks"></button>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy</button> `
@@ -195,12 +236,12 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   // X11: the served page's bootstrap JSON rides in the cached widget chunk file, which fills this element before the
   // inline script reads it (lazyBootstrapFill).
   return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
-    + `<script type="application/json" id="lg-inspector-bootstrap">${options.served ? "" : inspectorBootstrapJson()}</script>`;
+    + `<script type="application/json" id="lg-inspector-bootstrap">${options.served ? "" : bootstrapJsonFor(design)}</script>`
+    + designBindings;
 }
 
-function renderPanels(requestedEntries: readonly string[] | undefined): string {
+function renderPanels(requestedEntries: readonly string[] | undefined, specBindings: Readonly<Record<ControlId, Binding>>): string {
   // X7 (ruling C-30): the value anchors join the spec bindings for the widget slots; rows render from the spec.
-  const specBindings = mergedBindings();
   const anchors = valueAnchorBindings(specBindings);
   const bindings: Record<ControlId, Binding> = Object.assign(Object.create(null), specBindings, anchors);
   const renderControl = createControlRenderer(specBindings);
@@ -295,6 +336,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     const seed = timelineSeed(controls);
     if (seed) motionSeeds[entryId] = seed;
   }
+  // CR-S8-4: written only while a spec binding takes its absent label from the design, on the served page.
+  const designBindingsFill = lazyWidgetsUrl && bindingsForDesign(bindings, getFunnelDesign(null)) !== bindings ? `
+  // CR-S8-4: this page's design labels (renderInspectorV2's #lg-inspector-design) replace the chunk file's bindings.
+  var lgDesign = document.getElementById('lg-inspector-design');
+  if (lgDesign && lgDesign.textContent) {
+    var lgDesigned = JSON.parse(lgDesign.textContent);
+    Object.keys(lgDesigned).forEach(function (id) { data.bindings[id] = lgDesigned[id]; });
+  }` : "";
   const drawn: Record<string, unknown> = Object.create(null);
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
@@ -311,7 +360,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var root = document.querySelector('[data-insp-root]');
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
-  var data = JSON.parse(boot.textContent);
+  var data = JSON.parse(boot.textContent);${designBindingsFill}
   // FULL-V2 (ruling C-30): the new editor's value picker is "Insert a value". The picker (dynamic/var-picker.ts) is
   // shared with the classic editor, whose bytes stay as they are, so its words change here, just before it opens.
   (function valuePickerTitle() {
@@ -2059,8 +2108,14 @@ function servedBootstrapJson(): string {
 }
 provideChunkBootstrap(servedBootstrapJson);
 
+// CR-S8-4: with the design the Studio canvas draws with no Preview theme (the chunk file's JSON, one for every page).
 export function inspectorBootstrapJson(): string {
-  const specBindings = mergedBindings();
+  return bootstrapJsonFor(getFunnelDesign(null));
+}
+
+// CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
+function bootstrapJsonFor(design: EffectiveDesign): string {
+  const specBindings = bindingsForDesign(mergedBindings(), design);
   const anchors = valueAnchorBindings(specBindings);
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
     name: entry.name,
