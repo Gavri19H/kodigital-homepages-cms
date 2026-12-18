@@ -81,7 +81,10 @@ export const TABLE: {
     input: "input", "unit switch": "unit_switch", "input label": "field_label", "question label": "field_label",
     "info card": "info_card", "info card text": "info_card_text", "group box": "group_box", picture: "picture",
     "chart/scale/tab label": "chart_label", "chart drawing": "chart_drawing", "review card": "review_card", "review text": "review_text",
-    "progress row": "progress_row", "progress label": "progress_row", "header row": "header_row", "header text": "header_row",
+    "progress row": "progress_row",
+    // the band's text keys reach the labels only for alignment and font (S2); the labels' colour, size, case, spacing and
+    // weight have no key yet (S2 stop-2), so they stay unmapped
+    "progress label": { "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row" }, "header row": "header_row", "header text": "header_row",
     "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar",
   },
   props: {
@@ -149,7 +152,7 @@ function v1Role(el: string, prop: string): string | undefined {
 function convert(role: string, prop: string, value: string, shape: LookShape): { role: string; pairs: Pairs; desktop: boolean } | string {
   const el = elOf(role);
   const v1 = v1Role(el, prop);
-  if (!v1) return `no v1 role for "${el}"`;
+  if (!v1) return typeof TABLE.roles[el] === "object" && !Array.isArray(TABLE.roles[el]) ? `"${el}" ${prop} has no key yet` : `no v1 role for "${el}"`;
   if (!shape.roles.some((r) => r.id === v1)) return "role not in shape";
   if (prop.startsWith(AFTER)) {
     const before = v1Role(prop.slice(AFTER.length), "space.above");
@@ -217,6 +220,7 @@ export function toV1(
   }
 
   bottomPadToGap(theme, suffix);
+  clearToBehind(theme, suffix);
 
   // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
   const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
@@ -306,6 +310,27 @@ export function toV1(
  *  no visible shadow), its bottom padding is invisible space and belongs to the gap below. Store its box.pad.bottom as 0
  *  at that width. The measured gaps already hold that space: observe measures from the upper element's content bottom
  *  when its box draws nothing, and a container's padding lies inside the gap from its last child. */
+/** A box fill that draws nothing (clear) is stored as the colour behind it (column at desktop, else page): the shape has
+ *  no "no fill" value (S2), and that colour looks the same. */
+export function clearToBehind(theme: Record<string, Record<string, LookValue>>, suffix: string): void {
+  const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
+    desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
+  const clear = (v: LookValue | undefined) => typeof v === "string" && /^#[0-9A-F]{6}00$/i.test(v);
+  const F = "box.fill.colour";
+  for (const role of Object.keys(theme).sort(cmp)) {
+    if (role === "page" || role === "column") continue;
+    const t = theme[role]!;
+    const next = [false, true].map((desk) => {
+      const v = at(role, F, desk);
+      if (!clear(v)) return v;
+      return (desk ? at("column", F, true) ?? at("page", F, true) : at("column", F, false) ?? at("page", F, false)) ?? v;
+    });
+    if (next[0] === undefined && next[1] === undefined) continue;
+    if (next[0] === undefined) delete t[F]; else t[F] = next[0];
+    if (next[1] === undefined || same(next[1], next[0])) delete t[F + suffix]; else t[F + suffix] = next[1];
+  }
+}
+
 export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>, suffix: string): void {
   const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
     desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
