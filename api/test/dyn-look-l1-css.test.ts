@@ -69,7 +69,9 @@ const BOXES = ".lg-card[data-lg-choice],.lg-btn.lg-btn-answer[data-lg-choice]";
 const AT = (before: string) => {
   const r = `:is(${before})`, open = `:not(${BOXES})`, last = `:nth-last-child(1 of ${SHOWN})`;
   const prev = `:is(${r},*${open}:has(> ${r}${last},> *${last}${open} > ${r}${last}))${SHOWN}`;
-  return `@scope (${prev} + *,${prev} + :is([hidden],[type=hidden],script,style,template,:empty:not(img,input)) + *) ` +
+  const hidden = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
+  return `@scope (${prev} + *,${prev} + ${hidden} + *,${prev} + .lg-label + *[data-l2-label=hidden],` +
+    `${prev} + ${hidden} + .lg-label + *[data-l2-label=hidden]) ` +
     `to (:scope *:not(:nth-child(1 of ${SHOWN})),:scope > * > * > * > * > *,:scope :is(${BOXES}) *,:scope:is(${BOXES}) *)`;
 };
 const IN = (sel: string) => `${sel}:is(:scope,:scope *)`;
@@ -646,6 +648,38 @@ describe.skipIf(!hasBrowser)("X41 column side padding and the question card (Chr
     const planted = both(stored).replace(/[^{}]*\.lg-question-card\)\{margin-(left|right):0!important\}/g, "");
     expect(planted).not.toBe(both(stored));
     expect((await boxes(planted)).qc).toEqual([96, 438]);
+  }, 60_000);
+});
+
+// X41 (d): round 3, card 005: an empty subheadline (its own 30 px bottom margin) and a question label the answer
+// group hides (data-l2-label=hidden) sit between the headline and the answer cards. answer_card's
+// place.above_after.headline is drawn there: X32 skips both and the empty one's margin is no part of the gap.
+describe.skipIf(!hasBrowser)("X41 above_after past an empty element and a hidden label (Chromium)", () => {
+  const style = `<style>body{margin:0} h1{margin:0 0 9px;line-height:32px} .lg-subheadline{margin:0 0 30px}
+    .lg-card-grid{display:grid;margin-top:18px} .lg-card{display:block;padding:6px;margin:0}
+    .lg-label:has(+[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden}</style>`;
+  const page = (label: boolean) => `${style}<h1 class="lg-headline" id="hl">a</h1><p class="lg-subheadline"></p>` +
+    `${label ? `<span class="lg-label">Activity level</span>` : ""}<div class="lg-card-grid"${label ? " data-l2-label=hidden" : ""}>` +
+    `<button class="lg-card" data-lg-choice id="c1">x</button></div>`;
+  const gap = async (sheet: string, label = true) => {
+    browser ??= await chromium.launch();
+    const p = await browser.newPage();
+    try {
+      await p.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">${page(label)}</div></body>`);
+      return await p.evaluate(`Math.round(document.getElementById("c1").getBoundingClientRect().top - document.getElementById("hl").getBoundingClientRect().bottom)`) as number;
+    } finally { await p.close(); }
+  };
+  const both = (looks: unknown) => css(looks) + lookSideCss(SCOPE, L(looks), BP);
+  const stored = { answer_card: { "place.above_after.headline": 20 } };
+  it("draws the stored 20 past both (30 without it), and past the empty element alone", async () => {
+    expect(await gap(both({}))).toBe(30);
+    expect(await gap(both(stored))).toBe(20);
+    expect(await gap(both({}), false)).toBe(30);
+    expect(await gap(both(stored), false)).toBe(20);
+    // Planted: an X32 that does not skip the hidden label keeps the design's 30.
+    const planted = both(stored).replaceAll(".lg-label + ", ".lg-nolabel + ");
+    expect(planted).not.toBe(both(stored));
+    expect(await gap(planted)).toBe(30);
   }, 60_000);
 });
 

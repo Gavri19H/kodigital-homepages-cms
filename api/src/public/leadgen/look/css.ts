@@ -312,11 +312,13 @@ function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>): { a
   const downs = Array.from({ length: DOWN }, (_, d) => `> ${`*${LAST}${open} > `.repeat(d)}${r}${LAST}`);
   const prev = `:is(${r},*${open}:has(${downs.join(",")}))${SHOWN}`;
   const limits = [`:scope *:not(${FIRST})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
-  return { at: `@scope (${prev} + *,${prev} + ${HIDDEN} + *) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
+  return { at: `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
 }
 /** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
-export function lookAfterOrder(roles: readonly RoleDef[] = ROLES): { shown: string; hidden: string; climb: number; down: number; box: string } {
-  return { shown: SHOWN, hidden: HIDDEN, climb: CLIMB, down: DOWN, box: boxesOf(new Map(roles.map(r => [r.id, r]))).box };
+export function lookAfterOrder(roles: readonly RoleDef[] = ROLES): { shown: string; hidden: string; label: string; hidesLabel: string;
+  climb: number; down: number; box: string } {
+  return { shown: SHOWN, hidden: HIDDEN, label: LABEL, hidesLabel: HIDES_LABEL, climb: CLIMB, down: DOWN,
+    box: boxesOf(new Map(roles.map(r => [r.id, r]))).box };
 }
 /** `el` inside an afterScope (the root itself or below it): the scope is named, so no :scope is put in front. */
 const inScope = (scope: string, el: El, partScope: string | undefined): string[] =>
@@ -454,6 +456,14 @@ const FIRST = `:nth-child(1 of ${SHOWN})`;
 // The design's question card, whose side margins cancel its .lg-content's side padding (X41).
 const BLEED = ".lg-question-card";
 const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
+// X41: a question label its answer group hides (choice look label "hidden": l2/shared/choice-look-css.ts draws it 1 px
+// and out of flow) is not drawn either; X32 skips it right before the block that hides it (a :has cannot go in HIDDEN,
+// which is used inside :has).
+const LABEL = ".lg-label";
+const HIDES_LABEL = "[data-l2-label=hidden]";
+/** What X32 skips between the element drawn above and the next block: [the skipped elements, what that block then is]. */
+const SKIPS: readonly (readonly [string, string])[] =
+  [["", ""], [`${HIDDEN} + `, ""], [`${LABEL} + `, HIDES_LABEL], [`${HIDDEN} + ${LABEL} + `, HIDES_LABEL]];
 const LAST = `:nth-last-child(1 of ${SHOWN})`;
 /** Wrappers between an element and the scope root (card → section → content area → slot region). */
 const CLIMB = 4;
@@ -527,7 +537,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const s = afterScope(r, registry);
     if (!s) continue;
     // From the element before the block to this element (a relative selector: inside :has, so no :has in it).
-    const toMe = ["", `${HIDDEN} + `].flatMap(skip => [0, ...levels].map(u => `+ ${skip}${u ? `*${open} ${path(u, FIRST)}` : me}`));
+    const chain = (skips: typeof SKIPS) => skips.flatMap(([skip, then]) => [0, ...levels].filter(u => u || !then)
+      .map(u => `+ ${skip}${u ? `*${open}${then} ${path(u, FIRST)}` : me}`));
+    const toMe = chain(SKIPS);
     inBlock(`@scope (${s.prev}:has(${toMe.join(",")}))`, "", () => {
       zero([":scope"], ["margin-bottom"]);
       inside(`:scope${open}`, "bottom", false);
@@ -536,7 +548,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // zeroes it (X30); one level up, or after a wrapper ending with it, it stays (2 to 6 KB more per value; after a
     // wrapper it needs a :has inside a :has). Upgrade path: the wider rule when check 7 finds such a gap.
     // In an @scope as well (the page root), like every X32 rule: a browser without @scope then draws none of them.
-    inBlock("@scope (:root)", ":where(:scope *)", () => zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]));
+    inBlock("@scope (:root)", ":where(:scope *)", () => {
+      zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]);
+      // X41: a skipped element that draws nothing keeps no margin there (an empty one's collapses into the gap).
+      zero([`${s.prev} + ${HIDDEN}:has(${chain(SKIPS.filter(([skip]) => !skip.startsWith(HIDDEN))).join(",")})`], ["margin-top", "margin-bottom"]);
+    });
     inBlock(s.at, ":where(:scope,:scope *)", () => {
       zero(levels.map(k => `*:has(${path(k, FIRST)})`), ["padding-top", "margin-top"]);
       if (!draws && !above) {

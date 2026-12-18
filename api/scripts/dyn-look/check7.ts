@@ -306,7 +306,7 @@ function measureInPage(arg: MeasureArg): Measured[] {
   };
   // X32 (look/css.ts afterScope, mirrored): the block `el` opens (itself, or the wrapper it is the first shown
   // descendant of, CLIMB levels at most, never inside a box), the shown element right before that block (past one
-  // hidden element), and the role whose element that is or ends it (its last shown descendant, DOWN levels at most,
+  // hidden element, and past a label the block hides, X41), and the role whose element that is or ends it (its last shown descendant, DOWN levels at most,
   // never inside a box). Every role whose element that is (an element can be two roles').
   const o = arg.order;
   const isBox = (e: DomEl) => !!o.box && e.matches(o.box);
@@ -326,7 +326,8 @@ function measureInPage(arg: MeasureArg): Measured[] {
       a = w;
     }
     const p1 = a.previousElementSibling;
-    const p = p1 && p1.matches(o.hidden) ? p1.previousElementSibling : p1;
+    const p2 = p1 && p1.matches(o.label) && a.matches(o.hidesLabel) ? p1.previousElementSibling : p1;
+    const p = p2 && p2.matches(o.hidden) ? p2.previousElementSibling : p2;
     if (!p || !p.matches(o.shown)) return [];
     return arg.roles.filter(r => ends(p, r.selectors)).map(r => r.role);
   };
