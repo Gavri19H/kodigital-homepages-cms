@@ -17,6 +17,7 @@ import * as invalidation from "../src/public/leadgen/invalidate";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const quote = "lgq_00000000000000000000000041";
 const copy = "lgq_00000000000000000000000042";
@@ -762,6 +763,7 @@ it("derives hidden answers from shared questions and registered answer parts and
   registerDynComponent({ lane: "l11", type, packs: [], validate: () => [], project: node => node,
     catalog: { category: "input", scope: "section", produces: "string", tokenSlots: [] } });
   seedSections(type);
+  await markNewerEngine(sql, 51); // CR-S2-8: the Event plan (Funnel connections) is a newer-engine feature
   const account: Connector = { name: "Accounts", id: randomUUID(), kind: "app_account", preset: "app_account", app_account: { base_url: "https://account.example" } };
   const settings = area(account);
   const cell: Cell = {
