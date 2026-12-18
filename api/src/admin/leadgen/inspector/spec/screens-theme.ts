@@ -22,6 +22,7 @@ import { allControlsOf, inspectorClientScript } from "../engine";
 import { renderControl } from "../render";
 import type { Binding, CatalogueControl, ScalarBinding, SpecFile } from "../types";
 import { quoteScreensScript } from "./screens-engine";
+import { lookPanelScript } from "../../look-panel/panel";
 
 type FunnelDefaultPath = `button_defaults.${keyof ThemeButtonDefaults}` | `card_defaults.${keyof ThemeCardDefaults}`;
 
@@ -656,7 +657,7 @@ export function themeScreenClientScript(owner: "theme" | "funnel-theme"): string
       select.appendChild(option);
     });
   }());\n${inspectorClientScript()}\n${pageFrameClientScript()}\n${headerProgressClientScript()}\n${fontUploadScript}
-  ${themeDefaultsClientScript(owner)}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}`;
+  ${themeDefaultsClientScript(owner)}\n${themeLibraryClientScript()}\n${themeTablesScript}\n${themeReadabilityClientScript()}\n${lookPanelScript()}`;
 }
 
 // The saved-theme manager already produces both tables using the live token resolver and publish check.

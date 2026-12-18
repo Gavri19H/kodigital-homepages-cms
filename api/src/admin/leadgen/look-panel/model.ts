@@ -1,0 +1,133 @@
+// The theme look panel's model (CONTRACT §8 F1, draw-api v1 §4, §10 CR-S6-1). Owner: "the sections are, in the CMS
+// logic, a designless card, and the theme define the design language" — the panel lists the page's element kinds
+// (roles that have elements) and gives each one look with the tabs Box, Text, Size, Placement, States and Motion.
+// Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
+// stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
+import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
+import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
+import { ROLES, roleById } from "../../../public/leadgen/look/roles";
+import {
+  LOOK_SHAPE, STATE_NAMES, lookKeyOffered, lookValidator, parseLookKey,
+  type LookGroup, type LookSpec, type LookValues, type RoleId, type StateName,
+} from "../../../public/leadgen/look/shape";
+
+/** How one look value is edited. `number.text`: stored as "<n><unit>" text ("24px", "50%", "1.3x"), else a number. */
+export type LookControl =
+  | { kind: "colour"; roles: readonly string[] }
+  | { kind: "select"; options: readonly string[] }
+  | { kind: "toggle" }
+  | { kind: "number"; unit: string; min: number; max: number; step: number; text: boolean }
+  | { kind: "switch"; alts: readonly LookControl[] }
+  | { kind: "object"; fields: Readonly<Record<string, LookControl>> };
+
+export interface LookPanelKey { key: string; label: string; control: LookControl }
+/** A preset row's chips: each option writes its look values (the same keys the tab edits). */
+export interface LookPanelPreset { control: string; label: string; options: { label: string; values: LookValues }[] }
+export interface LookPanelTab { group: LookGroup; label: string; keys: LookPanelKey[]; presets: LookPanelPreset[] }
+/** One element kind's look: its tabs in fixed order; `states` = the states its role file declares. */
+export interface LookPanelRole { role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[] }
+
+export const LOOK_TABS: readonly { group: LookGroup; label: string }[] = [
+  { group: "box", label: "Box" }, { group: "text", label: "Text" }, { group: "size", label: "Size" },
+  { group: "place", label: "Placement" }, { group: "state", label: "States" }, { group: "motion", label: "Motion" },
+];
+
+const RESOLVE = lookValidator(LOOK_SHAPE).resolve;
+const AFTER = "place.above_after.";
+const DESKTOP = LOOK_SHAPE.desktop.suffix;
+const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The element kinds the panel lists: roles that have elements, in shape order (reserved roles are not listed). */
+export function lookPanelKinds(): { role: RoleId; label: string }[] {
+  return ROLES.filter(def => def.elements.length > 0).map(def => ({ role: def.id, label: def.label }));
+}
+
+/** The control for one shape rule; null for a form the panel does not edit (a cubic-bezier curve stays as stored). */
+export function lookControl(spec: LookSpec, text = false): LookControl | null {
+  if (spec === "colour") return { kind: "colour", roles: LOOK_SHAPE.colour_roles };
+  if (spec === "font") return { kind: "select", options: THEME_RECORD_FONT_NAMES };
+  if (spec === "bool") return { kind: "toggle" };
+  if (spec === "curve") return lookControl(LOOK_SHAPE.curve);
+  if (spec.enum) return { kind: "select", options: spec.enum };
+  const number = (range: readonly [number, number], unit: string, step: number): LookControl =>
+    ({ kind: "number", unit, min: range[0], max: range[1], step: spec.step ?? step, text });
+  if (spec.px) return number(spec.px, "px", 1);
+  if (spec.int) return number(spec.int, "", 1);
+  if (spec.num) return number(spec.num, spec.unit ?? "", 0.01);
+  if (spec.pct) return number(spec.pct, "%", 1);
+  if (spec.oneOf) {
+    const alts = spec.oneOf.map(alt => lookControl(alt, text || typeof spec.stored === "string"))
+      .filter((alt): alt is LookControl => alt !== null);
+    return alts.length === 1 ? alts[0]! : { kind: "switch", alts };
+  }
+  if (spec.object) {
+    const fields: Record<string, LookControl> = {};
+    for (const [name, field] of Object.entries(spec.object)) {
+      const control = lookControl(field);
+      if (control === null) return null;
+      fields[name] = control;
+    }
+    return { kind: "object", fields };
+  }
+  return null;
+}
+
+/** The keys of one tab for a role, in shape order; keys the role is not offered (lookKeyOffered) are left out. */
+function tabKeys(role: RoleId, group: LookGroup): string[] {
+  if (group === "state") {
+    const declared = new Set(Object.keys(roleById(role)?.states ?? {}));
+    return STATE_NAMES.filter(name => declared.has(name))
+      .flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`));
+  }
+  if (group === "motion") {
+    return LOOK_SHAPE.motion.phases.flatMap(phase => Object.keys(LOOK_SHAPE.motion.values).map(value => `motion.${phase}.${value}`));
+  }
+  return Object.keys(LOOK_SHAPE.values).filter(key => key.startsWith(group + ".")).flatMap(key =>
+    // One "space above after <kind>" value per element kind the panel lists.
+    key.startsWith(AFTER) ? lookPanelKinds().map(kind => AFTER + kind.role) : [key])
+    .filter(key => lookKeyOffered(role, key));
+}
+
+/** The chips of the role's preset rows (look_kind "preset"): option label from the row's valueMap, values = the
+ *  option's look keys ("@desktop" on a desktop row). Rows with the same label and options show once. */
+function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPanelPreset[]> {
+  const out = new Map<LookGroup, LookPanelPreset[]>();
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.kind !== "look" || row.role !== role || row.look_kind !== "preset") continue;
+    const desk = (values: LookValues) => row.desktop
+      ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k.endsWith(DESKTOP) ? k : k + DESKTOP, v])) : { ...values };
+    const labels = new Map(row.binding.valueMap.map(entry => [optionKey(entry.stored), entry.option]));
+    const options = Object.entries(row.options).map(([key, values]) => ({ label: labels.get(key) ?? capital(key.replace(/[._-]/g, " ")), values: desk(values) }));
+    const first = options.flatMap(option => Object.keys(option.values))[0];
+    const group = first === undefined ? undefined : parseLookKey(first)?.group;
+    if (!group || !options.length) continue;
+    const label = capital((row.control.split("/").at(-1) ?? row.control).replace(/-/g, " "));
+    const id = JSON.stringify([label, options]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const list = out.get(group) ?? [];
+    list.push({ control: row.control, label, options });
+    out.set(group, list);
+  }
+  return out;
+}
+
+/** The panel model of one element kind: tabs Box, Text, Size, Placement, States (only the declared states) and
+ *  Motion (in / out × 5 values), each key with its plain-English label and control, and the preset chips. */
+export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS): LookPanelRole {
+  const def = roleById(role);
+  if (!def) throw new Error(`"${role}" is not a page element that has a look.`);
+  const presets = presetsOf(role, rows);
+  const tabs = LOOK_TABS.map(({ group, label }) => ({
+    group, label, presets: presets.get(group) ?? [],
+    keys: tabKeys(role, group).flatMap(key => {
+      const hit = RESOLVE(key);
+      const control = hit && lookControl(hit.spec);
+      return hit && control ? [{ key, label: hit.label, control }] : [];
+    }),
+  }));
+  const states = STATE_NAMES.filter(name => Object.hasOwn(def.states ?? {}, name));
+  return { role, label: def.label, states, tabs };
+}
