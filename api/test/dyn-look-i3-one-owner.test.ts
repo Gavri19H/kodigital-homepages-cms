@@ -20,7 +20,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { describeRedUntil } from "./helpers/dyn-look-ci";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { AFTER_KEY, phaseKeys } from "../scripts/dyn-look/check7";
 import { roleById } from "../src/public/leadgen/look/index";
@@ -470,7 +469,7 @@ function seedOwned(h: Harness, l: Loaded, c: Case): Seed[] {
 
 afterAll(() => { vi.unstubAllGlobals(); });
 
-describeRedUntil("M3")("real save plans on the fixture", () => {
+describe("real save plans on the fixture", () => {
   it("every test role has a reachable key and a scope to test", async () => {
     const l = await loadLook();
     const h = await setup(l);
