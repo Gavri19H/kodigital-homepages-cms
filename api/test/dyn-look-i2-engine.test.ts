@@ -1036,7 +1036,7 @@ describe("save paths", () => {
   }
   // A stored Amplitude connection on the funnel's quote (its plan: none, or one cell); r6-p16 edits one field of it.
   const CONNECTOR = { id: "00000000-0000-4000-8000-000000000016", name: "I2 Amplitude", kind: "web", preset: "amplitude",
-    web: { method: "POST", url: "https://api2.amplitude.com/2/httpapi", body: "json", headers: [] } };
+    web: { method: "POST", url: "https://collector.example.test/x", body: "json", headers: [] } };
   const storeConnection = (f: Funnel, plan: Row[]) => db.prepare(
     "INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)")
     .run(quoteOf(f).id, JSON.stringify({ v: 1, connectors: [CONNECTOR], plan }));
