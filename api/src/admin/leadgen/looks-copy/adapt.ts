@@ -174,10 +174,13 @@ function convert(role: string, prop: string, value: string, shape: LookShape): {
 type Loc = { section: string; partType: string; partIndex: number };
 type Slot = { base: Omit<PartLook, "value">; phone?: LookValue; desk?: LookValue; src: Exception };
 
+/** A value measured once for the whole page (e.g. text smoothing set on body), with the run it came from. */
+export interface PageFact { role: string; key: string; value: LookValue; source: string }
+
 export function toV1(
   p: Proposal,
   obs: Observation[],
-  o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean },
+  o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean; facts?: PageFact[] },
 ): ProposalV1 {
   const { shape } = o;
   const suffix = shape.desktop.suffix;
@@ -293,6 +296,13 @@ export function toV1(
   }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
 
+  // X47: page-level measured facts (one computed value the whole page inherits), checked like any key
+  for (const f of o.facts ?? []) {
+    if (!keepRole(f.role)) continue;
+    const i = lookIssue(f.role, f.key, f.value, shape);
+    if (i) unm.set(`fact ${f.key}`, { role: `fact (${f.source})`, prop: f.key, value: String(f.value), where: "rule", reason: i, n: 1 } as Unmapped);
+    else (theme[f.role] ??= {})[f.key] ??= f.value;
+  }
   const sortedTheme: ProposalV1["theme"] = {};
   for (const r of Object.keys(theme).sort(cmp)) {
     const keys = theme[r] ?? {};

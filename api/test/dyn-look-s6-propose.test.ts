@@ -42,6 +42,7 @@
 //  39. (X45) Measure line height in px again / with a px tolerance -> test 20 red.
 //  40. (X45) Let a line-height rule that covers under half its rows own a shared key -> test 20 red.
 //  41. (X46) Drop the progress label's line height (no key) -> test 20 red.
+//  42. (X47) Store a page fact the shape does not allow (or drop it silently) -> test 21 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -569,5 +570,12 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     // X46: the progress label's line height has its own key
     const lab = cards.map((c) => row({ origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.line-height", orig: "1.5x", ours: "normal" }));
     expect(toV1(propose(lab, allVisible), lab, { funnel: "f-demo", shape: { ...shape, roles: [...shape.roles, { id: "progress_label" }] } as LookShape }).theme["progress_label"]).toEqual({ "text.line_height": "1.5x" });
+  });
+  it("21. X47: a page-level measured fact is stored on its role when the shape has the key, else listed as unmapped", () => {
+    const fact = { role: "page", key: "text.smoothing", value: "antialiased", source: "run-x/facts.json" };
+    const shape = { ...mini, values: { ...mini.values, "text.smoothing": { enum: ["auto", "antialiased"] } }, roles: [...mini.roles, { id: "page" }] } as LookShape;
+    expect(toV1(propose([], allVisible), [], { funnel: "f-demo", shape, facts: [fact] }).theme["page"]).toEqual({ "text.smoothing": "antialiased" });
+    const v1 = toV1(propose([], allVisible), [], { funnel: "f-demo", shape: { ...mini, roles: [...mini.roles, { id: "page" }] } as LookShape, facts: [fact] });
+    expect([v1.theme["page"], v1.unmapped.map((u) => `${u.prop} ${u.value}`)]).toEqual([undefined, ["text.smoothing antialiased"]]);
   });
 });

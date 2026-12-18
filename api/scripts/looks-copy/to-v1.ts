@@ -6,7 +6,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toV1 } from '../../src/admin/leadgen/looks-copy/adapt';
+import { type PageFact, toV1 } from '../../src/admin/leadgen/looks-copy/adapt';
 import { validateProposalV1 } from '../../src/admin/leadgen/looks-copy/proposal-schema';
 import { validateLook } from '../../src/public/leadgen/look/index';
 import type { ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
@@ -17,7 +17,7 @@ import { pairCards } from './pair';
 import type { CaptureCard, ObsRow } from './types';
 
 interface Source { ours: string; orig: string; width: number; minOurs?: string }
-interface Sources { funnel: string; sources: Source[]; results: string }
+interface Sources { funnel: string; sources: Source[]; results: string; facts?: string }
 interface Cause { funnel: string; role: string; prop: string; orig: string; ours: string; cards: Record<string, string[]>; cls: string }
 
 const SKIP = new Set(['CONTENT', 'NONE']);
@@ -52,7 +52,15 @@ function main(argv: string[]) {
   const visible = (r: Observation) => vis.has(K(r.role, r.prop, r.orig, r.ours, r.width, r.origCard));
 
   const proposal = propose(rows, { visible });
-  const v1 = toV1(proposal, rows, { funnel: cfg.funnel, shape, roles: list(arg('--roles')), cards: list(arg('--cards')), rulesOnly: argv.includes('--rules-only') });
+  // X47: the original's text smoothing is set on body and inherited by every text (S1's computed reads): one page value
+  const facts: PageFact[] = [];
+  if (cfg.facts) {
+    const f = JSON.parse(readFileSync(cfg.facts, 'utf8')) as { body?: { webkit?: string } };
+    const key = Object.keys(shape.values).find(k => /smooth/.test(k)) ?? 'text.smoothing';
+    // (S2: only a non-default value is stored; "auto" is what every page draws already)
+    if (f.body?.webkit && f.body.webkit !== 'auto') facts.push({ role: 'page', key, value: f.body.webkit, source: cfg.facts });
+  }
+  const v1 = toV1(proposal, rows, { funnel: cfg.funnel, shape, roles: list(arg('--roles')), cards: list(arg('--cards')), rulesOnly: argv.includes('--rules-only'), facts });
   s2Check(v1);
   const issues = validateProposalV1(v1, shape);
   if (issues.length) { console.error(`${issues.length} issue(s):\n` + issues.join('\n')); process.exit(1); }

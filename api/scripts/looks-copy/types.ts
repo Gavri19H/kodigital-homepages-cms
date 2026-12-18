@@ -39,6 +39,8 @@ export interface InvRow {
   self?: number | boolean;
   w?: number | string;
   h?: number | string;
+  /** computed -webkit-font-smoothing (auto | antialiased | ...) when the capture records it */
+  sm?: string;
 }
 
 /** A page inventory: scroll position, viewport and scroll sizes, root backgrounds, rows. */

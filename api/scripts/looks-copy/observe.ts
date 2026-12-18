@@ -153,6 +153,8 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     if (r.ls && x.ls) { const a = r.ls === 'normal' ? 0 : px(r.ls), b = x.ls === 'normal' ? 0 : px(x.ls); chk('text.letter-spacing', r.ls, x.ls, Math.abs(a - b) < 0.1 ? 'normal vs 0 / under 0.1 px' : null); }
     // X45: line height as a ratio of the text size, to 0.01 (what the original sets is drawn as stored: no px tolerance)
     if (r.lh && x.lh) { const ratio = (v: InvRow) => v.lh === 'normal' ? 'normal' : `${Number((px(v.lh!) / px(v.fs!)).toFixed(2))}x`; chk('text.line-height', ratio(r), ratio(x), r.lh === 'normal' ? 'the original sets no line height' : null); }
+    // X47: the browser's text smoothing (the original sets it on body; captured as sm when the rig records it)
+    if (r.sm && x.sm) chk('text.smoothing', r.sm, x.sm, null);
     chk('text.case', r.tt || 'none', x.tt || 'none', null);
     if (r.al && x.al) chk('text.align', left(r.al), left(x.al), (r.box[2] < 0.5 * W && Math.abs(r.box[0] - x.box[0]) <= 2) ? 'alignment inside a box that hugs the text (no effect)' : null);
     chk('text.italic', r.fst || 'normal', x.fst || 'normal', null); chk('text.decoration', r.td || 'none', x.td || 'none', null);
