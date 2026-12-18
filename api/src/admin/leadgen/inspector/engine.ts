@@ -35,6 +35,7 @@ import type {
   InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
+import { lookHeldControls } from "../look-panel/model";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
 import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
 import { numberRangeScript } from "./widgets/answers-table";
@@ -222,6 +223,9 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
       }
     }
   } else filled = renderPanels(requested, bindingsForDesign(mergedBindings(), design));
+  // R-i: after the memo, so the cached markup stays the same for every funnel; no stored look = no change.
+  const held = lookHeldControls((ctx as InspectorContext & LookHeldContext).storedLookKinds ?? []);
+  if (held.size) filled = holdLookControls(filled, held);
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><button type="button" data-insp-live-text aria-description="Open usage and locks"></button>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy</button> `
@@ -238,6 +242,44 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${notice}${filled}${changes}</div>`
     + `<script type="application/json" id="lg-inspector-bootstrap">${options.served ? "" : bootstrapJsonFor(design)}</script>`
     + designBindings;
+}
+
+/** R-i (CONTRACT §6 rule 2 "Each value is stored once."): the element kinds with a look stored at the funnel's scope
+ *  (its own theme_json looks and the looks of the saved theme it uses), given by the page that edits that funnel. */
+export interface LookHeldContext { storedLookKinds?: readonly string[] }
+
+// R-i: each old control a stored look holds (lookHeldControls) sits in a hidden wrapper the client never shows (it
+// toggles the control's own element), and its entry says once, under its heading, that the Looks panel holds it.
+function holdLookControls(html: string, held: ReadonlyMap<string, { label: string }>): string {
+  const spans: [number, number][] = [];
+  const labels = new Map<string, Set<string>>();
+  for (const open of html.matchAll(/<div [^>]*?data-insp-control="([^"]+)"/g)) {
+    const kind = held.get(open[1]!);
+    const start = open.index!;
+    if (!kind || spans.some(([from, to]) => start > from && start < to)) continue;
+    const tokens = /<script\b[\s\S]*?<\/script>|<div\b|<\/div>/g;
+    tokens.lastIndex = start + 4;
+    let depth = 1;
+    for (let token = tokens.exec(html); token && depth; token = tokens.exec(html)) {
+      if (token[0] === "<div") depth++;
+      else if (token[0] === "</div>") depth--;
+      if (!depth) spans.push([start, tokens.lastIndex]);
+    }
+    const entry = open[1]!.split("/")[0]!;
+    labels.set(entry, (labels.get(entry) ?? new Set()).add(kind.label));
+  }
+  let out = "";
+  let at = 0;
+  for (const [from, to] of spans) {
+    out += html.slice(at, from) + `<div data-insp-look-held hidden>${html.slice(from, to)}</div>`;
+    at = to;
+  }
+  out += html.slice(at);
+  return out.replace(/(<div data-insp-entry="([^"]+)" hidden><div class="builder-group">.*?<\/div>)/g, (head, _h: string, entry: string) => {
+    const kinds = labels.get(entry);
+    return kinds ? head + `<p class="form-help" data-insp-look-held-note>Some settings here are hidden: the Looks panel holds them `
+      + `for this funnel (${escapeHtml([...kinds].join(", "))}).</p>` : head;
+  });
 }
 
 function renderPanels(requestedEntries: readonly string[] | undefined, specBindings: Readonly<Record<ControlId, Binding>>): string {

@@ -43,6 +43,41 @@ export function lookPanelKinds(): { role: RoleId; label: string }[] {
   return ROLES.filter(def => def.elements.length > 0).map(def => ({ role: def.id, label: def.label }));
 }
 
+// R-i (CONTRACT §6 rule 2 "Each value is stored once."): map files and role names whose rows write an element kind's
+// values while the row's role field does not name that kind (the role field never names page or header_row). A file
+// link adds that file's empty-role rows; a role link adds that role's rows; `control` narrows either to matching ids.
+const KIND_LINKS: readonly { entry?: string; role?: string; control?: RegExp; kind: RoleId }[] = [
+  { entry: "theme-header", kind: "header_row" },
+  { entry: "theme-fonts", kind: "headline" },
+  { entry: "part-text", kind: "headline" },
+  // The page background group's own rows (not its content-area or back-button sub-groups).
+  { entry: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
+  { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
+  { role: "frame_background", control: /\/content-area\/width-on-desktop$/, kind: "column" },
+  // The tick is drawn on the answer card (its picked state).
+  { role: "answer_tick", kind: "answer_card" },
+];
+
+/** R-i: the map rows that write one element kind's values: rows whose role is the kind, plus the linked rows. */
+export function lookKindRows(role: RoleId, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
+  const links = KIND_LINKS.filter(link => link.kind === role);
+  return rows.filter(row => row.role === role || links.some(link =>
+    (link.role !== undefined ? row.role === link.role : row.entry === link.entry && row.role === "")
+    && (!link.control || link.control.test(row.control))));
+}
+
+/** R-i: the old controls the editor hides while a look for each of `kinds` is stored at the funnel's scope: every row
+ *  of the kind that is not a look row (a look row reads back from the look). Control id → the kind holding it. */
+export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[] = MAP_ROWS): Map<string, { role: RoleId; label: string }> {
+  const offered = new Map(lookPanelKinds().map(kind => [kind.role, kind]));
+  const held = new Map<string, { role: RoleId; label: string }>();
+  for (const role of new Set(kinds)) {
+    const kind = offered.get(role);
+    if (kind) for (const row of lookKindRows(role, rows)) if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
+  }
+  return held;
+}
+
 /** The control for one shape rule; null for a form the panel does not edit (a cubic-bezier curve stays as stored). */
 export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec === "colour") return { kind: "colour", roles: LOOK_SHAPE.colour_roles };

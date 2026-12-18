@@ -9,6 +9,7 @@
 // via ui.ts's apiJson. Inline scripts are strict ES5 (layout.ts constraint,
 // asserted by the ES5 parse test). Every author value is escapeHtml-escaped.
 
+import { storedLookKinds } from "./look-panel/stored-kinds";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
@@ -657,12 +658,15 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   }
   // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
   const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
+  // Fix round 2 (fix1d R-i): the kinds a look is stored for at the quote's funnel scope; their old controls are hidden.
+  const lookKinds = inspectorEnabled ? await storedLookKinds(c.env.DB, c.env.CACHE, { quoteId }).catch(() => []) : [];
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,
     quoteId: quoteId || null,
     live,
     ...(previewThemeId !== undefined && { themeId: previewThemeId }),
+    ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }),
     // FULL-FK (ruling C-25): the full-editor widgets load from their content-hashed chunk file.
     lazyWidgets: true,
   } : undefined;
