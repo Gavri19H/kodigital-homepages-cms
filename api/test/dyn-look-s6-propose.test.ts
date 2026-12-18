@@ -60,6 +60,12 @@
 //  60. (answer cards r2) Leave a listed card's value to propose's exceptions only (a difference the old build hid stays on the theme value) -> test 25 red.
 //  61. (answer cards r2) Store an element's own value as a part key (the save step folds a part's elements into one value) -> test 23 red.
 //  62. (answer cards r2) Emit any proposal the apply tool's dry run refuses (an element's own value as a part key) -> test 26 red.
+//  63. (answer cards r3) Leave the minimum height out when a height is stored -> test 27 red.
+//  64. (answer cards r3) Store the minimum height with another value than the height (e.g. 0) -> test 27 red.
+//  65. (answer cards r3) List a layered shadow again even when only one layer draws -> test 27 red.
+//  66. (answer cards r3) Take a layered shadow's first layer instead of its visible one -> test 27 red.
+//  67. (answer cards r3) Emit a height key the save step refuses (the minimum height as text) -> test 27 red.
+//  68. (answer cards r3) Store a card's value that is written differently but draws the same as the theme -> test 27 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -770,5 +776,45 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     } finally { db.close(); }
     expect(v1.theme["headline"]).toEqual({ "text.size": 20 });
     expect(v1.parts.map((x) => `${x.card}${x.item ? ` ${x.item}` : ""} ${x.role} ${x.key} ${x.value}`)).toEqual(["c01 headline text.size 24"]);
+  });
+  it("27. a stored height also sets the minimum height; a layered shadow is its one visible layer", async () => {
+    const at = (section: string) => ({ section, partType: "QuestionHeadline", partIndex: 0 });
+    const m = (c: string, section: string, prop: string, orig: string) =>
+      row({ origCard: c, oursCard: c, role: "part-headline › headline", el: "headline", prop, orig, ...at(section) });
+    const NONE = "none 0px 0px 0px 0px";
+    const rows: Observation[] = [
+      m("c02", SEC.b, "box.height", "68px"), m("c03", SEC.c, "box.height", "68px"), m("c01", SEC.a, "box.height", "92px"),
+      // c02: no shadow; c03: layers that draw nothing (none, fully clear) are no shadow; c01: one visible layer under two empty ones
+      m("c02", SEC.b, "box.shadow", "none"), m("c03", SEC.c, "box.shadow", `${NONE}, #000000@0 0px 4px 8px 0px`),
+      m("c01", SEC.a, "box.shadow", `${NONE}, ${NONE}, #000000@0.05 0px 1px 2px 0px`),
+    ];
+    const shape: LookShape = {
+      ...mini, roles: [...mini.roles, { id: "headline" }],
+      values: {
+        ...mini.values, "size.height": { oneOf: [{ px: [0, 2000] }, { enum: ["auto"] }], stored: '"<n>px" or "auto" (string)' }, "size.min_height": { px: [0, 2000] },
+        "box.shadow.x": { px: [-100, 100] }, "box.shadow.y": { px: [-100, 100] }, "box.shadow.blur": { px: [0, 200] }, "box.shadow.spread": { px: [-100, 100] }, "box.shadow.colour": "colour",
+      },
+    };
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"] });
+    // the save planner and the apply tool's own dry run take it
+    expect(() => planProposal(v1, { funnelId: FUNNEL })).not.toThrow();
+    const db = seed();
+    try {
+      const res = await applyProposal(v1, { funnelId: FUNNEL, admin: ADMIN, dryRun: true, build: lookSaveBuilder, fetch: routerFetch(db), log: () => {} });
+      expect(res.ok).toBe(true);
+      expect(res.skipped).toEqual([]);
+    } finally { db.close(); }
+    expect(v1.theme["headline"]).toEqual({
+      "size.height": "68px", "size.min_height": 68,
+      "box.shadow.x": 0, "box.shadow.y": 0, "box.shadow.blur": 0, "box.shadow.spread": 0, "box.shadow.colour": "#00000000",
+    });
+    expect(v1.parts.map((x) => `${x.card} ${x.key} ${x.value}`)).toEqual([
+      "c01 box.shadow.blur 2", "c01 box.shadow.colour #0000000D", "c01 box.shadow.spread 0", "c01 box.shadow.x 0", "c01 box.shadow.y 1",
+      "c01 size.height 92px", "c01 size.min_height 92",
+    ]);
+    expect(v1.unmapped).toEqual([]);
+    // two layers that both draw stay listed
+    const two = [m("c01", SEC.a, "box.shadow", "#000000@0.1 0px 1px 2px 0px, #000000@0.2 0px 4px 8px 0px")];
+    expect(toV1(propose(two, allVisible), two, { funnel: FUNNEL, shape, rulesOnly: true }).unmapped.map((u) => u.reason)).toEqual(["inset, layered or cut-off shadow"]);
   });
 });

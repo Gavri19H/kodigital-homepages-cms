@@ -29,9 +29,15 @@ function border(v: string): { width: number; style: string; colour: string } | s
   if (!m || !c || new Set(m.slice(1, 5)).size > 1) return "border differs by side";
   return { width: Math.round(Number(m[1])), style: m[5] ?? "", colour: c };
 }
-/** "#000000@0.1 0px 4px 12px 0px" (one outer shadow) -> parts. */
+/** "#000000@0.1 0px 4px 12px 0px" (one outer shadow) -> parts. r3: layers that draw nothing (colour none or fully clear)
+ *  are dropped: one visible layer is that shadow, none is no shadow; two visible layers stay unstored. */
 function shadow(v: string): { x: number; y: number; blur: number; spread: number; colour: string } | string {
   if (v === "none") return { x: 0, y: 0, blur: 0, spread: 0, colour: "#00000000" };
+  const layers = v.split(/,\s*(?![^(]*\))/);
+  if (layers.length > 1) {
+    const seen = layers.filter((l) => !/^#[0-9A-F]{6}00$/.test(colour(l.trim().split(" ")[0] ?? "") ?? ""));
+    return seen.length === 0 ? shadow("none") : seen.length === 1 ? shadow(seen[0]!.trim()) : "inset, layered or cut-off shadow";
+  }
   const m = /^(\S+) (-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px (-?[\d.]+)px$/.exec(v);
   const c = m ? colour(m[1] ?? "") : null;
   if (!m || !c) return "inset, layered or cut-off shadow";
@@ -52,6 +58,8 @@ const pad: Conv = (v) => {
   return (["top", "right", "bottom", "left"] as const).map((k, i) => [`box.pad.${k}`, Math.round(n[i] as number)]);
 };
 const sizePx = (key: string): Conv => (v) => { const n = px(v); return one(key, n === null ? null : `${n}px`, "not a pixel size"); };
+/** r3: a stored height also sets the same minimum height (a section's own minimum would otherwise beat it). */
+const height = (n: number): Pairs => [["size.height", `${n}px`], ["size.min_height", n]];
 const pxKey = (key: string): Conv => (v) => one(key, px(v), "not a pixel size");
 const colourKey = (key: string): Conv => (v) => one(key, colour(v), "gradient or picture, not one colour");
 function motionIn(v: string): Pairs | string {
@@ -109,8 +117,8 @@ export const TABLE: {
     "box.shadow": { conv: (v) => { const s = shadow(v); return typeof s === "string" ? s : [["box.shadow.x", s.x], ["box.shadow.y", s.y], ["box.shadow.blur", s.blur], ["box.shadow.spread", s.spread], ["box.shadow.colour", s.colour]]; } },
     "box.padding": { conv: pad },
     "box.width": { conv: sizePx("size.width") },
-    "box.height": { conv: sizePx("size.height") },
-    "picture.size": { conv: (v) => { const m = /^(\d+)x(\d+)$/.exec(v); return m ? [["size.width", `${m[1]}px`], ["size.height", `${m[2]}px`]] : "size not WxH"; } },
+    "box.height": { conv: (v) => { const n = px(v); return n === null ? "not a pixel size" : height(n); } },
+    "picture.size": { conv: (v) => { const m = /^(\d+)x(\d+)$/.exec(v); return m ? [["size.width", `${m[1]}px`], ...height(Number(m[2]))] : "size not WxH"; } },
     "space.above": { conv: pxKey("place.above") },
     // a frame band's distance from the page top (it is the first thing on the page): its place above
     "band.top": { conv: pxKey("place.above") },
@@ -167,7 +175,9 @@ function convert(role: string, prop: string, value: string, shape: LookShape): {
   }
   const row = TABLE.props[prop];
   if (!row) return "no v1 key for this property";
-  const pairs = row.conv(value);
+  const conv = row.conv(value);
+  // r3: the minimum height goes with a stored height only where the shape has that key
+  const pairs = typeof conv === "string" ? conv : conv.filter(([k]) => k !== "size.min_height" || shape.values[k] !== undefined);
   return typeof pairs === "string" ? pairs : { role: v1, pairs, desktop: !!row.desktop };
 }
 
@@ -346,6 +356,8 @@ export function toV1(
     if (!at) { miss(e, "exception", "width is neither phone nor desktop", v1Role(elOf(e.role), e.prop)); continue; }
     const c = good(e, "exception");
     if (!c || !c.pairs.length) continue;
+    // r3: written differently but drawn the same as the theme at this width (e.g. a layered shadow that is "none"): not "different here"
+    if (c.pairs.every(([k, v]) => same(v, (at === "desk" ? theme[c.role]?.[k + suffix] : undefined) ?? theme[c.role]?.[k]))) continue;
     // ponytail: frame roles are theme-level in v1 (CONTRACT §22 X13); listed as named residuals for G2
     if (FRAME_ROLES.has(c.role)) { miss(e, "exception", "frame role is theme-level in v1 (CONTRACT §22 X13)", c.role); continue; }
     const locs = locate(e);
