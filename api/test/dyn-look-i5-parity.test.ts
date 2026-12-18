@@ -14,6 +14,11 @@ import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
 import { LOOK_ROLES, parseLookKey, validateLook, type LookScope, type LookSpec } from "../src/public/leadgen/look/shape";
+import { afterAll } from "vitest";
+import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
+import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
+import { LOOK_SHAPE, type LookValue } from "../src/public/leadgen/look/shape";
+import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
@@ -427,4 +432,115 @@ describe("planted", () => {
   it("strict: a behaviour row with an empty why → why", () => {
     expect(planted(behaviour, { ...behaviour, why: " " })).toEqual(["why"]);
   });
+});
+
+// ---- S2-B5 / R-b (CONTRACT §6 rule 2 + S0 X20; state/S2/spec-fix1.md R-b): a behaviour row changes no look property ----
+// Each existing control's row has a kind; `behaviour` = it stays as it is, outside the look shape (e.g. "Stuck to the
+// bottom"). X20: a visual control the v1 shape cannot draw yet is a look, not behaviour. So no `behaviour` row of the
+// G1 map files may change anything a look-shape value draws. Per behaviour row, each option value the row carries is
+// written through its binding into the check-7 harness's newer-engine fixture funnel, the visitor page is redrawn, and
+// in Chromium the computed styles of every element the part type draws (look/roles/*.ts declareElements) are compared
+// with the page drawn without the write, on the shape's property list: the properties look/css.ts LOOK_CSS_TABLE
+// writes, as Chromium longhands (test/helpers/dyn-look-behaviour-probe.ts). Any change = the row is visual and must be
+// `look` (X20: `look` + unmapped when no role element draws it yet). A row the probe cannot write is printed as not
+// probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases skip.
+const RB_FILES: readonly string[] = ["part-choice", "part-headline", "theme-frame", "theme-progress", "screen-settings"];
+const RB_TIMEOUT = 900_000;
+
+/** The look writer's declarations: every LOOK_CSS_TABLE value entry written for every role with each enum member
+ *  (each alternative of a oneOf) of each of its keys, else a shape sample, so every branch writes; then every state
+ *  value and every motion value. Their properties (Chromium longhands) are the shape's property list. */
+export function lookWriterDeclarations(): (readonly [string, string])[] {
+  const out = new Map<string, readonly [string, string]>();
+  const add = (decls: readonly (readonly [string, string])[]) => { for (const d of decls) out.set(d.join("\u0000"), d); };
+  const keyOf = (key: string) => key.replace("<role>", LOOK_ROLES[0]!);
+  const valuesOf = (spec: LookSpec | undefined): unknown[] => typeof spec === "object" && spec.enum ? [...spec.enum]
+    : typeof spec === "object" && spec.oneOf ? spec.oneOf.flatMap(valuesOf) : [sampleOf(spec)];
+  for (const entry of LOOK_CSS_TABLE.values) {
+    for (const role of LOOK_ROLES) for (const key of entry.keys) for (const v of valuesOf(lookSpecOf(keyOf(key)))) {
+      add(entry.write({ role, has: k => entry.keys.includes(k),
+        get: k => (k === key ? v : sampleOf(lookSpecOf(keyOf(k)))) as LookValue | undefined }));
+    }
+  }
+  for (const [name, write] of Object.entries(LOOK_CSS_TABLE.states)) {
+    for (const v of valuesOf(LOOK_SHAPE.states.values[name])) add(write(v as LookValue));
+  }
+  for (const phase of LOOK_SHAPE.motion.phases) {
+    for (const [name, css] of Object.entries(LOOK_CSS_TABLE.motion)) {
+      add([[`--lg-look-motion-${phase}-${name}`, css(sampleOf(LOOK_SHAPE.motion.values[name]) as LookValue)]]);
+    }
+  }
+  return [...out.values()];
+}
+
+/** One line per flagged row: "<control> changes <property> (<before> → <after>) [<option> at <width>, <element>]"
+ *  for the first property it changed, then the others it changed. */
+export function rbFlagged(result: ProbeResult): string[] {
+  return result.rows.filter(r => r.changes.length).map(r => {
+    const [first, ...rest] = r.changes;
+    return `${r.control} changes ${first!.property} (${first!.before} → ${first!.after}) [${first!.where}]`
+      + (rest.length ? `; also ${rest.map(c => c.property).join(", ")}` : "");
+  });
+}
+
+describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X20)", () => {
+  type Probe = Awaited<ReturnType<typeof import("./helpers/dyn-look-behaviour-probe").behaviourProbe>>;
+  let opened: Promise<Probe | null> | undefined;
+  /** The probe over the check-7 harness, or null without Chromium. Loaded on first use (the other I5 cases need no
+   *  browser and no fixture database). */
+  const open = () => opened ??= (async () => {
+    const { chromium } = await import("playwright");
+    if (!existsSync(chromium.executablePath())) {
+      console.log("R-b skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
+      return null;
+    }
+    const { behaviourProbe } = await import("./helpers/dyn-look-behaviour-probe");
+    return behaviourProbe(lookWriterDeclarations());
+  })();
+  afterAll(async () => {
+    if (!opened) return;
+    await (await opened.catch(() => null))?.close();
+    await (await import("./helpers/dyn-look-check7-pages")).teardown();
+  }, RB_TIMEOUT);
+
+  it("every behaviour row of the G1 map files: its option values written and drawn change no look property", async ctx => {
+    const probe = await open();
+    if (!probe) return ctx.skip();
+    const rows = MAP_ROWS.filter(r => r.kind === "behaviour" && RB_FILES.includes(r.entry));
+    const result = await probe.probe(rows);
+    const probed = result.rows.filter(r => r.unprobed === undefined);
+    const flagged = rbFlagged(result);
+    console.log(`R-b property list (${probe.props.length}): ${probe.props.join(" ")}`);
+    for (const r of result.rows) if (r.unprobed !== undefined) console.log(`R-b not probed: ${r.control} (${r.unprobed})`);
+    for (const r of result.rows) for (const c of r.changes) console.log(`R-b ${r.control} changes ${c.property} (${c.before} → ${c.after}) [${c.where}]`);
+    if (result.noise.length) console.log(`R-b noise, never compared: ${result.noise.join("; ")}`);
+    console.log(`rb_json ${JSON.stringify({ behaviour_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
+      writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, passed: probed.length - flagged.length,
+      loads: result.loads, noise: result.noise.length })}`);
+    expect(flagged).toEqual([]);
+  }, RB_TIMEOUT);
+
+  it("planted: a visual row filed as behaviour is flagged; a drawing pinned to the bottom (no shape property) is not, a padding is", async ctx => {
+    const probe = await open();
+    if (!probe) return ctx.skip();
+    // A known visual row: the first part-choice look preset row with stored options, presented as behaviour.
+    const visual = MAP_ROWS.find(r => r.entry === "part-choice" && r.kind === "look" && r.look_kind === "preset"
+      && r.binding.kind === "scalar" && r.binding.valueMap.length > 0)!;
+    const filedAsBehaviour: LookRow = { ...visual, kind: "behaviour", look_kind: "", role: "", look: [], options: {}, why: "planted" };
+    expect(rbFlagged(await probe.probe([filedAsBehaviour])).map(line => line.split(" changes ")[0])).toEqual([visual.control]);
+    // A real behaviour row whose writes draw nothing (it first passes as it is); its drawings planted to pin the
+    // progress row to the bottom (position sticky, bottom 0: no shape property) stay green, and the pin reaches the
+    // page (the non-shape properties change); the same plant with a padding (a shape property) is flagged.
+    const quiet = MAP_ROWS.find(r => RB_FILES.includes(r.entry) && r.kind === "behaviour" && r.binding.owner === "frame"
+      && r.binding.path === "back.history_fallback")!;
+    expect(rbFlagged(await probe.probe([quiet]))).toEqual([]);
+    const plant = (decls: string) => (html: string) =>
+      html.replace("</head>", `<style>${LOOK_SCOPE} ${roleSelectors("progress_row")[0]}{${decls}}</style></head>`);
+    const pinned = await probe.probe([quiet], { other: ["position", "bottom"], plant: plant("position:sticky!important;bottom:0!important") });
+    expect(rbFlagged(pinned)).toEqual([]);
+    expect(pinned.others.get(quiet.control)?.map(c => c.property)).toContain("bottom");
+    const padded = await probe.probe([quiet], { plant: plant("padding-top:13px!important") });
+    expect(rbFlagged(padded)).toHaveLength(1);
+    expect(padded.rows[0]!.changes.find(c => c.property === "padding-top")?.after).toBe("13px");
+  }, RB_TIMEOUT);
 });
