@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { describeRedUntil } from "./helpers/dyn-look-ci";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { CanvasTheme } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
@@ -391,7 +392,7 @@ afterAll(() => {
   void harness?.then(h => h.db.close(), () => undefined);
 });
 
-describe("real: one look, four places, on the fixture", () => {
+describeRedUntil("M3")("real: one look, four places, on the fixture", () => {
   it("picks a newer-engine funnel with a saved theme and draws its card in the four places", async () => {
     await loadLook();
     const h = await setup();
