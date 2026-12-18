@@ -812,26 +812,83 @@ export interface VariantThemeOverrides {
 // theme_id + legacy keys). Looks (draw-api v1 §2, D9/B3): beside theme_id it
 // may also hold the funnel's own `looks` and the engine marker `engine`; they
 // are not theme settings, so a reference stays a reference (the funnel keeps
-// its saved theme and its engine).
+// its saved theme and its engine). D9/B3 (owner decision, 12-17: "the funnel's
+// own edit wins for values edited after the release"): beside theme_id it may
+// also hold the funnel's OWN values of its saved theme's settings, each at the
+// saved theme record's own place (roles.page_bg, dyn.popups…) — what was edited
+// in that funnel's editor (THEME_OWN_VALUE_KEYS; a group holding no value is
+// none). A reference with own values is still a reference.
 export interface ThemeIdRef {
   theme_id: string;
 }
 
 const THEME_REF_KEYS: ReadonlySet<string> = new Set(["theme_id", "looks", "engine"]);
 
+// D9/B3: the saved theme record's settings a funnel can hold its own value of — not the name (the saved theme's
+// own) nor looks (the funnel's own looks keep their own key).
+export const THEME_OWN_VALUE_KEYS = [
+  "roles", "typography", "controls", "spacing", "extra_roles", "button_style", "button_defaults", "card_defaults",
+  "scales", "dyn",
+] as const;
+const OWN_VALUE_KEYS: ReadonlySet<string> = new Set(THEME_OWN_VALUE_KEYS);
+const holdsValue = (value: unknown): boolean =>
+  isRecord(value) ? Object.values(value).some(holdsValue) : value !== null && value !== undefined;
+
 export function isThemeIdRef(value: unknown): value is ThemeIdRef {
   return (
     isRecord(value) &&
     typeof value["theme_id"] === "string" &&
     value["theme_id"].trim() !== "" &&
-    Object.keys(value).every(key => THEME_REF_KEYS.has(key))
+    Object.keys(value).every(key => THEME_REF_KEYS.has(key) || (OWN_VALUE_KEYS.has(key) && holdsValue(value[key])))
   );
+}
+
+function ownValuesOf(themeJson: unknown): { themeId: string; own: Record<string, unknown> } | null {
+  let value = themeJson;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!isThemeIdRef(value)) return null;
+  const own = Object.fromEntries(Object.entries(value).filter(([key]) => OWN_VALUE_KEYS.has(key)));
+  return Object.keys(own).length > 0 ? { themeId: value.theme_id, own } : null;
+}
+
+// D9/B3: a funnel's own values beside theme_id (stored text or parsed value), or null (none — every funnel today).
+export function funnelOwnThemeValues(themeJson: unknown): Record<string, unknown> | null {
+  return ownValuesOf(themeJson)?.own ?? null;
+}
+
+// D9/B3: the saved theme record a funnel draws with — its own values beside theme_id on top, merged the way a saved
+// theme's PATCH merges a body (themes-handlers.ts: each group key by key, a null clears it; each named dyn group
+// whole), so the funnel draws exactly as its saved theme would with the same edit, and no other funnel moves. Only on
+// the funnel's own saved theme (a variant's theme_id is a clean switch, §10.1). No own value: the record itself.
+export function withFunnelOwnValues<T extends ThemeRecord | null | undefined>(record: T, funnelThemeJson: unknown): T {
+  if (!record) return record;
+  const found = ownValuesOf(funnelThemeJson);
+  if (found === null || found.themeId !== record.id) return record;
+  const next: Record<string, unknown> = { ...record };
+  for (const [key, value] of Object.entries(found.own)) {
+    if (!isRecord(value)) {
+      next[key] = value;
+      continue;
+    }
+    const base = next[key];
+    const group: Record<string, unknown> = { ...(isRecord(base) ? base : {}), ...value };
+    for (const field of Object.keys(group)) if (group[field] === null) delete group[field];
+    next[key] = group;
+  }
+  return next as T;
 }
 
 // What a funnel's theme_json (stored text or parsed value) holds, ignoring `looks` and `engine` (not theme settings,
 // draw-api v1 §2): "none" = no theme of its own (NULL, unreadable, {} or only looks/engine), "ref" = theme_id plus
-// only looks/engine (a saved theme), "inline" = any other key (its own theme). Storing a look or the engine marker
-// on a funnel with no theme_json never makes it read as having its own theme.
+// only looks/engine (a saved theme) or its own values of that saved theme (D9/B3, isThemeIdRef), "inline" = any other
+// key (its own theme). Storing a look or the engine marker on a funnel with no theme_json never makes it read as
+// having its own theme.
 export type ThemeJsonKind = "none" | "ref" | "inline";
 
 export function themeJsonKind(value: unknown): ThemeJsonKind {
@@ -846,14 +903,15 @@ export function themeJsonKind(value: unknown): ThemeJsonKind {
   if (!isRecord(parsed)) return "none";
   const keys = Object.keys(parsed).filter(key => key !== "looks" && key !== "engine");
   if (keys.length === 0) return "none";
-  return keys.length === 1 && keys[0] === "theme_id" ? "ref" : "inline";
+  return (keys.length === 1 && keys[0] === "theme_id") || isThemeIdRef(parsed) ? "ref" : "inline";
 }
 
 // What the editor reads of a funnel's theme_json (S2-R7): the value without `looks` and `engine` (stored there by
 // draw-api v1 §2, but not theme settings — the look panel reads looks through its own field), and null when nothing
 // else is left, so a funnel holding only looks reads exactly like one with no theme. Stored text in → text out (the
 // same text when it holds neither key); a parsed value in → a parsed value out. Serve and draw paths read the stored
-// value, never this.
+// value, never this. D9/B3: nor the funnel's own values beside theme_id — every editor keeps reading {theme_id} (a
+// funnel on a saved theme); the saved theme's rows read them through GET /funnels/:id/theme `own`.
 export function editorThemeJson<T>(value: T): T | null {
   let parsed: unknown = value;
   if (typeof value === "string") {
@@ -863,8 +921,11 @@ export function editorThemeJson<T>(value: T): T | null {
       return value;
     }
   }
-  if (!isRecord(parsed) || (!("looks" in parsed) && !("engine" in parsed))) return value;
-  const rest = Object.fromEntries(Object.entries(parsed).filter(([key]) => key !== "looks" && key !== "engine"));
+  if (!isRecord(parsed)) return value;
+  const ref = isThemeIdRef(parsed);
+  const drop = (key: string) => key === "looks" || key === "engine" || (ref && OWN_VALUE_KEYS.has(key));
+  if (!Object.keys(parsed).some(drop)) return value;
+  const rest = Object.fromEntries(Object.entries(parsed).filter(([key]) => !drop(key)));
   if (Object.keys(rest).length === 0) return null;
   return (typeof value === "string" ? JSON.stringify(rest) : rest) as T;
 }

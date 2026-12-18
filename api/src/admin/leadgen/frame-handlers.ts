@@ -32,7 +32,10 @@ import {
   type FrameTemplateDef,
   type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
-import { editorThemeJson, isThemeIdRef, resolveTokens, themeJsonKind, validateTheme } from "../../public/leadgen/designs/theme";
+import {
+  editorThemeJson, funnelOwnThemeValues, isThemeIdRef, resolveTokens, THEME_OWN_VALUE_KEYS, themeJsonKind, validateTheme,
+  withFunnelOwnValues,
+} from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
@@ -48,7 +51,7 @@ import { mintPublicId } from "../../leadgen/ids";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists } from "./themes-handlers";
+import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import {
@@ -257,8 +260,11 @@ async function themeProjection(
   // apply — an unknown/deleted id degrades to the base design (resolveTokens'
   // documented fallback), never a thrown error on a read.
   const themeRecord = theme !== null && isThemeIdRef(theme) ? await getThemeRecord(cache, theme.theme_id) : null;
-  const tokens = resolveTokens(design, theme, null, themeRecord);
-  return { theme: stored, effective_tokens: tokens.roles, problems };
+  // D9/B3: the funnel's own values beside theme_id draw on top of its saved theme; `own` (only when it holds any)
+  // is what the saved theme's rows show over that record in this funnel's editor (studio-records.ts).
+  const tokens = resolveTokens(design, theme, null, withFunnelOwnValues(themeRecord, saved));
+  const own = funnelOwnThemeValues(saved);
+  return { theme: stored, effective_tokens: tokens.roles, problems, ...(own !== null && { own }) };
 }
 
 export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> {
@@ -294,6 +300,18 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   }
 
   let raw: Record<string, unknown> = rawBody;
+  const storedTheme = parsedJsonRecord(funnel.theme_json);
+  // D9/B3: a funnel's own values beside theme_id. Each own group the body names replaces the stored one (null removes
+  // it); a group it leaves out is kept while the funnel keeps the same saved theme (an editor that does not show them
+  // never clears them) and goes with a switch to another saved theme.
+  if (typeof rawBody["theme_id"] === "string") {
+    const same = storedTheme?.["theme_id"] === rawBody["theme_id"];
+    raw = Object.fromEntries(Object.entries(rawBody)
+      .filter(([key, value]) => !((THEME_OWN_VALUE_KEYS as readonly string[]).includes(key) && value === null)));
+    for (const key of THEME_OWN_VALUE_KEYS) {
+      if (same && rawBody[key] === undefined && storedTheme?.[key] !== undefined) raw[key] = storedTheme[key];
+    }
+  }
   // 14 §14.3: same validation/versioning rules as the frame PUT. The §9.3
   // custom-hex palette rows are WARNINGS — they persist with the save.
   const validation = validateTheme(raw);
@@ -319,7 +337,6 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   // without them keeps the stored ones (C-34: an editor that does not show them never clears them), on a saved-theme
   // switch too. The engine marker is never set or cleared here: a body may only repeat the stored one, and a body
   // without it keeps it. Nothing stored → the body is saved as it is (byte-identical to before).
-  const storedTheme = parsedJsonRecord(funnel.theme_json);
   if (rawBody["engine"] !== undefined && rawBody["engine"] !== storedTheme?.["engine"]) {
     return c.json(
       {
@@ -363,6 +380,14 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
         },
         400,
       );
+    }
+    // D9/B3: the funnel's own values pass the saved theme's own gate, as a PATCH of that saved theme carrying them
+    // would (validateThemeBody over the stored record); nothing shared is written.
+    const own = funnelOwnThemeValues(raw);
+    const record = own === null ? null : await getThemeRecord(c.env.CACHE, validation.theme.theme_id);
+    if (own !== null && record !== null) {
+      const { errors } = validateThemeBody(own, record);
+      if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     }
   }
 

@@ -49,8 +49,11 @@ export interface CatalogueEntry {
   controls: readonly CatalogueControl[];
 }
 
-// "theme" = the saved theme record (KEYS rule 9, unchanged). "funnel-theme" = the inline theme_json of the funnel
-// being edited (existing fields only; KEYS rule 9 still forbids new keys there). Closes the G8b-2 ruling request.
+// "theme" = the saved theme record (KEYS rule 9, unchanged), except that in a funnel's own editor (the quote editor)
+// its edits are that funnel's own values beside theme_id at the same record paths: owner decision D9 (12-17)
+// supersedes KEYS rule 9 for this (studio-records.ts registerSavedTheme). "funnel-theme" = the inline theme_json of
+// the funnel being edited (existing fields only; KEYS rule 9 still forbids new keys there). Closes the G8b-2 ruling
+// request.
 // FULL-FJ (ruling C-22): the offer screens edit four different records, so each names its own owner and the Studio
 // registers one records() provider per owner (widgets/r6/p17.ts): "lead-offer" = the lead offer row (GET/PATCH
 // /offers/:id), "traffic-split" = the split's settings (GET/PATCH /auctions/:id), "offer-banner" = the split's card
