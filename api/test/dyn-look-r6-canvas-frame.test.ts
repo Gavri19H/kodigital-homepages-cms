@@ -1,22 +1,27 @@
-// S2-R6 (interface review F5; CONTRACT §9 check 7 "every look-shape value on every role in all four drawing places"):
-// the editor draws the frame roles page, column and progress_row. Owner: "the sections are, in the CMS logic, a
-// designless card, and the theme define the design language".
+// S2-R6 / S2-R6-2 (CONTRACT §9 check 7 "every look-shape value on every role in all four drawing places"; S0: the
+// editor canvas is one of the four places, no "not applicable"): the editor draws the frame roles page, column and
+// progress_row. Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language".
 // What the editor shows (measured here, logged as `r6_table`): opened in a funnel's context the editor shows its Preview
-// pane first (studio/preview.ts showPreview(true): POST /sections/preview with frame_context + match_live, the funnel's
-// frame drawn around the section). "Edit on canvas" shows the edit canvas: its first paint (studioCanvasDocument in the
-// srcdoc) and every re-render (renderCanvasNow: POST /sections/preview WITHOUT frame_context) draw the section card
-// alone — no frame in either, so the first paint already matches its re-renders (W3) and must stay frameless. The frame
-// role selectors therefore live in the role files (draw-api §5 G1): page = the shared scope root (the visitor / preview
-// root #lg-funnel-root and the canvas root .lg-preview), column = the frame's section column and the question card
-// (the card is the edit canvas's column too), progress row = the frame's progress region.
+// pane first (studio/preview.ts showPreview(true): POST /sections/preview with frame_context + match_live). Once the
+// Preview pane has settled its funnel, version, site and "Page frame" (draw() → previewContextChanged), the edit canvas
+// re-renders with the same frame (studioCanvasDraftFetch: frame_context, match_live), so "Edit on canvas" shows the
+// section inside the funnel's frame and every later edit re-renders inside it. With no funnel known (or "Page frame"
+// off) the canvas stays today's frameless card: its first paint (studioCanvasDocument) and re-renders unchanged.
+// Role selectors (draw-api §5 G1): page = the shared scope root (#lg-funnel-root, and the frameless canvas root
+// .lg-preview), column = the frame's section slot (S0 X17: it follows the progress row) and, where no frame is drawn,
+// the question card; progress row = the frame's progress region.
 // A. The role files name the §5 G1 selectors; page is LOOK_SCOPE and is drawn as the root itself.
-// B. On one newer-engine fixture funnel with a saved theme, at 390 and 1280: the Preview pane has ≥ 1 element for every
-//    role; the edit canvas has page + column elements, the same in its first paint and after its re-render.
-// C. A theme look stored on each role draws the same computed style (one property per role) in the editor as on the
-//    visitor page: the edit canvas's first paint draws theme looks today (page, column); the re-rendered editor (Preview
-//    pane, edit canvas re-render) does not yet — that case is red until POST /sections/preview passes the theme looks
-//    (sections-handlers.ts frame branch dynamicPageCss call and unit branch previewDynRoleCss; owned by the lead).
-// Planted: a canvas without the frame wrapper is caught by B's checker; a canvas that lost the look sheet by C's.
+// B. On one newer-engine fixture funnel with a saved theme, at 390 and 1280: the framed edit canvas, the Preview pane and
+//    the visitor page have ≥ 1 element for every role, and the section slot directly follows the progress region; the
+//    frameless canvas (no funnel) has page + column, in its first paint and its re-render.
+// C. A theme look stored on each role draws the same computed style (one property per role) in the framed edit canvas
+//    and the Preview pane as on the visitor page (page + column in the frameless canvas); the column's padding and fill
+//    are drawn once on the line from the question card up to the root.
+// D. The real editor page in a browser (every request answered by the admin router): on open the canvas request carries
+//    the Preview pane's funnel frame (the same fields as the check-7 helper's canvasRequestBody), the canvas draws the
+//    frame, a click selects a part inside it and a deletion re-renders inside the frame without that part.
+// Planted: a canvas without the frame wrapper is caught by B's checker, a canvas that lost the look sheet by C's, the
+// column drawn on both the slot and the card by C's once-count.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
@@ -27,6 +32,7 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { LOOK_SCOPE, ROLES, lookCss, roleSelectors, themeLookSheet, type Looks } from "../src/public/leadgen/look/index";
 import type { ResolvedActivatedFunnel } from "../src/public/leadgen/resolver";
 import { renderers, type Renderer } from "./helpers/dyn-look-base";
+import { canvasRequestBody } from "./helpers/dyn-look-check7-pages";
 import { ctxCapture, makeKvStub, settle } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -44,10 +50,14 @@ const PROBES: Record<FrameRole, { key: string; value: unknown; property: string;
   column: { key: "box.pad.top", value: 21, property: "padding-top", computed: "21px" },
   progress_row: { key: "box.fill.colour", value: "#2A6B4C", property: "background-color", computed: "rgb(42, 107, 76)" },
 };
-const LOOKS: Looks = Object.fromEntries(FRAME_ROLES.map(role => [role, { [PROBES[role].key]: PROBES[role].value }])) as Looks;
+// The column's fill as well: its padding and fill must each be drawn once (slot or card, never both).
+const COLUMN_FILL = { key: "box.fill.colour", value: "#7A3E9D", computed: "rgb(122, 62, 157)" };
+const PROBE_LOOKS: Looks = Object.fromEntries(FRAME_ROLES.map(role => [role, { [PROBES[role].key]: PROBES[role].value }])) as Looks;
+const LOOKS: Looks = { ...PROBE_LOOKS, column: { ...PROBE_LOOKS.column, [COLUMN_FILL.key]: COLUMN_FILL.value } };
 
 type Row = Record<string, string | number | null>;
 type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const parse = (text: unknown): unknown => typeof text === "string" && text !== "" ? JSON.parse(text) : null;
 const unescapeAttr = (s: string) =>
   s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -79,7 +89,8 @@ async function editor(h: Harness, section = h.section): Promise<{ html: string; 
   return { html: res.text, firstPaint: unescapeAttr(srcdoc) };
 }
 
-/** The edit canvas's re-render (renderCanvasNow + the full editor's studioCanvasDraftFetch): its region markup. */
+/** The edit canvas's re-render with no funnel known (renderCanvasNow + the full editor's studioCanvasDraftFetch, no
+ *  frame_context): its region markup. */
 async function canvasRerender(h: Harness, editorHtml: string, width: number): Promise<string> {
   const content = String(h.section.content_json);
   const overrides = parse(h.section.design_overrides_json);
@@ -99,8 +110,15 @@ async function canvasRerender(h: Harness, editorHtml: string, width: number): Pr
   body.picture_editor = true;
   body.picture_quote = Number(/previewBody\.picture_quote = (\d+);/.exec(editorHtml)?.[1] ?? 0);
   body.section_public_id = h.section.public_id;
-  const res = await request(h.env, "POST", `${LG}/sections/preview`, body);
-  if (res.status !== 200) throw new Error(`canvas re-render ${res.status} ${res.text.slice(0, 160)}`);
+  return regionOf(await request(h.env, "POST", `${LG}/sections/preview`, body), "canvas re-render");
+}
+/** The edit canvas's re-render in the funnel (the editor opened from it, "Page frame" on): its region markup. */
+async function framedCanvas(h: Harness, section = h.section): Promise<string> {
+  const body = canvasRequestBody(section, h.funnel, h.variant, Number(h.quote.id), h.themeId);
+  return regionOf(await request(h.env, "POST", `${LG}/sections/preview`, body), "framed canvas re-render");
+}
+function regionOf(res: { status: number; text: string }, what: string): string {
+  if (res.status !== 200) throw new Error(`${what} ${res.status} ${res.text.slice(0, 160)}`);
   const preview = (JSON.parse(res.text) as { preview: { css: string; html?: string; desktop: string } }).preview;
   return `<style>${preview.css}</style>${preview.html ?? preview.desktop}`;
 }
@@ -216,16 +234,18 @@ async function probeStyles(page: Page): Promise<(string | null)[]> {
   return await page.evaluate(`${JSON.stringify(probes)}.map(([s, p]) => { const el = document.querySelector(s);
     return el ? getComputedStyle(el).getPropertyValue(p) : null; })`) as (string | null)[];
 }
-/** Where `place` draws `roles` differently from the visitor page: every selector drawn in both must give the same
- *  computed value, the stored look's value; a role with no selector drawn in both is reported too. */
+/** Where `place` draws `roles` differently from the stored look or the visitor page: every selector drawn here must give
+ *  the look's computed value, and the visitor page's value where it draws the same selector (the column is the slot in
+ *  a frame and the card without one, so the frameless canvas shares no column selector with the page); a role with no
+ *  selector drawn here is reported too. */
 function styleDifferences(place: string, got: (string | null)[], page: (string | null)[], roles: readonly FrameRole[]): string[] {
   const out: string[] = [];
   for (const role of roles) {
-    const both = SELECTORS.flatMap((s, i) => s.role === role && got[i] !== null && page[i] !== null ? [i] : []);
-    if (!both.length) out.push(`${place} ${role}: no element drawn here and on the visitor page`);
-    for (const i of both) {
+    const here = SELECTORS.flatMap((s, i) => s.role === role && got[i] !== null ? [i] : []);
+    if (!here.length) out.push(`${place} ${role}: no element drawn here`);
+    for (const i of here) {
       const want = PROBES[role].computed;
-      if (got[i] !== page[i] || got[i] !== want) {
+      if (got[i] !== want || (page[i] !== null && got[i] !== page[i])) {
         out.push(`${place} ${role} ${SELECTORS[i]!.selector}: ${PROBES[role].property} ${got[i]}, visitor page ${page[i]}, look ${want}`);
       }
     }
@@ -233,14 +253,38 @@ function styleDifferences(place: string, got: (string | null)[], page: (string |
   return out;
 }
 
+/** The frame regions in order under the root (data-frame-region, or the tag), and whether the section slot directly
+ *  follows the progress region. */
+async function regionOrder(page: Page): Promise<{ order: string; slotAfterProgress: boolean }> {
+  return await page.evaluate(`(() => { const root = document.getElementById("lg-funnel-root");
+    const kids = root ? Array.from(root.children) : [];
+    const slot = document.querySelector('.lg-frame-region[data-frame-region="section_slot"]');
+    const before = slot && slot.previousElementSibling;
+    return { order: kids.map(k => k.getAttribute("data-frame-region") || k.tagName.toLowerCase()).join(" > "),
+      slotAfterProgress: !!before && before.matches('.lg-frame-region.lg-frame-progress[data-frame-region="progress"]') }; })()`) as
+    { order: string; slotAfterProgress: boolean };
+}
+/** On the line from the first question card up to the root (the card included): how many elements draw the column's
+ *  padding and how many its fill. */
+async function columnDraws(page: Page): Promise<{ padding: number; fill: number }> {
+  return await page.evaluate(`(() => { let padding = 0, fill = 0;
+    for (let el = document.querySelector(".lg-question-card"); el; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (cs.paddingTop === ${JSON.stringify(PROBES.column.computed)}) padding++;
+      if (cs.backgroundColor === ${JSON.stringify(COLUMN_FILL.computed)}) fill++;
+    }
+    return { padding, fill }; })()`) as { padding: number; fill: number };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // A. Role files
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("frame role files (draw-api §5 G1)", () => {
-  it("name the G1 selectors: page = the shared scope root, column = section column + question card, progress row", () => {
+  it("name the G1 selectors: page = the shared scope root, column = section slot + frameless question card, progress row", () => {
     expect(roleSelectors("page")).toEqual([LOOK_SCOPE]);
-    expect(roleSelectors("column")).toEqual(['.lg-frame-region[data-frame-region="section_slot"] > main.lg-content', ".lg-question-card"]);
+    expect(roleSelectors("column")).toEqual(['.lg-frame-region[data-frame-region="section_slot"]',
+      ".lg-question-card:not(.lg-frame-region .lg-question-card)"]);
     expect(roleSelectors("progress_row")).toEqual(['.lg-frame-region.lg-frame-progress[data-frame-region="progress"]']);
     for (const def of ROLES.filter(r => (FRAME_ROLES as readonly string[]).includes(r.id))) {
       for (const el of def.elements) expect(["frame", "page"], `${def.id} ${el.selector}`).toContain(el.part);
@@ -249,12 +293,12 @@ describe("frame role files (draw-api §5 G1)", () => {
 
   it("theme scope writes page as the root itself and column / progress row below it; never in part scope", () => {
     const bp = getFunnelDesign(null).breakpoints;
-    expect(lookCss(LOOK_SCOPE, { page: LOOKS.page! }, bp)).toBe(`${LOOK_SCOPE}{background-color:#13579B!important}`);
-    expect(lookCss(LOOK_SCOPE, { progress_row: LOOKS.progress_row! }, bp))
+    expect(lookCss(LOOK_SCOPE, { page: PROBE_LOOKS.page! }, bp)).toBe(`${LOOK_SCOPE}{background-color:#13579B!important}`);
+    expect(lookCss(LOOK_SCOPE, { progress_row: PROBE_LOOKS.progress_row! }, bp))
       .toBe(`${LOOK_SCOPE} ${roleSelectors("progress_row")[0]}{background-color:#2A6B4C!important}`);
-    expect(lookCss(LOOK_SCOPE, { column: LOOKS.column! }, bp)).toBe(roleSelectors("column")
+    expect(lookCss(LOOK_SCOPE, { column: PROBE_LOOKS.column! }, bp)).toBe(roleSelectors("column")
       .map(s => `${LOOK_SCOPE} ${s}{padding-top:21px!important}`).join(""));
-    expect(lookCss(LOOK_SCOPE, LOOKS, bp, { partScope: '[data-lg-look="x"]' })).toBe("");
+    expect(lookCss(LOOK_SCOPE, PROBE_LOOKS, bp, { partScope: '[data-lg-look="x"]' })).toBe("");
   });
 });
 
@@ -263,7 +307,7 @@ describe("frame role files (draw-api §5 G1)", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("real: the editor draws the frame role elements (one newer-engine fixture funnel)", () => {
-  it("Preview pane: every role at 390 and 1280; edit canvas: page + column, first paint = re-render (r6_table)", async () => {
+  it("framed edit canvas, Preview pane, visitor page: every role, slot right after progress; frameless canvas: page + column (r6_table)", async () => {
     const h = await setup();
     storeThemeLooks(h, null);
     const ed = await editor(h);
@@ -273,19 +317,29 @@ describe("real: the editor draws the frame role elements (one newer-engine fixtu
     for (const width of WIDTHS) {
       const page = await tab(width);
       try {
+        const places: [string, () => Promise<void>][] = [
+          ["framed canvas", async () => load(page, ed.firstPaint, await framedCanvas(h))],
+          ["preview", async () => load(page, await previewPane(h, width))],
+          ["page", async () => load(page, pageHtml)],
+        ];
+        const counts: Record<string, number[]> = {};
+        for (const [place, draw] of places) {
+          await draw();
+          counts[place] = await elementCounts(page);
+          const { order, slotAfterProgress } = await regionOrder(page);
+          table.push(`${width} ${place} order: ${order}`);
+          for (const role of missingRoles(counts[place]!)) problems.push(`${width} ${place}: no ${role} element`);
+          if (!slotAfterProgress) problems.push(`${width} ${place}: the section slot does not directly follow the progress region`);
+        }
         await load(page, ed.firstPaint);
-        const first = await elementCounts(page);
+        counts["frameless first"] = await elementCounts(page);
         await load(page, ed.firstPaint, await canvasRerender(h, ed.html, width));
-        const rerender = await elementCounts(page);
-        await load(page, await previewPane(h, width));
-        const pane = await elementCounts(page);
-        await load(page, pageHtml);
-        const visitor = await elementCounts(page);
-        SELECTORS.forEach((s, i) => table.push(`${width} ${s.role} ${s.selector}: first=${first[i]} rerender=${rerender[i]} preview=${pane[i]} page=${visitor[i]}`));
-        for (const role of missingRoles(pane)) problems.push(`${width} Preview pane: no ${role} element`);
-        for (const role of missingRoles(first, ["page", "column"])) problems.push(`${width} edit canvas first paint: no ${role} element`);
-        if (JSON.stringify(first) !== JSON.stringify(rerender)) problems.push(`${width} edit canvas: first paint ${first} != re-render ${rerender}`);
-        for (const role of missingRoles(visitor)) problems.push(`${width} visitor page: no ${role} element`);
+        counts["frameless rerender"] = await elementCounts(page);
+        for (const place of ["frameless first", "frameless rerender"]) {
+          for (const role of missingRoles(counts[place]!, ["page", "column"])) problems.push(`${width} ${place}: no ${role} element`);
+        }
+        SELECTORS.forEach((s, i) => table.push(`${width} ${s.role} ${s.selector}: ` +
+          Object.entries(counts).map(([place, c]) => `${place}=${c[i]}`).join(" ")));
       } finally { await page.close(); }
     }
     console.log(`r6_funnel=${h.funnel.public_id} r6_section=${h.section.public_id}\nr6_table\n${table.join("\n")}`);
@@ -298,7 +352,7 @@ describe("real: the editor draws the frame role elements (one newer-engine fixtu
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("real: a theme look on each frame role draws as on the visitor page", () => {
-  it("edit canvas first paint: page and column, at 390 and 1280", async () => {
+  it("framed edit canvas and Preview pane: every role; frameless canvas first paint: page and column; column once, at 390 and 1280", async () => {
     const h = await setup();
     const record = storeThemeLooks(h, LOOKS);
     try {
@@ -311,39 +365,97 @@ describe("real: a theme look on each frame role draws as on the visitor page", (
       console.log(`r6_sections_without_dyn_option=${h.plainSections.length} first_paint_draws_theme_looks=${drawn}` +
         ` visitor_page_draws_theme_looks=${pageHtml.includes(sheet)}`);
       const problems: string[] = [];
+      const once: string[] = [];
       for (const width of WIDTHS) {
         const page = await tab(width);
         try {
           await load(page, pageHtml);
           const visitor = await probeStyles(page);
-          await load(page, ed.firstPaint);
-          problems.push(...styleDifferences(`${width} edit canvas first paint`, await probeStyles(page), visitor, ["page", "column"]));
+          const places: [string, () => Promise<void>, readonly FrameRole[]][] = [
+            ["page", async () => load(page, pageHtml), FRAME_ROLES],
+            ["framed canvas", async () => load(page, ed.firstPaint, await framedCanvas(h)), FRAME_ROLES],
+            ["preview", async () => load(page, await previewPane(h, width)), FRAME_ROLES],
+            ["frameless canvas", async () => load(page, ed.firstPaint), ["page", "column"]],
+            // A section with no newer-engine option: the framed canvas takes the engine from the funnel, as the Preview does.
+            ...h.plainSections.map((plain, i): [string, () => Promise<void>, readonly FrameRole[]] =>
+              [`framed canvas, section without dyn option ${i + 1}`, async () => load(page, ed.firstPaint, await framedCanvas(h, plain)), FRAME_ROLES]),
+          ];
+          for (const [place, draw, roles] of places) {
+            await draw();
+            if (place !== "page") problems.push(...styleDifferences(`${width} ${place}`, await probeStyles(page), visitor, roles));
+            const draws = await columnDraws(page);
+            once.push(`${width} ${place} padding=${draws.padding} fill=${draws.fill}`);
+            if (draws.padding !== 1 || draws.fill !== 1) problems.push(`${width} ${place}: column padding drawn ${draws.padding}×, fill ${draws.fill}×`);
+          }
         } finally { await page.close(); }
       }
+      console.log(`r6_column_once\n${once.join("\n")}`);
       expect(problems).toEqual([]);
     } finally { storeThemeLooks(h, null); }
   }, 300_000);
+});
 
-  it("re-rendered editor (Preview pane: every role; edit canvas re-render: page, column) — red until POST /sections/preview draws the theme looks", async () => {
+// ---------------------------------------------------------------------------------------------------------------------
+// D. The real editor in a browser
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe("real: the editor page opened from the funnel", () => {
+  it("re-renders the canvas inside the funnel's frame on open, selects inside it and keeps the frame after an edit", async () => {
     const h = await setup();
-    const record = storeThemeLooks(h, LOOKS);
+    storeThemeLooks(h, null);
+    const ed = await editor(h);
+    const origin = "https://editor.invalid";
+    const path = `/admin/leadgen/sections/${h.section.public_id}/edit?quote_id=${h.quote.public_id}`;
+    browser ??= await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const canvasBodies: Obj[] = [];
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
     try {
-      const ed = await editor(h);
-      const pageHtml = h.today.page(h.input, record);
-      const problems: string[] = [];
-      for (const width of WIDTHS) {
-        const page = await tab(width);
-        try {
-          await load(page, pageHtml);
-          const visitor = await probeStyles(page);
-          await load(page, await previewPane(h, width));
-          problems.push(...styleDifferences(`${width} Preview pane`, await probeStyles(page), visitor, FRAME_ROLES));
-          await load(page, ed.firstPaint, await canvasRerender(h, ed.html, width));
-          problems.push(...styleDifferences(`${width} edit canvas re-render`, await probeStyles(page), visitor, ["page", "column"]));
-        } finally { await page.close(); }
+      await page.route("**/*", async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.origin !== origin) return route.abort();
+        if (req.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: ed.html });
+        const body = req.postData() ?? undefined;
+        if (url.pathname === `${LG}/sections/preview` && body) {
+          const sent = JSON.parse(body) as Obj;
+          if (sent.picture_editor === true && sent.runtime !== true && isObj(sent.sim) && sent.sim.state === "selected") canvasBodies.push(sent);
+        }
+        const res = await request(h.env, req.method(), url.pathname + url.search, body === undefined ? undefined : JSON.parse(body));
+        return route.fulfill({ status: res.status, contentType: res.text.startsWith("<") ? "text/html" : "application/json", body: res.text });
+      });
+      await page.goto(origin + path);
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      const framed = canvas.locator('#lg-studio-canvas-render #lg-funnel-root .lg-frame-region[data-frame-region="progress"]');
+      await framed.waitFor({ state: "attached", timeout: 60_000 });
+      // The canvas request on open carries the Preview pane's frame, as the check-7 helper sends it.
+      const sent = canvasBodies.find(b => isObj(b.frame_context));
+      expect(sent, `canvas requests: ${canvasBodies.length}`).toBeDefined();
+      const mirror = canvasRequestBody(h.section, h.funnel, h.variant, Number(h.quote.id), h.themeId);
+      expect(/var canvasStartTheme = "([^"]*)"/.exec(ed.html)?.[1], "the editor's start theme is the funnel's").toBe(h.themeId);
+      const fields = ["frame_context", "match_live", "theme_id", "viewport", "picture_editor", "picture_quote", "studio_hidden_buttons",
+        "studio_canvas", "studio_funnel", "studio_variant", "section_public_id"];
+      expect(Object.fromEntries(fields.map(k => [k, sent![k]]))).toEqual(Object.fromEntries(fields.map(k => [k, mirror[k]])));
+      for (const role of FRAME_ROLES) {
+        expect(await canvas.locator(roleSelectors(role).map(sel => `#lg-studio-canvas-render ${sel === LOOK_SCOPE ? "#lg-funnel-root" : sel}`).join(","))
+          .count(), role).toBeGreaterThan(0);
       }
-      expect(problems).toEqual([]);
-    } finally { storeThemeLooks(h, null); }
+      // Edit on canvas: a click selects a part inside the frame; Delete removes it and the re-render keeps the frame.
+      await page.locator("details.builder-context > summary").first().click();
+      await page.locator(".studio-preview-edit").first().click();
+      const part = canvas.locator('#lg-funnel-root [data-lg-section] [data-question-id="q_mxdwyq5l_ev6x"]');
+      await part.click();
+      await canvas.locator('#lg-funnel-root .studio-selected-node[data-question-id="q_mxdwyq5l_ev6x"]').waitFor({ timeout: 10_000 });
+      const before = canvasBodies.length;
+      await page.keyboard.press("Delete");
+      await part.waitFor({ state: "detached", timeout: 30_000 });
+      await framed.waitFor({ state: "attached", timeout: 10_000 });
+      const edit = canvasBodies.slice(before).at(-1);
+      expect(edit?.frame_context).toEqual(sent!.frame_context);
+      expect(String(edit?.content_json)).not.toContain("q_mxdwyq5l_ev6x");
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
   }, 300_000);
 });
 
@@ -352,22 +464,23 @@ describe("real: a theme look on each frame role draws as on the visitor page", (
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("planted", () => {
-  it("a canvas without the frame wrapper is caught (the frameless edit canvas; the Preview pane with its frame regions unwrapped)", async () => {
+  it("a canvas without the frame wrapper is caught (the frameless edit canvas; the framed canvas with its frame regions unwrapped)", async () => {
     const h = await setup();
     storeThemeLooks(h, null);
     const ed = await editor(h);
     const page = await tab(390);
     try {
-      await load(page, await previewPane(h, 390));
+      const framed = await framedCanvas(h);
+      await load(page, ed.firstPaint, framed);
       expect(missingRoles(await elementCounts(page))).toEqual([]);
-      await load(page, (await previewPane(h, 390)).replace(/ data-frame-region="[^"]*"/g, ""));
-      expect(missingRoles(await elementCounts(page))).toEqual(["progress_row"]);
+      await load(page, ed.firstPaint, framed.replace(/ data-frame-region="[^"]*"/g, ""));
+      expect(missingRoles(await elementCounts(page))).toEqual(["column", "progress_row"]);
       await load(page, ed.firstPaint);
       expect(missingRoles(await elementCounts(page))).toEqual(["progress_row"]);
     } finally { await page.close(); }
   }, 300_000);
 
-  it("a canvas that lost its theme look sheet is caught by the computed-style checker", async () => {
+  it("a canvas that lost its theme look sheet, or draws the column on the slot and the card, is caught", async () => {
     const h = await setup();
     const record = storeThemeLooks(h, LOOKS);
     try {
@@ -384,6 +497,12 @@ describe("planted", () => {
         const found = styleDifferences("planted", await probeStyles(page), visitor, ["page", "column"]);
         expect(found.some(p => p.startsWith("planted page"))).toBe(true);
         expect(found.some(p => p.startsWith("planted column"))).toBe(true);
+        // The column drawn on every question card as well (the card inside the slot): twice on the card's line.
+        const framed = await framedCanvas(h);
+        await load(page, ed.firstPaint, framed);
+        expect(await columnDraws(page)).toEqual({ padding: 1, fill: 1 });
+        await load(page, ed.firstPaint, framed.replaceAll(":not(.lg-frame-region .lg-question-card)", ""));
+        expect(await columnDraws(page)).toEqual({ padding: 2, fill: 2 });
       } finally { await page.close(); }
     } finally { storeThemeLooks(h, null); }
   }, 300_000);

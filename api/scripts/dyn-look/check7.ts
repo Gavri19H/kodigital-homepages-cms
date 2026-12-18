@@ -33,14 +33,6 @@ export type Width = (typeof WIDTHS)[number];
 export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }>> = {
   390: { width: 390, height: 844 }, 1280: { width: 1280, height: 900 },
 };
-/** Role × place or role × key pairs check 7 does not test, each with the reason (lead decisions, S2-R6 measurements).
- *  Printed once as "skipped by design"; never a silent skip. Keyed `<role> <place>` or `<role> key <key>`. */
-export const NOT_APPLICABLE: Readonly<Record<string, string>> = {
-  "progress_row canvas": "the edit canvas draws the section without the frame (a section is a designless card); the editor's frame view is the Preview pane",
-  "progress_row play": "Play's screen document has no frame: Play takes the progress region and its sheet from the frame reply (studio/play.ts assemble: headerPreview.html + .css), the same reply check 7 measures as preview",
-  "column key place.above_after.<role>": "the column is the first element of its slot / section",
-  "progress_row key place.above_after.<role>": "no role element sits before the progress region (header_row only once S5 gives it the header region)",
-};
 
 /** The shape's one key per preceding role (stored as place.above_after.<role id>). */
 export const AFTER_KEY = "place.above_after.<role>";
@@ -517,7 +509,10 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
   // Samples, per save: every key's first valid sample, then per key the valid sample that differs from the baseline on
   // the most elements it can show on (the first such). A key whose every sample equals the baseline proves nothing.
   const blind = new Map<string, string>();
-  const rounds = [keys.filter(k => !LATER.has(k)), keys.filter(k => LATER.has(k))];
+  // place.above can never show beside place.above_after when every element of the role follows the same role (the
+  // after value wins by design), so it gets the later save, where place.above_after is not set.
+  const later = (k: string) => LATER.has(k) || (k === "place.above" && afterRole !== null && base.all.every(m => m.after === afterRole));
+  const rounds = [keys.filter(k => !later(k)), keys.filter(later)];
   const looks = rounds.map(round => {
     const look: Record<string, LookValue> = {};
     for (const key of round) {
@@ -533,7 +528,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
       const els = elementsFor(key, base);
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
-        const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole });
+        const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null });
         return want !== undefined && want !== drawnOf(check, el.css);
       }).length;
       const scored = samplesOf(key, check).filter(v => valid(key, v)).map(v => ({ v, n: score(v) }));
@@ -552,7 +547,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
       await load(page, await draw(toSave));
       drawn = await measure(page, role, arg, states);
     } catch (e) { drawn = (e as Error).message; }
-    const c: Context = { look, afterRole };
+    const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null };
     for (const [key, v] of Object.entries(look)) {
       const what = `${stored(key)} = ${show(v)}`;
       const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);
