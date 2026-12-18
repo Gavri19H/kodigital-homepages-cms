@@ -133,13 +133,19 @@ export function propose(observations: Observation[], opts: { visible(row: Observ
       const m = BELOW.exec(r.role);
       return { base: m ? r.role.slice(0, m.index) : r.role, kind: m?.[1] ?? "none", row: r };
     });
-  for (const [base, gs] of bucket(gaps, (g) => g.base)) {
+  for (const [base, all] of bucket(gaps, (g) => g.base)) {
+    // Plain gaps (the element above is not a direct neighbour) can only be the element's place.above.
+    const plain = all.filter((g) => g.kind === "none");
+    const gs = all.filter((g) => g.kind !== "none");
+    if (plain.length) keep(buildGroup(base, "space.above", plain.map((g) => g.row), opts.visible, false, phoneW));
+    if (!gs.length) continue;
     const perKind = buildGroup(base, "space.above", gs.map((g) => g.row), opts.visible, false, phoneW);
     const pairs = bucket(gs, (g) => g.kind).map(([kind, ks]) =>
       buildGroup(base, `space.above_after.${kind}`, ks.map((g) => g.row), opts.visible, false, phoneW),
     );
     const pairCovered = pairs.reduce((s, p) => s + p.covered, 0);
-    if (pairCovered > perKind.covered) pairs.forEach(keep);
+    // With plain gaps present, place.above is theirs: neighbour gaps go to the pair keys.
+    if (plain.length || pairCovered > perKind.covered) pairs.forEach(keep);
     else keep(perKind);
   }
 

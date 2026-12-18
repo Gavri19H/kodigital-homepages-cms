@@ -24,6 +24,9 @@
 //  16. (gaps) Take the previous element by top instead of the nearest one above that overlaps sideways -> test 12 red.
 //  17. (gaps) Leave pictures out of the endpoints -> test 12 red.
 //  18. (gaps) Drop the desktop column side padding -> test 12 red.
+//  19. (X31-candidate) Name the kind above even when it is not a direct neighbour (different parent) -> test 10 red.
+//  20. (G1 r2) Leave emoji answer icons without a size (image icons of other cards then set it) -> test 13 red.
+//  22. (G1 r2) Store the gap between two elements of one frame region (bar below its labels) -> test 14 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -347,7 +350,9 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     const gaps = observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390)
       .filter((x) => x.prop === "space.above").map((x) => `${x.role} ${x.orig}`);
-    expect(gaps).toEqual(["part-choice › answer card (below headline) 20px", "part-choice › answer card (below answer card) 12px"]);
+    // the first card is not the headline's direct neighbour (it sits in the grid): its gap is its plain space above;
+    // the second card follows the first in the same parent: space above after an answer card
+    expect(gaps).toEqual(["part-choice › answer card 20px", "part-choice › answer card (below answer card) 12px"]);
   });
   it("11. X30: bottom padding of a role that draws nothing at its bottom belongs to the gap below (stored 0)", () => {
     const theme: Record<string, Record<string, string | number | boolean>> = {
@@ -394,5 +399,28 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       "picture < headline 20px", "body text < picture 20px", "body text < headline 125px",
     ]);
     expect(at.find((x) => x.prop === "column.padding-x")?.orig).toBe("20/20");
+  });
+  it("13. an emoji answer icon's size is its line box; a plain gap and neighbour gaps keep separate keys", () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const card: InvRow[] = ([
+      { tag: "button", box: [20, 150, 350, 68], lc: "lg-card", anc: "grid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08" },
+      { tag: "span", box: [38, 168, 32, 32], lc: "lg-card-icon", anc: "lg-card < grid", t: "💻", da: "" },
+      { tag: "b", box: [82, 173, 270, 22], anc: "lg-card < grid", t: "Words" },
+    ] as InvRow[]).map((r) => ({ ...r, anc: r.anc + " data-component-type=IconCardAnswerGrid" }));
+    const size = observePair({ n: "c01", key: "k", inv: inv(card) }, { n: "c01", key: "k", inv: inv(card) }, 390).find((x) => x.prop === "picture.size");
+    expect(size && `${size.role} ${size.orig}`).toBe("part-choice › answer icon/picture 32x32");
+    const gap = (c: string, kind: string | null, v: string) => row({ origCard: c, oursCard: c, role: "part-a › answer card" + (kind ? ` (below ${kind})` : ""), prop: "space.above", orig: v });
+    const rows = cards.flatMap((c) => [gap(c, null, "20px"), gap(c, "answer card", "12px")]);
+    expect(propose(rows, allVisible).rules.map((r) => `${r.prop} ${r.value}`)).toEqual(["space.above 20px", "space.above_after.answer card 12px"]);
+  });
+  it("14. the layout inside one frame region is never a stored gap", () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const frame: InvRow[] = [
+      { tag: "div", box: [68, 35, 94, 16], t: "Step One", anc: "lg-progress < lg-frame-region.lg-frame-progress" },
+      { tag: "div", box: [68, 57, 94, 5], bg: "#DDE9F5", anc: "lg-progress < lg-frame-region.lg-frame-progress" },
+      { tag: "h1", box: [20, 103, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline", anc: "lg-question-card" },
+    ];
+    const gaps = observePair({ n: "c01", key: "k", inv: inv(frame) }, { n: "c01", key: "k", inv: inv(frame) }, 390).filter((x) => x.prop === "space.above");
+    expect(gaps.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline 41px"]);
   });
 });

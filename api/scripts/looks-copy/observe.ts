@@ -227,8 +227,13 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     // invisible space and belongs to the gap.
     const bottom = (inv: Inv, z: InvRow) => z.box[1] + z.box[3] - (draws(inv, z) ? 0 : Number((z.pad || '0').split('/')[2] ?? 0) || 0);
     const go = a.o.box[1] - bottom(io, b.o), gu = a.u.box[1] - bottom(iu, b.u);
+    // "space above after <kind>" draws only between direct neighbours (same parent on our page); any other gap is the
+    // element's plain space above (no "(below …)" kind).
     const role0 = roleOf(a.u, iu.rows);
-    add({ ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' }, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
+    // inside one frame region (e.g. the progress bar below its labels) the layout is the frame's own, not a stored gap
+    if (role0.part.startsWith('theme-') && roleOf(b.u, iu.rows).part === role0.part) continue;
+    const sib = (a.u.anc || '') === (b.u.anc || '');
+    add(sib ? { ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' } : role0, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
   }
   if (ms.length) { const { o: r, u: x, t } = ms[0]!; add(roleOf(x!, iu.rows), 'space.first-top', r.box[1] + 'px', x!.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x!.box[1]) > 2 ? null : 'within 2 px', L(x)); }
   // Desktop column side padding: column box to its leftmost / rightmost endpoints (right/left). Top and bottom are not
@@ -245,6 +250,13 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const po = padOf(colRow(io), ms.map(v => v.o)), pu = padOf(colRow(iu), ms.map(v => v.u!));
     const near = po.split('/').length === 2 && pu.split('/').length === 2 && po.split('/').every((n, i) => Math.abs(+n - +pu.split('/')[i]!) <= 2);
     add(PG, 'column.padding-x', po, pu, 'content column', near ? 'within 2 px' : null);
+  }
+  // An answer icon drawn as text (an emoji) is a picture too: its size is its line box (else the image icons of other
+  // cards set every icon's size).
+  for (const [r, x] of matched) {
+    const role = roleOf(x, iu.rows);
+    if (role.el !== 'answer icon/picture' || !EMOJI.test(r.t!)) continue;
+    add(role, 'picture.size', r.box[2] + 'x' + r.box[3], x.box[2] + 'x' + x.box[3], r.t!.slice(0, 30), Math.abs(r.box[2] - x.box[2]) > 2 || Math.abs(r.box[3] - x.box[3]) > 2 ? null : 'within 2 px', L(x));
   }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
   const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
