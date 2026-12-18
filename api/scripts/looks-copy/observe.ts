@@ -42,6 +42,16 @@ function boxOf(rows: InvRow[], r: InvRow, W: number): InvRow | null {
   }
   return best && best.box[3] < 400 && best.box[2] < (W >= 1000 ? 900 : W) ? best : null;
 }
+/** The frame band around a row: our page's innermost frame region; the original's smallest row around it, at most
+ *  120 px tall and at least 90 % as wide as the column (the widest row around it at least half the screen tall). */
+function bandOf(inv: Inv, z: InvRow): InvRow | undefined {
+  const around = inv.rows.filter(x => x !== z && !x.pseudo && x.box[0] <= z.box[0] + 1 && x.box[1] <= z.box[1] + 1 && x.box[0] + x.box[2] >= z.box[0] + z.box[2] - 1 && x.box[1] + x.box[3] >= z.box[1] + z.box[3] - 1);
+  const small = (xs: InvRow[]) => xs.sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
+  const reg = small(around.filter(x => /data-frame-region=/.test(x.da || '') && x.box[3] <= 120));
+  if (reg) return reg;
+  const colW = Math.max(0, ...around.filter(x => x.box[3] >= 0.5 * inv.ih).map(x => x.box[2])) || inv.iw;
+  return small(around.filter(x => x.box[3] <= 120 && x.box[2] >= 0.9 * colW));
+}
 const pageBg = (inv: Inv) => { const big = inv.rows.filter(r => !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5); return big.length ? big[big.length - 1]!.bg : (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg); };
 
 // ---------- where our element is stored: section, part type, part index ----------
@@ -161,11 +171,11 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
         add(rr, 'box.presence', 'no box', 'no box', el, null, L(x));
         // The band still has a place and padding when it draws nothing (a full-width band is no "box" above): the
         // original's band = the smallest full-width row around the element, at most 120 px tall; ours = the region.
-        const band = io.rows.filter(z => !z.pseudo && z.box[2] >= 0.9 * io.iw && z.box[3] <= 120 && z.box[0] <= r.box[0] && z.box[1] <= r.box[1] && z.box[0] + z.box[2] >= r.box[0] + r.box[2] && z.box[1] + z.box[3] >= r.box[1] + r.box[3])
-          .sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
+        const band = bandOf(io, r);
         if (band && reg && !usedBox.has('band:' + rr.key)) {
           usedBox.add('band:' + rr.key);
           add(rr, 'box.padding', band.pad || '0', reg.pad || '0', el, null, L(x));
+          add(rr, 'box.height', band.box[3] + 'px', reg.box[3] + 'px', el, Math.abs(band.box[3] - reg.box[3]) > 2 ? null : 'within 2 px', L(x));
           add(rr, 'band.top', band.box[1] + 'px', reg.box[1] + 'px', el, Math.abs(band.box[1] - reg.box[1]) > 2 ? null : 'within 2 px', L(x));
         }
       }
@@ -321,7 +331,9 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     // X30: an upper endpoint that draws nothing (a plain text line box) ends at its content: its bottom padding is
     // invisible space and belongs to the gap.
     const bottom = (inv: Inv, z: InvRow) => z.box[1] + z.box[3] - (draws(inv, z) ? 0 : Number((z.pad || '0').split('/')[2] ?? 0) || 0);
-    const go = a.o.box[1] - bottom(io, b.o), gu = a.u.box[1] - bottom(iu, b.u);
+    // X42: after an element of a frame band (fixed height), the gap runs from the band's bottom edge
+    const bo = roleOf(b.u, iu.rows).part.startsWith('theme-') ? [bandOf(io, b.o), bandOf(iu, b.u)] : [];
+    const go = a.o.box[1] - (bo[0] && bo[1] ? bo[0].box[1] + bo[0].box[3] : bottom(io, b.o)), gu = a.u.box[1] - (bo[0] && bo[1] ? bo[1].box[1] + bo[1].box[3] : bottom(iu, b.u));
     // X32: space above after <kind> is per preceding drawn kind (S2 draws it by drawn order across wrappers).
     const role0 = roleOf(a.u, iu.rows);
     // inside one frame region (e.g. the progress bar below its labels) the layout is the frame's own, not a stored gap

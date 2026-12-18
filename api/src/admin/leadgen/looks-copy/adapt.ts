@@ -330,7 +330,9 @@ export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>,
   for (const role of Object.keys(theme).sort(cmp)) {
     const t = theme[role]!;
     if (t[PB] === undefined && t[PB + suffix] === undefined) continue;
-    const zero = [false, true].map((desk) => !draws(role, desk));
+    // X42: a fixed height keeps its bottom padding (the content is placed inside it; the gap below runs from its edge)
+    const fixed = (desk: boolean) => { const h = at(role, "size.height", desk); return typeof h === "string" && /px$/.test(h); };
+    const zero = [false, true].map((desk) => !draws(role, desk) && !fixed(desk));
     if (!zero[0] && !zero[1]) continue;
     const was = [at(role, PB, false), at(role, PB, true)];
     const next = [zero[0] ? 0 : was[0], zero[1] ? 0 : was[1]];

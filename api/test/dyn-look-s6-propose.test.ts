@@ -37,6 +37,8 @@
 //  31. (G1 r4) Skip a full-width band that draws nothing (no padding, no place) -> test 17 red.
 //  32. (G1 r4) Let the phone "no box" row own the band fill at desktop too (the measured desktop fill is dropped) -> test 17 red.
 //  33. (G1 r4) Measure the Back-to-first-step gap from the label's right edge (or skip it) -> test 17 red.
+//  34. (X42) Zero the bottom padding of a role with a fixed height -> test 18 red.
+//  35. (X42) Measure the gap after a frame band element from the element, not the band's bottom edge -> test 18 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -527,5 +529,24 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme["progress_row"]).toEqual({
       "box.fill.colour": "#00000000", "box.border.style": "none", "box.shadow.colour": "#00000000", "place.above": 0, "box.fill.colour@desktop": "#FFFFFF",
     });
+  });
+  it("18. X42: a band with a fixed height keeps its bottom padding; the gap below it runs from its bottom edge", () => {
+    const theme: Record<string, Record<string, string | number | boolean>> = {
+      page: { "box.fill.colour": "#FFFFFF" },
+      band: { "box.fill.colour": "#00000000", "size.height": "62px", "box.pad.bottom": 12 },
+      note: { "box.fill.colour": "#00000000", "box.pad.bottom": 8 },
+    };
+    bottomPadToGap(theme as never, "@desktop");
+    expect(theme["band"]!["box.pad.bottom"]).toBe(12);
+    expect(theme["note"]!["box.pad.bottom"]).toBe(0);
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const page = (ours: boolean) => inv([
+      { tag: "div", box: [0, 0, 390, 900], bg: "#FFFFFF" },
+      ours ? { tag: "div", box: [0, 0, 390, 62], lc: "lg-frame-region lg-frame-progress", da: "data-frame-region=progress" } : { tag: "div", box: [0, 0, 390, 62], bg: "#FFFFFF", pad: "14/20/12/20" },
+      { tag: "span", box: [68, 19, 95, 15], t: "Step One", c: "#0F1F3D", fs: "10px", ...(ours && { anc: "lg-progress < lg-frame-region.lg-frame-progress" }) },
+      { tag: "h1", box: [20, 86, 350, 32], t: "Question", da: "data-component-type=QuestionHeadline" },
+    ]);
+    const gap = observePair({ n: "c01", key: "k", inv: page(false) }, { n: "c01", key: "k", inv: page(true) }, 390).filter((x) => x.prop === "space.above" && x.role.startsWith("part-headline"));
+    expect(gap.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline (below progress label) 24px"]);
   });
 });
