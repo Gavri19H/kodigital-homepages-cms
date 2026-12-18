@@ -1519,7 +1519,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, body["look_read_back"] === true);
+  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
@@ -1533,7 +1533,7 @@ async function prepareSectionPatch(c: AdminContext) {
 // old fields cleared (look/write-through.ts → planLookSave). A section no funnel uses, or one any older-engine funnel
 // uses, keeps today's path byte for byte (the classic page draws no look). The engine is read only when the save
 // changes a mapped look control or sends back a field the read-back showed (S2-B4: dropped first, never stored).
-// `resets`: the Studio's part save, made from the read-back record (body look_read_back: true): a shown field it
+// `resets`: the Studio's part save, made from the read-back record (header X-Lg-Look-Read-Back: 1): a shown field it
 // removes is the control put back to its default.
 async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
   resets: boolean): Promise<void> {
