@@ -48,8 +48,13 @@ on:
           - direct
 
 jobs:
+  tests:
+    # Full test suite in 8 parallel shards (LOOKS mission S1-7b); replaces the single `npm test` step.
+    uses: ./.github/workflows/tests-shards.yml
+
   ci:
     name: typecheck + test + verify
+    needs: [tests]
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,9 +78,6 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
-
-      - name: Tests
-        run: npm test
 
       - name: Test rollout propagation
         run: bash scripts/perf/test-rollout-propagation.sh
