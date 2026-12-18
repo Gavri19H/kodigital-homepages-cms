@@ -49,15 +49,26 @@ const LATER = new Set(["box.corners.all", "place.below"]);
 // fixed-height track clips its fill (the fill's space below measures 0).
 const GAP_ROLES = new Set(["headline", "column", "progress_row", "answer_card", "answer_text", "answer_picture"]);
 
+/** X56: the roles that draw a tick (an element names its tick label, RoleElement.tick); state.<state>.tick of any
+ *  other role draws nothing anywhere, so it is no test there (printed once as skipped by design). */
+const drawsTick = (role: RoleDef) => role.elements.some(e => typeof e.tick === "string" && e.tick !== "");
+const tickSkipsPrinted = new Set<string>();
+
 /** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
- *  and every state value of each PHASE_STATES state the role declares; `skipped` = phase states it does not declare
- *  (nothing can reach them on this role, so they are not tests). */
+ *  and every state value of each PHASE_STATES state the role declares (state.<state>.tick only when the role draws a
+ *  tick, X56); `skipped` = phase states it does not declare (nothing can reach them on this role, so they are not
+ *  tests). */
 export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[] } {
   // A value not offered on this role (shape `not_on`, X17) is no look-shape value of it: the panel hides it.
   const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
     lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
   const states = PHASE_STATES.filter(name => role.states?.[name]);
-  const stateKeys = states.flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`));
+  const values = Object.keys(LOOK_SHAPE.states.values).filter(value => value !== "tick" || drawsTick(role));
+  const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`));
+  if (states.length && !drawsTick(role) && !tickSkipsPrinted.has(role.id)) {
+    tickSkipsPrinted.add(role.id);
+    console.log(`check7 skipped by design (${role.id} draws no tick): ${states.map(name => `state.${name}.tick`).join(", ")}`);
+  }
   return { keys: [...base, ...stateKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
 }
 
@@ -114,6 +125,8 @@ function colourRgb(v: LookValue | undefined, el: Measured): string {
   return `the colour ${JSON.stringify(v)}`;
 }
 const px = (v: LookValue | undefined) => `${Number(v ?? 0)}px`;
+/** X56: the ::after content of the element's tick label ("" = the element has no tick label here). */
+const TICK_PROP = "--check7-tick";
 const SIDES = ["top", "right", "bottom", "left"] as const;
 const border = (part: string) => SIDES.map(side => `border-${side}-${part}`);
 const four = (value: string) => [value, value, value, value].join(" ");
@@ -221,7 +234,11 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
   text_colour: one("color", ["#1D3557", "#57351D"], (v, el) => colourRgb(v, el)),
   opacity: one("opacity", [0.83, 0.67], v => String(v)),
   scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
-  tick: one("--lg-look-tick", ["show", "hide", "none"], v => String(v)),
+  // X56: the tick as drawn — the ::after content of the element's tick label (TICK_PROP, read in the page), never the
+  // custom property the sheet also writes. "none" leaves it to the theme field (no expectation of its own).
+  tick: { props: [TICK_PROP], samples: ["show", "hide", "none"],
+    drawn: css => css[TICK_PROP]?.includes("\u2713") ? "✓ drawn" : "no tick",
+    want: (v, el) => !el.css[TICK_PROP] ? undefined : v === "show" ? "✓ drawn" : v === "hide" ? "no tick" : undefined },
   time_ms: one("transition-duration", [120, 160], v => `${Number(v) / 1000}s`),
   curve: one("transition-timing-function", ["ease-in", "linear"], v => Array.isArray(v) ? `cubic-bezier(${v.join(", ")})` : String(v)),
 };
@@ -272,6 +289,7 @@ interface DomWindow {
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
   __check7Revert?: () => void;
+  __check7Screen?: () => void;
 }
 
 interface MeasureArg {
@@ -286,6 +304,8 @@ interface MeasureArg {
   columns: string[];
   /** Measure only this element (data-check7 number + pseudo-element). */
   only?: { n: number; pseudo: string };
+  /** X56: the role's tick labels (RoleElement.tick), each relative to the element it is written right after. */
+  ticks: string[];
   /** X32: how the element drawn right above is found (lookAfterOrder). */
   order: ReturnType<typeof lookAfterOrder>;
 }
@@ -360,6 +380,11 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
     for (const p of arg.props) {
+      if (p === "--check7-tick") {
+        const label = arg.ticks.map(t => doc.querySelector(`[data-check7="${n}"]${t}`)).find(l => l !== null) ?? null;
+        css[p] = label ? w.getComputedStyle(label, "::after").getPropertyValue("content").trim() || "none" : "";
+        continue;
+      }
       const real = X29[p];
       if (!real) { css[p] = cs.getPropertyValue(p).trim(); continue; }
       // No drawn neighbour (or not a column for padding): the stored value is the property itself.
@@ -512,6 +537,27 @@ function statePatterns(role: RoleDef, state: StateName): Map<string, string[]> {
 function inPage<A, R>(page: Page, fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
   return page.evaluate(`((__name) => (${fn.toString()})(${JSON.stringify(arg) ?? "undefined"}))((f) => f)`) as Promise<Awaited<R>>;
 }
+/** X56: in the page, the screen (section) holding element `n` shown and its sibling screens hidden, as the visitor sees
+ *  it on reaching that screen; false when the element is on no hidden screen. Undone by screenBackInPage. */
+function showScreenInPage(n: number): boolean {
+  const w = globalThis as unknown as DomWindow;
+  const screen = w.document.querySelector(`[data-check7="${n}"]`)?.closest("[data-lg-section]") ?? null;
+  if (!screen || !screen.hidden) return false;
+  const undo: (() => void)[] = [];
+  for (const s of w.document.querySelectorAll("[data-lg-section]")) {
+    if (s.parentElement !== screen.parentElement) continue;
+    const was = s.hidden;
+    s.hidden = s !== screen;
+    undo.push(() => { s.hidden = was; });
+  }
+  w.__check7Screen = () => { while (undo.length) undo.pop()!(); };
+  return true;
+}
+const screenBackInPage = () => {
+  const w = globalThis as unknown as DomWindow;
+  w.__check7Screen?.();
+  delete w.__check7Screen;
+};
 const revertInPage = () => {
   const w = globalThis as unknown as DomWindow;
   w.__check7Revert?.();
@@ -534,21 +580,34 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
   for (const name of states) {
     const patterns = statePatterns(role, name);
     let found: Measured | string = `no visible ${role.id} element can be put in the ${name} state here`;
-    for (const el of all.filter(m => m.visible)) {
+    // X56: an element with a tick label first (stable), so the tick can show on the one element put in the state.
+    // On a page whose shown screen has no such element (the visitor page shows its first screen), the first one on a
+    // later screen, with that screen shown as the visitor reaches it.
+    const ticked = (m: Measured) => m.css[TICK_PROP] ? 0 : 1;
+    const shown = all.filter(m => m.visible).sort((a, b) => ticked(a) - ticked(b));
+    const later = arg.ticks.length && !shown.some(m => ticked(m) === 0) ? all.filter(m => !m.visible && ticked(m) === 0).slice(0, 1) : [];
+    for (const el of [...later, ...shown]) {
+      const screen = later.includes(el) && await inPage(page, showScreenInPage, el.n);
+      if (later.includes(el) && !screen) continue;
       if (name === "hover") {
         const point = await inPage(page, pointInPage, el.n);
-        if (!point) continue;
+        if (!point) { if (screen) await inPage(page, screenBackInPage, undefined); continue; }
         await page.mouse.move(point.x, point.y);
       } else {
         const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
-        if (!parts.length) continue;
+        if (!parts.length) { if (screen) await inPage(page, screenBackInPage, undefined); continue; }
         const why = await inPage(page, enterStateInPage, { n: el.n, parts });
-        if (why) { found = `the ${name} state of ${el.sel}: ${why}`; continue; }
+        if (why) {
+          found = `the ${name} state of ${el.sel}: ${why}`;
+          if (screen) await inPage(page, screenBackInPage, undefined);
+          continue;
+        }
       }
       await inPage(page, settleInPage, SETTLE_MS);
       found = (await inPage(page, measureInPage, { ...arg, only: { n: el.n, pseudo: el.pseudo } }))[0] ?? found;
       if (name === "hover") await page.mouse.move(0, 0);
       else await inPage(page, revertInPage, undefined);
+      if (screen) await inPage(page, screenBackInPage, undefined);
       await inPage(page, settleInPage, SETTLE_MS);
       break;
     }
@@ -598,6 +657,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
     gaps: GAP_ROLES.has(role.id),
     order: lookAfterOrder(),
+    ticks: [...new Set(role.elements.flatMap(e => typeof e.tick === "string" && e.tick ? [e.tick] : []))],
   };
 
   await load(page, await draw(null));
