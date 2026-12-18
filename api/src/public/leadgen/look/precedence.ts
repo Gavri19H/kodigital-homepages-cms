@@ -8,7 +8,8 @@
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { effectiveLook, lookSources, type StoredLooks } from "./project";
 import type { Looks, LookScope, LookValues } from "./shape";
-import { partLookRows } from "./write-through";
+import { mergeThemeLooks } from "./css";
+import { partLookRows, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -89,4 +90,32 @@ export function sectionsWithOldLooks<S extends { section: { content_json?: unkno
   };
   const sections = rows(resolved.sections)!, popups = rows(resolved.popups);
   return sections === resolved.sections && popups === resolved.popups ? resolved : { ...resolved, sections, popups };
+}
+
+/** S2 item 5: the stored frame config with each frame look control's old field filled, in memory only, from the
+ *  stored looks (saved theme overlaid by the funnel's own) where the frame holds none of its old fields: the read-back
+ *  of the frame editor (write-through.ts shownField), so every drawer that still reads the old field (e.g. the
+ *  "dyn_sections" progress labels) draws the stored value. Only into a container the frame already has (a frame or a
+ *  progress group is never created). The same value when nothing applies. */
+export function frameConfigWithLooks(frameConfig: unknown, levels: { saved?: Looks; funnel?: Looks },
+  rows: readonly MapRow[] = MAP_ROWS): unknown {
+  if (!levels.saved && !levels.funnel) return frameConfig;
+  let frame: unknown;
+  try { frame = typeof frameConfig === "string" ? JSON.parse(frameConfig) : frameConfig; } catch { return frameConfig; }
+  if (!isObj(frame)) return frameConfig;
+  const looks = mergeThemeLooks(levels.saved, levels.funnel);
+  let out: Obj | undefined;
+  for (const row of rows) {
+    if (row.kind !== "look" || row.role === "" || row.binding?.owner !== "frame") continue;
+    const shown = shownField(row, out ?? frame, looks);
+    const segs = shown?.path.split(".") ?? [];
+    let parent: unknown = out ?? frame;
+    for (const k of segs.slice(0, -1)) parent = isObj(parent) ? parent[k] : undefined;
+    if (!shown || !isObj(parent)) continue;
+    out ??= structuredClone(frame);
+    let at: Obj = out;
+    for (const k of segs.slice(0, -1)) at = at[k] as Obj;
+    at[segs.at(-1)!] = shown.stored;
+  }
+  return out === undefined ? frameConfig : typeof frameConfig === "string" ? JSON.stringify(out) : out;
 }

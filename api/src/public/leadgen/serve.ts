@@ -93,7 +93,7 @@ import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type Looks } from "./look/index";
-import { funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
+import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1298,7 +1298,7 @@ function renderFunnelShell(
   // free on that path: the pin proves css/config/design_tokens bytes
   // unchanged). resolveTokens keeps design.id, so the scope selector is the
   // same string on both paths.
-  const composition = resolveFrameComposition(frameSourceOf(resolved, savedTemplateDefaults), design, themeRecord);
+  let composition = resolveFrameComposition(frameSourceOf(resolved, savedTemplateDefaults), design, themeRecord);
   // A lane's progress style draws with its own packs even before the quote saves settings for it.
   // Built-in styles return no packs, so pages without one render exactly as before.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
@@ -1325,6 +1325,14 @@ function renderFunnelShell(
   // stores the same key (look/precedence.ts; in memory only, looks never pick the engine). Else the same bundle.
   const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
     themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
+  // S2 item 5: on such a page the frame draws each frame look control's stored value through its old field too (in
+  // memory: look/precedence.ts frameConfigWithLooks), for the drawers that read only the old field (the "dyn_sections"
+  // progress labels). Only progress look fields change, so the progress style, packs and design tokens stay as above.
+  const shownFrame = dynamicPage ? frameConfigWithLooks(resolved.funnel.frame_config_json, looks) : resolved.funnel.frame_config_json;
+  if (shownFrame !== resolved.funnel.frame_config_json) {
+    composition = resolveFrameComposition({ ...frameSourceOf(resolved, savedTemplateDefaults), frame_config_json: shownFrame as string },
+      design, themeRecord);
+  }
   const drawn = dynamicPage ? sectionsWithOldLooks(resolved, looks) : resolved;
   const config = drawn === resolved ? plainConfig : buildPublicConfig(drawn, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const pictureEnabled = dynamicPage;
