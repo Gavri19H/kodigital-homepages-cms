@@ -181,6 +181,8 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "text.italic": one("font-style", [true, false], v => v === true ? "italic" : "normal"),
   "text.decoration": one("text-decoration-line", ["underline", "strike"], v => ({ none: "none", underline: "underline", strike: "line-through" })[String(v)] ?? String(v)),
   "text.align": one("text-align", ["right", "center"], v => String(v)),
+  // R7: Chromium reports the smoothing it draws with ("auto" unless a look says "antialiased"; inherited from page).
+  "text.smoothing": one("-webkit-font-smoothing", ["antialiased", "auto"], v => String(v)),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
   "size.height": one("height", ["97px", "83px"], v => String(v)),
