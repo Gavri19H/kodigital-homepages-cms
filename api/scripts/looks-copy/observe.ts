@@ -23,6 +23,8 @@ const lab = (c: readonly number[]) => {
 const dE = (a?: string, b?: string) => { const x = hexRgb(a), y = hexRgb(b); if (!x || !y) return 99; const p = lab(x), q = lab(y); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 const EMOJI = /^[\p{Extended_Pictographic}‍️\s]+$/u;
 const nb = (x?: string) => (!x || /\bnone$/.test(x) || /^0\/0\/0\/0/.test(x)) ? 'none' : x;
+/** r4 B1: the stored border keeps a clear border's width ("2/2/2/2 solid none" takes 2 px and lets a state colour it). */
+const nbw = (x?: string) => (x && /^[\d.]+\/[\d.]+\/[\d.]+\/[\d.]+ (?!none)\S+ none$/.test(x) && !/^0\/0\/0\/0/.test(x) ? x : nb(x));
 const ns = (x?: string) => (!x || x === 'none') ? 'none' : x;
 const shAlpha = (s?: string) => { if (!s || s === 'none') return 0; const m = s.match(/@([0-9.]+)/g); return m ? Math.max(...m.map(x => +x.slice(1))) : 1; };
 const radN = (r?: string) => { if (!r) return 0; const v = px(r.split('/')[0]); return r.includes('%') ? (v >= 50 ? 9999 : v) : v; };
@@ -195,11 +197,25 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     bchk('box.width', bo.box[2] + 'px', bu.box[2] + 'px', Math.abs(bo.box[2] - bu.box[2]) > 2 ? null : 'within 2 px');
     bchk('box.height', bo.box[3] + 'px', bu.box[3] + 'px', Math.abs(bo.box[3] - bu.box[3]) > 2 ? null : 'within 2 px');
     bchk('box.fill', (bo.bg || 'none') + (bo.bgi ? ' ' + bo.bgi.slice(0, 60) : ''), (bu.bg || 'none') + (bu.bgi ? ' ' + bu.bgi.slice(0, 60) : ''), bo.bg && bu.bg && !bo.bgi && !bu.bgi && dE(bo.bg, bu.bg) < 2.3 ? 'colour difference below 2.3 dE' : null);
-    bchk('box.border', nb(bo.b), nb(bu.b), null);
+    bchk('box.border', nbw(bo.b), nbw(bu.b), null);
     const ro = radN(bo.br), ru = radN(bu.br);
     bchk('box.corners', bo.br || '0', bu.br || '0', (ro >= Math.min(bo.box[2], bo.box[3]) / 2 && ru >= Math.min(bu.box[2], bu.box[3]) / 2) ? 'both fully round (e.g. 9999 vs 999 px)' : Math.abs(ro - ru) <= 1 ? 'under 1 px' : null);
     bchk('box.shadow', ns(bo.sh), ns(bu.sh), shAlpha(bo.sh) < 0.05 && shAlpha(bu.sh) < 0.05 ? 'both shadows invisible (alpha < 0.05)' : null);
     bchk('box.padding', bo.pad || '0', bu.pad || '0', null);
+    // r4 B4: an answer card whose words sit in an inner box (a label band) is measured for its own box too
+    const around = (rows: InvRow[], b: InvRow) => rows.filter(z => z !== b && !z.pseudo && decorated(z) && z.box[3] < 400 && z.box[0] <= b.box[0] + 1 && z.box[1] <= b.box[1] + 1
+      && z.box[0] + z.box[2] >= b.box[0] + b.box[2] - 1 && z.box[1] + z.box[3] >= b.box[1] + b.box[3] - 1 && z.box[2] * z.box[3] > b.box[2] * b.box[3]).sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
+    const co = around(io.rows, bo), cu = around(iu.rows, bu), crole = cu && roleOf(cu, iu.rows);
+    if (co && cu && crole && /^answer card/.test(crole.el) && !/^answer card/.test(brole.el) && !usedBox.has('box:' + co.box.join() + cu.box.join())) {
+      usedBox.add('box:' + co.box.join() + cu.box.join());
+      const cchk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(crole, prop, ov, uv, el, noise, L(cu));
+      cchk('box.width', co.box[2] + 'px', cu.box[2] + 'px', Math.abs(co.box[2] - cu.box[2]) > 2 ? null : 'within 2 px');
+      cchk('box.height', co.box[3] + 'px', cu.box[3] + 'px', Math.abs(co.box[3] - cu.box[3]) > 2 ? null : 'within 2 px');
+      cchk('box.fill', co.bg || 'none', cu.bg || 'none', co.bg && cu.bg && dE(co.bg, cu.bg) < 2.3 ? 'colour difference below 2.3 dE' : null);
+      cchk('box.border', nbw(co.b), nbw(cu.b), null);
+      cchk('box.corners', co.br || '0', cu.br || '0', Math.abs(radN(co.br) - radN(cu.br)) <= 1 ? 'under 1 px' : null);
+      cchk('box.shadow', ns(co.sh), ns(cu.sh), shAlpha(co.sh) < 0.05 && shAlpha(cu.sh) < 0.05 ? 'both shadows invisible (alpha < 0.05)' : null);
+    }
     const fp = (inv: Inv, b: InvRow) => inv.rows.filter(z => z.pseudo && z.box.join() === b.box.join()).map(q => `${q.tag.split(':').pop()} ${q.w}x${q.h} ${q.bg || ''} ${nb(q.b) !== 'none' ? q.b : ''} ${q.br || ''}`.replace(/\s+/g, ' ').trim()).join(' + ') || 'none';
     const ans = /(choice|multi|picture-answers|yes-no)/.test(brole.part); const pel = ans ? 'answer tick/circle' : 'decoration';
     add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el, null, L(bu));
@@ -367,11 +383,19 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     add(role, 'picture.size', r.box[2] + 'x' + r.box[3], x.box[2] + 'x' + x.box[3], r.t!.slice(0, 30), Math.abs(r.box[2] - x.box[2]) > 2 || Math.abs(r.box[3] - x.box[3]) > 2 ? null : 'within 2 px', L(x));
   }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
-  const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
+  const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>(); const leftO: InvRow[] = [];
   for (const a of po) {
     const ca = [a.box[0] + a.box[2] / 2, a.box[1] + a.box[3] / 2] as const; let best: InvRow | null = null, bd = 1e9;
     for (const b of pu) { if (usedP.has(b)) continue; const d = Math.hypot(b.box[0] + b.box[2] / 2 - ca[0], b.box[1] + b.box[3] / 2 - ca[1]); if (d < bd) { bd = d; best = b; } }
-    if (!best || bd > 80) { add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag); continue; }
+    if (!best || bd > 80) { leftO.push(a); continue; }
+    pairPic(a, best);
+  }
+  // r4 B5': pictures left unpaired by place (e.g. the whole list sits lower on one page) pair in reading order when both
+  // pages have the same number of them left; else each is named as only on one page
+  const leftU = pu.filter(b => !usedP.has(b)), rd = (p: InvRow, q: InvRow) => p.box[1] - q.box[1] || p.box[0] - q.box[0];
+  if (leftO.length && leftO.length === leftU.length) { leftO.sort(rd); leftU.sort(rd); leftO.forEach((a, i) => pairPic(a, leftU[i]!)); }
+  else for (const a of leftO) add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag);
+  function pairPic(a: InvRow, best: InvRow) {
     usedP.add(best); const role = roleOf(best, iu.rows); const el = (a.src || a.tag) + '↔' + (best.src || best.tag);
     add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px', L(best));
     const ra = radN(a.br), rb = radN(best.br);
@@ -403,7 +427,9 @@ function motionDiff(o: CaptureCard, u: CaptureCard, matched: [InvRow, InvRow][],
   for (const [r, x] of matched) {
     const a = mo[norm(r.t)], b = mu[norm(x.t)]; if (!a && !b) continue;
     const same = a && b && Math.abs(a.start - b.start) <= 150 && Math.abs((a.stop - a.start) - (b.stop - b.start)) <= 200 && Math.abs(a.dy - b.dy) <= 6 && Math.abs(a.dx - b.dx) <= 6 && Math.sign(Math.round(a.dop * 5)) === Math.sign(Math.round(b.dop * 5));
-    add(roleOf(x, iu.rows), 'motion.enter', mdesc(a), mdesc(b), r.t!.slice(0, 30), same ? 'within motion tolerance' : null, locIn(iu, x));
+    // r4 B6: a slide the original shares with 2+ other elements (same distance, same end, no fade) is its list moving as one block
+    const block = (m: Record<string, Move>, e?: Move) => !!e && Math.abs(e.dy) >= 3 && Math.abs(e.dop) < 0.05 && Object.values(m).filter(z => z !== e && Math.abs(z.dy - e.dy) <= 3 && Math.abs(z.stop - e.stop) <= 150 && Math.abs(z.dop) < 0.05).length >= 2;
+    add(roleOf(x, iu.rows), 'motion.enter', (block(mo, a) ? 'moved with its list ' : '') + mdesc(a), (block(mu, b) ? 'moved with its list ' : '') + mdesc(b), r.t!.slice(0, 30), same ? 'within motion tolerance' : null, locIn(iu, x));
   }
 }
 

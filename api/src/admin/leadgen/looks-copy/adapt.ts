@@ -64,10 +64,13 @@ const pxKey = (key: string): Conv => (v) => one(key, px(v), "not a pixel size");
 const colourKey = (key: string): Conv => (v) => one(key, colour(v), "gradient or picture, not one colour");
 function motionIn(v: string): Pairs | string {
   if (v === "no movement") return [["motion.in.type", "none"]];
+  if (v.startsWith("moved with its list ")) return "the list moved as one block (a layout change), not an entrance";
   const m = /^(fade-in |fade-out )?(slide (-?\d+)px )?(sideways -?\d+px )?(\d+)→(\d+)ms$/.exec(v);
   if (!m) return "motion not readable";
   if (m[1] === "fade-out " || m[4]) return "fade-out or sideways entry has no v1 value (CONTRACT §22 X13)";
   const start = Number(m[5]), stop = Number(m[6]);
+  // r4 B6: a slide over 0 ms (between two sampled frames) is the element moved by a layout change, not an entrance
+  if (m[2] && !m[1] && stop === start) return "moved in one jump (a layout change), not an entrance";
   const out: Pairs = [["motion.in.type", m[2] ? "slide" : m[1] ? "fade" : "none"]];
   if (m[2]) out.push(["motion.in.distance", Number(m[3])]);
   out.push(["motion.in.delay_ms", start], ["motion.in.duration_ms", stop - start]);
@@ -137,6 +140,8 @@ export const TABLE: {
     "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
     "state.picked.shadow": { conv: (v) => { if (v === "none") return [["state.picked.shadow", "none"]]; const s = shadow(v); return typeof s === "string" ? s : [["state.picked.shadow", s]]; } },
     "state.picked.text": { conv: colourKey("state.picked.text_colour") },
+    // r4 B3: a picked transform that is a pure scale; no transform stores nothing
+    "state.picked.tf": { conv: (v) => { if (v === "" || v === "none") return []; const m = /^matrix\(([\d.]+), 0, 0, ([\d.]+), 0, 0\)$/.exec(v); return m && m[1] === m[2] ? [["state.picked.scale", Number(m[1])]] : "transform other than a scale"; } },
     "motion.enter": { conv: motionIn },
   },
 };
@@ -396,6 +401,17 @@ export function toV1(
     const d = desk ?? (phone !== undefined && deskW !== undefined && !desktopOnly ? deskTarget(s) : undefined);
     if (phone !== undefined) push({ ...base, value: phone });
     if (d !== undefined && !same(d, phone)) push({ ...base, key: desktopOnly ? base.key : base.key + suffix, value: d });
+  }
+  // r4 B2: any part rule beats a theme rule (S2 css.ts), so a part that stores a base key also stores the theme's state
+  // twin of it (its own measured state value is already a part key when it differs)
+  const TWIN: Record<string, RegExp> = { border_colour: /^box\.border\./, border_width: /^box\.border\./, fill: /^box\.fill\.colour/, shadow: /^box\.shadow\./ };
+  for (const x of [...parts]) {
+    for (const [k, v] of Object.entries(theme[x.role] ?? {})) {
+      const t = /^state\.\w+\.(\w+)(@desktop)?$/.exec(k); const base = t && TWIN[t[1]!];
+      if (!base || !base.test(x.key)) continue;
+      if (!parts.some((y) => y.card === x.card && y.section === x.section && y.partType === x.partType && y.partIndex === x.partIndex && y.role === x.role && y.key === k && y.item === x.item))
+        parts.push({ ...x, key: k, value: v });
+    }
   }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
 

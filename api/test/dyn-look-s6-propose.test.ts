@@ -68,6 +68,14 @@
 //  68. (answer cards r3) Store a card's value that is written differently but draws the same as the theme -> test 27 red.
 //  69. (answer cards r3, S0) A save that clears a part's old style field with no equal look key ('no border' dropped)
 //      -> test 28's after-apply check names box.border.style (planted in the test through the save request).
+//  70. (answer cards r4, B1) A clear border with a width back to "none" -> test 29 red.
+//  71. (answer cards r4, B2) Leave out the state twin of a part's own base key -> test 29 red.
+//  72. (answer cards r4, B2) Give the state twin the part's base value instead of the picked one -> test 29 red.
+//  73. (answer cards r4, B3) List a picked scale again -> test 29 red.
+//  74. (answer cards r4, B4) Measure a card's box only around its words -> test 30 red.
+//  75. (answer cards r4, B5') Leave pictures unpaired when the whole list sits lower on one page -> test 30 red.
+//  76. (answer cards r4, B6) Store a slide measured in 0 ms (a jump) as an entrance -> test 30 red.
+//  77. (answer cards r4, B6) Store a slide the whole list shares (a block shift) as an entrance -> test 30 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -877,5 +885,113 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(await lost(v1)).toEqual([]);
     // planted 69: a save that clears the part's "no border" with no equal look key -> named
     expect(await lost(v1, (b) => b.replace(/"no_border":true,?/g, ""))).toEqual(["lost box.border.style"]);
+  });
+  /** r4: case 28's after-apply check for one part (a copy: case 28 stays as merged). Seeds `node` as section c's only
+   *  part, applies `v1` for real and names part keys not drawn as proposed and part-level values lost. */
+  const afterApply = async (v1: ProposalV1, node: Record<string, unknown>, role: string) => {
+    const db = seed();
+    try {
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [node] }), SEC.c);
+      const src = () => {
+        const n = (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.c) as { content_json: string }).content_json) as { components: Record<string, unknown>[] }).components[0]!;
+        const theme = JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { theme_json: string | null }).theme_json ?? "{}") as { looks?: never };
+        return { node: n["look"] as never, funnelTheme: theme.looks, old: { part: { node: n } }, rows: MAP_ROWS };
+      };
+      const before = effectiveLook(role, src()), from = lookSources(role, src());
+      expect(() => planProposal(v1, { funnelId: FUNNEL })).not.toThrow();
+      const dry = await applyProposal(v1, { funnelId: FUNNEL, admin: ADMIN, dryRun: true, build: lookSaveBuilder, fetch: routerFetch(db), log: () => {} });
+      expect([dry.ok, dry.skipped]).toEqual([true, []]);
+      const res = await applyProposal(v1, { funnelId: FUNNEL, admin: ADMIN, dryRun: false, build: lookSaveBuilder, fetch: routerFetch(db), log: () => {} });
+      expect(res.ok).toBe(true);
+      const after = effectiveLook(role, src());
+      const set = new Map(v1.parts.filter((x) => x.role === role && x.section === SEC.c).map((x) => [x.key, x.value]));
+      return [
+        ...[...set].filter(([k, v]) => JSON.stringify(after[k]) !== JSON.stringify(v)).map(([k]) => `not drawn ${k}`),
+        ...Object.keys(before).filter((k) => !set.has(k) && from[k]?.level === "part" && JSON.stringify(after[k]) !== JSON.stringify(before[k])).map((k) => `lost ${k}`),
+      ];
+    } finally { db.close(); }
+  };
+  const group = {
+    type: "ButtonAnswerGroup", question_id: "q_pick", question_key: "pick", internal_field: "pick_f", answer_type: "enum", required: true,
+    choices: [{ label: "Answer A", value: "a", analytics_id: "pick_a" }, { label: "Answer B", value: "b", analytics_id: "pick_b" }],
+  };
+  const r4shape: LookShape = {
+    ...mini,
+    roles: [...mini.roles, { id: "answer_picture" }],
+    values: {
+      ...mini.values, "size.height": { oneOf: [{ px: [0, 2000] }, { enum: ["auto"] }], stored: '"<n>px" or "auto" (string)' }, "size.min_height": { px: [0, 2000] },
+      "size.width": { oneOf: [{ px: [0, 2000] }, { enum: ["auto", "fill"] }], stored: '"<n>px", "auto" or "fill" (string)' },
+      "box.border.width": { px: [0, 20] }, "box.border.style": { enum: ["none", "solid", "dashed", "dotted"] }, "box.border.colour": "colour",
+    },
+    states: { names: ["picked"], values: { fill: "colour", text_colour: "colour", border_colour: "colour", border_width: { px: [0, 20] }, scale: { num: [0.5, 1.5], step: 0.01 } } },
+    motion: { phases: ["in"], values: { type: { enum: ["none", "fade", "slide", "scale"] }, distance: { px: [-400, 400] }, duration_ms: { int: [0, 5000] }, delay_ms: { int: [0, 10000] } } },
+  } as unknown as LookShape;
+  const atC = { section: SEC.c, partType: "ButtonAnswerGroup", partIndex: 0 };
+  const elsewhere = { section: SEC.a, partType: "QuestionHeadline", partIndex: 0 };
+
+  it("29. a picked look draws on its card: clear borders keep their width, a part's state follows its own base, a picked scale is stored", async () => {
+    // B1: the observer keeps a clear border's width ("2/2/2/2 solid none" is a 2 px border that draws nothing)
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const btn = (b?: string): InvRow[] => ([
+      { tag: "button", box: [20, 150, 350, 68], lc: "lg-btn lg-btn-answer", anc: "lg-answer-group", bg: "#FFFFFF", br: "16px", ...(b ? { b } : {}), t: "Answer A" },
+    ] as InvRow[]).map((r) => ({ ...r, anc: r.anc + " data-component-type=ButtonAnswerGroup" }));
+    const border = observePair({ n: "c01", key: "k", inv: inv(btn("2/2/2/2 solid none")) }, { n: "c01", key: "k", inv: inv(btn()) }, 390).find((x) => x.prop === "box.border");
+    expect(border && `${border.orig} | ${border.ours}`).toBe("2/2/2/2 solid none | none");
+    const card = "part-choice › answer card+text";
+    const m = (c: string, prop: string, orig: string, state?: string) =>
+      row({ origCard: c, oursCard: c, role: card, el: "answer card+text", prop, orig, ...(state ? { state } : {}), ...(c === "c01" ? atC : elsewhere) });
+    const rows: Observation[] = [
+      ...["c02", "c03"].flatMap((c) => [m(c, "box.border", "2/2/2/2 solid #E5EAF0"), m(c, "state.picked.border", "2/2/2/2 solid #0F1F3D", "picked"), m(c, "state.picked.tf", "", "picked")]),
+      // c01: its own (clear) border, the theme's picked border, a picked scale
+      m("c01", "box.border", "2/2/2/2 solid none"), m("c01", "state.picked.border", "2/2/2/2 solid #0F1F3D", "picked"),
+      m("c01", "state.picked.tf", "matrix(1.02, 0, 0, 1.02, 0, 0)", "picked"),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape, cards: ["c01", "c02", "c03"] });
+    expect(v1.parts.filter((x) => x.role === "answer_card").map((x) => `${x.card} ${x.key} ${x.value}`)).toEqual([
+      "c01 box.border.colour #00000000", "c01 box.border.style solid", "c01 box.border.width 2",
+      "c01 state.picked.border_colour #0F1F3D", "c01 state.picked.border_width 2", "c01 state.picked.scale 1.02",
+    ]);
+    expect(v1.unmapped).toEqual([]);
+    expect(await afterApply(v1, group, "answer_card")).toEqual([]);
+  });
+
+  it("30. every answer card's own box is measured; pictures pair in reading order when a list sits lower; a jump is not an entrance", async () => {
+    // B4: a picture card whose words sit in a label band: the card's own box is measured too
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const tile = (orig: boolean): InvRow[] => ([
+      { tag: "button", box: [20, 150, 169, orig ? 180 : 68], lc: orig ? "" : "lg-card", anc: "grid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08", br: "22px" },
+      { tag: "div", box: [22, orig ? 289 : 160, 165, 39], lc: orig ? "" : "lg-card-title", anc: "lg-card < grid", bg: "#0F1F3D", t: "Answer A" },
+    ] as InvRow[]).map((r) => ({ ...r, anc: r.anc + " data-component-type=ImageCardAnswerGrid" }));
+    const obs = observePair({ n: "c01", key: "k", inv: inv(tile(true)) }, { n: "c01", key: "k", inv: inv(tile(false)) }, 390);
+    expect(obs.filter((x) => x.prop === "box.height").map((x) => `${x.role} ${x.orig} | ${x.ours}`)).toEqual([
+      "part-picture-answers › answer text 39px | 39px", "part-picture-answers › answer card 180px | 68px",
+    ]);
+    // B5': the same pictures 110 px lower on our page (the header above is taller) still pair, in reading order
+    const pics = (y: number, ours: boolean): InvRow[] => ([20, 200].map((x) => ({ tag: "img", box: [x, y, 100, 125], lc: ours ? "lg-card-img" : "", anc: "lg-card < grid", src: ours ? "b.png" : "a.webp" })) as InvRow[])
+      .map((r) => ({ ...r, anc: r.anc + " data-component-type=ImageCardAnswerGrid" }));
+    const sizes = observePair({ n: "c01", key: "k", inv: inv(pics(150, false)) }, { n: "c01", key: "k", inv: inv(pics(260, true)) }, 390).filter((x) => /^picture\.(size|only)/.test(x.prop));
+    expect(sizes.map((x) => `${x.prop} ${x.orig} | ${x.ours}`)).toEqual(["picture.size 100x125 | 100x125", "picture.size 100x125 | 100x125"]);
+    // B6: the original's answers all move up 29 px together (the list shifted), ours stay
+    const words = (y: number): InvRow[] => ["Answer A", "Answer B", "Answer C"].map((t, i) => ({ tag: "button", box: [20, y + 80 * i, 350, 68], bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08", t, anc: "lg-answer-group data-component-type=ButtonAnswerGroup" } as InvRow));
+    const shift = ["Answer A", "Answer B", "Answer C"].map((t, i) => ({ lab: `button "${t}"`, first: 900, last: 1000, from: [1, 20, 229 + 80 * i, 350, 68], to: [1, 20, 200 + 80 * i, 350, 68] }));
+    const moves = observePair({ n: "c01", key: "k", inv: inv(words(200)), motion: shift } as never, { n: "c01", key: "k", inv: inv(words(200)) }, 390).filter((x) => x.prop === "motion.enter");
+    expect(moves.map((x) => x.orig)).toEqual(Array(3).fill("moved with its list slide 32px 1000→1000ms"));
+    // B6 (synthetic rows): c01's slide took 0 ms
+    const pic = "part-choice › answer icon/picture";
+    const m = (c: string, width: number, prop: string, orig: string) =>
+      row({ origCard: c, oursCard: c, width, role: pic, el: "answer icon/picture", prop, orig, ...(c === "c01" ? atC : elsewhere) });
+    const rows: Observation[] = [
+      ...["c02", "c03"].flatMap((c) => [390, 1280].flatMap((w) => [m(c, w, "picture.size", "32x32"), m(c, w, "motion.enter", "no movement")])),
+      m("c01", 390, "picture.size", "100x125"), m("c01", 1280, "picture.size", "100x125"), m("c01", 390, "motion.enter", "slide 32px 1000→1000ms"),
+      ...[390, 1280].map((w) => ({ ...m("c01", w, "box.height", "180px"), role: "part-choice › answer card", el: "answer card" })),
+      ...["c02", "c03"].map((c) => ({ ...m(c, 390, "box.height", "68px"), role: "part-choice › answer card", el: "answer card" })),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape, cards: ["c01", "c02", "c03"] });
+    expect(v1.parts.map((x) => `${x.card} ${x.role} ${x.key} ${x.value}`)).toEqual([
+      "c01 answer_card size.height 180px", "c01 answer_card size.min_height 180",
+      "c01 answer_picture size.height 125px", "c01 answer_picture size.min_height 125", "c01 answer_picture size.width 100px",
+    ]);
+    expect(v1.unmapped.map((u) => `${u.prop} ${u.reason}`)).toEqual(["motion.enter moved in one jump (a layout change), not an entrance"]);
+    expect(await afterApply({ ...v1, parts: v1.parts.filter((x) => x.role === "answer_card") }, group, "answer_card")).toEqual([]);
   });
 });
