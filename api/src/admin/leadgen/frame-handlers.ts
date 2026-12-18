@@ -54,6 +54,7 @@ import { mintPublicId } from "../../leadgen/ids";
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { frameLookEdits, writeFrameEdits } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -190,6 +191,8 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
   }
 
+  const themeJson = await frameLooksThrough(c, funnel, raw);
+
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
   // persisted; warnings (§4.4 manual logo, …) persist WITH the save.
   const validation = validateFrameConfig(raw);
@@ -206,20 +209,20 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   // and the bump; the response keeps the normal projection shape with
   // `bumped_variants: 0` so the island flow is unchanged.
   const serialized = JSON.stringify(raw);
-  if (funnel.frame_config_json === serialized) {
+  if (funnel.frame_config_json === serialized && themeJson === undefined) {
     const projection = frameProjection(raw, savedDefaults);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
     return c.json(projection);
   }
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
-  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized })] });
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
 
   await c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET frame_config_json = ?, updated_at = unixepoch() WHERE id = ?",
+    "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch() WHERE id = ?",
   )
-    .bind(serialized, funnel.id)
+    .bind(serialized, themeJson ?? null, funnel.id)
     .run();
   // 03 §3.1: the bump is what makes a frame edit reach visitors.
   const bumped = await refreshFunnelFrame(c, funnel);
@@ -228,6 +231,22 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   projection["bumped_variants"] = bumped;
   return c.json(projection);
+}
+
+// S2-B3b (spec-fix1 R-a; CONTRACT §6 rule 2 "Each value is stored once."; draw-api §3): on a newer-engine funnel an
+// existing frame look control (theme-progress rows, owner "frame") the save changed is stored as the funnel's own new
+// key (theme_json.looks, beside theme_id) through its row, and its frame field is cleared (look/write-through.ts →
+// planLookSave). `raw` (the frame config to save) is changed in place; the answer is theme_json as it is then stored, or
+// undefined (an older-engine funnel, or no mapped look control changed: today's path, byte for byte).
+async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
+  const theme = parsedJsonRecord(funnel.theme_json) ?? {};
+  const edits = frameLookEdits(parsedJsonRecord(funnel.frame_config_json), raw);
+  if (!edits.length || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
+  const through = writeFrameEdits(funnel.public_id, theme, raw, edits);
+  if (!through) return undefined;
+  for (const key of Object.keys(raw)) delete raw[key];
+  Object.assign(raw, through.frame);
+  return JSON.stringify(through.theme);
 }
 
 // ---------------------------------------------------------------------------

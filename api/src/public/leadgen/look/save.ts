@@ -323,7 +323,7 @@ export const planLookSave: (input: LookSaveInput) => LookSavePlan = lookSavePlan
 
 /** `stored` looks with the plan's changes merged per role and key (null removes; an emptied role is removed);
  *  undefined when nothing is left. */
-function mergedLooks(stored: unknown, changes: LookSavePlan["looks"]): Looks | undefined {
+export function mergedLooks(stored: unknown, changes: LookSavePlan["looks"]): Looks | undefined {
   const out: Obj = isObj(stored) ? clone(stored) : {};
   for (const [role, values] of Object.entries(changes) as [string, LookChanges | string | null][]) {
     if (!isObj(values)) { if (values === null) delete out[role]; else out[role] = values; continue; }
