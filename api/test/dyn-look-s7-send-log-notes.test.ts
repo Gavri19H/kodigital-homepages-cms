@@ -187,6 +187,9 @@ describe.skipIf(!hasSqlite)("S7 browser notes (server)", () => {
   let pending: Promise<unknown>[];
 
   beforeEach(async () => {
+    // A fixed clock (S1-11 date scan, X23): every Date.now() below reads the same instant on every run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
     sqlite = createDb();
     bindings = { ...env(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "fixture-only-s7-notes" };
     quote = mintPublicId("quote");
@@ -198,7 +201,7 @@ describe.skipIf(!hasSqlite)("S7 browser notes (server)", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
   });
 
-  afterEach(() => { sqlite.close(); });
+  afterEach(() => { vi.useRealTimers(); sqlite.close(); });
 
   function body(cells: string[], notes: unknown, eventId = "evt-s7-notes"): Fields {
     return {
