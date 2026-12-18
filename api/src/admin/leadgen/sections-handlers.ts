@@ -1190,11 +1190,13 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
   return c.json(await readLooksBack(c, row, await sectionDetailJson(c.env.DB, row)));
 }
 
-// S2-B4 (spec-fix1 R-a): the record the editor opens (GET, and the PATCH replies). On a section every funnel using it runs on the newer engine, each
-// part's mapped look control shows its value from the part's new key (node.look) through its row, where the part
-// keeps none of the control's old fields (look/write-through.ts partReadBack). Never stored: the PATCH drops what comes
-// back unchanged (writeLooksThrough). Any other section, or no part look a control can show, keeps today's reply.
+// S2-B4 (spec-fix1 R-a): the record the editor opens, on request only (?look_view=1: the editor page; the GET and a
+// PATCH reply that asked for it). On a section every funnel using it runs on the newer engine, each part's mapped look
+// control shows its value from the part's new key (node.look) through its row, where the part keeps none of the
+// control's old fields (look/write-through.ts partReadBack). Never stored: the PATCH drops what comes back unchanged
+// (writeLooksThrough). Any other reader, section, or no part look a control can show: today's reply.
 async function readLooksBack(c: AdminContext, row: LeadgenSectionRow, reply: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (c.req.query("look_view") !== "1") return reply;
   const shown = partReadBack(reply["content_json"]);
   return shown === reply["content_json"] || !(await sectionOnNewerEngine(c, row)) ? reply : { ...reply, content_json: shown };
 }
