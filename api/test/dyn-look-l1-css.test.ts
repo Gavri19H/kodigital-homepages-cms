@@ -781,6 +781,47 @@ describe.skipIf(!hasBrowser)("X32: place.above_after follows the drawn order (Ch
     expect(await margins(css(look))).toEqual({ opens: "24px", second: "10px", past_empty_label: "24px", after_label: "10px",
       after_wrapper: "24px", not_first: "10px" });
   }, 60_000);
+  // S0 (X32 condition): a browser without @scope (Safari < 17.4, Chrome < 118) skips every @scope block. With both
+  // sheets drawn (lookCss + lookSideCss) on a page with built-in spacing (margins, flex and grid gaps) and every
+  // @scope block removed, each box sits exactly where it sits when the value is not stored: no overlap, no collapse.
+  it("fallback: without @scope the page draws as if the above_after values were not stored", async () => {
+    const page = `<style>#lg-funnel-root{display:flex;flex-direction:column;row-gap:12px} h1{margin:0 0 16px}
+      .lg-card-grid,.lg-answer-group{display:flex;flex-direction:column;gap:9px} .lg-card{padding:6px}</style>
+      <h1 class="lg-headline" id="h1">a</h1><h1 class="lg-headline" id="h2">b</h1>
+      <div class="lg-card-grid" id="grid">${card("c1")}${card("c2")}</div>
+      <div class="lg-answer-group"><h1 class="lg-headline" id="h3">c</h1><button class="lg-btn lg-btn-answer" data-lg-choice id="b1">x</button></div>
+      <p id="end">end</p>`;
+    const at = ["h1", "h2", "grid", "c1", "c2", "h3", "b1", "end"];
+    const both = (looks: unknown) => css(looks) + lookSideCss(SCOPE, L(looks), BP, { roles });
+    const tops = async (sheet: string) => {
+      browser ??= await chromium.launch();
+      const p = await browser.newPage();
+      try {
+        await p.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">${page}</div></body>`);
+        return await p.evaluate(`Object.fromEntries(${JSON.stringify(at)}.map(id => [id, Math.round(document.getElementById(id).getBoundingClientRect().top)]))`) as Record<string, number>;
+      } finally { await p.close(); }
+    };
+    // Every @scope block cut out, as such a browser drops the at-rule with its block.
+    const dropScope = (sheet: string) => {
+      let out = "", i = 0;
+      for (let at = sheet.indexOf("@scope", i); at >= 0; at = sheet.indexOf("@scope", i)) {
+        let j = sheet.indexOf("{", at);
+        for (let depth = 0; j < sheet.length; j++) if (sheet[j] === "{") depth++; else if (sheet[j] === "}" && --depth === 0) break;
+        out += sheet.slice(i, at);
+        i = j + 1;
+      }
+      return out + sheet.slice(i);
+    };
+    // No place.above here: its own zeroes (X30) would hide a stray above_after zero left outside the @scope blocks.
+    const stored = { headline: { "place.above_after.headline": 7 }, answer_card: { "place.above_after.headline": 24 } };
+    const without = {};
+    const full = both(stored);
+    expect(dropScope(full)).not.toBe(full);
+    const fallback = await tops(dropScope(full));
+    expect(fallback).toEqual(await tops(both(without)));
+    // The full sheets do draw the values (so the fallback is not equal by accident).
+    expect(await tops(full)).not.toEqual(fallback);
+  }, 60_000);
   it("planted: a drawing limited to the element's own row (X29's sibling rule) misses the grid it opens", async () => {
     const sheet = css(look);
     const limited = sheet.replaceAll(" to (:scope *:not(", " to (:scope *,:scope *:not(");

@@ -299,7 +299,9 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
  *  after a shown element of <before>, or after a wrapper that ends with one (its last shown descendant, DOWN levels
  *  at most, never inside a box), past one hidden element at most; the scope is a root and its first shown descendants,
  *  CLIMB levels at most, never past a shown element and never into a box (its inside edge is what is drawn above
- *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). */
+ *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). A
+ *  browser without @scope (Safari < 17.4, Chrome < 118) skips every block, lookSideCss's X32 zeroes too: the element
+ *  keeps the spacing it has without the value (L1 "X32 fallback"). */
 function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>): { at: string; prev: string; r: string } | null {
   const sels = [...new Set((registry.get(before)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector))];
   if (!sels.length) return null;
@@ -529,7 +531,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // ponytail: the gap of a flex or grid box only right between the role's element and this element, as place.above
     // zeroes it (X30); one level up, or after a wrapper ending with it, it stays (2 to 6 KB more per value; after a
     // wrapper it needs a :has inside a :has). Upgrade path: the wider rule when check 7 finds such a gap.
-    zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]);
+    // In an @scope as well (the page root), like every X32 rule: a browser without @scope then draws none of them.
+    inBlock("@scope (:root)", ":where(:scope *)", () => zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]));
     inBlock(s.at, ":where(:scope,:scope *)", () => {
       zero(levels.map(k => `*:has(${path(k, FIRST)})`), ["padding-top", "margin-top"]);
       if (!draws && !above) {
