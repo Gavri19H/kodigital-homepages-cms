@@ -47,10 +47,18 @@
 //  44. (answer cards) Let the locate-only capture overwrite a location a row already has, or complete a section with another section's part -> test 22 red.
 //  48. (answer cards) Skip rows that have a section but no part type (old captures without part-type marks) -> test 22 red.
 //  49. (answer types) Write the other question type's value into the theme (the owner overwritten) -> test 23 red.
-//  50. (answer types) Turn a loser of the SAME question type into part keys -> test 23 red.
+//  50. (answer cards r2) Compare a card with its own role's rule instead of the value the page draws -> tests 23, 25 red.
 //  51. (answer types) Emit the type's keys on a card that is not listed -> test 23 red.
 //  52. (answer types) Give the type value to every card of the type, whatever it measured (a card's own value overwritten) -> test 23 red.
 //  53. (answer types) Leave a part's words on the theme's picked text colour when the part's card has its own -> test 23 red.
+//  54. (answer cards r2) Match "lg-card" as a word (it then also matches lg-card-title) -> test 24 red.
+//  55. (answer cards r2) Treat any other text of an answer part as the answer words (a sub-line) -> test 24 red.
+//  56. (answer cards r2) Take a part key's desktop value from its role's own rule, not the value the page draws -> test 25 red.
+//  57. (answer cards r2) Store a desktop-only difference as a key without @desktop (the phone changes too) -> test 25 red.
+//  58. (answer cards r2) Let a box measured on under half of a v1 role's cards set the theme (one kind's band on every answer's words) -> test 25 red.
+//  59. (answer cards r2) Store an emoji inside an answer button (lg-l2-media) on answer_picture again -> test 24 red.
+//  60. (answer cards r2) Leave a listed card's value to propose's exceptions only (a difference the old build hid stays on the theme value) -> test 25 red.
+//  61. (answer cards r2) Give an element's desktop value from the theme when its part has a desktop value of its own -> test 25 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -58,11 +66,13 @@
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
-import { bottomPadToGap, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
+import { bottomPadToGap, TABLE, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
 import { fillLocations, observePair } from "../scripts/looks-copy/observe";
+import { roleOf } from "../scripts/looks-copy/roles";
+import { ROLE_FILES } from "../src/public/leadgen/look/roles/index";
 import type { Inv, InvRow } from "../scripts/looks-copy/types";
 
 function row(o: Partial<Observation>): Observation {
@@ -644,14 +654,97 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       "c07 answer_card state.picked.text_colour #0F1F3D",
       "c07 answer_text state.picked.text_colour #0F1F3D",
       "c09 answer_card state.picked.fill #AAAAAA",
+      "c10 answer_card state.picked.fill #FFFFFF",
+      "c11 answer_card state.picked.fill #FFFFFF",
       "c12 answer_card state.picked.fill #F0F4F8",
       "c12 Answer B answer_card state.picked.fill #AAAAAA",
     ]);
     expect(v1.unmapped.map((u) => `${u.role} ${u.value} ${u.reason}`)).toEqual([
-      "part-one › answer card+text #FFFFFF answer_card.state.picked.fill is set from another measurement (part-one › answer card state.picked.fill)",
     ]);
     // rules only: unchanged (the other type is listed as today)
     const only = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini, rulesOnly: true });
     expect(only.unmapped.map((u) => `${u.role} ${u.value}`)).toEqual(["part-one › answer card+text #FFFFFF", "part-two › answer card #F0F4F8", "part-two › answer card #0F1F3D"]);
+  });
+  it("24. a value is stored on the role whose drawing selects its element", () => {
+    // S2's role files say which element each role draws; the observer must give an element only a role that draws it
+    const tokens = (s: string) => new Set(s.split(/\s+/).filter(Boolean));
+    const parse = (sel: string) => {
+      const c = sel.replace(/:not\([^)]*\)|\[[^\]]*\]/g, "").split(/\s*>\s*|\s+/).filter(Boolean).map((x) => x.split(".").filter(Boolean));
+      return { el: c[c.length - 1]!, anc: c.slice(0, -1).flat() };
+    };
+    const COMP: Record<string, string> = { "part-choice": "IconCardAnswerGrid", "part-picture-answers": "ImageCardAnswerGrid", "part-multi-select": "MultiChoiceCardGroup" };
+    const ANSWER = ["answer_card", "answer_text", "answer_picture"];
+    const drawnBy = (row: InvRow, part: string) => {
+      const lc = tokens(row.lc ?? ""), anc = tokens(row.anc ?? "");
+      return new Set(ROLE_FILES.filter((r) => r.elements.some((e) => { const q = parse(e.selector); return e.part === part && q.el.every((t) => lc.has(t)) && q.anc.every((t) => anc.has(t)); })).map((r) => r.id));
+    };
+    const storedOn = (row: InvRow) => {
+      const t = TABLE.roles[roleOf(row, [row]).el];
+      return new Set(typeof t === "string" ? [t] : Array.isArray(t) ? t : []);
+    };
+    const rows: [InvRow, string][] = [];
+    for (const r of ROLE_FILES.filter((x) => ANSWER.includes(x.id)))
+      for (const e of r.elements.filter((x) => x.part in COMP)) {
+        const q = parse(e.selector);
+        const comp = q.anc.includes("lg-answer-group") || q.el.includes("lg-tscard-title") ? "ButtonAnswerGroup" : COMP[e.part]!;
+        const text = r.id === "answer_text";
+        rows.push([{ tag: r.id === "answer_picture" ? "img" : "div", box: [0, 0, 100, 40], lc: q.el.join(" "), anc: `${q.anc.join(" ")} data-component-type=${comp}`, ...(r.id === "answer_card" || q.el.includes("lg-btn-answer") ? { bg: "#FFFFFF" } : {}), ...(text ? { t: "Answer A" } : {}) } as InvRow, e.part]);
+      }
+    // a picture answer's title label that draws its own band, and a sub-line under an answer button
+    rows.push([{ tag: "span", box: [0, 0, 100, 38], lc: "lg-card-title", anc: "lg-card lg-card-grid data-component-type=ImageCardAnswerGrid", bg: "#0F1F3D", t: "Answer A" } as InvRow, "part-picture-answers"]);
+    rows.push([{ tag: "span", box: [0, 0, 100, 18], lc: "lg-l2-sub", anc: "lg-btn lg-btn-answer lg-answer-group data-component-type=ButtonAnswerGroup", t: "Step One" } as InvRow, "part-choice"]);
+    // an emoji drawn inside an answer button (no answer_picture selector draws it)
+    rows.push([{ tag: "span", box: [0, 0, 32, 32], lc: "lg-l2-media", anc: "lg-btn lg-btn-answer lg-answer-group data-component-type=ButtonAnswerGroup", t: "★" } as InvRow, "part-choice"]);
+    expect(rows.length).toBeGreaterThan(10);
+    const wrong = rows.flatMap(([row, part]) => [...storedOn(row)].filter((v) => !drawnBy(row, part).has(v)).map((v) => `${row.lc} in ${part} -> ${v}`));
+    expect(wrong).toEqual([]);
+    // every element a role draws is stored on that role (nothing it draws is dropped)
+    const lost = rows.slice(0, -3).filter(([row, part]) => ![...drawnBy(row, part)].some((v) => storedOn(row).has(v))).map(([row, part]) => `${row.lc} in ${part}`);
+    expect(lost).toEqual([]);
+  });
+  it("25. every listed card resolves to the original's value at each width", () => {
+    const at = (c: string) => ({ section: `s-${c}`, partType: "part-demo", partIndex: 0 });
+    const fill = (c: string, role: string, w: number, orig: string) => row({ width: w, origCard: c, oursCard: c, role, el: role.split(" › ")[1], prop: "box.fill", orig, ...at(c) });
+    const rows: Observation[] = [];
+    // two measured roles of ONE question type on one key: the bigger one owns the theme value
+    for (const c of ["c01", "c02", "c03", "c04"]) rows.push(fill(c, "part-a › answer card", 390, "#FFFFFF"), fill(c, "part-a › answer card", 1280, "#FFFFFF"));
+    rows.push(fill("c05", "part-a › answer card+text", 390, "#EEEEEE"), fill("c05", "part-a › answer card+text", 1280, "#FFFFFF")); // phone differs only
+    rows.push(fill("c06", "part-a › answer card+text", 390, "#EEEEEE"), fill("c06", "part-a › answer card+text", 1280, "#EEEEEE")); // both differ
+    rows.push(fill("c07", "part-a › answer card+text", 390, "#FFFFFF"), fill("c07", "part-a › answer card+text", 1280, "#EEEEEE")); // desktop differs only
+    rows.push(fill("c08", "part-a › answer card+text", 390, "#EEEEEE")); // measured on the phone only
+    // the answer words of every card; one kind (c08) draws its words on a band of its own
+    for (const c of ["c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08"]) rows.push({ ...fill(c, "part-a › answer text", 390, "#111111"), prop: "text.colour" });
+    rows.push(fill("c08", "part-b › answer text", 390, "#0F1F3D"));
+    // a card height the old build drew close enough (judged not visible) still differs from the height now stored
+    for (const c of ["c01", "c02", "c03"]) for (const w of [390, 1280]) rows.push({ ...fill(c, "part-a › answer card", w, "68px"), prop: "box.height", ours: "68px" });
+    rows.push({ ...fill("c04", "part-a › answer card", 390, "84px"), prop: "box.height", ours: "86px" });
+    // c05's answers differ from each other on the phone but agree on desktop: each answer keeps the card's desktop value
+    rows.push({ ...fill("c05", "part-a › answer card", 390, "90px"), prop: "box.height", item: "Answer A" }, { ...fill("c05", "part-a › answer card", 390, "95px"), prop: "box.height", item: "Answer B" });
+    rows.push({ ...fill("c05", "part-a › answer card", 1280, "92px"), prop: "box.height", item: "Answer A" }, { ...fill("c05", "part-a › answer card", 1280, "92px"), prop: "box.height", item: "Answer B" });
+    const cards = ["c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08"];
+    const notSeen = { visible: (r: Observation) => r.prop !== "box.height" };
+    const shape: LookShape = { ...mini, values: { ...mini.values, "size.height": { oneOf: [{ px: [0, 2000] }, { enum: ["auto"] }], stored: '"<n>px" or "auto" (string)' } } };
+    const v1 = toV1(propose(rows, notSeen), rows, { funnel: "f-demo", shape, cards });
+    expect(v1.theme["answer_card"]?.["size.height"]).toBe("68px");
+    expect(v1.parts.filter((x) => x.key === "size.height" && x.card === "c04").map((x) => `${x.card} ${x.value}`)).toEqual(["c04 84px"]);
+    const height = (item: string, w: number) => {
+      const p = (k: string, it?: string) => v1.parts.find((x) => x.card === "c05" && x.key === k && x.item === it)?.value;
+      return w > 390 ? p("size.height@desktop", item) ?? p("size.height", item) ?? p("size.height@desktop") ?? p("size.height") ?? v1.theme["answer_card"]?.["size.height"]
+        : p("size.height", item) ?? p("size.height") ?? v1.theme["answer_card"]?.["size.height"];
+    };
+    expect([height("Answer A", 390), height("Answer B", 390), height("Answer A", 1280), height("Answer B", 1280)]).toEqual(["90px", "95px", "92px", "92px"]);
+    expect(v1.theme["answer_text"]).toEqual({ "text.colour": "#111111" });
+    expect(v1.parts.filter((x) => x.role === "answer_text").map((x) => `${x.card} ${x.key} ${x.value}`)).toEqual(["c08 box.fill.colour #0F1F3D"]);
+    const sfx = "@desktop";
+    const drawn = (card: string, w: number) => {
+      const p = (k: string) => v1.parts.find((x) => x.card === card && x.role === "answer_card" && x.key === k)?.value;
+      const t = v1.theme["answer_card"] ?? {};
+      return w > 390 ? p("box.fill.colour" + sfx) ?? p("box.fill.colour") ?? t["box.fill.colour" + sfx] ?? t["box.fill.colour"] : p("box.fill.colour") ?? t["box.fill.colour"];
+    };
+    expect(v1.theme["answer_card"]?.["box.fill.colour"]).toBe("#FFFFFF");
+    expect(rows.filter((r) => r.prop === "box.fill" && (r.role.endsWith("card") || r.role.endsWith("card+text"))).filter((r) => drawn(r.origCard, r.width) !== r.orig).map((r) => `${r.origCard}@${r.width} draws ${drawn(r.origCard, r.width)}, original ${r.orig}`)).toEqual([]);
+    // a width that was not measured keeps what the page draws there
+    expect(drawn("c08", 1280)).toBe("#FFFFFF");
+    expect(v1.unmapped).toEqual([]);
   });
 });

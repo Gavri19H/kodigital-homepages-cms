@@ -61,10 +61,16 @@ export function roleOf(row: InvRow, rows: InvRow[]): Role {
   if (row.pseudo) el = /answer|lg-card|lg-btn-answer/.test(s) || /part-(choice|multi|picture-answers|yes-no)/.test(part) ? 'answer tick/circle' : 'decoration';
   else if (/lg-runtime-notice/.test(lc)) el = 'runtime notice';
   else if (/part-(choice|multi-select|picture-answers|yes-no)/.test(part)) {
-    if (/lg-l2-media|lg-card-icon|lg-card-img/.test(lc) || /^(img|svg)$/.test(row.tag)) el = 'answer icon/picture';
-    else if (/lg-btn-answer|\blg-card\b|lg-tscard\b/.test(lc) && (row.bg || row.b || row.sh || row.br)) el = row.t ? 'answer card+text' : 'answer card';
+    // r2: only the picture classes answer_picture draws; an emoji or picture inside a button (lg-l2-media) has no drawn role
+    if (/(^|\s)(lg-card-icon|lg-card-img|lg-card-img-placeholder)(\s|$)/.test(lc)) el = 'answer icon/picture';
+    else if (/lg-l2-media/.test(lc) || /^(img|svg)$/.test(row.tag)) el = 'answer other picture';
+    // r2: class tokens, not word boundaries ("lg-card" must not match lg-card-title); the elements S2's answer roles draw
+    else if (/(^|\s)(lg-btn-answer|lg-card|lg-tscard)(\s|$)/.test(lc) && (row.bg || row.b || row.sh || row.br)) el = row.t ? 'answer card+text' : 'answer card';
     else if (/lg-label/.test(lc)) el = 'question label';
-    else el = row.t ? 'answer text' : 'answer card';
+    else if (/(^|\s)(lg-btn-answer|lg-card|lg-tscard)(\s|$)/.test(lc)) el = row.t ? 'answer text' : 'answer card';
+    else if (/(^|\s)(lg-card-title|lg-tscard-title)(\s|$)/.test(lc)) el = 'answer text';
+    // any other element of an answer part is drawn by no answer role in v1 (a sub-line: sub_line has no element yet)
+    else el = !row.t ? 'answer other box' : /(^|\s)lg-l2-sub(\s|$)/.test(lc) ? 'answer sub-line' : 'answer other text';
   }
   else if (part === 'part-button') el = row.t ? (row.bg || row.b ? 'button+text' : 'button text') : 'button';
   else if (part === 'part-headline') el = 'headline';

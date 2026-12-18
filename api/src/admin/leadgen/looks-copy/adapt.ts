@@ -210,12 +210,27 @@ export function toV1(
   // X45: a line-height rule covering under half its own rows (its role's values scatter) never owns a key shared with
   // one that agrees (ponytail: line height only; other keys keep "more rows wins" until G2 reviews what it would move)
   const agrees = (r: Rule) => (r.prop !== "text.line-height" || r.covered * 2 >= r.of ? 1 : 0);
-  const typeOf = (role: string) => role.split(" › ")[0];
-  const typed = new Map<Rule, { why: string; v1: string }>(); // rules of a question type that lost a shared key to another type
+  const typed = new Map<Rule, { why: string; v1: string }>(); // rules that lost a shared key: their cards are not drawn by the theme
   const rules = [...p.rules].sort((a, b) => agrees(b) - agrees(a) || b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
+  // r2 (test 7's box rule, counted over the v1 role): a box measured on under half of the cards its v1 role is measured on
+  // is one kind's box (e.g. one question type's answer words drawn on a band): that kind's parts keep it, not the theme
+  const v1Cards = new Map<string, Set<string>>(); // v1 role -> cards it is measured on
+  const measured = new Map<string, Set<string>>(); // "<v1 role>\0<prop>" -> cards where any measured role measured it
+  const add = (m: Map<string, Set<string>>, k: string, v: string) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v);
+  for (const x of obs) {
+    for (const r of new Set([v1Role(elOf(x.role), "box.fill"), v1Role(elOf(x.role), "text.colour")])) if (r) add(v1Cards, r, x.origCard);
+    const v = v1Role(elOf(x.role), x.prop);
+    if (v) add(measured, `${v}\u0000${x.prop}`, x.origCard);
+  }
   for (const r of rules) {
     const c = good(r, "rule");
     if (!c) continue;
+    const seen = measured.get(`${c.role}\u0000${r.prop}`)?.size ?? 0, all = v1Cards.get(c.role)?.size ?? 0;
+    if (/^box\.|^state\.\w+\.(fill|border|shadow)$/.test(r.prop) && seen * 2 < all) {
+      const why = `a box measured on ${seen} of the ${all} cards of ${c.role}: one kind's box, not the theme's`;
+      if (!o.rulesOnly) typed.set(r, { why, v1: c.role }); else miss(r, "rule", why, c.role);
+      continue;
+    }
     for (const [k, v] of c.pairs) {
       const key = r.width === "desktop" || c.desktop ? k + suffix : k;
       const t = (theme[c.role] ??= {});
@@ -226,10 +241,11 @@ export function toV1(
       // (a band's "no box" and its measured box at another width are one element: not two owners)
       const presence = owner !== undefined && owner.startsWith(r.role + " ") && [owner.slice(r.role.length + 1), r.prop].includes("box.presence") && !(key in t);
       if (owner !== undefined && owner !== `${r.role} ${r.prop}` && !presence) {
-        // X56: another question type keeps the theme key; this type's own value becomes "different here" on its parts
+        // r2: another measured role keeps the theme key (any question type); the cards whose own value the page then does
+        // not draw get it as "different here" on their parts
         const why = `${c.role}.${k} is set from another measurement (${owner})`;
         if (same(t[key] ?? t[k], v)) { /* the same value: nothing to store */ }
-        else if (!o.rulesOnly && typeOf(owner) !== typeOf(r.role)) typed.set(r, { why, v1: c.role });
+        else if (!o.rulesOnly) typed.set(r, { why, v1: c.role });
         else miss(r, "rule", why, c.role);
       }
       else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
@@ -266,7 +282,7 @@ export function toV1(
   };
   const slots = new Map<string, Slot>();
   const exceptions = o.rulesOnly ? [] : p.exceptions.filter((e) => !o.cards || o.cards.includes(e.card));
-  // X56: a type rule joins as a card exception on each listed card where its rows measured its value; an element that
+  // X56/r2: a losing rule joins as a card exception on each listed card where its rows measured its value; an element that
   // measured another value keeps its own (element-level) exception, and a card whose own value differs never matches
   const own = new Set<string>();
   const fromType = new Map<Exception, Rule>();
@@ -283,6 +299,40 @@ export function toV1(
       exceptions.push(e);
       fromType.set(e, r);
     }
+  // r2 (E2): every measured value of a listed card is compared with what the page then draws at its width (the theme);
+  // a value off by more than the measurement's 2 px becomes "different here", also where the old captures judged the
+  // difference invisible (the stored value, not the old build, now decides what is drawn)
+  if (!o.rulesOnly && o.cards) {
+    const near = (a: LookValue | undefined, b: LookValue) => {
+      const n = (v: LookValue | undefined) => (typeof v === "number" ? v : typeof v === "string" && /^-?[\d.]+px$/.test(v) ? parseFloat(v) : NaN);
+      return Number.isNaN(n(b)) ? same(a, b) : Math.abs(n(a) - n(b)) <= 2;
+    };
+    const done = new Set(exceptions.map((e) => [e.card, e.width, e.role, e.prop].join("\u0000")));
+    const groups = new Map<string, { e: Exception; rows: Observation[]; off: Observation[] }>();
+    for (const x of obs) {
+      if (!o.cards.includes(x.origCard) || (x.width !== phoneW && x.width !== deskW)) continue;
+      const kind = x.prop === "space.above" ? BELOW.exec(x.role)?.[1] : undefined;
+      const role = x.role.replace(BELOW, ""), prop = kind ? AFTER + kind : x.prop;
+      const id = [x.origCard, x.width, role, prop].join("\u0000");
+      if (done.has(id)) continue;
+      const c = convert(role, prop, x.orig, shape);
+      if (typeof c === "string" || (c.desktop && x.width !== deskW)) continue;
+      const g = groups.get(id) ?? groups.set(id, { e: { card: x.origCard, width: x.width, role, prop, value: x.orig }, rows: [], off: [] }).get(id)!;
+      g.rows.push(x);
+      const t = theme[c.role] ?? {};
+      if (c.pairs.some(([k, v]) => !near(x.width === deskW ? t[k + suffix] ?? t[k] : t[k], v))) g.off.push(x);
+    }
+    for (const { e, rows: rs, off } of groups.values()) {
+      if (!off.length) continue;
+      // all the card's elements agree -> one card-level exception; else one per (element, value) off the drawn value
+      if (rs.every((x) => x.orig === e.value)) { exceptions.push(e); continue; }
+      const seen = new Set<string>();
+      for (const x of off) {
+        const item = x.item ?? x.el, k = `${item}\u0000${x.orig}`;
+        if (!seen.has(k)) { seen.add(k); exceptions.push({ ...e, value: x.orig, item }); }
+      }
+    }
+  }
   const unplaced = new Set<Rule>(); // a type value placed on no part stays listed as today
   exceptions.sort((a, b) => a.width - b.width || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.card, b.card) || cmp(a.item ?? "", b.item ?? ""));
   for (const e of exceptions) {
@@ -310,12 +360,12 @@ export function toV1(
         else s[slot] = v;
       }
   }
-  /** What the theme gives this part on desktop: the desktop rule, else the "all" rule. */
+  /** r2: what the page draws for this part (or element) on desktop when it has no desktop value of its own: the part's
+   *  desktop value for an element, else the theme's key@desktop, else its key (not the measured role's own rule). */
   const deskTarget = (s: Slot): LookValue | undefined => {
-    const r = p.rules.find((x) => x.role === s.src.role && x.prop === s.src.prop && x.width === "desktop") ??
-      p.rules.find((x) => x.role === s.src.role && x.prop === s.src.prop && x.width === "all");
-    const c = r && convert(r.role, r.prop, r.value, shape);
-    return c && typeof c !== "string" ? c.pairs.find(([k]) => k === s.base.key)?.[1] : undefined;
+    // an element's own value on a part: on desktop the page draws the part's desktop value first, then the theme's
+    const card = s.base.item === undefined ? undefined : slots.get([s.base.section, s.base.partType, s.base.partIndex, s.base.role, s.base.key, ""].join("\u0000"));
+    return card?.desk ?? theme[s.base.role]?.[s.base.key + suffix] ?? theme[s.base.role]?.[s.base.key];
   };
   const parts: PartLook[] = [];
   const push = (x: PartLook) => {

@@ -363,7 +363,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   // cards set every icon's size).
   for (const [r, x] of matched) {
     const role = roleOf(x, iu.rows);
-    if (role.el !== 'answer icon/picture' || !EMOJI.test(r.t!)) continue;
+    if (!/^answer (icon\/picture|other picture)$/.test(role.el) || !EMOJI.test(r.t!)) continue;
     add(role, 'picture.size', r.box[2] + 'x' + r.box[3], x.box[2] + 'x' + x.box[3], r.t!.slice(0, 30), Math.abs(r.box[2] - x.box[2]) > 2 || Math.abs(r.box[3] - x.box[3]) > 2 ? null : 'within 2 px', L(x));
   }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
