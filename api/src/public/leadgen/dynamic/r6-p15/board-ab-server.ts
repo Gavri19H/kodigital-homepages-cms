@@ -1,6 +1,8 @@
 import type { Context } from "hono";
 import type { Env } from "../../../../env";
+import type { LeadgenFunnelVariantRow } from "../../../../admin/leadgen/db-types";
 import { themeRecordExists } from "../../designs/theme-store";
+import { engineSwitchRefusal, rowAfterSave } from "../../look/engine-guard";
 import { registerDynAdminRoute } from "../registry";
 import { AB_KINDS, type AbKind } from "./board-ab-model";
 
@@ -140,6 +142,20 @@ async function patchAb(c: Admin) {
     }
   }
   if (assignments.length) {
+    // Fix round 2 (fix1d R-h, CONTRACT §6 rule 4): a version theme or page frame change that would switch the funnel's
+    // engine is refused, as through PUT /variants/:id.
+    const row = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE id=?").bind(b.id).first<LeadgenFunnelVariantRow>();
+    if (row) {
+      let overrides: Record<string, unknown> = {};
+      try { overrides = JSON.parse(row.frame_overrides_json || "{}") as Record<string, unknown>; } catch { /* stored text kept below */ }
+      if (setTheme && changes.theme_id === null) delete overrides.theme_id;
+      else if (setTheme) overrides.theme_id = changes.theme_id;
+      const refused = await engineSwitchRefusal(c.env, { variants: [rowAfterSave(row, {
+        ...(setTheme && { frame_overrides_json: Object.keys(overrides).length ? JSON.stringify(overrides) : null }),
+        ...(setFrame && { frame_template_id: changes.frame_template_id }),
+      })] });
+      if (refused) return c.json(refused, 409);
+    }
     const write = await c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET ${assignments.join(", ")}, content_version=content_version+1
       WHERE id=? AND content_version=? AND ${stillCurrent}`).bind(...args, b.id, b.content_version, ...expected).run();
     if (!write.meta.changes) return conflict(c);

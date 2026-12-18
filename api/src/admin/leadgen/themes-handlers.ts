@@ -752,6 +752,10 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const existing = await readThemeRecords(c.env.CACHE);
   const id = mintThemeId(value.name, new Set(Object.keys(existing)));
   const record: ThemeRecord = { id, ...value };
+  // Fix round 2 (fix1d R-h, CONTRACT §6 rule 4): imported funnels may already name this id, so a new record that would
+  // switch one of their engines is refused, as through PATCH /themes/:id.
+  const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
+  if (refused) return c.json(refused, 409);
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
   // A missing KV record may already have references in imported funnels.
