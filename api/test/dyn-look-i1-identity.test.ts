@@ -6,7 +6,7 @@
 // One test per corpus item, titled with its id_sha256: the mission gate (tools/gate.sh step 8) requires the failing tests
 // to be exactly the items listed in i1-expected, and no test may be skipped.
 // Env: LOOKS_CORPUS (S1's export; default <mission>/local/prodsnap), LOOKS_I1_EXPECTED (intended changes, default
-// <mission>/interface/i1-expected), LOOKS_I1_DIGEST=1 (adds the per-merge computed-style digest at 390 and 1280).
+// <mission>/interface/i1-expected), LOOKS_I1_DIGEST=1 (adds the per-merge computed-style digest at 390 and 1280; X58: per item, listed items reported).
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,13 +29,32 @@ const want = new Map(fixture.items.map(item => [item.id_sha256, item]));
 // Every element's box and full computed style, animations held at their start (page text: no DOM types in tsconfig).
 const STYLE_DUMP = `(() => {
   for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = 0; }
-  return Array.from(document.querySelectorAll("body, body *"), element => {
+  return JSON.stringify(Array.from(document.querySelectorAll("body, body *"), element => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
-    return element.tagName + " " + [box.x, box.y, box.width, box.height].map(Math.round).join(",") + " " +
-      Array.from(style, property => style.getPropertyValue(property)).join(";");
-  }).join("\\n");
+    const name = element.tagName + (element.id ? "#" + element.id : "") +
+      Array.from(element.classList).slice(0, 2).map(c => "." + c).join("");
+    return [name + "\\t" + [box.x, box.y, box.width, box.height].map(Math.round).join(","),
+      Array.from(style, property => property + ":" + style.getPropertyValue(property))];
+  }));
 })()`;
+type StyleDump = [string, string[]][];
+
+/** X58: the first difference between two style dumps, naming the element (index, tag, id, classes) and the property;
+ *  null when they are equal. */
+export function digestDiff(was: StyleDump, now: StyleDump): string | null {
+  const n = Math.min(was.length, now.length);
+  for (let i = 0; i < n; i++) {
+    const [[headA, a], [headB, b]] = [was[i]!, now[i]!];
+    const [nameA, boxA] = headA.split("\t"), [nameB, boxB] = headB.split("\t");
+    if (nameA !== nameB) return `element ${i}: ${nameA} -> ${nameB}`;
+    if (boxA !== boxB) return `element ${i} ${nameA}: box ${boxA} -> ${boxB}`;
+    const k = Math.max(a.length, b.length);
+    for (let j = 0; j < k; j++) if (a[j] !== b[j]) return `element ${i} ${nameA}: ${a[j] ?? "(none)"} -> ${b[j] ?? "(none)"}`;
+  }
+  return was.length === now.length ? null
+    : `element count ${was.length} -> ${now.length} (${was.length > now.length ? `gone: element ${n} ${was[n]![0].split("\t")[0]}` : `new: element ${n} ${now[n]![0].split("\t")[0]}`})`;
+}
 
 /** Intended changes (draw-api.md §9, gate.sh step 8): id_sha256 → the file (contract item) listing it, plus problems. */
 function readExpected(dir: string): { ids: Map<string, string>; problems: string[] } {
@@ -179,39 +198,69 @@ if (!CORPUS) {
     });
   });
 
+  // X58 (S0): the digest compares per item. An item listed in i1-expected is reported with its first difference, not
+  // compared; every other item must equal BASE at both widths, and a failure names the item, the element and the property.
+  const withPage = async <T>(run: (dumpOf: (out: string, width: number) => Promise<StyleDump>) => Promise<T>): Promise<T> => {
+    if (!existsSync(chromium.executablePath())) throw new Error("LOOKS_I1_DIGEST=1 but Playwright's Chromium is not installed");
+    const browser = await chromium.launch();
+    try {
+      // Server drawing only: no script runs and nothing loads, the same for both sides.
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      await context.route("**/*", route => route.abort());
+      const page = await context.newPage();
+      return await run(async (out, width) => {
+        // The admin places answer JSON: the stylesheet, the drawn screen for the width, and the events (scripts, styles).
+        const reply = out.startsWith("{") ? (JSON.parse(out) as { preview: Record<string, string> }).preview : null;
+        const html = reply ? `<style>${reply.css}</style>${width >= 768 ? reply.desktop : reply.mobile}${reply.events_html}` : out;
+        await page.setViewportSize({ width, height: 900 });
+        await page.setContent(html, { waitUntil: "domcontentloaded" });
+        return JSON.parse(await page.evaluate(STYLE_DUMP) as string) as StyleDump;
+      });
+    } finally { await browser.close(); }
+  };
+  type Pair = { item: Item; was: string; now: string };
+  const compare = async (dumpOf: (out: string, width: number) => Promise<StyleDump>, pairs: Pair[], listed: ReadonlySet<string>) => {
+    const failures: string[] = [], reported: string[] = [];
+    let ok = 0;
+    for (const { item, was, now } of pairs) {
+      for (const width of WIDTHS) {
+        const diff = digestDiff(await dumpOf(was, width), await dumpOf(now, width));
+        const line = `${item.place} ${item.id_sha256.slice(0, 12)} at ${width}: ${diff ?? "same"}`;
+        if (listed.has(item.id_sha256)) reported.push(line);
+        else if (diff === null) ok++;
+        else failures.push(line);
+      }
+    }
+    return { failures, reported, ok };
+  };
+
   // The heavy per-merge part, registered only when asked for (no skipped test otherwise).
   if (DIGEST) {
     it("the computed-style digest at 390 and 1280 matches BASE's (Chromium)", async () => {
-      if (!existsSync(chromium.executablePath())) throw new Error("LOOKS_I1_DIGEST=1 but Playwright's Chromium is not installed");
       const begun = performance.now();
       const base: Side = { look: (await renderers()).base, admin: (await adminRenderers()).base };
-      const browser = await chromium.launch();
-      try {
-        // Server drawing only: no script runs and nothing loads, the same for both sides.
-        const context = await browser.newContext({ javaScriptEnabled: false });
-        await context.route("**/*", route => route.abort());
-        const page = await context.newPage();
-        const digest = async (out: string, width: number) => {
-          // The admin places answer JSON: the stylesheet, the drawn screen for the width, and the events (scripts, styles).
-          const reply = out.startsWith("{") ? (JSON.parse(out) as { preview: Record<string, string> }).preview : null;
-          const html = reply ? `<style>${reply.css}</style>${width >= 768 ? reply.desktop : reply.mobile}${reply.events_html}` : out;
-          await page.setViewportSize({ width, height: 900 });
-          await page.setContent(html, { waitUntil: "domcontentloaded" });
-          return sha256(await page.evaluate(STYLE_DUMP) as string);
-        };
-        const failures: string[] = [];
-        let ok = 0;
-        for (const item of items.values()) {
-          const [was, now] = [await draw(corpus!, base, item), await draw(corpus!, today, item)];
-          for (const width of WIDTHS) {
-            if (await digest(was, width) === await digest(now, width)) ok++;
-            else failures.push(`${item.place} ${item.id_sha256.slice(0, 12)} at ${width}`);
-          }
-        }
-        console.info(`I1 digest ${ok}/${items.size * WIDTHS.length}, ${Math.round(performance.now() - begun)} ms`);
+      const listed = new Set(readExpected(EXPECTED).ids.keys());
+      const pairs: Pair[] = [];
+      for (const item of items.values()) pairs.push({ item, was: await draw(corpus!, base, item), now: await draw(corpus!, today, item) });
+      const { failures, reported, ok } = await withPage(dumpOf => compare(dumpOf, pairs, listed));
+      for (const line of reported) console.info(`I1 digest listed (reported, not compared): ${line}`);
+      console.info(`I1 digest ${ok}/${items.size * WIDTHS.length - reported.length} unlisted equal, ${reported.length} listed reported, `
+        + `${Math.round(performance.now() - begun)} ms`);
         expect(failures).toEqual([]);
-      } finally { await browser.close(); }
     }, 1_800_000);
+
+    it("planted (X58): a style change on an unlisted item fails the digest naming the element and property; listed, it is reported", async () => {
+      const base: Side = { look: (await renderers()).base, admin: (await adminRenderers()).base };
+      const item = [...items.values()].find(candidate => candidate.place === "page")!;
+      const was = await draw(corpus!, base, item);
+      const now = was.includes("</head>") ? was.replace("</head>", "<style>body{opacity:0.99}</style></head>") : `<style>body{opacity:0.99}</style>${was}`;
+      const unlisted = await withPage(dumpOf => compare(dumpOf, [{ item, was, now }], new Set()));
+      expect(unlisted.failures).toHaveLength(WIDTHS.length);
+      for (const line of unlisted.failures) expect(line).toMatch(/: element 0 BODY[^:]*: opacity:1 -> opacity:0\.99$/);
+      const listedRun = await withPage(dumpOf => compare(dumpOf, [{ item, was, now }], new Set([item.id_sha256])));
+      expect(listedRun.failures).toEqual([]);
+      expect(listedRun.reported).toHaveLength(WIDTHS.length);
+    }, 600_000);
   }
 
   // Green = I1 catches the planted violation. A small subset (≤ 10 items) keeps these fast.
