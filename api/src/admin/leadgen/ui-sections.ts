@@ -471,6 +471,12 @@ const EMPTY_SUMMARY: MappingSummary = {
 // v2.5 §5.2: a NEW Section (null) seeds the BOUND QuestionHeadline +
 // Subheadline pair — the blob and the SSR view use the SAME seed so the
 // island model matches the served canvas.
+// S2-B4: a read-back view (?look_view=1) carries the stored record's revision; the editor's If-Match must be that one.
+const lookViewRevision = (s: SectionDetail): string | undefined => {
+  const tag = (s as { look_view_revision?: unknown }).look_view_revision;
+  return typeof tag === "string" ? tag : undefined;
+};
+
 function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolean, revision?: string): string {
   const contentJson =
     section === null
@@ -683,7 +689,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
   ${studio}
-  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? await sectionRevision(s) : undefined)}</script>
+  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? lookViewRevision(s) ?? await sectionRevision(s) : undefined)}</script>
 </div>`;
   // FULL-FO (C-28): the flag-on Studio's Section library screen runs the Sections list page's own code (shared module):
   // its "Copy into a funnel" dialog, row actions and analytics. The flag-off Studio is unchanged.
