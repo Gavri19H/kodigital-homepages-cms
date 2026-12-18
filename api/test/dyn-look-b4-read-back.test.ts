@@ -5,7 +5,11 @@
 // whose forward reading (project.ts oldFieldOf) is a valid look: stored as the new key only, the view shows the control
 // that value; sent back unchanged → nothing to write and the stored record back byte for byte; the field left out →
 // a reset (null) only when the save says it was made from the view.
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import admin from "../src/admin/router";
+import { createDb, env, page } from "./helpers/x06-a2-sqlite";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
@@ -85,4 +89,31 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
       expect(JSON.stringify(frame)).toBe(stored);
     });
   }
+
+  // Planted (S2 lead, item 4): the editor opens the read-back view, and its first save must not be refused as "changed
+  // by someone else": the page's revision (If-Match) is the stored record's, never the view's.
+  it("planted: reopen a newer-engine part shown from its new key, then save: not 412, the part stored unchanged", async () => {
+    const db = createDb() as ReturnType<typeof createDb> & { exec(sql: string): void };
+    try {
+      db.exec(snapshotToSql(fileURLToPath(new URL("./fixtures/prod-config-fixture/", import.meta.url))));
+      const row = db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE id = 84").get() as { public_id: string; content_json: string };
+      const content = JSON.parse(row.content_json) as { components: Obj[] };
+      const node = content.components.find(n => n.internal_field)!;
+      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node.type as string, "part"))!;
+      node.look = { [shown.role]: newKeysOf(shown, node.type as string, "part")! };
+      const stored = JSON.stringify(content);
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 84").run(stored);
+      const html = await page(db, `/admin/leadgen/sections/${row.public_id}/edit?inspector=2`);
+      const blob = JSON.parse(/<script type="application\/json" id="lg-section-data">([\s\S]*?)<\/script>/.exec(html)![1]!
+        .replace(/\\u003c/g, "<")) as { content: unknown; revision: string };
+      expect(JSON.stringify(blob.content), "the editor opened the read-back view").not.toBe(stored);
+      const res = await admin.request(`/api/admin/leadgen/sections/${row.public_id}`, { method: "PATCH",
+        headers: { "content-type": "application/json", "If-Match": blob.revision, "X-Lg-Look-Read-Back": "1" },
+        body: JSON.stringify({ content_json: blob.content }) }, env(db));
+      expect(res.status).toBe(200);
+      expect((db.prepare("SELECT content_json FROM leadgen_sections WHERE id = 84").get() as { content_json: string }).content_json).toBe(stored);
+    } finally {
+      db.close();
+    }
+  });
 });

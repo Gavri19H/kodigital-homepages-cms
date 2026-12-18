@@ -1198,7 +1198,9 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
 async function readLooksBack(c: AdminContext, row: LeadgenSectionRow, reply: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (c.req.query("look_view") !== "1") return reply;
   const shown = partReadBack(reply["content_json"]);
-  return shown === reply["content_json"] || !(await sectionOnNewerEngine(c, row)) ? reply : { ...reply, content_json: shown };
+  if (shown === reply["content_json"] || !(await sectionOnNewerEngine(c, row))) return reply;
+  // The revision is always the stored record's (the PATCH guard compares the stored row), never the view's.
+  return { ...reply, content_json: shown, look_view_revision: await sectionRevision(sectionRowToApi(row)) };
 }
 
 // ---------------------------------------------------------------------------
