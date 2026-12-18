@@ -113,7 +113,7 @@ import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFi
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
-import { funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
+import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -2436,16 +2436,27 @@ async function resolveSectionPreviewFrame(
   // above. Same resolved row (previewSavedTemplateDefaults, computed once
   // above) threaded through, exactly like resolver.ts's live serve and
   // quotes-handlers.ts's activation preview: one truth on every surface.
-  const composition = resolveFrameComposition(
-    {
-      frame_config_json: funnel.frame_config_json,
-      theme_json: effectiveThemeJson,
-      frame_overrides_json: variant?.frame_overrides_json ?? null,
-      saved_template_defaults: previewSavedTemplateDefaults,
-    },
-    design,
-    naturalThemeRecord,
-  );
+  const frameSource = {
+    frame_config_json: funnel.frame_config_json,
+    theme_json: effectiveThemeJson,
+    frame_overrides_json: variant?.frame_overrides_json ?? null,
+    saved_template_defaults: previewSavedTemplateDefaults,
+  };
+  let composition = resolveFrameComposition(frameSource, design, naturalThemeRecord);
+  // S2-B2: the frame's old fields at funnel precedence where the saved theme stores the key (look/precedence.ts).
+  const funnelLooks = funnelLooksWithOldFields(funnelLooksOf(effectiveThemeJson), naturalThemeRecord?.looks, effectiveThemeJson,
+    funnel.frame_config_json);
+  const liveConfig = live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
+  // S2 item 5 (serve.ts renderFunnelShell): on a newer-engine funnel the frame draws each frame look control's stored
+  // value through its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only).
+  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  if (decideEngine({ config: liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig), themeDyn: naturalThemeRecord?.dyn,
+    framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) }) === "dyn") {
+    const shownFrame = frameConfigWithLooks(funnel.frame_config_json, { saved: naturalThemeRecord?.looks, funnel: funnelLooks });
+    if (shownFrame !== funnel.frame_config_json) {
+      composition = resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame as string }, design, naturalThemeRecord);
+    }
+  }
   return {
     kind: "ok",
     frame: {
@@ -2457,10 +2468,8 @@ async function resolveSectionPreviewFrame(
       progressCounter,
       themeRecord: naturalThemeRecord,
       funnelDyn: funnelOwnDyn(effectiveThemeJson),
-      // S2-B2: the frame's old fields at funnel precedence where the saved theme stores the key (look/precedence.ts).
-      funnelLooks: funnelLooksWithOldFields(funnelLooksOf(effectiveThemeJson), naturalThemeRecord?.looks, effectiveThemeJson,
-        funnel.frame_config_json),
-      liveConfig: live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign),
+      funnelLooks,
+      liveConfig,
       engineMarker: readEngineMarker(funnel.theme_json),
       composition,
       design,

@@ -7,7 +7,12 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m
 import { lookAttrs } from "../src/public/leadgen/look/css";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
-import { contentJsonWithOldLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
+import { contentJsonWithOldLooks, frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
+import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
+import { resolveFrameComposition } from "../src/public/leadgen/serve";
+import { frameLookEdits, writeFrameEdits } from "../src/public/leadgen/look/write-through";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
 import type { LookValues } from "../src/public/leadgen/look/shape";
 
@@ -94,4 +99,29 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       expect(funnelLooksWithOldFields(stored, saved, "{}", JSON.stringify(frame))).toBe(stored);
     });
   }
+
+  // S2 item 5, planted: a progress label colour stored only as a look (the old field empty, as a frame save on a
+  // newer-engine funnel leaves it) still reaches the "dyn_sections" label drawer, which reads only the old field.
+  it("planted: progress label colours stored as looks still colour the dyn_sections step labels", () => {
+    const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
+      label_upcoming: "own_7a90ab" } };
+    const through = writeFrameEdits("lgf_x", {}, authored, frameLookEdits({}, authored, undefined))!;
+    expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections" } });
+    const stored = JSON.stringify(through.frame);
+    expect(frameConfigWithLooks(stored, {})).toBe(stored);
+    const drawn = (frame: unknown) => {
+      const design = getFunnelDesign(null);
+      const composition = resolveFrameComposition({ frame_config_json: frame as string, theme_json: null,
+        frame_overrides_json: null, saved_template_defaults: null }, design, null)!;
+      const html = renderQuoteFrame({ effectiveTokens: composition.effectiveTokens, frame: composition.frame, sectionsHtml: "",
+        bannersMountHtml: "", sectionCount: 3, designId: design.id, funnelId: "lgf_x", funnelVariantId: "lgn_x", quoteId: "lgq_x",
+        root: { funnelId: "lgf_x", funnelVariantId: "lgn_x", quoteId: "lgq_x", contentVersion: 1 } } as Parameters<typeof renderQuoteFrame>[0]);
+      const colours = progressColours(/class="([^"]*\blg-frame-progress--[^"]*)"/.exec(html)?.[1] ?? "", "line");
+      return [stepLabelColours(true, "currentColor", colours).color, stepLabelColours(false, "currentColor", colours)];
+    };
+    expect(drawn(stored)).toEqual(["currentColor", { color: "currentColor", opacity: "0.6" }]);
+    const filled = frameConfigWithLooks(stored, { funnel: through.theme.looks as never });
+    expect(drawn(filled)).toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
+    expect(stored).toBe(JSON.stringify(through.frame));
+  });
 });

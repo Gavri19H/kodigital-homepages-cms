@@ -28,6 +28,8 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { funnelLooksOf, type Looks } from "../../public/leadgen/look/index";
+import { frameConfigWithLooks } from "../../public/leadgen/look/precedence";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
@@ -6206,44 +6208,41 @@ export function renderComposedVariantPreview(
   const design = getFunnelDesign(input.variant.funnel_design_id);
   // C5 + DEV-58 draft substitution — the resolver consumes strings exactly as
   // serve does; the stored columns are never written.
-  const composition = resolveFrameComposition(
-    {
-      frame_config_json:
-        input.draftFrameConfig === undefined
-          ? input.funnel.frame_config_json
-          : input.draftFrameConfig === null
-            ? null
-            : JSON.stringify(input.draftFrameConfig),
-      theme_json:
-        input.draftTheme === undefined
-          ? input.funnel.theme_json
-          : input.draftTheme === null
-            ? null
-            : JSON.stringify(input.draftTheme),
-      frame_overrides_json:
-        input.draftFrameOverrides === undefined
-          ? input.variant.frame_overrides_json
-          : input.draftFrameOverrides === null
-            ? null
-            : JSON.stringify(input.draftFrameOverrides),
-      saved_template_defaults: input.savedTemplateDefaults ?? null,
-    },
-    design,
-    input.themeRecord ?? null,
-  );
+  const frameSource = {
+    frame_config_json:
+      input.draftFrameConfig === undefined
+        ? input.funnel.frame_config_json
+        : input.draftFrameConfig === null
+          ? null
+          : JSON.stringify(input.draftFrameConfig),
+    theme_json:
+      input.draftTheme === undefined
+        ? input.funnel.theme_json
+        : input.draftTheme === null
+          ? null
+          : JSON.stringify(input.draftTheme),
+    frame_overrides_json:
+      input.draftFrameOverrides === undefined
+        ? input.variant.frame_overrides_json
+        : input.draftFrameOverrides === null
+          ? null
+          : JSON.stringify(input.draftFrameOverrides),
+    saved_template_defaults: input.savedTemplateDefaults ?? null,
+  };
+  const plainComposition = resolveFrameComposition(frameSource, design, input.themeRecord ?? null);
   // Phase-A contract: a mode-less call still reports "no composed frame".
-  if (composition === null && input.mode === undefined) return null;
+  if (plainComposition === null && input.mode === undefined) return null;
 
   const resolvedSections: ResolvedFunnelSection[] = input.sections.map((section, index) => ({
     position: index,
     section,
   }));
-  const effectiveDesign = composition === null ? design : composition.effectiveTokens.design;
+  const effectiveDesign = plainComposition === null ? design : plainComposition.effectiveTokens.design;
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`;
   const chromeCss =
-    composition === null
+    plainComposition === null
       ? funnelChromeCss(design, scope)
-      : funnelChromeCss(composition.effectiveTokens.design, scope, { frameRegions: true });
+      : funnelChromeCss(plainComposition.effectiveTokens.design, scope, { frameRegions: true });
   // The same §15.4 config echo the legacy preview carries — over the EFFECTIVE
   // design tokens on the frame path, exactly like the served shell (09 §9.2).
   const config: LeadgenPublicConfig = buildPublicConfig(
@@ -6253,10 +6252,18 @@ export function renderComposedVariantPreview(
   // R6-INT3: serve.ts renderFunnelShell's dyn-page check — the live config carries the quote's saved dyn as
   // config.dyn — over the winning theme and the frame's progress packs; a dyn page serves the touch-safe answer
   // hover (W2-D). The echoed config keeps its bytes.
-  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
   const dynamicPage = decideEngine({ config: liveConfig, themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length,
     marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
+  // S2 item 5 (serve.ts renderFunnelShell): on a dyn page the frame draws each frame look control's stored value through
+  // its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only, so the progress
+  // style, packs and design tokens above stay as they are). Nothing stored in looks: the same composition.
+  const shownFrame = dynamicPage ? frameConfigWithLooks(frameSource.frame_config_json, {
+    saved: (input.themeRecord as { looks?: Looks } | null | undefined)?.looks, funnel: funnelLooksOf(frameSource.theme_json) })
+    : frameSource.frame_config_json;
+  const composition = shownFrame === frameSource.frame_config_json ? plainComposition
+    : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame as string }, design, input.themeRecord ?? null);
   // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
