@@ -506,6 +506,11 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
 // probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases skip.
 const RB_FILES: readonly string[] = ["part-choice", "part-headline", "theme-frame", "theme-progress", "screen-settings"];
 const RB_TIMEOUT = 900_000;
+// S0 ruling, fix round 1: the ONE behaviour row R-b lets change a look property. X20: "Truly behavioural rows, such as
+// sticky-only, stay behaviour"; §6 rule 2's behaviour example is "Stuck to the bottom". "Stays on top while scrolling"
+// is the stick itself, and the white background it draws only while stuck is part of the stick. Its changes are still
+// printed; every other behaviour row that changes a look property is flagged.
+const RB_STICK_EXCEPTION = "theme-progress/look/stays-on-top-while-scrolling";
 
 /** The look writer's declarations: every LOOK_CSS_TABLE value entry written for every role with each enum member
  *  (each alternative of a oneOf) of each of its keys, else a shape sample, so every branch writes; then every state
@@ -569,10 +574,11 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     const rows = MAP_ROWS.filter(r => r.kind === "behaviour" && RB_FILES.includes(r.entry));
     const result = await probe.probe(rows);
     const probed = result.rows.filter(r => r.unprobed === undefined);
-    const flagged = rbFlagged(result);
+    const flagged = rbFlagged({ ...result, rows: result.rows.filter(r => r.control !== RB_STICK_EXCEPTION) });
     console.log(`R-b property list (${probe.props.length}): ${probe.props.join(" ")}`);
     for (const r of result.rows) if (r.unprobed !== undefined) console.log(`R-b not probed: ${r.control} (${r.unprobed})`);
     for (const r of result.rows) for (const c of r.changes) console.log(`R-b ${r.control} changes ${c.property} (${c.before} → ${c.after}) [${c.where}]`);
+    if (result.rows.some(r => r.control === RB_STICK_EXCEPTION && r.changes.length)) console.log(`R-b exception (X20, §6 rule 2: stays behaviour): ${RB_STICK_EXCEPTION}`);
     if (result.noise.length) console.log(`R-b noise, never compared: ${result.noise.join("; ")}`);
     console.log(`rb_json ${JSON.stringify({ behaviour_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
       writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, passed: probed.length - flagged.length,
