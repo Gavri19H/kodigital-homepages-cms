@@ -88,6 +88,9 @@ describe.skipIf(!hasSqlite)("S7 connection log: server sends", () => {
   }
 
   beforeEach(async () => {
+    // A fixed clock (S1-11 date scan, X23): every Date.now() below reads the same instant on every run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
     await open();
     pending = [];
     fetchPartner.mockReset().mockImplementation(partners);
@@ -101,6 +104,7 @@ describe.skipIf(!hasSqlite)("S7 connection log: server sends", () => {
   afterEach(async () => {
     try { await Promise.all(pending); }
     finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
       for (const db of dbs) db.close();
