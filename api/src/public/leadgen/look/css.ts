@@ -142,7 +142,9 @@ export const LOOK_CSS_TABLE: {
       keys: ["text.colour"],
       write: c => {
         const ink = colour(c.get("text.colour"));
-        return [["color", ink], ...visual(c, "chart_label", "--lg-dyn-visuals-labels", ink)];
+        // X40: the steps script dims a step label that has no colour of its own (l6/progress-colours.ts stepLabelColours,
+        // opacity 0.6); a stored label colour is that label's own colour, as the frame's upcoming colour was before X34.
+        return [["color", ink], ...visual(c, "chart_label", "--lg-dyn-visuals-labels", ink), ...visual(c, "progress_label", "opacity", "1")];
       },
     },
     one("text.letter_spacing", "letter-spacing", px),

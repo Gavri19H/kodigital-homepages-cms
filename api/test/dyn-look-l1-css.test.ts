@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { THEME_RECORD_FONT_STACKS } from "../src/public/leadgen/designs/theme";
+import { stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
 import { LOOK_SCOPE, lookSideCss } from "../src/public/leadgen/look/css";
 import {
@@ -590,6 +591,33 @@ describe.skipIf(!hasBrowser)("within precedence in a real cascade (Chromium)", (
     const noWhere = themeWithin().replace(/:where\(([^()]*)\) /g, "$1 ");
     expect(noWhere).not.toBe(themeWithin());
     expect((await partBeatsTheme(noWhere)).length).toBeGreaterThan(0);
+  }, 60_000);
+});
+
+// X40: the steps script dims a step label with no colour of its own (stepLabelColours → inline opacity 0.6). Before X34
+// the frame's upcoming colour undimmed it; since X34 that colour is progress_label text.colour, so the look's colour
+// rule also draws the label at full opacity. Drawn with the script's own inline style, in the progress row.
+async function upcomingOpacity(sheet: string): Promise<string> {
+  browser ??= await chromium.launch();
+  const page = await browser.newPage();
+  const ink = stepLabelColours(false, "#7a90ab");
+  try {
+    await page.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">
+      <div class="lg-frame-region lg-frame-progress" data-frame-region="progress"><div data-lg-progress-label id="up"
+      style="color:${ink.color};opacity:${ink.opacity}">YOUR BODY</div></div></div></body>`);
+    return await page.evaluate(`getComputedStyle(document.getElementById("up")).opacity`) as string;
+  } finally { await page.close(); }
+}
+
+describe.skipIf(!hasBrowser)("X40 upcoming step label (Chromium)", () => {
+  it("a stored progress_label colour draws the upcoming label at full opacity; without one it stays dimmed", async () => {
+    expect(stepLabelColours(false, "#7a90ab").opacity).toBe("0.6");
+    const sheet = css({ progress_label: { "text.colour": "#7A90AB" } });
+    expect(await upcomingOpacity(sheet)).toBe("1");
+    expect(await upcomingOpacity(css({ progress_label: { "text.size": 10 } }))).toBe("0.6");
+    expect(css({ headline: { "text.colour": "#7A90AB" } })).not.toContain("opacity");
+    // Planted: the colour rule without its opacity leaves the label dimmed.
+    expect(await upcomingOpacity(sheet.replace(/;opacity:1!important/g, ""))).toBe("0.6");
   }, 60_000);
 });
 
