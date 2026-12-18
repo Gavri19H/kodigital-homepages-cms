@@ -274,6 +274,13 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     }
     // upcoming = a step without a fill whose label is not in the picked colour (a step just started has the picked
     // colour and no bar yet)
+    // The row's gap between the Back button and the first step (a button left of the first label, in the labels' row)
+    const back = (inv: Inv, l: InvRow) => inv.rows.filter(z => !z.pseudo && z.tag === 'button' && z.box[0] + z.box[2] <= l.box[0]
+      && z.box[1] < l.box[1] + l.box[3] && l.box[1] < z.box[1] + z.box[3]).sort((p, q) => q.box[0] - p.box[0])[0];
+    const first = (st: typeof so) => [...st].sort((p, q) => p.l.box[0] - q.l.box[0])[0]!.l;
+    const gapOf = (inv: Inv, st: typeof so) => { const l = first(st), bk = back(inv, l); return bk ? Math.round(l.box[0] - (bk.box[0] + bk.box[2])) + 'px' : 'none'; };
+    const go = gapOf(io, so);
+    if (go !== 'none') add({ key: 'theme-progress › progress row', part: 'theme-progress', el: 'progress row' }, 'inner.gap', go, gapOf(iu, su), 'back to first step', null, at);
     const col = (st: typeof so, active: boolean) => {
       const picked = st.find(q => !!q.fill)?.l.c;
       return active ? picked : [...st].reverse().find(q => !q.fill && q.l.c !== picked)?.l.c;

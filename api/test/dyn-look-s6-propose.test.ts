@@ -36,6 +36,7 @@
 //  30. (X34) Map progress label colour/size/case/spacing onto the band instead of progress_label -> test 16 red.
 //  31. (G1 r4) Skip a full-width band that draws nothing (no padding, no place) -> test 17 red.
 //  32. (G1 r4) Let the phone "no box" row own the band fill at desktop too (the measured desktop fill is dropped) -> test 17 red.
+//  33. (G1 r4) Measure the Back-to-first-step gap from the label's right edge (or skip it) -> test 17 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -505,9 +506,14 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
   it("17. a full-width band that draws nothing keeps its padding and place; its desktop box keeps its own fill", () => {
     const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#EDF4FB", rows });
     const lab = { tag: "span", box: [68, 19, 95, 15], t: "Step One", c: "#0F1F3D", fs: "10px" } as InvRow;
-    const orig = inv([{ tag: "div", box: [0, 0, 390, 900], bg: "#FFFFFF" }, { tag: "div", box: [0, 0, 390, 62], bg: "#FFFFFF", pad: "14/20/12/20" }, lab]);
+    const orig = inv([{ tag: "div", box: [0, 0, 390, 900], bg: "#FFFFFF" }, { tag: "div", box: [0, 0, 390, 62], bg: "#FFFFFF", pad: "14/20/12/20" }, lab,
+      { tag: "button", box: [20, 14, 36, 36], bg: "#FFFFFF" }]);
     const ours = inv([{ tag: "div", box: [0, 16, 390, 62], pad: "0/24/0/24", lc: "lg-frame-region lg-frame-progress", da: "data-frame-region=progress" },
-      { ...lab, box: [72, 35, 94, 16], anc: "lg-progress < lg-frame-region.lg-frame-progress" }]);
+      { ...lab, box: [72, 35, 94, 16], anc: "lg-progress < lg-frame-region.lg-frame-progress" },
+      { tag: "button", box: [24, 29, 40, 36], t: "Back", anc: "lg-frame-region.lg-frame-progress" }]);
+    // the row's gap between the Back button and the first step: 12 on the original, 8 on ours
+    expect(observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390).filter((x) => x.prop === "inner.gap")
+      .map((x) => `${x.role} ${x.orig} ${x.ours}`)).toEqual(["theme-progress › progress row 12px 8px"]);
     const got = observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390)
       .filter((x) => ["box.presence", "box.padding", "band.top"].includes(x.prop)).map((x) => `${x.role} ${x.prop} ${x.orig}`);
     expect(got).toEqual(["theme-progress › progress row box.presence no box", "theme-progress › progress row box.padding 14/20/12/20", "theme-progress › progress row band.top 0px"]);
