@@ -490,7 +490,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const afterRoles = LOOK_ROLES.filter(r => c.has(AFTER + r));
   const afterRole = afterRoles.length > 0;
   const pads = def.id === "column" ? (["top", "right", "bottom", "left"] as const).filter(s => c.has(`box.pad.${s}`)) : [];
-  if (!above && !below && !afterRole && !pads.length) return;
+  const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
+  if (!above && !below && !afterRole && !pads.length && !fills) return;
   const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
@@ -586,6 +587,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     inside(me, side, true);
   }
+  // X41 round 5: a column with a stored fill is the box; the design's question card inside it draws no fill of its own.
+  if (fills) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
 }
 
 // --- part tag --------------------------------------------------------------------------------------------------------
