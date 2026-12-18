@@ -1542,7 +1542,9 @@ async function prepareSectionPatch(c: AdminContext) {
 async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
   resets: boolean): Promise<void> {
   const raw = merged["content_json"];
-  if (raw === existing.content_json) return;
+  // A save from the read-back view that only takes a shown field away is byte-equal to the stored record (the view
+  // added that field): it is still a reset to look at.
+  if (raw === existing.content_json && !resets) return;
   const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(after)) return;
   const before = parseJsonColumn(existing.content_json);

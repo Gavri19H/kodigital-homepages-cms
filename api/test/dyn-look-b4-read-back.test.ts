@@ -116,4 +116,41 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
       db.close();
     }
   });
+
+  // Planted (S2 lead, k4 reset): the reset save from the view only takes the shown field away, so its content is byte
+  // for byte the stored record; the look key it showed must still be cleared.
+  it("planted: reopen a part shown from its new key, clear the shown field and save: the look key is gone", async () => {
+    const db = createDb() as ReturnType<typeof createDb> & { exec(sql: string): void };
+    try {
+      db.exec(snapshotToSql(fileURLToPath(new URL("./fixtures/prod-config-fixture/", import.meta.url))));
+      const row = db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE id = 84").get() as { public_id: string; content_json: string };
+      const content = JSON.parse(row.content_json) as { components: Obj[] };
+      const node = content.components.find(n => n.internal_field)!;
+      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node.type as string, "part"))!;
+      node.look = { [shown.role]: newKeysOf(shown, node.type as string, "part")! };
+      const path = shownField(shown, node, node.look)!.path.split(".");
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 84").run(JSON.stringify(content));
+      const html = await page(db, `/admin/leadgen/sections/${row.public_id}/edit?inspector=2`);
+      const blob = JSON.parse(/<script type="application\/json" id="lg-section-data">([\s\S]*?)<\/script>/.exec(html)![1]!
+        .replace(/\\u003c/g, "<")) as { content: { components: Obj[] }; revision: string };
+      const viewed = blob.content.components.find(n => n.question_id === node.question_id)!;
+      expect(path.reduce<unknown>((o, k) => (o as Obj)[k], viewed), "the editor shows the stored value").toBeDefined();
+      // Cleared as the Studio clears a field: the leaf, then each container it leaves empty.
+      for (let n = path.length; n > 0; n--) {
+        const parent = path.slice(0, n - 1).reduce<Obj>((o, k) => o[k] as Obj, viewed);
+        if (n < path.length && Object.keys(parent[path[n - 1]!] as Obj).length) break;
+        delete parent[path[n - 1]!];
+      }
+      const res = await admin.request(`/api/admin/leadgen/sections/${row.public_id}`, { method: "PATCH",
+        headers: { "content-type": "application/json", "If-Match": blob.revision, "X-Lg-Look-Read-Back": "1" },
+        body: JSON.stringify({ content_json: JSON.stringify(blob.content) }) }, env(db)); // the Studio sends a string
+      expect(res.status).toBe(200);
+      const after = JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE id = 84").get() as { content_json: string })
+        .content_json) as { components: Obj[] };
+      expect(after.components.find(n => n.question_id === node.question_id)).toEqual(JSON.parse(row.content_json).components
+        .find((n: Obj) => n.question_id === node.question_id));
+    } finally {
+      db.close();
+    }
+  });
 });
