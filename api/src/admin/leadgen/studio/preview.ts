@@ -358,6 +358,8 @@ export const module = {
       titleChoice(select);
     }
     function draw(version) {
+      // The funnel, version, site and frame choice are settled here: the edit canvas draws the same frame (S2-R6-2).
+      if (studio.previewContextChanged) studio.previewContextChanged();
       if (savedSiteUnavailable && frameToggle.checked) { message(detailWarning, true); return; }
       var state = studio.state();
       var id = screen.value || state.public_id;

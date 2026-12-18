@@ -5,15 +5,20 @@
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
 // through the real admin router, the card drawn by renderers().today (page, canvas) and adminRenderers().today
-// (preview, Play). Canvas input as in I4: the CanvasTheme the Studio builds plus `looks` = the saved theme's looks.
+// (preview, Play). S2-R6-2 (S0: the editor canvas is one of the four places; no "not applicable"): the canvas is the
+// edit canvas opened in the funnel — its re-render with the funnel's frame (canvasRequestBody) painted into the canvas
+// frame document — and Play is the document Play assembles in the browser from its screen and the funnel's frame
+// reply (playDocument, studio/play.ts assemble).
 import { isDeepStrictEqual } from "node:util";
+import { chromium, type Browser } from "playwright";
 import { vi } from "vitest";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
 import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
-import type { CanvasTheme } from "../../src/admin/leadgen/ui-section-studio";
+import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
 import admin from "../../src/admin/router";
+import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
+import { ROLES, lookKeyOffered, roleSelectors } from "../../src/public/leadgen/look/index";
 import type { Env } from "../../src/env";
-import { resolveTokens, type ThemeRecord } from "../../src/public/leadgen/designs/theme";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { renderers, type Renderer } from "./dyn-look-base";
@@ -35,9 +40,11 @@ const parse = (text: unknown): unknown => typeof text === "string" && text !== "
 
 export interface Check7Harness {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
-  funnel: Row; variant: Row; section: Row; input: ResolvedActivatedFunnel; body: Record<string, unknown>;
-  /** The Preview pane's request (frame_context + match_live): the "preview" place. `body` is Play's. */
-  paneBody: Record<string, unknown>;
+  funnel: Row; variant: Row; input: ResolvedActivatedFunnel;
+  /** The funnel's sections in their order, and its largest (the fallback section of canvas, preview and Play). */
+  sections: Row[]; section: Row;
+  /** The canvas frame document a canvas re-render is painted into. */
+  canvasShell: string;
   today: Renderer; admin: AdminRenderer;
   /** The saved theme record as the fixture holds it (no looks saved). */
   record: Obj;
@@ -79,21 +86,156 @@ function replyDocument(text: string): string {
     : `<!doctype html><style>${String(preview.css ?? "")}</style>${String(preview.html ?? "")}`;
 }
 
-/** The canvas as the Studio frames it: the canvas document inside a page body (it is drawn into the Studio's frame). */
-const canvasPage = (doc: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body>${doc}</body></html>`;
-
-/** The card drawn in one place under the saved theme `record` (the stored themes are what the preview reads). */
-export async function drawPlace(h: Check7Harness, place: Place, record: Obj): Promise<string> {
-  for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-  if (place === "page") return h.today.page(h.input, record);
-  if (place === "canvas") {
-    const design = h.today.design(h.variant.funnel_design_id as string | null);
-    const tokens = resolveTokens(design, parse(h.funnel.theme_json) as Parameters<typeof resolveTokens>[1], null, record as unknown as ThemeRecord);
-    const theme: CanvasTheme = Object.assign({ design: tokens.design, roles: tokens.roles }, { looks: record.looks as CanvasTheme["looks"] });
-    return canvasPage(h.today.canvas(parse(h.section.content_json) as Parameters<Renderer["canvas"]>[0], design,
-      { headline_text: h.section.headline_text as string, subheadline_text: h.section.subheadline_text as string }, theme));
+/** The edit canvas's re-render request in the full editor opened in the funnel (ui-section-studio.ts renderCanvasNow
+ *  body + studioCanvasDraftFetch): the funnel's frame (canvasFrameContext: the Preview pane's funnel and version,
+ *  "Page frame" on), match_live when no top-level part is a frame part, and theme_id = the editor's start theme
+ *  (canvasThemeId(): the theme all the quote's funnels use — the funnel's saved theme here). The R6 test compares these
+ *  fields with the request the real editor sends on open. */
+export function canvasRequestBody(section: Row, funnel: Row, variant: Row, quoteId: number, themeId: string): Record<string, unknown> {
+  const content = JSON.parse(section.content_json as string) as { components?: { type?: string }[] };
+  const timing = parse(section.continue_timing_json), dyn = parse(section.dyn_json) as Obj | null;
+  const body: Record<string, unknown> = {
+    content_json: JSON.stringify(content), viewport: "mobile", headline: section.headline_text ?? "",
+    subheadline: section.subheadline_text ?? "", sim: { state: "selected", answers: {} },
+    studio_hidden_buttons: true, design_overrides: parse(section.design_overrides_json),
+  };
+  if (timing || dyn?.continue_timing) Object.assign(body, { continue_timing: timing, dyn });
+  body.theme_id = themeId;
+  if (body.continue_timing || body.dyn || /"(button_look|hidden_typing|Checkout)"/.test(body.content_json as string)) {
+    Object.assign(body, { studio_canvas: true, studio_funnel: funnel.public_id, studio_variant: variant.public_id });
   }
-  return replyDocument(await h.admin[place](h.env.DB, h.env, place === "preview" ? h.paneBody : h.body));
+  Object.assign(body, { picture_editor: true, picture_quote: quoteId, section_public_id: section.public_id,
+    frame_context: { funnel_public_id: funnel.public_id, variant_public_id: variant.public_id } });
+  const framePart = (type: unknown) => typeof type === "string" && Object.hasOwn(COMPONENT_CATALOG, type) &&
+    COMPONENT_CATALOG[type as keyof typeof COMPONENT_CATALOG].scope === "frame";
+  if (!(content.components ?? []).some(n => framePart(n?.type))) body.match_live = true;
+  return body;
+}
+
+/** The edit canvas as the editor paints a re-render: the reply's css + html replace the render region of the canvas
+ *  frame document (renderCanvasNow: region.innerHTML = '<style>' + css + '</style>' + html). */
+function canvasDocument(shell: string, text: string): string {
+  const preview = (JSON.parse(text) as { preview?: Obj }).preview ?? {};
+  const region = `<style>${String(preview.css ?? "")}</style>${String(preview.html ?? preview.desktop ?? "")}`;
+  const painted = shell.replace(/(<div class="studio-canvas-render" id="lg-studio-canvas-render">)[\s\S]*(<\/div><\/body><\/html>)$/,
+    (_all, open: string, close: string) => open + region + close);
+  if (painted === shell) throw new Error("the canvas frame document has no render region");
+  return painted;
+}
+
+// Play's document (studio/play.ts assemble, run in a browser as Play runs it): the screen's runtime document, with the
+// funnel's frame reply (POST /variants/:id/preview {mode: "frame", play_header: true}, play.ts:1012-1014) put around it
+// — play.ts:736 (body style), :771-784 + :807-821 (headerPreview: the frame's css, root class, the draft mount in the
+// slot placeholder, the frame's style / header / back / progress / slot children) and :842-861 (frameLayout: slot and
+// background). Not mirrored: the still Back of earlier screens (:785-806) and the config, packs and bridge scripts
+// (:822-841, :862-879) — they draw inside the frame regions, not the regions' own boxes.
+const ASSEMBLE = `(({ events, header, layout }) => {
+  const doc = new DOMParser().parseFromString(events, "text/html"), mount = doc.querySelector("[data-lg-mount]");
+  doc.head.appendChild(doc.createElement("style")).textContent = "body{margin:0;overflow-wrap:anywhere}";
+  if (header) {
+    const frame = new DOMParser().parseFromString(header.html, "text/html").getElementById("lg-funnel-root");
+    const shell = doc.getElementById("lg-funnel-root");
+    const css = doc.createElement("style");
+    css.textContent = header.css;
+    doc.head.appendChild(css);
+    shell.className += " " + frame.className;
+    shell.removeAttribute("style");
+    shell.removeChild(mount);
+    const placeholder = frame.querySelector("[data-lg-mount]");
+    placeholder.parentNode.replaceChild(mount, placeholder);
+    Array.from(frame.children).forEach(child => {
+      if (child.tagName === "STYLE" || child.classList.contains("lg-frame-header") || child.classList.contains("lg-frame-back") ||
+          child.classList.contains("lg-frame-progress") || child.classList.contains("lg-frame-slot")) {
+        shell.appendChild(child);
+      } else {
+        const footerBack = child.querySelector(".lg-frame-back");
+        if (footerBack) shell.appendChild(footerBack);
+      }
+    });
+  }
+  if (layout) {
+    const frame = new DOMParser().parseFromString(layout.html, "text/html").getElementById("lg-funnel-root");
+    const shell = doc.getElementById("lg-funnel-root");
+    if (!shell.querySelector(".lg-frame-slot")) {
+      const sheet = doc.createElement("style");
+      sheet.textContent = layout.css;
+      doc.head.appendChild(sheet);
+      shell.className += " " + frame.className;
+      shell.removeAttribute("style");
+      Array.from(frame.children).forEach(child => { if (child.tagName === "STYLE") shell.appendChild(child); });
+      const slot = frame.querySelector(".lg-frame-slot").cloneNode(false);
+      slot.appendChild(mount);
+      shell.appendChild(slot);
+    }
+    if (!shell.querySelector(".lg-frame-background")) shell.appendChild(frame.querySelector(".lg-frame-background"));
+  }
+  return "<!doctype html>" + doc.documentElement.outerHTML;
+})`;
+let assembler: Promise<Browser> | undefined;
+async function playDocument(h: Check7Harness, screen: string): Promise<string> {
+  const events = (JSON.parse(screen) as { preview?: { events_html?: unknown } }).preview?.events_html;
+  if (typeof events !== "string") throw new Error("Play's screen reply has no runtime document");
+  const res = await adminCall(h.env, "POST", `/variants/${encodeURIComponent(String(h.variant.public_id))}/preview`,
+    { mode: "frame", play_header: true });
+  if (res.status !== 200) throw new Error(`Play's frame reply ${res.status} ${res.text.slice(0, 160)}`);
+  const reply = JSON.parse(res.text) as { preview: Obj; play_header?: unknown; play_frame?: boolean };
+  const page = await (await (assembler ??= chromium.launch())).newPage();
+  try {
+    return await page.evaluate(`${ASSEMBLE}(${JSON.stringify({ events, header: reply.play_header ? reply.preview : null,
+      layout: reply.play_frame ? reply.preview : null }).replace(/</g, "\\u003c")})`) as string;
+  } finally { await page.close(); }
+}
+
+/** One section drawn in the canvas, the Preview pane (frame_context + match_live) or Play. */
+async function drawSection(h: Check7Harness, place: Exclude<Place, "page">, section: Row): Promise<string> {
+  for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+  if (place === "canvas") {
+    const body = canvasRequestBody(section, h.funnel, h.variant, Number(h.funnel.quote_id), h.themeId);
+    return canvasDocument(h.canvasShell, await h.admin.preview(h.env.DB, h.env, body));
+  }
+  if (place === "play") return playDocument(h, await h.admin.play(h.env.DB, h.env, playBody(section, h.funnel, h.variant)));
+  return replyDocument(await h.admin.preview(h.env.DB, h.env, playBody(section, h.funnel, h.variant, true)));
+}
+
+// The section a role is measured on in canvas, preview and Play (these draw one section): the funnel's first section
+// whose drawing in that place has an element of the role right after an element of a look role (so
+// place.above_after.<role> can show there too, when the role offers it), else its first section with an element of the
+// role, else the largest.
+// Chosen once per role × place.
+const chosen = new Map<string, Promise<Row>>();
+function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: string): Promise<Row> {
+  const key = `${place} ${role}`;
+  let pending = chosen.get(key);
+  if (!pending) chosen.set(key, pending = (async () => {
+    const own = JSON.stringify(roleSelectors(role).join(","));
+    const others = JSON.stringify(ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)));
+    const afterOffered = lookKeyOffered(role, "place.above_after.headline");
+    let first: Row | undefined;
+    for (const section of h.sections) {
+      const doc = JSON.stringify(await drawSection(h, place, section));
+      const page = await (await (assembler ??= chromium.launch())).newPage();
+      try {
+        const found = await page.evaluate(`(() => {
+          const els = Array.from(new DOMParser().parseFromString(${doc}, "text/html").querySelectorAll(${own}));
+          return { n: els.length, after: els.some(el => { const prev = el.previousElementSibling;
+            return !!prev && ${others}.some(s => prev.matches(s)); }) }; })()`) as { n: number; after: boolean };
+        if (found.after || (found.n > 0 && !afterOffered)) return section;
+        if (found.n > 0) first ??= section;
+      } finally { await page.close(); }
+    }
+    return first ?? h.section;
+  })());
+  return pending;
+}
+
+/** `role`'s elements drawn in one place under the saved theme `record` (the stored themes are what the preview reads):
+ *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor). */
+export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string): Promise<string> {
+  if (place === "page") {
+    for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+    return h.today.page(h.input, record);
+  }
+  return drawSection(h, place, role === undefined ? h.section : await sectionFor(h, place, role));
 }
 
 let harness: Promise<Check7Harness> | undefined;
@@ -122,15 +264,27 @@ export function setup(): Promise<Check7Harness> {
       if (engine.status === 200 && (JSON.parse(engine.text) as { dyn_engine?: boolean }).dyn_engine === true) { picked = { funnel, themeId }; break; }
     }
     if (!picked) throw new Error("no newer-engine funnel with a saved theme in the fixture");
-    const { funnel, themeId } = picked;
+    const { themeId } = picked;
+    // Every frame role needs a role element before it for place.above_after (check 7, no "not applicable"): the fixture
+    // funnel hides its header and puts the progress row first, so nothing precedes the progress row. Its frame shows
+    // the header with the progress row under it here — the Frame settings Header on, Progress "Under the header".
+    const config = parse(picked.funnel.frame_config_json) as Obj;
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
+      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: "under_header" } }), picked.funnel.id);
+    const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
     const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id").get(funnel.id) as Row;
-    const section = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections v JOIN leadgen_sections s ON s.id=v.section_id
-      WHERE v.variant_id=? ORDER BY length(s.content_json) DESC, s.id`).get(variant.id) as Row;
+    const sections = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections v JOIN leadgen_sections s ON s.id=v.section_id
+      WHERE v.variant_id=? ORDER BY v.position, v.id`).all(variant.id) as Row[];
+    const section = [...sections].sort((a, b) => String(b.content_json).length - String(a.content_json).length ||
+      Number(a.id) - Number(b.id))[0]!;
     const site = db.prepare("SELECT * FROM leadgen_site_quotes WHERE quote_id=? ORDER BY enabled DESC").get(funnel.quote_id)
       ?? { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };
     const [{ today }, { today: adminToday }] = await Promise.all([renderers(), adminRenderers()]);
     const input = await today.resolve(env.DB, site, funnel, variant);
-    return { db, env, store, themesJson, themeId, funnel, variant, section, input, body: playBody(section, funnel, variant), paneBody: playBody(section, funnel, variant, true),
+    const design = today.design(variant.funnel_design_id as string | null);
+    const canvasShell = studioCanvasFrameSrcdoc(parse(section.content_json) as Parameters<Renderer["canvas"]>[0], design,
+      { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
+    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, canvasShell,
       today, admin: adminToday, record: (themes as Record<string, Obj>)[themeId]! };
   })();
 }
@@ -150,6 +304,7 @@ export async function saveLook(h: Check7Harness, role: string, look: Obj): Promi
 /** Puts the fixture's themes back and closes the database (afterAll). */
 export async function teardown(): Promise<void> {
   vi.unstubAllGlobals();
+  await (await assembler?.catch(() => undefined))?.close();
   const h = await harness?.catch(() => undefined);
   if (!h) return;
   h.store.set(THEMES_KEY, h.themesJson);
