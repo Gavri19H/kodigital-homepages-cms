@@ -44,7 +44,8 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // #11 adds 11 notes on the traffic split (the click choice and moved-settings lines, the Share page, the rule form,
   // Card look) and drops the mixed-payout warning note from Settings. #11 review: the Rules tab is gone (its rules open
   // on the share page), so its "Rules for" note and the "No buckets yet" note go: -2.
-  expect(notes).toHaveLength(889);
+  // S7 F4 (CR-S7-1): the Pixel tab note.
+  expect(notes).toHaveLength(890);
   expect(notes.map(c => c.id)).toContain("part-date/content/leave-blank-for-no-default-zero-starts-on-today-s-date");
   expect(notes.every(c => c.id.split("/").at(-1)!.length <= 60)).toBe(true);
   const groups = nodes.filter(c => c.t === "group");
@@ -77,7 +78,8 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // fields, -2 rule fields (Share of visitors, Card match), -5 Card look (Cards made and its four boxes), -1 New split
   // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
   // share page's trail says which share is open): -1.
-  expect(controls).toHaveLength(3627);
+  // S7 F4 (CR-S7-1): Pixel tab Platform, Name, Script address, Pixel ID: +4.
+  expect(controls).toHaveLength(3631);
   const added = controls.filter(c => c.isNew);
   expect(added).toHaveLength(692);
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
@@ -190,7 +192,8 @@ function withContentAdditions(control: CatalogueControl): CatalogueControl {
     : ["part-text/style/weight", "part-trust/style/weight"].includes(id) ? [1, "Light"] as const
     : /^part-(choice|picture-answers|multi-select|car)\/style\/gap-between-answers$/.test(id) ? [0, "None"] as const
     : id === "part-card/style/inner-space" ? [0, "None"] as const
-    : id === "part-slides/style/move-between-slides-with" ? [1, "Progress dashes"] as const : undefined;
+    : id === "part-slides/style/move-between-slides-with" ? [1, "Progress dashes"] as const
+    : id === "scr-connections/web-address/add-a-connection" ? [7, "Pixel"] as const : undefined;
   if (choice && control.options && !control.options.some(o => o.label === choice[1])) {
     const options = [...control.options];
     options.splice(choice[0], 0, { label: choice[1], isNew: choice[1] === "Progress dashes" });
@@ -214,13 +217,23 @@ function withContentAdditions(control: CatalogueControl): CatalogueControl {
   return { ...control, items };
 }
 
+// S7 F4 (CR-S7-1): the one Pixel connection adds a tab before "Web address" and its platforms to the search words.
+function withEntryAdditions(entry: CatalogueEntry): CatalogueEntry {
+  if (entry.id !== "scr-connections" || entry.tabs.includes("Pixel")) return entry;
+  const tabs = [...entry.tabs];
+  tabs.splice(tabs.indexOf("Web address"), 0, "Pixel");
+  const find = entry.find.replace("facebook pixel ", "facebook pixel tiktok snapchat pinterest bing reddit quora ");
+  expect(find).not.toBe(entry.find);
+  return { ...entry, tabs, find };
+}
+
 describe.skipIf(stagedSpecs === undefined && !readable(specsDir))("approved catalogue sources", () => {
   it("reproduces the shipped bytes and hashes all nine chapters in load order", () => {
     const { entries, sha, text } = generateCatalogue(specsDir);
     assertCatalogue(entries);
     if (specsDir !== approvedDir && readable(approvedDir)) {
       // The pending additions must preserve every approved row in its original order.
-      const approved = generateCatalogue(approvedDir).entries.map(entry => ({ ...entry, controls: entry.controls.map(withContentAdditions) }));
+      const approved = generateCatalogue(approvedDir).entries.map(withEntryAdditions).map(entry => ({ ...entry, controls: entry.controls.map(withContentAdditions) }));
       const ids = new Set(approved.flatMap(entry => entry.controls.map(control => control.id)));
       expect(entries.map(entry => ({ ...entry, controls: entry.controls.filter(control => ids.has(control.id)) }))).toEqual(approved);
     }

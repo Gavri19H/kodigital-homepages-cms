@@ -423,7 +423,7 @@ export async function listAdminSites(env: Env): Promise<SiteDto[]> {
 // still sort first within a site via the `d.is_primary DESC` order key.
 export async function listAdminDomains(env: Env): Promise<DomainRowDto[]> {
   const rows = await env.DB.prepare(
-    "SELECT d.hostname, s.id AS site_id, s.name AS site_name, s.vertical_slug, s.activity, s.status, s.created_at, s.last_provisioned_at FROM domains d INNER JOIN sites s ON s.id = d.site_id ORDER BY s.created_at DESC, d.is_primary DESC, d.id DESC LIMIT 500",
+    "SELECT d.hostname, s.id AS site_id, s.name AS site_name, s.vertical_slug, s.site_activity AS activity, s.status, s.created_at, s.last_provisioned_at FROM domains d INNER JOIN sites s ON s.id = d.site_id ORDER BY s.created_at DESC, d.is_primary DESC, d.id DESC LIMIT 500",
   ).all<DomainJoinedRecord>();
   const counts = await env.DB.prepare(
     "SELECT site_id, COUNT(*) AS n FROM articles WHERE site_id IS NOT NULL GROUP BY site_id",

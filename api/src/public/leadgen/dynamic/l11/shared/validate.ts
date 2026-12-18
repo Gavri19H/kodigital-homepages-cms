@@ -2,12 +2,13 @@ import type { DynIssue } from "../../registry";
 import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
 import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText,
-  isRegisterWait, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector, type ConnectorKind } from "./model";
+  isRegisterWait, PIXEL_PRESET_KEYS, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector,
+  type ConnectorKind } from "./model";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
 type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[] };
-const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account"] as const;
+const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account", "pixel"] as const;
 const PRESETS = ["amplitude", "facebook_server", "ga4_server", "loops", "app_account"];
 const OPS = ["event", "identify", "register", "profile", "checkout_opened", "set_password"];
 const GROUPS = ["event", "user", "set", "set_once", "unset", "contact", "custom", "user_data"];
@@ -21,6 +22,12 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 const VAULT_NAME = /^[a-z][a-z0-9_]{1,47}$/;
 const VAULT_TOKEN = /\{\{vault:([^{}]*)\}\}/g;
 const SPAN_TOKEN = new RegExp(`^(?:${SPAN_TOKEN_RE.source})$`);
+const PIXEL_KEYS = ["preset", "script_url", "pixel_id", "call"];
+const PIXEL_CALL_KEYS = ["global", "style", "init", "track", "dispatch", "queue", "version", "id_key", "name_var"];
+const PIXEL_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+const PIXEL_NAME = /^[A-Za-z_$][A-Za-z0-9_$]{0,31}$/;
+const PIXEL_TRACK = /^[A-Za-z_]{1,32}$/;
+const PIXEL_RESERVED = ["window", "document", "location", "top", "self", "parent", "eval", "Function", "constructor", "__proto__", "prototype"];
 
 function record(value: unknown): value is Fields {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -150,6 +157,36 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!populated(input.api_version)) issue(path + ".api_version", "invalid_version", "Enter the Facebook API version.");
   }
 
+  function pixel(input: unknown, path: string): void {
+    if (!object(input, path, PIXEL_KEYS)) return;
+    for (const key of PIXEL_KEYS) noVault(input[key], path + "." + key);
+    if (input.preset !== undefined && !choice(input.preset, PIXEL_PRESET_KEYS)) issue(path + ".preset", "invalid_preset", "Choose a supported pixel preset.");
+    if (typeof input.pixel_id !== "string" || !PIXEL_ID.test(input.pixel_id) || PIXEL_RESERVED.includes(input.pixel_id)) {
+      issue(path + ".pixel_id", "invalid_pixel", "Enter a pixel ID of 1 to 64 letters, digits, dots, colons, dashes, or underscores.");
+    }
+    const address = typeof input.script_url === "string" && typeof input.pixel_id === "string"
+      ? pixelScriptUrl({ script_url: input.script_url, pixel_id: input.pixel_id }) : undefined;
+    if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
+    const call = input.call;
+    if (!object(call, path + ".call", PIXEL_CALL_KEYS)) return;
+    for (const key of PIXEL_CALL_KEYS) noVault(call[key], path + ".call." + key);
+    if (!choice(call.style, ["fn", "method", "push"])) issue(path + ".call.style", "invalid_style", "Choose function, method, or queue calls.");
+    for (const key of ["global", "init", "dispatch", "queue", "name_var", "track"]) {
+      const value = call[key];
+      if (value === undefined && key !== "global" && key !== "track") continue;
+      const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
+      if (typeof value !== "string" || !pattern.test(value) || PIXEL_RESERVED.includes(value)) {
+        issue(path + ".call." + key, "invalid_pixel_name", "Use 1 to 32 letters, digits, $ or underscores, not starting with a digit and not a reserved browser name.");
+      }
+    }
+    if (call.version !== undefined && (typeof call.version !== "string" || !/^[0-9.]{1,8}$/.test(call.version))) {
+      issue(path + ".call.version", "invalid_version", "Enter a version of up to 8 digits and dots.");
+    }
+    if (call.id_key !== undefined && (typeof call.id_key !== "string" || !/^[A-Za-z_]{1,16}$/.test(call.id_key))) {
+      issue(path + ".call.id_key", "invalid_pixel_name", "Use 1 to 16 letters or underscores for the ID setting name.");
+    }
+  }
+
   const connectors = new Map<string, Connector>();
   const ids = new Set<string>();
   const keys = new Set<string>();
@@ -189,6 +226,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const app = input.app_account;
       if (object(app, path + ".app_account", ["base_url"])) url(app.base_url, path + ".app_account.base_url", true);
     }
+    if (input.kind === "pixel" || input.pixel !== undefined) pixel(input.pixel, path + ".pixel");
     if (issues.length === issueCount && typeof input.id === "string") {
       connectors.set(input.id, input as Fields & Connector);
     }
@@ -326,7 +364,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     noVault(input.key, path + ".key");
     const target = typeof input.connector_id === "string" ? connectors.get(input.connector_id) : undefined;
     if (!target) issue(path + ".connector_id", "unknown_connector", "Choose a connector from this funnel.");
-    else checkDestination(target, path + ".connector_id");
+    else if (target.kind !== "pixel") checkDestination(target, path + ".connector_id");
     const kind = target?.kind;
     if (!isCellEvent(input.event, kind, input.op)) {
       issue(path + ".event", "invalid_name", "Enter an event name of 1 to 60 characters.");
@@ -344,7 +382,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     }
     if (Array.isArray(input.fields) && input.fields.length > 40) issue(path + ".fields", "field_count", "Use at most 40 fields in a cell.");
     const browserOnlyRule = record(input.rules) && input.rules.browser_only === true;
-    const browserOnly = (kind !== undefined && BROWSER_KINDS.has(kind))
+    const browserOnly = (kind !== undefined && (BROWSER_KINDS.has(kind) || kind === "pixel"))
       || (kind === "facebook" && (browserOnlyRule || (target?.facebook?.browser === true && !target.facebook.server)));
     const fieldNames = new Set<string>();
     const ga4 = forSave && target?.preset === "ga4_server";

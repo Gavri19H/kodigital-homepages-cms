@@ -144,6 +144,10 @@ describe("theme output without an uploaded font", () => {
   });
 
   it("preserves saved-theme bytes from before the upload setting", () => {
-    expect(bytes(current, assigned, theme)).toEqual(bytes(rendererAt("4e8df9b8"), assigned, theme));
+    // CR-S8-6 (CONTRACT §8 B1): Newsreader and Inter are served now, so the
+    // current output adds their @font-face blocks (and the line break after
+    // them); everything else is unchanged.
+    const withoutServedFaces = (s: string): string => s.replace(/(?:@font-face\{font-family:'(?:Newsreader|Inter)';[^}]*\})+\n?/g, "");
+    expect(bytes(current, assigned, theme).map(withoutServedFaces)).toEqual(bytes(rendererAt("4e8df9b8"), assigned, theme));
   });
 });

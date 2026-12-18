@@ -19,12 +19,13 @@ const labels = [
   ["mmss", "07:04"], ["hmmss", "1:02:03"], ["minutes", "7 min"], ["words", "As words"], ["yesno", "Yes / No"],
   ["list", "A, B and C"], ["list_each", "A and B and C"],
   ["text_lower", "lower case"], ["text_capitalised", "Capitalised"], ["text_caps", "CAPITALS"],
+  ["country_name", "Country name (IL → Israel)"], // CR-S8-2 (CONTRACT §8 F9)
 ];
 
 describe("the format picker", () => {
-  it("offers exactly the 32 format ids and labels in plan order", () => {
+  it("offers exactly the 33 format ids and labels in plan order", () => {
     // contract fn-values-picker/format/letters, L5b-08
-    expect(FORMAT_DEFS).toHaveLength(32);
+    expect(FORMAT_DEFS).toHaveLength(33);
     expect(FORMAT_DEFS.map(({ id, label }) => [id, label])).toEqual(labels);
     for (const def of FORMAT_DEFS) expect(def.for.length, def.id).toBeGreaterThan(0);
   });

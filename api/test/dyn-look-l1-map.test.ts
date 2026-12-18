@@ -163,7 +163,7 @@ describe("real mapping files", () => {
       expect(r.look.length).toBeGreaterThan(0);
       for (const k of r.look) expect(parseLookKey(k), k).not.toBeNull();
     }
-    expect(Object.keys(preset.options)).toEqual(preset.binding.valueMap.map(v => v.option));
+    expect(Object.keys(preset.options)).toEqual(preset.binding.valueMap.map(v => String(v.stored)));  // keys = stored values (draw-api §6)
     for (const values of Object.values(preset.options)) expect(validateLook({ [preset.role]: values }, "theme")).toEqual([]);
     expect(behaviour.why.trim()).not.toBe("");
     const loaded = new Set(MAP_ROWS.map(r => r.control));

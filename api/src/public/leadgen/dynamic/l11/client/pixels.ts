@@ -1,7 +1,7 @@
 import { isAnswered } from "../../../runtime/dependencies";
 import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { splitName } from "../shared/picks";
-import type { ProjectedCell } from "../shared/project";
+import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import { reportingUrl, type Runners } from "./core";
 import { pickBrowserTemplate } from "./picks";
 
@@ -65,12 +65,42 @@ function resolveField(field: Field, ctx: Context, fbMatching: boolean): unknown 
   return value;
 }
 
+// D11: each script this pack added, keyed by address: undefined while loading, then its load (true) / error (false).
+const scripts = new Map<string, boolean | undefined>();
 function loadScript(src: string) {
   if (document.querySelector('script[src="' + src + '"]')) return;
   const script = document.createElement("script");
   script.async = true;
   script.setAttribute("src", src);
+  scripts.set(src, undefined);
+  script.addEventListener("load", () => scripts.set(src, true));
+  script.addEventListener("error", () => scripts.set(src, false));
   document.head.appendChild(script);
+  return script;
+}
+
+// Browser notes: cells whose vendor was really called, waiting for their script to settle.
+// They ride the next server POST that already happens (core.ts deliver); no request of their own.
+const NOTE_LIMIT = 50;
+const NOTES_KEPT = 4 * NOTE_LIMIT;
+const notes: Array<{ k: string; m: string; src: string }> = [];
+function note(cell: ProjectedCell, ctx: Context, src: string) {
+  // A script this pack did not add (a page's own tag) cannot be observed: no note.
+  if (!ctx.moment || !scripts.has(src)) return;
+  notes.push({ k: cell.k, m: ctx.moment, src });
+  if (notes.length > NOTES_KEPT) notes.shift();
+}
+
+export function drainNotes(): Array<{ k: string; m: string; a: boolean }> {
+  const settled: Array<{ k: string; m: string; a: boolean }> = [];
+  for (let i = 0; i < notes.length && settled.length < NOTE_LIMIT;) {
+    const { k, m, src } = notes[i]!;
+    const a = scripts.get(src);
+    if (a === undefined) { i++; continue; }
+    settled.push({ k, m, a });
+    notes.splice(i, 1);
+  }
+  return settled;
 }
 
 // Both SDKs drain real arguments objects, then install their dispatch method
@@ -83,6 +113,7 @@ function bootstrap(method: "callMethod" | "performOperation", queue: IArguments[
   return call;
 }
 
+const FACEBOOK_SCRIPT = "https://connect.facebook.net/en_US/fbevents.js";
 const facebookIds = new Set<string>();
 let processingOptionsSet = false;
 function facebook(win: PixelWindow, ids: string[], event: string, eventId: string, fields: Fields, user: Fields) {
@@ -90,7 +121,7 @@ function facebook(win: PixelWindow, ids: string[], event: string, eventId: strin
     const queue: IArguments[] = [];
     const fbq = bootstrap("callMethod", queue);
     Object.assign(fbq, { push: fbq, loaded: true, version: "2.0", queue });
-    loadScript("https://connect.facebook.net/en_US/fbevents.js");
+    loadScript(FACEBOOK_SCRIPT);
     win.fbq = fbq;
     win._fbq ??= fbq;
   }
@@ -149,13 +180,14 @@ function commerceItems(fields: Fields, axonValue?: number): Fields[] | undefined
 }
 
 const googleTags = new Set<string>();
-function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields, user: Fields, props: Fields) {
+const googleScript = (tag: string) => "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(tag);
+function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields, user: Fields, props: Fields): boolean {
   const transaction = trimmed(fields.transaction_id);
-  if (!transaction) return;
+  if (!transaction) return false;
   win.dataLayer ??= [];
   win.gtag ??= function () { win.dataLayer!.push(arguments); };
   if (!googleTags.has(tag)) {
-    loadScript("https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(tag));
+    loadScript(googleScript(tag));
     win.gtag("js", new Date());
     win.gtag("config", tag, { send_page_view: false });
     googleTags.add(tag);
@@ -171,6 +203,7 @@ function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields,
   if (email) payload.user_data = { email_address: email.toLowerCase() };
   win.gtag("event", "conversion", payload);
   if (props.google_conversion === "withheld_unknown") props.google_conversion = "sent";
+  return true;
 }
 
 // The live Axon connector's accepted ISO 4217 currencies, including funds.
@@ -185,18 +218,19 @@ const currencies = new Set((
   "XCD XCG XDR XOF XPD XPF XPT XSU XUA YER ZAR ZMW ZWG"
 ).split(" "));
 
+const AXON_SCRIPT = "https://s.axon.ai/pixel.js";
 const axonKeys = new Set<string>();
-function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, user: Fields, props: Fields) {
+function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, user: Fields, props: Fields): boolean {
   const code = trimmed(fields.currency);
-  if (!code || !/^[A-Za-z]{3}$/.test(code)) return;
+  if (!code || !/^[A-Za-z]{3}$/.test(code)) return false;
   const currency = code.toUpperCase();
   const value = finiteNumber(fields.value);
-  if (!currencies.has(currency) || value === undefined || value < 0) return;
+  if (!currencies.has(currency) || value === undefined || value < 0) return false;
   const payload: Fields = { value, currency };
   const purchase = event === "purchase";
   if (event !== "page_view") {
     const items = commerceItems(fields, value);
-    if (!items) return;
+    if (!items) return false;
     // Walk 6620ff0 analytics.ts:587–589,609. Checkout publishes the receipt's planType as plan_type.
     const contentName = purchase ? trimmed(props.content_name) : undefined;
     const planId = (purchase ? trimmed(props.planId) : undefined) ?? trimmed(props.plan_id) ?? contentName;
@@ -210,7 +244,7 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
   }
   if (purchase) {
     const transaction = trimmed(fields.transaction_id);
-    if (!transaction) return;
+    if (!transaction) return false;
     const flag = trimmed(fields.is_new_customer)?.toLowerCase();
     const newCustomer = flag === "false" || flag === "true" ? flag === "true" : fields.is_new_customer;
     Object.assign(payload, {
@@ -228,7 +262,7 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
     const operationQueue: IArguments[] = [];
     const axon = bootstrap("performOperation", operationQueue);
     Object.assign(axon, { operationQueue, ts: Date.now(), eventKey: key });
-    loadScript("https://s.axon.ai/pixel.js");
+    loadScript(AXON_SCRIPT);
     win.axon = axon;
   }
   if (!axonKeys.has(key)) {
@@ -236,6 +270,61 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
     axonKeys.add(key);
   }
   win.axon("track", event, payload);
+  return true;
+}
+
+type PixelEntry = NonNullable<PublicConnectorsPlan["px"]>[number];
+type Vendor = any;
+const pixelGlobals = new Set<string>();
+const pixelIds = new Set<string>();
+
+function send(vendor: Vendor, style: string, verb: string, args: unknown[]) {
+  if (style === "fn") vendor(verb, ...args);
+  else if (style === "method") vendor[verb](...args);
+  else vendor.push(verb, ...args);
+}
+
+// One runner for every saved pixel connection: a stub that queues calls until the vendor script answers.
+function customPixel(entry: PixelEntry, event: string, fields: Fields): boolean {
+  const host = window as Vendor;
+  const { global, style, init, track, dispatch, queue, version, id_key, name_var } = entry.call;
+  if (!pixelGlobals.has(global)) {
+    // Every setting that names a page global: never take a name the page already has (its own runtime, a handler
+    // set to null, an inherited property) or the pixel's own global.
+    if (global in host || (name_var !== undefined && (name_var === global || name_var in host))) return false;
+    let stub: Vendor;
+    if (style === "fn") {
+      const calls: unknown[][] = [];
+      // Real arrays: some scripts read the queue as arrays, the rest replay it with apply.
+      stub = (...args: unknown[]) => { if (dispatch && stub[dispatch]) stub[dispatch](...args); else calls.push(args); };
+      stub[queue ?? "queue"] = calls;
+      if (version) stub.version = version;
+    } else {
+      stub = [];
+      if (style === "method") for (const verb of [init, track]) if (verb) stub[verb] = (...args: unknown[]) => { [].push.call(stub, [verb, ...args] as never); };
+    }
+    host[global] = stub;
+    if (name_var) host[name_var] = global;
+    pixelGlobals.add(global);
+  }
+  const script = loadScript(entry.u);
+  const key = global + " " + entry.id;
+  if (!pixelIds.has(key)) {
+    pixelIds.add(key);
+    const q = host[global];
+    if (style === "method") {
+      // Record the id the way TikTok's base code does.
+      (q._i ??= {})[entry.id] = Object.assign([], { _u: entry.u.split("?")[0] });
+      (q._t ??= {})[entry.id] = Date.now();
+      (q._o ??= {})[entry.id] = {};
+    }
+    if (style !== "push") { if (init) send(q, style, init, [entry.id]); }
+    else if (init) script?.addEventListener("load", () => {
+      if (typeof host[init] === "function") host[global] = new host[init]({ [id_key ?? "id"]: entry.id, q: host[global] });
+    });
+  }
+  send(host[global], style, track, [event, { ...fields }]);
+  return true;
 }
 
 export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
@@ -259,9 +348,17 @@ export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
     }
     if (cell.c === "fb") Object.assign(fields, custom);
     if (cell.r?.require?.some(name => !isAnswered(fields[name]) && !isAnswered(user[name.replace(/^user_data\./, "")]))) return [];
-    if (cell.c === "fb" && plan.fb?.pixel_ids.length) return facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
-    if (cell.c === "gads" && plan.gads) googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props);
-    if (cell.c === "al" && plan.al) appLovin(win, plan.al.event_key, cell.e, fields, user, ctx.props);
+    if (cell.c === "fb" && plan.fb?.pixel_ids.length) {
+      const fired = facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
+      if (fired.length) note(cell, ctx, FACEBOOK_SCRIPT);
+      return fired;
+    }
+    if (cell.c === "gads" && plan.gads && googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props)) {
+      note(cell, ctx, googleScript(plan.gads.tag_id));
+    }
+    if (cell.c === "al" && plan.al && appLovin(win, plan.al.event_key, cell.e, fields, user, ctx.props)) note(cell, ctx, AXON_SCRIPT);
+    const pixel = cell.c === "px" ? plan.px?.find(entry => entry.c === cell.x) : undefined;
+    if (pixel && customPixel(pixel, cell.e, fields)) note(cell, ctx, pixel.u);
   } catch { /* A refused SDK load or call leaves the purchase's delivery status intact. */ }
   return [];
 }

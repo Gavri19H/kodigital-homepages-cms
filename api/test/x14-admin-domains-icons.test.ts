@@ -127,11 +127,11 @@ describe("X14 Domains list — reader", () => {
     const sdb = new Ctor!(":memory:");
     try {
       sdb.exec(`
-        CREATE TABLE sites (id TEXT PRIMARY KEY, name TEXT, vertical_slug TEXT, activity TEXT, status TEXT, created_at INTEGER, last_provisioned_at INTEGER);
+        CREATE TABLE sites (id TEXT PRIMARY KEY, name TEXT, vertical_slug TEXT, activity TEXT, site_activity TEXT NOT NULL DEFAULT 'main', status TEXT, created_at INTEGER, last_provisioned_at INTEGER);
         CREATE TABLE domains (id INTEGER PRIMARY KEY, site_id TEXT NOT NULL, hostname TEXT NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE articles (id INTEGER PRIMARY KEY, site_id TEXT);
         CREATE TABLE site_settings (id INTEGER PRIMARY KEY, site_id TEXT, key TEXT NOT NULL, value TEXT NOT NULL, UNIQUE(site_id, key));
-        INSERT INTO sites VALUES ('st_a','Acme','home','main','active',100,100);
+        INSERT INTO sites VALUES ('st_a','Acme','home','main','main','active',100,100);
         INSERT INTO domains VALUES (1,'st_a','acme.example',1);
         INSERT INTO site_settings (site_id, key, value) VALUES
           ('st_a','favicon_media_id','2026/11/22/a.png'),

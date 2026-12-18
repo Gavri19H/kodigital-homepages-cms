@@ -74,6 +74,8 @@ async function drawAll(corpus: Corpus, side: Side, items: Item[]): Promise<Map<s
   return drawn;
 }
 const differs = (id: string, drawn: Map<string, Drawn>) => drawn.get(id)?.out !== want.get(id)!.out_sha256;
+/** Every code reference of today's drawings: key → file name or inline code hash (maskCode). */
+let todayCode: () => Map<string, string> = () => new Map();
 // Hashes only in messages: the run log of a public repository is public too.
 const listedButSame = (expected: Map<string, string>, drawn: Map<string, Drawn>) => [...expected]
   .filter(([id]) => drawn.has(id) && !differs(id, drawn)).map(([id, file]) => `${id.slice(0, 12)} is listed in ${file} but does not differ`);
@@ -100,6 +102,9 @@ if (!CORPUS) {
     today = { look: (await renderers()).today, admin: (await adminRenderers()).today };
     console.info("bundles:", JSON.stringify({ look: buildTimes, admin: adminBuildTimes }));
     drawn = await drawAll(corpus, today, [...items.values()]);
+    const code = new Map<string, string>();
+    for (const result of drawn.values()) for (const [key, value] of result.code) code.set(key, value);
+    todayCode = () => code;
   }, 600_000);
 
   afterAll(() => {
@@ -143,29 +148,36 @@ if (!CORPUS) {
     });
   }
 
-  it("every item listed in i1-expected is a corpus item that differs", () => {
+  it("every id listed in i1-expected is a corpus item that differs or a referenced code file", () => {
     const expected = readExpected(EXPECTED);
     console.info(`i1_expected_diffs=${expected.ids.size}`);
-    const unknown = [...expected.ids].filter(([id]) => !want.has(id)).map(([id, file]) => `${id.slice(0, 12)} (${file}) is not a corpus item`);
-    expect([...expected.problems, ...unknown, ...listedButSame(expected.ids, drawn)]).toEqual([]);
+    const codeIds = new Set(fixture.code.map(entry => entry.id_sha256));
+    const unknown = [...expected.ids].filter(([id]) => !want.has(id) && !codeIds.has(id))
+      .map(([id, file]) => `${id.slice(0, 12)} (${file}) is neither a corpus item nor a referenced code file`);
+    const codeSame = [...expected.ids].filter(([id]) => codeIds.has(id)).filter(([id]) => {
+      const base = fixture.code.find(entry => entry.id_sha256 === id)!.out_sha256;
+      const value = [...todayCode()].find(([k]) => sha256(`code:${k}`) === id)?.[1];
+      return value !== undefined && sha256(value) === base;
+    }).map(([id, file]) => `${id.slice(0, 12)} is listed in ${file} but does not differ`);
+    expect([...expected.problems, ...unknown, ...listedButSame(expected.ids, drawn), ...codeSame]).toEqual([]);
   });
 
-  it("the referenced script and pack files are BASE's (no claim of client changes yet)", () => {
-    const code = new Map<string, string>();
-    for (const result of drawn.values()) for (const [key, value] of result.code) code.set(key, value);
-    const base = new Map(fixture.code.map(entry => [entry.id_sha256, entry.out_sha256]));
-    const seen = new Set<string>();
-    const changes: string[] = [];
-    for (const [key, value] of [...code].sort(([a], [b]) => a < b ? -1 : 1)) {
-      const id = sha256(`code:${key}`);
-      seen.add(id);
-      const state = !base.has(id) ? "NEW" : base.get(id) === sha256(value) ? "same" : "CHANGED";
-      console.info(`I1 code: ${key} → ${value} ${state}`);
-      if (state !== "same") changes.push(`${key} ${state}`);
+  // One test per code reference of BASE's drawings (fixture.code), titled with its id = sha256("code:" + key) exactly:
+  // it fails when today's script/pack file name (content hash) or inline code differs, or is gone. A change a contract
+  // item approves is listed in i1-expected by that id, like an item (gate step 8 matches failing titles).
+  describe("code", () => {
+    for (const { id_sha256, out_sha256 } of fixture.code) {
+      it(id_sha256, () => {
+        if (refusal) throw new Error(`I1 refused: ${refusal}`);
+        const [key, value] = [...todayCode()].find(([k]) => sha256(`code:${k}`) === id_sha256) ?? ["", undefined];
+        expect(value === undefined ? "GONE (referenced at BASE, not today)" : sha256(value), `today's ${key || "code"} (sha256) vs BASE's`)
+          .toBe(out_sha256);
+      });
     }
-    for (const id of base.keys()) if (!seen.has(id)) changes.push(`${id.slice(0, 12)} GONE (referenced at BASE, not today)`);
-    console.info(`I1 code: ${seen.size} referenced, ${changes.length} changed`);
-    expect(changes).toEqual([]);
+    it("today's drawings reference no code file BASE's did not", () => {
+      const base = new Set(fixture.code.map(entry => entry.id_sha256));
+      expect([...todayCode().keys()].filter(key => !base.has(sha256(`code:${key}`)))).toEqual([]);
+    });
   });
 
   // The heavy per-merge part, registered only when asked for (no skipped test otherwise).

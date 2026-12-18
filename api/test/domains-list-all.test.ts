@@ -96,6 +96,7 @@ CREATE TABLE sites (
   name TEXT,
   vertical_slug TEXT,
   activity TEXT,
+  site_activity TEXT NOT NULL DEFAULT 'main',
   status TEXT,
   created_at INTEGER,
   last_provisioned_at INTEGER

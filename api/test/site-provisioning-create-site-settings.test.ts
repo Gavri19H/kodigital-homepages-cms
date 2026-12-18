@@ -7,7 +7,8 @@ import type { Env } from "../src/env";
 // GIVEN a freshly-created site (no rows in site_settings for site_id),
 // WHEN the create_site_settings step completes,
 // THEN SELECT COUNT(*) FROM site_settings WHERE site_id=? returns 13 (the base
-//      seed; activity='main' sites additionally inherit the shared ad defaults),
+//      seed; main sites additionally inherit the shared ad defaults, gaming
+//      sites the gaming ad defaults),
 // AND tagline + site_description contain deterministic stub values
 //     referencing the site name,
 // AND no AI/OpenAI/network call was made.
@@ -62,10 +63,10 @@ function makeFakeDb(site: {
             if (id !== site.id) return null;
             return ({ name: site.name, domain: site.domain } as unknown) as T;
           }
-          if (sql.indexOf("SELECT activity FROM sites WHERE id = ?") >= 0) {
+          if (sql.indexOf("SELECT site_activity FROM sites WHERE id = ?") >= 0) {
             const [id] = captured as [string];
             if (id !== site.id) return null;
-            return ({ activity: site.activity ?? "" } as unknown) as T;
+            return ({ site_activity: site.activity ?? "" } as unknown) as T;
           }
           return null;
         },
@@ -125,10 +126,12 @@ describe("site-provisioning create_site_settings (T19)", () => {
       expect(result.status).toBe("completed");
       expect(fetchCalls).toBe(0);
 
-      // BEHAVIORAL: 13 base rows for this (no-activity → non-main) site, each
-      // carrying a known key. activity='main' ad defaults are covered separately.
+      // BEHAVIORAL: every one of the 13 base keys is seeded. This site has no
+      // activity value, so it falls back to 'main' (migration 0098 fail-safe)
+      // and also gets the 15 main ad defaults: 13 + 15 - 1 shared
+      // (ads_txt_content) = 27 rows. The ad values are pinned separately.
       const seededForSite = settings.filter((r) => r.site_id === site.id);
-      expect(seededForSite).toHaveLength(13);
+      expect(seededForSite).toHaveLength(27);
       const keys = new Set(seededForSite.map((r) => r.key));
       const expected = [
         "site_name",
@@ -173,7 +176,7 @@ describe("site-provisioning create_site_settings (T19)", () => {
         step_order: 4,
       });
       expect(second.status).toBe("completed");
-      expect(settings.filter((r) => r.site_id === site.id)).toHaveLength(13);
+      expect(settings.filter((r) => r.site_id === site.id)).toHaveLength(27);
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -36,7 +36,7 @@ const linkOptions = ["Mark as a test visit", "Force a product offer", "Start fre
 const hasLegacyWidget = inspectorWidgets().some(widget => widget.id === "offers-legacy");
 
 it("accounts for every drawn control once and gives each deferred control its local dependency", () => {
-  expect(entries.map(entry => allControlsOf([entry]).length)).toEqual([29, 24, 6]);
+  expect(entries.map(entry => allControlsOf([entry]).length)).toEqual([33, 24, 6]);
   for (const id of controls) {
     const claims = Object.entries(spec.bindings).filter(([primary, binding]) =>
       primary === id || (binding.kind === "widget" && binding.covers.includes(id)));

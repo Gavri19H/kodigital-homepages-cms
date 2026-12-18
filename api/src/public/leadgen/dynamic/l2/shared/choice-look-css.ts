@@ -32,10 +32,11 @@ export type ChoiceLook = BaseChoiceLook & {
   circle_size?: number;
 };
 
-// Pills and side-by-side use the existing part presentation. Car looks keep
+// Pills use the existing part presentation. An explicit side-by-side is marked so it
+// stays two columns under card themes (B4); absent stays unmarked. Car looks keep
 // their original attribute, including the circle list shared by both pickers.
 export function choiceLookAttribute({ car_look, look }: ChoiceLook): string | undefined {
-  return car_look ?? (look === "pills" || look === "side_by_side" ? undefined : look);
+  return car_look ?? (look === "pills" ? undefined : look);
 }
 
 // Only the buttons are answer slots. The Other select contains nested options
@@ -142,6 +143,7 @@ ${pictureRow} > ${media}{
 }
 ${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}${defaultPhoto}
 .lg-yesno[data-l2-look="stacked"] > button[data-lg-choice]{grid-column:1 / -1;width:100%}
+.lg-yesno[data-l2-look="side_by_side"]{--lg-tracks:repeat(2,minmax(0,1fr))}
 .lg-yesno[data-l2-order="no_first"] > button[data-lg-choice="false"]{order:-1}
 .lg-answer-group.lg-yesno[data-l2-look="big_cards"] > button[data-lg-choice]{display:flex;align-items:center;justify-content:center;min-height:8.75rem;text-align:center}
 @media (max-width:${PHONE_MAX}){
