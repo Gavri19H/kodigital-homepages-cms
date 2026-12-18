@@ -556,6 +556,121 @@ describe("behaviour (green today)", () => {
   });
 
   // -------------------------------------------------------------------------------------------------------------------
+  // B3. Fix round 1d (R-h′, CONTRACT §6 rule 4; owner: "Three more engine inputs exist (frame progress packs, the
+  //     unsaved-draft check, how Play picks the engine) and go through the same function"): per sample state, the
+  //     unsaved-draft check, the preview's look sheet and the canvas look sheet (first paint and re-render) pick the
+  //     visitor page's engine; an unsaved part look draws in the preview.
+  // -------------------------------------------------------------------------------------------------------------------
+  // Neutral greys used nowhere else: an unsaved part look (the probe) and a stored one.
+  const DRAFT_GREY = "#5d5d5e";
+  const STORED_GREY = "#4b4b4c";
+  const greyLook = (grey: string) => bag("box.fill.colour", grey);
+  const drawsGrey = (css: unknown, grey: string) => String(css).toLowerCase().includes(grey);
+  // Each part changed by `change` (children walked too).
+  const everyPart = (content: Row, change: (part: Component) => void): Row => {
+    const visit = (nodes: unknown): unknown => Array.isArray(nodes) ? nodes.map(node => {
+      if (typeof node !== "object" || node === null) return node;
+      const part = { ...node as Component };
+      change(part);
+      if (Array.isArray(part.children)) part.children = visit(part.children);
+      return part;
+    }) : nodes;
+    return { ...content, components: visit(content.components) };
+  };
+  // A part with no old fields (no props.dyn) given only a look; parts with old fields keep them.
+  const lookOnPlainParts = (content: Row) => everyPart(content, part => { if (part.props?.dyn === undefined) part.look = greyLook(STORED_GREY); });
+  // The editor page opened from the funnel's quote: its edit canvas's first paint (the iframe srcdoc).
+  async function canvasFirstPaint(quote: Row, section: Row): Promise<string> {
+    const { ctx, promises } = ctxCapture();
+    const res = await admin.request(`/admin/leadgen/sections/${section.public_id}/edit?quote_id=${quote.public_id}`, {}, environment, ctx);
+    await Promise.all(promises);
+    const srcdoc = /id="lg-studio-canvas-frame"[^>]*srcdoc="([^"]*)"/.exec(await res.text())?.[1];
+    return res.status !== 200 || srcdoc === undefined ? `editor page answered ${res.status}` : srcdoc.replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  }
+  /** Per screen, each place whose engine differs from the visitor page's for the funnel's current stored data. The
+   *  preview and the canvas re-render get the stored screen plus an unsaved part look (it draws only on a newer-engine
+   *  page); the first paint draws the stored screen (its --lg-dyn-role-* block marks the newer engine). */
+  async function placesDisagreeing(f: Funnel, step: string): Promise<string[]> {
+    for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+    const html = await (await leadgenPublicRouter.request(f.url, {}, environment)).text();
+    const page = html.includes(`src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`);
+    const variantId = /data-funnel-variant-id="([^"]+)"/.exec(html)?.[1];
+    const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ?").get(variantId) as Row;
+    const funnel = funnelRow(f);
+    const quote = db.prepare("SELECT * FROM leadgen_quotes WHERE id = ?").get(funnel.quote_id) as Row;
+    const themeId = winningThemeId(parse(funnel.theme_json), parse(variant.frame_overrides_json)) ?? "";
+    const found: string[] = [];
+    for (const [i, { public_id: id }] of screens.get(f)!.entries()) {
+      const s = sectionRow(id);
+      const draft = JSON.stringify(withPartLook(parse(s.content_json), greyLook(DRAFT_GREY), false));
+      const preview = await adminCall("POST", "/sections/preview", { viewport: "mobile", match_live: true, section_public_id: id,
+        headline: s.headline_text, content_json: JSON.parse(draft),
+        frame_context: { funnel_public_id: f.publicId, variant_public_id: variantId, site_id: f.siteId } });
+      // The canvas re-render after an edit, opened in the funnel (renderCanvasNow + studioCanvasDraftFetch: the Preview
+      // theme, the picture editor and the Preview pane's frame; this fixture's screens hold no frame part).
+      const rerender = await adminCall("POST", "/sections/preview", { content_json: draft, viewport: "mobile",
+        headline: s.headline_text ?? "", subheadline: s.subheadline_text ?? "", sim: { state: "selected", answers: {} },
+        studio_hidden_buttons: true, design_overrides: parse(s.design_overrides_json), theme_id: themeId, picture_editor: true,
+        picture_quote: quote.id, section_public_id: id, match_live: true,
+        frame_context: { funnel_public_id: f.publicId, variant_public_id: variantId } });
+      const firstPaint = await canvasFirstPaint(quote, s);
+      const places: Record<string, unknown> = {
+        "unsaved-draft check (section preview, touch-safe hover)": String(preview.json.preview?.css).includes("@media (hover:hover){"),
+        "preview look sheet (unsaved part look drawn)": drawsGrey(preview.json.preview?.css, DRAFT_GREY),
+        "canvas first paint (dyn role sheet)": firstPaint.startsWith("editor page answered") ? firstPaint
+          : /--lg-dyn-role-[\w-]+:/.test(firstPaint),
+        "canvas re-render (unsaved part look drawn)": rerender.status !== 200 ? `answered ${rerender.status}` : drawsGrey(rerender.json.preview?.css, DRAFT_GREY),
+      };
+      for (const [place, dyn] of Object.entries(places)) {
+        if (dyn !== page) found.push(`${step} · ${f.kind} screen ${i + 1}: ${place} = ${dyn}, visitor page = ${page}`);
+      }
+    }
+    return found;
+  }
+
+  it("R-h′: the draft check, the preview look sheet and the canvas (first paint, re-render) pick the visitor page's engine in each sample state", async () => {
+    const found: string[] = [];
+    for (const f of picked) found.push(...await placesDisagreeing(f, "as stored"));
+    for (const f of picked) storeContent(screens.get(f)!, row => JSON.stringify(withEmptyOptions(parse(row.content_json))));
+    for (const f of picked) found.push(...await placesDisagreeing(f, "every part with props.dyn {}"));
+    restoreAll();
+    const newer = picked.find(f => f.kind === "newer engine")!;
+    storeContent(screens.get(newer)!, row => JSON.stringify(lookOnPlainParts(parse(row.content_json))));
+    found.push(...await placesDisagreeing(newer, "parts with only a look (no old fields)"));
+    restoreAll();
+    expect(found).toEqual([]);
+  }, 300_000);
+
+  it("R-h′: on a newer-engine funnel a part with props.dyn {} draws its unsaved look in the section preview, not the stored one", async () => {
+    const f = picked.find(p => p.kind === "newer engine")!;
+    // A screen whose parts carry no option of their own: each gets props.dyn {} and a look (stored grey, then the draft's).
+    const ownOptions = (nodes: unknown): boolean => Array.isArray(nodes) && nodes.some(node => typeof node === "object" && node !== null &&
+      (Object.keys((node as Component).props?.dyn ?? {}).length > 0 || ownOptions((node as Component).children)));
+    const s = screens.get(f)!.find(row => !ownOptions(parse(row.content_json)?.components)) ?? screens.get(f)![0]!;
+    const emptied = (grey: string) => everyPart(parse(s.content_json), part => {
+      part.props = { ...part.props, dyn: {} };
+      part.look = greyLook(grey);
+    });
+    storeContent([s], () => JSON.stringify(emptied(STORED_GREY)));
+    try {
+      for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+      const html = await (await leadgenPublicRouter.request(f.url, {}, environment)).text();
+      expect(html.includes(`src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`), "set-up: the page draws with the newer engine").toBe(true);
+      const variantId = /data-funnel-variant-id="([^"]+)"/.exec(html)?.[1];
+      const preview = await adminCall("POST", "/sections/preview", { viewport: "mobile", match_live: true, section_public_id: s.public_id,
+        headline: s.headline_text, content_json: emptied(DRAFT_GREY),
+        frame_context: { funnel_public_id: f.publicId, variant_public_id: variantId, site_id: f.siteId } });
+      expect(preview.status).toBe(200);
+      const css = preview.json.preview?.css;
+      expect({ "draft grey drawn": drawsGrey(css, DRAFT_GREY) }, `stored grey drawn: ${drawsGrey(css, STORED_GREY)}`)
+        .toEqual({ "draft grey drawn": true });
+    } finally {
+      restoreAll();
+    }
+  }, 120_000);
+
+  // -------------------------------------------------------------------------------------------------------------------
   // C. Planted
   // -------------------------------------------------------------------------------------------------------------------
   describe("planted", () => {
@@ -1368,4 +1483,65 @@ describe("save paths", () => {
     expect(JSON.stringify(after.json.theme)).toBe(JSON.stringify(before.json.theme));
     expect(JSON.stringify(after.json.theme ?? null)).not.toContain("looks");
   }, 120_000);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// E. Fix round 1d (R-h′, CONTRACT §6 rule 4): every decideEngine call decides with the page's own inputs (themeDyn,
+//    framePacks, marker), never from the section alone, or is listed here with its reason. The call list is rebuilt from
+//    the source at test time (tests excluded), so a new call without the page's inputs fails.
+// ---------------------------------------------------------------------------------------------------------------------
+const PAGE_INPUTS = ["themeDyn", "framePacks", "marker"] as const;
+const ENGINE_CALLS_LISTED: readonly (readonly [file: string, fn: string, reason: string])[] = [
+  ["public/leadgen/config-dto.ts", "buildPublicConfig",
+    "the data rule: marks the page config dynamic from the config itself, before any theme, frame or marker is read"],
+  [REGISTRY, "packsFor", "picks packs for a page already drawn by the newer engine, over the config and theme groups it is given"],
+];
+type EngineCall = Call & { args: string };
+function engineCalls(files: ReadonlyMap<string, string>): EngineCall[] {
+  const calls: EngineCall[] = [];
+  for (const [file, raw] of files) {
+    if (file.endsWith(".test.ts") || !raw.includes("decideEngine")) continue;
+    const text = withoutComments(raw);
+    const declared = [...text.matchAll(/\bfunction\s*\*?\s*([\w$]+)\s*[(<]/g)].map(m => ({ at: m.index, fn: m[1]! }));
+    for (const match of text.matchAll(/(?<![\w$])decideEngine\s*\(/g)) {
+      if (/\bfunction\s*\*?\s*$/.test(text.slice(Math.max(0, match.index - 24), match.index))) continue;
+      const open = match.index + match[0].length;
+      let end = open;
+      for (let depth = 1; end < text.length && depth > 0; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+      calls.push({ file, fn: declared.filter(d => d.at < match.index).at(-1)?.fn ?? "(top level)",
+        line: text.slice(0, match.index).split("\n").length, args: text.slice(open, end - 1) });
+    }
+  }
+  return calls;
+}
+// Each call that leaves out one of the page's inputs and is not listed, with what it leaves out.
+function callsWithoutPageInputs(files: ReadonlyMap<string, string>): string[] {
+  return engineCalls(files).flatMap(call => {
+    const missing = PAGE_INPUTS.filter(name => !new RegExp(`(?<![\\w$])${name}(?![\\w$])`).test(call.args));
+    if (missing.length === 0 || ENGINE_CALLS_LISTED.some(([file, fn]) => file === call.file && fn === call.fn)) return [];
+    const spread = [...call.args.matchAll(/\.\.\.\s*([\w$.]+)/g)].map(m => m[1]);
+    return [`${label(call)}: no ${missing.join(", ")}${spread.length ? ` (spreads ${spread.join(", ")})` : ""}`];
+  });
+}
+
+describe("R-h′ scan", () => {
+  const files = sources();
+
+  it("every decideEngine call gets the page's inputs (themeDyn, framePacks, marker) or is listed with its reason", () => {
+    const calls = engineCalls(files);
+    for (const [file, fn] of ENGINE_CALLS_LISTED) {
+      expect(calls.some(call => call.file === file && call.fn === fn), `listed call ${file} ${fn} still exists`).toBe(true);
+    }
+    console.info(`R-h′ scan: ${calls.length} decideEngine calls in ${new Set(calls.map(c => c.file)).size} files`);
+    expect(callsWithoutPageInputs(files)).toEqual([]);
+  });
+
+  it("planted: a new decideEngine call from the section alone is reported; one with the page's inputs is not", () => {
+    const planted = new Map(files);
+    planted.set("admin/leadgen/planted.ts", "function plantedSectionAlone(config: never) { return decideEngine({ config }); }\n" +
+      "function plantedPageInputs(config: never, t: never) { return decideEngine({ config, themeDyn: t, framePacks: 0, marker: false }); }\n");
+    const before = callsWithoutPageInputs(files);
+    const after = callsWithoutPageInputs(planted);
+    expect(after.filter(line => !before.includes(line))).toEqual(["admin/leadgen/planted.ts:1 plantedSectionAlone: no themeDyn, framePacks, marker"]);
+  });
 });
