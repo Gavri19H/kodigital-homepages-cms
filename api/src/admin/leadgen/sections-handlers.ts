@@ -113,6 +113,7 @@ import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFi
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -2454,7 +2455,9 @@ async function resolveSectionPreviewFrame(
       progressCounter,
       themeRecord: naturalThemeRecord,
       funnelDyn: funnelOwnDyn(effectiveThemeJson),
-      funnelLooks: funnelLooksOf(effectiveThemeJson),
+      // S2-B2: the frame's old fields at funnel precedence where the saved theme stores the key (look/precedence.ts).
+      funnelLooks: funnelLooksWithOldFields(funnelLooksOf(effectiveThemeJson), naturalThemeRecord?.looks, effectiveThemeJson,
+        funnel.frame_config_json),
       liveConfig: live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign),
       engineMarker: readEngineMarker(funnel.theme_json),
       composition,
@@ -2820,6 +2823,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     nodes = drawing.nodes;
     if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
   }
+  // S2-B2: where this place draws the look sheet (a newer-engine frame, or the inspector), a part's old field draws at
+  // part precedence where the saved theme or the funnel's own looks store the same key (look/precedence.ts; in memory
+  // only, looks never pick the engine). Else, or nothing stored there, the same nodes.
+  const framePacks = registeredFrameProgressStyle(frame?.composition?.frame.progress?.style)?.packs ?? [];
+  const dynPage = frame !== null && (decideEngine({ config: frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
+    themeDyn: (pickedThemeRecord ?? frame.themeRecord)?.dyn, framePacks: framePacks.length, marker: frame.engineMarker,
+    previewOverride }) === "dyn" || draftUsesDynamic(body, nodes, previewOverride));
+  if (dynPage || (frame === null && inspector)) {
+    nodes = nodesWithOldLooks(nodes, { saved: ((pickedThemeRecord ?? frame?.themeRecord) as ThemeRecord | null | undefined)?.looks,
+      funnel: frame?.funnelLooks ?? pickedFunnelLooks });
+  }
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
   // the Section has no Vehicle database question; null when the list can't be
@@ -2998,12 +3012,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           });
     // R6-INT3: the live page's own dyn-page check (serve.ts renderFunnelShell) over the live config, the theme
     // drawn and the frame's progress packs; a dyn page serves the touch-safe answer hover (W2-D).
-    const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
     const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
-    // C-37: the funnel's own dyn group never makes a page dynamic by itself (serve.ts renderFunnelShell).
-    const dynPage = decideEngine({ config: liveConfig, themeDyn: (pickedThemeRecord ?? frame.themeRecord)?.dyn,
-      framePacks: framePacks.length, marker: frame.engineMarker, previewOverride }) === "dyn" ||
-      draftUsesDynamic(body, nodes, previewOverride);
+    // C-37: the funnel's own dyn group never makes a page dynamic by itself (serve.ts renderFunnelShell). dynPage and
+    // framePacks: decided above (S2-B2), over the same inputs.
     // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
     // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;

@@ -93,6 +93,7 @@ import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1314,15 +1315,21 @@ function renderFunnelShell(
   // (renderVariantSectionsHtml — wrapper contract exactly per 03 §3.2), with
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
-  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  const plainConfig = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const dynamicPage = decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
+  const dynamicPage = decideEngine({ config: plainConfig, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
     marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn";
+  // S2-B2: on a page that draws the look sheet, an old field draws at its level's precedence where another level
+  // stores the same key (look/precedence.ts; in memory only, looks never pick the engine). Else the same bundle.
+  const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
+    themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
+  const drawn = dynamicPage ? sectionsWithOldLooks(resolved, looks) : resolved;
+  const config = drawn === resolved ? plainConfig : buildPublicConfig(drawn, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
-    [...resolved.sections, ...(resolved.popups ?? [])],
+    [...drawn.sections, ...(drawn.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
@@ -1380,7 +1387,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
-        { saved: themeRecord?.looks, funnel: funnelLooksOf(resolved.funnel.theme_json) }) :
+        looks) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
