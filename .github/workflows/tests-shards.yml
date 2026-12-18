@@ -13,10 +13,12 @@ on:
 permissions:
   contents: read
 
-# Own push runs cancel the older run on the same branch. When another workflow calls this one
-# (deploy.yml's `tests` job), github.workflow is the caller's name: one group per run, never cancelled.
+# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
+# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
+# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
+# github.workflow is the caller's name).
 concurrency:
-  group: ${{ github.workflow == 'Tests (shards)' && format('tests-shards-{0}', github.ref) || format('tests-shards-call-{0}', github.run_id) }}
+  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
