@@ -23,12 +23,16 @@
 // transition-duration / transition-timing-function longhands (the built-in transition property list stays);
 // text.decoration is text-decoration-line; place.align is align-items; motion values are custom properties with
 // their CSS unit (px, ms). Pure: no I/O; runs in the Worker, the editor and tests.
+// Extension points (draw-api §10, look/extras.ts): a role's registered role extras (CR-S9-8) are written right after
+// that role's rules at the same level; the sheet extras of custom_styling (CR-S9-2) right after all of lookCss's own
+// rules, theme scope only. Nothing registered → the same bytes as without them.
 import { funnelColourCss, isFunnelColour } from "../designs/colour";
 import { THEME_RECORD_FONT_STACKS, isThemeRecordFontName } from "../designs/theme";
+import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, STATE_NAMES, parseLookKey, validateLook,
-  type LookValue, type Looks, type RoleId,
+  type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
 export interface LookCssOptions {
@@ -361,8 +365,9 @@ export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
  * place.above_after rules (one @scope per role before, X32), one rule per state (each part of the role's state pattern: "&" = each element
  * selector, or a complete ancestor-state selector), the
  * motion custom properties; every @desktop key the same way inside ONE trailing `@container lg-page (min-width:
- * <desktopMin>){…}` block after `body:has(<scope>){container:lg-page / inline-size}`. Every declaration is !important. "" when
- * nothing is drawable (empty, only custom_styling, roles without elements, every value
+ * <desktopMin>){…}` block after `body:has(<scope>){container:lg-page / inline-size}`. Every declaration is !important.
+ * Each role's registered role extras right after its rules (in the base pass); the registered sheet extras last. "" when
+ * nothing is drawable (empty, only custom_styling with no sheet extra, roles without elements, every value
  * invalid). Never throws.
  */
 export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions = {}): string {
@@ -407,14 +412,44 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
+    const extras = lookRoleExtras(role);
+    if (extras.length) mobile.push(roleExtraCss(extras, scope, def, registry, opts.partScope, values, bad));
   }
+  const sheetExtras = sheetExtraCss(looks, scope, where);
   const min = breakpoints?.desktopMin;
-  if (!desktop.length || typeof min !== "string" || !DESKTOP_MIN.test(min)) return mobile.join("");
+  if (!desktop.length || typeof min !== "string" || !DESKTOP_MIN.test(min)) return mobile.join("") + sheetExtras;
   // The desktop block needs an lg-page container: the body around the scope root becomes one (only when a desktop key
   // is drawn), so the root itself (the page role) can answer the query too. Checked in Chromium 147: a container keeps
   // position:fixed (pinned bars, pop-ups) on the viewport and is no containing block for absolute children.
   const container = scope ? rule([`body:has(${scope})`], [["container", "lg-page / inline-size"]]) : "";
-  return `${mobile.join("")}${container}@container lg-page (min-width: ${min}){${desktop.join("")}}`;
+  return `${mobile.join("")}${container}@container lg-page (min-width: ${min}){${desktop.join("")}}${sheetExtras}`;
+}
+
+/** An extra's CSS; "" when it throws or gives no string (lookCss never throws). */
+function safe(write: () => string): string {
+  try {
+    const css = write();
+    return typeof css === "string" ? css : "";
+  } catch { return ""; }
+}
+
+/** CR-S9-8: `def`'s role extras at this level, called with its valid stored values (as stored, @desktop twins
+ *  included) and the selectors of its base rule; "" when no value is valid or no element is drawn at this scope. */
+function roleExtraCss(extras: readonly LookRoleExtra[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
+  partScope: string | undefined, values: Record<string, unknown>, bad: ReadonlySet<string>): string {
+  const valid = Object.entries(values).filter(([key]) => !bad.has(`${def.id}.${key}`) && parseLookKey(key));
+  const selectors = [...new Set(drawnElements(def, registry, partScope).flatMap(el => forms(scope, el, partScope)))];
+  if (!valid.length || !selectors.length) return "";
+  return extras.map(extra => safe(() => extra.css(Object.fromEntries(valid) as LookValues, [...selectors]))).join("");
+}
+
+/** CR-S9-2: each sheet extra's CSS for its key's text, when validateLook (the shape's check and every sheet extra's)
+ *  accepts that text at this level — so never at part scope. */
+function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): string {
+  return lookSheetExtras().map(extra => safe(() => {
+    const text: unknown = Object.hasOwn(looks, extra.key) ? looks[extra.key] : undefined;
+    return typeof text === "string" && !validateWithExtras({ [extra.key]: text }, where).length ? extra.css(text, scope) : "";
+  })).join("");
 }
 
 /** One role's rules for one pass (base or desktop), appended to `out`. */

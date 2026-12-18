@@ -10,8 +10,10 @@ export {
   lookKeyCount,
   parseLookKey,
   lookKeyOffered,
-  validateLook,
 } from "./shape";
+// validateLook = shape.ts's check plus the registered sheet extras' own checks (identical while none is registered).
+export { registerLookRoleExtra, registerLookSheetExtra, validateLook } from "./extras";
+export type { LookRoleExtra, LookSheetExtra } from "./extras";
 export type {
   LookGroup,
   LookKey,
