@@ -29,13 +29,13 @@
 //  23. (G1 r2, S0) Drop the row check: children overlapping in height read as a stack (no inner rows) -> test 15 red.
 //  24. (G1 r2, S0) Store the row's gap as the vertical gap (negative) or skip alignment -> test 15 red.
 //  25. (G1 r2, S0) Drop the frame band's "no box" row (our default band fill stays) -> test 15 red.
-//  26. (X33, S2) Keep a clear band fill (the shape has no "no fill") instead of the colour behind it -> test 15 red.
+//  26. (S0, X29 class) Store a bare band's fill as the colour behind it instead of clear #00000000 -> test 15 red.
 //  27. (X33, S2) Map every progress label text value onto the band (colour, size … that do not reach the labels) -> test 15 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
-import { bottomPadToGap, clearToBehind, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
+import { bottomPadToGap, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
@@ -452,11 +452,9 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const t = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme;
     expect(t["answer_card"]).toEqual({ "place.layout": "row", "place.align": "center", "place.gap": 12 });
     expect(t["progress_row"]).toEqual({ "box.fill.colour": "#00000000", "box.border.style": "none", "box.shadow.colour": "#00000000" });
-    // stored: a clear fill becomes the colour behind it (page on phones, column at desktop when it has one)
-    const th = { page: { "box.fill.colour": "#FFFFFF", "box.fill.colour@desktop": "#EDF4FB" }, column: { "box.fill.colour@desktop": "#F7F7F7" }, progress_row: { "box.fill.colour": "#00000000" }, chip: { "box.fill.colour": "#0F1F3D" } };
-    clearToBehind(th as never, "@desktop");
-    expect(th.progress_row).toEqual({ "box.fill.colour": "#FFFFFF", "box.fill.colour@desktop": "#F7F7F7" });
-    expect(th.chip).toEqual({ "box.fill.colour": "#0F1F3D" });
+    // a bare band stays clear (#RRGGBBAA, alpha 0) even on a page and column with their own fills: never the colour behind it
+    const onPage = [...rows, ...cards.flatMap((c) => [row({ origCard: c, oursCard: c, role: "theme-frame › page/column", prop: "page.bg", orig: "#EDF4FB" })])];
+    expect(toV1(propose(onPage, allVisible), onPage, { funnel: "f-demo", shape }).theme["progress_row"]?.["box.fill.colour"]).toBe("#00000000");
     // progress labels: only alignment and font reach them through the band; colour has no key yet (S2 stop-2)
     const lab = cards.flatMap((c) => [
       row({ origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.align", orig: "center" }),

@@ -220,7 +220,6 @@ export function toV1(
   }
 
   bottomPadToGap(theme, suffix);
-  clearToBehind(theme, suffix);
 
   // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
   const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
@@ -310,27 +309,6 @@ export function toV1(
  *  no visible shadow), its bottom padding is invisible space and belongs to the gap below. Store its box.pad.bottom as 0
  *  at that width. The measured gaps already hold that space: observe measures from the upper element's content bottom
  *  when its box draws nothing, and a container's padding lies inside the gap from its last child. */
-/** A box fill that draws nothing (clear) is stored as the colour behind it (column at desktop, else page): the shape has
- *  no "no fill" value (S2), and that colour looks the same. */
-export function clearToBehind(theme: Record<string, Record<string, LookValue>>, suffix: string): void {
-  const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
-    desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
-  const clear = (v: LookValue | undefined) => typeof v === "string" && /^#[0-9A-F]{6}00$/i.test(v);
-  const F = "box.fill.colour";
-  for (const role of Object.keys(theme).sort(cmp)) {
-    if (role === "page" || role === "column") continue;
-    const t = theme[role]!;
-    const next = [false, true].map((desk) => {
-      const v = at(role, F, desk);
-      if (!clear(v)) return v;
-      return (desk ? at("column", F, true) ?? at("page", F, true) : at("column", F, false) ?? at("page", F, false)) ?? v;
-    });
-    if (next[0] === undefined && next[1] === undefined) continue;
-    if (next[0] === undefined) delete t[F]; else t[F] = next[0];
-    if (next[1] === undefined || same(next[1], next[0])) delete t[F + suffix]; else t[F + suffix] = next[1];
-  }
-}
-
 export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>, suffix: string): void {
   const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
     desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
