@@ -1,0 +1,97 @@
+// S2-B2 (spec-fix1 R-a; draw-api §3 "part > funnel's own > saved theme"): an old field draws at its own level's
+// precedence where another level stores a new key for the same role and key; in memory only, nothing added otherwise.
+// Class: every part- and frame-owner look row of the map files (read at run time) × one stored value of the control
+// whose forward reading is a valid look; the other level stores the same keys with another value.
+import { describe, expect, it } from "vitest";
+import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { lookAttrs } from "../src/public/leadgen/look/css";
+import { validateLook } from "../src/public/leadgen/look/index";
+import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
+import { contentJsonWithOldLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
+import { oldFieldOf } from "../src/public/leadgen/look/project";
+import type { LookValues } from "../src/public/leadgen/look/shape";
+
+type Obj = Record<string, unknown>;
+const SAMPLES: unknown[] = [12, 20, 400, "12px", "own_123456", "brand_primary"];
+const setPath = (o: Obj, path: string, v: unknown) => {
+  const segs = path.split(".");
+  let at = o;
+  for (const k of segs.slice(0, -1)) at = (at[k] ??= {}) as Obj;
+  at[segs.at(-1)!] = v;
+  return o;
+};
+const typeOf = (entry: string) => Object.keys(PART_LOOK_TYPES).find(t => !/[?:]/.test(t) && lookEntryOf(PART_LOOK_TYPES, { type: t }) === entry);
+/** Two stored values of the control with valid, different look values at `scope`. */
+function twoValues(row: MapRow, type: string | undefined, scope: "part" | "funnel"): [Obj, LookValues] | undefined {
+  const path = (type && row.binding.typePaths?.[type]) || row.binding.path;
+  const found: [Obj, LookValues][] = [];
+  for (const v of [...Object.keys(row.options), ...SAMPLES]) {
+    const record = setPath({ type }, path, v);
+    const look = oldFieldOf(row, record)?.look;
+    if (look && Object.keys(look).length && !validateLook({ [row.role]: look }, scope).length) found.push([record, look]);
+  }
+  const [a] = found;
+  const b = found.find(([, l]) => a && JSON.stringify(l) !== JSON.stringify(a[1]));
+  return a && b ? [a[0], b[1]] : undefined;
+}
+
+const partRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "part" && r.binding.path);
+const frameRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "frame" && r.binding.path);
+
+describe("S2-B2 draw precedence: an old field draws at its level where another level stores the key", () => {
+  it("the class is not empty", () => {
+    console.log(`b2_part_rows=${partRows.length} b2_frame_rows=${frameRows.length}`);
+    expect(partRows.length + frameRows.length).toBeGreaterThan(0);
+  });
+
+  for (const row of partRows) {
+    it(`part ${row.control}`, () => {
+      const type = typeOf(row.entry);
+      const pair = twoValues(row, type, "part");
+      expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
+      const [record, other] = pair!;
+      const node = { ...record, question_id: "q1" };
+      const mine = oldFieldOf(row, node)!.look;
+      const nodes = [node];
+      // No other level stores a key: the same nodes (bytes unchanged).
+      expect(nodesWithOldLooks(nodes, {})).toBe(nodes);
+      expect(nodesWithOldLooks(nodes, { saved: { unrelated_role: { "box.radius": "4px" } } })).toBe(nodes);
+      for (const levels of [{ saved: { [row.role]: other } }, { funnel: { [row.role]: other } }]) {
+        const [drawn] = nodesWithOldLooks(nodes, levels) as Obj[];
+        expect(drawn).not.toBe(node);
+        const look = (drawn!.look as Record<string, Obj>)[row.role]!;
+        for (const key of Object.keys(other)) if (key in mine) expect(look[key]).toEqual(mine[key]);
+        for (const key of Object.keys(look)) expect(key in other).toBe(true);
+        expect(Object.keys(lookAttrs(drawn as { look?: never }))).toEqual(["data-lg-look"]);
+        expect(node).not.toHaveProperty("look");
+      }
+      // The part's own new key wins: nothing lifted over it.
+      const owned = [{ ...node, look: { [row.role]: other } }];
+      expect(nodesWithOldLooks(owned, { saved: { [row.role]: other } })).toBe(owned);
+      // Through a stored content_json (the page) and children.
+      const json = JSON.stringify({ components: [{ type: "Group", children: [node] }] });
+      const out = contentJsonWithOldLooks(json, { saved: { [row.role]: other } }) as string;
+      expect(JSON.parse(out).components[0].children[0].look[row.role]).toBeDefined();
+      expect(contentJsonWithOldLooks(json, {})).toBe(json);
+    });
+  }
+
+  for (const row of frameRows) {
+    it(`frame ${row.control}`, () => {
+      const pair = twoValues(row, undefined, "funnel");
+      expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
+      const [frame, other] = pair!;
+      delete frame.type;
+      const mine = oldFieldOf(row, frame)!.look;
+      const saved = { [row.role]: other };
+      expect(funnelLooksWithOldFields(undefined, undefined, "{}", JSON.stringify(frame))).toBeUndefined();
+      const own = { other_role: { "box.radius": "4px" } };
+      expect(funnelLooksWithOldFields(own, { unrelated_role: other }, "{}", JSON.stringify(frame))).toBe(own);
+      const drawn = funnelLooksWithOldFields(undefined, saved, "{}", JSON.stringify(frame))!;
+      for (const key of Object.keys(other)) if (key in mine) expect(drawn[row.role]![key]).toEqual(mine[key]);
+      // The funnel's own new key wins.
+      const stored = { [row.role]: other };
+      expect(funnelLooksWithOldFields(stored, saved, "{}", JSON.stringify(frame))).toBe(stored);
+    });
+  }
+});
