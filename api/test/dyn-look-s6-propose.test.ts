@@ -58,7 +58,7 @@
 //  58. (answer cards r2) Let a box measured on under half of a v1 role's cards set the theme (one kind's band on every answer's words) -> test 25 red.
 //  59. (answer cards r2) Store an emoji inside an answer button (lg-l2-media) on answer_picture again -> test 24 red.
 //  60. (answer cards r2) Leave a listed card's value to propose's exceptions only (a difference the old build hid stays on the theme value) -> test 25 red.
-//  61. (answer cards r2) Give an element's desktop value from the theme when its part has a desktop value of its own -> test 25 red.
+//  61. (answer cards r2) Store an element's own value as a part key (the save step folds a part's elements into one value) -> test 23 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -67,6 +67,7 @@
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
 import { bottomPadToGap, TABLE, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
+import { planProposal } from "../src/admin/leadgen/looks-copy/save-plan";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
@@ -657,10 +658,11 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       "c10 answer_card state.picked.fill #FFFFFF",
       "c11 answer_card state.picked.fill #FFFFFF",
       "c12 answer_card state.picked.fill #F0F4F8",
-      "c12 Answer B answer_card state.picked.fill #AAAAAA",
     ]);
     expect(v1.unmapped.map((u) => `${u.role} ${u.value} ${u.reason}`)).toEqual([
+      "part-two › answer card #AAAAAA elements of one part differ: a part holds one value (the one most of them measured)",
     ]);
+    expect(() => planProposal(v1, { funnelId: "f-demo" })).not.toThrow();
     // rules only: unchanged (the other type is listed as today)
     const only = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini, rulesOnly: true });
     expect(only.unmapped.map((u) => `${u.role} ${u.value}`)).toEqual(["part-one › answer card+text #FFFFFF", "part-two › answer card #F0F4F8", "part-two › answer card #0F1F3D"]);
@@ -718,21 +720,19 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     // a card height the old build drew close enough (judged not visible) still differs from the height now stored
     for (const c of ["c01", "c02", "c03"]) for (const w of [390, 1280]) rows.push({ ...fill(c, "part-a › answer card", w, "68px"), prop: "box.height", ours: "68px" });
     rows.push({ ...fill("c04", "part-a › answer card", 390, "84px"), prop: "box.height", ours: "86px" });
-    // c05's answers differ from each other on the phone but agree on desktop: each answer keeps the card's desktop value
-    rows.push({ ...fill("c05", "part-a › answer card", 390, "90px"), prop: "box.height", item: "Answer A" }, { ...fill("c05", "part-a › answer card", 390, "95px"), prop: "box.height", item: "Answer B" });
-    rows.push({ ...fill("c05", "part-a › answer card", 1280, "92px"), prop: "box.height", item: "Answer A" }, { ...fill("c05", "part-a › answer card", 1280, "92px"), prop: "box.height", item: "Answer B" });
+    // c05's answers differ from each other on the phone: a part holds one value, the one most of them measured; the other is listed
+    for (const [item, h] of [["Answer A", "92px"], ["Answer B", "92px"], ["Answer C", "95px"]]) rows.push({ ...fill("c05", "part-a › answer card", 390, h!), prop: "box.height", item });
+    for (const item of ["Answer A", "Answer B", "Answer C"]) rows.push({ ...fill("c05", "part-a › answer card", 1280, "92px"), prop: "box.height", item });
     const cards = ["c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08"];
     const notSeen = { visible: (r: Observation) => r.prop !== "box.height" };
     const shape: LookShape = { ...mini, values: { ...mini.values, "size.height": { oneOf: [{ px: [0, 2000] }, { enum: ["auto"] }], stored: '"<n>px" or "auto" (string)' } } };
     const v1 = toV1(propose(rows, notSeen), rows, { funnel: "f-demo", shape, cards });
     expect(v1.theme["answer_card"]?.["size.height"]).toBe("68px");
     expect(v1.parts.filter((x) => x.key === "size.height" && x.card === "c04").map((x) => `${x.card} ${x.value}`)).toEqual(["c04 84px"]);
-    const height = (item: string, w: number) => {
-      const p = (k: string, it?: string) => v1.parts.find((x) => x.card === "c05" && x.key === k && x.item === it)?.value;
-      return w > 390 ? p("size.height@desktop", item) ?? p("size.height", item) ?? p("size.height@desktop") ?? p("size.height") ?? v1.theme["answer_card"]?.["size.height"]
-        : p("size.height", item) ?? p("size.height") ?? v1.theme["answer_card"]?.["size.height"];
-    };
-    expect([height("Answer A", 390), height("Answer B", 390), height("Answer A", 1280), height("Answer B", 1280)]).toEqual(["90px", "95px", "92px", "92px"]);
+    expect(v1.parts.filter((x) => x.card === "c05" && x.key.startsWith("size.height")).map((x) => `${x.key} ${x.value}`)).toEqual(["size.height 92px"]);
+    expect(v1.parts.filter((x) => x.item !== undefined)).toEqual([]);
+    // the save step takes it: one value per part and key
+    expect(() => planProposal(v1, { funnelId: "f-demo" })).not.toThrow();
     expect(v1.theme["answer_text"]).toEqual({ "text.colour": "#111111" });
     expect(v1.parts.filter((x) => x.role === "answer_text").map((x) => `${x.card} ${x.key} ${x.value}`)).toEqual(["c08 box.fill.colour #0F1F3D"]);
     const sfx = "@desktop";
@@ -745,6 +745,6 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(rows.filter((r) => r.prop === "box.fill" && (r.role.endsWith("card") || r.role.endsWith("card+text"))).filter((r) => drawn(r.origCard, r.width) !== r.orig).map((r) => `${r.origCard}@${r.width} draws ${drawn(r.origCard, r.width)}, original ${r.orig}`)).toEqual([]);
     // a width that was not measured keeps what the page draws there
     expect(drawn("c08", 1280)).toBe("#FFFFFF");
-    expect(v1.unmapped).toEqual([]);
+    expect(v1.unmapped.map((u) => `${u.role} ${u.prop} ${u.value} ${u.reason}`)).toEqual(["part-a › answer card box.height 95px elements of one part differ: a part holds one value (the one most of them measured)"]);
   });
 });

@@ -281,7 +281,11 @@ export function toV1(
     return [...locs.values()];
   };
   const slots = new Map<string, Slot>();
-  const exceptions = o.rulesOnly ? [] : p.exceptions.filter((e) => !o.cards || o.cards.includes(e.card));
+  // r2: a part holds one value per key (the save step folds a part's elements into one), so an element's own value is
+  // never an exception of its own: its (card, width, role, prop) is decided below by what most of the card's elements measured
+  const listed = o.rulesOnly ? [] : p.exceptions.filter((e) => !o.cards || o.cards.includes(e.card));
+  const exceptions = listed.filter((e) => e.item === undefined);
+  const itemGroups = new Set(listed.filter((e) => e.item !== undefined).map((e) => [e.card, e.width, e.role, e.prop].join("\u0000")));
   // X56/r2: a losing rule joins as a card exception on each listed card where its rows measured its value; an element that
   // measured another value keeps its own (element-level) exception, and a card whose own value differs never matches
   const own = new Set<string>();
@@ -302,35 +306,37 @@ export function toV1(
   // r2 (E2): every measured value of a listed card is compared with what the page then draws at its width (the theme);
   // a value off by more than the measurement's 2 px becomes "different here", also where the old captures judged the
   // difference invisible (the stored value, not the old build, now decides what is drawn)
-  if (!o.rulesOnly && o.cards) {
+  if (!o.rulesOnly && (o.cards || itemGroups.size)) {
     const near = (a: LookValue | undefined, b: LookValue) => {
       const n = (v: LookValue | undefined) => (typeof v === "number" ? v : typeof v === "string" && /^-?[\d.]+px$/.test(v) ? parseFloat(v) : NaN);
       return Number.isNaN(n(b)) ? same(a, b) : Math.abs(n(a) - n(b)) <= 2;
     };
-    const done = new Set(exceptions.map((e) => [e.card, e.width, e.role, e.prop].join("\u0000")));
+    const done = new Map(exceptions.map((e) => [[e.card, e.width, e.role, e.prop].join("\u0000"), e.value] as const)); // a card value already set
     const groups = new Map<string, { e: Exception; rows: Observation[]; off: Observation[] }>();
     for (const x of obs) {
-      if (!o.cards.includes(x.origCard) || (x.width !== phoneW && x.width !== deskW)) continue;
+      if (x.width !== phoneW && x.width !== deskW) continue;
       const kind = x.prop === "space.above" ? BELOW.exec(x.role)?.[1] : undefined;
       const role = x.role.replace(BELOW, ""), prop = kind ? AFTER + kind : x.prop;
       const id = [x.origCard, x.width, role, prop].join("\u0000");
-      if (done.has(id)) continue;
+      if ((done.has(id) && !itemGroups.has(id)) || (o.cards ? !o.cards.includes(x.origCard) : !itemGroups.has(id))) continue;
       const c = convert(role, prop, x.orig, shape);
       if (typeof c === "string" || (c.desktop && x.width !== deskW)) continue;
-      const g = groups.get(id) ?? groups.set(id, { e: { card: x.origCard, width: x.width, role, prop, value: x.orig }, rows: [], off: [] }).get(id)!;
+      const g = groups.get(id) ?? groups.set(id, { e: { card: x.origCard, width: x.width, role, prop, value: done.get(id) ?? x.orig }, rows: [], off: [] }).get(id)!;
       g.rows.push(x);
       const t = theme[c.role] ?? {};
       if (c.pairs.some(([k, v]) => !near(x.width === deskW ? t[k + suffix] ?? t[k] : t[k], v))) g.off.push(x);
     }
     for (const { e, rows: rs, off } of groups.values()) {
       if (!off.length) continue;
-      // all the card's elements agree -> one card-level exception; else one per (element, value) off the drawn value
-      if (rs.every((x) => x.orig === e.value)) { exceptions.push(e); continue; }
-      const seen = new Set<string>();
-      for (const x of off) {
-        const item = x.item ?? x.el, k = `${item}\u0000${x.orig}`;
-        if (!seen.has(k)) { seen.add(k); exceptions.push({ ...e, value: x.orig, item }); }
-      }
+      // one value for the card: the one most of its elements measured (a tie keeps the drawn value); the others are listed
+      const drawnOk = (v: string) => rs.some((x) => x.orig === v && !off.includes(x));
+      const n = new Map<string, number>();
+      for (const x of rs) n.set(x.orig, (n.get(x.orig) ?? 0) + 1);
+      const set = done.get([e.card, e.width, e.role, e.prop].join("\u0000")); // the card's value is already set
+      const m = set ?? [...n].sort((a, b) => b[1] - a[1] || Number(drawnOk(b[0])) - Number(drawnOk(a[0])) || cmp(a[0], b[0]))[0]![0];
+      if (set === undefined && !drawnOk(m)) exceptions.push({ ...e, value: m });
+      for (const x of rs)
+        if (x.orig !== m && (set !== undefined || off.includes(x))) miss({ ...e, value: x.orig }, "exception", "elements of one part differ: a part holds one value (the one most of them measured)", v1Role(elOf(e.role), e.prop));
     }
   }
   const unplaced = new Set<Rule>(); // a type value placed on no part stays listed as today
@@ -360,13 +366,9 @@ export function toV1(
         else s[slot] = v;
       }
   }
-  /** r2: what the page draws for this part (or element) on desktop when it has no desktop value of its own: the part's
-   *  desktop value for an element, else the theme's key@desktop, else its key (not the measured role's own rule). */
-  const deskTarget = (s: Slot): LookValue | undefined => {
-    // an element's own value on a part: on desktop the page draws the part's desktop value first, then the theme's
-    const card = s.base.item === undefined ? undefined : slots.get([s.base.section, s.base.partType, s.base.partIndex, s.base.role, s.base.key, ""].join("\u0000"));
-    return card?.desk ?? theme[s.base.role]?.[s.base.key + suffix] ?? theme[s.base.role]?.[s.base.key];
-  };
+  /** r2: what the page draws for this part on desktop when the part has no desktop value of its own: the theme's
+   *  key@desktop, else its key (not the measured role's own rule: another role may own the theme key). */
+  const deskTarget = (s: Slot): LookValue | undefined => theme[s.base.role]?.[s.base.key + suffix] ?? theme[s.base.role]?.[s.base.key];
   const parts: PartLook[] = [];
   const push = (x: PartLook) => {
     parts.push(x);
