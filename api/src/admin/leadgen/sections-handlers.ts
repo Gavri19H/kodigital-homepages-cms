@@ -112,7 +112,7 @@ import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dyn
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
-import { partLookEdits, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -1186,7 +1186,16 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
   c.header("ETag", await sectionRevision(sectionRowToApi(row)));
-  return c.json(await sectionDetailJson(c.env.DB, row));
+  return c.json(await readLooksBack(c, row, await sectionDetailJson(c.env.DB, row)));
+}
+
+// S2-B4 (spec-fix1 R-a): the record the editor opens (GET, and the PATCH replies). On a section every funnel using it runs on the newer engine, each
+// part's mapped look control shows its value from the part's new key (node.look) through its row, where the part
+// keeps none of the control's old fields (look/write-through.ts partReadBack). Never stored: the PATCH drops what comes
+// back unchanged (writeLooksThrough). Any other section, or no part look a control can show, keeps today's reply.
+async function readLooksBack(c: AdminContext, row: LeadgenSectionRow, reply: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const shown = partReadBack(reply["content_json"]);
+  return shown === reply["content_json"] || !(await sectionOnNewerEngine(c, row)) ? reply : { ...reply, content_json: shown };
 }
 
 // ---------------------------------------------------------------------------
@@ -1509,7 +1518,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged);
+  await writeLooksThrough(c, existing, merged, body["look_read_back"] === true);
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
@@ -1522,15 +1531,20 @@ async function prepareSectionPatch(c: AdminContext) {
 // the newer engine, an existing mapped control the save changed is stored as the part's new key through its row, its
 // old fields cleared (look/write-through.ts → planLookSave). A section no funnel uses, or one any older-engine funnel
 // uses, keeps today's path byte for byte (the classic page draws no look). The engine is read only when the save
-// changes a mapped look control.
-async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>): Promise<void> {
+// changes a mapped look control or sends back a field the read-back showed (S2-B4: dropped first, never stored).
+// `resets`: the Studio's part save, made from the read-back record (body look_read_back: true): a shown field it
+// removes is the control put back to its default.
+async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
+  resets: boolean): Promise<void> {
   const raw = merged["content_json"];
   if (raw === existing.content_json) return;
   const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(after)) return;
-  const edits = partLookEdits(parseJsonColumn(existing.content_json), after);
-  if (!edits.length || !(await sectionOnNewerEngine(c, existing))) return;
-  const next = writePartEdits(after, edits);
+  const before = parseJsonColumn(existing.content_json);
+  const edits = partLookEdits(before, after, undefined, resets);
+  const kept = partWithoutEchoes(before, after);
+  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
+  const next = writePartEdits(kept, edits);
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
 }
 
@@ -1613,7 +1627,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
     c.header("ETag", await sectionRevision(sectionRowToApi(existing)));
-    return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
+    return c.json({ ...(await readLooksBack(c, existing, await sectionDetailJson(c.env.DB, existing, stored))), problems: prepared.problems });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
   const refused = await engineSwitchRefusal(c.env, { sections: [rowAfterSave(existing,
@@ -1630,7 +1644,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       WHERE id = ? AND content_json = ? RETURNING *`).bind(value.content_json, existing.id, existing.content_json).first<LeadgenSectionRow>();
     if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name." }, 409);
     c.header("ETag", await sectionRevision(sectionRowToApi(renamed)));
-    return c.json({ ...(await sectionDetailJson(c.env.DB, renamed)), problems: prepared.problems });
+    return c.json({ ...(await readLooksBack(c, renamed, await sectionDetailJson(c.env.DB, renamed))), problems: prepared.problems });
   }
   const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
     .some(key => value[key] !== undefined && value[key] !== (existing[key] ?? null));
@@ -1709,7 +1723,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   c.header("ETag", await sectionRevision(sectionRowToApi(updated)));
   // FIX 5 (03 §3.6): non-blocking validation problems ride the PATCH success
   // response (same shape as the POST leg — the island surfaces them inline).
-  return c.json({ ...(await sectionDetailJson(c.env.DB, updated)), problems: prepared.problems });
+  return c.json({ ...(await readLooksBack(c, updated, await sectionDetailJson(c.env.DB, updated))), problems: prepared.problems });
 }
 
 patchSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {

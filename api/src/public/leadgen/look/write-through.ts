@@ -6,19 +6,37 @@
 // the control's scope, the old fields mapped to it cleared (leaf only; dyn containers stay). No second converter: the
 // old value is read through the row by the projector (project.ts oldFieldOf). The callers decide the engine: an
 // older-engine subject never comes here (today's path, byte for byte).
-// "Changed" = the save holds the old field and it means other look values than in the record the editor opened
-// (`before`). An old field the save removes keeps today's path (the binder already removed it; a planner save that
-// moved it to the new key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps
-// today's path for that control. Pure: no I/O.
+// S2-B4 (read-back): on a newer-engine subject the record the editor opens shows each mapped control's value from the
+// new key at its scope, through its row (shownField: the stored value whose forward reading, oldFieldOf, gives exactly
+// the stored new keys; none → the control shows its default), wherever the record holds none of the row's old fields.
+// The view is never stored: a save drops each shown field it sends back as shown (an echo, with the containers the
+// stored record lacks) before anything is written.
+// "Changed" = the saved old field means other look values than the opened record showed (its own old field, else the
+// read-back). A shown field the save removes is the control put back to its default (null: the new keys removed) only
+// when the caller says the save was made from the read-back view (`resets`: the Studio's part save) and the save left
+// the row's new keys as stored; any other removed field keeps today's path (a planner save that moved it to the new
+// key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
+// control. Pure: no I/O.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { oldFieldOf } from "./project";
-import { lookSaveRequests, mergedLooks, planLookSave, type LookSaveRequest } from "./save";
+import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, type LookSaveRequest } from "./save";
 import type { LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const same = (a?: LookValues, b?: LookValues) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
+const roleLooks = (looks: unknown, role: string): Obj | undefined => isObj(looks) && isObj(looks[role]) ? looks[role] as Obj : undefined;
+const at = (record: unknown, segs: readonly string[]): unknown =>
+  segs.reduce<unknown>((v, k) => isObj(v) && Object.hasOwn(v, k) ? v[k] : undefined, record);
+function setPath(record: Obj, path: string, value: unknown): Obj {
+  const segs = path.split(".");
+  let o = record;
+  for (const k of segs.slice(0, -1)) o = (isObj(o[k]) ? o[k] : (o[k] = {})) as Obj;
+  o[segs.at(-1)!] = value;
+  return record;
+}
 
 /** One control a save changed: its row, the node's index path (part scope) and its stored value. */
 export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[] }
@@ -40,29 +58,125 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
   return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
 }
 
-/** The edit of `row` between the opened record and the saved one; null when it is no change to write through. */
-function editOf(row: MapRow, was: unknown, now: Obj): { value: unknown } | null {
-  const next = oldFieldOf(row, now);
-  if (!next || same(next.look, was === undefined ? undefined : oldFieldOf(row, was)?.look)) return null;
-  return { value: next.stored };
+/** S2-B4: what `row`'s control shows in `record` (holding none of its old fields) for the role's new keys at the
+ *  control's scope (`looks`): the stored value (a preset's option, else the value itself, a "<n>px" text as n, a #RRGGBB
+ *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
+ *  when no value of the control means them. */
+export function shownField(row: MapRow, record: Obj, looks: unknown): { path: string; stored: unknown; look: LookValues } | undefined {
+  const values = roleLooks(looks, row.role);
+  if (!values || oldFieldOf(row, record)) return undefined;
+  const b = row.binding;
+  const type = typeof record.type === "string" ? record.type : "";
+  const home = (b.owner === "part" && type && b.typePaths?.[type]) || b.path;
+  const tries: { path: string; stored: unknown }[] = Object.entries(row.options ?? {}).filter(([, o]) => Object.keys(o).length)
+    .map(([key]) => { const e = b.valueMap.find(v => optionKey(v.stored) === key); return { path: e?.path || home, stored: e ? e.stored : key }; });
+  const first = row.look[0];
+  const v = first === undefined ? undefined : values[row.desktop && !first.endsWith("@desktop") ? `${first}@desktop` : first];
+  if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) tries.push({ path: home, stored: parseFloat(v) });
+  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) tries.push({ path: home, stored: `own_${v.slice(1)}` });
+  if (v !== undefined) tries.push({ path: home, stored: v });
+  for (const t of tries) {
+    if (!t.path || t.path.split(".").includes("$row")) continue;
+    const look = oldFieldOf(row, setPath({ type: record.type }, t.path, t.stored))?.look;
+    if (look && Object.keys(look).length && Object.entries(look).every(([k, x]) => JSON.stringify(values[k]) === JSON.stringify(x))) {
+      return { ...t, look };
+    }
+  }
+  return undefined;
 }
 
-/** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the content the
- *  editor opened). A node is matched by its question id; a node new in this save is compared with nothing. */
-export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+/** `record` as the editor is shown it: every shown field of `rows` set (a copy; the same object when none). */
+function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
+  const shown = rows.flatMap(row => shownField(row, record, looks) ?? []);
+  if (!shown.length) return record;
+  const out = structuredClone(record);
+  for (const f of shown) setPath(out, f.path, f.stored);
+  return out;
+}
+
+/** `now` without the fields of `rows` the save sent back as the view showed them on `stored` (removed, with each
+ *  container on the path that `stored` lacks); the same object when there is none. */
+function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: unknown): Obj {
+  let out = now;
+  for (const row of rows) {
+    const f = shownField(row, stored, looks);
+    if (!f || !same(oldFieldOf(row, out)?.look, f.look)) continue;
+    if (out === now) out = structuredClone(now);
+    const segs = f.path.split("."), leaf = segs.at(-1)!, home = at(stored, segs.slice(0, -1));
+    // A leaf the stored record keeps (e.g. null) goes back as stored; else it and its new empty containers go.
+    if (isObj(home) && Object.hasOwn(home, leaf)) { (at(out, segs.slice(0, -1)) as Obj)[leaf] = structuredClone(home[leaf]); continue; }
+    for (let n = segs.length; n > 0; n--) {
+      const parent = at(out, segs.slice(0, n - 1)), leaf = segs[n - 1]!;
+      if (!isObj(parent) || (n < segs.length && (!isObj(parent[leaf]) || Object.keys(parent[leaf] as Obj).length
+        || at(stored, segs.slice(0, n)) !== undefined))) break;
+      delete parent[leaf];
+    }
+  }
+  return out;
+}
+
+/** The edit of `row` between the record the editor opened (`stored`, shown through the read-back) and the saved one
+ *  (`now`); null when it is no change to write through. `looks` / `nowLooks`: the scope's new keys before / in the save. */
+function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, nowLooks: unknown, resets: boolean): { value: unknown } | null {
+  const own = stored && oldFieldOf(row, stored);
+  const was = own ?? (stored && shownField(row, stored, looks));
+  const next = oldFieldOf(row, now);
+  if (next) return same(next.look, was?.look) ? null : { value: next.stored };
+  const kept = rowKeys(row).every(k => JSON.stringify(roleLooks(looks, row.role)?.[k]) === JSON.stringify(roleLooks(nowLooks, row.role)?.[k]));
+  return resets && was && !own && kept ? { value: null } : null;
+}
+
+const byQuestion = (content: unknown) => {
   const opened = new Map<string, Obj>();
-  for (const [node] of walk(componentsOf(before))) {
+  for (const [node] of walk(componentsOf(content))) {
     if (typeof node.question_id === "string" && !opened.has(node.question_id)) opened.set(node.question_id, node);
   }
+  return opened;
+};
+
+/** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the stored
+ *  content, as the editor was shown it). A node is matched by its question id; a node new in this save is compared
+ *  with nothing. `resets`: the save was made from the read-back view. */
+export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false): LookEdit[] {
+  const opened = byQuestion(before);
   const out: LookEdit[] = [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
     for (const row of partLookRows(node, rows)) {
-      const edit = editOf(row, was, node);
+      const edit = editOf(row, was, node, was?.look, node.look, resets);
       if (edit) out.push({ row, nodePath, ...edit });
     }
   }
   return out;
+}
+
+/** S2-B4: a section content as the editor is shown it (each part's shown fields set; the same object when none). */
+export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROWS): unknown {
+  let out: Obj | undefined;
+  for (const [node, nodePath] of walk(componentsOf(content))) {
+    const shown = isObj(node.look) ? readBack(node, partLookRows(node, rows), node.look) : node;
+    if (shown === node) continue;
+    out ??= structuredClone(content) as Obj;
+    const list = nodePath.slice(0, -1).reduce<unknown>((nodes, i) => (nodes as Obj[])[i]!.children, out.components) as Obj[];
+    list[nodePath.at(-1)!] = { ...shown, ...(node.children !== undefined && { children: list[nodePath.at(-1)!]!.children }) };
+  }
+  return out ?? content;
+}
+
+/** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  const opened = byQuestion(before);
+  let out: Obj | undefined;
+  for (const [node, nodePath] of walk(componentsOf(after))) {
+    const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
+    if (!was || !isObj(was.look)) continue;
+    const kept = withoutEchoes(was, node, partLookRows(was, rows), was.look);
+    if (kept === node) continue;
+    out ??= structuredClone(after);
+    const list = nodePath.slice(0, -1).reduce<unknown>((nodes, i) => (nodes as Obj[])[i]!.children, out.components) as Obj[];
+    list[nodePath.at(-1)!] = { ...kept, ...(node.children !== undefined && { children: list[nodePath.at(-1)!]!.children }) };
+  }
+  return out ?? after;
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
@@ -83,7 +197,7 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
  *  field changed from `before` (the stored one). */
 export function frameLookEdits(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
   return rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame").flatMap(row => {
-    const edit = editOf(row, isObj(before) ? before : {}, after);
+    const edit = editOf(row, isObj(before) ? before : {}, after, undefined, undefined, false);
     return edit ? [{ row, ...edit }] : [];
   });
 }
