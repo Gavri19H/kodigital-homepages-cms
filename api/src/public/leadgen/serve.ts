@@ -130,7 +130,9 @@ import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
 import { headerScreenFor } from "./dynamic/l6/progress-types";
 import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
-import { followTheme, resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues } from "./designs/theme";
+import {
+  followTheme, resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues,
+} from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
   EffectiveTokens,
@@ -861,7 +863,8 @@ export function resolveFrameComposition(
   const rawTheme = parseJsonRecordColumn(source.theme_json ?? null);
   let theme: ThemeJson | null = null;
   if (rawTheme !== null) {
-    theme = validateTheme(rawTheme).theme;
+    // D9/B3: the funnel's own values beside theme_id draw through its saved theme record (withFunnelOwnValues).
+    theme = validateTheme(withoutFunnelOwnValues(rawTheme)).theme;
   }
 
   let frameSource: LeadgenFrameSource = source;
