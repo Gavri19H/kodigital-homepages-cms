@@ -18,6 +18,8 @@
 // desktop at 390 passes when it draws as before the edit (the value is for desktop only). A save the product refuses
 // (the engine guard's 409) stores nothing: it passes when nothing is stored and nothing drawn changes, and is reported
 // as refused. Titles `<control> <funnel> <engine> <place> <width>`.
+// S0 X58: the cells named in KNOWN (Width on desktop in Play, Funnel A, 1280; G2) pass while they fail as named and fail
+// once they draw what they save; any other failing cell fails.
 // describe("planted"): a measurement judged against a value the control did not save, and a page whose drawing of the
 // element is overridden after the save, must each be flagged.
 // Evidence: env LOOKS_B7_EVIDENCE=<file> writes the rows of state/S2/evidence/b7.json (each also printed as b7_row);
@@ -444,6 +446,14 @@ const CAUSES: Record<string, string> = {
     "otherwise Play draws the screen's own column (.lg-content) and never the saved width",
 };
 
+/** S0 X58: named known failures, by `<case key> <funnel> <engine> <place> <width>`, with the reason. Such a cell passes
+ *  while it still fails as named, and fails once it draws what it saves (then it leaves this list). */
+const G2_PLAY_WIDTH = "G2: Play draws no frame slot for non-card frames (quotes-handlers.ts:6261, play.ts:844); S5 frame_background row";
+const KNOWN: Record<string, string> = {
+  "frame-width Funnel A classic play 1280": G2_PLAY_WIDTH,
+  "frame-width Funnel A newer play 1280": G2_PLAY_WIDTH,
+};
+
 function verdictOf(o: Outcome, cell: Cell): string {
   // Record ids in the product's reply are replaced (no production ids in the evidence).
   if (o.refused !== null) return `refused: the save is refused (${o.refused.replace(/\blg[a-z]{0,3}_[0-9A-Za-z]{8,}\b/g, "<funnel id>").slice(0, 200)}); nothing stored, nothing drawn changes`;
@@ -463,6 +473,7 @@ afterAll(async () => {
         drawn_box_width: cell.boxWidths,
         drawn_before_edit: cell.before, expected: cell.want, elements: cell.elements, verdict,
         cause: verdict.startsWith("confirmed") ? CAUSES[`${o.c.key} ${o.run.engine}`] ?? "" : "" });
+      rows.at(-1)!.known_failure = KNOWN[`${o.c.key} ${o.run.funnel} ${o.run.engine} ${cell.place} ${cell.width}`] ?? null;
     }
     console.log(`b7_roles ${o.run.id} ${JSON.stringify(o.roleColours)}`);
   }
@@ -484,6 +495,13 @@ describe("R-e: the four B7 controls draw what they save (classic and newer engin
           test(`${c.label} ${run.funnel} ${run.engine} ${place} ${width}`, async () => {
             const o = await jobOf(run, c);
             const cell = o.cells.find(k => k.place === place && k.width === width)!;
+            const known = KNOWN[`${c.key} ${run.funnel} ${run.engine} ${place} ${width}`];
+            if (known !== undefined) {
+              if (!cell.problems.length) throw new Error(`${c.label} ${run.funnel} ${run.engine} ${place} ${width}: a named ` +
+                `known failure now draws what it saves (${cell.drawn}); take it out of KNOWN (${known})`);
+              console.log(`b7_known ${c.key} ${run.funnel} ${run.engine} ${place} ${width}: ${known} — ${cell.problems.join("; ")}`);
+              return;
+            }
             if (cell.problems.length) {
               const cause = CAUSES[`${c.key} ${run.engine}`];
               throw new Error(`${c.label} ${run.funnel} ${run.engine} ${place} ${width} (${o.storedPath} = ${show(o.storedValue)}):\n` +

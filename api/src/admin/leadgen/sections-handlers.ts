@@ -2759,6 +2759,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // the Play document carries the visitor root's frame-template mark when the funnel composes a frame.
   let themeFrameTemplate: string | null = null;
   let themeEngineMarker: boolean | undefined;
+  let themeFrame: SectionPreviewFrame | null = null;
   if (frame === null && themeTokens === null && body["theme_from"] !== undefined && body["theme_from"] !== null) {
     const themed = await resolveSectionPreviewFrame(
       c.env.DB, body["theme_from"], typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE);
@@ -2766,6 +2767,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     if (themed.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     // resolveSectionPreviewFrame reads it with getThemeRecord: the whole saved record.
     const record = (themed.frame.themeRecord ?? null) as ThemeRecord | null;
+    themeFrame = themed.frame;
     pickedThemeRecord = record;
     pickedFunnelDyn = themed.frame.funnelDyn;
     pickedFunnelLooks = themed.frame.funnelLooks;
@@ -2853,6 +2855,16 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let dependencies: LeadgenDependencyState | null = null;
   let normalizedAnswers: Record<string, unknown> = {};
   let visible: Set<string> | null = null;
+  // Fix round 1 (R-e, X58): the Preview pane (frame_context) and Play (theme_from) draw the parts in the picture
+  // context the funnel's visitor page draws them in (serve.ts pictureEnabled = its dyn-page check), decided before
+  // the parts are drawn — the same check the frame preview runs below, without the unsaved draft's own parts. A
+  // classic page keeps today's drawing; the canvas (picture_editor) keeps its own rule above.
+  const pageFrame = frame ?? themeFrame;
+  if (pageFrame !== null && body["picture_editor"] !== true && decideEngine({
+    config: pageFrame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
+    themeDyn: (pickedThemeRecord ?? pageFrame.themeRecord)?.dyn, marker: pageFrame.engineMarker, previewOverride,
+    framePacks: (registeredFrameProgressStyle(pageFrame.composition?.frame.progress?.style)?.packs ?? []).length,
+  }) === "dyn") sectionCtx.picture_branding = pageFrame.branding ?? null;
   sectionCtx.preview = {
     runtime: frame === null && body["runtime"] === true,
     studio: inspector,
