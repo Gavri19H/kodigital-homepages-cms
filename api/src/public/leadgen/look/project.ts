@@ -75,6 +75,11 @@ export function lookSpecOf(key: LookKey): LookSpec | undefined {
  *  own_xxxxxx is #xxxxxx and a short #rgb is #rrggbb; nothing else changes. The one rule for reading old fields
  *  (effectiveLook) and for an existing control writing through its row (planLookSave). */
 export function oldToLook(value: unknown, spec: LookSpec | undefined): unknown {
+  // A value stored as "<n>px" text with no bare-number form (size.width, size.height): an old number is that many px.
+  const alts = typeof spec === "object" ? spec.oneOf ?? [] : [];
+  const pxText = typeof spec === "object" && !!spec.stored?.includes('"<n>px"')
+    && alts.some(a => typeof a === "object" && a.px !== undefined) && !alts.some(a => typeof a === "object" && a.num !== undefined);
+  if (pxText && typeof value === "number" && Number.isFinite(value)) return `${value}px`;
   const colour = spec === "colour" || (typeof spec === "object" && !!spec.oneOf?.includes("colour"));
   if (!colour || typeof value !== "string") return value;
   const short = SHORT_HEX.exec(value);
