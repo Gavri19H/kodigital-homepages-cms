@@ -511,6 +511,10 @@ const RB_TIMEOUT = 900_000;
 // is the stick itself, and the white background it draws only while stuck is part of the stick. Its changes are still
 // printed; every other behaviour row that changes a look property is flagged.
 const RB_STICK_EXCEPTION = "theme-progress/look/stays-on-top-while-scrolling";
+// S0 recorded decision X38 (CONTRACT, 2026-12-18T08:52:50Z): the chart-track row stores the charts' own track colour
+// (dyn.visuals.track), the default under progress_track box.fill.colour. "Only one workable answer: the row stays
+// behaviour". Its changes are still printed; it is the second and last named exception.
+const RB_TRACK_EXCEPTION = "theme-progress/look/track-same-colour-as-chart-colours-track";
 
 /** The look writer's declarations: every LOOK_CSS_TABLE value entry written for every role with each enum member
  *  (each alternative of a oneOf) of each of its keys, else a shape sample, so every branch writes; then every state
@@ -574,11 +578,12 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     const rows = MAP_ROWS.filter(r => r.kind === "behaviour" && RB_FILES.includes(r.entry));
     const result = await probe.probe(rows);
     const probed = result.rows.filter(r => r.unprobed === undefined);
-    const flagged = rbFlagged({ ...result, rows: result.rows.filter(r => r.control !== RB_STICK_EXCEPTION) });
+    const flagged = rbFlagged({ ...result, rows: result.rows.filter(r => r.control !== RB_STICK_EXCEPTION && r.control !== RB_TRACK_EXCEPTION) });
     console.log(`R-b property list (${probe.props.length}): ${probe.props.join(" ")}`);
     for (const r of result.rows) if (r.unprobed !== undefined) console.log(`R-b not probed: ${r.control} (${r.unprobed})`);
     for (const r of result.rows) for (const c of r.changes) console.log(`R-b ${r.control} changes ${c.property} (${c.before} → ${c.after}) [${c.where}]`);
     if (result.rows.some(r => r.control === RB_STICK_EXCEPTION && r.changes.length)) console.log(`R-b exception (X20, §6 rule 2: stays behaviour): ${RB_STICK_EXCEPTION}`);
+    if (result.rows.some(r => r.control === RB_TRACK_EXCEPTION && r.changes.length)) console.log(`R-b exception (X38: stays behaviour): ${RB_TRACK_EXCEPTION}`);
     if (result.noise.length) console.log(`R-b noise, never compared: ${result.noise.join("; ")}`);
     console.log(`rb_json ${JSON.stringify({ behaviour_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
       writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, passed: probed.length - flagged.length,
