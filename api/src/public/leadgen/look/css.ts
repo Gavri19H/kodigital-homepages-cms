@@ -11,7 +11,7 @@
 // funnel > theme). The places pass one shared root `:is(#lg-funnel-root,.lg-preview)`: an element that is the root
 // (the page) is written as the root itself, and every selector — each part of a comma-list state pattern too — starts
 // with it. Element model v1 (draw-api §5): "frame" / "page" elements are theme scope only (skipped with a part
-// scope); a `pseudo` is written last (<selector><state suffix><pseudo>, also in sibling, state and desktop rules); a
+// scope); a `pseudo` is written last (<selector><state suffix><pseudo>, also in above_after, state and desktop rules); a
 // `within` element is written `:where(<container element>) <selector>` once per container element, so at the same
 // level it beats a plain role on the same element by shape order alone, and any part rule beats it; an ancestor-state
 // part (no "&") is written as given, the part tag on its first compound or in front. Every value is checked with
@@ -79,7 +79,7 @@ const CORNERS = [
 const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
 
 /** @internal THE value → CSS table, in shape order. `values` covers every shape `values` key (place.above_after.<role>
- *  is drawn as its own sibling rule), `states` every state value (key state.<name>.<value>), `motion` every motion
+ *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
  *  value (custom property --lg-look-motion-<phase>-<value>). The L1 test enumerates the shape against it. */
 export const LOOK_CSS_TABLE: {
   values: readonly Entry[];
@@ -178,7 +178,7 @@ export const LOOK_CSS_TABLE: {
       },
     },
     one("place.columns", "grid-template-columns", v => `repeat(${Number(v)},minmax(0,1fr))`),
-    // Drawn as `<scope> <element of r> + <element>{margin-top}` (sibling rule), never in the element's own rule.
+    // Drawn inside an @scope (afterScope, X32: where r's element is drawn right above), never in the element's own rule.
     one(AFTER_KEY, "margin-top", px),
   ],
   states: {
@@ -294,10 +294,29 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
   const out = partScope ? [wrap(self(el, partScope)), `${partScope} ${wrap(self(el))}`] : [wrap(self(el))];
   return out.map(sel => scoped(scope, sel) + el.pseudo);
 }
-/** `el` right after an element `prev` (place.above_after), written on the element itself (`<el>:is(<prev> + *)`): a
- *  `<prev> + <el>` join never matches when either selector names its parent (`.lg-card-grid > .lg-card`). */
-const sibling = (scope: string, el: El, prev: string, partScope: string | undefined): string[] =>
-  forms(scope, { ...el, sel: `${el.sel}:is(${prev} + *)` }, partScope);
+/** S0 X32 (§7): place.above_after.<before> is the gap below the element drawn right above, across wrappers. Written as
+ *  an @scope (a selector cannot look back from an element into the block before it): the roots are the elements right
+ *  after a shown element of <before>, or after a wrapper that ends with one (its last shown descendant, DOWN levels
+ *  at most, never inside a box), past one hidden element at most; the scope is a root and its first shown descendants,
+ *  CLIMB levels at most, never past a shown element and never into a box (its inside edge is what is drawn above
+ *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). */
+function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>): { at: string; prev: string; r: string } | null {
+  const sels = [...new Set((registry.get(before)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector))];
+  if (!sels.length) return null;
+  const r = `:is(${sels.join(",")})`;
+  const { open, box } = boxesOf(registry);
+  const downs = Array.from({ length: DOWN }, (_, d) => `> ${`*${LAST}${open} > `.repeat(d)}${r}${LAST}`);
+  const prev = `:is(${r},*${open}:has(${downs.join(",")}))${SHOWN}`;
+  const limits = [`:scope *:not(${FIRST})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
+  return { at: `@scope (${prev} + *,${prev} + ${HIDDEN} + *) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
+}
+/** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
+export function lookAfterOrder(roles: readonly RoleDef[] = ROLES): { shown: string; hidden: string; climb: number; down: number; box: string } {
+  return { shown: SHOWN, hidden: HIDDEN, climb: CLIMB, down: DOWN, box: boxesOf(new Map(roles.map(r => [r.id, r]))).box };
+}
+/** `el` inside an afterScope (the root itself or below it): the scope is named, so no :scope is put in front. */
+const inScope = (scope: string, el: El, partScope: string | undefined): string[] =>
+  forms(scope, { ...el, sel: `${el.sel}:is(:scope,:scope *)` }, partScope);
 /** One part of a state pattern for `el`: with "&" the element in its place; without "&" a complete ancestor-state
  *  selector for the element it ends with (the tag on its first compound, or in front); [] for another element. */
 const stateForms = (scope: string, el: El, part: string, partScope: string | undefined): string[] =>
@@ -325,7 +344,7 @@ export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
  * THE ONLY CSS writer for look values (draw-api v1 §4). `looks` = { <role>: { <key>: value } } at one level (the saved
  * theme, the funnel's own, or one part with `opts.partScope`). Roles in shape order (container roles before their child
  * roles, so a child's text values win on a shared element); within a role: one base rule per element, the
- * place.above_after sibling rules, one rule per state (each part of the role's state pattern: "&" = each element
+ * place.above_after rules (one @scope per role before, X32), one rule per state (each part of the role's state pattern: "&" = each element
  * selector, or a complete ancestor-state selector), the
  * motion custom properties; every @desktop key the same way inside ONE trailing `@container lg-page (min-width:
  * <desktopMin>){…}` block after `body:has(<scope>){container:lg-page / inline-size}`. Every declaration is !important. "" when
@@ -342,8 +361,9 @@ export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoint
  * place.above / place.below: the gap between the items of the list or grid the element sits in, the margin of the
  * element before (after) it, and the padding and margin of every wrapper it opens (closes) plus that wrapper's
  * neighbour's margin, up to the scope root (slot margin, content-area padding, card padding). The climb stops at an
- * answer card (a box around other roles): its padding is zeroed, never its margin. place.above_after.<role>: only right
- * after that role's element (where it draws): the gap and that element's margin. A column's box.pad side: the margin of the wrappers its content opens (closes), and
+ * answer card (a box around other roles): its padding is zeroed, never its margin. place.above_after.<role> (X32): only
+ * where that role's element is drawn right above (where it draws): the gap, that element's margin (or the wrapper's
+ * ending with it), and the wrappers the block opens down to the element. A column's box.pad side: the margin of the wrappers its content opens (closes), and
  * their padding when they hold other elements (left/right: the padding of every such wrapper inside). Hidden elements
  * ([hidden], script, style, template, empty elements; between neighbours also a question label) are skipped. No specificity past the scope
  * (:where), so a value any look stores on those elements still wins.
@@ -392,10 +412,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (baseDecls.length) for (const el of els) out.push(rule(forms(scope, el, partScope), baseDecls));
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
-    if (!c.has(key)) continue;
-    const decls = AFTER_ENTRY.write({ ...c, get: () => c.get(key) });
-    const prevs = (registry.get(before)?.elements ?? []).filter(p => !p.pseudo);
-    for (const el of els) for (const prev of prevs) out.push(rule(sibling(scope, el, prev.selector, partScope), decls));
+    const s = c.has(key) ? afterScope(before, registry) : null;
+    const body = s ? rule(els.flatMap(el => inScope(scope, el, partScope)), AFTER_ENTRY.write({ ...c, get: () => c.get(key) })) : "";
+    if (body) out.push(`${s!.at}{${body}}`);
   }
   for (const name of STATE_NAMES) {
     const parts = splitSelectorList(def.states?.[name] ?? "");
@@ -427,32 +446,53 @@ const SKIP = ":is([hidden],[type=hidden],script,style,template,.lg-label,:empty:
 const before = (x: string) => [`*:has(+ ${x})`, `*:has(+ ${SKIP} + ${x})`];
 const after = (x: string) => [`${x} + *`, `${x} + ${SKIP} + *`];
 const FIRST = `:nth-child(1 of ${SHOWN})`;
+// Not shown (X32: one such element may sit between the element drawn above and the next block).
+const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
 const LAST = `:nth-last-child(1 of ${SHOWN})`;
 /** Wrappers between an element and the scope root (card → section → content area → slot region). */
 const CLIMB = 4;
+// ponytail: X32 looks this many levels into the block above for the element that ends it (every check 7 place: 0;
+// each level adds about 0.5 KB per stored above_after value). Upgrade path: raise it when a design nests deeper.
+const DOWN = 2;
 /** Keys that make an element draw a box (fill, border, shadow): its inner space is then visible, never zeroed. */
 const DRAW_KEYS = ["box.fill.type", "box.fill.colour", "box.border.width", "box.border.colour", "box.shadow.colour",
   "box.shadow.blur", "box.shadow.spread"];
 // ponytail: the one role drawn as a box around other roles at G1; S3–S5 add theirs (info cards, tiles) here.
 const BOX_ROLES: readonly RoleId[] = ["answer_card"];
+/** The box roles' elements, each known by its own (last) compound (shorter, and a superset of its elements: stopping
+ *  early is safe): `box` lists them, `open` is "not one of them" ("" when there is none). */
+function boxesOf(registry: ReadonlyMap<string, RoleDef>): { box: string; open: string } {
+  const boxes = [...new Set(BOX_ROLES.flatMap(r => registry.get(r)?.elements ?? []).filter(e => !e.pseudo)
+    .map(e => e.selector.slice(lastCompoundStart(e.selector))))];
+  return boxes.length ? { box: `:is(${boxes.join(",")})`, open: `:not(${boxes.join(",")})` } : { box: "", open: "" };
+}
 
 /** lookSideCss for one role and pass, appended to `out`. */
 function sideRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, c: Ctx): void {
   const above = c.has("place.above"), below = c.has("place.below");
-  const afterRole = LOOK_ROLES.some(r => c.has(AFTER + r));
+  const afterRoles = LOOK_ROLES.filter(r => c.has(AFTER + r));
+  const afterRole = afterRoles.length > 0;
   const pads = def.id === "column" ? (["top", "right", "bottom", "left"] as const).filter(s => c.has(`box.pad.${s}`)) : [];
   if (!above && !below && !afterRole && !pads.length) return;
   const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
-  // A box is known by its own (last) compound: shorter, and a superset of its elements (stopping early is safe).
-  const boxes = BOX_ROLES.flatMap(r => registry.get(r)?.elements ?? []).filter(e => !e.pseudo)
-    .map(e => e.selector.slice(lastCompoundStart(e.selector)));
-  const open = boxes.length ? `:not(${[...new Set(boxes)].join(",")})` : "";
+  const { open } = boxesOf(registry);
+  // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
+  let within = "";
   const zero = (sels: string[], props: string[]) => {
-    out.push(rule(sels.map(sel => scope ? `${scope} :where(${sel})` : `:where(${sel})`), props.map(p => [p, "0"] as const)));
+    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel})${within}`), props.map(p => [p, "0"] as const)));
+  };
+  // The rules `draw` writes, inside `at` (an @scope block), `inside` naming the elements of the scope.
+  const inBlock = (at: string, inside: string, draw: () => void) => {
+    const start = out.length;
+    within = inside;
+    draw();
+    within = "";
+    const body = out.splice(start).join("");
+    if (body) out.push(`${at}{${body}}`);
   };
   // From wrapper k levels up down to the element, each step the first (last) shown child, never through a box.
   const path = (k: number, edge: string) => `> ${`*${edge}${open} > `.repeat(k - 1)}${me}${edge}`;
@@ -468,28 +508,39 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
   const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
-  // place.above_after.<role> draws only right after that role's element (roleRules' sibling rule), so it zeroes only
-  // there: never past a label, never after another element.
-  const prevs = [...new Set(LOOK_ROLES.filter(r => c.has(AFTER + r))
-    .flatMap(r => (registry.get(r)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector)))].join(",");
-  const afterMe = prevs ? `${me}:is(:is(${prevs}) + *)` : "";
   if (above || below) zero([`*:has(> ${me})`], ["row-gap"]);
-  if (afterMe) zero([`*:has(> ${afterMe})`], ["row-gap"]);
   if (above) {
     zero(before(me), ["margin-bottom"]);
     for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
   }
-  if (afterMe) {
-    zero([`:is(${prevs}):has(+ ${me})`], ["margin-bottom"]);
-    inside(`:is(${prevs})${open}:has(+ ${me})`, "bottom", false);
+  // X32: place.above_after.<role> draws where that role's element is drawn right above (afterScope), so it zeroes only
+  // there: the margin of the element (or of the wrapper ending with it) before the block and the margins its last shown
+  // descendants close it with; the gap between the two; the margin and padding of every wrapper the block opens down
+  // to this element; this element's own inner space when it draws nothing.
+  for (const r of afterRoles) {
+    const s = afterScope(r, registry);
+    if (!s) continue;
+    // From the element before the block to this element (a relative selector: inside :has, so no :has in it).
+    const toMe = ["", `${HIDDEN} + `].flatMap(skip => [0, ...levels].map(u => `+ ${skip}${u ? `*${open} ${path(u, FIRST)}` : me}`));
+    inBlock(`@scope (${s.prev}:has(${toMe.join(",")}))`, "", () => {
+      zero([":scope"], ["margin-bottom"]);
+      inside(`:scope${open}`, "bottom", false);
+    });
+    // ponytail: the gap of a flex or grid box only right between the role's element and this element, as place.above
+    // zeroes it (X30); one level up, or after a wrapper ending with it, it stays (2 to 6 KB more per value; after a
+    // wrapper it needs a :has inside a :has). Upgrade path: the wider rule when check 7 finds such a gap.
+    zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]);
+    inBlock(s.at, ":where(:scope,:scope *)", () => {
+      zero(levels.map(k => `*:has(${path(k, FIRST)})`), ["padding-top", "margin-top"]);
+      if (!draws && !above) {
+        zero([`${me}${open}:has(> *)`], ["padding-top"]);
+        inside(`${me}${open}`, "top", true);
+      }
+    });
   }
   if (below) {
     zero(after(me), ["margin-top"]);
     for (const x of after(me)) inside(`${x}${open}`, "top", false);
-  }
-  if (!draws && afterMe && !above) {
-    zero([`${afterMe}${open}:has(> *)`], ["padding-top"]);
-    inside(`${afterMe}${open}`, "top", true);
   }
   for (const [on, edge, near, far] of [[above, FIRST, "top", "bottom"], [below, LAST, "bottom", "top"]] as const) {
     if (!on) continue;

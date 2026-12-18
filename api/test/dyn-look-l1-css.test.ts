@@ -7,7 +7,7 @@
 // written; each part of a comma-list pattern carries the root); one trailing @container desktop block after the
 // `body:has(<scope>){container:lg-page / inline-size}` rule (so the page root answers it too); the part-scope
 // two-selector form; the page element = the root (also under the shared root `:is(#lg-funnel-root,.lg-preview)` the
-// places pass); the above_after sibling rule; every declaration !important except place.layout's display, which is
+// places pass); the above_after @scope (X32: the element drawn right above, across wrappers; proven in Chromium); every declaration !important except place.layout's display, which is
 // written on `:not([hidden])` without it (hidden parts keep hiding); invalid values skipped; CR-S3-1 chart colour properties; lookAttrs ids; funnelLooksOf;
 // mergeThemeLooks (D9: the funnel's own value wins per key); partLookSheet. One sheet is read back through
 // dyn-look-i4-four-places' lookDeclarations (imported at run time inside beforeAll, so its suites are not collected
@@ -61,6 +61,17 @@ const BTN = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const TITLE = ".lg-card-title";
 const H1 = "h1.lg-headline";
 const TAG = '[data-lg-look="abc123abc123"]';
+// X32: the @scope an above_after value is drawn in (look/css.ts afterScope) for the element selectors of the role
+// before; IN: an element inside it (the root or below it).
+const SHOWN = ":not([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
+const BOXES = ".lg-card[data-lg-choice],.lg-btn.lg-btn-answer[data-lg-choice]";
+const AT = (before: string) => {
+  const r = `:is(${before})`, open = `:not(${BOXES})`, last = `:nth-last-child(1 of ${SHOWN})`;
+  const prev = `:is(${r},*${open}:has(> ${r}${last},> *${last}${open} > ${r}${last}))${SHOWN}`;
+  return `@scope (${prev} + *,${prev} + :is([hidden],[type=hidden],script,style,template,:empty:not(img,input)) + *) ` +
+    `to (:scope *:not(:nth-child(1 of ${SHOWN})),:scope > * > * > * > * > *,:scope :is(${BOXES}) *,:scope:is(${BOXES}) *)`;
+};
+const IN = (sel: string) => `${sel}:is(:scope,:scope *)`;
 
 // Synthetic elements and states (draw-api §5 G1 selectors; the shipped files are stubs).
 const SYN: Record<string, Partial<RoleDef>> = {
@@ -428,14 +439,14 @@ describe("lookCss (L1)", () => {
     expect(desktopProblems(sheet)).toEqual([]);
   });
 
-  it("place.above_after.<role> is a sibling rule after the element's own place.above", () => {
+  it("place.above_after.<role> is an @scope rule after the element's own place.above (X32: the element drawn right above)", () => {
     const sheet = css({ answer_card: { "place.above_after.headline": 24, "place.above": 10, "place.above_after.sub_line": 5 } });
     expect(sheet).toBe(R(`${SCOPE} ${CARD}`, "margin-top:10px") + R(`${SCOPE} ${BTN}`, "margin-top:10px") +
-      R(`${SCOPE} ${CARD}:is(${H1} + *)`, "margin-top:24px") + R(`${SCOPE} ${BTN}:is(${H1} + *)`, "margin-top:24px"));
+      `${AT(H1)}{${R(`${IN(`${SCOPE} ${CARD}`)},${IN(`${SCOPE} ${BTN}`)}`, "margin-top:24px")}}`);
     expect(css({ headline: { "place.above_after.answer_card": -8 } })).toBe(
-      R(`${SCOPE} ${H1}:is(${CARD} + *)`, "margin-top:-8px") + R(`${SCOPE} ${H1}:is(${BTN} + *)`, "margin-top:-8px"));
+      `${AT(`${CARD},${BTN}`)}{${R(IN(`${SCOPE} ${H1}`), "margin-top:-8px")}}`);
     expect(css({ headline: { "place.above_after.headline": 3 } }, { partScope: TAG })).toBe(
-      R(`${SCOPE} ${H1}:is(${H1} + *)${TAG},${SCOPE} ${TAG} ${H1}:is(${H1} + *)`, "margin-top:3px"));
+      `${AT(H1)}{${R(`${IN(`${SCOPE} ${H1}`)}${TAG},${SCOPE} ${TAG} ${IN(H1)}`, "margin-top:3px")}}`);
   });
 
   it("skips a value that fails validateLook and keeps the rest", () => {
@@ -490,7 +501,7 @@ describe("element model v1 (L1)", () => {
     expect(sheet).toBe(R(`${SCOPE} ${CHECK}::after`, "background-color:#111111;flex-direction:row") +
       `${SCOPE} ${CHECK}:not([hidden])::after{display:flex}` +
       R(`${SCOPE} ${BADGE}`, "background-color:#111111;flex-direction:row") + `${SCOPE} ${BADGE}:not([hidden]){display:flex}` +
-      R(`${SCOPE} ${CHECK}:is(${H1} + *)::after`, "margin-top:6px") + R(`${SCOPE} ${BADGE}:is(${H1} + *)`, "margin-top:6px") +
+      `${AT(H1)}{${R(`${IN(`${SCOPE} ${CHECK}`)}::after,${IN(`${SCOPE} ${BADGE}`)}`, "margin-top:6px")}}` +
       R(`${SCOPE} ${CHECK}.lg-on::after,${SCOPE} ${BADGE}.lg-on,${SCOPE} .lg-card.lg-selected ${BADGE}`, "background-color:#222222") +
       `${CONTAINER}${DESKTOP}{${R(`${SCOPE} ${CHECK}::after`, "background-color:#333333")}${R(`${SCOPE} ${BADGE}`, "background-color:#333333")}}`);
     expect(pseudoProblems(sheet)).toEqual([]);
@@ -745,4 +756,35 @@ describe("X30 residual: a shown question label", () => {
     const past = css.split("}").filter(r => /:has\(\+ :is\([^{]*\.lg-label,[^{]*\) \+ /.test(r) && r.endsWith("{margin-bottom:0!important"));
     expect(past.length, "a margin-bottom zero past any question label").toBeGreaterThan(0);
   });
+});
+
+// S0 X32 (CONTRACT §7): place.above_after.<role> is the gap below the element drawn right above, across wrappers
+// (never past a shown element, never into a box), drawn as an @scope; read back in Chromium on a tiny page.
+describe.skipIf(!hasBrowser)("X32: place.above_after follows the drawn order (Chromium)", () => {
+  const look = { answer_card: { "place.above": 10, "place.above_after.headline": 24 } };
+  const card = (id: string) => `<div class="lg-card" data-lg-choice id="${id}">x</div>`;
+  const body = `<h1 class="lg-headline">a</h1><div class="lg-card-grid">${card("opens")}${card("second")}</div>
+    <h1 class="lg-headline">a</h1><span class="lg-label"></span><div class="lg-card-grid">${card("past_empty_label")}</div>
+    <h1 class="lg-headline">a</h1><span class="lg-label">Pick one</span><div class="lg-card-grid">${card("after_label")}</div>
+    <div><h1 class="lg-headline">a</h1></div><div class="lg-card-grid">${card("after_wrapper")}</div>
+    <div class="lg-card-grid"><span>shown</span>${card("not_first")}</div>`;
+  const ids = ["opens", "second", "past_empty_label", "after_label", "after_wrapper", "not_first"];
+  async function margins(sheet: string): Promise<Record<string, string>> {
+    browser ??= await chromium.launch();
+    const page = await browser.newPage();
+    try {
+      await page.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">${body}</div></body>`);
+      return await page.evaluate(`Object.fromEntries(${JSON.stringify(ids)}.map(id => [id, getComputedStyle(document.getElementById(id)).marginTop]))`) as Record<string, string>;
+    } finally { await page.close(); }
+  }
+  it("draws below a headline drawn right above: across the grid it opens, past an empty label, after a wrapper ending with it", async () => {
+    expect(await margins(css(look))).toEqual({ opens: "24px", second: "10px", past_empty_label: "24px", after_label: "10px",
+      after_wrapper: "24px", not_first: "10px" });
+  }, 60_000);
+  it("planted: a drawing limited to the element's own row (X29's sibling rule) misses the grid it opens", async () => {
+    const sheet = css(look);
+    const limited = sheet.replaceAll(" to (:scope *:not(", " to (:scope *,:scope *:not(");
+    expect(limited).not.toBe(sheet);
+    expect((await margins(limited)).opens).toBe("10px");
+  }, 60_000);
 });

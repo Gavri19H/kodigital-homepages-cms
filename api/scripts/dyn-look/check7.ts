@@ -19,6 +19,7 @@ import {
   LOOK_SCOPE, LOOK_SHAPE, ROLES, roleById, validateLook,
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
+import { lookAfterOrder } from "../../src/public/leadgen/look/css";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
 import { visibleGapSource } from "./visible-gap";
 
@@ -69,13 +70,23 @@ export interface Measured {
   visible: boolean;
   /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
   selfHidden: boolean;
-  /** The look role of the element right before it (previous element sibling), or null. */
-  after: string | null;
+  /** The look roles of the element drawn right above it (X32, as look/css.ts afterScope finds it; an element can be
+   *  two roles' element), [] when none. */
+  after: string[];
+  /** The look role of the element right before it in the page, drawn or not (X32: an undrawn one never counts). */
+  sib: string | null;
   css: Css;
   /** Theme colour role → its colour as rgb(), from the page's --lg-dyn-role-<role> variable ("" = not defined). */
   roles: Readonly<Record<string, string>>;
 }
-interface Context { look: Readonly<Record<string, LookValue>>; afterRole: string | null }
+interface Context {
+  look: Readonly<Record<string, LookValue>>;
+  afterRole: string | null;
+  /** X32: place.above_after saved after a role whose element sits right before one here without being drawn: those
+   *  elements keep what they draw without it (the look's place.above, else their own gap, `base`). */
+  unseen?: string | null;
+  base?: ReadonlyMap<string, Css>;
+}
 interface Check {
   /** Computed properties read (custom properties included). */
   props: readonly string[];
@@ -171,7 +182,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "size.max_width": pxOf("max-width", [613, 587]),
   // X29/X30: a stored space is the measured visible gap (visible-gap.ts), not the margin that draws it: lookSideCss
   // zeroes our built-in spacing on that side, so the gap is the stored value.
-  "place.above": one("--x29-above", [17, 29], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? undefined : px(v)),
+  "place.above": one("--x29-above", [17, 29], (v, el, c) => c.afterRole !== null && el.after.includes(c.afterRole) ? undefined : px(v)),
   "place.below": pxOf("--x29-below", [15, 31]),
   "place.left": pxOf("margin-left", [4, 2]),
   "place.right": pxOf("margin-right", [6, 3]),
@@ -183,7 +194,9 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.columns": { props: ["grid-template-columns"], samples: [3, 2], drawn: columnCount,
     want: (v, el, c) => el.selfHidden || c.look["place.layout"] !== "grid" ? undefined : `${Number(v)} columns` },
   // Saved as place.above_after.<the role found right before this role's elements in the place>.
-  [AFTER_KEY]: one("--x29-above", [21, 25], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? px(v) : undefined),
+  [AFTER_KEY]: one("--x29-above", [21, 25], (v, el, c) => c.afterRole !== null && el.after.includes(c.afterRole) ? px(v)
+    : c.unseen && el.sib === c.unseen ? c.look["place.above"] !== undefined ? px(c.look["place.above"]) : c.base?.get(`${el.n}${el.pseudo}`)?.["--x29-above"]
+    : undefined),
 };
 
 /** State values (shape `states.values`) → what the element shows in that state. Each state starts at a different
@@ -225,6 +238,7 @@ interface DomEl {
   closest(selector: string): DomEl | null;
   contains(other: DomEl): boolean;
   readonly previousElementSibling: DomEl | null;
+  readonly children: ArrayLike<DomEl>;
   readonly parentElement: DomEl | null;
   hidden: boolean;
   readonly style: { display: string; color: string };
@@ -264,6 +278,8 @@ interface MeasureArg {
   columns: string[];
   /** Measure only this element (data-check7 number + pseudo-element). */
   only?: { n: number; pseudo: string };
+  /** X32: how the element drawn right above is found (lookAfterOrder). */
+  order: ReturnType<typeof lookAfterOrder>;
 }
 
 /** In the page: every element of the role inside the scope root (each numbered data-check7 once), measured. */
@@ -281,6 +297,32 @@ function measureInPage(arg: MeasureArg): Measured[] {
       rgb.set(value, probe.style.color ? w.getComputedStyle(probe).getPropertyValue("color") : "");
     }
     return rgb.get(value)!;
+  };
+  // X32 (look/css.ts afterScope, mirrored): the block `el` opens (itself, or the wrapper it is the first shown
+  // descendant of, CLIMB levels at most, never inside a box), the shown element right before that block (past one
+  // hidden element), and the role whose element that is or ends it (its last shown descendant, DOWN levels at most,
+  // never inside a box). Every role whose element that is (an element can be two roles').
+  const o = arg.order;
+  const isBox = (e: DomEl) => !!o.box && e.matches(o.box);
+  const lastShown = (e: DomEl) => Array.from(e.children).filter(k => k.matches(o.shown)).pop() ?? null;
+  const ends = (p: DomEl, sels: string[]) => {
+    for (let q: DomEl | null = p, d = 0; q && d <= o.down; q = lastShown(q), d++) {
+      if (sels.some(s => q!.matches(s))) return true;
+      if (isBox(q)) return false;
+    }
+    return false;
+  };
+  const drawnAbove = (el: DomEl): string[] => {
+    let a = el;
+    for (let u = 0; a.matches(`:nth-child(1 of ${o.shown})`); u++) {
+      const w = a.parentElement;
+      if (!w || u >= o.climb || isBox(w)) return [];
+      a = w;
+    }
+    const p1 = a.previousElementSibling;
+    const p = p1 && p1.matches(o.hidden) ? p1.previousElementSibling : p1;
+    if (!p || !p.matches(o.shown)) return [];
+    return arg.roles.filter(r => ends(p, r.selectors)).map(r => r.role);
   };
   let count = doc.querySelectorAll("[data-check7]").length;
   const out: Measured[] = [];
@@ -318,10 +360,11 @@ function measureInPage(arg: MeasureArg): Measured[] {
     }
     const roles: Record<string, string> = {};
     for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
+    const after = drawnAbove(el);
     const prev = el.previousElementSibling;
-    const after = prev ? arg.roles.find(r => r.selectors.some(s => prev.matches(s)))?.role ?? null : null;
+    const sib = prev ? arg.roles.find(r => r.selectors.some(s => prev.matches(s)))?.role ?? null : null;
     out.push({ sel: sel + pseudo, n, pseudo, visible: el.getClientRects().length > 0,
-      selfHidden: el.hidden || el.style.display === "none", after, css, roles });
+      selfHidden: el.hidden || el.style.display === "none", after, sib, css, roles });
   };
   for (const e of arg.elements) {
     for (const el of doc.querySelectorAll(e.container ? `${e.container} ${e.selector}` : e.selector)) {
@@ -533,6 +576,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
     colourRoles: [...LOOK_SHAPE.colour_roles],
     columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
     gaps: GAP_ROLES.has(role.id),
+    order: lookAfterOrder(),
   };
 
   await load(page, await draw(null));
@@ -542,8 +586,12 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
     return { results, elements: 0 };
   }
   // place.above_after: the first role (shape order) whose element sits right before one of this role's elements.
-  const afterRole = ROLES.find(r => base.all.some(m => m.after === r.id))?.id ?? null;
-  const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole}` : key;
+  const afterRole = ROLES.find(r => base.all.some(m => m.after.includes(r.id)))?.id ?? null;
+  // X32: nothing drawn above any element here is a role's element: the value is saved after the role whose element
+  // sits right before one without being drawn (an empty header region), and must change nothing.
+  const unseen = afterRole === null ? ROLES.find(r => base.all.some(m => m.sib === r.id))?.id ?? null : null;
+  const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
+  const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
   const valid = (key: string, v: LookValue) => validateLook({ [role.id]: { [stored(key)]: v } }, "theme").length === 0;
 
   // Samples, per save: every key's first valid sample, then per key the valid sample that differs from the baseline on
@@ -554,7 +602,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
   // X29/X30: a gap is measured on the page as drawn, so the spacing keys get saves of their own, apart from sizes and
   // layout (which move what is around them) and from each other: place.above (+ above_after), place.below (it meets
   // the next element's place.above), the paddings (an element that draws nothing shows its padding in its gaps).
-  const allAfter = afterRole !== null && base.all.every(m => m.after === afterRole);
+  const allAfter = afterRole !== null && base.all.every(m => m.after.includes(afterRole));
   const roundOf = (k: string): number => k === "place.above" && allAfter ? 4 : k === "place.above" || k === AFTER_KEY ? 1
     : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : 0;
   const rounds = [0, 1, 2, 3, 4].map(i => keys.filter(k => roundOf(k) === i));
@@ -563,7 +611,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
     for (const key of round) {
       const check = checkOf(key);
       if (!check) { fail(key, "check7.ts has no expectation for this key"); continue; }
-      if (key === AFTER_KEY && afterRole === null) { fail(key, `no element of a look role sits right before a ${role.id} element here, so it cannot show`); continue; }
+      if (key === AFTER_KEY && afterRole === null && unseen === null) { fail(key, `no element of a look role sits right before a ${role.id} element here, so it cannot show`); continue; }
       const samples = samplesOf(key, check).filter(v => valid(key, v));
       if (!samples.length) { fail(key, `validateLook refuses every sample (${check.samples.map(show).join(", ")})`); continue; }
       look[key] = samples[0]!;
@@ -573,7 +621,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
       const els = elementsFor(key, base);
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
-        const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null });
+        const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss });
         return want !== undefined && want !== drawnOf(check, el.css);
       }).length;
       const scored = samplesOf(key, check).filter(v => valid(key, v)).map(v => ({ v, n: score(v) }));
@@ -592,7 +640,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
       await load(page, await draw(toSave));
       drawn = await measure(page, role, arg, states);
     } catch (e) { drawn = (e as Error).message; }
-    const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null };
+    const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
     for (const [key, v] of Object.entries(look)) {
       const what = `${stored(key)} = ${show(v)}`;
       const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);

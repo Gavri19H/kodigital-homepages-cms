@@ -10,6 +10,7 @@
 // gate counts a skip as not passed, on purpose).
 // describe("planted") runs every time: a lookCss copy that drops text.letter_spacing (the drawn sheet replaced by it
 // before loading) must turn the first element role's letter_spacing tests on the page red.
+// describe("planted X30") and describe("planted X32"): the side rules removed, and above_after limited to one row.
 import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
@@ -143,6 +144,27 @@ describe("planted X30", () => {
       expect(removed, "the canvas carries side rules (once per save round)").toBeGreaterThan(0);
       expect(real.results.get("place.above")?.ok, real.results.get("place.above")?.message).toBe(true);
       const red = planted.results.get("place.above");
+      expect(red?.ok, red?.message).toBe(false);
+    }, TIMEOUT);
+  }
+});
+
+// X32 (S0, CONTRACT §7): place.above_after.<role> is the gap below the element drawn right above, across wrappers. A
+// canvas whose above_after drawing never climbs out of the element's own row (X29's sibling rule: each afterScope
+// limited to its root) must turn the headline's place.above_after red: one canvas headline opens a wrapper that
+// follows another headline.
+describe("planted X32", () => {
+  const role = ROLES.find(r => r.id === "headline");
+  const KEY = "place.above_after.<role>";
+  for (const width of WIDTHS) {
+    test(`an above_after drawing limited to the element's own row turns headline canvas ${width} ${KEY} red`, async () => {
+      expect(role, "the headline role").toBeDefined();
+      let limited = 0;
+      const plant: Plant = html => html.replaceAll(" to (:scope *:not(", () => { limited++; return " to (:scope *,:scope *:not("; });
+      const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+      expect(limited, "the canvas carries above_after scopes").toBeGreaterThan(0);
+      expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
+      const red = planted.results.get(KEY);
       expect(red?.ok, red?.message).toBe(false);
     }, TIMEOUT);
   }
