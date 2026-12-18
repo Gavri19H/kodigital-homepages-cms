@@ -985,6 +985,7 @@ function themeJsonKeys(): KeySpec[] {
 const THEME_RECORD_NON_KEYS: ReadonlyArray<{ member: string; reason: string }> = [
   { member: "id", reason: "the KV record's identity, written by the store, never a design value the operator paints with." },
   { member: "name", reason: "the preset's label in the picker; it names the record, it does not style the funnel." },
+  { member: "looks", reason: "the look system's values (draw-api v1, LOOKS): not one control but a map of roles x look keys, each proven drawn in the four places by check 7 (dyn-look-check7) and stored-value parity by I1; the classic sweep cannot drive it." },
 ];
 
 // This legacy file normally runs with the dynamic lanes disabled. Discover the
@@ -2031,7 +2032,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       expect(spec!.values.length, key).toBeGreaterThanOrEqual(2);
       expect(exempted.has(key), key).toBe(false);
     }
-    expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "name"]);
+    expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "looks", "name"]);
     expect(() => expandRoleMap("Record<string, string>")).toThrow('role map key type "string" resolves to no exported vocabulary');
   });
 

@@ -27,7 +27,7 @@ import { D1Timing, elapsedMs, sessionReadDb, timingNow } from "../../db/read-ses
 import type { PublicSiteVariables } from "../middleware";
 import { readCookie } from "../listicle/experiment-pick";
 import { BOT_TOKEN_COOKIE, botCheckSiteKey, readBotScore } from "./bot-check";
-import { usesDynamic } from "./dynamic/registry";
+import { decideEngine } from "./look/engine";
 import { buildPublicConfig } from "./config-dto";
 import { getFunnelDesign } from "./designs/registry";
 import { frameSourceOf, leadgenNoStoreHeaders, resolveThemeRecordFor } from "./serve";
@@ -337,7 +337,7 @@ async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel):
   try {
     if (!resolved.dyn || !Object.keys(resolved.dyn).length) {
       const config = buildPublicConfig(resolved, getFunnelDesign(resolved.variant.funnel_design_id), {});
-      if (!usesDynamic(config) && !usesDynamic(config, (await resolveThemeRecordFor(env, frameSourceOf(resolved)))?.dyn)) return null;
+      if (decideEngine({ config }) !== "dyn" && decideEngine({ config, themeDyn: (await resolveThemeRecordFor(env, frameSourceOf(resolved)))?.dyn }) !== "dyn") return null;
     }
     return true;
   } catch {

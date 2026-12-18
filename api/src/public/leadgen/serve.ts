@@ -90,7 +90,9 @@ import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
-import { packsFor, usesDynamic } from "./dynamic/registry";
+import { packsFor } from "./dynamic/registry";
+import { decideEngine, readEngineMarker } from "./look/engine";
+import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type Looks } from "./look/index";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1144,6 +1146,8 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 
 export const DYN_DIMMED_BUTTON_CSS = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
 
+// draw-api v1 §8 (review m4): the ONE scope root of the look sheet in all four places (page, canvas, preview, Play).
+
 // The #lg-dyn-theme sheet of a dynamic page. Exported so the admin previews (Studio canvas, Play) draw the
 // same saved-theme dyn styles a visitor gets (P15 A1); the visitor bytes are unchanged.
 export function dynamicPageCss(
@@ -1152,6 +1156,9 @@ export function dynamicPageCss(
   frameCss = "",
   // C-34: the funnel's own theme_json.dyn (a funnel with no saved theme); the saved theme's values win.
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
+  // draw-api v1 §2/§8: the saved theme's looks and the funnel's own (theme_json.looks; D9: the funnel's value wins per
+  // key). Their sheet and the parts' look sheet come LAST; nothing stored → nothing added (bytes unchanged).
+  looks?: { saved?: Looks; funnel?: Looks },
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
   const packs = packsFor(config, dyn);
@@ -1161,13 +1168,16 @@ export function dynamicPageCss(
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
+  const breakpoints = (design ?? getFunnelDesign()).breakpoints;
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
     photoCardCss(dyn?.card_look) + config.sections.map(section => answerCardCss(section.components, design, section.section_public_id, dyn)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
-    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) +
+    themeLookSheet(LOOK_SCOPE, looks, breakpoints) +
+    partLookSheet(LOOK_SCOPE, config.sections.flatMap(section => section.components), breakpoints);
 }
 
 function dynamicRuntimeTags(
@@ -1175,6 +1185,7 @@ function dynamicRuntimeTags(
   framePacks: readonly string[] = [],
   frameCss = "",
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
+  looks?: { saved?: Looks; funnel?: Looks },
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
@@ -1186,7 +1197,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
@@ -1284,7 +1295,8 @@ function renderFunnelShell(
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const dynamicPage = decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn";
   const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     [...resolved.sections, ...(resolved.popups ?? [])],
@@ -1344,7 +1356,8 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign) :
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        { saved: themeRecord?.looks, funnel: funnelLooksOf(resolved.funnel.theme_json) }) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +

@@ -14,6 +14,7 @@ import { usesDynamic } from "../src/public/leadgen/dynamic/registry";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env as sqliteEnv, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 vi.mock("../src/edge/public-change", () => ({ onPublicChange: vi.fn() }));
 
@@ -86,6 +87,7 @@ describe("C1 migration 0095", () => {
 });
 
 describe("C2 + C3 save", () => {
+  beforeEach(() => markNewerEngine(db, quote.funnelId)); // CR-S2-6: showing earlier answers (dyn.prior_answers) is a newer-engine feature
   it.each([[true, 1], [1, 1]])("PATCH {show_prior_answers: %s} stores 1, bumps the version, purges once and returns 1", async (value, stored) => {
     const v0 = version();
     const res = await patch({ show_prior_answers: value });
@@ -247,6 +249,7 @@ describe("C4 tick box", () => {
     const created = await save("POST", api + "/quotes", { quote_name: "Coverage", activity: "quote_funnel", verticals: ["life"] });
     quotePub = (created as unknown as Row).public_id;
     funnelPub = ((created.funnels as Array<Row>)[0]!).public_id;
+    await markNewerEngine(db, funnelPub); // CR-S2-6: showing earlier answers is a newer-engine feature
     editorPath = "/admin/leadgen/quotes/" + quotePub + "/edit";
   });
 

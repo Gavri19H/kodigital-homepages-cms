@@ -195,6 +195,9 @@ export interface RenderQuoteFrameInput {
   adminPreview?: boolean;
   // An admin preview can supply the site's settings URL alongside the chip.
   siteSettingsHref?: string | null;
+  // CR-S9-4 (draw-api v1 §10, S9's header area): HTML put in the header row — left first, centre after the logo (and
+  // step counter), right last. Absent or "" → bytes unchanged. Drawn only where the header row is (header enabled).
+  headerSlots?: { left?: string; centre?: string; right?: string };
 }
 
 export interface RenderLegacyShellInput {
@@ -622,8 +625,10 @@ function renderHeaderRegion(
     ? headerBackStyle(counter?.side, h.logo_align === "center")
     : "";
   const align = input.headerScreen?.logo_align;
+  const slots = input.headerSlots;
   return brandStyle + (counter?.style ?? "") + backStyle + headerRowStyle(input, design, !!backHtml, counter?.side) +
-    region(TEMPLATE_HEADER_REGION[frame.template], classes, backHtml + logo + (counter?.html ?? "") + extrasHtml + headerRightHtml,
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, (slots?.left ?? "") + backHtml + logo + (counter?.html ?? "") +
+      (slots?.centre ?? "") + extrasHtml + headerRightHtml + (slots?.right ?? ""),
       align ? ` data-lg-logo-align="${escapeHtml(align)}"` : "");
 }
 

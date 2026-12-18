@@ -73,7 +73,7 @@ function samples(spec: Spec, stored = false): Samples {
     return { good: e, bad: ["nope", e[0]!.toUpperCase(), ` ${e[0]}`, "", 1, [e[0]]] };
   }
   const step = typeof spec.step === "number" ? spec.step : undefined;
-  for (const [unit, whole, suffix] of [["px", true, "px"], ["int", true, ""], ["num", false, String(spec.unit ?? "")], ["pct", false, "%"]] as const) {
+  for (const [unit, whole, suffix] of [["px", step === undefined, "px"], ["int", true, ""], ["num", false, String(spec.unit ?? "")], ["pct", false, "%"]] as const) {
     const r = spec[unit] as [number, number] | undefined;
     if (!r) continue;
     const { good, bad } = rangeSamples(r[0], r[1], whole, step);
@@ -271,7 +271,7 @@ describe("validateLook table", () => {
       { path: "answer_card.box.corners.all", code: "invalid_look", message: "Corners must be a whole number from 0 to 999." },
     ]);
     expect(validateLook({ headline: { "text.weight": 150 } }, "theme")[0]?.message).toBe("Text weight must be a whole number from 100 to 900 in steps of 100.");
-    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe("Text size on desktop must be a whole number from 6 to 200.");
+    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe("Text size on desktop must be a number from 6 to 200 in steps of 0.5.");
     expect(validateLook({ answer_card: { "state.picked.shadow": { x: 0, y: 4, blur: 201, spread: 0, colour: "border" } } }, "part")[0]?.message)
       .toBe("Picked shadow blur must be a whole number from 0 to 200.");
     expect(validateLook({ column: { "place.above_after.answer_card": 401 } }, "theme")[0]?.message)
@@ -328,5 +328,15 @@ describe("planted", () => {
     console.log(`l1_planted_step_misses=${found.length}`);
     expect(found.length).toBeGreaterThanOrEqual(1);
     expect(found.every(m => m.startsWith("text.weight"))).toBe(true);
+  });
+});
+
+// S2-lead ruling on 3.6a: text.size takes half pixels (D9: a stored value draws exactly as now, no rounding).
+describe("text.size half pixels", () => {
+  it("accepts steps of 0.5 from 6 to 200 and refuses others", () => {
+    for (const ok of [6, 6.5, 18.5, 199.5, 200]) expect(validateLook({ headline: { "text.size": ok } }, "part")).toEqual([]);
+    for (const bad of [5.5, 18.25, 200.5, "18.5px"]) expect(validateLook({ headline: { "text.size": bad } }, "part")).toHaveLength(1);
+    expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe("Text size must be a number from 6 to 200 in steps of 0.5.");
+    expect(validateLook({ headline: { "box.pad.top": 4.5 } }, "theme")[0]?.message).toBe("Top padding must be a whole number from 0 to 400.");
   });
 });

@@ -6,6 +6,7 @@ import type { L1Calc, L1Timer } from "../src/public/leadgen/dynamic/l1/area";
 import { findUnknownCodes } from "../src/public/leadgen/dynamic/l1/codes";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Quote = Id & { quote_name: string; funnels: Array<Id & { variants: Id[] }> };
@@ -84,6 +85,7 @@ function storedModel(): CheckModel {
 const check = (model = storedModel()) => unknownValues(model, { db: env(db).DB });
 
 it("finds saved part and section spans after removing their definitions, with one row per value and location", async () => {
+  await markNewerEngine(db); // CR-S2-6: saved values (calculations, timers) are newer-engine features
   const s = await section("Renewal", [part("intro", "Renewal price")]);
   await place(s);
   const timer: L1Timer = { id: "t1", label: "Deadline", start: s.public_id, seconds: 60 };

@@ -98,6 +98,7 @@ import {
   WCAG_AA_MIN_CONTRAST,
   compositeHexOver,
   contrastRatioAA,
+  editorThemeJson,
   funnelTokenRoleLabel,
   isFunnelTokenRole,
   isThemeIdRef,
@@ -284,7 +285,7 @@ export async function listSavedFunnels(db: D1Database): Promise<SavedFunnelTheme
       ORDER BY q.quote_name COLLATE NOCASE, f.funnel_name COLLATE NOCASE, f.id`,
   ).all<Omit<SavedFunnelTheme, "themeId" | "hasInlineTheme"> & { themeJson: string | null }>();
   return results.map(({ themeJson, ...funnel }) => {
-    const theme = parseJsonColumn(themeJson);
+    const theme = editorThemeJson(parseJsonColumn(themeJson)); // S2-R7: looks-only is no inline theme
     const themeId = isThemeIdRef(theme) ? theme.theme_id : null;
     return { ...funnel, themeId, hasInlineTheme: theme !== null && themeId === null };
   });

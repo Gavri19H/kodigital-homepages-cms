@@ -1,0 +1,168 @@
+// The stored-value projector (draw-api v1 §2–§4, §6): the one place that answers "what is this role's look here, and
+// where does each value come from". Owner: "the sections are, in the CMS logic, a designless card, and the theme
+// define the design language" — a role's look is read from the part, the funnel's own theme and the saved theme.
+// Precedence per (role, key): part > funnel's own > saved theme > design default (absent = not in the result). At each
+// level the new key (node.look / theme_json.looks / ThemeRecord.looks) wins over that level's old fields, read through
+// the mapping rows. Nothing is converted or stored (CONTRACT §6 rule 2): old fields stay where they are.
+//
+// DECISION: a row's `options` keys are the STORED value of the old field (what is in the data, e.g. "sharp"), not the
+// editor label ("Square"). A non-string stored value is keyed by its JSON text (true → "true", 12 → "12").
+//
+// Old field → look value, per `kind: "look"` row of the role whose binding owner the level holds (OWNERS):
+//   stored value = the value at binding.path; when absent, a valueMap entry kept at its own `path` (C6) whose value
+//   there equals its `stored`. Absent / null / an empty binding path / a `$row` path = no old value.
+//   preset row: applies options[<stored value>] (look key → look value); no such option = nothing.
+//   value, state and motion rows: options[<stored value>] when present, else the stored value into each `look` key.
+//   `desktop: true` rows write "<key>@desktop". Within one level a later row (catalogue order) wins over an earlier
+//   one: exact controls follow the presets they refine (theme.ts: shape.radius_px ?? corners preset).
+// Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
+// drawn, no throw) and the next source in precedence order may supply the key.
+// Pure: no I/O; runs in the Worker, the editor and tests.
+import { ownColourHex } from "../designs/colour";
+import type { MapRow } from "./map/index";
+import {
+  LOOK_SHAPE, parseLookKey, validateLook,
+  type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
+} from "./shape";
+
+/** The old-field records of one level, as stored today: the part's component node and section record, the funnel's
+ *  (or saved) theme record and the funnel's frame config. */
+export type OldFieldSource = { node?: unknown; theme?: unknown; frame?: unknown; section?: unknown };
+
+/** Everything stored for one place: the new looks at each level, the old-field records at each level, the rows. */
+export interface StoredLooks {
+  savedTheme?: Looks;
+  funnelTheme?: Looks;
+  node?: Looks;
+  old?: { part?: OldFieldSource; funnel?: OldFieldSource; theme?: OldFieldSource };
+  rows: readonly MapRow[];
+}
+
+/** Where an effective value comes from: a new key at a level, or an old field (`control` = its row) at `level`. */
+export interface LookSource {
+  from: LookScope | "old";
+  level?: LookScope;
+  control?: string;
+}
+
+/** Highest precedence first. */
+const LEVELS: readonly LookScope[] = ["part", "funnel", "theme"];
+const NEW: Readonly<Record<LookScope, (s: StoredLooks) => Looks | undefined>> = {
+  part: s => s.node, funnel: s => s.funnelTheme, theme: s => s.savedTheme,
+};
+/** Which binding owners each level holds, and in which record of its OldFieldSource (the same reading as planLookSave
+ *  and dyn-look-i3-one-owner). Owner "theme" inside the funnel's own theme_json = its dyn.* paths only (C-34).
+ *  Other owners (quote-area:*, offer, …) are not look storage. */
+const OWNERS: Readonly<Record<LookScope, Readonly<Record<string, keyof OldFieldSource>>>> = {
+  part: { part: "node", section: "section" },
+  funnel: { "funnel-theme": "theme", theme: "theme", frame: "frame" },
+  theme: { theme: "theme" },
+};
+const DESKTOP = "@desktop";
+const SHORT_HEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
+
+/** The shape rule of a stored look key (desktop twin included); undefined for an unknown key. */
+export function lookSpecOf(key: LookKey): LookSpec | undefined {
+  const info = parseLookKey(key);
+  if (!info) return undefined;
+  const name = info.base.split(".")[2] ?? "";
+  if (info.group === "state") return LOOK_SHAPE.states.values[name];
+  if (info.group === "motion") return LOOK_SHAPE.motion.values[name];
+  return LOOK_SHAPE.values[info.afterRole ? "place.above_after.<role>" : info.base];
+}
+
+/** An old field's stored value as a look value of `spec` (S2-lead ruling on 3.6a): for a colour rule a custom pick
+ *  own_xxxxxx is #xxxxxx and a short #rgb is #rrggbb; nothing else changes. The one rule for reading old fields
+ *  (effectiveLook) and for an existing control writing through its row (planLookSave). */
+export function oldToLook(value: unknown, spec: LookSpec | undefined): unknown {
+  // A value stored as "<n>px" text with no bare-number form (size.width, size.height): an old number is that many px.
+  const alts = typeof spec === "object" ? spec.oneOf ?? [] : [];
+  const pxText = typeof spec === "object" && !!spec.stored?.includes('"<n>px"')
+    && alts.some(a => typeof a === "object" && a.px !== undefined) && !alts.some(a => typeof a === "object" && a.num !== undefined);
+  if (pxText && typeof value === "number" && Number.isFinite(value)) return `${value}px`;
+  const colour = spec === "colour" || (typeof spec === "object" && !!spec.oneOf?.includes("colour"));
+  if (!colour || typeof value !== "string") return value;
+  const short = SHORT_HEX.exec(value);
+  return ownColourHex(value) ?? (short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
+
+/** The single value at a dotted path; undefined when absent, null, or the path walks list rows ($row). */
+function readPath(record: unknown, path: string): unknown {
+  let at = record;
+  for (const seg of path.split(".")) {
+    if (seg === "$row" || at === null || typeof at !== "object" || !Object.hasOwn(at, seg)) return undefined;
+    at = (at as Record<string, unknown>)[seg];
+  }
+  return at ?? undefined;
+}
+
+/** The old field's stored value for `row` in `record`, or undefined. */
+function storedValue(row: MapRow, record: unknown): unknown {
+  // A part type listed in typePaths stores the value at its own path (ScalarBinding.typePaths, WC-4).
+  const type = row.binding?.owner === "part" && isObj(record) && typeof record["type"] === "string" ? record["type"] : "";
+  const path = (type && row.binding.typePaths?.[type]) || (row.binding?.path ?? "");
+  if (!path) return undefined;
+  const at = readPath(record, path);
+  if (at !== undefined) return at;
+  for (const e of row.binding.valueMap) {
+    if (!e.path || e.stored === undefined) continue;
+    const there = readPath(record, e.path);
+    if (there !== undefined && optionKey(there) === optionKey(e.stored)) return e.stored;
+  }
+  return undefined;
+}
+
+/** The look values an old field's stored value means through its row. */
+function project(row: MapRow, stored: unknown): [LookKey, unknown][] {
+  const key = optionKey(stored);
+  const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
+  const pairs: [LookKey, unknown][] = option ? Object.entries(option)
+    : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k))]);
+  return pairs.map(([k, v]) => [row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k, v]);
+}
+
+/** The one walk: per key, the first valid value in precedence order and where it came from. */
+function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; source: LookSource }> {
+  const out = new Map<LookKey, { value: LookValue; source: LookSource }>();
+  const offer = (key: LookKey, value: unknown, level: LookScope, source: LookSource) => {
+    if (out.has(key) || validateLook({ [role]: { [key]: value } }, level).length) return;
+    out.set(key, { value: value as LookValue, source });
+  };
+  const rows = src.rows.filter(r => r.kind === "look" && r.role === role);
+  for (const level of LEVELS) {
+    const looks = NEW[level](src);
+    const own = looks && Object.hasOwn(looks, role) ? looks[role] : undefined;
+    if (isObj(own)) for (const [key, value] of Object.entries(own)) offer(key, value, level, { from: level });
+    const old = src.old?.[level];
+    if (!old) continue;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]!;
+      const field = OWNERS[level][row.binding?.owner ?? ""];
+      if (!field || (level === "funnel" && row.binding.owner === "theme" && !row.binding.path.startsWith("dyn."))) continue;
+      const record = old[field];
+      if (record === undefined || record === null) continue;
+      const stored = storedValue(row, record);
+      if (stored === undefined) continue;
+      for (const [key, value] of project(row, stored)) offer(key, value, level, { from: "old", level, control: row.control });
+    }
+  }
+  return out;
+}
+
+/** The effective look of `role` at one place: every key some level supplies, by precedence; design default = absent.
+ *  The panel's view (old fields included through the mapping); old fields still draw through today's code. */
+export function effectiveLook(role: RoleId, src: StoredLooks): LookValues {
+  const out: LookValues = {};
+  for (const [key, { value }] of walk(role, src)) out[key] = value;
+  return out;
+}
+
+/** Where each value of effectiveLook(role, src) comes from (S6 "different here": grey theme values, dot changed ones). */
+export function lookSources(role: RoleId, src: StoredLooks): Record<LookKey, LookSource> {
+  const out: Record<LookKey, LookSource> = {};
+  for (const [key, { source }] of walk(role, src)) out[key] = source;
+  return out;
+}

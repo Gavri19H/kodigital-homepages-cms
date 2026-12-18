@@ -44,7 +44,7 @@
     "box.pad.bottom": {"px": [0, 400]},
     "box.pad.left": {"px": [0, 400]},
     "text.font": "font",
-    "text.size": {"px": [6, 200]},
+    "text.size": {"px": [6, 200], "step": 0.5},
     "text.weight": {"int": [100, 900], "step": 100},
     "text.colour": "colour",
     "text.letter_spacing": {"num": [-10, 40], "unit": "px", "step": 0.1},
@@ -65,7 +65,7 @@
     "place.gap": {"px": [0, 400]},
     "place.layout": {"enum": ["stack", "row", "grid"]},
     "place.columns": {"int": [1, 6]},
-    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role"}
+    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row", "not_on": ["page", "answer_picture", "header_row"]}
   },
   "states": {
     "names": ["picked", "hover", "pressed", "off", "wrong"],
@@ -124,7 +124,7 @@
   "mapping_row": {
     "control": "<catalogue control id, e.g. part-choice/style/border>",
     "entry": "part-…|theme-…|part-defaults|screen-settings",
-    "binding": {"owner": "…", "path": "…", "valueMap": "…"},
+    "binding": {"kind": "scalar|widget|action|readonly|\"\" (no binding)", "owner": "…", "path": "… (\"\" for a widget)", "valueMap": [{"option": "<editor label>", "stored": "<stored value>", "path?": "<C6 own path>"}], "owns?": ["<widget-owned path>"], "clears?": "[\"<path>\"] or per option {\"<option label>\": [\"<path>\"]}", "typePaths?": {"<part type>": "<path>"}},
     "kind": "look|behaviour|content",
     "look_kind": "value|preset|state|motion (look rows only)",
     "role": "<role id>",

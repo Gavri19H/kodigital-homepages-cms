@@ -33,6 +33,8 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | {
   object?: Readonly<Record<string, LookSpec>>;
   cubicBezier?: string;
   note?: string;
+  /** Roles this value is not offered on (X17: place.above_after on page): validateLook rejects it there, the panel hides it. */
+  not_on?: readonly string[];
 };
 
 export interface LookShape {
@@ -66,6 +68,9 @@ export const STATE_NAMES = [...LOOK_SHAPE.states.names] as readonly StateName[];
 /** Reserved non-role key of a theme's or a funnel's looks (F11); refused on a part. */
 export const CUSTOM_STYLING = "custom_styling";
 export const CUSTOM_STYLING_MAX = 20_000;
+/** `<` (closes the style element: </style>, <script>), @import (with or without CSS comments between @ and the word),
+ *  the full-width ＠ and small ﹫, and any backslash (CSS escapes can spell either). */
+const UNSAFE_STYLING = /[<\\＠﹫]|@(?:\s|\/\*[\s\S]*?\*\/)*import/i;
 
 const AFTER = "place.above_after.";
 const AFTER_SPEC = "place.above_after.<role>";
@@ -187,7 +192,8 @@ export function lookValidator(shape: LookShape): {
       const n = numberIn(v, stored, unit);
       return n !== undefined && (!whole || Number.isInteger(n)) && inRange(n, range) && onStep(n, range[0], spec.step);
     };
-    if (spec.px) return ranged(spec.px, "px", true);
+    // A px value is a whole number unless the rule gives a step (text.size: steps of 0.5, as num checks its step).
+    if (spec.px) return ranged(spec.px, "px", spec.step === undefined);
     if (spec.int) return ranged(spec.int, "", true);
     if (spec.num) return ranged(spec.num, spec.unit ?? "", false);
     if (spec.pct) return ranged(spec.pct, "%", false);
@@ -211,7 +217,7 @@ export function lookValidator(shape: LookShape): {
       const names = either(spec.enum.map(e => `"${e}"`));
       return inOneOf || spec.enum.length <= 2 ? names : `one of ${names}`;
     }
-    if (spec.px) return `a whole number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
+    if (spec.px) return `a ${spec.step === undefined ? "whole " : ""}number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
     if (spec.int) return `a whole number from ${spec.int[0]} to ${spec.int[1]}${steps}`;
     if (spec.num) {
       const unit = stored ? ` ending in "${spec.unit ?? ""}"` : spec.unit === "px" ? " (in pixels)" : "";
@@ -262,6 +268,9 @@ export function lookValidator(shape: LookShape): {
         if (where === "part") add(role, "Custom styling can be set on a theme or a funnel, not on a single part.");
         else if (typeof settings !== "string" || settings.length > CUSTOM_STYLING_MAX) {
           add(role, `Custom styling must be text of at most ${CUSTOM_STYLING_MAX} characters.`);
+        } else if (UNSAFE_STYLING.test(settings)) {
+          // Trust boundary (review security must): the text is written inside a <style> element on live pages.
+          add(role, "Custom styling cannot contain \"<\", \"@import\", \"＠\" or backslash escapes.");
         }
         continue;
       }
@@ -271,6 +280,10 @@ export function lookValidator(shape: LookShape): {
         const path = `${role}.${key}`;
         const hit = resolve(key);
         if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
+        if (typeof hit.spec === "object" && hit.spec.not_on?.includes(role)) {
+          add(path, `${hit.label} is not offered on the ${words(role)}.`);
+          continue;
+        }
         if (value === null || value === undefined) {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
@@ -305,6 +318,12 @@ export function lookKeyCount(): number {
 /** Shape and range check of stored looks `{ [role]: { [key]: value } }` at a scope. Unknown role or key, a wrong
  *  value and a null value (not storable: the save layer turns null into removal) are issues; an empty role object is
  *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
+/** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
+export function lookKeyOffered(role: string, key: string): boolean {
+  const spec = SHIPPED.resolve(key)?.spec;
+  return spec !== undefined && !(typeof spec === "object" && spec.not_on?.includes(role));
+}
+
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
 }

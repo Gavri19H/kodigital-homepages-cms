@@ -9,18 +9,24 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { itRedUntil } from "./helpers/dyn-look-ci";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
+import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
+import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
+import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
+import { LOOK_ROLES, parseLookKey, validateLook, type LookScope, type LookSpec } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
 const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v1.json`;
 const RULE_TESTS = join(API, "../../../interface/rule-tests.txt");
-const UNIVERSE_SIZE = 1620;
+const UNIVERSE_SIZE = 1703;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+// X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
+const G1_SKIP = /^theme-frame\/(?!background\/)/;
+const G1_ROLES: readonly string[] = ["page", "column", "progress_row", "headline", "answer_card", "answer_text", "answer_picture"];
 const FIXTURE = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-map-list.json"), "utf8")) as {
   base: string; count: number; controls: string[];
 };
@@ -61,7 +67,8 @@ export function checkParity(
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) mapped.add(id); }
-    else if (phase === "G2" || G1_FILES.includes(r.entry ?? "")) problems.push(`not mapped (${phase}): ${id}`);
+    // X20: an unmapped row reserved for a role that lands after G1 (role set, not a G1 role) is outside the G1 target.
+    else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id) && !(typeof r.role === "string" && r.role !== "" && !G1_ROLES.includes(r.role)))) problems.push(`not mapped (${phase}): ${id}`);
   }
   for (const u of universe) if (!seen.has(u.control)) problems.push(`missing row: ${u.control}`);
   for (const [id, n] of seen) if (n > 1) problems.push(`duplicate row: ${id} (${n} rows)`);
@@ -114,7 +121,7 @@ function loadLook() {
 const universe = mapUniverse();
 
 describe("universe", () => {
-  it("universe is 1,620 at BASE", () => {
+  it("universe is 1,703 at BASE", () => {
     expect(new Set(universe.map(u => u.control)).size).toBe(universe.length);
     expect(universe).toHaveLength(UNIVERSE_SIZE);
   });
@@ -145,8 +152,19 @@ describe("real mapping rows", () => {
     expect(parity.listed).toBe(UNIVERSE_SIZE);
   });
 
-  itRedUntil("M4")(`rows are well formed and the ${phase} target is mapped`, () => {
+  it(`rows are well formed and the ${phase} target is mapped`, () => {
     expect(result().problems).toEqual([]);
+  });
+
+  it("every row with a kind passes the strict mapped checks (S2-R2R3: role, key group, desktop, options, write-through, why)", () => {
+    const problems = MAP_ROWS.flatMap(strictProblems);
+    const byCheck: Record<string, number> = {};
+    for (const p of problems) byCheck[p.check] = (byCheck[p.check] ?? 0) + 1;
+    const failing = new Set(problems.map(p => p.control));
+    const strict = MAP_ROWS.filter(r => isMapped(r as unknown as MapRow) && !failing.has(r.control)).length;
+    console.log(`strict_rows_with_kind=${MAP_ROWS.filter(r => r.kind).length} strict_mapped=${strict} `
+      + `strict_rows_failing=${failing.size} strict_by_check=${JSON.stringify(byCheck)}`);
+    expect(problems.map(p => `${p.check}: ${p.control} ${p.detail}`)).toEqual([]);
   });
 });
 
@@ -182,5 +200,231 @@ describe("planted", () => {
     const parity = planted(rows => { rows.push({ ...rows[at(rows)]! }); });
     expect(parity.problems).toEqual([`duplicate row: ${target} (2 rows)`]);
     expect(parity.listed).toBe(UNIVERSE_SIZE);
+  });
+});
+
+// ---- S2-R2R3 (interface review F8, F1, m): "mapped" is strict ----
+// A row with a kind counts as mapped only if every check below holds; each failure is named by its check:
+//   kind           kind is look|behaviour|content
+//   role           a look row's role is a shape role
+//   look_kind      a look row's look_kind is value|preset|state|motion
+//   key-parse      every `look` and option key parses (parseLookKey); a look row writes at least one key
+//   key-group      every key is in the group its look_kind allows: value/preset → box/text/size/place, state → state.*,
+//                  motion → motion.*
+//   desktop        a desktop row's keys take "@desktop" (shape v1: every key K may be stored as K@desktop, so today it
+//                  fails only together with key-parse)
+//   options-cover  a preset row's options cover every stored value of its binding (valueMap[].stored, JSON text for
+//                  non-strings) and the binding's absentOption when it has one
+//   options-valid  each option's values pass validateLook({ [role]: values }, <scope of the row's owner>)
+//   write-through  the control's sample (each valueMap stored value; a preset without valueMap: each option; else a
+//                  shape sample of its first key) written through the binding (its path, or the entry's own C6 path)
+//                  into a synthetic record at the row's owner and projected by effectiveLook gives the option's values
+//                  (the valid ones; options-valid reports the rest) or the value in each `look` key: a valid look value
+//   why            a behaviour/content row says why
+// A row with an empty kind is listed, not mapped: checkParity reports it for the phase target.
+
+export type MapCheck =
+  | "kind" | "role" | "look_kind" | "key-parse" | "key-group" | "desktop" | "options-cover" | "options-valid"
+  | "write-through" | "why";
+export interface StrictProblem { check: MapCheck; control: string; detail: string }
+
+const BOX_TEXT_SIZE_PLACE = ["box", "text", "size", "place"];
+const GROUP_OF: Readonly<Record<string, readonly string[]>> = {
+  value: BOX_TEXT_SIZE_PLACE, preset: BOX_TEXT_SIZE_PLACE, state: ["state"], motion: ["motion"],
+};
+/** The level and old-field record effectiveLook reads a binding owner at (project.ts OWNERS; "theme" = the saved theme). */
+const OWNER_AT: Readonly<Record<string, readonly [LookScope, keyof OldFieldSource]>> = {
+  part: ["part", "node"], section: ["part", "section"], "funnel-theme": ["funnel", "theme"], frame: ["funnel", "frame"],
+  theme: ["theme", "theme"],
+};
+const DESKTOP = "@desktop";
+const textOf = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
+const sameValues = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const sorted = (o: Record<string, unknown>) => JSON.stringify(Object.entries(o).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
+  return sorted(a) === sorted(b);
+};
+
+/** A valid sample of a shape value: mid-range number on its step, 2nd enum member, the `stored` string form. */
+function sampleOf(spec: LookSpec | undefined): unknown {
+  if (spec === "colour") return "#336699";
+  if (spec === "font") return THEME_RECORD_FONT_NAMES[1] ?? THEME_RECORD_FONT_NAMES[0];
+  if (spec === "bool") return true;
+  if (spec === "curve") return "ease-out";
+  if (spec === undefined || typeof spec === "string") return undefined;
+  if (spec.enum) return spec.enum[spec.enum.length > 1 ? 1 : 0];
+  for (const unit of ["px", "int", "num", "pct"] as const) {
+    const r = spec[unit];
+    if (r) return Number((r[0] + Math.round((r[1] - r[0]) / 2 / (spec.step ?? 1)) * (spec.step ?? 1)).toFixed(4));
+  }
+  if (spec.oneOf?.length) {
+    const first = spec.oneOf[0]!;
+    const v = sampleOf(first);
+    if (typeof spec.stored !== "string" || typeof v !== "number" || typeof first === "string") return v;
+    return `${v}${first.px ? "px" : first.pct ? "%" : first.unit ?? ""}`;
+  }
+  if (spec.object) return Object.fromEntries(Object.entries(spec.object).map(([k, s]) => [k, sampleOf(s)]));
+  return undefined;
+}
+
+function setAt(record: Record<string, unknown>, path: string, value: unknown): void {
+  const segs = path.split(".");
+  let at = record;
+  for (const seg of segs.slice(0, -1)) {
+    const next = at[seg];
+    at = next !== null && typeof next === "object" && !Array.isArray(next) ? next as Record<string, unknown> : (at[seg] = {}) as Record<string, unknown>;
+  }
+  at[segs.at(-1)!] = value;
+}
+
+/** write-through: each sample of the row's control, written into a synthetic record and projected by effectiveLook. */
+function writeThrough(row: LookRow, scope: LookScope): string[] {
+  const b = row.binding;
+  const at = OWNER_AT[b?.owner ?? ""];
+  if (!at) return [`owner "${b?.owner ?? ""}" is not a level effectiveLook reads (${Object.keys(OWNER_AT).join(", ")})`];
+  if (!b.path) return [`the binding has no path (${b.kind || "no"} binding), so effectiveLook reads no old value`];
+  const preset = row.look_kind === "preset";
+  const desk = (k: string) => row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k;
+  const samples: { stored: unknown; path: string }[] = b.valueMap.length
+    ? b.valueMap.filter(e => e.stored !== undefined).map(e => ({ stored: e.stored, path: e.path || b.path }))
+    : preset ? Object.keys(row.options).map(stored => ({ stored, path: b.path }))
+    : row.look.length ? [{ stored: sampleOf(lookSpecOf(row.look[0]!)), path: b.path }] : [];
+  const out: string[] = [];
+  for (const { stored, path } of samples) {
+    if (path.split(".").includes("$row")) { out.push(`${b.owner}:${path} walks list rows ($row), so effectiveLook reads no old value`); continue; }
+    const option = Object.hasOwn(row.options, textOf(stored)) ? row.options[textOf(stored)] : undefined;
+    if (!option && preset) continue; // options-cover reports it
+    const want: Record<string, unknown> = {};
+    if (option) {
+      for (const [k, v] of Object.entries(option)) if (!validateLook({ [row.role]: { [k]: v } }, scope).length) want[desk(k)] = v;
+    } else {
+      for (const k of row.look) want[desk(k)] = oldToLook(stored, lookSpecOf(k));
+    }
+    const record: Record<string, unknown> = {};
+    setAt(record, path, stored);
+    const got = effectiveLook(row.role, { old: { [at[0]]: { [at[1]]: record } }, rows: [row] });
+    if (!sameValues(got, want)) out.push(`stored ${JSON.stringify(stored)} at ${b.owner}:${path} gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  }
+  return out;
+}
+
+/** The strict checks of one mapping row; [] for a strictly mapped row and for a row with an empty kind. */
+export function strictProblems(row: LookRow): StrictProblem[] {
+  const out: StrictProblem[] = [];
+  const add = (check: MapCheck, detail: string) => { out.push({ check, control: row.control, detail }); };
+  if (!row.kind) return out;
+  if (!KINDS.includes(row.kind)) { add("kind", `kind "${row.kind}" is not look, behaviour or content`); return out; }
+  if (row.kind !== "look") {
+    if (!row.why?.trim()) add("why", `a ${row.kind} row must say why`);
+    return out;
+  }
+  const roleOk = LOOK_ROLES.includes(row.role);
+  if (!roleOk) add("role", `"${row.role}" is not a shape role`);
+  const groups = GROUP_OF[row.look_kind];
+  if (!groups) add("look_kind", `look_kind "${row.look_kind}" is not value, preset, state or motion`);
+  const options = Object.entries(row.options ?? {});
+  const keys = [...new Set([...(row.look ?? []), ...options.flatMap(([, o]) => Object.keys(o))])];
+  if (!keys.length) add("key-parse", "the row writes no look key");
+  let parsed = keys.length > 0;
+  for (const key of keys) {
+    const info = parseLookKey(key);
+    if (!info) { parsed = false; add("key-parse", `"${key}" is not a look key`); }
+    else if (groups && !groups.includes(info.group)) add("key-group", `"${key}" is a ${info.group} key; look_kind ${row.look_kind} takes ${groups.join("/")}`);
+    if (row.desktop && parseLookKey(key.endsWith(DESKTOP) ? key : key + DESKTOP)?.desktop !== true) add("desktop", `"${key}" does not take "${DESKTOP}"`);
+  }
+  const b = row.binding;
+  const scope = OWNER_AT[b?.owner ?? ""]?.[0] ?? "theme";
+  if (row.look_kind === "preset") {
+    const absent = (b as { absentOption?: unknown } | undefined)?.absentOption;
+    const stored = [...(b?.valueMap ?? []).filter(e => e.stored !== undefined).map(e => textOf(e.stored)), ...(absent === undefined ? [] : [String(absent)])];
+    for (const s of new Set(stored)) if (!Object.hasOwn(row.options ?? {}, s)) add("options-cover", `stored value ${JSON.stringify(s)} has no option`);
+  }
+  if (roleOk) {
+    for (const [name, values] of options) {
+      const issues = validateLook({ [row.role]: values }, scope);
+      if (issues.length) add("options-valid", `option ${JSON.stringify(name)} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
+    }
+  }
+  if (roleOk && groups && parsed) for (const p of writeThrough(row, scope)) add("write-through", p);
+  return out;
+}
+
+describe("planted", () => {
+  const value: LookRow = {
+    control: "planted/style/corner-size", entry: "part-choice", kind: "look", look_kind: "value", role: "answer_card",
+    look: ["box.corners.all"], options: {}, desktop: false, why: "", owner: "S2",
+    binding: { kind: "scalar", owner: "part", path: "props.dyn.card_look.radius_px", valueMap: [] },
+  };
+  const preset: LookRow = {
+    ...value, control: "planted/style/corners", look_kind: "preset",
+    binding: { kind: "scalar", owner: "part", path: "design_overrides.corners", valueMap: [
+      { option: "Square", stored: "sharp" }, { option: "Rounded", stored: "rounded" },
+      { option: "Round", stored: true, path: "design_overrides.round" },
+    ] },
+    options: { sharp: { "box.corners.all": 0 }, rounded: { "box.corners.all": 12 }, true: { "box.corners.all": 999 } },
+  };
+  const behaviour: LookRow = { ...value, control: "planted/animation/play-when", kind: "behaviour", look_kind: "", role: "", look: [], why: "decides when the part plays" };
+  const checksOf = (row: LookRow) => strictProblems(row).map(p => p.check);
+  // Each case first proves its good row passes every check, then that the one bad row is caught by its own check.
+  const planted = (good: LookRow, bad: LookRow): MapCheck[] => {
+    expect(strictProblems(good)).toEqual([]);
+    return checksOf(bad);
+  };
+
+  it("strict: the good rows (value, preset with a JSON-text option and a C6 path, behaviour, desktop) pass", () => {
+    for (const row of [value, preset, behaviour, { ...value, desktop: true }, { ...value, look_kind: "state", look: ["state.picked.fill"] }]) {
+      expect(strictProblems(row as LookRow)).toEqual([]);
+    }
+  });
+
+  it("strict: a kind other than look|behaviour|content → kind", () => {
+    expect(planted(value, { ...value, kind: "style" as LookRow["kind"] })).toEqual(["kind"]);
+  });
+
+  it("strict: an unknown role → role", () => {
+    expect(planted(value, { ...value, role: "nope" })).toEqual(["role"]);
+  });
+
+  it("strict: an unknown look_kind → look_kind", () => {
+    expect(planted(value, { ...value, look_kind: "style" as LookRow["look_kind"] })).toEqual(["look_kind"]);
+  });
+
+  it("strict: a key that does not parse → key-parse", () => {
+    expect(planted(value, { ...value, look: ["box.nope"] })).toEqual(["key-parse"]);
+  });
+
+  it("strict: a state key on a value row → key-group", () => {
+    expect(planted(value, { ...value, look: ["state.picked.fill"] })).toEqual(["key-group"]);
+  });
+
+  it("strict: a desktop row whose key has no desktop twin → desktop (with key-parse: shape v1 gives every key a twin)", () => {
+    expect(planted({ ...value, desktop: true }, { ...value, desktop: true, look: ["box.nope"] })).toEqual(["key-parse", "desktop"]);
+  });
+
+  it("strict: a stored value with no option → options-cover", () => {
+    const bad = { ...preset, binding: { ...preset.binding, valueMap: [...preset.binding.valueMap, { option: "Pill", stored: "pill" }] } };
+    expect(planted(preset, bad)).toEqual(["options-cover"]);
+  });
+
+  it("strict: the binding's absentOption with no option → options-cover", () => {
+    expect(planted(preset, { ...preset, binding: { ...preset.binding, absentOption: "Theme" } as LookRow["binding"] })).toEqual(["options-cover"]);
+  });
+
+  it("strict: an option value outside the shape → options-valid", () => {
+    expect(planted(preset, { ...preset, options: { ...preset.options, rounded: { "box.corners.all": 5000 } } })).toEqual(["options-valid"]);
+  });
+
+  it("strict: a stored value that is not a look value, with no option to translate it → write-through", () => {
+    const bad: LookRow = { ...value, look: ["text.align"], binding: { ...value.binding, valueMap: [{ option: "Left", stored: "start" }] } };
+    expect(planted(value, bad)).toEqual(["write-through"]);
+    expect(strictProblems(bad)[0]!.detail).toBe('stored "start" at part:props.dyn.card_look.radius_px gives {}, want {"text.align":"start"}');
+  });
+
+  it("strict: a look row whose owner effectiveLook never reads, or with no path → write-through", () => {
+    expect(planted(value, { ...value, binding: { ...value.binding, owner: "quote-area:flow" } })).toEqual(["write-through"]);
+    expect(planted(value, { ...value, binding: { kind: "widget", owner: "part", path: "", valueMap: [], owns: ["design_overrides.size"] } })).toEqual(["write-through"]);
+  });
+
+  it("strict: a behaviour row with an empty why → why", () => {
+    expect(planted(behaviour, { ...behaviour, why: " " })).toEqual(["why"]);
   });
 });

@@ -1,0 +1,564 @@
+// Check 7 — "every control draws what it saves" (CONTRACT §9 check 7; S2 slice 3.7), measured in a real browser.
+// Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language" — a look is
+// saved on the theme for a role (a designless element), and every drawing place must show it on that role's elements.
+// One browser page per role × place × width; the caller opens it and supplies `draw` (save through the real admin
+// handler + redraw the place; test/dyn-look-check7.test.ts). In that page: the place drawn WITHOUT the look is loaded
+// and measured first (the baseline); per key a sample is chosen that validateLook accepts and that differs from the
+// baseline; one look holding every sample is saved, the place is redrawn, loaded into the same page and every element
+// of the role is measured (computed style); box.corners.all, which the four corners hide when stored beside it, is
+// saved alone right after (a second save in the same page). Each key is compared with the INDEPENDENT expectations
+// table below (key → computed properties → the value the sample must show), written by hand from the shape's meaning
+// and NEVER derived from look/css.ts, so a writer bug cannot agree with itself. Element model: draw-api §5 (part,
+// selector, pseudo?, within?; a state pattern part is "&…" or a complete ancestor-state selector), read from
+// look/roles.ts. States: picked = the state's classes / attributes added to the element (or its ancestor) from the
+// role's pattern, hover = a real mouse hover; both measured after transitions settle. Pure Node + Playwright; no
+// network (the caller routes every request to 404).
+import type { Page } from "playwright";
+import {
+  lookKeyOffered,
+  LOOK_SCOPE, LOOK_SHAPE, ROLES, roleById, validateLook,
+  type LookValue, type RoleDef, type StateName,
+} from "../../src/public/leadgen/look/index";
+import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
+
+// --- phase -----------------------------------------------------------------------------------------------------------
+
+/** The shape groups check 7 covers now (S2.md: at M3 and G1 = box, text, size, place + the picked and hover states).
+ *  The other states join at the M5 merge, motion at M6, the @desktop twins at M7 (they are added here then; the test
+ *  count check7_total only grows). */
+export const PHASE_GROUPS: readonly string[] = ["box", "text", "size", "place"];
+export const PHASE_STATES: readonly StateName[] = ["picked", "hover"];
+export const WIDTHS = [390, 1280] as const;
+export type Width = (typeof WIDTHS)[number];
+export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }>> = {
+  390: { width: 390, height: 844 }, 1280: { width: 1280, height: 900 },
+};
+
+/** The shape's one key per preceding role (stored as place.above_after.<role id>). */
+export const AFTER_KEY = "place.above_after.<role>";
+/** Keys other stored keys of the same look hide completely: saved alone, in a second save of the same page. */
+const LATER = new Set(["box.corners.all"]);
+
+/** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
+ *  and every state value of each PHASE_STATES state the role declares; `skipped` = phase states it does not declare
+ *  (nothing can reach them on this role, so they are not tests). */
+export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[] } {
+  // A value not offered on this role (shape `not_on`, X17) is no look-shape value of it: the panel hides it.
+  const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
+    lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
+  const states = PHASE_STATES.filter(name => role.states?.[name]);
+  const stateKeys = states.flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`));
+  return { keys: [...base, ...stateKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
+}
+
+// --- expectations (independent of look/css.ts) -----------------------------------------------------------------------
+
+type Css = Readonly<Record<string, string>>;
+/** One drawn element of the role, as measured in the page. */
+export interface Measured {
+  /** The role element selector it was found by, + its pseudo-element. */
+  sel: string;
+  /** The element's number in this page (data-check7). */
+  n: number;
+  pseudo: string;
+  visible: boolean;
+  /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
+  selfHidden: boolean;
+  /** The look role of the element right before it (previous element sibling), or null. */
+  after: string | null;
+  css: Css;
+  /** Theme colour role → its colour as rgb(), from the page's --lg-dyn-role-<role> variable ("" = not defined). */
+  roles: Readonly<Record<string, string>>;
+}
+interface Context { look: Readonly<Record<string, LookValue>>; afterRole: string | null }
+interface Check {
+  /** Computed properties read (custom properties included). */
+  props: readonly string[];
+  /** Candidate samples, in order; the first valid one that differs from the baseline is saved. */
+  samples: readonly LookValue[];
+  /** What the element shows for the key; default: the props' values joined by a space. */
+  drawn?(css: Css): string;
+  /** What the element must show for the saved sample (with the look's other samples), or undefined when the key
+   *  cannot show on this element (e.g. place.above on an element that follows the place.above_after role). */
+  want(v: LookValue, el: Measured, c: Context): string | undefined;
+}
+
+const HEX6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+/** A stored colour as Chrome computes it: #RRGGBB → rgb(r, g, b); a theme colour role → the page's own colour for it. */
+function colourRgb(v: LookValue | undefined, el: Measured): string {
+  const hex = typeof v === "string" ? HEX6.exec(v) : null;
+  if (hex) return `rgb(${[hex[1], hex[2], hex[3]].map(h => parseInt(h!, 16)).join(", ")})`;
+  if (typeof v === "string" && Object.hasOwn(el.roles, v)) return el.roles[v] || `theme colour "${v}" (the place defines none)`;
+  return `the colour ${JSON.stringify(v)}`;
+}
+const px = (v: LookValue | undefined) => `${Number(v ?? 0)}px`;
+const SIDES = ["top", "right", "bottom", "left"] as const;
+const border = (part: string) => SIDES.map(side => `border-${side}-${part}`);
+const four = (value: string) => [value, value, value, value].join(" ");
+const CORNERS: readonly (readonly [key: string, prop: string])[] = [
+  ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
+  ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
+];
+const noBorder = (c: Context) => c.look["box.border.style"] === "none";
+const gradient: Check["want"] = (_v, el, c) => c.look["box.fill.type"] !== "gradient" ? undefined
+  : `linear-gradient(${Number(c.look["box.fill.angle"] ?? 180)}deg, ${colourRgb(c.look["box.fill.colour"], el)}, ${colourRgb(c.look["box.fill.colour2"], el)})`;
+const shadow: Check["want"] = (_v, el, c) =>
+  `${colourRgb(c.look["box.shadow.colour"], el)} ${["x", "y", "blur", "spread"].map(p => px(c.look[`box.shadow.${p}`])).join(" ")}`;
+const firstFamily = (css: Css) => (css["font-family"] ?? "").split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+/** Number of column tracks: "repeat(3, …)" (not laid out) or one length per track (laid out). */
+const columnCount = (css: Css) => {
+  const value = css["grid-template-columns"] ?? "none";
+  const repeat = /^repeat\((\d+),/.exec(value);
+  const tracks = repeat ? Number(repeat[1]) : value === "none" ? 0
+    : value.replace(/\[[^\]]*\]/g, " ").replace(/\([^)]*\)/g, "()").trim().split(/\s+/).filter(Boolean).length;
+  return `${tracks} columns`;
+};
+const one = (prop: string, samples: readonly LookValue[], want: Check["want"]): Check => ({ props: [prop], samples, want });
+const pxOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => px(v));
+
+/** Base keys (shape `values`) → what the element shows. Samples are distinct across keys that share a property. */
+export const EXPECT: Readonly<Record<string, Check>> = {
+  "box.fill.type": one("background-image", ["gradient"], gradient),
+  "box.fill.colour": one("background-color", ["#13579B", "#2D6A4F"], (v, el) => colourRgb(v, el)),
+  "box.fill.colour2": one("background-image", ["#6E2C91", "#8A5A00"], gradient),
+  "box.fill.angle": one("background-image", [37, 113], gradient),
+  // The shape has no overlay drawing without new markup: v1 carries it as two custom properties on the element.
+  "box.overlay.colour": { props: ["--lg-look-overlay-colour"], samples: ["#2B5D8A", "#5D2B8A"],
+    drawn: css => (css["--lg-look-overlay-colour"] ?? "").toLowerCase(), want: v => String(v).toLowerCase() },
+  "box.overlay.direction": one("--lg-look-overlay-direction", ["left", "right"], v => String(v)),
+  "box.border.width": { props: border("width"), samples: [2, 4], want: (v, _el, c) => four(noBorder(c) ? "0px" : px(v)) },
+  "box.border.colour": { props: border("color"), samples: ["#B5179E", "#0B7A75"], want: (v, el) => four(colourRgb(v, el)) },
+  "box.border.style": { props: border("style"), samples: ["dashed", "dotted"], want: v => four(String(v)) },
+  // A corner stored beside it wins on that corner.
+  "box.corners.all": { props: CORNERS.map(([, prop]) => prop), samples: [11, 23],
+    want: (v, _el, c) => CORNERS.map(([key]) => px(c.look[key] ?? v)).join(" ") },
+  "box.corners.tl": pxOf("border-top-left-radius", [7, 8]),
+  "box.corners.tr": pxOf("border-top-right-radius", [9, 10]),
+  "box.corners.br": pxOf("border-bottom-right-radius", [13, 14]),
+  "box.corners.bl": pxOf("border-bottom-left-radius", [15, 16]),
+  // One shadow from its five parts (Chrome writes the colour first).
+  "box.shadow.x": one("box-shadow", [4, -3], shadow),
+  "box.shadow.y": one("box-shadow", [6, 8], shadow),
+  "box.shadow.blur": one("box-shadow", [10, 14], shadow),
+  "box.shadow.spread": one("box-shadow", [2, 1], shadow),
+  "box.shadow.colour": one("box-shadow", ["#264653", "#6D597A"], shadow),
+  "box.pad.top": pxOf("padding-top", [5, 8]),
+  "box.pad.right": pxOf("padding-right", [7, 10]),
+  "box.pad.bottom": pxOf("padding-bottom", [9, 12]),
+  "box.pad.left": pxOf("padding-left", [11, 3]),
+  "text.font": { props: ["font-family"], samples: ["Fraunces", "Roboto Mono", "Lexend"], drawn: firstFamily, want: v => String(v) },
+  "text.size": pxOf("font-size", [19.5, 27]),
+  "text.weight": one("font-weight", [300, 500], v => String(v)),
+  // The one key saved as a theme colour role (expected: the role's colour as the page defines it).
+  "text.colour": one("color", ["accent", "brand_secondary", "success", "error"], (v, el) => colourRgb(v, el)),
+  "text.letter_spacing": pxOf("letter-spacing", [1.3, 2.7]),
+  // Samples in px only: Chrome reports a unitless line height in px of the font size.
+  "text.line_height": one("line-height", ["29px", "33px"], v => String(v)),
+  "text.case": one("text-transform", ["upper", "lower"], v => ({ none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" })[String(v)] ?? String(v)),
+  "text.italic": one("font-style", [true, false], v => v === true ? "italic" : "normal"),
+  "text.decoration": one("text-decoration-line", ["underline", "strike"], v => ({ none: "none", underline: "underline", strike: "line-through" })[String(v)] ?? String(v)),
+  "text.align": one("text-align", ["right", "center"], v => String(v)),
+  // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
+  "size.width": one("width", ["96px", "88px"], v => String(v)),
+  "size.height": one("height", ["97px", "83px"], v => String(v)),
+  "size.min_height": pxOf("min-height", [47, 53]),
+  "size.max_width": pxOf("max-width", [613, 587]),
+  "place.above": one("margin-top", [17, 29], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? undefined : px(v)),
+  "place.below": pxOf("margin-bottom", [15, 31]),
+  "place.left": pxOf("margin-left", [4, 2]),
+  "place.right": pxOf("margin-right", [6, 3]),
+  "place.align": one("align-items", ["end", "center"], v => String(v)),
+  "place.gap": { props: ["row-gap", "column-gap"], samples: [13, 19], want: v => `${px(v)} ${px(v)}` },
+  "place.layout": { props: ["display", "flex-direction"], samples: ["grid", "row", "stack"],
+    drawn: css => /flex$/.test(css.display ?? "") ? `flex ${css["flex-direction"]}` : css.display ?? "",
+    want: (v, el) => el.selfHidden ? undefined : v === "grid" ? "grid" : v === "row" ? "flex row" : "flex column" },
+  "place.columns": { props: ["grid-template-columns"], samples: [3, 2], drawn: columnCount,
+    want: (v, el, c) => el.selfHidden || c.look["place.layout"] !== "grid" ? undefined : `${Number(v)} columns` },
+  // Saved as place.above_after.<the role found right before this role's elements in the place>.
+  [AFTER_KEY]: one("margin-top", [21, 25], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? px(v) : undefined),
+};
+
+/** State values (shape `states.values`) → what the element shows in that state. Each state starts at a different
+ *  sample (samplesOf), so a value written under the wrong state does not pass by chance. */
+export const STATE_EXPECT: Readonly<Record<string, Check>> = {
+  fill: one("background-color", ["#7B3F61", "#3F617B"], (v, el) => colourRgb(v, el)),
+  border_colour: { props: border("color"), samples: ["#9C6644", "#44669C"], want: (v, el) => four(colourRgb(v, el)) },
+  border_width: { props: border("width"), samples: [5, 6], want: (v, _el, c) => four(noBorder(c) ? "0px" : px(v)) },
+  shadow: one("box-shadow", [{ x: 3, y: 5, blur: 9, spread: 1, colour: "#5C4D7D" }, { x: 2, y: 4, blur: 7, spread: 0, colour: "#7D5C4D" }, "none"], (v, el) => {
+    if (v === "none" || v === null || typeof v !== "object" || Array.isArray(v)) return "none";
+    const o = v as Record<string, LookValue>;
+    return `${colourRgb(o.colour, el)} ${px(o.x)} ${px(o.y)} ${px(o.blur)} ${px(o.spread)}`;
+  }),
+  text_colour: one("color", ["#1D3557", "#57351D"], (v, el) => colourRgb(v, el)),
+  opacity: one("opacity", [0.83, 0.67], v => String(v)),
+  scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
+  tick: one("--lg-look-tick", ["show", "hide", "none"], v => String(v)),
+  time_ms: one("transition-duration", [120, 160], v => `${Number(v) / 1000}s`),
+  curve: one("transition-timing-function", ["ease-in", "linear"], v => Array.isArray(v) ? `cubic-bezier(${v.join(", ")})` : String(v)),
+};
+
+/** The expectation of a phase key; undefined when the table has none (the key's test then fails and says so). */
+export function checkOf(key: string): Check | undefined {
+  const state = /^state\.([a-z]+)\.([a-z_]+)$/.exec(key);
+  return state ? STATE_EXPECT[state[2]!] : EXPECT[key];
+}
+/** The candidate samples of a phase key in order: a state key's list rotated by the state's place in PHASE_STATES. */
+function samplesOf(key: string, check: Check): readonly LookValue[] {
+  const state = PHASE_STATES.indexOf(/^state\.([a-z]+)\./.exec(key)?.[1] as StateName);
+  const at = state > 0 ? state % check.samples.length : 0;
+  return [...check.samples.slice(at), ...check.samples.slice(0, at)];
+}
+const drawnOf = (check: Check, css: Css) => check.drawn ? check.drawn(css) : check.props.map(p => css[p] ?? "").join(" ");
+
+// --- the page (code that runs in the browser; the api tsconfig has no DOM types, so the few used are named here) -------
+
+interface DomEl {
+  matches(selector: string): boolean;
+  closest(selector: string): DomEl | null;
+  contains(other: DomEl): boolean;
+  readonly previousElementSibling: DomEl | null;
+  readonly parentElement: DomEl | null;
+  hidden: boolean;
+  readonly style: { display: string; color: string };
+  readonly classList: { add(name: string): void; remove(name: string): void; contains(name: string): boolean };
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  getClientRects(): { length: number };
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+  scrollIntoView(options?: unknown): void;
+  appendChild(child: DomEl): void;
+  remove(): void;
+}
+interface DomWindow {
+  document: {
+    body: DomEl;
+    querySelectorAll(selector: string): Iterable<DomEl> & { length: number };
+    querySelector(selector: string): DomEl | null;
+    createElement(tag: string): DomEl;
+    elementFromPoint(x: number, y: number): DomEl | null;
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string } } | null }[];
+  };
+  getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
+  setTimeout(run: () => void, ms: number): unknown;
+  __check7Revert?: () => void;
+}
+
+interface MeasureArg {
+  scope: string;
+  elements: { selector: string; pseudo: string; container?: string }[];
+  roles: { role: string; selectors: string[] }[];
+  props: string[];
+  colourRoles: string[];
+  /** Measure only this element (data-check7 number + pseudo-element). */
+  only?: { n: number; pseudo: string };
+}
+
+/** In the page: every element of the role inside the scope root (each numbered data-check7 once), measured. */
+function measureInPage(arg: MeasureArg): Measured[] {
+  const w = globalThis as unknown as DomWindow;
+  const doc = w.document;
+  const probe = doc.createElement("span");
+  doc.body.appendChild(probe);
+  const rgb = new Map<string, string>();
+  const toRgb = (value: string) => {
+    if (!value) return "";
+    if (!rgb.has(value)) {
+      probe.style.color = "";
+      probe.style.color = value;
+      rgb.set(value, probe.style.color ? w.getComputedStyle(probe).getPropertyValue("color") : "");
+    }
+    return rgb.get(value)!;
+  };
+  let count = doc.querySelectorAll("[data-check7]").length;
+  const out: Measured[] = [];
+  const read = (el: DomEl, sel: string, pseudo: string) => {
+    if (el.getAttribute("data-check7") === null) el.setAttribute("data-check7", String(count++));
+    const n = Number(el.getAttribute("data-check7"));
+    if (arg.only && (arg.only.n !== n || arg.only.pseudo !== pseudo)) return;
+    const cs = w.getComputedStyle(el, pseudo || null);
+    const own = w.getComputedStyle(el);
+    const css: Record<string, string> = {};
+    for (const p of arg.props) css[p] = cs.getPropertyValue(p).trim();
+    const roles: Record<string, string> = {};
+    for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
+    const prev = el.previousElementSibling;
+    const after = prev ? arg.roles.find(r => r.selectors.some(s => prev.matches(s)))?.role ?? null : null;
+    out.push({ sel: sel + pseudo, n, pseudo, visible: el.getClientRects().length > 0,
+      selfHidden: el.hidden || el.style.display === "none", after, css, roles });
+  };
+  for (const e of arg.elements) {
+    for (const el of doc.querySelectorAll(e.container ? `${e.container} ${e.selector}` : e.selector)) {
+      if (el.matches(arg.scope) || el.closest(arg.scope)) read(el, e.selector, e.pseudo);
+    }
+  }
+  probe.remove();
+  return out;
+}
+
+/** In the page: waits until every finite animation and transition has finished (at most `ms`). */
+function settleInPage(ms: number): Promise<void> {
+  const w = globalThis as unknown as DomWindow;
+  const running = w.document.getAnimations().filter(a => {
+    const end = a.effect?.getComputedTiming().endTime;
+    return typeof end === "number" && Number.isFinite(end);
+  });
+  return Promise.race([
+    Promise.all(running.map(a => a.finished.catch(() => undefined))).then(() => undefined),
+    new Promise<void>(resolve => w.setTimeout(resolve, ms)),
+  ]);
+}
+
+/** In the page: puts element `n` in the state `parts` describes (a comma-list part each: the element's own selector
+ *  with state classes / attributes, or an ancestor-state selector ending with it) by adding those classes and
+ *  attributes to the element or one of its ancestors; null when done (undo with __check7Revert), else why not. */
+function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
+  const w = globalThis as unknown as DomWindow;
+  const el = w.document.querySelector(`[data-check7="${arg.n}"]`);
+  if (!el) return "the element is gone";
+  const undo: (() => void)[] = [];
+  const revert = () => { while (undo.length) undo.pop()!(); };
+  const tokens = (compound: string) => compound.match(/\.[\w-]+|\[[^\]]+\]/g) ?? [];
+  const add = (target: DomEl, token: string) => {
+    if (token.startsWith(".")) {
+      const name = token.slice(1);
+      if (!target.classList.contains(name)) { target.classList.add(name); undo.push(() => target.classList.remove(name)); }
+      return;
+    }
+    const attr = /^\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+)))?\s*\]$/.exec(token);
+    if (!attr) return;
+    const [, name, a, b, c] = attr;
+    const value = a ?? b ?? c;
+    const old = target.getAttribute(name!);
+    if (value === undefined && old !== null) return;
+    target.setAttribute(name!, value ?? "");
+    undo.push(() => old === null ? target.removeAttribute(name!) : target.setAttribute(name!, old));
+  };
+  const compounds = (selector: string) => selector.split(/\s*[>+~]\s*|\s+/).filter(Boolean);
+  for (const part of arg.parts) {
+    const list = compounds(part);
+    // The element's own state (its last compound), then an ancestor's: those that already carry one of the compound's
+    // classes first, then any.
+    for (const t of tokens(list[list.length - 1] ?? "")) add(el, t);
+    if (el.matches(part)) { w.__check7Revert = revert; return null; }
+    revert();
+    for (const strict of [true, false]) {
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        for (const compound of list.slice(0, -1)) {
+          const own = tokens(compound);
+          if (strict && !own.some(t => t.startsWith(".") && a!.classList.contains(t.slice(1)))) continue;
+          for (const t of own) add(a, t);
+          if (el.matches(part)) { w.__check7Revert = revert; return null; }
+          revert();
+        }
+      }
+    }
+  }
+  return `no class or attribute reaches "${arg.parts.join(", ")}"`;
+}
+
+/** In the page: the centre of element `n` when a pointer there reaches it (scrolled into view), else null. */
+function pointInPage(n: number): { x: number; y: number } | null {
+  const w = globalThis as unknown as DomWindow;
+  const el = w.document.querySelector(`[data-check7="${n}"]`);
+  if (!el || el.getClientRects().length === 0) return null;
+  el.scrollIntoView({ block: "center", inline: "center" });
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const hit = w.document.elementFromPoint(x, y);
+  return hit && (hit === el || el.contains(hit)) ? { x, y } : null;
+}
+
+// --- the runner ------------------------------------------------------------------------------------------------------
+
+export interface KeyResult { ok: boolean; message: string }
+export interface LoadResult {
+  /** Phase key → result (AFTER_KEY under its pattern name). */
+  results: Map<string, KeyResult>;
+  /** Elements of the role measured in the place. */
+  elements: number;
+}
+export interface LoadInput {
+  page: Page;
+  role: RoleDef;
+  /** The place's document: without a look (null), or after saving `look` for the role through the real handler. Throws a
+   *  plain-English reason when the save is refused. */
+  draw(look: Record<string, LookValue> | null): Promise<string>;
+}
+
+const SETTLE_MS = 3_000;
+const show = (v: LookValue | undefined) => JSON.stringify(v);
+
+/** The role's elements as the page queries them: element selector, pseudo-element, and one entry per container
+ *  element for a `within` element (draw-api §5). */
+function roleElements(role: RoleDef): MeasureArg["elements"] {
+  return role.elements.flatMap(e => {
+    const pseudo = e.pseudo ?? "";
+    if (e.within === undefined) return [{ selector: e.selector, pseudo }];
+    return (roleById(e.within)?.elements ?? []).filter(c => !c.pseudo).map(c => ({ selector: e.selector, pseudo, container: c.selector }));
+  });
+}
+
+/** Per element selector, the parts of the role's `state` pattern that reach it ("&" = the element selector; an
+ *  ancestor-state part only for the element it ends with), as look/roles.ts resolves them. */
+function statePatterns(role: RoleDef, state: StateName): Map<string, string[]> {
+  const parts = splitSelectorList(role.states?.[state] ?? "");
+  return new Map(role.elements.map(e => [e.selector, parts.flatMap(p => p.includes("&") ? [p.replaceAll("&", e.selector)]
+    : endsWithSelector(p, e.selector) ? [p] : [])]));
+}
+
+/** Runs an in-page function on `arg`, sent as text with a no-op `__name` in scope (bundlers that keep function names,
+ *  such as tsx, wrap inner functions in __name(…), which the page does not have). */
+function inPage<A, R>(page: Page, fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
+  return page.evaluate(`((__name) => (${fn.toString()})(${JSON.stringify(arg) ?? "undefined"}))((f) => f)`) as Promise<Awaited<R>>;
+}
+const revertInPage = () => {
+  const w = globalThis as unknown as DomWindow;
+  w.__check7Revert?.();
+  delete w.__check7Revert;
+};
+
+async function load(page: Page, html: string): Promise<void> {
+  await page.mouse.move(0, 0);
+  await page.setContent(html, { waitUntil: "load" });
+  await inPage(page, settleInPage, SETTLE_MS);
+}
+
+type Measures = { all: Measured[]; state: Map<StateName, Measured | string> };
+/** Every element of the role in the page, and per phase state the one element measured in that state (or why none). */
+async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: readonly StateName[]): Promise<Measures> {
+  const all = await inPage(page, measureInPage, arg);
+  const state = new Map<StateName, Measured | string>();
+  for (const name of states) {
+    const patterns = statePatterns(role, name);
+    let found: Measured | string = `no visible ${role.id} element can be put in the ${name} state here`;
+    for (const el of all.filter(m => m.visible)) {
+      if (name === "hover") {
+        const point = await inPage(page, pointInPage, el.n);
+        if (!point) continue;
+        await page.mouse.move(point.x, point.y);
+      } else {
+        const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
+        if (!parts.length) continue;
+        const why = await inPage(page, enterStateInPage, { n: el.n, parts });
+        if (why) { found = `the ${name} state of ${el.sel}: ${why}`; continue; }
+      }
+      await inPage(page, settleInPage, SETTLE_MS);
+      found = (await inPage(page, measureInPage, { ...arg, only: { n: el.n, pseudo: el.pseudo } }))[0] ?? found;
+      if (name === "hover") await page.mouse.move(0, 0);
+      else await inPage(page, revertInPage, undefined);
+      await inPage(page, settleInPage, SETTLE_MS);
+      break;
+    }
+    state.set(name, found);
+  }
+  return { all, state };
+}
+
+/** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
+function compare(role: string, saved: string, check: Check, v: LookValue, els: readonly Measured[], c: Context): KeyResult {
+  const what = check.props.join(" / ");
+  const rows = els.flatMap(el => {
+    const want = check.want(v, el, c);
+    return want === undefined ? [] : [{ el, want, drawn: drawnOf(check, el.css) }];
+  });
+  if (!rows.length) return { ok: false, message: `saved ${saved}, but no ${role} element here can show it` };
+  const bad = rows.filter(r => r.drawn !== r.want);
+  if (!bad.length) return { ok: true, message: `saved ${saved}: ${what} is "${rows[0]!.want}" on ${rows.length} ${role} element(s)` };
+  const first = bad.find(r => r.el.visible) ?? bad[0]!;
+  return { ok: false, message: `saved ${saved}, so ${what} should be "${first.want}", but the place draws ` +
+    `${first.drawn.trim() ? `"${first.drawn}"` : "nothing"} on ${bad.length} of ${rows.length} ${role} element(s) ` +
+    `(e.g. ${first.el.sel}${first.el.visible ? "" : ", not on screen"})` };
+}
+
+/** The elements a key is measured on: every element, or for a state key the one element put in that state. */
+function elementsFor(key: string, m: Measures): Measured[] | string {
+  const state = /^state\.([a-z]+)\./.exec(key)?.[1] as StateName | undefined;
+  if (!state) return m.all;
+  const el = m.state.get(state) ?? "not measured";
+  return typeof el === "string" ? el : [el];
+}
+
+/**
+ * One load: baseline, sample choice, save + redraw + measure (twice: every key, then the LATER keys alone). Every phase
+ * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
+ */
+export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadResult> {
+  const { keys } = phaseKeys(role);
+  const states = PHASE_STATES.filter(name => role.states?.[name]);
+  const results = new Map<string, KeyResult>();
+  const fail = (key: string, message: string) => results.set(key, { ok: false, message });
+  const arg: MeasureArg = {
+    scope: LOOK_SCOPE, elements: roleElements(role),
+    roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
+    props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))],
+    colourRoles: [...LOOK_SHAPE.colour_roles],
+  };
+
+  await load(page, await draw(null));
+  const base = await measure(page, role, arg, states);
+  if (!base.all.length) {
+    for (const key of keys) fail(key, `no ${role.id} element is drawn in this place`);
+    return { results, elements: 0 };
+  }
+  // place.above_after: the first role (shape order) whose element sits right before one of this role's elements.
+  const afterRole = ROLES.find(r => base.all.some(m => m.after === r.id))?.id ?? null;
+  const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole}` : key;
+  const valid = (key: string, v: LookValue) => validateLook({ [role.id]: { [stored(key)]: v } }, "theme").length === 0;
+
+  // Samples, per save: every key's first valid sample, then per key the valid sample that differs from the baseline on
+  // the most elements it can show on (the first such). A key whose every sample equals the baseline proves nothing.
+  const blind = new Map<string, string>();
+  // place.above can never show beside place.above_after when every element of the role follows the same role (the
+  // after value wins by design), so it gets the later save, where place.above_after is not set.
+  const later = (k: string) => LATER.has(k) || (k === "place.above" && afterRole !== null && base.all.every(m => m.after === afterRole));
+  const rounds = [keys.filter(k => !later(k)), keys.filter(later)];
+  const looks = rounds.map(round => {
+    const look: Record<string, LookValue> = {};
+    for (const key of round) {
+      const check = checkOf(key);
+      if (!check) { fail(key, "check7.ts has no expectation for this key"); continue; }
+      if (key === AFTER_KEY && afterRole === null) { fail(key, `no element of a look role sits right before a ${role.id} element here, so it cannot show`); continue; }
+      const samples = samplesOf(key, check).filter(v => valid(key, v));
+      if (!samples.length) { fail(key, `validateLook refuses every sample (${check.samples.map(show).join(", ")})`); continue; }
+      look[key] = samples[0]!;
+    }
+    for (const key of Object.keys(look)) {
+      const check = checkOf(key)!;
+      const els = elementsFor(key, base);
+      if (typeof els === "string") continue;
+      const score = (v: LookValue) => els.filter(el => {
+        const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null });
+        return want !== undefined && want !== drawnOf(check, el.css);
+      }).length;
+      const scored = samplesOf(key, check).filter(v => valid(key, v)).map(v => ({ v, n: score(v) }));
+      const best = scored.reduce((a, b) => b.n > a.n ? b : a);
+      look[key] = best.v;
+      if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!.css));
+    }
+    return look;
+  });
+
+  for (const look of looks) {
+    if (!Object.keys(look).length) continue;
+    const toSave = Object.fromEntries(Object.entries(look).map(([key, v]) => [stored(key), v]));
+    let drawn: Measures | string;
+    try {
+      await load(page, await draw(toSave));
+      drawn = await measure(page, role, arg, states);
+    } catch (e) { drawn = (e as Error).message; }
+    const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null };
+    for (const [key, v] of Object.entries(look)) {
+      const what = `${stored(key)} = ${show(v)}`;
+      const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);
+      if (typeof els === "string") { fail(key, `saved ${what}, but ${els}`); continue; }
+      const result = compare(role.id, what, checkOf(key)!, v, els, c);
+      const same = blind.get(key);
+      results.set(key, result.ok && same !== undefined
+        ? { ok: false, message: `saved ${what}, but every sample equals what the place draws without the look ("${same}"), so the check proves nothing` }
+        : result);
+    }
+  }
+  for (const key of keys) if (!results.has(key)) fail(key, "not measured");
+  return { results, elements: base.all.length };
+}

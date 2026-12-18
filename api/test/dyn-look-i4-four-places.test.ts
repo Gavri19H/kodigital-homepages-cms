@@ -22,7 +22,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { describeRedUntil } from "./helpers/dyn-look-ci";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { CanvasTheme } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
@@ -37,6 +36,10 @@ import { ctxCapture, makeKvStub, settle } from "./helpers/leadgen-analytics-harn
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
+import { NO_BASE, baseOrNull } from "./helpers/dyn-look-ci";
+
+// The real cases draw through the BASE build; CI has no BASE commit, so they skip there (gate lanes run them).
+const BASE = baseOrNull();
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
@@ -326,7 +329,7 @@ async function drawAll(h: Harness, record: Obj): Promise<Record<Place, string>> 
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
   const design = h.today.design(h.variant.funnel_design_id as string | null);
   const tokens = resolveTokens(design, parse(h.funnel.theme_json) as Parameters<typeof resolveTokens>[1], null, record as unknown as ThemeRecord);
-  const canvasTheme: CanvasTheme = Object.assign({ design: tokens.design, roles: tokens.roles }, { looks: record.looks });
+  const canvasTheme: CanvasTheme = Object.assign({ design: tokens.design, roles: tokens.roles }, { looks: record.looks as CanvasTheme["looks"] });
   return {
     page: h.today.page(h.input, record),
     canvas: h.today.canvas(parse(h.section.content_json) as Parameters<Renderer["canvas"]>[0], design,
@@ -392,7 +395,7 @@ afterAll(() => {
   void harness?.then(h => h.db.close(), () => undefined);
 });
 
-describeRedUntil("M3")("real: one look, four places, on the fixture", () => {
+describe.skipIf(!BASE)(`real: one look, four places, on the fixture${BASE ? "" : " — " + NO_BASE}`, () => {
   it("picks a newer-engine funnel with a saved theme and draws its card in the four places", async () => {
     await loadLook();
     const h = await setup();

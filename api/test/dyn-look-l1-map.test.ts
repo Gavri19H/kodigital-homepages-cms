@@ -1,10 +1,13 @@
 // L1 (S2-2.3): the mapping-row files and their loader (draw-api v1 §6). Owner: "the sections are, in the CMS logic, a
 // designless card, and the theme define the design language" — each existing control is a row saying which look value
-// it means. Checks: every universe control (scripts/dyn-look/map-list.ts, 1,620) has exactly one row, in the file named
+// it means. Checks: every universe control (scripts/dyn-look/map-list.ts, 1,703) has exactly one row, in the file named
 // after its entry (look/map/<entry>.json); the loader (look/map/index.ts) and a direct read of map/*.json give the same
 // rows; every row has exactly the 11 fields of look-shape `mapping_row`; the lookups; the `_template.json` example rows.
 // `planted`: rows built from the universe with one planted fault (a row in two files, a missing field, a row in the
 // wrong file) must be reported by the checker.
+// Binding (S2-R1, review F1/F6): each row's binding has the fields of look-shape `mapping_row`.binding, each of its
+// type (kind, owner, path, valueMap always; owns, clears, typePaths when today's binding has them); every widget row
+// has `owns` and path "". `planted`: a generator copy that drops `owns` is reported on every widget row.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,12 +21,17 @@ const MAP_DIR = join(API, "src/public/leadgen/look/map");
 const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v1.json"), "utf8")) as {
   mapping_row: Record<string, unknown>;
 };
-const UNIVERSE_SIZE = 1620;
+const UNIVERSE_SIZE = 1703;
 const FIELDS = Object.keys(SHAPE.mapping_row);
 const TYPES: Record<string, "string" | "object" | "array" | "boolean"> = {
   control: "string", entry: "string", binding: "object", kind: "string", look_kind: "string", role: "string",
   look: "array", options: "object", desktop: "boolean", why: "string", owner: "string",
 };
+
+/** mapping_row.binding fields; a "?" suffix = only when today's binding has it. */
+const BINDING = Object.keys(SHAPE.mapping_row.binding as Record<string, unknown>);
+const BINDING_FIELDS = BINDING.map(k => k.replace(/\?$/, ""));
+const BINDING_KINDS = ["", "scalar", "widget", "action", "readonly"];
 
 /** file name without ".json" → its rows. */
 type Files = Record<string, unknown[]>;
@@ -51,6 +59,34 @@ function fieldProblems(where: string, r: Row): string[] {
   for (const [field, type] of Object.entries(TYPES)) {
     if (field in r && typeOf(r[field]) !== type) problems.push(`field ${field} not ${type}: ${where} ${idOf(r)}`);
   }
+  if (typeOf(r.binding) === "object") problems.push(...bindingProblems(where, r));
+  return problems;
+}
+
+const isStrings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "string");
+const isRecordOf = (v: unknown, ok: (x: unknown) => boolean) => typeOf(v) === "object" && Object.values(v as Row).every(ok);
+const isValueMapEntry = (v: unknown) => typeOf(v) === "object" && typeof (v as Row).option === "string" && "stored" in (v as Row)
+  && Object.keys(v as Row).every(k => ["option", "stored", "path"].includes(k)) && ["undefined", "string"].includes(typeof (v as Row).path);
+
+/** The binding fields of mapping_row, each of its type; a widget row has owns and path "". */
+function bindingProblems(where: string, r: Row): string[] {
+  const b = r.binding as Row;
+  const at = `${where} ${idOf(r)}`;
+  const problems: string[] = [];
+  for (const k of BINDING) if (!k.endsWith("?") && !(k in b)) problems.push(`binding without ${k}: ${at}`);
+  for (const k of Object.keys(b)) if (!BINDING_FIELDS.includes(k)) problems.push(`binding field not in mapping_row: ${at} ${k}`);
+  const checks: Record<string, [string, (v: unknown) => boolean]> = {
+    kind: ["scalar|widget|action|readonly|\"\"", v => typeof v === "string" && BINDING_KINDS.includes(v)],
+    owner: ["string", v => typeof v === "string"],
+    path: ["string", v => typeof v === "string"],
+    valueMap: ["[{option, stored, path?}]", v => Array.isArray(v) && v.every(isValueMapEntry)],
+    owns: ["string[]", isStrings],
+    clears: ["string[] or option → string[]", v => isStrings(v) || isRecordOf(v, isStrings)],
+    typePaths: ["part type → string", v => isRecordOf(v, x => typeof x === "string")],
+  };
+  for (const [k, [type, ok]] of Object.entries(checks)) if (k in b && !ok(b[k])) problems.push(`binding.${k} not ${type}: ${at}`);
+  if (b.kind === "widget" && !("owns" in b)) problems.push(`widget row without owns: ${at}`);
+  if (b.kind === "widget" && b.path !== "") problems.push(`widget row with a binding path: ${at}`);
   return problems;
 }
 
@@ -171,5 +207,14 @@ describe("planted", () => {
       files["part-headline"]!.push({ ...row, entry: "part-headline" });
     });
     expect(problems).toEqual([`row not in its entry file: ${target} in part-headline.json, entry part-choice`]);
+  });
+
+  it("a generator copy that drops owns is reported on every widget row", () => {
+    const widgets = universe.filter(u => u.binding?.kind === "widget");
+    expect(widgets.length).toBeGreaterThan(0);
+    const problems = planted(files => {
+      for (const rows of Object.values(files)) for (const r of rows) delete ((r as Row).binding as Row).owns;
+    });
+    expect(problems).toEqual(widgets.map(u => `widget row without owns: ${u.entry}.json ${u.control}`));
   });
 });

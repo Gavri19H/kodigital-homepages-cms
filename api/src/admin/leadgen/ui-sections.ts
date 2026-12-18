@@ -577,7 +577,8 @@ async function studioCanvasTheme(cache: KVNamespace, themeId: string): Promise<C
   const record = await getThemeRecord(cache, themeId);
   if (record === null) return undefined;
   const tokens = resolveTokens(getFunnelDesign(null), { theme_id: record.id }, null, record);
-  return { design: tokens.design, roles: tokens.roles };
+  // S2-3.5b: the saved theme's looks (no funnel is in scope here, so no funnel's own looks).
+  return { design: tokens.design, roles: tokens.roles, ...(record.looks && { looks: record.looks }) };
 }
 
 // R5-H: the new editor opened straight from the Sections list has no quote link. A section that only one funnel

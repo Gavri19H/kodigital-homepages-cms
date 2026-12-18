@@ -27,7 +27,9 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
+import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -153,6 +155,7 @@ import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, f
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import {
   contrastRatioAA,
+  editorThemeJson,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -513,13 +516,14 @@ async function effectiveQuoteStatus(db: D1Database, quote: LeadgenQuoteRow): Pro
 // 0041 v2.5 columns (frame_config_json / theme_json) parse defensively like
 // every *_json column, and the stable funnel_id (lgf_) is stamped via the
 // branded constructor (G4). `?? null` keeps pre-0041 test harnesses (rows
-// without the columns) mapping to the same explicit nulls.
+// without the columns) mapping to the same explicit nulls. S2-R7: theme_json is the editor's view (editorThemeJson —
+// no looks / engine marker; a looks-only value reads as null).
 function funnelRowToApi(row: LeadgenFunnelRow): Record<string, unknown> {
   return {
     ...row,
     funnel_id: toFunnelId(row.public_id) as string,
     frame_config_json: parseJsonColumn(row.frame_config_json ?? null),
-    theme_json: parseJsonColumn(row.theme_json ?? null),
+    theme_json: editorThemeJson(parseJsonColumn(row.theme_json ?? null)),
   };
 }
 
@@ -2562,6 +2566,10 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
     return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(existing, { funnel_name: funnelName, status,
+    meta_pixel_id: metaPixelId, bot_check: botCheck, show_prior_answers: showPrior })] });
+  if (refused) return c.json(refused, 409);
 
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
@@ -4579,6 +4587,9 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const pageIndex = page === "new" ? oldPages.length : page - 1;
   if (page !== "new" && !oldPages[pageIndex]) return invalid({ page: "Choose an existing page or a new page at the end." });
   if (!source) return invalid({ [`pages.${pageIndex}.slots.${oldPages[pageIndex]?.slots.length ?? 0}.section_id`]: describeUnknownSectionRef(sectionId) });
+  // Slice 3.1c: a placement that would switch the funnel's engine is refused (a copy draws as its source).
+  const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, section: source }] });
+  if (refused) return c.json(refused, 409);
 
   // A fresh clone id can be retried. Keep the chosen version and page snapshot
   // throughout: a concurrent board change must never redirect a placement.
@@ -5805,7 +5816,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // branded funnel_id≠funnel_variant_id constructors on the preview path.
   const config: LeadgenPublicConfig = buildPublicConfig(resolved, design);
 
-  const classic = !usesDynamic(config);
+  const classic = decideEngine({ config }) !== "dyn";
   let previewDesign: EffectiveFunnelDesign = design;
   if (!classic) {
     const { frame_config_json, theme_json } = owner.funnel;
@@ -6203,7 +6214,8 @@ export function renderComposedVariantPreview(
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
+  const dynamicPage = decideEngine({ config: liveConfig, themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
   // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
@@ -8157,7 +8169,8 @@ function readFunnelV25State(
   }
   const themeRaw = funnel.theme_json;
   if (typeof themeRaw === "string" && themeRaw.trim() !== "") {
-    const parsed = parseJsonColumn(themeRaw);
+    // S2-R7: looks / the engine marker are not theme data — a looks-only funnel gains no theme lint.
+    const parsed = editorThemeJson(parseJsonColumn(themeRaw));
     if (isRecord(parsed)) state.theme = validateTheme(parsed).theme;
   }
   return state;

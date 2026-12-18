@@ -12,7 +12,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { describeRedUntil, itRedUntil } from "./helpers/dyn-look-ci";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
 import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
@@ -153,7 +152,7 @@ describe("scan", () => {
     console.info(`I2 scan: ${direct.length} direct usesDynamic calls on ${lines.size} lines in ${new Set(direct.map(c => c.file)).size} files`);
   });
 
-  describeRedUntil("M3")("scan (red until M3)", () => {
+  describe("scan", () => {
     it("only decideEngine calls usesDynamic", () => {
       const direct = directEngineCalls(files);
       const reason = existsSync(join(src, ENGINE)) ? "calls outside decideEngine" : "look module missing";
@@ -185,11 +184,13 @@ function lookKeys(): [string, unknown][] {
   const sample = (spec: unknown): unknown => {
     if (spec === "colour") return "#112233";
     if (spec === "bool") return true;
+    if (spec === "font") return "Inter";
     if (spec === "curve") return sample(shape.curve);
     if (typeof spec !== "object" || spec === null) return spec;
     const s = spec as Spec;
     if (Array.isArray(s.enum)) return s.enum.at(-1);
-    if (Array.isArray(s.oneOf)) return sample(s.oneOf[0]);
+    // A oneOf of units is stored as a string with its unit ("12px"), per the shape's `stored` note.
+    if (Array.isArray(s.oneOf)) return typeof s.stored === "string" && s.stored.includes('"<n>px"') ? "12px" : sample(s.oneOf[0]);
     if (typeof s.object === "object" && s.object !== null) {
       return Object.fromEntries(Object.entries(s.object).map(([key, value]) => [key, sample(value)]));
     }
@@ -220,6 +221,8 @@ let environment: ReturnType<typeof makeEnv>;
 let kv: KVNamespace;
 let store: Map<string, string>;
 const THEMES_KEY = "lg-funnel-themes";
+// The snapshot's theme ids stay out of this public file: its themes in order — plain, newer-engine, newer-engine.
+const [PLAIN_THEME, DYN_THEME, DYN_THEME_2] = Object.keys(themes) as [string, string, string];
 const picked: Funnel[] = [];
 const baseline = new Map<Funnel, Answers>();
 const outcomes: string[] = [];
@@ -479,7 +482,7 @@ describe("behaviour (green today)", () => {
 
   // The shape's stored place for a funnel's own look: leadgen_funnels.theme_json.looks, beside theme_id or inside an
   // inline theme.
-  itRedUntil("3.2b")("stored funnel looks (theme_json.looks) leave every engine answer unchanged [red until 3.2b: isThemeIdRef, winningThemeId, funnelOwnDyn must ignore looks]", async () => {
+  it("stored funnel looks (theme_json.looks) leave every engine answer unchanged [red until 3.2b: isThemeIdRef, winningThemeId, funnelOwnDyn must ignore looks]", async () => {
     const found: string[] = [];
     for (const [key, value] of lookKeys()) {
       for (const f of picked) {
@@ -520,5 +523,271 @@ describe("behaviour (green today)", () => {
       expect(direct.filter(call => call.fn === "plantedEngineCheck")).toHaveLength(1);
       expect(strayDynamicKeyCalls(planted).map(call => call.fn)).toEqual(["plantedEngineCheck"]);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// D. Save paths (slice 3.1c, CONTRACT §6 rule 4): no save switches a funnel's engine, in either direction; only F5
+//    "Move to the new engine" will (the engine marker). Real admin router on sqlite seeded from the production-config
+//    fixture, a fresh copy per case. A switching save answers 409 and stores nothing; any other save is accepted and
+//    keeps every engine.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// planted: the same handlers with their guard call taken out (engineSwitchRefusal answers "no refusal").
+const plant = vi.hoisted(() => ({ guardOff: false }));
+vi.mock("../src/public/leadgen/look/engine-guard", async importOriginal => {
+  const original = await importOriginal<typeof import("../src/public/leadgen/look/engine-guard")>();
+  return {
+    ...original,
+    engineSwitchRefusal: (...args: Parameters<typeof original.engineSwitchRefusal>) =>
+      plant.guardOff ? Promise.resolve(null) : original.engineSwitchRefusal(...args),
+  };
+});
+
+describe("save paths", () => {
+  type Engines = Record<string, string>;
+  const ROWS = ["leadgen_funnels", "leadgen_funnel_variants", "leadgen_sections", "leadgen_funnel_pages",
+    "leadgen_funnel_page_slots", "leadgen_funnel_variant_sections", "leadgen_frame_templates"];
+  // Every served funnel (the picks query), by public id: each case checks that none of their engines changed.
+  const served = new Map<string, Funnel>();
+  let older: Funnel;
+  let newer: Funnel;
+  let own: SqliteDb | undefined; // this block's open copy (behaviour's afterAll closed the one before)
+
+  function freshDb() {
+    own?.close();
+    db = own = createDb();
+    (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
+    environment = makeEnv(db);
+    ({ kv, store } = makeKvStub());
+    environment.CACHE = Object.assign(kv, {
+      async getWithMetadata(key: string) { return { value: store.get(key) ?? null, metadata: null }; },
+      async list(options?: { prefix?: string }) {
+        const keys = [...store.keys()].filter(name => name.startsWith(options?.prefix ?? "")).map(name => ({ name }));
+        return { keys, list_complete: true, cursor: "" };
+      },
+    });
+    store.set(THEMES_KEY, JSON.stringify(themes));
+  }
+  const storedRows = () => JSON.stringify([ROWS.map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()),
+    store.get(THEMES_KEY)]);
+  const setRow = (table: string, id: number, column: string, value: unknown) =>
+    db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(value as never, id);
+
+  // The engine the admin engine route and the visitor page give (caches dropped first).
+  async function engineOf(f: Funnel): Promise<string> {
+    for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+    const route = (await adminCall("GET", "/funnels/" + f.publicId + "/engine")).json.dyn_engine;
+    const html = await (await leadgenPublicRouter.request(f.url, {}, environment)).text();
+    const page = html.includes(`src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`);
+    return route === page ? (page ? "newer" : "older") : `route ${route} / page ${page}`;
+  }
+  async function engines(): Promise<Engines> {
+    const out: Engines = {};
+    for (const f of served.values()) out[f.publicId] = await engineOf(f);
+    return out;
+  }
+  const changed = (before: Engines, after: Engines) =>
+    Object.keys(before).filter(id => before[id] !== after[id]).map(id => `${id}: ${before[id]} -> ${after[id]}`);
+
+  const firstScreen = (f: Funnel) => db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections fvs
+    JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id JOIN leadgen_sections s ON s.id = fvs.section_id
+    WHERE v.funnel_id = ? AND v.status = 'active' ORDER BY fvs.page_id, fvs.slot_id, fvs.id LIMIT 1`).get(f.id) as Row;
+  const versionOf = (f: Funnel) => db.prepare(
+    "SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label, id LIMIT 1").get(f.id) as Row;
+  const themeRecords = () => JSON.parse(store.get(THEMES_KEY)!) as Record<string, Row>;
+  // A saved frame template whose progress style is a lane style (it draws with the newer engine's packs).
+  function laneTemplate(): number {
+    const base = db.prepare("SELECT frame_json FROM leadgen_frame_templates ORDER BY id LIMIT 1").get() as Row;
+    const frame = { ...parse(base.frame_json), progress: { style: "dyn_sections" } };
+    db.prepare(`INSERT INTO leadgen_frame_templates (public_id, name, frame_json) VALUES (?, ?, ?)`)
+      .run("lgft_I2LANEPROGRESS000000000000", "I2 lane progress", JSON.stringify(frame));
+    return (db.prepare("SELECT id FROM leadgen_frame_templates WHERE public_id = ?").get("lgft_I2LANEPROGRESS000000000000") as Row).id;
+  }
+  // The funnel's own frame without its progress settings, so a template's progress style shows.
+  function frameWithoutProgress(f: Funnel) {
+    const { progress: _, ...frame } = parse(funnelRow(f).frame_config_json) ?? {};
+    setRow("leadgen_funnels", f.id, "frame_config_json", JSON.stringify(frame));
+  }
+
+  // A save that would switch `f` from `from`: refused with 409 naming the funnel, nothing stored, no engine changed.
+  async function refused(f: Funnel, from: "older" | "newer", save: () => Promise<{ status: number; json: Row }>): Promise<string[]> {
+    const problems: string[] = [];
+    const before = await engines();
+    if (before[f.publicId] !== from) problems.push(`set-up: ${f.kind} funnel is ${before[f.publicId]}, not ${from}`);
+    const rows = storedRows();
+    const reply = await save();
+    if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409`);
+    else {
+      expect(reply.json).toMatchObject({ error: "This save would switch the funnel's engine", how: "Use Move to the new engine" });
+      if (!(reply.json.funnels as string[]).includes(f.publicId)) problems.push(`409 does not name ${f.publicId}`);
+    }
+    if (storedRows() !== rows) problems.push("stored rows changed");
+    problems.push(...changed(before, await engines()));
+    return problems;
+  }
+  // An ordinary save: accepted as today, every engine unchanged.
+  async function accepted(save: () => Promise<{ status: number; json: Row }>): Promise<string[]> {
+    const before = await engines();
+    const reply = await save();
+    return [...(reply.status >= 400 ? [`answered ${reply.status}: ${JSON.stringify(reply.json).slice(0, 300)}`] : []),
+      ...changed(before, await engines())];
+  }
+
+  // Every flip case: [route, direction, case]. Each runs on a fresh fixture copy.
+  const MOTION = { speed: "quick", enter: "fade_up", screen: "fade", selected: "filled", reduce: true };
+  const flips: [string, string, () => Promise<string[]>][] = [
+    ["sections PATCH", "older -> newer (a section dyn key)", () => refused(older, "older", () =>
+      adminCall("PATCH", "/sections/" + firstScreen(older).public_id, { dyn: { reveal: { reveal: "one_by_one" } } }))],
+    ["sections PATCH", "newer -> older (its last dyn key removed)", async () => {
+      setRow("leadgen_sections", firstScreen(older).id, "dyn_json", JSON.stringify({ reveal: { reveal: "one_by_one" } }));
+      return refused(older, "newer", () => adminCall("PATCH", "/sections/" + firstScreen(older).public_id, { dyn: {} }));
+    }],
+    ["themes PATCH", "older -> newer (a dyn theme group)", async () => {
+      setRow("leadgen_funnels", older.id, "theme_json", JSON.stringify({ theme_id: PLAIN_THEME }));
+      return refused(older, "older", () => adminCall("PATCH", "/themes/" + PLAIN_THEME, { dyn: { motion: MOTION } }));
+    }],
+    ["themes PATCH", "newer -> older (its dyn groups removed)", async () => {
+      setRow("leadgen_funnels", older.id, "theme_json", JSON.stringify({ theme_id: DYN_THEME }));
+      const groups = Object.keys(themeRecords()[DYN_THEME]!.dyn ?? {});
+      return refused(older, "newer", () =>
+        adminCall("PATCH", "/themes/" + DYN_THEME, { dyn: Object.fromEntries(groups.map(key => [key, null])) }));
+    }],
+    ["funnel frame PUT", "older -> newer (a lane progress style)", () => refused(older, "older", () =>
+      adminCall("PUT", "/funnels/" + older.publicId + "/frame", { frame_config_json:
+        { ...parse(funnelRow(older).frame_config_json), progress: { style: "dyn_sections" } } }))],
+    ["funnel frame PUT", "newer -> older (back to a built-in progress style)", async () => {
+      const frame = parse(funnelRow(older).frame_config_json);
+      setRow("leadgen_funnels", older.id, "frame_config_json", JSON.stringify({ ...frame, progress: { style: "dyn_sections" } }));
+      return refused(older, "newer", () => adminCall("PUT", "/funnels/" + older.publicId + "/frame", { frame_config_json: frame }));
+    }],
+    ["funnel theme PUT", "older -> newer (a saved theme with dyn groups)", () => refused(older, "older", () =>
+      adminCall("PUT", "/funnels/" + older.publicId + "/theme", { theme_json: { theme_id: DYN_THEME } }))],
+    ["funnel theme PUT", "newer -> older (a saved theme without them)", async () => {
+      setRow("leadgen_funnels", older.id, "theme_json", JSON.stringify({ theme_id: DYN_THEME }));
+      return refused(older, "newer", () =>
+        adminCall("PUT", "/funnels/" + older.publicId + "/theme", { theme_json: { theme_id: PLAIN_THEME } }));
+    }],
+    ["apply-template (funnel)", "older -> newer (a template with a lane progress style)", async () => {
+      frameWithoutProgress(older);
+      const template = laneTemplate();
+      return refused(older, "older", () => adminCall("POST", "/funnels/" + older.publicId + "/apply-template", { template_id: template }));
+    }],
+    ["apply-template (version)", "older -> newer (a template with a lane progress style)", async () => {
+      frameWithoutProgress(older);
+      const template = laneTemplate();
+      return refused(older, "older", () => adminCall("POST", "/funnels/" + older.publicId + "/apply-template",
+        { scope: "variant", variant_id: versionOf(older).public_id, template_id: template }));
+    }],
+    ["funnel PATCH", "older -> newer (show earlier answers on)", () => refused(older, "older", () =>
+      adminCall("PATCH", "/funnels/" + older.publicId, { show_prior_answers: true }))],
+    ["funnel PATCH", "newer -> older (show earlier answers off)", async () => {
+      setRow("leadgen_funnels", older.id, "show_prior_answers", 1);
+      return refused(older, "newer", () => adminCall("PATCH", "/funnels/" + older.publicId, { show_prior_answers: false }));
+    }],
+    ["place section", "older -> newer (a newer-engine section)", async () => {
+      const section = await librarySection({ dyn: { reveal: { reveal: "one_by_one" } } });
+      return refused(older, "older", () => adminCall("POST", "/funnels/" + older.publicId + "/place-section",
+        { section_id: section, page: "new", as: "same" }));
+    }],
+    ["place section (copy)", "older -> newer (a newer-engine section)", async () => {
+      const section = await librarySection({ dyn: { reveal: { reveal: "one_by_one" } } });
+      return refused(older, "older", () => adminCall("POST", "/funnels/" + older.publicId + "/place-section",
+        { section_id: section, page: 1, as: "copy" }));
+    }],
+  ];
+  // A new section on no funnel (POST /sections), like the older funnel's first screen plus `extra`; its public id.
+  async function librarySection(extra: Row): Promise<string> {
+    const s = firstScreen(older);
+    const reply = await adminCall("POST", "/sections", { section_name: "I2 library", activity: s.activity, vertical: s.vertical,
+      headline_text: s.headline_text, subheadline_text: s.subheadline_text, content_json: s.content_json,
+      continue_mode: s.continue_mode, ...extra });
+    expect(reply.status, JSON.stringify(reply.json).slice(0, 300)).toBe(201);
+    return reply.json.public_id as string;
+  }
+  // A screen of the newer-engine funnel that carries a dyn part (it alone makes a page dyn).
+  function newerSection(): Row {
+    const rows = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+      JOIN leadgen_sections s ON s.id = fvs.section_id WHERE v.funnel_id = ? ORDER BY s.id`).all(newer.id) as Row[];
+    return rows.find(row => /"dyn":/.test(row.content_json))!;
+  }
+
+  // Ordinary saves on every route: accepted, no engine changes.
+  const ordinary: [string, () => Promise<string[]>][] = [
+    ["sections POST (a new section is on no funnel, so a dyn key switches nothing)", () =>
+      accepted(async () => ({ status: (await librarySection({ dyn: { reveal: { reveal: "one_by_one" } } })) ? 201 : 0, json: {} }))],
+    ["sections PATCH (headline)", () => accepted(() =>
+      adminCall("PATCH", "/sections/" + firstScreen(older).public_id, { headline_text: "I2 headline" }))],
+    ["sections PATCH (a part look on the newer funnel)", () => accepted(() => {
+      const section = newerSection();
+      return adminCall("PATCH", "/sections/" + section.public_id,
+        { content_json: JSON.stringify(withPartLook(parse(section.content_json), bag("box.corners.all", 12), false)) });
+    })],
+    ["sections duplicate (for the version)", () => accepted(() =>
+      adminCall("POST", "/sections/" + firstScreen(older).public_id + "/duplicate", { for_variant: versionOf(older).public_id }))],
+    ["themes PATCH (name and looks)", () => accepted(() =>
+      adminCall("PATCH", "/themes/" + DYN_THEME_2, { name: "I2 renamed", looks: bag("box.corners.all", 12) }))],
+    ["funnel frame PUT (progress label off)", () => accepted(() => {
+      const frame = parse(funnelRow(older).frame_config_json);
+      return adminCall("PUT", "/funnels/" + older.publicId + "/frame",
+        { frame_config_json: { ...frame, progress: { ...frame.progress, show_label: false } } });
+    })],
+    ["funnel theme PUT (looks only, both funnels)", async () => [
+      ...await accepted(() => adminCall("PUT", "/funnels/" + older.publicId + "/theme", { looks: bag("box.corners.all", 12) })),
+      ...await accepted(() => adminCall("PUT", "/funnels/" + newer.publicId + "/theme", { looks: bag("box.corners.all", 12) })),
+    ]],
+    ["apply-template (funnel)", () => accepted(() => adminCall("POST", "/funnels/" + older.publicId + "/apply-template",
+      { template_id: (db.prepare("SELECT id FROM leadgen_frame_templates ORDER BY id LIMIT 1").get() as Row).id }))],
+    ["funnel PATCH (name)", () => accepted(() => adminCall("PATCH", "/funnels/" + older.publicId, { funnel_name: "I2 renamed" }))],
+    ["place section (an older-engine section)", () => accepted(() => adminCall("POST", "/funnels/" + older.publicId + "/place-section",
+      { section_id: firstScreen(older).public_id, page: "new", as: "copy" }))],
+  ];
+
+  beforeAll(async () => {
+    vi.stubGlobal("fetch", () => { throw new Error("No external requests"); });
+    freshDb();
+    const rows = db.prepare(`SELECT f.id, f.public_id, sq.site_id, d.hostname, sq.slug
+      FROM leadgen_funnels f JOIN leadgen_quotes q ON q.default_funnel_id = f.id
+      JOIN leadgen_site_quotes sq ON sq.quote_id = f.quote_id AND sq.enabled = 1 AND sq.slug IS NOT NULL
+      JOIN domains d ON d.site_id = sq.site_id AND d.status = 'active'
+      WHERE NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = f.id AND t.status = 'running')
+      ORDER BY f.id`).all() as Row[];
+    for (const row of rows) {
+      if (served.has(row.public_id)) continue;
+      const dyn = (await adminCall("GET", "/funnels/" + row.public_id + "/engine")).json.dyn_engine;
+      served.set(row.public_id, { kind: dyn ? "newer engine" : "classic", id: row.id, publicId: row.public_id,
+        siteId: row.site_id, url: `https://${row.hostname}/lg/${row.slug}` });
+    }
+    older = [...served.values()].find(f => f.kind === "classic")!;
+    newer = [...served.values()].find(f => f.kind === "newer engine")!;
+    expect([older, newer].every(Boolean)).toBe(true);
+  }, 120_000);
+  afterAll(() => { plant.guardOff = false; own?.close(); vi.unstubAllGlobals(); });
+
+  for (const [route, direction, run] of flips) {
+    it(`${route}: ${direction} -> 409, nothing stored, no engine changes`, async () => {
+      plant.guardOff = false;
+      freshDb();
+      expect(await run()).toEqual([]);
+    }, 120_000);
+  }
+  for (const [name, run] of ordinary) {
+    it(`${name} -> accepted, no engine changes`, async () => {
+      plant.guardOff = false;
+      freshDb();
+      expect(await run()).toEqual([]);
+    }, 120_000);
+  }
+
+  describe("planted", () => {
+    for (const [route, direction, run] of flips) {
+      it(`${route} without its guard call: the ${direction} case catches the switch`, async () => {
+        freshDb();
+        plant.guardOff = true;
+        const problems = await run();
+        expect(problems.some(problem => problem.startsWith("answered 2"))).toBe(true);
+        expect(problems.some(problem => / -> /.test(problem))).toBe(true);
+      }, 120_000);
+    }
   });
 });

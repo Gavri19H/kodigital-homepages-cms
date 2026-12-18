@@ -25,7 +25,9 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
-import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
+import { decideEngine } from "./look/engine";
+import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
@@ -98,6 +100,9 @@ export interface PublicSectionComponent {
   conditional?: LeadgenComponentConditional;
   design_preset?: string;
   design_overrides?: LeadgenDesignOverrides;
+  // draw-api v1 §2/§8: the part's own sparse look, copied as stored (the page's part look sheet reads it here; the
+  // markup's root gets the matching data-lg-look). Absent ⇒ byte-identical config.
+  look?: Looks;
   props: Record<string, unknown>;
   dyn?: Record<string, unknown>;
   client_validation?: Record<string, unknown>;
@@ -603,6 +608,8 @@ function projectInSection(
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
         dyn_id: partId(storedNode),
+        // S2-3.5b follow-up: a registered dynamic part's own look reaches the page's part sheet too (absent ⇒ unchanged).
+        ...(storedNode.look !== undefined && { look: storedNode.look as Looks }),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
   // Name subfields need the dynamic engine's group check even when the preset
@@ -662,6 +669,7 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   if (node.conditional !== undefined) component.conditional = node.conditional;
   if (node.design_preset !== undefined) component.design_preset = node.design_preset;
   if (node.design_overrides !== undefined) component.design_overrides = node.design_overrides;
+  if (node.look !== undefined) component.look = node.look;
 
   const today = isoToday();
   const clientValidation = buildClientValidation(node, today);
@@ -1126,7 +1134,7 @@ export function buildPublicConfig(
   if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
   // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
   // so a ruled layout (published above with no public option) is dropped again.
-  const dynamic = usesDynamic(config);
+  const dynamic = decideEngine({ config }) === "dyn";
   if (!dynamic) {
     for (const section of sections) {
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);

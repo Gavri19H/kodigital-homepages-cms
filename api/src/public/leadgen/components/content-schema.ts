@@ -18,6 +18,7 @@ import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
 import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
+import { validateLook, type Looks } from "../look";
 import { validateTypedQuestionProps } from "../dynamic/r6-p03/question-props";
 import { PICTURE_PX_MAX } from "../dynamic/r6-p05/picture-size";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
@@ -970,6 +971,10 @@ export type LeadgenComponentNode = {
   // per-element align/width, bounded nudge). OPTIONAL; absent ⇒ byte-identical
   // pre-P3a render. Not allowed on frame-scope components (validator-enforced).
   layout?: LeadgenPlacementLayout;
+  // Sparse per-role look of this part (draw-api §2, F2 "different here"): { <role>: { <look key>: value } }.
+  // Checked by validateLook(…, "part"); not allowed on frame-scope components (same rule as `layout`).
+  // Absent ⇒ byte-identical (validation output and stored bytes).
+  look?: Looks;
   // Per-type authorable extras (min/max/step/labels/placeholder/text/html/
   // logoMediaId/columns/…). Preset-specific; presets read them defensively.
   props?: Record<string, unknown>;
@@ -1678,6 +1683,8 @@ export type SectionContentErrorCode =
   // enum / clamp violations, plus the sibling-level row-grouping rules
   // (contiguity, max-3, frame-scope restriction).
   | "invalid_placement"
+  // S2-3.2a: node.look on a frame-scope component (the look values themselves report validateLook's issues).
+  | "invalid_look"
   // v3.1 §9.3 WARNING code (emitted into `warnings`, never `errors`):
   // maps.enabled with zero jobs selected
   | "maps_no_job"
@@ -4265,6 +4272,19 @@ export function validateSectionContent(
     const part = withoutOutlineName(raw);
     const props = isRecord(part.props) ? part.props : {};
     const dynamicPart = dynamicParts.find(def => def.type === type);
+    // S2-3.2a: a part's own look, on every part type (registered parts too). Frame-scope components are refused
+    // like `layout` (validatePlacementLayout): they belong to the funnel frame, not to this Section. Absent ⇒ no-op.
+    if (raw["look"] !== undefined) {
+      const scope = dynamicPart ? dynamicPart.catalog.scope : isKnownComponentType(type) ? COMPONENT_CATALOG[type].scope : undefined;
+      if (scope === "frame") {
+        push(
+          "invalid_look",
+          `${base}.look`,
+          `The ${leadgenComponentName(String(type))} belongs to the funnel frame, not to this Section, so it can't have its own look here. Remove its look, or set it in the theme.`,
+        );
+      }
+      if (scope !== undefined) addDynamicIssues(`${base}.look`, validateLook(raw["look"], "part"));
+    }
     if (dynamicPart) {
       addDynamicIssues(base, dynamicPart.validate(part));
       // R6 M04 H4: Style › Height (design_overrides.size) is checked on dyn parts too; other stored keys untouched.

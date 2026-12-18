@@ -19,7 +19,8 @@ const isGroupBag = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 // C-34: a funnel with no saved theme keeps its saved-theme style settings in its own theme_json.dyn. Read from the
-// stored column (JSON text) or a parsed value; a {theme_id} reference or a malformed group carries none.
+// stored column (JSON text) or a parsed value; a {theme_id} reference or a malformed group carries none. Any value
+// holding theme_id counts as a reference here, so one with looks / engine beside it (isThemeIdRef) carries none too.
 export function funnelOwnDyn(themeJson: unknown): ThemeDyn | undefined {
   let value = themeJson;
   if (typeof value === "string") {

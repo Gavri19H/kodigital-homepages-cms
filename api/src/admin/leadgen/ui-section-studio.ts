@@ -175,7 +175,9 @@ import { applyPreviewSimMarkup } from "./preview-sim";
 // table (swatch chips, legacy-hex Convert matching) ride the studio meta blob.
 import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../public/leadgen/designs/theme";
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
-import { packsFor, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { packsFor } from "../../public/leadgen/dynamic/registry";
+import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
+import { LOOK_SCOPE, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
@@ -1281,7 +1283,9 @@ function studioCanvasRestingHtml(
 
 // R5-REV-D: the same --lg-dyn-role-* block the preview endpoint adds (sections-handlers.ts previewDynRoleCss), so a
 // saved Text soft box is drawn on the first paint too. A unit with no dynamic setting keeps its bytes.
-export type CanvasTheme = Pick<EffectiveTokens, "design" | "roles">;
+// draw-api v1 §8: `looks` = the funnel's theme looks, already merged (mergeThemeLooks: the saved theme's overlaid by the
+// funnel's own); drawn after that block with the parts' own looks. No looks → the canvas keeps its bytes.
+export type CanvasTheme = Pick<EffectiveTokens, "design" | "roles"> & { looks?: Looks };
 function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[] {
   return nodes.map(node => ({
     type: node.type,
@@ -1293,9 +1297,13 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
     ...(Array.isArray(node.children) && { children: canvasPackComponents(node.children as LeadgenComponentNode[]) }),
   }));
 }
-function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"]): string {
-  const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as Parameters<typeof usesDynamic>[0];
-  return usesDynamic(config) ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) : "";
+function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"], looks: Looks | undefined,
+  breakpoints: LookBreakpoints): string {
+  const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
+  return decideEngine({ config }) === "dyn"
+    ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
+      themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
+    : "";
 }
 
 export function studioCanvasDocument(
@@ -1315,7 +1323,7 @@ export function studioCanvasDocument(
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
-    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles));
+    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles, theme?.looks, (theme?.design ?? design).breakpoints));
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
@@ -4737,6 +4745,17 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         }
         previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
         previewBody.section_public_id = state.public_id;
+        if (typeof canvasFrameContext === 'function') {
+          var frame = canvasFrameContext();
+          canvasFrameKey = JSON.stringify(frame);
+          if (frame) {
+            previewBody.frame_context = frame;
+            // match_live draws the frame's progress as visitors see it and leaves out frame parts kept in the section;
+            // a section still holding one keeps it on the canvas, where it can be moved to the frame.
+            var parts = JSON.parse(previewBody.content_json).components || [];
+            if (!parts.some(function (n) { return n && typeMeta(n.type).scope === 'frame'; })) { previewBody.match_live = true; }
+          }
+        }
         init = Object.assign({}, init, { body: JSON.stringify(previewBody) });
       }
     }
@@ -5500,12 +5519,26 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     if (sel.options.length <= 1 && trimStr(sel.value) === '') { return canvasStartTheme; }
     return trimStr(sel.value);
   }
+  // S2-R6-2 (check 7: the canvas is one of the four places): with a funnel picked in the Preview pane and its "Page
+  // frame" on, the canvas draws that funnel's frame around the section, as the Preview pane does; else the frameless
+  // card. canvasFrameKey: the frame of the last canvas request (the server's first paint has none).
+  var canvasFrameKey = 'null';
+  function canvasFrameContext() {
+    var funnel = document.querySelector('[data-preview-in]'), toggle = document.querySelector('[data-preview-frame]');
+    if (!funnel || !trimStr(funnel.value) || !toggle || !toggle.checked) { return null; }
+    var frame = { funnel_public_id: trimStr(funnel.value) };
+    var version = document.querySelector('[data-preview-version]'), site = document.querySelector('[data-preview-site]');
+    if (version && trimStr(version.value)) { frame.variant_public_id = trimStr(version.value); }
+    if (site && trimStr(site.value)) { frame.site_id = trimStr(site.value); }
+    return frame;
+  }
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
   // The first server paint precedes the asynchronous choice of funnel and version.
   inspectorApi.studio.previewContextChanged = function () {
-    if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) redrawCanvasDraft();
+    if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content)) ||
+        JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
   inspectorApi.studio.on('change', redrawCanvasDraft);
   var canvasThemeSel = document.getElementById('lg-preview-theme');
