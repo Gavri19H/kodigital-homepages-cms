@@ -15,6 +15,11 @@
 // loads of the unchanged page is noise and never compared (reported). A row the probe cannot write (no binding, an
 // action, a read-only display, a widget whose row holds no option values, an owner the probe does not write, or no
 // part of its type in the fixture funnel) is listed as not probed, with why.
+// S2-B6 (fix round 1), drawsAsOld: "a mapped look row draws as its old field" (§6 rule 2: "for `look` rows, writing
+// through the mapping"). Per look row and each option value it carries (the same writes as above), the page with the old
+// field written and the page with the row's look values for that value stored at the row's look level (part: the part's
+// own look; frame / funnel-theme: the funnel's own looks, theme_json.looks; theme: the saved theme's looks), both with
+// every old-field path the row owns removed first, are compared on the same property list at the same widths.
 import "../../src/admin/leadgen/inspector/binder";
 import { chromium, type Browser, type Page } from "playwright";
 import { VIEWPORTS, WIDTHS, type Width } from "../../scripts/dyn-look/check7";
@@ -24,6 +29,7 @@ import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
 import { inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import type { CatalogueControl } from "../../src/admin/leadgen/inspector/types";
 import { LOOK_SCOPE, declareElements, roleById, type DeclaredElement } from "../../src/public/leadgen/look/index";
+import { lookSpecOf, oldToLook } from "../../src/public/leadgen/look/project";
 import type { MapRow } from "../../src/public/leadgen/look/map/index";
 import { setup, type Check7Harness, type Progress } from "./dyn-look-check7-pages";
 
@@ -52,6 +58,9 @@ export interface ProbeResult {
   loads: number;
   /** Per probed row, the non-shape properties (probe's `other`) its writes changed: never a change of the row. */
   others: Map<string, ProbeChange[]>;
+  /** drawsAsOld only: the probed rows none of whose old-field writes changed a measured property of the fixture page
+   *  (their old field and look values both draw nothing there, so the comparison shows nothing). */
+  inert?: string[];
 }
 
 // --- what the row writes -------------------------------------------------------------------------------------------
@@ -62,10 +71,20 @@ const walk = (list: readonly CatalogueControl[]): void => {
 };
 for (const entry of CATALOGUE) walk(entry.controls);
 
-/** The samples a scalar control without a valueMap takes, from its catalogue control (never a walk value). */
+/** The inspector's bootstrap (its type map and merged bindings), parsed once. */
+let bootstrap: { typeMap: Readonly<Record<string, string>>; bindings: Readonly<Record<string, { colour?: string }>> } | undefined;
+const inspector = () => bootstrap ??= JSON.parse(inspectorBootstrapJson()) as NonNullable<typeof bootstrap>;
+
+/** The samples a scalar control without a valueMap takes, from its catalogue control (never a walk value). A colour
+ *  control bound to theme colours (inspector Binding.colour) stores a theme colour role, or an off-theme pick own_RRGGBB
+ *  when it allows one (designs/colour.ts FunnelColour): its samples are of that form, never a bare hex it would not
+ *  store. */
 function controlSamples(control: CatalogueControl | undefined): unknown[] | string {
   if (!control) return "its control is not in the catalogue";
   if (control.t === "toggle") return [true, false];
+  const colour = inspector().bindings[control.id]?.colour;
+  if (control.t === "color" && colour === "theme-role") return ["accent", "error"];
+  if (control.t === "color" && colour === "theme-role-or-off-theme") return ["accent", "own_336699"];
   if (control.t === "color") return ["#336699", "#993366"];
   if (control.t === "num") {
     const range = /(-?\d+(?:\.\d+)?)\s*[–-]\s*(-?\d+(?:\.\d+)?)/.exec(String((control as { unit?: unknown }).unit ?? ""));
@@ -119,13 +138,11 @@ function apply(record: Obj, w: ProbeWrite, path = w.path): void {
 
 /** The part types of a catalogue entry (the inspector's type map; key grammar "Type", "Type:kind", "Type?a.b",
  *  "Type?a.b=v", inspector/types.ts TypeMapKey). */
-let typeMap: Readonly<Record<string, string>> | undefined;
 function readPath(o: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>((at, seg) => isObj(at) ? at[seg] : undefined, o);
 }
 function isEntryNode(node: Obj, entry: string): boolean {
-  typeMap ??= (JSON.parse(inspectorBootstrapJson()) as { typeMap: Record<string, string> }).typeMap;
-  return Object.entries(typeMap).some(([key, e]) => {
+  return Object.entries(inspector().typeMap).some(([key, e]) => {
     if (e !== entry) return false;
     const m = /^([^:?]+)(?::(.+)|\?([^=]+)(?:=(.*))?)?$/.exec(key);
     if (!m || node.type !== m[1]) return false;
@@ -150,16 +167,38 @@ function nodesOf(value: unknown, out: Obj[] = []): Obj[] {
 /** Why a write cannot be stored in the fixture funnel (the row is then listed as not probed). */
 class CannotWrite extends Error {}
 
+/** drawsAsOld: besides the write, every old-field path of the row removed first (`clean`) and the row's look values
+ *  stored at its look level (`look`: { <look key>: value } for the row's role). */
+interface Extra { clean: readonly string[]; look?: Obj }
+/** `looks` with `values` for `role` (merged over what the role holds). */
+function withLook(looks: unknown, role: string, values: Obj): Obj {
+  const all = isObj(looks) ? { ...looks } : {};
+  return { ...all, [role]: { ...(isObj(all[role]) ? all[role] as Obj : {}), ...structuredClone(values) } };
+}
+/** Every old-field path a row owns: its binding path and type paths, its valueMap (C6) paths, a widget's owns, its
+ *  clears. */
+export function ownedPaths(row: MapRow): string[] {
+  const b = row.binding;
+  const clears = Array.isArray(b.clears) ? b.clears as readonly string[] : Object.values(b.clears ?? {}).flat() as string[];
+  return [...new Set([b.path, ...Object.values(b.typePaths ?? {}), ...b.valueMap.map(e => e.path ?? ""), ...(b.owns ?? []), ...clears])]
+    .filter(p => p !== "");
+}
+
 /** The fixture funnel drawn on the visitor page with one write stored (none = as stored), in drawing `progress`
  *  (null = the funnel's stored frame; "bar" = the harness's classic bar frame, X34). Every stored change is put back. */
-async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow | null, w: ProbeWrite | null): Promise<string> {
+async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow | null, w: ProbeWrite | null, extra?: Extra): Promise<string> {
   const undo: (() => void)[] = [];
   try {
     const funnel = { ...(h.db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(h.funnel.id) as Row) };
     if (progress !== null) funnel.frame_config_json = h.progress[progress].frame;
     let record: Obj = h.record;
-    if (w && row) {
-      if (w.owner === "part") {
+    const owner = w?.owner ?? row?.binding.owner ?? "";
+    // drawsAsOld: the row's look values stored at its look level (the binding owner's level, project.ts OWNERS).
+    if (row && extra?.look && (owner === "frame" || owner === "funnel-theme")) {
+      funnel.theme_json = JSON.stringify({ ...(parse(funnel.theme_json) ?? {}) as Obj, looks: withLook((parse(funnel.theme_json) as Obj | null)?.looks, row.role, extra.look) });
+    }
+    if (row && (w || extra)) {
+      if (owner === "part") {
         let hits = 0;
         for (const id of new Set([...h.input.sections, ...(h.input.popups ?? [])].map(s => s.section.id))) {
           const stored = (h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id=?").get(id) as Row).content_json;
@@ -168,7 +207,9 @@ async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow
           for (const node of nodesOf(content)) {
             if (!isEntryNode(node, row.entry)) continue;
             const type = String(node.type);
-            apply(node, w, w.path === row.binding.path ? row.binding.typePaths?.[type] ?? w.path : w.path);
+            for (const path of extra?.clean ?? []) removeAt(node, path);
+            if (w) apply(node, w, w.path === row.binding.path ? row.binding.typePaths?.[type] ?? w.path : w.path);
+            if (extra?.look) node.look = withLook(node.look, row.role, extra.look);
             changed = true;
             hits++;
           }
@@ -177,14 +218,17 @@ async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow
           undo.push(() => h.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE id=?").run(stored, id));
         }
         if (!hits) throw new CannotWrite(`the fixture funnel has no ${row.entry} part`);
-      } else if (w.owner === "frame") {
+      } else if (owner === "frame") {
         const frame = (parse(funnel.frame_config_json) ?? {}) as Obj;
-        apply(frame, w);
+        for (const path of extra?.clean ?? []) removeAt(frame, path);
+        if (w) apply(frame, w);
         funnel.frame_config_json = JSON.stringify(frame);
-      } else if (w.owner === "theme") {
+      } else if (owner === "theme") {
         record = structuredClone(h.record);
-        apply(record, w);
-      } else if (w.owner.startsWith("quote-area:")) {
+        for (const path of extra?.clean ?? []) removeAt(record, path);
+        if (w) apply(record, w);
+        if (extra?.look) record.looks = withLook(record.looks, row.role, extra.look);
+      } else if (w && w.owner.startsWith("quote-area:")) {
         const area = w.owner.slice("quote-area:".length);
         const old = h.db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area=?").get(funnel.quote_id, area) as Row | undefined;
         const settings = (parse(old?.json) ?? {}) as Obj;
@@ -193,7 +237,7 @@ async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow
           ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json`).run(funnel.quote_id, area, JSON.stringify(settings));
         undo.push(() => old ? h.db.prepare("UPDATE leadgen_dyn_quote_settings SET json=? WHERE quote_id=? AND area=?").run(old.json, funnel.quote_id, area)
           : h.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area=?").run(funnel.quote_id, area));
-      } else throw new CannotWrite(`its owner "${w.owner}" is a record the probe does not write`);
+      } else throw new CannotWrite(`its owner "${owner}" is a record the probe does not write`);
     }
     const stored = (h.db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE id=?").get(h.funnel.id) as Row).frame_config_json;
     h.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(funnel.frame_config_json, h.funnel.id);
@@ -202,6 +246,23 @@ async function drawWith(h: Check7Harness, progress: Progress | null, row: MapRow
       ?? { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };
     return h.today.page(await h.today.resolve(h.env.DB, site, funnel, h.variant), record);
   } finally { while (undo.length) undo.pop()!(); }
+}
+
+/** drawsAsOld: two computed values of `p` that draw the same. Equal values; a side's border colour where that side
+ *  draws no border in both (style none / hidden or width 0); box shadows that are none or only zero-size shadows
+ *  ("rgb(0, 0, 0) 0px 0px 0px 0px" draws nothing). Nothing else is treated as equal. */
+export function sameDrawing(p: string, a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  if (a[p] === b[p]) return true;
+  const side = /^border-(top|right|bottom|left)-color$/.exec(p)?.[1];
+  const noLine = (css: Readonly<Record<string, string>>) => ["none", "hidden"].includes(css[`border-${side}-style`] ?? "")
+    || css[`border-${side}-width`] === "0px";
+  if (side) return noLine(a) && noLine(b);
+  if (p === "box-shadow") {
+    const none = (v: string | undefined) => v === "none" || (v !== undefined && !/inset/.test(v)
+      && v.split(/,(?![^(]*\))/).every(s => (s.replace(/rgba?\([^)]*\)/g, "").match(/-?[\d.]+px/g) ?? ["1px"]).every(n => parseFloat(n) === 0)));
+    return none(a[p]) && none(b[p]);
+  }
+  return false;
 }
 
 // --- measuring in Chromium ------------------------------------------------------------------------------------------
@@ -398,8 +459,79 @@ export async function behaviourProbe(decls: readonly (readonly [string, string])
     return { rows: out, noise: [...noise].sort(), loads, others };
   }
 
+  /** S2-B6: every look row's old field vs its look values (module header). A row is probed when it maps something
+   *  (look keys or options) and is not a state or motion row; each change says the old page's value (before) and the
+   *  look page's (after). `inert`: probed rows none of whose old-field writes changed the fixture page (measured
+   *  against the page with the row's old fields removed). */
+  async function drawsAsOld(rows: readonly MapRow[]): Promise<ProbeResult> {
+    const out: ProbeRowResult[] = [];
+    const inert: string[] = [];
+    for (const row of rows) {
+      const skip = row.look_kind === "state" ? "a state value draws only in its state (picked, hover…); the page is measured at rest"
+        : row.look_kind === "motion" ? "motion values are custom properties nothing reads yet (CR-S5-6 reader not built)"
+        : !row.look.length && !Object.keys(row.options).length ? "it maps no look key (not mapped)"
+        : !["part", "frame", "theme"].includes(row.binding.owner) ? `its owner "${row.binding.owner}" is not a look level the probe writes`
+        : undefined;
+      const writes = skip ?? writesOf(row);
+      if (typeof writes === "string") { out.push({ control: row.control, unprobed: writes, writes: 0, changes: [] }); continue; }
+      const desk = (k: string) => row.desktop && !k.endsWith("@desktop") ? k + "@desktop" : k;
+      const lookOf = (w: ProbeWrite): Obj => {
+        if (w.path === null) return {};
+        const key = typeof w.value === "string" ? w.value : JSON.stringify(w.value);
+        const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
+        if (option) return Object.fromEntries(Object.entries(option).map(([k, v]) => [desk(k), v]));
+        if (row.look_kind === "preset") return {};
+        return Object.fromEntries(row.look.map(k => [desk(k), oldToLook(w.value, lookSpecOf(k))]));
+      };
+      const clean = ownedPaths(row);
+      const elements = elementsOf(row.entry);
+      const changes = new Map<string, ProbeChange>();
+      let unprobed: string | undefined;
+      let moved = false;
+      const drawings: (Progress | null)[] = row.entry.startsWith("part-") ? [null] : [null, "bar"];
+      try {
+        for (const progress of drawings) {
+          const bare = await drawWith(h, progress, row, null, { clean });
+          for (const w of writes) {
+            const [old, look] = [await drawWith(h, progress, row, w, { clean }), await drawWith(h, progress, row, null, { clean, look: lookOf(w) })];
+            for (const width of WIDTHS) {
+              const base = await baseline(progress, width, row.entry, elements, props);
+              const [a, b] = [await measure(width, old, elements, props), await measure(width, look, elements, props)];
+              const c = moved ? undefined : await measure(width, bare, elements, props);
+              const where = `${w.option} at ${width}${progress ? ` (${progress} drawing)` : ""}`;
+              for (const [sel, before] of Object.entries(a)) {
+                const after = b[sel] ?? [];
+                if (c && JSON.stringify(c[sel]) !== JSON.stringify(before)) moved = true;
+                if (after.length !== before.length) {
+                  if (!changes.has("element count")) changes.set("element count", { property: "element count", before: String(before.length), after: String(after.length), option: w.option, where: `${where}, ${sel}` });
+                  continue;
+                }
+                before.forEach((css, i) => {
+                  for (const p of props) {
+                    if (changes.has(p) || base.unstable.has(`${sel}#${i} ${p}`) || sameDrawing(p, css, after[i]!)) continue;
+                    changes.set(p, { property: p, before: css[p]!, after: after[i]![p]!, option: w.option, where: `${where}, ${sel}` });
+                  }
+                });
+              }
+            }
+          }
+        }
+      } catch (e) {
+        if (!(e instanceof CannotWrite)) throw e;
+        unprobed = e.message;
+      }
+      if (unprobed) out.push({ control: row.control, unprobed, writes: 0, changes: [] });
+      else {
+        out.push({ control: row.control, writes: writes.length, changes: [...changes.values()] });
+        if (!moved) inert.push(row.control);
+      }
+    }
+    return { rows: out, noise: [...noise].sort(), loads, others: new Map(), inert };
+  }
+
   return {
     probe,
+    drawsAsOld,
     /** The shape's property list (Chromium longhands of the look writer's declarations). */
     props,
     async close() { await browser.close(); },

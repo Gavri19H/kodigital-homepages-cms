@@ -434,6 +434,66 @@ describe("planted", () => {
   });
 });
 
+// ---- S2-B6a/B6b (fix round 1; CONTRACT §6 rule 2, state/S2/spec-fix1.md R-b): a mapped look row draws as its old field ----
+// "Parity = every row present and, for `look` rows, writing through the mapping": a look row says the control's stored
+// value IS these look values, so the two must draw the same. Per kind "look" row of the G1 map files that maps something
+// (look keys or options), each option value the row carries (the R-b probe's writes: each valueMap `stored`, else
+// samples from the row's catalogue control) is drawn twice on the check-7 harness's newer-engine fixture funnel, both
+// times with every old-field path the row owns removed first: once with the old field written through its binding,
+// once with the row's look values for that value (options[<stored value>], else the stored value in each `look` key
+// through oldToLook) stored at the row's look level (part: the part's own look; frame: the funnel's own looks; theme:
+// the saved theme's looks). Chromium compares the two, at 390 and 1280 (a theme-level row also on the classic bar
+// drawing), on the shape's property list (R-b's, test/helpers/dyn-look-behaviour-probe.ts drawsAsOld) over every element
+// the part type draws. Any difference = the row maps the control to something else than it draws. A state row (drawn
+// only in its state) and a motion row (custom properties nothing reads yet, CR-S5-6) are printed as not probed, as is
+// a row whose writes draw nothing on the fixture (inert: printed). Needs Chromium (heavy lock); without it, skipped.
+const ASOLD_TIMEOUT = 900_000;
+
+describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look rows write through the mapping)", () => {
+  type Probe = Awaited<ReturnType<typeof import("./helpers/dyn-look-behaviour-probe").behaviourProbe>>;
+  let opened: Promise<Probe | null> | undefined;
+  const open = () => opened ??= (async () => {
+    const { chromium } = await import("playwright");
+    if (!existsSync(chromium.executablePath())) {
+      console.log("draws-as-old skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
+      return null;
+    }
+    const { behaviourProbe } = await import("./helpers/dyn-look-behaviour-probe");
+    return behaviourProbe(lookWriterDeclarations());
+  })();
+  // Only this probe's browser: the R-b cases below share the check-7 harness and tear it down after them.
+  afterAll(async () => { await (await opened?.catch(() => null))?.close(); }, ASOLD_TIMEOUT);
+  const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && G1_FILES.includes(r.entry)
+    && (r.look.length > 0 || Object.keys(r.options).length > 0));
+
+  it("every mapped look row of the G1 map files: its old field and its look values draw the same", async ctx => {
+    const probe = await open();
+    if (!probe) return ctx.skip();
+    const rows = mappedRows();
+    const result = await probe.drawsAsOld(rows);
+    const probed = result.rows.filter(r => r.unprobed === undefined);
+    const flagged = rbFlagged(result);
+    for (const r of result.rows) if (r.unprobed !== undefined) console.log(`draws-as-old not probed: ${r.control} (${r.unprobed})`);
+    for (const r of result.rows) for (const c of r.changes) console.log(`draws-as-old ${r.control} old ${c.property} ${c.before}, look ${c.after} [${c.where}]`);
+    for (const control of result.inert ?? []) console.log(`draws-as-old inert (no write changes the fixture page): ${control}`);
+    console.log(`asold_json ${JSON.stringify({ look_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
+      writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, inert: result.inert?.length ?? 0, loads: result.loads })}`);
+    expect(flagged).toEqual([]);
+  }, ASOLD_TIMEOUT);
+
+  it("planted: a preset row with two options' look values swapped is flagged (the row as it is passes)", async ctx => {
+    const probe = await open();
+    if (!probe) return ctx.skip();
+    const row = mappedRows().find(r => r.entry === "part-choice" && r.look_kind === "preset" && r.binding.owner === "part"
+      && new Set(Object.values(r.options).map(o => JSON.stringify(o))).size >= 2)!;
+    expect(rbFlagged(await probe.drawsAsOld([row]))).toEqual([]);
+    const a = Object.keys(row.options)[0]!;
+    const b = Object.keys(row.options).find(k => JSON.stringify(row.options[k]) !== JSON.stringify(row.options[a]))!;
+    const swapped: LookRow = { ...row, options: { ...row.options, [a]: row.options[b]!, [b]: row.options[a]! } };
+    expect(rbFlagged(await probe.drawsAsOld([swapped])).map(line => line.split(" changes ")[0])).toEqual([row.control]);
+  }, ASOLD_TIMEOUT);
+});
+
 // ---- S2-B5 / R-b (CONTRACT §6 rule 2 + S0 X20; state/S2/spec-fix1.md R-b): a behaviour row changes no look property ----
 // Each existing control's row has a kind; `behaviour` = it stays as it is, outside the look shape (e.g. "Stuck to the
 // bottom"). X20: a visual control the v1 shape cannot draw yet is a look, not behaviour. So no `behaviour` row of the
