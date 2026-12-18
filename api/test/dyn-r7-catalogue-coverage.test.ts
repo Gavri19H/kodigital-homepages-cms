@@ -15,6 +15,7 @@ import { widgets, panel } from "./helpers/catalogue-widgets";
 import { independentPanel } from "./helpers/catalogue-panels";
 import { formEdit, set } from "./helpers/catalogue-forms";
 import { openCatalogue } from "./helpers/catalogue-store";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { openVisitorBrowser } from "./helpers/catalogue-browser";
 import type { Scenario } from "./helpers/catalogue-scenario";
 
@@ -161,6 +162,7 @@ it.skipIf(!hasBrowser)("exercises the conditional catalogue controls through the
 
 async function checkRuntime(withBrowser: boolean) {
   const db = await openCatalogue();
+  await markNewerEngine(db.db); // CR-S2-8: Calculations and the Event plan (Funnel connections) are newer-engine features
   const browser = withBrowser ? await openVisitorBrowser() : undefined;
   const errors: string[] = [], blocked: string[] = [];
   const network = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
@@ -197,6 +199,7 @@ async function checkRuntime(withBrowser: boolean) {
 const storage: Record<string, Awaited<ReturnType<typeof resolveSaved>>> = {};
 beforeAll(async () => {
   const db = await openCatalogue();
+  await markNewerEngine(db.db); // CR-S2-8: Calculations, samples, timers and Funnel connections are newer-engine features
   const errors: string[] = [], blocked: string[] = [];
   const network = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     blocked.push("unexpected request");
