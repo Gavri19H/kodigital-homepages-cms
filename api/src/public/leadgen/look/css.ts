@@ -371,7 +371,7 @@ export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
  * invalid). Never throws.
  */
 export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions = {}): string {
-  return drawLooks(scope, looks, breakpoints, opts, roleRules);
+  return drawLooks(scope, looks, breakpoints, opts, roleRules, true);
 }
 
 /**
@@ -391,8 +391,9 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
   return drawLooks(scope, looks, breakpoints, opts, sideRules);
 }
 
+// `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
 function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,
-  write: typeof roleRules): string {
+  write: typeof roleRules, extras = false): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
   const where = opts.partScope ? "part" : "theme";
@@ -412,10 +413,10 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
-    const extras = lookRoleExtras(role);
-    if (extras.length) mobile.push(roleExtraCss(extras, scope, def, registry, opts.partScope, values, bad));
+    const roleExtras = extras ? lookRoleExtras(role) : [];
+    if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
   }
-  const sheetExtras = sheetExtraCss(looks, scope, where);
+  const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
   const min = breakpoints?.desktopMin;
   if (!desktop.length || typeof min !== "string" || !DESKTOP_MIN.test(min)) return mobile.join("") + sheetExtras;
   // The desktop block needs an lg-page container: the body around the scope root becomes one (only when a desktop key
