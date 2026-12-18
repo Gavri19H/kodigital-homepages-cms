@@ -6,7 +6,8 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
-import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import admin from "../src/admin/router";
+import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
@@ -18,6 +19,15 @@ const media = "style/pictures-and-icons-on-the-answers/";
 
 // Run the served inspector and widget chunk against the actual section route, with only
 // the panel under test mounted. Mini DOM proves persistence independently of layout.
+// CR-S2-20: the Studio's part save sends its "saved from the view" signal as a request header (X-Lg-Look-Read-Back),
+// so the fake fetch passes the request's headers on (the shared call() helper sends none).
+async function callWithHeaders(db: SqliteDb, method: string, url: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("content-type", "application/json");
+  const res = await admin.request(url, { method, headers, body: init?.body ?? undefined }, env(db));
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+}
+
 async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void, saved: object,
   check: (panel: Panel) => void, reset?: (panel: Panel) => void) {
   const db = createDb() as SqliteDb & Pick<DatabaseSync, "exec">;
@@ -34,7 +44,7 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
     const patches: number[] = [];
     const request = (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      const result = call(db, method, url, init?.body && JSON.parse(String(init.body))).then(response => {
+      const result = callWithHeaders(db, method, url, init).then(response => {
         if (method === "PATCH") {
           expect(url).toBe(section);
           patches.push(response.status);
@@ -158,8 +168,9 @@ it("A7 A8 Walk Icon cards save explicit edge, height and Filled and reload witho
     ui.option("style/card-shadow", "Soft").click();
     ui.option("style/picked-answer-looks", "Filled").click();
     ui.colour("style/picked-answer-colour", "accent");
-  }, { design_overrides: { size: { height: "large" }, buttonBackground: "accent" }, props: { selected_marker: "wash",
-    dyn: { choice_look: { no_border: true, shadow: "soft" } } } }, ui => {
+  }, { look: { answer_card: { "size.min_height": 96, "box.border.style": "none", "box.shadow.x": 0, "box.shadow.y": 2,
+    "box.shadow.blur": 10, "box.shadow.spread": 0, "box.shadow.colour": "#1C2F4D1F", "state.picked.fill": "accent" } },
+  props: { selected_marker: "wash" } }, ui => {
     expect(ui.option("style/border", "None").getAttribute("aria-pressed")).toBe("true");
     expect(ui.option("style/picked-answer-looks", "Filled").getAttribute("aria-pressed")).toBe("true");
   });
@@ -273,7 +284,7 @@ it("A15 Walk date saves only a week offset and shows it again on reload", async 
 it("A7 reverting the last card edge setting removes its group and preserves other options", async () => {
   const border = "style/border";
   await roundTrip(83, "part-choice", ui => ui.option(border, "None").click(),
-    { props: { dyn: { choice_look: { no_border: true } } } },
+    { look: { answer_card: { "box.border.style": "none" } } },
     ui => expect(ui.option(border, "None").getAttribute("aria-pressed")).toBe("true"),
     ui => ui.option(border, "Theme").click());
 });
@@ -315,6 +326,6 @@ it("A6 Walk 17 keeps an authored small line when changing Buttons to Icon cards"
 it("A7 Walk 01 sets and clears a 16px corner radius without changing other choice settings", async () => {
   const path = "style/corner-radius";
   await roundTrip(84, "part-choice", ui => ui.number(path, "16"),
-    { props: { dyn: { choice_look: { corner_radius: 16 } } } },
+    { look: { answer_card: { "box.corners.all": 16 } } },
     ui => expect(ui.input(path).value).toBe("16"), ui => ui.number(path, ""));
 });

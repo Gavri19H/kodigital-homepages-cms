@@ -157,7 +157,7 @@ it("P4.27-colour P4.28 P4.29 saves five-bar icons with separate ink and no type 
     ui.colour("style/more-style/icon-colour", "#DC4B4B");
     ui.levels();
   }, {
-    type: "ButtonAnswerGroup", design_overrides: { iconColor: "own_dc4b4b" },
+    type: "ButtonAnswerGroup", look: { answer_picture: { "text.colour": "#dc4b4b" } },
     props: { dyn: { choice_look: { look: "picture_right", min_height: 84 }, answer_media: { items: {
       beginner: { kind: "icon", icon: "signal-5-1" }, intermediate: { kind: "icon", icon: "signal-5-3" },
       advanced: { kind: "icon", icon: "signal-5-5" },
