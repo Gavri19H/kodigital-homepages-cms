@@ -8,6 +8,7 @@
 //    the drawn boxes must match, and every computed difference is printed with its numbers (b11_diff lines).
 // 2. The four precedence cases in page, canvas, preview and Play at 390 and 1280.
 // 3. Planted: a drawing that writes only the custom property (--lg-look-tick) is flagged (no ✓ drawn).
+// 4. Known differences (G2, KNOWN): Band's picked card colours follow the theme field, asserted as named and printed.
 // Neutral values only.
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
@@ -170,6 +171,33 @@ describe("label style proof: the look draws as the theme field (visitor page)", 
           .toEqual({ label: fieldOff.label, text: fieldOff.text, card: fieldOff.card });
       }, TIMEOUT);
     }
+  }
+});
+
+// S0: "if one can't draw the same, say so, don't hide it". Named known differences (G2): today's drawing is asserted
+// as named and printed (b11_known); a case fails once the two draw the same, so the name cannot go stale.
+const G2_BAND_CARD = "G2: Band's picked card colours follow the theme field (answer-cards.ts card rule cannot read the look tick)";
+const KNOWN: Readonly<Record<string, { reason: string; show: Record<string, string>; field: Record<string, string> }>> = {
+  ...Object.fromEntries(WIDTHS.map(width => [`band ${width} picked card colours`, { reason: G2_BAND_CARD,
+    show: { "background-color": "rgb(237, 244, 251)", "border-top-color": "rgb(15, 31, 61)" },
+    field: { "background-color": "rgb(255, 255, 255)", "border-top-color": "rgba(0, 0, 0, 0)" } }])),
+};
+describe("known differences (G2)", () => {
+  for (const width of WIDTHS) {
+    const name = `band ${width} picked card colours`;
+    test(`${name}: look show with the field off vs the field on (${KNOWN[name]!.reason})`, async () => {
+      const known = KNOWN[name]!;
+      const h = await setup();
+      const fieldOn = await measure(await draw(h, "page", { card: { label: "band", selected_tick: true } }), width);
+      const showOff = await measure(await draw(h, "page", { card: { label: "band", selected_tick: false }, theme: "show" }), width);
+      const pick = (d: Drawn) => Object.fromEntries(Object.keys(known.show).map(p => [p, d.cardCss[p]]));
+      const [show, field] = [pick(showOff), pick(fieldOn)];
+      if (JSON.stringify(show) === JSON.stringify(field)) {
+        throw new Error(`${name}: a named known difference now draws the same (${JSON.stringify(show)}); take it out of KNOWN (${known.reason})`);
+      }
+      console.log(`b11_known ${name}: look show, field off ${JSON.stringify(show)} vs field on ${JSON.stringify(field)}: ${known.reason}`);
+      expect({ show, field }, known.reason).toEqual({ show: known.show, field: known.field });
+    }, TIMEOUT);
   }
 });
 

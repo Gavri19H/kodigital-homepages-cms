@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
-import { AFTER_KEY, phaseKeys } from "../scripts/dyn-look/check7";
+import { AFTER_KEY, PHASE_STATES, phaseKeys } from "../scripts/dyn-look/check7";
 import { roleById } from "../src/public/leadgen/look/index";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 import { entryForNode } from "../src/admin/leadgen/inspector/engine";
@@ -404,6 +404,16 @@ function casesFor(h: Harness, l: Loaded, role: string, problems: string[]): Case
   return out;
 }
 
+/** X56 (S0): the state.<state>.tick cases a role no longer runs, by name (role key scope): check 7's phase leaves the
+ *  tick out on a role that draws none (phaseKeys), so casesFor builds none; the scopes are the ones casesFor would use. */
+function droppedTickCases(h: Harness, l: Loaded, role: string): string[] {
+  const def = roleById(role);
+  const kept = new Set([...l.rows.filter(r => r.kind === "look" && r.role === role).flatMap(rowKeys), ...phaseLookKeys(role)]);
+  const keys = PHASE_STATES.filter(name => def?.states?.[name]).map(name => `state.${name}.tick`).filter(key => !kept.has(key));
+  return keys.flatMap(key => SCOPES.filter(scope => (scope !== "part" || h.parts.has(role)) &&
+    !l.look.validateLook({ [role]: { [key]: exactValue(l.shape, key) } }, scope).length).map(scope => `${role} ${key} ${scope}`));
+}
+
 function orders<T>(items: readonly T[]): T[][] {
   return items.length <= 1 ? [[...items]] : items.flatMap((x, i) => orders([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [x, ...rest]));
 }
@@ -486,11 +496,16 @@ describe("real save plans on the fixture", () => {
     const partPerRole = new Map<string, number>(); // S2-R3b: part-scope cases run per test role
     const seeded: Record<SeedKind, number> = { path: 0, owns: 0, clears: 0, "clears-record": 0, typePaths: 0 };
     let roles: readonly string[] = [];
+    let tickSkipped = 0;
     try {
       const l = await loadLook();
       roles = l.roles;
       const h = await setup(l);
       outer: for (const role of l.roles) {
+        for (const name of droppedTickCases(h, l, role)) {
+          tickSkipped++;
+          console.log(`i3 skipped by design: ${name}: G2: tick draws nothing on this role (X21 not_on, S0 handoff)`);
+        }
         for (const c of casesFor(h, l, role, problems)) {
           n.cases++;
           perRole.set(role, (perRole.get(role) ?? 0) + 1);
@@ -518,6 +533,7 @@ describe("real save plans on the fixture", () => {
       console.log(`i3_cases=${n.cases} i3_orders=${n.orders} i3_ops=${n.ops} i3_old_planted=${n.planted} i3_problems=${problems.length} i3_ms=${Date.now() - t0}`);
       console.log(`i3_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, perRole.get(r) ?? 0])))} i3_seeded=${JSON.stringify(seeded)}`);
       console.log(`i3_part_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, partPerRole.get(r) ?? 0])))}`);
+      console.log(`i3_tick_skipped_by_design=${tickSkipped}`);
     }
     expect(roles.filter(role => !perRole.get(role)), "test roles that ran 0 cases").toEqual([]);
     expect({ count: problems.length, first: problems.slice(0, 40) }).toEqual({ count: 0, first: [] });
