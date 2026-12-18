@@ -16,6 +16,7 @@ import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { call, createDb, env, page } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Section = {
   content: { components: DynamicComponentNode[] }; continue_mode: string; continue_timing?: Record<string, unknown>;
@@ -303,6 +304,7 @@ it("opens the shipped panels without writing, then saves each Studio edit to its
     expect((await save()).status).toBe(200);
     expect(writes()).toEqual([]);
     expect(count.get()).toEqual(before);
+    await markNewerEngine(db); // CR-S2-6: showing answers one by one (section dyn) is a newer-engine feature; the panels above opened on a classic funnel
     field(document, settings, appear).querySelectorAll("[data-insp-option]").find(el => el.getAttribute("data-insp-option") === "One after another")!.click();
     const columns = field(document, settings, "Answers per row on this section").querySelector("select")!;
     columns.value = "3"; columns.fire("change");

@@ -6,6 +6,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const timer = (seconds: number) => ({ mode: "timer", seconds, fill: false });
@@ -154,6 +155,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     "K5 plays Back %s and keeps the selected version's header counter on a later screen", async position => {
     const quote = await save<Quote>("/quotes", { quote_name: "Play header", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: the counter/back frame is a newer-engine feature
     const first = await saveSection("Welcome"), current = await saveSection("Goals");
     await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
     const frame = { version: 1, template: "centered", header: { logo_source: "manual", logo_media_id: "brand.png",
@@ -190,6 +192,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     const frame = JSON.parse(fixtures.find(f => f.quote_id === 16)!.frame_config_json!);
     const quote = await save<Quote>("/quotes", { quote_name: "Walk Back", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: the walk frame draws on the newer engine
     const first = await saveSection("Before"), current = await saveSection("Plan");
     await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
     await save("/funnels/" + funnel.public_id + "/frame", { frame_config_json: frame }, "PUT");
@@ -280,6 +283,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("A21 Play keeps the named steps and their authored colours when starting at a later screen", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Step colours", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: named steps are a newer-engine feature
     const first = await saveSection("Start"), current = await saveSection("Details"), last = await saveSection("Next");
     await save("/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: first.id }] });
     await save("/variants/" + version.public_id, { sections: [{ section_id: current.id }, { section_id: last.id }] }, "PUT");

@@ -14,6 +14,7 @@ import type { PublicSiteVariables } from "../src/public/middleware";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { createDb, env as sqliteEnv, hasSqlite } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const API = "/api/admin/leadgen";
 const ULID = "0".repeat(26);
@@ -118,6 +119,7 @@ describe.skipIf(!hasSqlite)("C-37 admin: content version and the engine endpoint
 
   it("a dyn funnel: engine answers true and an own-settings save refreshes its content version", async () => {
     const { env, funnel } = await setup();
+    await markNewerEngine(env.DB, funnel); // CR-S2-6: this case's subject is a newer-engine funnel; the classic cases stay classic
     const theme = await json<{ item: { id: string } }>(await admin.request(`${API}/themes`, req("POST", {
       name: "Dyn", roles: savedWithDyn.roles, typography: savedWithDyn.typography, controls: savedWithDyn.controls,
     }), env), "create theme");

@@ -6,6 +6,7 @@ import type { Problem } from "../src/public/leadgen/designs/theme";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { __resetDynamicRegistryForTests, dynProductOfferReader } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -112,6 +113,7 @@ afterEach(() => {
 });
 
 it("returns the publish rows and applies live levels to the specific section or part", async () => {
+  await markNewerEngine(sqlite, funnel.public_id); // CR-S2-6: the checked parts (Checkout, timed list) are newer-engine features
   const welcome = await section("Welcome");
   const details = await section("Details");
   const back = await section("Previous answers");
