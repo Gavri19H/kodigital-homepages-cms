@@ -649,6 +649,21 @@ describe.skipIf(!hasBrowser)("X41 column side padding and the question card (Chr
     expect(planted).not.toBe(both(stored));
     expect((await boxes(planted)).qc).toEqual([96, 438]);
   }, 60_000);
+  it("round 5: a stored column fill is the box; the card inside draws no fill of its own", async () => {
+    const fillOf = async (sheet: string) => {
+      browser ??= await chromium.launch();
+      const p = await browser.newPage();
+      try {
+        await p.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">${page}</div></body>`);
+        return await p.evaluate(`getComputedStyle(document.getElementById("qc")).backgroundColor`) as string;
+      } finally { await p.close(); }
+    };
+    expect(await fillOf(both(stored))).toBe("rgb(255, 255, 255)");
+    const filled = both({ column: { ...stored.column, "box.fill.colour": "#EEEEEE" } });
+    expect(await fillOf(filled)).toBe("rgba(0, 0, 0, 0)");
+    // Planted: without the rule the card's own white covers the column's stored fill.
+    expect(await fillOf(filled.replace(/[^{}]*\.lg-question-card\)\{background:none!important\}/, ""))).toBe("rgb(255, 255, 255)");
+  }, 60_000);
 });
 
 // X41 (d): round 3, card 005: an empty subheadline (its own 30 px bottom margin) and a question label the answer
