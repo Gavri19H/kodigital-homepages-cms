@@ -92,6 +92,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "text.font": "Font", "text.size": "Text size", "text.weight": "Text weight", "text.colour": "Text colour",
   "text.letter_spacing": "Letter spacing", "text.line_height": "Line height", "text.case": "Letter case",
   "text.italic": "Italic", "text.decoration": "Underline or strike-through", "text.align": "Text alignment",
+  "text.smoothing": "Text smoothing",
   "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
   "place.above": "Space above", "place.below": "Space below", "place.left": "Space on the left", "place.right": "Space on the right",
   "place.align": "Alignment", "place.gap": "Space between items", "place.layout": "Layout", "place.columns": "Columns",

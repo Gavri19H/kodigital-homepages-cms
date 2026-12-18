@@ -154,6 +154,14 @@ export const LOOK_CSS_TABLE: {
     one("text.italic", "font-style", v => v === true ? "italic" : "normal"),
     one("text.decoration", "text-decoration-line", pick({ none: "none", underline: "underline", strike: "line-through" })),
     one("text.align", "text-align", String),
+    {
+      // R7: how glyph edges are smoothed. "antialiased" is the original walk's body setting (thinner strokes than the
+      // browser's default, most visible as light text on dark); it is inherited, so the page role carries it to all text.
+      keys: ["text.smoothing"],
+      write: c => c.get("text.smoothing") === "antialiased"
+        ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
+        : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
+    },
     one("size.width", "width", v => v === "fill" ? "100%" : String(v)),
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`

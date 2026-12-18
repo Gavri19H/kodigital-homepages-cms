@@ -1,5 +1,5 @@
 // L1 (S2-2.1): the look shape in code. Owner: "the sections are, in the CMS logic, a designless card, and the theme
-// define the design language". Table tests for look/shape.ts: every one of the 106 keys (one representative
+// define the design language". Table tests for look/shape.ts: every one of the 107 keys (one representative
 // place.above_after role) gets valid values accepted and invalid ones rejected (range boundaries min, max, min−1,
 // max+1, a fraction for whole numbers, step violations), every colour form, every enum member, the desktop twin,
 // above_after with known and unknown roles, state and motion keys, structure issues, custom_styling per scope, and
@@ -103,7 +103,7 @@ function samples(spec: Spec, stored = false): Samples {
   throw new Error(`no samples for ${JSON.stringify(spec)}`);
 }
 
-// ---- the 106 keys, enumerated from the raw shape ----
+// ---- the 107 keys, enumerated from the raw shape ----
 
 interface ShapeKey { key: string; spec: Spec; group: string; state?: string; phase?: string; afterRole?: string }
 function shapeKeys(afterRole: string): ShapeKey[] {
@@ -218,12 +218,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 106 per role: enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 107 per role (R7: + text.smoothing): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(106);
-    expect(lookKeyCount()).toBe(106);
-    expect(RAW.count.total).toBe(106);
+    expect(KEYS).toHaveLength(107);
+    expect(lookKeyCount()).toBe(107);
+    expect(RAW.count.total).toBe(107);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;

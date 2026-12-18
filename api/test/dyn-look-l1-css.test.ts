@@ -2,7 +2,7 @@
 // are, in the CMS logic, a designless card, and the theme define the design language" — a role is a designless
 // element; lookCss turns the design language stored for it into rules aimed at its elements, the same in all four
 // drawing places. Pure table tests over synthetic role elements (the shipped role files are stubs with no elements
-// today): empty → ""; every value kind; every one of the 106 shape keys (enumerated from shape.v1.json read here) has a
+// today): empty → ""; every value kind; every one of the 107 shape keys (enumerated from shape.v1.json read here) has a
 // writer that changes the sheet; shape order (container before child); state rules (a state equal to the base is still
 // written; each part of a comma-list pattern carries the root); one trailing @container desktop block after the
 // `body:has(<scope>){container:lg-page / inline-size}` rule (so the page root answers it too); the part-scope
@@ -273,7 +273,7 @@ describe("lookCss (L1)", () => {
     }
   });
 
-  it("every one of the 106 shape keys has a writer that changes the sheet", () => {
+  it("every one of the 107 shape keys has a writer that changes the sheet", () => {
     // The table covers exactly the shape's value, state and motion lists.
     expect(LOOK_CSS_TABLE.values.flatMap(e => e.keys).sort()).toEqual(Object.keys(RAW.values).sort());
     expect(Object.keys(LOOK_CSS_TABLE.states).sort()).toEqual(Object.keys(RAW.states.values).sort());
@@ -283,7 +283,7 @@ describe("lookCss (L1)", () => {
       ...RAW.states.names.flatMap(n => Object.entries(RAW.states.values).map(([v, s]) => [`state.${n}.${v}`, s] as const)),
       ...RAW.motion.phases.flatMap(p => Object.entries(RAW.motion.values).map(([v, s]) => [`motion.${p}.${v}`, s] as const)),
     ];
-    expect(keys).toHaveLength(106);
+    expect(keys).toHaveLength(107);
     // Parts of the gradient are drawn with the gradient type.
     const context = (key: string): Record<string, unknown> =>
       key === "box.fill.colour2" || key === "box.fill.angle" ? { "box.fill.type": "gradient" } : {};

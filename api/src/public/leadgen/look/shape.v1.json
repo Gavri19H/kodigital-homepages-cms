@@ -53,6 +53,7 @@
     "text.italic": "bool",
     "text.decoration": {"enum": ["none", "underline", "strike"]},
     "text.align": {"enum": ["left", "center", "right", "justify"]},
+    "text.smoothing": {"enum": ["auto", "antialiased"]},
     "size.width": {"oneOf": [{"px": [0, 2000]}, {"pct": [0, 100]}, {"enum": ["auto", "fill"]}], "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"},
     "size.height": {"oneOf": [{"px": [0, 2000]}, {"enum": ["auto"]}], "stored": "\"<n>px\" or \"auto\" (string)"},
     "size.min_height": {"px": [0, 2000]},
@@ -96,7 +97,7 @@
     }
   },
   "curve": {"oneOf": [{"enum": ["linear", "ease", "ease-in", "ease-out", "ease-in-out"]}, {"cubicBezier": "array [x1,y1,x2,y2]; x1,x2 in [0,1]; y1,y2 in [-2,3]"}]},
-  "count": {"box": 23, "text": 10, "size": 4, "place": 9, "states": 50, "motion": 10, "total": 106},
+  "count": {"box": 23, "text": 11, "size": 4, "place": 9, "states": 50, "motion": 10, "total": 107},
   "roles": [
     {"id": "page", "owner": "S2"}, {"id": "column", "owner": "S2"}, {"id": "header_row", "owner": "S5"}, {"id": "progress_row", "owner": "S2"}, {"id": "progress_track", "owner": "S2"}, {"id": "progress_fill", "owner": "S2"}, {"id": "progress_label", "owner": "S2"},
     {"id": "pinned_bar", "owner": "S5"}, {"id": "popup", "owner": "S5"}, {"id": "footer_row", "owner": "S5", "added": "M0 scout"},
