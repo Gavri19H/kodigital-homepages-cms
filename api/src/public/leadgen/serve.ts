@@ -100,7 +100,8 @@ import { flattenComponents } from "./components/content-schema";
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
 import { dynamicPartCss, dynamicControlCss, funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
-import { LEADGEN_FONT_FACE_CSS } from "./designs/fonts.generated";
+import { LEADGEN_FONT_FACE_CSS, onDemandFontFaceCss } from "./designs/fonts.generated";
+import { TEXT_WEIGHTS } from "./components/typography";
 // 03 §3.2a / 09 §9.1: the ONE shared renderer — the same presets that power
 // admin preview, quote preview, and persisted content_html render the live
 // shell sections. Pure over (nodes, design) with a pinned en-US locale, so the
@@ -1138,11 +1139,26 @@ const LEADGEN_OFFER_TAP_JS =
 
 // Build links from the generated face rules so a changed font hash also
 // changes its preload. Theme stacks start with the selected, quoted family.
+const fontPreloads = (faces: string) => Array.from(faces.matchAll(/src:url\("([^"]+)"\)/g),
+  ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join("");
 const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map(([family, faces]) => [
-  `'${family}'`,
-  Array.from(faces.matchAll(/src:url\("([^"]+)"\)/g),
-    ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
+  `'${family}'`, fontPreloads(faces),
 ]));
+
+// X46: a family's on-demand weights (fonts.generated LEADGEN_FONT_ON_DEMAND_FACE_CSS: Poppins 300/800/900) reach a page,
+// rule and preload, only when the funnel STORES that weight (S0: never code-default CSS, such as the card form's AMEX
+// wordmark at 800): a *weight value in the theme record (headline_weight, looks text.weight), the frame template, or
+// the resolved funnel (its looks, its parts' text_look.weight and number_weight, ...), as a number or a TEXT_WEIGHTS
+// name. A funnel that stores none of them keeps its page bytes. ponytail: one read over the stored JSON, not a walk of
+// each setting (a weight stored on a part drawn in another family still adds the face); I1 catches a wrong read.
+const STORED_WEIGHT = /weight(?:@desktop)?\\*"\s*:\s*\\*"?(\d{3}(?!\d)|light\b|extra_bold\b|black\b)/g;
+const storedWeight = (w: string) => w in TEXT_WEIGHTS ? TEXT_WEIGHTS[w as keyof typeof TEXT_WEIGHTS] : Number(w);
+const ROBOTS_TAG = '<meta name="robots" content="noindex">';
+function withOnDemandFonts(html: string, families: ReadonlySet<string>, stored: string): string {
+  const weights = new Set(Array.from(stored.matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
+  const faces = Array.from(families, family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+  return faces ? html.replace(ROBOTS_TAG, `<style>${faces}</style>${fontPreloads(faces)}${ROBOTS_TAG}`) : html;
+}
 
 export const DYN_DIMMED_BUTTON_CSS = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
 
@@ -1342,7 +1358,7 @@ function renderFunnelShell(
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });
 
-  return (
+  return withOnDemandFonts((
     "<!doctype html>" +
     '<html lang="en" data-pt="quote">' +
     "<head>" +
@@ -1366,7 +1382,7 @@ function renderFunnelShell(
     Array.from(firstScreenFamilies, family => fontPreloadsByFamily.get(family) ?? "").join("") +
     // X06 (owner Q4): funnels are ad landing pages — kept out of Google, and
     // the tab shows the site's public name, never the internal funnel name.
-    '<meta name="robots" content="noindex">' +
+    ROBOTS_TAG +
     `<title>${escapeHtml(funnelTabTitle(resolved, siteHostname))}</title>` +
     // X14 v2: the site's tab icon, phone icon and browser color, and its
     // uploaded logo as the share picture (funnels have none of their own).
@@ -1403,7 +1419,7 @@ function renderFunnelShell(
     `<script>${REDIRECT_PAGE_SCRIPT}</script>` +
     VITALS_BEACON +
     "</body></html>"
-  );
+  ), firstScreenFamilies, JSON.stringify([themeRecord, savedTemplateDefaults, resolved]));
 }
 
 // ---------------------------------------------------------------------------
