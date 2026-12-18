@@ -155,6 +155,7 @@ import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, f
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import {
   contrastRatioAA,
+  editorThemeJson,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -515,13 +516,14 @@ async function effectiveQuoteStatus(db: D1Database, quote: LeadgenQuoteRow): Pro
 // 0041 v2.5 columns (frame_config_json / theme_json) parse defensively like
 // every *_json column, and the stable funnel_id (lgf_) is stamped via the
 // branded constructor (G4). `?? null` keeps pre-0041 test harnesses (rows
-// without the columns) mapping to the same explicit nulls.
+// without the columns) mapping to the same explicit nulls. S2-R7: theme_json is the editor's view (editorThemeJson —
+// no looks / engine marker; a looks-only value reads as null).
 function funnelRowToApi(row: LeadgenFunnelRow): Record<string, unknown> {
   return {
     ...row,
     funnel_id: toFunnelId(row.public_id) as string,
     frame_config_json: parseJsonColumn(row.frame_config_json ?? null),
-    theme_json: parseJsonColumn(row.theme_json ?? null),
+    theme_json: editorThemeJson(parseJsonColumn(row.theme_json ?? null)),
   };
 }
 
@@ -8167,7 +8169,8 @@ function readFunnelV25State(
   }
   const themeRaw = funnel.theme_json;
   if (typeof themeRaw === "string" && themeRaw.trim() !== "") {
-    const parsed = parseJsonColumn(themeRaw);
+    // S2-R7: looks / the engine marker are not theme data — a looks-only funnel gains no theme lint.
+    const parsed = editorThemeJson(parseJsonColumn(themeRaw));
     if (isRecord(parsed)) state.theme = validateTheme(parsed).theme;
   }
   return state;

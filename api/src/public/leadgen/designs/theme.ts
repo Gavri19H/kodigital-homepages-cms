@@ -847,6 +847,26 @@ export function themeJsonKind(value: unknown): ThemeJsonKind {
   return keys.length === 1 && keys[0] === "theme_id" ? "ref" : "inline";
 }
 
+// What the editor reads of a funnel's theme_json (S2-R7): the value without `looks` and `engine` (stored there by
+// draw-api v1 §2, but not theme settings — the look panel reads looks through its own field), and null when nothing
+// else is left, so a funnel holding only looks reads exactly like one with no theme. Stored text in → text out (the
+// same text when it holds neither key); a parsed value in → a parsed value out. Serve and draw paths read the stored
+// value, never this.
+export function editorThemeJson<T>(value: T): T | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+  if (!isRecord(parsed) || (!("looks" in parsed) && !("engine" in parsed))) return value;
+  const rest = Object.fromEntries(Object.entries(parsed).filter(([key]) => key !== "looks" && key !== "engine"));
+  if (Object.keys(rest).length === 0) return null;
+  return (typeof value === "string" ? JSON.stringify(rest) : rest) as T;
+}
+
 // §10.4 record example's 7 authoring roles — a CURATED subset of the 14
 // FUNNEL_TOKEN_ROLES an operator edits in the Themes manager (Phase D). Names
 // differ from the design-system roles (`page_bg` not `page_background`,
