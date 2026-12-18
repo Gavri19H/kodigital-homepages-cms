@@ -30,7 +30,9 @@ const CDN = "https://cdn.jsdelivr.net/npm/@fontsource";
 // ---------------------------------------------------------------------------
 const CURATED = [
   // --- display families (headlines; include a bold for display-XXL) --------
-  { family: "Poppins", pkg: "poppins", category: "display", weights: [400, 600, 700], license: "OFL-1.1" },
+  // X46 (owner-approved): 300/800/900 are served on demand only. They stay out of the family's face CSS, so a page
+  // carries one of them (rule + preload) only when it draws that weight; every other page keeps today's bytes.
+  { family: "Poppins", pkg: "poppins", category: "display", weights: [400, 600, 700], onDemand: [300, 800, 900], license: "OFL-1.1" },
   { family: "Space Grotesk", pkg: "space-grotesk", category: "display", weights: [400, 700], license: "OFL-1.1" },
   { family: "Fraunces", pkg: "fraunces", category: "display-serif", weights: [400, 700], license: "OFL-1.1" },
   { family: "Playfair Display", pkg: "playfair-display", category: "display-serif", weights: [400, 700], license: "OFL-1.1" },
@@ -109,6 +111,7 @@ async function main() {
   }
 
   const faceCssByFamily = {};
+  const onDemandEntries = [];
   const fileEntries = [];
   const displayEntries = [];
   const licenseNotes = [];
@@ -119,7 +122,8 @@ async function main() {
     // The funnel headline has weight 600. CSS uses the next heavier face
     // when a family has no 600, then the heaviest lighter face.
     const displayWeight = font.weights.find(weight => weight >= 600) ?? font.weights.at(-1);
-    for (const weight of font.weights) {
+    const onDemand = [];
+    for (const weight of [...font.weights, ...(font.onDemand ?? [])]) {
       const name = `${font.pkg}-${weight}`;
       const url = `${CDN}/${font.pkg}@${FONTSOURCE_VERSION}/files/${font.pkg}-latin-${weight}-normal.woff2`;
       let buf = saved ? saved.files.get(name) : await fetchBuffer(url);
@@ -128,11 +132,13 @@ async function main() {
       const hash = createHash("sha256").update(buf).digest("hex").slice(0, 16);
       const path = `/lg/runtime/lgfonts/${name}.${hash}.woff2`;
       totalRaw += buf.length;
-      blocks.push(fontFaceBlock(font.family, weight, path));
+      if (font.onDemand?.includes(weight)) onDemand.push(`    ${weight}: ${tsStringLiteral(fontFaceBlock(font.family, weight, path))},`);
+      else blocks.push(fontFaceBlock(font.family, weight, path));
       fileEntries.push(`  ["${path}", "${buf.toString("base64")}"],`);
       if (weight === displayWeight) displayEntries.push(`  ["${font.family}", "${path}"],`);
     }
     faceCssByFamily[font.family] = blocks.join("");
+    if (onDemand.length) onDemandEntries.push(`  ${tsStringLiteral(font.family)}: {\n${onDemand.join("\n")}\n  },`);
 
     // Best-effort verbatim license provenance (OFL-1.1 requires the notice to
     // travel with the font). We record the SPDX id + the upstream LICENSE URL;
@@ -194,6 +200,11 @@ export const LEADGEN_FONT_FACE_CSS: Record<string, string> = {
 ${faceEntriesTs}
 };
 
+// family (CSS name) -> weight -> one @font-face block, for weights a page loads only when it draws them.
+export const LEADGEN_FONT_ON_DEMAND_FACE_CSS: Readonly<Record<string, Readonly<Record<number, string>>>> = {
+${onDemandEntries.join("\n")}
+};
+
 export const LEADGEN_DISPLAY_FONT_PATHS: ReadonlyMap<string, string> = new Map([
 ${displayEntries.join("\n")}
 ]);
@@ -214,6 +225,14 @@ export function selfHostedFontFaceCss(families: Iterable<string>): string {
     if (want.has(family)) out += LEADGEN_FONT_FACE_CSS[family] ?? "";
   }
   return out;
+}
+
+// The on-demand @font-face CSS of one family for the weights a page draws, lightest first. Weights the family
+// serves in full (or not at all) add nothing, so a page that draws none of them gets "".
+export function onDemandFontFaceCss(family: string, weights: Iterable<number>): string {
+  const faces = LEADGEN_FONT_ON_DEMAND_FACE_CSS[family];
+  if (!faces) return "";
+  return [...new Set(weights)].sort((a, b) => a - b).map(weight => faces[weight] ?? "").join("");
 }
 `;
 
