@@ -456,6 +456,21 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
   if (oo && ou) add({ key: 'part-button › button', part: 'part-button', el: 'button' }, 'state.off', oo, ou, 'button', 'off', null, locIn(iu, offRow(iu)));
 }
 
+type Located = { width: number; origCard: string; el: string; item?: string; section?: string; partType?: string; partIndex?: number };
+/** Answer cards: a second capture of ours, used ONLY to find where each element is stored (section, part type, part index).
+ * Rows without a full location take it from a located row of the same width, ORIGINAL card, element and item; nothing measured changes.
+ * (The element, not the role: a capture without part-type marks names the part differently, e.g. part-choice for part-picture-answers.) */
+export function fillLocations<T extends Located>(rows: T[], locate: Located[]): T[] {
+  const at = new Map<string, Located>();
+  for (const l of locate) { const k = [l.width, l.origCard, l.el, l.item ?? ''].join('\u0000'); if (l.section && !at.has(k)) at.set(k, l); }
+  return rows.map((r) => {
+    // a full location is kept; a section without its part (captures without part-type marks) is completed only from the same section
+    const l = r.partType ? undefined : at.get([r.width, r.origCard, r.el, r.item ?? ''].join('\u0000'));
+    if (!l || (r.section && r.section !== l.section)) return r;
+    return { ...r, section: l.section, ...(l.partType ? { partType: l.partType, partIndex: l.partIndex } : {}) };
+  });
+}
+
 /** Every compared look property of one paired card (original `o`, ours `u`) at screen width `width`. */
 export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsRow[] {
   const io = o.inv || o.inv400, iu = u.inv || u.inv400; if (!io || !iu) return [];

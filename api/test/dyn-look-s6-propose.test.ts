@@ -43,6 +43,12 @@
 //  40. (X45) Let a line-height rule that covers under half its rows own a shared key -> test 20 red.
 //  41. (X46) Drop the progress label's line height (no key) -> test 20 red.
 //  42. (X47) Store a page fact the shape does not allow (or drop it silently) -> test 21 red.
+//  43. (answer cards) Take measured values from the locate-only capture (a value changes) -> test 22 red.
+//  44. (answer cards) Let the locate-only capture overwrite a location a row already has, or complete a section with another section's part -> test 22 red.
+//  48. (answer cards) Skip rows that have a section but no part type (old captures without part-type marks) -> test 22 red.
+//  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
+//  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
+//  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -51,7 +57,7 @@ import { bottomPadToGap, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
-import { observePair } from "../scripts/looks-copy/observe";
+import { fillLocations, observePair } from "../scripts/looks-copy/observe";
 import type { Inv, InvRow } from "../scripts/looks-copy/types";
 
 function row(o: Partial<Observation>): Observation {
@@ -577,5 +583,31 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(toV1(propose([], allVisible), [], { funnel: "f-demo", shape, facts: [fact] }).theme["page"]).toEqual({ "text.smoothing": "antialiased" });
     const v1 = toV1(propose([], allVisible), [], { funnel: "f-demo", shape: { ...mini, roles: [...mini.roles, { id: "page" }] } as LookShape, facts: [fact] });
     expect([v1.theme["page"], v1.unmapped.map((u) => `${u.prop} ${u.value}`)]).toEqual([undefined, ["text.smoothing antialiased"]]);
+  });
+  it("22. a locate-only capture fills part locations and changes no measured value", () => {
+    const at = (s: string) => ({ section: s, partType: "part-demo", partIndex: 0 });
+    const ac = "part-a › answer card+text", el = "answer card+text";
+    const lc = "part-b › answer card+text"; // the locate capture carries part-type marks, so its part name differs
+    // measured: our cards carry no location (one already does); c03 breaks the colour rule
+    // c01 has a full location, c03 a section without its part, c04 a section the locate capture disagrees with
+    const known: Record<string, object> = { c01: at("s-1"), c03: { section: "s-3" }, c04: { section: "s-4" } };
+    const rows: Observation[] = ["c01", "c02", "c03", "c04"].map((c) =>
+      row({ origCard: c, oursCard: c, role: ac, el, prop: "text.colour", item: "Answer A", orig: c === "c03" ? "#222222" : "#111111", ours: "#333333", ...known[c] }),
+    );
+    // locate-only: another capture of ours, numbered one ahead, with locations (and other ours values)
+    const loc: Observation[] = [
+      row({ origCard: "c02", oursCard: "c03", role: lc, el, prop: "text.colour", item: "Answer A", ours: "#999999", ...at("s-2") }),
+      row({ origCard: "c01", oursCard: "c02", role: lc, el, prop: "text.colour", item: "Answer A", ours: "#999999", section: "s-1", partType: "part-demo", partIndex: 1 }),
+      row({ origCard: "c03", oursCard: "c04", role: lc, el, prop: "text.colour", item: "Answer A", ours: "#999999", ...at("s-3") }),
+      row({ origCard: "c04", oursCard: "c05", role: lc, el, prop: "text.colour", item: "Answer A", ours: "#999999", ...at("s-8") }),
+    ];
+    const filled = fillLocations(rows, loc);
+    const strip = (r: Observation) => ({ ...r, section: undefined, partType: undefined, partIndex: undefined });
+    expect(filled.map(strip)).toEqual(rows.map(strip));
+    expect(filled.map((r) => `${r.origCard} ${r.section ?? "-"} ${r.partIndex ?? "-"}`)).toEqual(["c01 s-1 0", "c02 s-2 0", "c03 s-3 0", "c04 s-4 -"]);
+    // without the lookup the exception stays unmapped; with it, it becomes a "different here" part key
+    expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini }).unmapped.map((u) => u.reason)).toEqual(["part not located"]);
+    const v1 = toV1(propose(filled, allVisible), filled, { funnel: "f-demo", shape: mini });
+    expect([v1.parts, v1.unmapped]).toEqual([[{ card: "c03", section: "s-3", partType: "part-demo", partIndex: 0, role: "answer_text", key: "text.colour", value: "#222222" }], []]);
   });
 });

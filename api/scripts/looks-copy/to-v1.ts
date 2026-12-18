@@ -2,7 +2,7 @@
 // against the shape before it is written. Runs observe -> propose -> toV1 -> validateProposalV1 on frozen captures.
 // usage: npx tsx scripts/looks-copy/to-v1.ts --sources <sources.json> --shape <look-shape.v1.json> --out <file>
 //        [--roles a,b,c] [--cards 005,006] [--rules-only]
-// sources.json = {"funnel": <label>, "sources": [{"ours", "orig", "width", "minOurs"?}], "results": <results.json>}
+// sources.json = {"funnel": <label>, "sources": [{"ours", "orig", "width", "minOurs"?, "locate"?}], "results": <results.json>}
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,11 +12,11 @@ import { validateLook } from '../../src/public/leadgen/look/index';
 import type { ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
 import { propose, stableStringify } from '../../src/admin/leadgen/looks-copy/propose';
 import type { LookShape, Observation } from '../../src/admin/leadgen/looks-copy/types';
-import { observePair } from './observe';
+import { fillLocations, observePair } from './observe';
 import { pairCards } from './pair';
 import type { CaptureCard, ObsRow } from './types';
 
-interface Source { ours: string; orig: string; width: number; minOurs?: string }
+interface Source { ours: string; orig: string; width: number; minOurs?: string; locate?: string }
 interface Sources { funnel: string; sources: Source[]; results: string; facts?: string }
 interface Cause { funnel: string; role: string; prop: string; orig: string; ours: string; cards: Record<string, string[]>; cls: string }
 
@@ -35,7 +35,8 @@ function main(argv: string[]) {
   // a card (width + original card) already seen in an earlier source is skipped
   const load = (d: string) => (JSON.parse(readFileSync(join(d, 'cards.json'), 'utf8')) as { cards: CaptureCard[] }).cards;
   const seen = new Set<string>();
-  const rows: ObsRow[] = [];
+  let rows: ObsRow[] = [];
+  const located: ObsRow[] = [];
   for (const s of cfg.sources) {
     for (const [u, o] of pairCards(load(s.ours), load(s.orig))) {
       if (!u || !o || (s.minOurs && u.n < s.minOurs)) continue;
@@ -44,7 +45,10 @@ function main(argv: string[]) {
       seen.add(key);
       rows.push(...observePair(o, u, s.width).map(r => ({ ...r, funnel: cfg.funnel })));
     }
+    // a locate-only capture of ours (same original): where each element is stored, never what is measured
+    if (s.locate) for (const [l, o] of pairCards(load(s.locate), load(s.orig))) if (l && o && (!s.minOurs || l.n >= s.minOurs)) located.push(...observePair(o, l, s.width));
   }
+  rows = fillLocations(rows, located);
   // visible = matches a measured, non-content cause of this funnel on that card and width (as evaluate.ts)
   const causes = (JSON.parse(readFileSync(cfg.results, 'utf8')) as { distinctCauses: Cause[] }).distinctCauses.filter(c => c.funnel === cfg.funnel);
   const vis = new Set<string>();
