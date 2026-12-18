@@ -41,6 +41,7 @@
 //  35. (X42) Measure the gap after a frame band element from the element, not the band's bottom edge -> test 18 red.
 //  39. (X45) Measure line height in px again / with a px tolerance -> test 20 red.
 //  40. (X45) Let a line-height rule that covers under half its rows own a shared key -> test 20 red.
+//  41. (X46) Drop the progress label's line height (no key) -> test 20 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -564,6 +565,8 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       ...[0, 1, 2].map((j) => row({ origCard: c, oursCard: c, role: "part-text › headline", prop: "text.line-height", orig: `1.${i}${j}x`, ours: "normal", item: `t${j}` })),
     ]);
     const shape = { ...mini, values: { ...mini.values, "text.line_height": { oneOf: [{ px: [6, 300] }, { num: [0.5, 4], unit: "x", step: 0.01 }], stored: "\"<n>px\" or \"<n>x\" (string)" } }, roles: [...mini.roles, { id: "headline" }] } as LookShape;
-    expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme["headline"]).toEqual({ "text.line_height": "1.22x" });
+    const lab = cards.map((c) => row({ origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.line-height", orig: "1.5x", ours: "normal" }));
+    const v1 = toV1(propose([...rows, ...lab], allVisible), [...rows, ...lab], { funnel: "f-demo", shape: { ...shape, roles: [...shape.roles, { id: "progress_label" }] } as LookShape });
+    expect([v1.theme["headline"], v1.theme["progress_label"]]).toEqual([{ "text.line_height": "1.22x" }, { "text.line_height": "1.5x" }]);
   });
 });
