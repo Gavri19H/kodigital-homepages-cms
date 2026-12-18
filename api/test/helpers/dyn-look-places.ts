@@ -59,7 +59,11 @@ function withFixture<T>(f: Fixture, width: number, atBase: boolean, draw: (h: Ch
   const next = queue.then(async () => {
     const h = await setup();
     const { db } = h;
-    const funnelId = h.funnel.id!, sectionId = h.section.id!, quoteId = h.funnel.quote_id!;
+    // The fixture screen: the funnel's largest section without a checkout (a checkout's offer in the committed snapshot
+    // predates price lists, so Preview with the quote answers 500 on it; nothing here is about checkouts).
+    const screen = h.sections.filter(s => !/"(offer|auction)":/.test(String(s.content_json)))
+      .sort((a, b) => String(b.content_json).length - String(a.content_json).length || Number(a.id) - Number(b.id))[0] ?? h.section;
+    const funnelId = h.funnel.id!, sectionId = screen.id!, quoteId = h.funnel.quote_id!;
     const funnelBefore = db.prepare("SELECT theme_json, frame_config_json, updated_at FROM leadgen_funnels WHERE id=?").get(funnelId) as Row;
     const sectionBefore = db.prepare("SELECT * FROM leadgen_sections WHERE id=?").get(sectionId) as Row;
     const areasBefore = f.quoteAreas.map(({ area }) => ({ area, row: db.prepare(
