@@ -18,6 +18,7 @@ import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { __resetDynamicRegistryForTests, dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, parseHtml, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 beforeEach(() => {
   __resetDynamicRegistryForTests();
@@ -139,6 +140,7 @@ describe("(b) the board Preview tab", () => {
     const quote = await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "T8", activity: "quote_funnel", verticals: ["life"] });
     expect(quote.status, JSON.stringify(quote.json)).toBe(201);
     const variant = (quote.json as { funnels: Array<{ variants: Array<{ public_id: string }> }> }).funnels[0]!.variants[0]!.public_id;
+    if (JSON.stringify(components).includes('"dyn"')) await markNewerEngine(db); // CR-S2-8: parts with their own looks or live numbers (dyn) are newer-engine features; the plain case stays classic (one funnel per test)
     const section = await call(db, "POST", "/api/admin/leadgen/sections", {
       section_name: "Body", headline_text: "Your body", activity: "quote_funnel", vertical: "life",
       content_json: JSON.stringify({ components }),

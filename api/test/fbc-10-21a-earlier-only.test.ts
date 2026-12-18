@@ -8,6 +8,7 @@ import * as l1 from "../src/public/leadgen/dynamic/l1";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { public_id: string };
 type Screen = Entity & { content_json: LeadgenSectionContent };
@@ -116,6 +117,7 @@ it("offers only age on screen two, then age and weight in order on screen three"
   // Create in reverse order. The operator's placements determine the menu order.
   const goal = await screen("goal"), weight = await screen("weight"), age = await screen("age");
   const plan = await quote("Plan", age, weight, goal);
+  await markNewerEngine(db, plan.funnels[0]!.public_id); // CR-S2-8: saved values (calculations) are newer-engine features
   await request("PUT", "dyn/l1/variables?quote_id=" + plan.public_id, {
     v: 1, calcs: [{ id: "c1", label: "Score", tree: { num: 3 } }],
     timers: [{ id: "t1", label: "Countdown", start: "@price_list", seconds: 30 }], samples: {},

@@ -59,6 +59,7 @@ function shared(section: Id) {
   });
 }
 function popups(target: Id, kind: "manual" | "leave" = "manual", owner = quote) {
+  void markNewerEngine(sqlite, owner.funnels[0]!.public_id); // CR-S2-8: pop-up rules are a newer-engine feature (node:sqlite writes it at once, before the save)
   return save("PUT", "/dyn/l7/settings?quote=" + owner.public_id, {
     rules: [{ id: "details", popup: target.public_id, trigger: { kind }, where: [], once: true }],
   });
@@ -106,6 +107,7 @@ beforeEach(async () => {
   quote = await newQuote("Publish checks");
   funnel = quote.funnels[0]!;
   variant = funnel.variants[0]!;
+  await markNewerEngine(sqlite, funnel.public_id); // CR-S2-8: the checked parts (timed screens, pop-ups, Checkout) are newer-engine features
 });
 afterEach(() => {
   try { expect(fetch).not.toHaveBeenCalled(); }
@@ -292,6 +294,7 @@ it("warns once per saved Checkout until its exact timer exists, including a list
   const placed = await section("Plans", [stack(checkout("paired", "t1"))]);
   await place([placed]);
   const other = await save<Funnel>("POST", "/quotes/" + quote.public_id + "/funnels", { funnel_name: "Another version" }, 201);
+  await markNewerEngine(sqlite, other.public_id); // CR-S2-8: the second funnel places the same Checkout
   await place([placed], other.variants[0]);
   const popup = await section("Offer", [checkout("pending")], { display_mode: "popup" });
   await popups(popup, "leave");

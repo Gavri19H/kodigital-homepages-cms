@@ -13,7 +13,7 @@ import type {
   LeadgenSectionRow,
 } from "../../../admin/leadgen/db-types";
 import { buildPublicConfig } from "../config-dto";
-import { registeredFrameProgressStyle, type EffectiveFrameConfig } from "../designs/frames";
+import { parseSavedFrameTemplateDefaults, registeredFrameProgressStyle, type EffectiveFrameConfig } from "../designs/frames";
 import { getFunnelDesign, type FunnelDesign } from "../designs/registry";
 import { winningThemeId, type ThemeRecord } from "../designs/theme";
 import { getThemeRecord } from "../designs/theme-store";
@@ -41,7 +41,24 @@ export interface EngineChange {
   variants?: readonly LeadgenFunnelVariantRow[];
   /** Saved theme records (KV lg-funnel-themes) as the save would store them; null = removed. */
   themes?: readonly { id: string; record: ThemeRecord | null }[];
+  /** Slice 3.1d: pages as the save would store them, in place of the stored ones — a version's own pages (variantId) or
+   *  a quote's shared first page (quoteId). */
+  pages?: readonly { variantId?: number; quoteId?: number; plan: PagePlan }[];
+  /** Slice 3.1d: a quote's settings area (leadgen_dyn_quote_settings, the page's quote-level dyn) as the save would
+   *  store it; null = removed. */
+  quoteSettings?: readonly { quoteId: number; area: string; json: string | null }[];
+  /** Slice 3.1d: a saved frame template's frame_json as the save would store it. */
+  templates?: readonly { id: number; frameJson: string | null }[];
+  /** Slice 3.1e: a quote's default template (leadgen_quote_default_template) as the save would store it; null = none. */
+  quoteDefaultTemplates?: readonly { quoteId: number; templateId: number | null }[];
+  /** Slice 3.1e: a version added to or deleted from a funnel's active versions: `copyOf`, a new version drawn exactly as
+   *  stored version `copyOf` is (a fork clones its pages, overrides, template, design and version-level dyn); `drop`, an
+   *  active version deleted. */
+  served?: readonly { funnelId: number; copyOf?: number; drop?: number }[];
 }
+
+/** Per page, per slot, the ids of the sections it places. */
+export type PagePlan = readonly { readonly slots: readonly { readonly candidateSectionIds: readonly number[] }[] }[];
 
 /** Funnel public id → engine: the funnel's served version (funnelEngines), or each of its active versions, the served
  *  one first (the guard: an A/B test serves every active version). */
@@ -65,8 +82,9 @@ export function rowAfterSave<T extends object>(stored: T, written: object): T {
 
 /** The funnels whose engine inputs a change touches: a section → every funnel whose versions place it (on a version's
  *  pages or its quote's shared page); a version → its funnel; a saved theme → every funnel referencing it (funnel
- *  theme_json or a version's frame_overrides_json, as themes-handlers.ts findFunnelsReferencingTheme); a funnel → itself.
- *  A section only named by a quote's pop-up settings is not listed: those settings already make the page dyn. */
+ *  theme_json or a version's frame_overrides_json, as themes-handlers.ts findFunnelsReferencingTheme); a funnel → itself;
+ *  a version's pages → its funnel; a quote's shared page or settings → its funnels; a saved template → the funnels drawn
+ *  with it. A section only named by a quote's pop-up settings is not listed: those settings already make the page dyn. */
 export async function affectedFunnels(db: D1Database, change: EngineChange): Promise<number[]> {
   const ids = new Set<number>((change.funnels ?? []).map(funnel => funnel.id));
   for (const variant of change.variants ?? []) ids.add(variant.funnel_id);
@@ -86,10 +104,24 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_pages p ON p.id = fvs.page_id
        WHERE fvs.section_id IN (SELECT value FROM json_each(?1)) AND p.quote_id IS NOT NULL)`, list);
   }
-  const variantIds = (change.placed ?? []).map(placement => placement.variantId);
+  const variantIds = [...(change.placed ?? []).map(placement => placement.variantId),
+    ...(change.pages ?? []).flatMap(saved => saved.variantId === undefined ? [] : [saved.variantId])];
   if (variantIds.length > 0) {
     await ask("SELECT funnel_id AS id FROM leadgen_funnel_variants WHERE id IN (SELECT value FROM json_each(?))",
       JSON.stringify(variantIds));
+  }
+  // Slice 3.1d: a quote's shared page or settings → every funnel of that quote.
+  const quoteIds = [...(change.pages ?? []).flatMap(saved => saved.quoteId === undefined ? [] : [saved.quoteId]),
+    ...(change.quoteSettings ?? []).map(saved => saved.quoteId)];
+  if (quoteIds.length > 0) {
+    await ask("SELECT id FROM leadgen_funnels WHERE quote_id IN (SELECT value FROM json_each(?))", JSON.stringify(quoteIds));
+  }
+  // Slice 3.1d: a saved template → every funnel drawn with it (a version's, the funnel's or the quote's default template).
+  for (const { id } of change.templates ?? []) {
+    await ask(`SELECT DISTINCT v.funnel_id AS id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE v.frame_template_id = ?1 OR f.frame_template_id = ?1`, id);
+    await ask(`SELECT f.id FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id
+      JOIN leadgen_quote_default_template d ON d.quote_public_id = q.public_id WHERE d.frame_template_id = ?`, id);
   }
   for (const { id } of change.themes ?? []) {
     await ask(`SELECT f.id FROM leadgen_funnels f
@@ -97,6 +129,12 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
          OR EXISTS (SELECT 1 FROM leadgen_funnel_variants v WHERE v.funnel_id = f.id AND CASE
               WHEN json_valid(v.frame_overrides_json) THEN trim(json_extract(v.frame_overrides_json, '$.theme_id')) END = ?1)`, id);
   }
+  // Slice 3.1e: a quote's default template → every funnel of that quote; a version added or deleted → its funnel.
+  const defaultQuoteIds = (change.quoteDefaultTemplates ?? []).map(saved => saved.quoteId);
+  if (defaultQuoteIds.length > 0) {
+    await ask("SELECT id FROM leadgen_funnels WHERE quote_id IN (SELECT value FROM json_each(?))", JSON.stringify(defaultQuoteIds));
+  }
+  for (const version of change.served ?? []) ids.add(version.funnelId);
   return [...ids].sort((a, b) => a - b);
 }
 
@@ -122,6 +160,7 @@ export async function engineSwitchRefusal(
 ): Promise<EngineRefusal | null> {
   const ids = await affectedFunnels(env.DB, change);
   if (ids.length === 0) return null;
+  if ((change.served ?? []).length > 0) return servedVersionsRefusal(env, ids, change);
   const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change]);
   return refuseEngineChange(before!, after!);
 }
@@ -131,6 +170,8 @@ export async function engineSwitchRefusal(
 interface FunnelInputs {
   funnel: LeadgenFunnelRow;
   quote: LeadgenQuoteRow;
+  /** The quote's stored settings areas (getBundleQuote quote_settings_json). */
+  settings: string | null | undefined;
   shared: ResolvedFunnelPage[];
   versions: { variant: LeadgenFunnelVariantRow; own: ResolvedFunnelPage[]; dyn: Record<string, unknown> | undefined }[];
 }
@@ -175,8 +216,51 @@ async function loadFunnel(db: D1Database, funnelId: number): Promise<FunnelInput
         return { variant, own, dyn };
       })),
     ]);
-    return { funnel, quote, shared, versions };
+    return { funnel, quote, settings, shared, versions };
   }, null);
+}
+
+// Slice 3.1e: a version added (fork) or deleted. The page serves the first active version, or each active version
+// during an A/B test (resolver.ts loadFunnelEntryVariants), so the funnel keeps its engine when the engines of its
+// active versions, in order and each once, stay the same: a new arm draws as the funnel does, and a deleted first
+// version's successor draws as it did. A funnel with no active version has no page (404), so it has nothing to keep.
+async function servedVersionsRefusal(
+  env: { DB: D1Database; CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange,
+): Promise<EngineRefusal | null> {
+  const stored = storedReads(env.DB, env.CACHE);
+  const before = new Map<string, Engine[]>();
+  const after = new Map<string, Engine[]>();
+  for (const inputs of await Promise.all(funnelIds.map(id => loadFunnel(env.DB, id)))) {
+    if (inputs === null || inputs.versions.length === 0) continue;
+    const edits = (change.served ?? []).filter(edit => edit.funnelId === inputs.funnel.id);
+    const copies = await Promise.all(edits.flatMap(edit => edit.copyOf === undefined ? [] : [edit.copyOf])
+      .map(id => loadVersion(env.DB, inputs, id)));
+    const served = [...inputs.versions.filter(version => !edits.some(edit => edit.drop === version.variant.id)),
+      ...copies.filter((copy): copy is FunnelInputs["versions"][number] => copy !== null)];
+    // A funnel whose page cannot be built is not served: left out, as versionEngines leaves it out.
+    const engines = await Promise.all([
+      Promise.all(inputs.versions.map(version => decide(inputs, version, {}, stored))),
+      Promise.all(served.map(version => decide(inputs, version, change, stored))),
+    ]).catch(() => null);
+    if (engines === null) continue;
+    before.set(inputs.funnel.public_id, [...new Set(engines[0])]);
+    after.set(inputs.funnel.public_id, [...new Set(engines[1])]);
+  }
+  return refuseEngineChange(before, after);
+}
+
+// Slice 3.1e: one stored version of the funnel with its own pages and version-level dyn, as loadFunnel reads each.
+async function loadVersion(
+  db: D1Database, inputs: FunnelInputs, variantId: number,
+): Promise<FunnelInputs["versions"][number] | null> {
+  const variant = await db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = ? AND funnel_id = ? LIMIT 1")
+    .bind(variantId, inputs.funnel.id).first<LeadgenFunnelVariantRow>();
+  if (variant === null) return null;
+  const [own, { dyn }] = await Promise.all([
+    loadVariantPages(db, variant.id),
+    resolveQuoteDyn(db, inputs.settings, { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id }),
+  ]);
+  return { variant, own, dyn };
 }
 
 // One served version's engine, as serve.ts renderFunnelShell decides it, over the stored inputs with `change` applied.
@@ -185,24 +269,31 @@ async function decide(
 ): Promise<Engine> {
   const funnel = change.funnels?.find(row => row.id === inputs.funnel.id) ?? inputs.funnel;
   const variant = change.variants?.find(row => row.id === version.variant.id) ?? version.variant;
+  const savedShared = change.pages?.find(saved => saved.quoteId === inputs.quote.id);
+  const savedOwn = change.pages?.find(saved => saved.variantId === variant.id);
+  const shared = savedShared ? await stored.pages(savedShared.plan) : inputs.shared;
+  const own = savedOwn ? await stored.pages(savedOwn.plan) : version.own;
   const pages = dedupeSharedFirstPage(
-    [...pagesAfter(inputs.shared, change, null), ...pagesAfter(version.own, change, variant.id)], inputs.shared.length);
+    [...pagesAfter(shared, change, null), ...pagesAfter(own, change, variant.id)], shared.length);
   const themeId = winningThemeId(jsonRecord(funnel.theme_json), jsonRecord(variant.frame_overrides_json));
   const savedTheme = change.themes?.find(theme => theme.id === themeId);
   const themeRecord = themeId === null ? null : savedTheme ? savedTheme.record : await stored.theme(themeId);
-  const templateDefaults = await stored.templateDefaults({ funnel, variant, quote: inputs.quote });
+  const templateDefaults = await stored.templateDefaults({ funnel, variant, quote: inputs.quote }, change);
   const design = getFunnelDesign(variant.funnel_design_id);
   const composition = resolveFrameComposition({
     frame_config_json: funnel.frame_config_json, theme_json: funnel.theme_json,
     frame_overrides_json: variant.frame_overrides_json, saved_template_defaults: templateDefaults,
   }, design, themeRecord);
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  const savedSettings = (change.quoteSettings ?? []).filter(saved => saved.quoteId === inputs.quote.id);
+  const dyn = savedSettings.length === 0 ? version.dyn : (await resolveQuoteDyn(stored.db, settingsAfter(inputs.settings, savedSettings),
+    { quoteId: inputs.quote.id, funnelId: funnel.id, variantId: variant.id })).dyn;
   // The page's public config, built as sections-handlers.ts previewLiveConfig builds it for the engine route.
   const config = buildPublicConfig({
     site_quote: { id: 0, site_id: "preview", quote_id: inputs.quote.id, enabled: 0, slug: null,
       settings_overrides_json: null, created_at: 0, updated_at: 0 },
     quote: inputs.quote, funnel, variant, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
-    assignment: singleControlAssignmentDims(variant), ...(version.dyn !== undefined && { dyn: version.dyn }),
+    assignment: singleControlAssignmentDims(variant), ...(dyn !== undefined && { dyn }),
   }, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
   return decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) });
 }
@@ -225,21 +316,70 @@ function pagesAfter(pages: readonly ResolvedFunnelPage[], change: EngineChange, 
   return out;
 }
 
-// The stored saved-theme records and saved frame-template defaults, read once per guard.
+// The stored saved-theme records, saved frame-template defaults and sections, read once per guard.
 function storedReads(db: D1Database, cache: KVNamespace) {
   const themes = new Map<string, Promise<ThemeRecord | null>>();
   const templates = new Map<string, Promise<EffectiveFrameConfig | null>>();
+  const quoteTemplates = new Map<string, Promise<number | null>>();
+  const sections = new Map<number, Promise<LeadgenSectionRow | null>>();
   return {
+    db,
     theme(id: string) {
       if (!themes.has(id)) themes.set(id, getThemeRecord(cache, id));
       return themes.get(id)!;
     },
-    templateDefaults(resolved: { funnel: LeadgenFunnelRow; variant: LeadgenFunnelVariantRow; quote: LeadgenQuoteRow }) {
+    async templateDefaults(
+      resolved: { funnel: LeadgenFunnelRow; variant: LeadgenFunnelVariantRow; quote: LeadgenQuoteRow }, change: EngineChange,
+    ) {
+      // Slice 3.1e: the quote's default template as saved, for a version and funnel without a template of their own.
+      const savedDefault = change.quoteDefaultTemplates?.find(saved => saved.quoteId === resolved.quote.id);
+      if (savedDefault && (resolved.variant.frame_template_id ?? resolved.funnel.frame_template_id ?? null) === null) {
+        return savedDefault.templateId === null ? null : resolveSavedFrameTemplateDefaultsFor(db,
+          { ...resolved, variant: { ...resolved.variant, frame_template_id: savedDefault.templateId } });
+      }
+      // Slice 3.1d: the template this version draws with (resolveSavedFrameTemplateDefaultsFor's order), as saved.
+      if ((change.templates ?? []).length > 0) {
+        const publicId = resolved.quote.public_id;
+        if (!quoteTemplates.has(publicId)) quoteTemplates.set(publicId, optional(async () => (await db.prepare(
+          "SELECT frame_template_id AS id FROM leadgen_quote_default_template WHERE quote_public_id = ? LIMIT 1",
+        ).bind(publicId).first<{ id: number }>())?.id ?? null, null));
+        const id = resolved.variant.frame_template_id ?? resolved.funnel.frame_template_id ?? await quoteTemplates.get(publicId)!;
+        const saved = change.templates!.find(template => template.id === id);
+        if (saved) return parseSavedFrameTemplateDefaults(saved.frameJson);
+      }
       const key = String(resolved.variant.frame_template_id ?? resolved.funnel.frame_template_id ?? "quote " + resolved.quote.public_id);
       if (!templates.has(key)) templates.set(key, resolveSavedFrameTemplateDefaultsFor(db, resolved));
       return templates.get(key)!;
     },
+    // Slice 3.1d: a saved page plan as pages of the stored sections (only the sections decide the engine).
+    async pages(plan: PagePlan): Promise<ResolvedFunnelPage[]> {
+      const ids = [...new Set(plan.flatMap(page => page.slots.flatMap(slot => slot.candidateSectionIds)))]
+        .filter(id => !sections.has(id));
+      if (ids.length > 0) {
+        const rows = db.prepare("SELECT * FROM leadgen_sections WHERE id IN (SELECT value FROM json_each(?))")
+          .bind(JSON.stringify(ids)).all<LeadgenSectionRow>();
+        for (const id of ids) sections.set(id, rows.then(read => (read.results ?? []).find(row => row.id === id) ?? null));
+      }
+      return Promise.all(plan.map(async (page, p) => ({
+        id: -(3_000_000 + p), public_id: `lgpg_saved_${p}`, position: p, name: null,
+        slots: await Promise.all(page.slots.map(async (slot, s) => ({
+          id: -(3_000_000 + s), position: s, slot_revision: 0, rules: null, ab_allocations: null,
+          candidates: (await Promise.all(slot.candidateSectionIds.map(id => sections.get(id)!)))
+            .flatMap(section => section === null ? [] : [{ variant_section_id: -(3_000_000 + section.id), section }]),
+        }))),
+      })));
+    },
   };
+}
+
+// Slice 3.1d: the quote's stored settings map (area → stored text, as getBundleQuote reads it) with the saved areas.
+function settingsAfter(stored: string | null | undefined, saved: readonly { area: string; json: string | null }[]): string {
+  const areas: Record<string, unknown> = jsonRecord(stored) ?? {};
+  for (const { area, json } of saved) {
+    if (json === null) delete areas[area];
+    else areas[area] = json;
+  }
+  return JSON.stringify(areas);
 }
 
 function jsonRecord(raw: string | null | undefined): Record<string, unknown> | null {

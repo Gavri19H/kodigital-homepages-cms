@@ -22,6 +22,7 @@ import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument } from "./helpers/mini-dom";
 import { addSite, createDb, env as sqliteEnv, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const site = "l11-registration";
 const origin = `https://${site}.example`;
@@ -68,6 +69,7 @@ beforeEach(() => {
   sql.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label) VALUES (?, 51, 'A')").run(variant);
   vi.spyOn(invalidation, "invalidateOnQuoteActivation").mockResolvedValue({ site_id: site, cache_keys_deleted: 0 });
 });
+beforeEach(() => markNewerEngine(sql, 51)); // CR-S2-8: Funnel connections (the connectors area) are a newer-engine feature
 
 afterEach(() => {
   vi.restoreAllMocks();

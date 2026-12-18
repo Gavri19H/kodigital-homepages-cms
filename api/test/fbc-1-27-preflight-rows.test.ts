@@ -12,6 +12,7 @@ import type { Problem } from "../src/public/leadgen/designs/theme";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Quote = Id & { funnels: Array<Id & { variants: Id[] }> };
@@ -71,6 +72,7 @@ describe("L1-27 publish rows through the admin activation routes", () => {
   });
 
   it("lists five warnings without overlap candidates on save, fresh and stored GET, first enable and re-enable", async () => {
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: Flow rules (opened with Back, Show when) and pop-ups are newer-engine features
     const dead = await section("Coverage", [{ type: "TwoButtonYesNo", question_id: "coverage", internal_field: "covered", answer_type: "boolean" }]);
     const back = await section("Previous answers");
     const hidden = await section("Unreachable");
@@ -118,6 +120,7 @@ describe("L1-27 publish rows through the admin activation routes", () => {
   });
 
   it.each([false, true])("blocks only the keyless Checkout, then allows it with both keys (already enabled=%s)", async live => {
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: a Checkout part is a newer-engine feature
     await shared([fixed(await section("Welcome"))]);
     await place(await section("Next screen"));
     if (live) await json("PUT", enable, turnOn);

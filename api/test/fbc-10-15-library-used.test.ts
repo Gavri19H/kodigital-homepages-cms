@@ -4,6 +4,7 @@ import admin from "../src/admin/router";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: (Entity & { variants: Entity[] })[] };
@@ -68,6 +69,7 @@ describe.skipIf(!hasSqlite)("L10-15 Section library Used filter", () => {
     await request("POST", `variants/${live.variant.id}/rules`, {
       rule_type: "eligibility", target_section_id: ruleOnly.id,
     }, 201);
+    await markNewerEngine(db, live.funnel.public_id); // CR-S2-8: the pop-up rule (quote pop-up settings) is a newer-engine feature
     await request("PUT", `dyn/l7/settings?quote=${live.quote.id}`, {
       rules: [{ id: "notice", popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: true }],
     });

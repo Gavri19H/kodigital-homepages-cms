@@ -325,6 +325,10 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     if ((await storedRow(db, id))?.json !== json) return conflict();
   } else {
     if (withheldSamples.size && new TextEncoder().encode(json).byteLength > MAX_SETTINGS_BYTES) return tooLarge();
+    // Slice 3.1d: a save that would switch a funnel's engine is refused.
+    const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: variablesArea.area, json }] });
+    if (refused) return c.json(refused, 409);
     const write = await db.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')

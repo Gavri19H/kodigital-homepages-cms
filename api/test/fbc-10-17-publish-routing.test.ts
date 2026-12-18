@@ -8,6 +8,7 @@ import admin from "../src/admin/router";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Funnel = Entity & { variants: Entity[] };
@@ -298,6 +299,7 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
   });
 
   it("loads ready values, calculations and timers from the open funnel before any preview selection", async () => {
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: saved values (calculations, timers) are newer-engine features
     await request("PUT", "/dyn/l1/variables?quote_id=" + quote.id, {
       v: 1, calcs: [{ id: "c1", label: "Result", tree: { num: 42 } }],
       timers: [{ id: "t1", label: "Time left", start: details.public_id, seconds: 125 }], samples: {},

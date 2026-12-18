@@ -9,6 +9,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import { resolveActivatedFunnelByVariant } from "../src/public/leadgen/resolver";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: (Entity & { variants: Entity[] })[] };
@@ -128,6 +129,7 @@ async function savedUsageCases() {
   const popup = await section("Plan pop-up", "coverage", "popup");
   const entryScreen = await section("Introduction", "introduction");
   const funnel = popupOwner.funnels[0]!;
+  await markNewerEngine(db, funnel.public_id); // CR-S2-8: this funnel places a pop-up section and pop-up rules, newer-engine features
   const control = funnel.variants[0]!;
   await request("PUT", `quotes/${popupOwner.id}/shared-page`, { sections: [{ section_id: entryScreen.id }] });
   const experiment = await request<Entity>("POST", `funnels/${funnel.id}/experiments`, {});

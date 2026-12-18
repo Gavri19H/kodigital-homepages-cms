@@ -5,6 +5,7 @@ import type { CheckModel, CheckNode, CheckScreen } from "../src/admin/leadgen/dy
 import { findUnknownCodes } from "../src/public/leadgen/dynamic/l1/codes";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -32,6 +33,7 @@ beforeEach(async () => {
   quote = await request<Quote>("POST", "/quotes", {
     quote_name: "Variable checks", activity: "quote_funnel", verticals: ["life"],
   }, 201);
+  await markNewerEngine(sqlite, quote.funnels[0]!.public_id); // CR-S2-8: dyn spans, values and timers are newer-engine features
 });
 afterEach(() => sqlite.close());
 

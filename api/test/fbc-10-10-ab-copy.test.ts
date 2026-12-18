@@ -9,6 +9,7 @@ import { leadgenPublicChange } from "../src/edge/leadgen-change";
 import { loadSharedPages, loadVariantPages, resolvePagePlan } from "../src/public/leadgen/resolver";
 import { miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 vi.mock("../src/edge/leadgen-change", () => ({ leadgenPublicChange: vi.fn() }));
 
@@ -89,6 +90,7 @@ describe.skipIf(!hasSqlite)("L10-10 version-scoped section copies and the A/B sp
     const entry = await section("Entry");
     const a = await newFunnel("Home");
     const b = await newFunnel("Car");
+    for (const { funnel } of [a, b]) await markNewerEngine(db, funnel.public_id); // CR-S2-8: the copied section's timing (continue_timing) is a newer-engine feature
     await request("PUT", `variants/${a.variant.id}`, { pages: [fixedPage(source), fixedPage(entry), fixedPage(source)] });
     await request("PUT", `variants/${b.variant.id}`, { pages: [fixedPage(entry), fixedPage(source)] });
     await request("PUT", `quotes/${a.quote.id}/shared-page`, { sections: [{ section_id: entry.id }] });

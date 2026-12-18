@@ -4093,7 +4093,13 @@ export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immut
 // has no live page to keep, so it edits as a dyn-engine funnel. The editor hides the settings only the dyn engine
 // draws on a classic funnel.
 export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> {
-  const result = await resolveSectionPreviewFrame(db, { funnel_public_id: funnelPublicId }, null, cache);
+  // Slice 3.1e: decided over the version the page serves (resolver.ts getControlVariantForFunnel), so that version's
+  // own theme_id, frame_template_id and design count as they do on the page.
+  const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId)
+    .first<{ id: number }>();
+  const served = funnel === null ? null : await getControlVariantForFunnel(db, funnel.id);
+  const result = await resolveSectionPreviewFrame(db,
+    { funnel_public_id: funnelPublicId, ...(served !== null && { variant_public_id: served.public_id }) }, null, cache);
   if (result.kind !== "ok") return null;
   const frame = result.frame;
   if (!frame.liveConfig) return true;

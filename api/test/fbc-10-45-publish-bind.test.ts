@@ -15,6 +15,7 @@ import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 const original = { other: { labels: ["  keep  "], enabled: false }, ga4_measurement_id: "G-OLD" };
@@ -278,6 +279,7 @@ it("ships all Publish uses and the selected pop-up row's two catalogue choices t
     section_name: "Offer", headline_text: "Offer", activity: "quote_funnel", vertical: "health", status: "active",
     display_mode: "popup", content_json: { components: [{ type: "TextBlock", question_id: "text", props: { text: "Offer" } }] },
   }, 201);
+  await markNewerEngine(db); // CR-S2-8: pop-up rules (quote pop-up settings) are a newer-engine feature; the quote's one funnel is the only one
   const path = "/dyn/l7/settings?quote=" + quote.id;
   const base = { popup: popup.public_id, trigger: { kind: "leave" } };
   const rules = [{ ...base, id: "other", if_another_open: "open_top" }, { ...base, id: "selected", if_another_open: "replace" }];

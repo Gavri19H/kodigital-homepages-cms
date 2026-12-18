@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const base = "/api/admin/leadgen";
 const site = "noop-site";
@@ -96,6 +97,7 @@ describe.skipIf(!hasSqlite)("INT-F10 — a no-op save never creates a quote-area
 
   it("a real edit still saves, and saving it again unchanged writes nothing more", async () => {
     const quote = await classicFunnel(db);
+    await markNewerEngine(db); // CR-S2-8 (S0 X24): the Flow save is a newer-engine feature
     await request(db, "PUT", "/dyn/l12/flow?quote_id=" + quote.id, { v: 1, codes: true });
     const saved = areaRows(db);
     expect(saved).toEqual([{ quote_id: quote.id, area: "flow", json: JSON.stringify({ v: 1, codes: true }) }]);

@@ -27,6 +27,7 @@ import { getThemeRecord } from "../src/public/leadgen/designs/theme-store";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { fieldTag } from "../src/public/leadgen/dynamic/r6-p16/connector-field";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 
 // Every usesDynamic call made from another module is recorded with its caller (function @ file) and its answer.
@@ -742,6 +743,309 @@ describe("save paths", () => {
     ["place section (an older-engine section)", () => accepted(() => adminCall("POST", "/funnels/" + older.publicId + "/place-section",
       { section_id: firstScreen(older).public_id, page: "new", as: "copy" }))],
   ];
+
+  // Slice 3.1d (S0 X19: every save path): version PUT (board pages, version theme, version template), the quote-level
+  // dyn routes, a saved template's PATCH and the shared page PUT.
+  const quoteOf = (f: Funnel) => db.prepare(
+    "SELECT q.* FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE f.id = ?").get(f.id) as Row;
+  const NEWER_SECTION = { dyn: { reveal: { reveal: "one_by_one" } } };
+  // The version's board pages as the board sends them back (each slot fixed, by section public id). The seed turns foreign
+  // keys off; a board save replaces the version's placements through their ON DELETE CASCADE, as D1 does.
+  function boardPages(version: Row): Row[] {
+    (db.exec as (sql: string) => void)("PRAGMA foreign_keys = ON");
+    const pages = db.prepare("SELECT * FROM leadgen_funnel_pages WHERE variant_id = ? ORDER BY position, id").all(version.id) as Row[];
+    expect(pages.length).toBeGreaterThan(0);
+    return pages.map(page => ({ page_id: page.public_id, name: page.name, slots: (db.prepare(
+      "SELECT * FROM leadgen_funnel_page_slots WHERE page_id = ? ORDER BY position, id").all(page.id) as Row[]).map(slot => {
+      const candidates = db.prepare(`SELECT s.public_id FROM leadgen_funnel_variant_sections fvs
+        JOIN leadgen_sections s ON s.id = fvs.section_id WHERE fvs.slot_id = ? ORDER BY fvs.id`).all(slot.id) as Row[];
+      expect([slot.rules_json, slot.ab_allocations_json, candidates.length]).toEqual([null, null, 1]);
+      return { kind: "fixed", section_id: candidates[0]!.public_id };
+    }) }));
+  }
+  // The quote's settings areas are not in ROWS: a refused quote-level save also stores none of them.
+  const quoteSettings = () => JSON.stringify(db.prepare("SELECT * FROM leadgen_dyn_quote_settings ORDER BY rowid").all());
+  async function refusedQuote(f: Funnel, from: "older" | "newer", save: () => Promise<{ status: number; json: Row }>) {
+    const rows = quoteSettings();
+    const problems = await refused(f, from, save);
+    return quoteSettings() === rows ? problems : [...problems, "stored quote settings changed"];
+  }
+  const storeQuoteArea = (f: Funnel, area: string, json: unknown) => db.prepare(
+    "INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)").run(quoteOf(f).id, area, JSON.stringify(json));
+  const dynCall = (method: string, path: string, data: unknown) => adminCall(method, "/dyn/" + path, data);
+  // A saved copy of the first template, drawn by the older funnel (its own frame without progress, so the template's shows).
+  function plainTemplate(): Row {
+    frameWithoutProgress(older);
+    const base = db.prepare("SELECT frame_json FROM leadgen_frame_templates ORDER BY id LIMIT 1").get() as Row;
+    db.prepare("INSERT INTO leadgen_frame_templates (public_id, name, frame_json) VALUES (?, ?, ?)")
+      .run("lgft_I2PLAINTEMPLATE0000000000", "I2 plain", base.frame_json);
+    const template = db.prepare("SELECT * FROM leadgen_frame_templates WHERE public_id = ?").get("lgft_I2PLAINTEMPLATE0000000000") as Row;
+    setRow("leadgen_funnels", older.id, "frame_template_id", template.id);
+    setRow("leadgen_funnel_variants", versionOf(older).id, "frame_template_id", null);
+    return template;
+  }
+  // The visitor page's engine alone, for a version's own theme or template: the admin engine route does not read a
+  // version's theme_id or frame_template_id (sections-handlers.ts funnelRunsDynEngine), so its answer differs before any save.
+  async function pageEngine(f: Funnel): Promise<string> {
+    for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+    const html = await (await leadgenPublicRouter.request(f.url, {}, environment)).text();
+    return html.includes(`src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`) ? "newer" : "older";
+  }
+  // Slice 3.1e: the engine route now decides over the served version's own theme_id and frame_template_id, as the page
+  // does (funnelRunsDynEngine), so refusedOnPage checks it beside the page.
+  async function routeEngine(f: Funnel): Promise<string> {
+    for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+    return (await adminCall("GET", "/funnels/" + f.publicId + "/engine")).json.dyn_engine ? "newer" : "older";
+  }
+  async function refusedOnPage(f: Funnel, from: "older" | "newer", save: () => Promise<{ status: number; json: Row }>) {
+    const problems: string[] = [];
+    const before = await pageEngine(f);
+    if (before !== from) problems.push(`set-up: page is ${before}, not ${from}`);
+    const routeBefore = await routeEngine(f);
+    if (routeBefore !== before) problems.push(`set-up: route is ${routeBefore}, page is ${before}`);
+    const rows = storedRows();
+    const reply = await save();
+    if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409`);
+    else if (!(reply.json.funnels as string[]).includes(f.publicId)) problems.push(`409 does not name ${f.publicId}`);
+    if (storedRows() !== rows) problems.push("stored rows changed");
+    const after = await pageEngine(f);
+    if (after !== before) problems.push(`page: ${before} -> ${after}`);
+    const routeAfter = await routeEngine(f);
+    if (routeAfter !== routeBefore) problems.push(`route: ${routeBefore} -> ${routeAfter}`);
+    return problems;
+  }
+  const sharedPut = (f: Funnel, sections: string[]) => adminCall("PUT", "/quotes/" + quoteOf(f).public_id + "/shared-page",
+    { sections: sections.map((section_id, position) => ({ section_id, position })) });
+
+  flips.push(
+    ["version PUT (board pages)", "older -> newer (a page with a newer-engine section)", async () => {
+      const section = await librarySection(NEWER_SECTION);
+      const version = versionOf(older);
+      return refused(older, "older", () => adminCall("PUT", "/variants/" + version.public_id,
+        { pages: [...boardPages(version), { name: null, slots: [{ kind: "fixed", section_id: section }] }] }));
+    }],
+    ["version PUT (version theme)", "newer -> older (its saved theme with dyn groups taken off)", async () => {
+      const version = versionOf(older);
+      setRow("leadgen_funnel_variants", version.id, "frame_overrides_json", JSON.stringify({ theme_id: DYN_THEME }));
+      return refusedOnPage(older, "newer", () => adminCall("PUT", "/variants/" + version.public_id, { frame_overrides_json: null }));
+    }],
+    ["version PUT (version template)", "older -> newer (a template with a lane progress style)", async () => {
+      frameWithoutProgress(older);
+      const template = laneTemplate();
+      return refused(older, "older", () => adminCall("PUT", "/variants/" + versionOf(older).public_id, { frame_template_id: template }));
+    }],
+    ["version PUT (version template)", "newer -> older (its lane template taken off)", async () => {
+      frameWithoutProgress(older);
+      const version = versionOf(older);
+      setRow("leadgen_funnel_variants", version.id, "frame_template_id", laneTemplate());
+      return refusedOnPage(older, "newer", () => adminCall("PUT", "/variants/" + version.public_id, { frame_template_id: null }));
+    }],
+    ["quote Flow PUT (dyn l12)", "older -> newer (the quote's first Flow setting)", () => refusedQuote(older, "older", () =>
+      dynCall("PUT", "l12/flow?quote_id=" + quoteOf(older).public_id, { v: 1, remember: { days: 30 } }))],
+    ["quote pop-ups PUT (dyn l7)", "newer -> older (the quote's pop-up settings removed)", async () => {
+      storeQuoteArea(older, "popups", { rules: [], note: "stored by an older editor" });
+      return refusedQuote(older, "newer", () => dynCall("PUT", "l7/settings?quote=" + quoteOf(older).public_id, { rules: [] }));
+    }],
+    ["quote part looks PUT (dyn r6-m02)", "older -> newer (the quote's first funnel look)", () => refusedQuote(older, "older", () =>
+      dynCall("PUT", "r6-m02/part-looks?quote=" + quoteOf(older).public_id,
+        { entry: "part-create-account", look: { "dyn.create_account.labels": "above" } }))],
+    ["quote variables PUT (dyn l1)", "older -> newer (the quote's first timer)", () => refusedQuote(older, "older", () =>
+      dynCall("PUT", "l1/variables?quote_id=" + quoteOf(older).public_id, { v: 1, calcs: [], samples: {},
+        timers: [{ id: "t10", label: "I2 countdown", start: firstScreen(older).public_id, seconds: 10 }] }))],
+    ["quote progress PUT (dyn l6)", "older -> newer (the quote's first progress counter)", () => refusedQuote(older, "older", () =>
+      dynCall("PUT", "l6/progress?quote=" + quoteOf(older).public_id,
+        { counter: { place: "header", format: "number", total: 12, start_offset: 0, hide_on: [] } }))],
+    ["quote connectors PUT (dyn l11)", "older -> newer (the quote's first connection)", () => refusedQuote(older, "older", () =>
+      dynCall("PUT", "l11/quotes/" + quoteOf(older).public_id + "/connectors", { v: 1, connectors: [{ name: "I2 partner",
+        id: "00000000-0000-4000-8000-000000000012", kind: "web", web: { method: "POST", url: "https://partner.example/events", body: "json", headers: [] } }],
+        plan: [{ moment: "screen_seen", cells: [{ key: "00000000-0000-4000-8000-000000000013",
+          connector_id: "00000000-0000-4000-8000-000000000012", event: "arrival", rules: {}, fields: [] }] }] }))],
+    ["quote Flow field PATCH (dyn r6-p14)", "older -> newer (the quote's first Flow setting)", () => refusedQuote(older, "older", () =>
+      dynCall("PATCH", "r6-p14/flow?quote_id=" + quoteOf(older).id + "&section=" + firstScreen(older).public_id,
+        { report_name: { before: null, after: "I2 report" } }))],
+    ["frame template PATCH", "older -> newer (its template gets a lane progress style)", async () => {
+      const template = plainTemplate();
+      return refused(older, "older", () => adminCall("PATCH", "/frame-template-records/" + template.id,
+        { frame_json: { ...parse(template.frame_json), progress: { style: "dyn_sections" } } }));
+    }],
+    ["shared page PUT", "older -> newer (a newer-engine section on the shared first page)", async () => {
+      const section = await librarySection(NEWER_SECTION);
+      return refused(older, "older", () => sharedPut(older, [section]));
+    }],
+  );
+  ordinary.push(
+    ["version PUT (lander headline)", () => accepted(() =>
+      adminCall("PUT", "/variants/" + versionOf(older).public_id, { lander_headline: "I2 lander" }))],
+    ["version PUT (board pages with an older-engine page)", async () => {
+      const section = await librarySection({});
+      const version = versionOf(older);
+      return accepted(() => adminCall("PUT", "/variants/" + version.public_id,
+        { pages: [...boardPages(version), { name: null, slots: [{ kind: "fixed", section_id: section }] }] }));
+    }],
+    ["quote Flow PUT (dyn l12) on a quote whose funnels already draw with the newer engine", () => {
+      storeQuoteArea(older, "flow", { v: 1, remember: { days: 7 } });
+      return accepted(() => dynCall("PUT", "l12/flow?quote_id=" + quoteOf(older).public_id, { v: 1, remember: { days: 30 } }));
+    }],
+    ["frame template PATCH (name, and a frame change that keeps a built-in progress style)", async () => {
+      const template = plainTemplate();
+      const frame = parse(template.frame_json);
+      return accepted(() => adminCall("PATCH", "/frame-template-records/" + template.id,
+        { name: "I2 renamed", frame_json: { ...frame, progress: { ...frame.progress, show_label: false } } }));
+    }],
+    ["shared page PUT (an older-engine section)", async () => accepted(async () => sharedPut(older, [await librarySection({})]))],
+  );
+
+  // Slice 3.1e (S0 X19, continues 3.1d): shared page POST and DELETE, the quote's default template (quote PATCH), version
+  // fork and delete; and the r6-p16 connector field PATCH, left unguarded (it edits one field of a stored connection).
+  // The quote's shared first page in the stored rows, replaced by one holding `sectionIds` (none: no shared page).
+  function storeSharedPage(f: Funnel, sectionIds: number[]) {
+    const quote = quoteOf(f);
+    db.prepare("DELETE FROM leadgen_funnel_page_slots WHERE page_id IN (SELECT id FROM leadgen_funnel_pages WHERE quote_id = ?)").run(quote.id);
+    db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ?").run(quote.id);
+    db.prepare("DELETE FROM leadgen_funnel_pages WHERE quote_id = ?").run(quote.id);
+    if (sectionIds.length === 0) return;
+    const publicId = "lgpg_" + "2E5HARED".padEnd(26, "0");
+    db.prepare("INSERT INTO leadgen_funnel_pages (public_id, quote_id, position, name) VALUES (?, ?, 0, NULL)").run(publicId, quote.id);
+    const page = db.prepare("SELECT id FROM leadgen_funnel_pages WHERE public_id = ?").get(publicId) as Row;
+    sectionIds.forEach((id, position) => db.prepare(
+      "INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position, page_id) VALUES (?, ?, ?, ?)").run(quote.id, id, position, page.id));
+  }
+  const sharedUrl = (f: Funnel) => "/quotes/" + quoteOf(f).public_id + "/shared-page";
+  // The funnel drawn with its quote's default template: no template of its own or its versions', its own frame without
+  // progress settings (so the template's show), and no default stored yet.
+  function drawnWithQuoteDefault(f: Funnel) {
+    frameWithoutProgress(f);
+    setRow("leadgen_funnels", f.id, "frame_template_id", null);
+    db.prepare("UPDATE leadgen_funnel_variants SET frame_template_id = NULL WHERE funnel_id = ?").run(f.id);
+    db.prepare("DELETE FROM leadgen_quote_default_template WHERE quote_public_id = ?").run(quoteOf(f).public_id);
+  }
+  const quoteDefaults = () => JSON.stringify(db.prepare("SELECT * FROM leadgen_quote_default_template ORDER BY rowid").all());
+  const firstTemplate = () => (db.prepare("SELECT id FROM leadgen_frame_templates ORDER BY id LIMIT 1").get() as Row).id as number;
+  // A stored copy of the funnel's served version (its sections as plain placements) with its own label and status, and
+  // the saved theme `themeId` as its own (null: the served version's overrides as they are).
+  function versionCopy(f: Funnel, tag: string, label: string, status: string, themeId: string | null): Row {
+    const version = versionOf(f);
+    const columns = (db.prepare("PRAGMA table_info(leadgen_funnel_variants)").all() as Row[]).map(column => column.name as string)
+      .filter(name => !["id", "public_id", "variant_label", "status", "frame_overrides_json"].includes(name)).join(", ");
+    const publicId = "lgn_" + tag.padEnd(26, "0");
+    const overrides = themeId === null ? version.frame_overrides_json
+      : JSON.stringify({ ...parse(version.frame_overrides_json), theme_id: themeId });
+    db.prepare(`INSERT INTO leadgen_funnel_variants (public_id, variant_label, status, frame_overrides_json, ${columns})
+      SELECT ?, ?, ?, ?, ${columns} FROM leadgen_funnel_variants WHERE id = ?`).run(publicId, label, status, overrides, version.id);
+    const copy = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ?").get(publicId) as Row;
+    db.prepare(`INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position)
+      SELECT ?, section_id, ROW_NUMBER() OVER (ORDER BY page_id, slot_id, id) - 1 FROM leadgen_funnel_variant_sections
+      WHERE variant_id = ?`).run(copy.id, version.id);
+    return copy;
+  }
+  // A running A/B test on the funnel: every active version is an arm a visitor may be given.
+  const runningTest = (f: Funnel) => db.prepare(`INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, revision,
+    status, started_at) VALUES (?, ?, 'I2 test', 1, 'running', 0)`).run("lgx_" + "2ETE5T".padEnd(26, "0"), f.id);
+  // Each active version's own page (pinned by the edge's x-cms-variant header), as "label engine".
+  async function armEngines(f: Funnel): Promise<string> {
+    const arms = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label, id")
+      .all(f.id) as Row[];
+    const out: string[] = [];
+    for (const arm of arms) {
+      for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+      const html = await (await leadgenPublicRouter.request(f.url, { headers: { "x-cms-variant": "lg:" + arm.public_id } },
+        environment)).text();
+      out.push(arm.variant_label + " " + (html.includes(`src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`) ? "newer" : "older"));
+    }
+    return out.join(", ");
+  }
+  async function refusedArms(f: Funnel, from: "older" | "newer", save: () => Promise<{ status: number; json: Row }>) {
+    const arms = await armEngines(f);
+    const problems = await refused(f, from, save);
+    const after = await armEngines(f);
+    return after === arms ? problems : [...problems, `arms: ${arms} -> ${after}`];
+  }
+  async function refusedDefault(f: Funnel, from: "older" | "newer", save: () => Promise<{ status: number; json: Row }>) {
+    const rows = quoteDefaults();
+    const problems = await refused(f, from, save);
+    return quoteDefaults() === rows ? problems : [...problems, "stored default template changed"];
+  }
+  // A stored Amplitude connection on the funnel's quote (its plan: none, or one cell); r6-p16 edits one field of it.
+  const CONNECTOR = { id: "00000000-0000-4000-8000-000000000016", name: "I2 Amplitude", kind: "web", preset: "amplitude",
+    web: { method: "POST", url: "https://api2.amplitude.com/2/httpapi", body: "json", headers: [] } };
+  const storeConnection = (f: Funnel, plan: Row[]) => db.prepare(
+    "INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)")
+    .run(quoteOf(f).id, JSON.stringify({ v: 1, connectors: [CONNECTOR], plan }));
+  async function connectorField(f: Funnel, field: Row): Promise<{ status: number; json: Row }> {
+    const { ctx, promises } = ctxCapture();
+    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+    const response = await admin.request("/api/admin/leadgen/dyn/r6-p16/quotes/" + quoteOf(f).public_id + "/connectors/" + CONNECTOR.id, {
+      method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": await fieldTag(undefined) }, body: JSON.stringify(field),
+    }, environment, ctx);
+    await Promise.all(promises);
+    return { status: response.status, json: response.status === 204 ? {} : await response.json() as Row };
+  }
+
+  flips.push(
+    ["shared page POST", "older -> newer (a new shared first page with a newer-engine section)", async () => {
+      const section = await librarySection(NEWER_SECTION);
+      storeSharedPage(older, []);
+      return refused(older, "older", () => adminCall("POST", sharedUrl(older), { sections: [{ section_id: section, position: 0 }] }));
+    }],
+    ["shared page DELETE", "newer -> older (the shared first page held the newer-engine section)", async () => {
+      storeSharedPage(older, [sectionRow(await librarySection(NEWER_SECTION)).id]);
+      return refused(older, "newer", () => adminCall("DELETE", sharedUrl(older)));
+    }],
+    ["quote default template PATCH", "older -> newer (a default template with a lane progress style)", async () => {
+      drawnWithQuoteDefault(older);
+      const template = laneTemplate();
+      return refusedDefault(older, "older", () => adminCall("PATCH", "/quotes/" + quoteOf(older).public_id, { default_template_id: template }));
+    }],
+    ["version fork", "older -> newer (a new A/B arm copied from a stored version drawn with the newer engine)", async () => {
+      const source = versionCopy(older, "2EF0RK", "Y", "archived", DYN_THEME);
+      runningTest(older);
+      return refusedArms(older, "older", () => adminCall("POST", "/variants/" + source.public_id + "/fork", {}));
+    }],
+    ["version DELETE", "older -> newer (the served first version deleted, the next active one drawn with the newer engine)", async () => {
+      versionCopy(older, "2EDE1", "ZZ", "active", DYN_THEME);
+      return refused(older, "older", () => adminCall("DELETE", "/variants/" + versionOf(older).public_id));
+    }],
+  );
+  ordinary.push(
+    ["shared page POST (an older-engine section)", () => {
+      storeSharedPage(older, []);
+      return accepted(async () => adminCall("POST", sharedUrl(older), { sections: [{ section_id: await librarySection({}), position: 0 }] }));
+    }],
+    ["shared page DELETE (it held an older-engine section)", async () => {
+      storeSharedPage(older, [sectionRow(await librarySection({})).id]);
+      return accepted(() => adminCall("DELETE", sharedUrl(older)));
+    }],
+    ["quote default template PATCH (a default template with a built-in progress style, then none)", async () => {
+      drawnWithQuoteDefault(older);
+      return [...await accepted(() => adminCall("PATCH", "/quotes/" + quoteOf(older).public_id, { default_template_id: firstTemplate() })),
+        ...await accepted(() => adminCall("PATCH", "/quotes/" + quoteOf(older).public_id, { default_template_id: null }))];
+    }],
+    ["version fork (a new A/B arm copied from the version it runs beside)", () => {
+      runningTest(older);
+      return accepted(() => adminCall("POST", "/variants/" + versionOf(older).public_id + "/fork", {}));
+    }],
+    ["version DELETE (the served first version deleted, the next active one drawn with the older engine)", () => {
+      versionCopy(older, "2EDE1", "ZZ", "active", null);
+      return accepted(() => adminCall("DELETE", "/variants/" + versionOf(older).public_id));
+    }],
+    // S0 OK 2026-12-18: unguarded. The page's public plan never carries these two fields (l11 project.ts), so the engine
+    // answer is the same before and after on a funnel drawn with either engine.
+    ["quote connector field PATCH (dyn r6-p16, unguarded) on the older and the newer funnel", async () => {
+      const problems: string[] = [];
+      const cell = { moment: "screen_seen", cells: [{ key: "00000000-0000-4000-8000-000000000017", connector_id: CONNECTOR.id,
+        event: "arrival", rules: {}, fields: [] }] };
+      for (const [f, kind, plan] of [[older, "older", []], [newer, "newer", [cell]]] as const) {
+        storeConnection(f, [...plan]);
+        const engine = await engineOf(f);
+        if (engine !== kind) problems.push(`set-up: ${f.kind} funnel is ${engine}`);
+        problems.push(...await accepted(() => connectorField(f, { test_address_pattern: "@i2.test" })));
+        const stored = parse((db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'")
+          .get(quoteOf(f).id) as Row).json);
+        if (stored.connectors[0].web.test_address_pattern !== "@i2.test") problems.push(`${f.kind}: the field was not stored`);
+      }
+      return problems;
+    }],
+  );
 
   beforeAll(async () => {
     vi.stubGlobal("fetch", () => { throw new Error("No external requests"); });

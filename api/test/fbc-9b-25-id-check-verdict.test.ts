@@ -8,6 +8,7 @@ import { clearPlanCache } from "../src/public/leadgen/dynamic/l10/server/plans";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const offers = "/dyn/l8/offers";
 const stripe = "https://stripe.ids.test";
@@ -301,6 +302,7 @@ async function placeCheckouts(quote: Quote, sources: Array<{ offer: string } | {
         type: "Checkout", question_id: "pay_" + i, props: { source },
       })) }, { type: "ContinueButton", question_id: "next" },
     ] } });
+  await markNewerEngine(db); // CR-S2-8: Checkout parts are a newer-engine feature
   await api("PUT", "/variants/" + quote.funnels[0]!.variants[0]!.public_id,
     { pages: [{ slots: [{ kind: "fixed", section_id: section.public_id }] }] });
   return section;

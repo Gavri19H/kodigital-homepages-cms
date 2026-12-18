@@ -14,6 +14,7 @@ import { __resetDynamicRegistryForTests, dynReadyVariables, registerDynamicLanes
 import { loadVariantPages, sectionsFromPages } from "../src/public/leadgen/resolver";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 
 // W2-H (B/R4 B4-wf gaps, Flow quote 17): walk-fit kept stored Flow rows of the 7 screens taken off the
@@ -49,6 +50,7 @@ describe("W2-H: Flow rows of screens taken off the board", () => {
   // WF 20 (smartwatch, Yes/No) -> WF 21 (which watch) stay on the board; WF 07 and WF 08 are taken off it.
   async function walkFit() {
     const quote = await request<Quote>("POST", "/quotes", { quote_name: "Walk-fit", activity: "quote_funnel", verticals: ["life"] }, 201);
+    await markNewerEngine(sqlite); // CR-S2-8: Flow screen settings (Back, Show when) are a newer-engine feature; the quote's one funnel is the only one
     const made: Record<string, Entity> = {};
     for (const name of ["wf20", "wf21", "wf07", "wf08"]) {
       made[name] = await request<Entity>("POST", "/sections", {

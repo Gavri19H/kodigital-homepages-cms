@@ -7,6 +7,7 @@ import admin from "../src/admin/router";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const recentKey = "lg-studio-recent-parts";
@@ -156,6 +157,7 @@ describe("C27 · pop-up sections are added only through Funnel tools › Pop-ups
 
   it("follows a library pick into Funnel tools and writes only the rule the operator saves", async () => {
     const f = await fixture();
+    await markNewerEngine(db); // CR-S2-8: a pop-up rule (quote pop-up settings) is a newer-engine feature; the fixture's one funnel is the only one
     const ui = mount(f);
     await ui.open();
     ui.get('[data-library-kind="popup"]').click();

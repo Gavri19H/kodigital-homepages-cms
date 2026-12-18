@@ -26,6 +26,7 @@ beforeEach(async () => {
   quote = await request<Quote>("POST", "/quotes", {
     quote_name: "Unknown value checks", activity: "quote_funnel", verticals: ["life"],
   }, 201);
+  await markNewerEngine(db, quote.funnels[0]!.public_id); // CR-S2-8: saved values, spans, Flow fields and pop-up rules are newer-engine features
 });
 afterEach(() => db.close());
 

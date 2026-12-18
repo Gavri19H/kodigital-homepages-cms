@@ -14,6 +14,7 @@ import { __resetDynamicRegistryForTests, dynReadyVariables, registerDynamicLanes
 import { loadVariantPages, sectionsFromPages } from "../src/public/leadgen/resolver";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const screens: L12Settings["screens"] = [
   { section: "lgs_paywall", back: "lgs_results", report_name: "paywall" },
@@ -111,6 +112,7 @@ describe("Flow screen settings: saving and quote copies", () => {
 
   it("saves screens of this quote and refuses a screen or Back screen from elsewhere", async () => {
     const { quote, results, paywall, payment } = await quoteWithScreens();
+    await markNewerEngine(sqlite); // CR-S2-8: Flow screen settings are a newer-engine feature; the quote's one funnel is the only one
     const settings: L12Settings = { v: 1, screens: [
       { section: paywall.public_id, back: results.public_id, report_name: "paywall" },
       { section: payment.public_id, report_name: "payment" },

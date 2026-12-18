@@ -68,6 +68,10 @@ export async function patchRegistrationFlow(c: Context<{ Bindings: Env }>): Prom
     }
     const json = JSON.stringify(settings);
     if (new TextEncoder().encode(json).length > 65536) return c.json({ error: "Flow settings exceed 64 KB." }, 413);
+    // Slice 3.1d: a save that would switch a funnel's engine is refused.
+    const { engineSwitchRefusal } = await import("../../look/engine-guard");
+    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId, area: "flow", json }] });
+    if (refused) return c.json(refused, 409);
     const result = stored
       ? await db.prepare("UPDATE leadgen_dyn_quote_settings SET json=?, updated_at=CURRENT_TIMESTAMP WHERE quote_id=? AND area='flow' AND json=?")
         .bind(json, quoteId, stored.json).run()

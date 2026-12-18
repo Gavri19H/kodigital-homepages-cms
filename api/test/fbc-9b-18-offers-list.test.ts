@@ -3,6 +3,7 @@ import admin from "../src/admin/router";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const root = "/admin/leadgen";
 const list = root + "/offers";
@@ -175,6 +176,7 @@ it("deduplicates variant, nested Plan cards and shared Checkout uses and ignores
   const shared = await createQuote("Shared plans", "Control");
   const second = await save<Funnel>("POST", "/quotes/" + shared.public_id + "/funnels", { funnel_name: "Second path" });
   const other = await createProduct("Unplaced");
+  await markNewerEngine(db); // CR-S2-8: Checkout parts are a newer-engine feature
   async function section(name: string, source: { offer: string } | { auction: string }) {
     return save("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
       content_json: { components: [{ type: "Stack", question_id: "group", children: [

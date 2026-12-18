@@ -7,6 +7,7 @@ import type { PopupsSettings } from "../src/public/leadgen/dynamic/l7/popups-mod
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 type Section = LibraryRow & { id: number };
@@ -138,6 +139,7 @@ describe("L2-08 · page and pop-up sections in From the library", () => {
 
   it("opens the stored rule's section in a new tab without a screen drag, fetch, or page change", async () => {
     const { page, quote, listed } = await fixture();
+    await markNewerEngine(db); // CR-S2-8: a stored pop-up rule (quote pop-up settings) is a newer-engine feature; the fixture's one funnel is the only one
     const settings = "/dyn/l7/settings?quote=" + quote.public_id;
     await request("PUT", settings, { rules: [{
       id: "authored-exit", popup: listed.section_public_id, trigger: { kind: "leave" }, where: [page.public_id], once: true,

@@ -3,6 +3,7 @@ import { popupsCloneStep } from "../src/public/leadgen/dynamic/l7/clone";
 import type { PopupRule } from "../src/public/leadgen/dynamic/l7/popups-model";
 import { loadVariantPages, sectionsFromPages } from "../src/public/leadgen/resolver";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Quote = { id: number; public_id: string; funnels: { variants: { id: number }[] }[] };
 const first = "lgs_screen";
@@ -55,6 +56,7 @@ async function sourceQuote(json = originalJson) {
   const quote = await request<Quote>("POST", "/quotes", {
     quote_name: "Original", activity: "quote_funnel", verticals: ["life"],
   }, 201);
+  await markNewerEngine(sqlite); // CR-S2-8: pop-up screens and pop-up rules are newer-engine features; the quote's one funnel is the only one
   const ids = [await section(first), await section(popup, "popup"), await section(next)];
   await request("PUT", `/variants/${quote.funnels[0]!.variants[0]!.id}`, {
     pages: ids.map(section_id => ({ slots: [{ kind: "fixed", section_id }] })),
