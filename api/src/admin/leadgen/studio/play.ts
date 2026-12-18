@@ -730,7 +730,9 @@ export const module: StudioModule = {
       }
       simulate(false);
     });
-    function assemble(units, quote, openPopup, answers, others, before, headerPreview) {
+    // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
+    // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
+    function assemble(units, quote, openPopup, answers, others, before, headerPreview, dyn_engine) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:0;overflow-wrap:anywhere}';
@@ -825,7 +827,7 @@ export const module: StudioModule = {
         first.config.dyn = { quote: quote };
         if (quote.variables) ['l1', 'l1-calc'].forEach(addPack);
         if (quote.popups) ['l7', 'l7-triggers'].forEach(addPack);
-        if (!dynamicEngine) {
+        if (!dynamicEngine && dyn_engine === true) {
           dynamicEngine = doc.createElement('script');
           dynamicEngine.setAttribute('data-lg-dyn-engine', '');
           dynamicEngine.textContent = ${jsonForScriptTag(inlineSource(LG_DYN_ENGINE_JS))};
@@ -1100,7 +1102,7 @@ export const module: StudioModule = {
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_header && reply.preview);
+                  reply.play_header && reply.preview, reply.dyn_engine);
               });
             });
           });

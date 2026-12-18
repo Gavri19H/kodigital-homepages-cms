@@ -6093,6 +6093,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
 // Advance the baked step-1 frame progress markup to `step` (§13.4 "correct
@@ -6329,6 +6330,7 @@ export function renderComposedVariantPreview(
       section_count: input.sections.length,
       config,
       ...(frameLayout ? { playFrame: true } : {}),
+      ...(dynamicPage ? { dynEngine: true } : {}),
     };
   }
 
@@ -6748,6 +6750,8 @@ async function composedVariantPreviewResponse(
     const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
       background === "role" && background_role ? [{ section, background, background_role }] : []);
     if (backgrounds?.length) payload.play_backgrounds = backgrounds;
+    // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
+    payload.dyn_engine = preview.dynEngine === true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
