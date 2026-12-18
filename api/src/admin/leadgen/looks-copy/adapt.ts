@@ -86,7 +86,7 @@ export const TABLE: {
     // progress_label (picked = the active step); weight has no key (X35: the script keeps 700/500)
     "progress label": {
       "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row",
-      "text.colour": "progress_label", "state.picked.text": "progress_label", "text.size": "progress_label", "text.case": "progress_label", "text.letter-spacing": "progress_label",
+      "text.colour": "progress_label", "state.picked.text": "progress_label", "text.size": "progress_label", "text.case": "progress_label", "text.letter-spacing": "progress_label", "text.line-height": "progress_label", // X46
     }, "header row": "header_row", "header text": "header_row",
     "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar",
   },
