@@ -76,6 +76,7 @@
 //  75. (answer cards r4, B5') Leave pictures unpaired when the whole list sits lower on one page -> test 30 red.
 //  76. (answer cards r4, B6) Store a slide measured in 0 ms (a jump) as an entrance -> test 30 red.
 //  77. (answer cards r4, B6) Store a slide the whole list shares (a block shift) as an entrance -> test 30 red.
+//  78. (answer cards r4, B5') Pair left-over pictures by total count instead of kind by kind -> test 30 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -971,6 +972,13 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       .map((r) => ({ ...r, anc: r.anc + " data-component-type=ImageCardAnswerGrid" }));
     const sizes = observePair({ n: "c01", key: "k", inv: inv(pics(150, false)) }, { n: "c01", key: "k", inv: inv(pics(260, true)) }, 390).filter((x) => /^picture\.(size|only)/.test(x.prop));
     expect(sizes.map((x) => `${x.prop} ${x.orig} | ${x.ours}`)).toEqual(["picture.size 100x125 | 100x125", "picture.size 100x125 | 100x125"]);
+    // ...but a kind whose count differs between the pages is never guessed: each stays listed as only on one page
+    const odd = (rows: InvRow[], kind: string) => rows.map((r, i) => (i === 0 ? { ...r, tag: kind } : r));
+    const named = observePair({ n: "c01", key: "k", inv: inv(odd(pics(150, false), "svg")) }, { n: "c01", key: "k", inv: inv(pics(260, true)) }, 390).filter((x) => /^picture\.(size|only)/.test(x.prop));
+    expect(named.map((x) => `${x.prop} ${x.orig} | ${x.ours}`)).toEqual([
+      "picture.only-in-original svg 100x125 a.webp | —", "picture.only-in-original img 100x125 a.webp | —",
+      "picture.only-in-ours — | img 100x125 b.png", "picture.only-in-ours — | img 100x125 b.png",
+    ]);
     // B6: the original's answers all move up 29 px together (the list shifted), ours stay
     const words = (y: number): InvRow[] => ["Answer A", "Answer B", "Answer C"].map((t, i) => ({ tag: "button", box: [20, y + 80 * i, 350, 68], bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08", t, anc: "lg-answer-group data-component-type=ButtonAnswerGroup" } as InvRow));
     const shift = ["Answer A", "Answer B", "Answer C"].map((t, i) => ({ lab: `button "${t}"`, first: 900, last: 1000, from: [1, 20, 229 + 80 * i, 350, 68], to: [1, 20, 200 + 80 * i, 350, 68] }));

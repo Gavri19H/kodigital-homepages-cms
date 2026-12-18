@@ -390,11 +390,14 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     if (!best || bd > 80) { leftO.push(a); continue; }
     pairPic(a, best);
   }
-  // r4 B5': pictures left unpaired by place (e.g. the whole list sits lower on one page) pair in reading order when both
-  // pages have the same number of them left; else each is named as only on one page
+  // r4 B5': pictures left unpaired by place (e.g. the whole list sits lower on one page) pair in reading order, kind by kind
+  // (img, svg, ...), only when both pages have the same number of that kind left; else each is named as only on one page
   const leftU = pu.filter(b => !usedP.has(b)), rd = (p: InvRow, q: InvRow) => p.box[1] - q.box[1] || p.box[0] - q.box[0];
-  if (leftO.length && leftO.length === leftU.length) { leftO.sort(rd); leftU.sort(rd); leftO.forEach((a, i) => pairPic(a, leftU[i]!)); }
-  else for (const a of leftO) add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag);
+  for (const tag of new Set(leftO.map(a => a.tag))) {
+    const ko = leftO.filter(a => a.tag === tag).sort(rd), ku = leftU.filter(b => b.tag === tag).sort(rd);
+    if (ko.length === ku.length) ko.forEach((a, i) => pairPic(a, ku[i]!));
+    else for (const a of ko) add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag);
+  }
   function pairPic(a: InvRow, best: InvRow) {
     usedP.add(best); const role = roleOf(best, iu.rows); const el = (a.src || a.tag) + '↔' + (best.src || best.tag);
     add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px', L(best));
