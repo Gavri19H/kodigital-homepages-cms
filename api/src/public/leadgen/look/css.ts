@@ -223,12 +223,12 @@ export const LOOK_CSS_TABLE: {
 // "none" = nothing written (the field decides). The label is Plain (inline), Pill (grid) or Band (flex) per the theme,
 // which this sheet cannot see, so each declaration is the one a label needs and inert in the other two: the leading
 // space shows only inline (a block's line drops it; nowrap keeps the tick on the word, as the no-break space did), the
-// widths only on the Pill's grid ends, flex-basis content keeps the Band's tick its own width, and "hide" keeps the
-// Pill's 1em right end while a Band's empty end gives its .5rem gap back (float: out of a Plain label's line).
-const TICK_ALL: readonly Decl[] = [["white-space", "nowrap"], ["flex", "0 0 content"], ["text-align", "center"]];
+// widths only on the Pill's grid ends, flex-basis content keeps the Band's tick its own width. "hide" draws no ::after;
+// the Pill's right end stays as wide as its 1em left end (both are 1fr columns of its grid).
 const TICK: Readonly<Record<string, { before: Decl[]; after: Decl[] }>> = {
-  show: { before: [["width", "1.75em"]], after: [["content", '" \\2713"'], ...TICK_ALL, ["width", "1.75em"], ["float", "none"], ["margin-inline-start", "0"]] },
-  hide: { before: [["width", "1em"]], after: [["content", '""'], ...TICK_ALL, ["width", "calc(1em + .5rem)"], ["float", "left"], ["margin-inline-start", "-.5rem"]] },
+  show: { before: [["width", "1.75em"]], after: [["content", '" \\2713"'], ["white-space", "nowrap"], ["flex", "0 0 content"],
+    ["text-align", "center"], ["width", "1.75em"]] },
+  hide: { before: [["width", "1em"]], after: [["content", "none"]] },
 };
 const BASE_ENTRIES = LOOK_CSS_TABLE.values.filter(e => !e.keys.includes(AFTER_KEY));
 const AFTER_ENTRY = LOOK_CSS_TABLE.values.find(e => e.keys.includes(AFTER_KEY))!;
