@@ -88,7 +88,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { sectionFields, selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles } from "./builder-design";
-import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2 } from "./inspector/engine";
+import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2, type InspectorDesignOptions } from "./inspector/engine";
 import { lazyWidgetChunkUrl } from "./inspector/adapter";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
@@ -4020,10 +4020,13 @@ export function renderSectionStudio(
   }
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id, !!inspector);
+  // CR-S8-4 (draw-api §10): a design-dependent absent label is resolved with the design the canvas draws with. With no
+  // Preview theme that is `design` (getFunnelDesign(null)), the engine's own default, so the options stay as they were.
+  const inspectorOptions: InspectorDesignOptions = { entries: STUDIO_INSPECTOR_ENTRIES, ...(canvasTheme && { design: canvasTheme.design }) };
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { entries: STUDIO_INSPECTOR_ENTRIES, served: true } : { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions) || '<div data-insp-root></div>'}` : legacy;
   const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
