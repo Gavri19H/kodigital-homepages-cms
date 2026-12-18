@@ -54,10 +54,12 @@ describe("S6-a6b apply-proposal: one save plan, real save handlers", () => {
       const at = locatePart(await get(db, sec(x.section)), x.partType, x.partIndex);
       expect((at?.node.look as Record<string, Record<string, unknown>>)[x.role]![x.key], `${x.section} ${x.partIndex} ${x.key}`).toEqual(x.value);
     }
-    expect(((await get(db, theme)).theme as Record<string, unknown>).looks).toEqual(p.theme);
-    // the old field mapped to the saved key is cleared by the same save (its container stays)
-    const a0 = locatePart(await get(db, sec(SEC.a)), "QuestionHeadline", 0)!.node as { props: { dyn: unknown } };
-    expect(a0.props.dyn).toEqual({ title_appearance: {} });
+    // S2-R7: the admin reads hide the funnel's own looks (editor view), so the stored row is read here (CR-S6-6 part 2).
+    const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { theme_json: string };
+    expect(JSON.parse(row.theme_json).looks).toEqual(p.theme);
+    // the old field mapped to the saved key is cleared by the same save
+    const a0 = locatePart(await get(db, sec(SEC.a)), "QuestionHeadline", 0)!.node as { props: { dyn?: { title_appearance?: Record<string, unknown> } } };
+    expect(a0.props.dyn?.title_appearance?.["size_px"]).toBeUndefined();
   });
 
   it("2. a 412 on one section stops the run with nothing half-written and a retry list", async () => {

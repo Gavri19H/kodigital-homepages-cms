@@ -8,6 +8,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toV1 } from '../../src/admin/leadgen/looks-copy/adapt';
 import { validateProposalV1 } from '../../src/admin/leadgen/looks-copy/proposal-schema';
+import { validateLook } from '../../src/public/leadgen/look/index';
+import type { ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
 import { propose, stableStringify } from '../../src/admin/leadgen/looks-copy/propose';
 import type { LookShape, Observation } from '../../src/admin/leadgen/looks-copy/types';
 import { observePair } from './observe';
@@ -51,10 +53,34 @@ function main(argv: string[]) {
 
   const proposal = propose(rows, { visible });
   const v1 = toV1(proposal, rows, { funnel: cfg.funnel, shape, roles: list(arg('--roles')), cards: list(arg('--cards')), rulesOnly: argv.includes('--rules-only') });
+  s2Check(v1);
   const issues = validateProposalV1(v1, shape);
   if (issues.length) { console.error(`${issues.length} issue(s):\n` + issues.join('\n')); process.exit(1); }
   writeFileSync(out, stableStringify(v1));
   console.log(`rows ${rows.length}; rules ${proposal.rules.length}; exceptions ${proposal.exceptions.length}; ${JSON.stringify(v1.counts)}`);
+}
+
+// Every key goes through S2's own validator (the one the save runs): a key S2 refuses becomes a named residual with
+// S2's message, so one refused key never blocks the rest of its role at save time.
+function s2Check(v1: ProposalV1): void {
+  for (const [role, vals] of Object.entries(v1.theme)) {
+    for (const [key, value] of Object.entries(vals)) {
+      const issue = validateLook({ [role]: { [key]: value } }, 'funnel')[0];
+      if (!issue) continue;
+      delete vals[key];
+      v1.unmapped.push({ role, prop: key, value: JSON.stringify(value), where: 'rule', reason: issue.message, n: 1 });
+    }
+    if (!Object.keys(vals).length) delete v1.theme[role];
+  }
+  v1.parts = v1.parts.filter(pt => {
+    const issue = validateLook({ [pt.role]: { [pt.key]: pt.value } }, 'part')[0];
+    if (issue) v1.unmapped.push({ role: pt.role, prop: pt.key, value: JSON.stringify(pt.value), where: 'exception', reason: issue.message, n: 1 });
+    return !issue;
+  });
+  v1.unmapped.sort((a, b) => (a.role + a.prop + a.reason).localeCompare(b.role + b.prop + b.reason));
+  v1.counts.themeKeys = Object.values(v1.theme).reduce((n, v) => n + Object.keys(v).length, 0);
+  v1.counts.partKeys = v1.parts.length;
+  v1.counts.unmapped = v1.unmapped.reduce((n, u) => n + u.n, 0);
 }
 
 main(process.argv.slice(2));

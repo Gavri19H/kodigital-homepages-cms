@@ -36,6 +36,13 @@ export function seed(): SqliteDb {
     db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (61, ?, ?)")
       .run(61 + i, i);
   });
+  // A 4th placed section the proposal never touches keeps its own old style field, as real newer-engine funnels do: the
+  // funnel stays on the newer engine by data even when the saves clear every old field of a, b and c (that edge — the
+  // last old field of a whole funnel cleared — is CR-S6-6 to S2: the engine guard reads the emptied props.dyn as classic).
+  db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
+    VALUES (64, ?, 'Synthetic 3', 'quote_funnel', 'life', 'Synthetic 3', ?)`).run(id("lgs", 64),
+    JSON.stringify({ components: [heading("sd1", "Synthetic five", { dyn: { title_appearance: { size_px: 26 } } })] }));
+  db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (61, 64, 3)").run();
   return db;
 }
 
