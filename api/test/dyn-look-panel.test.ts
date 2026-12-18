@@ -110,7 +110,7 @@ async function setup(o: { newer: boolean; funnelLooks?: unknown; themeLooks?: un
     req("POST", { quote_name: "Panel", activity: "quote_funnel", verticals: ["auto"], funnel_name: "Auto" }), env), "create quote");
   const funnel = quote.funnels[0]!.public_id;
   const theme = await json<{ item: { id: string } }>(await admin.request(`${API}/themes`, req("POST", {
-    name: "Walk",
+    name: "Theme A",
     roles: { brand_primary: "#0F1F3D", accent: "#369FFF", page_bg: "#EDF4FB", card: "#FFFFFF", text: "#0F1F3D", success: "#4ADE80", error: "#E8604A" },
     typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 },
     controls: { field_height: "large", button_size: "l", corners: "rounded" },
