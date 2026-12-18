@@ -5327,7 +5327,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
         if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
-        if (body.content_json !== undefined) { body.look_read_back = true; }
+        if (body.content_json !== undefined) { options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' }); }
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
