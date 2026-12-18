@@ -25,7 +25,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import type { MapRow } from "./map/index";
 import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
-import { parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type Looks, type RoleId } from "./shape";
+import { CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type Looks, type RoleId } from "./shape";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -36,9 +36,9 @@ export interface LookClear { owner: string; path: string; control: string }
 export interface LookSavePlan {
   scope: LookScope;
   targetId: string;
-  role: RoleId;
-  /** { <role>: { <key>: value | null } } — always exactly one role. */
-  looks: Record<RoleId, LookChanges>;
+  role: RoleId | typeof CUSTOM_STYLING;
+  /** { <role>: { <key>: value | null } } — always exactly one role; or { custom_styling: "<css>" | null } (draw-api §4). */
+  looks: Record<RoleId, LookChanges> | { [CUSTOM_STYLING]: string | null };
   clear: LookClear[];
   /** part scope: the node's index path in the section's components. */
   nodePath?: number[];
@@ -47,9 +47,11 @@ export interface LookSavePlan {
 }
 
 export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[] } &
-  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown } });
+  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown } }
+  /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
+  | { customStyling: string | null });
 
-export interface LookSaveRequest { method: "PATCH" | "PUT"; url: string; body: unknown }
+export interface LookSaveRequest { method: "PATCH" | "PUT"; url: string; body: unknown; headers?: Record<string, string> }
 
 type Field = "node" | "section" | "theme" | "frame";
 /** Which binding owners each scope holds, and in which record. */
@@ -246,6 +248,13 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
     const { scope, targetId, rows } = input;
     if (!Object.hasOwn(OWNERS, scope)) throw new Error(`A look is saved on a theme, a funnel or a part, not "${String(scope)}".`);
     if (typeof targetId !== "string" || targetId.trim() === "") throw new Error(`Say which ${scope} to save the look on.`);
+    if ("customStyling" in input) {
+      if (scope === "part") throw new Error("Custom styling is kept on a theme or a funnel, not on a part.");
+      const css = input.customStyling;
+      const issue = css === null ? undefined : validateLook({ [CUSTOM_STYLING]: css }, scope)[0];
+      if (issue) throw new Error(issue.message);
+      return { scope, targetId, role: CUSTOM_STYLING, looks: { [CUSTOM_STYLING]: css }, clear: [], current: input.current };
+    }
     const records = recordsOf(scope, input.current);
 
     let role: RoleId;
@@ -314,9 +323,10 @@ export const planLookSave: (input: LookSaveInput) => LookSavePlan = lookSavePlan
 
 /** `stored` looks with the plan's changes merged per role and key (null removes; an emptied role is removed);
  *  undefined when nothing is left. */
-function mergedLooks(stored: unknown, changes: Record<RoleId, LookChanges>): Looks | undefined {
+function mergedLooks(stored: unknown, changes: LookSavePlan["looks"]): Looks | undefined {
   const out: Obj = isObj(stored) ? clone(stored) : {};
-  for (const [role, values] of Object.entries(changes)) {
+  for (const [role, values] of Object.entries(changes) as [string, LookChanges | string | null][]) {
+    if (!isObj(values)) { if (values === null) delete out[role]; else out[role] = values; continue; }
     const kept: Obj = isObj(out[role]) ? out[role] as Obj : {};
     for (const [key, value] of Object.entries(values)) {
       if (value === null) delete kept[key];
@@ -398,5 +408,8 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
     const [field, ...rest] = c.path.split(".");
     body[field!] = without(Object.hasOwn(body, field!) ? body[field!] : section[field!], rest);
   }
-  return [{ method: "PATCH", url: `${LG}/sections/${id}`, body }];
+  // draw-api §4: the section revision the editor opened (its ETag) goes back as If-Match, so the PATCH refuses a save
+  // over someone else's change to content_json (sections-handlers.ts If-Match check, 412).
+  const revision = typeof section.revision === "string" && section.revision ? section.revision : undefined;
+  return [{ method: "PATCH", url: `${LG}/sections/${id}`, body, ...(revision && { headers: { "If-Match": revision } }) }];
 }

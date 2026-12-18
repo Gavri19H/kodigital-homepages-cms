@@ -14,13 +14,14 @@ import { describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 import { sectionRowToApi } from "../src/admin/leadgen/sections-handlers";
+import { sectionRevision } from "../src/admin/leadgen/section-revision";
 import admin from "../src/admin/router";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook } from "../src/public/leadgen/look/project";
 import {
   lookSavePlanner, lookSaveRequests, planLookSave,
-  type LookSaveInput, type LookSavePlan, type LookSaveRequest,
+  type LookChanges, type LookSaveInput, type LookSavePlan, type LookSaveRequest,
 } from "../src/public/leadgen/look/save";
 import { ctxCapture, makeKvStub, settle } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
@@ -300,7 +301,7 @@ function saveProblems(planner: Planner, requester: Requester, cases: readonly Ca
       continue;
     }
     if (c.refused) { out.push(`${c.name}: not refused`); continue; }
-    const asked = "control" in c.input ? undefined : c.input.role;
+    const asked = "role" in c.input ? c.input.role : undefined;
     const roles = Object.keys(plan.looks);
     if (roles.length !== 1 || (asked && roles[0] !== asked)) out.push(`${c.name}: writes ${roles.length} roles [${roles.join(", ")}]`);
     if (c.looks) {
@@ -316,8 +317,8 @@ function saveProblems(planner: Planner, requester: Requester, cases: readonly Ca
     }
     // What the user did not touch keeps drawing the same (the control's whole row counts as touched).
     const touched = "control" in c.input ? keysOf(c.input.rows.find(r => r.control === (c.input as { control: { id: string } }).control.id))
-      : Object.keys(c.input.changes);
-    const role = "control" in c.input ? c.input.rows.find(r => r.control === (c.input as { control: { id: string } }).control.id)?.role ?? "" : c.input.role;
+      : "changes" in c.input ? Object.keys(c.input.changes) : [];
+    const role = "control" in c.input ? c.input.rows.find(r => r.control === (c.input as { control: { id: string } }).control.id)?.role ?? "" : "role" in c.input ? c.input.role : "";
     const [was, now] = [drawnAt(c.input, role), drawnAt(c.input, role, plan)];
     for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
       if (!touched.includes(key) && JSON.stringify(was[key]) !== JSON.stringify(now[key])) {
@@ -358,6 +359,27 @@ describe("planLookSave / lookSaveRequests tables", () => {
     expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
     expect(plan).toMatchObject({ scope: "part", targetId: "s1", role: "answer_card", nodePath: [0, 0] });
   });
+
+  it("draw-api §4 If-Match: a part save sends the section revision it opened; theme and funnel saves send none", () => {
+    const edit = { role: "answer_card", changes: { "box.corners.all": 8 } };
+    expect(lookSaveRequests(testPlanner(onPart([0, 0], edit)))[0]!.headers).toBeUndefined();
+    const opened = input({ scope: "part", targetId: "s1", rows: ROWS, current: { section: { ...SECTION, revision: "tag-1" }, nodePath: [0, 0] } }, edit);
+    expect(lookSaveRequests(testPlanner(opened))[0]!.headers).toEqual({ "If-Match": "tag-1" });
+    const theme = planLookSave({ scope: "theme", targetId: "t1", current: {}, rows: [], role: "headline", changes: { "text.size": 20 } });
+    const funnel = planLookSave({ scope: "funnel", targetId: "f1", current: { theme: {}, frame: {} }, rows: [], role: "headline", changes: { "text.size": 20 } });
+    expect([...lookSaveRequests(theme), ...lookSaveRequests(funnel)].map(r => r.headers)).toEqual([undefined, undefined]);
+  });
+
+  it("draw-api §4 custom_styling (CR-S9-10(1)): one plan for a theme or a funnel, null removes it, never on a part", () => {
+    const css = ".lg-headline{letter-spacing:1px}";
+    const theme = planLookSave({ scope: "theme", targetId: "t1", current: {}, rows: [], customStyling: css });
+    expect(theme).toMatchObject({ scope: "theme", role: "custom_styling", looks: { custom_styling: css }, clear: [] });
+    expect(lookSaveRequests(theme)).toEqual([{ method: "PATCH", url: "/api/admin/leadgen/themes/t1", body: { looks: { custom_styling: css } } }]);
+    const funnel = planLookSave({ scope: "funnel", targetId: "f1", current: { theme: {}, frame: {} }, rows: [], customStyling: null });
+    expect(lookSaveRequests(funnel)).toEqual([{ method: "PUT", url: "/api/admin/leadgen/funnels/f1/theme", body: { looks: { custom_styling: null } } }]);
+    expect(() => planLookSave({ scope: "part", targetId: "s1", current: {}, rows: [], customStyling: css })).toThrow("not on a part");
+    expect(() => planLookSave({ scope: "theme", targetId: "t1", current: {}, rows: [], customStyling: "x".repeat(20_001) })).toThrow("at most 20000");
+  });
 });
 
 describe("planted", () => {
@@ -378,7 +400,7 @@ describe("planted", () => {
     const split: Planner = i => {
       const plan = testPlanner(i);
       const [role, values] = Object.entries(plan.looks)[0]!;
-      const [first, ...rest] = Object.entries(values);
+      const [first, ...rest] = Object.entries(values as LookChanges);
       return rest.length ? { ...plan, looks: { [role]: Object.fromEntries([first!]), answer_text: Object.fromEntries(rest) } } : plan;
     };
     const chip = byName("part preset chip = its option's keys, one role");
@@ -393,7 +415,7 @@ describe("planted", () => {
     const dropImplied: Planner = i => {
       const plan = testPlanner(i);
       if (!("changes" in i)) return plan;
-      return { ...plan, looks: { [plan.role]: Object.fromEntries(Object.entries(plan.looks[plan.role]!).filter(([k]) => k in i.changes)) } };
+      return { ...plan, looks: { [plan.role]: Object.fromEntries(Object.entries((plan.looks as Record<string, LookChanges>)[plan.role]!).filter(([k]) => k in i.changes)) } };
     };
     const carry = byName("carry-over: the stored option's other key keeps drawing");
     expect(saveProblems(testPlanner, lookSaveRequests, carry)).toEqual([]);
@@ -440,7 +462,7 @@ describe("real handlers on sqlite (committed production-config fixture)", () => 
       store.set("lg-funnel-themes", JSON.stringify(themes));
       const send = async (req: LookSaveRequest) => {
         const { ctx, promises } = ctxCapture();
-        const res = await admin.request(req.url, { method: req.method, headers: { "content-type": "application/json" }, body: JSON.stringify(req.body) }, env, ctx);
+        const res = await admin.request(req.url, { method: req.method, headers: { "content-type": "application/json", ...req.headers }, body: JSON.stringify(req.body) }, env, ctx);
         await settle(promises);
         return { status: res.status, text: res.ok ? "" : (await res.text()).slice(0, 300) };
       };
@@ -482,6 +504,18 @@ describe("real handlers on sqlite (committed production-config fixture)", () => 
       expect(at(saved, "props.dyn")).toEqual({});
       expect(saved.look).toEqual({ headline: { "text.size": 24 } });
       expect(await engine(f.public_id)).toBe(before);
+
+      // draw-api §4 If-Match: a part save names the revision it opened; a save over someone else's newer content_json
+      // is refused (412), the same save on the fresh revision goes through.
+      const planOn = async (opened: Obj, size: number) => testPlanner({ scope: "part", targetId: row.public_id, rows: MAP_ROWS,
+        current: { section: { ...opened, revision: await sectionRevision(opened) }, nodePath },
+        control: { id: "part-headline/style/exact-size", value: size } });
+      // `section` was read before the save above changed content_json: its revision is stale now.
+      const [staleReq] = lookSaveRequests(await planOn(section, 26));
+      expect(staleReq!.headers?.["If-Match"]).toBeTruthy();
+      expect((await send(staleReq!)).status).toBe(412);
+      for (const req of lookSaveRequests(await planOn(readSection(), 26))) expect(await send(req)).toEqual({ status: 200, text: "" });
+      expect((at(readSection().content_json, `components.${nodePath[0]}`) as Obj).look).toEqual({ headline: { "text.size": 26 } });
 
       // 4.3b — a choice part whose only answer-layout field is mapped: clearing it empties props.dyn.choice_look, which the
       // part validator refuses as {} (l2/choice-look.ts:136), so the save removes the group; props.dyn stays.
