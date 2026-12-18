@@ -16,6 +16,7 @@ import { flowArea, type L12Screen, type L12Settings } from "../src/public/leadge
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const routes = { flow: api + "/dyn/l12/flow?quote_id=1", progress: api + "/dyn/l6/progress?quote=1" };
@@ -105,6 +106,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
       .run(mintPublicId("quote"));
     db.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status) VALUES (1, ?, 1, 'Walk', 'active')")
       .run(funnel);
+    await markNewerEngine(db); // CR-S2-8: the Flow and progress areas (quote settings) are newer-engine features
     db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (1, ?, 1)").run(mintPublicId("funnel_variant"));
     const sections = [[intro, "Intro"], [details, "Details"], [summary, "Summary"]] as const;
     for (const [index, [publicId, name]] of sections.entries()) {
