@@ -12,6 +12,7 @@
 // backticks, NO arrow/const/let, template literals forbidden). Every author
 // value is escapeHtml-escaped; JSON blobs are `<`-escaped.
 
+import { storedLookKinds } from "./look-panel/stored-kinds";
 import { builderContent } from "./builder-design";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import { builderQuoteRulesScript } from "./quote-rule-warnings";
@@ -877,6 +878,8 @@ function quoteEditorHtml(
   aiImageAvailable = false,
   // The Templates panel, funnel settings and dynamic tabs share the same editor.
   inspectorV2: boolean,
+  // Fix round 2 (fix1d R-i): the kinds a look is stored for at this funnel's scope; their old controls are hidden.
+  lookKinds: readonly string[] = [],
 ): string {
   const q = structure.quote;
   const sites = previewSiteOptions(activation);
@@ -974,7 +977,7 @@ function quoteEditorHtml(
   ${renderTemplatesTabPanel(selectedIsControl, answerFields, inspectorV2, inspectorV2 ? renderScreenHost(
     // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
-    { sectionPublicId: null, quoteId: q.id, live: q.status === "active" }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
+    { sectionPublicId: null, quoteId: q.id, live: q.status === "active", ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }) }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
   ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected, inspectorV2)}
@@ -1186,6 +1189,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     offersRes.ok ? offersRes.body.items : [],
   );
 
+  const lookKinds = inspectorV2 ? await storedLookKinds(c.env.DB, c.env.CACHE, { funnelPublicId }).catch(() => []) : [];
   const renderStart = Date.now();
   const html = quoteEditorHtml(
       structure,
@@ -1204,6 +1208,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
       branding(c),
       typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
       inspectorV2,
+      lookKinds,
   );
   marks.push(`render=${Date.now() - renderStart}`);
   console.log(`[EDITORPERF] cold=${wasCold} total=${Date.now() - t0} ${marks.join(" ")} bytes=${html.length}`);
