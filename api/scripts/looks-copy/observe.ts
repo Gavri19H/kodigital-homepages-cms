@@ -151,7 +151,8 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const plab = role.el === 'progress label'; // colours: the progress block below (active vs others)
     if (r.c && x.c && !plab) chk('text.colour', r.c, x.c, emoji ? 'text colour on a colour emoji (does not repaint it)' : dE(r.c, x.c) < 2.3 ? 'colour difference below 2.3 dE' : null);
     if (r.ls && x.ls) { const a = r.ls === 'normal' ? 0 : px(r.ls), b = x.ls === 'normal' ? 0 : px(x.ls); chk('text.letter-spacing', r.ls, x.ls, Math.abs(a - b) < 0.1 ? 'normal vs 0 / under 0.1 px' : null); }
-    if (r.lh && x.lh) { const a = r.lh === 'normal' ? px(r.fs) * 1.2 : px(r.lh), b = x.lh === 'normal' ? px(x.fs) * 1.2 : px(x.lh); chk('text.line-height', r.lh, x.lh, Math.abs(a - b) <= 1.5 ? 'under 1.5 px (normal = 1.2 x size)' : (r.box[3] < (a * 1.6) && x.box[3] < (b * 1.6) && Math.abs(r.box[3] - x.box[3]) <= 2) ? 'single line, same height' : null); }
+    // X45: line height as a ratio of the text size, to 0.01 (what the original sets is drawn as stored: no px tolerance)
+    if (r.lh && x.lh) { const ratio = (v: InvRow) => v.lh === 'normal' ? 'normal' : `${Number((px(v.lh!) / px(v.fs!)).toFixed(2))}x`; chk('text.line-height', ratio(r), ratio(x), r.lh === 'normal' ? 'the original sets no line height' : null); }
     chk('text.case', r.tt || 'none', x.tt || 'none', null);
     if (r.al && x.al) chk('text.align', left(r.al), left(x.al), (r.box[2] < 0.5 * W && Math.abs(r.box[0] - x.box[0]) <= 2) ? 'alignment inside a box that hugs the text (no effect)' : null);
     chk('text.italic', r.fst || 'normal', x.fst || 'normal', null); chk('text.decoration', r.td || 'none', x.td || 'none', null);

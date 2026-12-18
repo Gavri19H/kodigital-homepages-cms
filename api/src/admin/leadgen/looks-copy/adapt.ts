@@ -97,7 +97,7 @@ export const TABLE: {
     "text.font": { conv: (v) => { const f = fontName(v); return f ? [["text.font", f]] : "font not in the CMS font list"; } },
     "text.colour": { conv: colourKey("text.colour") },
     "text.letter-spacing": { conv: (v) => { const n = v === "normal" ? 0 : PX.test(v) ? parseFloat(v) : null; return one("text.letter_spacing", n === null ? null : Math.round(n * 10) / 10, "not a pixel spacing"); } },
-    "text.line-height": { conv: (v) => { const n = px(v); return one("text.line_height", n === null ? null : `${n}px`, "\"normal\" line height has no v1 value"); } },
+    "text.line-height": { conv: (v) => { if (/^\d+(\.\d+)?x$/.test(v)) return [["text.line_height", v]]; const n = px(v); return one("text.line_height", n === null ? null : `${n}px`, "\"normal\" line height has no v1 value"); } },
     "text.case": { conv: pick("text.case", { uppercase: "upper", lowercase: "lower", capitalize: "title", none: "none" }, "case not in the list") },
     "text.align": { conv: pick("text.align", { left: "left", center: "center", right: "right", justify: "justify" }, "alignment not in the list") },
     "text.italic": { conv: pick("text.italic", { italic: true, oblique: true, normal: false }, "style not italic/normal") },
@@ -204,7 +204,10 @@ export function toV1(
   const theme: Record<string, Record<string, LookValue>> = {};
   const src = new Map<string, string>(); // "<v1 role>.<key without @desktop>" -> measured role that set it first
   const by = new Map<string, string>(); // same key -> "<measured role> <measured prop>" that owns it at every width
-  const rules = [...p.rules].sort((a, b) => b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
+  // X45: a line-height rule covering under half its own rows (its role's values scatter) never owns a key shared with
+  // one that agrees (ponytail: line height only; other keys keep "more rows wins" until G2 reviews what it would move)
+  const agrees = (r: Rule) => (r.prop !== "text.line-height" || r.covered * 2 >= r.of ? 1 : 0);
+  const rules = [...p.rules].sort((a, b) => agrees(b) - agrees(a) || b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
   for (const r of rules) {
     const c = good(r, "rule");
     if (!c) continue;

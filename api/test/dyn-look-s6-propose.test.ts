@@ -39,6 +39,8 @@
 //  33. (G1 r4) Measure the Back-to-first-step gap from the label's right edge (or skip it) -> test 17 red.
 //  34. (X42) Zero the bottom padding of a role with a fixed height -> test 18 red.
 //  35. (X42) Measure the gap after a frame band element from the element, not the band's bottom edge -> test 18 red.
+//  39. (X45) Measure line height in px again / with a px tolerance -> test 20 red.
+//  40. (X45) Let a line-height rule that covers under half its rows own a shared key -> test 20 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -548,5 +550,20 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     const gap = observePair({ n: "c01", key: "k", inv: page(false) }, { n: "c01", key: "k", inv: page(true) }, 390).filter((x) => x.prop === "space.above" && x.role.startsWith("part-headline"));
     expect(gap.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline (below progress label) 24px"]);
+  });
+  it("20. X45: line height is the ratio to the text size, to 0.01; a scattered role never owns a line height shared with one that agrees", () => {
+    const inv = (r: InvRow): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows: [{ tag: "div", box: [0, 0, 390, 900], bg: "#FFFFFF" }, r] });
+    const h = (lh: string, fs = "26px"): InvRow => ({ tag: "h1", box: [20, 86, 350, 32], t: "Question", ff: "Poppins", fs, fw: "800", lh, c: "#0F1F3D", da: "data-component-type=QuestionHeadline" });
+    const lh = (o: InvRow, u: InvRow) => observePair({ n: "c01", key: "k", inv: inv(o) }, { n: "c01", key: "k", inv: inv(u) }, 390).filter((x) => x.prop === "text.line-height").map((x) => `${x.orig} ${x.ours} ${x.noise ?? ""}`);
+    expect(lh(h("31.72px"), h("32px"))).toEqual(["1.22x 1.23x "]);
+    expect(lh(h("normal"), h("32px"))).toEqual(["normal 1.23x the original sets no line height"]);
+    const rows = cards.flatMap((c, i) => [
+      row({ origCard: c, oursCard: c, role: "part-headline › headline", prop: "text.line-height", orig: "1.22x", ours: "1.23x" }),
+      // a second kind on the same key: its rule (1.5x) covers more rows than the headline's, but under half of its own
+      ...[0, 1].map((j) => row({ origCard: c, oursCard: c, role: "part-text › headline", prop: "text.line-height", orig: "1.5x", ours: "normal", item: `s${j}` })),
+      ...[0, 1, 2].map((j) => row({ origCard: c, oursCard: c, role: "part-text › headline", prop: "text.line-height", orig: `1.${i}${j}x`, ours: "normal", item: `t${j}` })),
+    ]);
+    const shape = { ...mini, values: { ...mini.values, "text.line_height": { oneOf: [{ px: [6, 300] }, { num: [0.5, 4], unit: "x", step: 0.01 }], stored: "\"<n>px\" or \"<n>x\" (string)" } }, roles: [...mini.roles, { id: "headline" }] } as LookShape;
+    expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme["headline"]).toEqual({ "text.line_height": "1.22x" });
   });
 });
