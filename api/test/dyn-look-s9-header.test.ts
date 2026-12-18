@@ -12,6 +12,7 @@ import { resolveTokens } from "../src/public/leadgen/designs/theme";
 import type { DynIssue } from "../src/public/leadgen/dynamic/registry";
 import { headerDisplayModeIssues, projectHeaderArea, validateHeaderArea } from "../src/public/leadgen/dynamic/header-area/model";
 import { renderHeaderSlots } from "../src/public/leadgen/dynamic/header-area/render";
+import { maskCode } from "../scripts/dyn-look/corpus-hashes";
 import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { parseHtml } from "./helpers/mini-dom";
 
@@ -23,13 +24,17 @@ type Fixture = ReturnType<typeof lookFixture>;
 type Draw = typeof drawFourPlaces;
 
 // Hashed pack file names (name.<8 hex>.js|css) differ between builds; nothing else may.
-const normal = (html: string) => html.replace(/\b([\w-]+)\.[0-9a-f]{8}\.(js|css)\b/g, "$1.HASH.$2");
+// I1 normalisation on today's side; drawAtBase already returns it normalised.
+// ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
+// CR-S9-12 asks S2's helper to own this "approved since BASE" list for every session.
+const X34 = (s: string) => s.replace(/ data-lg-(?:progress-(?:label|track|fill)|step-on)(?:="")?(?=[\s>])/g, "");
+const normal = (html: string) => X34(maskCode(html).text);
 async function byteDrift(fixture: Fixture, draw: Draw = drawFourPlaces): Promise<string[]> {
   const drift: string[] = [];
   for (const width of WIDTHS) {
     const now = await draw(fixture, width);
     for (const place of PLACES) {
-      if (normal(now[place]) !== normal(await drawAtBase(fixture, place, width))) drift.push(`${place}@${width}`);
+      if (normal(now[place]) !== X34(await drawAtBase(fixture, place, width))) drift.push(`${place}@${width}`);
     }
   }
   return drift;
@@ -44,9 +49,9 @@ const screenParts = [
   { type: "QuestionHeadline", question_id: "headline", props: { text: "Pick one" } },
   { type: "ContinueButton", question_id: "next", props: { label: "Continue" } },
 ];
-const helpPopup = { section_public_id: "lgs_help", display_mode: "popup",
+const helpPopup = { section_public_id: "lgs_help", display_mode: "popup" as const,
   components: [{ type: "TextBlock", question_id: "help_text", props: { text: "Help text" } }] };
-const headerSection = { section_public_id: "lgs_head", display_mode: "header", components: [logo, helpButton, progressRow] };
+const headerSection = { section_public_id: "lgs_head", display_mode: "header" as const, components: [logo, helpButton, progressRow] };
 const popupRules = { rules: [{ id: "help", popup: "lgs_help", trigger: { kind: "manual" }, where: [], once: false }] };
 const headerArea = { section: "lgs_head", slots: ["left", "right", "centre"] };
 
