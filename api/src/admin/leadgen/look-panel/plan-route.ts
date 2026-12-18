@@ -8,6 +8,7 @@
 // lookSources at that scope; with `changes`: requests = lookSaveRequests(planLookSave(…)), which the browser sends in
 // order (nothing else writes). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme or funnel → 404.
+import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
 import {
   LOOK_ROLES, effectiveLook, lookKeyOffered, lookSaveRequests, lookSources, parseLookKey, planLookSave,
@@ -75,7 +76,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     const storedFrame = parseJsonColumn(funnel.frame_config_json ?? null);
     const frame: Obj = isObj(storedFrame) ? storedFrame : {};
     const savedId = typeof theme["theme_id"] === "string" ? theme["theme_id"] : null;
-    const saved = savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId);
+    // D9/B3: the saved theme with the funnel's own values beside theme_id on top (what this funnel draws).
+    const saved = withFunnelOwnValues(savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId), theme);
     current = { theme, frame };
     src = {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),

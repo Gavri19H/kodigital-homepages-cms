@@ -58,7 +58,9 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import { resolveTokens, validateTheme, winningThemeId, type EffectiveTokens, type Problem, type ThemeRecord } from "../../public/leadgen/designs/theme";
+import {
+  resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
+} from "../../public/leadgen/designs/theme";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
 } from "../../public/leadgen/designs/theme-dyn";
@@ -2376,7 +2378,9 @@ async function resolveSectionPreviewFrame(
     draftTheme !== null ? draftTheme : parseJsonColumn(funnel.theme_json ?? null),
     parseJsonColumn(variant?.frame_overrides_json ?? null),
   );
-  const naturalThemeRecord = naturalThemeId !== null ? await getThemeRecord(cache, naturalThemeId) : null;
+  // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+  const naturalThemeRecord = withFunnelOwnValues(
+    naturalThemeId !== null ? await getThemeRecord(cache, naturalThemeId) : null, effectiveThemeJson);
   // R2 P3 tail (item 4, coordinator-extended scope) — the SIBLING call the
   // named fix alone left blind: without saved_template_defaults here, a
   // template-seeded funnel (frame_config_json truly absent) resolved

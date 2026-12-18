@@ -130,7 +130,7 @@ import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
 import { headerScreenFor } from "./dynamic/l6/progress-types";
 import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
-import { followTheme, resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
+import { followTheme, resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues } from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
   EffectiveTokens,
@@ -1008,7 +1008,8 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
   const variantOverrides = parseJsonRecordColumn(source.frame_overrides_json ?? null);
   const id = winningThemeId(funnelTheme, variantOverrides);
   if (id === null) return null;
-  return getThemeRecord(env.CACHE, id);
+  // D9/B3: with the funnel's own values beside theme_id on top (designs/theme.ts withFunnelOwnValues).
+  return withFunnelOwnValues(await getThemeRecord(env.CACHE, id), funnelTheme);
 }
 
 // The ordered `<section data-lg-section …>` list — wrapper contract EXACTLY
@@ -1281,6 +1282,9 @@ function renderFunnelShell(
   const funnelVariantId = toFunnelVariantId(resolved.variant.public_id);
   const quoteId = resolved.quote.public_id;
   const designId = design.id;
+  // D9/B3: the funnel's own values beside theme_id draw on top of its saved theme, for token and dyn settings alike
+  // (the record itself when it holds none, as every funnel today; applying it twice changes nothing).
+  themeRecord = withFunnelOwnValues(themeRecord, resolved.funnel.theme_json);
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${designId}"]`;
   const contentVersion = resolved.variant.content_version;
 

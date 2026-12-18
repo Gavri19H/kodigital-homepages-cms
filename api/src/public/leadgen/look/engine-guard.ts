@@ -17,7 +17,7 @@ import type {
 import { buildPublicConfig, type LeadgenPublicConfig } from "../config-dto";
 import { parseSavedFrameTemplateDefaults, registeredFrameProgressStyle, type EffectiveFrameConfig } from "../designs/frames";
 import { getFunnelDesign, type FunnelDesign } from "../designs/registry";
-import { winningThemeId, type ThemeRecord } from "../designs/theme";
+import { winningThemeId, withFunnelOwnValues, type ThemeRecord } from "../designs/theme";
 import { getThemeRecord } from "../designs/theme-store";
 import {
   dedupeSharedFirstPage,
@@ -299,7 +299,9 @@ async function decide(
     [...pagesAfter(shared, change, null), ...pagesAfter(own, change, variant.id)], shared.length);
   const themeId = winningThemeId(jsonRecord(funnel.theme_json), jsonRecord(variant.frame_overrides_json));
   const savedTheme = change.themes?.find(theme => theme.id === themeId);
-  const themeRecord = themeId === null ? null : savedTheme ? savedTheme.record : await stored.theme(themeId);
+  // D9/B3: with the funnel's own values beside theme_id on top, as renderFunnelShell decides with them.
+  const themeRecord = withFunnelOwnValues(
+    themeId === null ? null : savedTheme ? savedTheme.record : await stored.theme(themeId), funnel.theme_json);
   const templateDefaults = await stored.templateDefaults({ funnel, variant, quote: inputs.quote }, change);
   const design = getFunnelDesign(variant.funnel_design_id);
   const composition = resolveFrameComposition({

@@ -160,6 +160,7 @@ import {
   validateTheme,
   winnerCardAccentVerdict,
   winningThemeId,
+  withFunnelOwnValues,
   WCAG_AA_MIN_CONTRAST,
   WINNER_CARD_MIN_CONTRAST,
 } from "../../public/leadgen/designs/theme";
@@ -5859,7 +5860,8 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
     const { frame_config_json, theme_json } = owner.funnel;
     const { frame_overrides_json } = variant;
     const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
-    const themeRecord = themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId);
+    // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+    const themeRecord = withFunnelOwnValues(themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId), theme_json);
     const saved_template_defaults = await loadSavedFrameTemplateDefaults(
       c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
     );
@@ -6680,7 +6682,9 @@ async function composedVariantPreviewResponse(
   const effectiveOverridesForTheme: unknown =
     draftFrameOverrides === undefined ? parseJsonColumn(variant.frame_overrides_json ?? null) : draftFrameOverrides;
   const winningId = winningThemeId(effectiveThemeJsonForTheme, effectiveOverridesForTheme);
-  const themeRecord: ThemeRecord | null = winningId !== null ? await getThemeRecord(c.env.CACHE, winningId) : null;
+  // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+  const themeRecord: ThemeRecord | null = withFunnelOwnValues(
+    winningId !== null ? await getThemeRecord(c.env.CACHE, winningId) : null, effectiveThemeJsonForTheme);
 
   // F18: "Preview in a quote" shows the real vehicle list (Year / Model with
   // the sample make). Reads nothing when no Section has a vehicle question.
