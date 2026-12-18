@@ -8,7 +8,13 @@ import { decideEngine, lookSaveRequests, planLookSave, validateLook } from "../s
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
+import type { Looks } from "../src/public/leadgen/look/shape";
+import { maskCode } from "../scripts/dyn-look/corpus-hashes";
 import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
+
+// ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
+// CR-S9-12 asks S2's helper to own this "approved since BASE" list for every session.
+const X34 = (s: string) => s.replace(/ data-lg-(?:progress-(?:label|track|fill)|step-on)(?:="")?(?=[\s>])/g, "");
 
 // The scope root every rule is pinned under (interface/draw-api.md "scope root").
 const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
@@ -129,11 +135,11 @@ const WIDTHS = [390, 1280] as const;
 // A generic probe: one class only this file uses, inside and outside @media.
 const PROBE = ".lg-s9-probe{color:#123456} @media (min-width:600px){.lg-s9-probe{margin:0 auto}}";
 const withStyling = (engine: "dyn" | "classic", value = PROBE): Fixture =>
-  lookFixture({ engine, theme: { looks: { custom_styling: value } } });
+  lookFixture({ engine, theme: { looks: { custom_styling: value } as unknown as Looks } });
 const themeDynOf = (fixture: Fixture): Record<string, unknown> | null =>
   ((fixture as { theme?: { dyn?: Record<string, unknown> } }).theme?.dyn) ?? null;
 const engineOf = (fixture: Fixture) =>
-  decideEngine({ config: (fixture as { config: LeadgenPublicConfig }).config, themeDyn: themeDynOf(fixture) });
+  decideEngine({ config: (fixture as unknown as { config: LeadgenPublicConfig }).config, themeDyn: themeDynOf(fixture) });
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -153,7 +159,7 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
       const fixture = lookFixture({ engine });
       for (const width of WIDTHS) {
         const drawn = await drawFourPlaces(fixture, width);
-        for (const place of PLACES) expect(drawn[place], `${engine} ${place} @${width}`).toBe(await drawAtBase(fixture, place, width));
+        for (const place of PLACES) expect(X34(maskCode(drawn[place]).text), `${engine} ${place} @${width}`).toBe(X34(await drawAtBase(fixture, place, width)));
       }
     }
   });

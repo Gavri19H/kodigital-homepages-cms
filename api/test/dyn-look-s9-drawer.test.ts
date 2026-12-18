@@ -16,6 +16,7 @@ import { P09_SECTION_WIDGET } from "../src/admin/leadgen/inspector/widgets/r6/p0
 import { isPopupShape, popupShapes, projectPopups, validatePopups } from "../src/public/leadgen/dynamic/l7/popups-model";
 import { popupsThemeGroup, popupThemeValues } from "../src/public/leadgen/dynamic/l7/theme-popups";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import { maskCode } from "../scripts/dyn-look/corpus-hashes";
 import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 
 const hasBrowser = existsSync(chromium.executablePath());
@@ -23,13 +24,17 @@ const PLACES = ["page", "canvas", "play", "preview"] as const;
 const WIDTHS = [390, 1280] as const;
 type Fixture = ReturnType<typeof lookFixture>;
 
-const normal = (html: string) => html.replace(/\b([\w-]+)\.[0-9a-f]{8}\.(js|css)\b/g, "$1.HASH.$2");
+// I1 normalisation on today's side; drawAtBase already returns it normalised.
+// ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
+// CR-S9-12 asks S2's helper to own this "approved since BASE" list for every session.
+const X34 = (s: string) => s.replace(/ data-lg-(?:progress-(?:label|track|fill)|step-on)(?:="")?(?=[\s>])/g, "");
+const normal = (html: string) => X34(maskCode(html).text);
 async function byteDrift(fixture: Fixture): Promise<string[]> {
   const drift: string[] = [];
   for (const width of WIDTHS) {
     const now = await drawFourPlaces(fixture, width);
     for (const place of PLACES) {
-      if (normal(now[place]) !== normal(await drawAtBase(fixture, place, width))) drift.push(`${place}@${width}`);
+      if (normal(now[place]) !== X34(await drawAtBase(fixture, place, width))) drift.push(`${place}@${width}`);
     }
   }
   return drift;
@@ -40,7 +45,7 @@ const parts = [
   { type: "QuestionHeadline", question_id: "headline", props: { text: "Pick one" } },
   { type: "ContinueButton", question_id: "open", props: { label: "More", dyn: { button_action: { do: "popup_open", popup: "lgs_help" } } } },
 ];
-const helpPopup = { section_public_id: "lgs_help", display_mode: "popup",
+const helpPopup = { section_public_id: "lgs_help", display_mode: "popup" as const,
   components: [{ type: "TextBlock", question_id: "help_text", props: { text: "Help text" } }] };
 const unset = lookFixture({ engine: "dyn", parts, sections: [helpPopup], quoteAreas: [{ area: "popups", settings: { rules: [rule] } }] });
 const set = lookFixture({
