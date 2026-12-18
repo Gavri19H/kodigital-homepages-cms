@@ -126,3 +126,24 @@ describe("planted", () => {
     }, TIMEOUT);
   }
 });
+
+// X29/X30 (S0): a stored space draws as exactly that measured visible gap, in every place, because the drawing
+// function zeroes our built-in spacing on the side a look sets (look/css.ts lookSideCss: rules whose every declaration
+// is a unit-less 0). A canvas drawn without those rules must turn the headline's place.above red (the card's built-in
+// padding then shows on top of the stored value).
+describe("planted X30", () => {
+  const role = ROLES.find(r => r.id === "headline");
+  for (const width of WIDTHS) {
+    test(`a canvas without the side rules turns headline canvas ${width} place.above red`, async () => {
+      expect(role, "the headline role").toBeDefined();
+      let removed = 0;
+      const plant: Plant = html => html.replace(/[^{}]+\{(?:(?:margin|padding|row-gap)(?:-\w+)?:0!important;?)+\}/g,
+        () => { removed++; return ""; });
+      const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+      expect(removed, "the canvas carries side rules (once per save round)").toBeGreaterThan(0);
+      expect(real.results.get("place.above")?.ok, real.results.get("place.above")?.message).toBe(true);
+      const red = planted.results.get("place.above");
+      expect(red?.ok, red?.message).toBe(false);
+    }, TIMEOUT);
+  }
+});

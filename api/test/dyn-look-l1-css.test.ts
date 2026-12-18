@@ -25,6 +25,7 @@ import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { THEME_RECORD_FONT_STACKS } from "../src/public/leadgen/designs/theme";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
+import { LOOK_SCOPE, lookSideCss } from "../src/public/leadgen/look/css";
 import {
   ROLES, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet, validateLook,
   type LookCssOptions, type Looks, type RoleDef,
@@ -733,3 +734,15 @@ function sample(spec: unknown, stored = false): unknown {
   if (Array.isArray(s.oneOf)) return sample(s.oneOf[0], typeof s.stored === "string");
   return null;
 }
+
+// X30 named residual (S0; look/css.ts SKIP): the zero on the element before a spaced one skips a question label
+// (.lg-label, visually hidden over a choice group with choice_look label:hidden). A CSS selector cannot tell whether that
+// label is shown, so past a SHOWN label it also zeroes the margin of the element before the label. This test pins the
+// ceiling: when the selector learns to skip only a hidden label, it fails and the residual comment goes too.
+describe("X30 residual: a shown question label", () => {
+  it("the zero before a spaced answer card reaches past a question label, shown or not", () => {
+    const css = lookSideCss(LOOK_SCOPE, mergeThemeLooks({ answer_card: { "place.above": 17 } } as Looks), { desktopMin: "1024px" });
+    const past = css.split("}").filter(r => /:has\(\+ :is\([^{]*\.lg-label,[^{]*\) \+ /.test(r) && r.endsWith("{margin-bottom:0!important"));
+    expect(past.length, "a margin-bottom zero past any question label").toBeGreaterThan(0);
+  });
+});

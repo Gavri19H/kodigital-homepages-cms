@@ -20,6 +20,7 @@ import {
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
+import { visibleGapSource } from "./visible-gap";
 
 // --- phase -----------------------------------------------------------------------------------------------------------
 
@@ -37,7 +38,11 @@ export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }
 /** The shape's one key per preceding role (stored as place.above_after.<role id>). */
 export const AFTER_KEY = "place.above_after.<role>";
 /** Keys other stored keys of the same look hide completely: saved alone, in a second save of the same page. */
-const LATER = new Set(["box.corners.all"]);
+// X29/X30: place.below meets the next element's place.above (that one wins), so it is saved alone.
+const LATER = new Set(["box.corners.all", "place.below"]);
+// X29/X30 scope (S0): the roles with elements at G1 measure their spacing as visible gaps; S3–S5 add theirs here with
+// their roles (the drawing rule, lookSideCss, already covers every role).
+const GAP_ROLES = new Set(["headline", "column", "progress_row", "answer_card", "answer_text", "answer_picture"]);
 
 /** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
  *  and every state value of each PHASE_STATES state the role declares; `skipped` = phase states it does not declare
@@ -142,10 +147,11 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "box.shadow.blur": one("box-shadow", [10, 14], shadow),
   "box.shadow.spread": one("box-shadow", [2, 1], shadow),
   "box.shadow.colour": one("box-shadow", ["#264653", "#6D597A"], shadow),
-  "box.pad.top": pxOf("padding-top", [5, 8]),
-  "box.pad.right": pxOf("padding-right", [7, 10]),
-  "box.pad.bottom": pxOf("padding-bottom", [9, 12]),
-  "box.pad.left": pxOf("padding-left", [11, 3]),
+  // X29/X30: on a column element the padding is the measured inset of its content; elsewhere the padding itself.
+  "box.pad.top": pxOf("--x29-pad-top", [5, 8]),
+  "box.pad.right": pxOf("--x29-pad-right", [7, 10]),
+  "box.pad.bottom": pxOf("--x29-pad-bottom", [9, 12]),
+  "box.pad.left": pxOf("--x29-pad-left", [11, 3]),
   "text.font": { props: ["font-family"], samples: ["Fraunces", "Roboto Mono", "Lexend"], drawn: firstFamily, want: v => String(v) },
   "text.size": pxOf("font-size", [19.5, 27]),
   "text.weight": one("font-weight", [300, 500], v => String(v)),
@@ -163,8 +169,10 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "size.height": one("height", ["97px", "83px"], v => String(v)),
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.max_width": pxOf("max-width", [613, 587]),
-  "place.above": one("margin-top", [17, 29], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? undefined : px(v)),
-  "place.below": pxOf("margin-bottom", [15, 31]),
+  // X29/X30: a stored space is the measured visible gap (visible-gap.ts), not the margin that draws it: lookSideCss
+  // zeroes our built-in spacing on that side, so the gap is the stored value.
+  "place.above": one("--x29-above", [17, 29], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? undefined : px(v)),
+  "place.below": pxOf("--x29-below", [15, 31]),
   "place.left": pxOf("margin-left", [4, 2]),
   "place.right": pxOf("margin-right", [6, 3]),
   "place.align": one("align-items", ["end", "center"], v => String(v)),
@@ -175,7 +183,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.columns": { props: ["grid-template-columns"], samples: [3, 2], drawn: columnCount,
     want: (v, el, c) => el.selfHidden || c.look["place.layout"] !== "grid" ? undefined : `${Number(v)} columns` },
   // Saved as place.above_after.<the role found right before this role's elements in the place>.
-  [AFTER_KEY]: one("margin-top", [21, 25], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? px(v) : undefined),
+  [AFTER_KEY]: one("--x29-above", [21, 25], (v, el, c) => c.afterRole !== null && el.after === c.afterRole ? px(v) : undefined),
 };
 
 /** State values (shape `states.values`) → what the element shows in that state. Each state starts at a different
@@ -250,6 +258,10 @@ interface MeasureArg {
   roles: { role: string; selectors: string[] }[];
   props: string[];
   colourRoles: string[];
+  /** X30: whether this role's spacing keys are measured as visible gaps (GAP_ROLES), else as the property itself. */
+  gaps: boolean;
+  /** The column role's element selectors (X29: their padding is measured as the content's inset). */
+  columns: string[];
   /** Measure only this element (data-check7 number + pseudo-element). */
   only?: { n: number; pseudo: string };
 }
@@ -272,6 +284,23 @@ function measureInPage(arg: MeasureArg): Measured[] {
   };
   let count = doc.querySelectorAll("[data-check7]").length;
   const out: Measured[] = [];
+  // X29/X30 props: the visible gaps of every element of the role, measured once (visible-gap.ts).
+  const gapped = new Map<DomEl, Record<string, number | null>>();
+  if (arg.gaps && arg.props.some(p => p.startsWith("--x29-"))) {
+    const els: DomEl[] = [];
+    for (const e of arg.elements) {
+      if (e.pseudo) continue;
+      for (const el of doc.querySelectorAll(e.container ? `${e.container} ${e.selector}` : e.selector)) els.push(el);
+    }
+    const gw = w as unknown as { __lgVisibleGaps?: (...a: unknown[]) => void };
+    gw.__lgVisibleGaps?.(doc, els, (r: { el: DomEl; kind: string; got: number | null }) => {
+      let rec = gapped.get(r.el);
+      if (!rec) gapped.set(r.el, rec = {});
+      rec[r.kind] = r.got;
+    }, arg.roles.filter(r => r.role === "answer_card").flatMap(r => r.selectors).join(","));
+  }
+  const X29: Record<string, string> = { "--x29-above": "margin-top", "--x29-below": "margin-bottom", "--x29-pad-top": "padding-top",
+    "--x29-pad-right": "padding-right", "--x29-pad-bottom": "padding-bottom", "--x29-pad-left": "padding-left" };
   const read = (el: DomEl, sel: string, pseudo: string) => {
     if (el.getAttribute("data-check7") === null) el.setAttribute("data-check7", String(count++));
     const n = Number(el.getAttribute("data-check7"));
@@ -279,7 +308,14 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const cs = w.getComputedStyle(el, pseudo || null);
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
-    for (const p of arg.props) css[p] = cs.getPropertyValue(p).trim();
+    for (const p of arg.props) {
+      const real = X29[p];
+      if (!real) { css[p] = cs.getPropertyValue(p).trim(); continue; }
+      // No drawn neighbour (or not a column for padding): the stored value is the property itself.
+      const isPad = real.startsWith("padding-");
+      const got = pseudo || (isPad && !arg.columns.some(s => el.matches(s))) ? null : gapped.get(el)?.[real] ?? null;
+      css[p] = got === null ? cs.getPropertyValue(real).trim() : `${Math.round(got) || 0}px`;
+    }
     const roles: Record<string, string> = {};
     for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
     const prev = el.previousElementSibling;
@@ -418,9 +454,11 @@ const revertInPage = () => {
   delete w.__check7Revert;
 };
 
+const GAP_DEFINE = visibleGapSource();
 async function load(page: Page, html: string): Promise<void> {
   await page.mouse.move(0, 0);
   await page.setContent(html, { waitUntil: "load" });
+  await page.evaluate(GAP_DEFINE);
   await inPage(page, settleInPage, SETTLE_MS);
 }
 
@@ -480,7 +518,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
 }
 
 /**
- * One load: baseline, sample choice, save + redraw + measure (twice: every key, then the LATER keys alone). Every phase
+ * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
 export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadResult> {
@@ -493,6 +531,8 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
     props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))],
     colourRoles: [...LOOK_SHAPE.colour_roles],
+    columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
+    gaps: GAP_ROLES.has(role.id),
   };
 
   await load(page, await draw(null));
@@ -511,8 +551,13 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
   const blind = new Map<string, string>();
   // place.above can never show beside place.above_after when every element of the role follows the same role (the
   // after value wins by design), so it gets the later save, where place.above_after is not set.
-  const later = (k: string) => LATER.has(k) || (k === "place.above" && afterRole !== null && base.all.every(m => m.after === afterRole));
-  const rounds = [keys.filter(k => !later(k)), keys.filter(later)];
+  // X29/X30: a gap is measured on the page as drawn, so the spacing keys get saves of their own, apart from sizes and
+  // layout (which move what is around them) and from each other: place.above (+ above_after), place.below (it meets
+  // the next element's place.above), the paddings (an element that draws nothing shows its padding in its gaps).
+  const allAfter = afterRole !== null && base.all.every(m => m.after === afterRole);
+  const roundOf = (k: string): number => k === "place.above" && allAfter ? 4 : k === "place.above" || k === AFTER_KEY ? 1
+    : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : 0;
+  const rounds = [0, 1, 2, 3, 4].map(i => keys.filter(k => roundOf(k) === i));
   const looks = rounds.map(round => {
     const look: Record<string, LookValue> = {};
     for (const key of round) {

@@ -333,6 +333,27 @@ export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
  * invalid). Never throws.
  */
 export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions = {}): string {
+  return drawLooks(scope, looks, breakpoints, opts, roleRules);
+}
+
+/**
+ * X30 (S0): the built-in spacing on every side a look sets, zeroed, so the stored value is the only space our code adds
+ * there. Drawn with lookCss by themeLookSheet and partLookSheet (every place), same roles, levels and @desktop block.
+ * place.above / place.below: the gap between the items of the list or grid the element sits in, the margin of the
+ * element before (after) it, and the padding and margin of every wrapper it opens (closes) plus that wrapper's
+ * neighbour's margin, up to the scope root (slot margin, content-area padding, card padding). The climb stops at an
+ * answer card (a box around other roles): its padding is zeroed, never its margin. place.above_after.<role>: only right
+ * after that role's element (where it draws): the gap and that element's margin. A column's box.pad side: the margin of the wrappers its content opens (closes), and
+ * their padding when they hold other elements (left/right: the padding of every such wrapper inside). Hidden elements
+ * ([hidden], script, style, template, empty elements; between neighbours also a question label) are skipped. No specificity past the scope
+ * (:where), so a value any look stores on those elements still wins.
+ */
+export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions = {}): string {
+  return drawLooks(scope, looks, breakpoints, opts, sideRules);
+}
+
+function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,
+  write: typeof roleRules): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
   const where = opts.partScope ? "part" : "theme";
@@ -349,8 +370,8 @@ export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoint
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : base).set(info.base, value);
     }
-    roleRules(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
-    roleRules(desktop, scope, def, registry, opts.partScope,
+    write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
+    write(desktop, scope, def, registry, opts.partScope,
       { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
   }
   const min = breakpoints?.desktopMin;
@@ -390,6 +411,104 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     return c.has(key) ? [[`--lg-look-motion-${phase}-${value}`, css(c.get(key)!)]] : [];
   }));
   if (motion.length) out.push(rule(els.flatMap(el => forms(scope, el, partScope)), motion));
+}
+
+// Shown: not hidden, and not an empty element (an empty subheadline paragraph draws nothing; a picture is never empty).
+const SHOWN = ":not([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
+// Out of the flow between two neighbours: hidden, empty, or a question label (visually hidden over a choice group).
+// ponytail: named X30 residual (S0). A CSS selector cannot tell a shown label from a hidden one, so past a SHOWN
+// question label the zero also reaches the element before the label (its one far margin). Choice questions hide the
+// label (choice_look label:hidden); input and yes/no questions may show it.
+// Upgrade path: skip only the hidden label (choice-look-css's :has(+[data-l2-label=hidden]) forms) once S3 fills
+// field_label. Test: dyn-look-l1-css "X30 residual".
+const SKIP = ":is([hidden],[type=hidden],script,style,template,.lg-label,:empty:not(img,input))";
+/** The element before (after) `x` as drawn: right before it, or past one skipped element. `x` of before() is a
+ *  relative selector tail (it goes inside :has, which cannot hold another :has). */
+const before = (x: string) => [`*:has(+ ${x})`, `*:has(+ ${SKIP} + ${x})`];
+const after = (x: string) => [`${x} + *`, `${x} + ${SKIP} + *`];
+const FIRST = `:nth-child(1 of ${SHOWN})`;
+const LAST = `:nth-last-child(1 of ${SHOWN})`;
+/** Wrappers between an element and the scope root (card → section → content area → slot region). */
+const CLIMB = 4;
+/** Keys that make an element draw a box (fill, border, shadow): its inner space is then visible, never zeroed. */
+const DRAW_KEYS = ["box.fill.type", "box.fill.colour", "box.border.width", "box.border.colour", "box.shadow.colour",
+  "box.shadow.blur", "box.shadow.spread"];
+// ponytail: the one role drawn as a box around other roles at G1; S3–S5 add theirs (info cards, tiles) here.
+const BOX_ROLES: readonly RoleId[] = ["answer_card"];
+
+/** lookSideCss for one role and pass, appended to `out`. */
+function sideRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
+  partScope: string | undefined, c: Ctx): void {
+  const above = c.has("place.above"), below = c.has("place.below");
+  const afterRole = LOOK_ROLES.some(r => c.has(AFTER + r));
+  const pads = def.id === "column" ? (["top", "right", "bottom", "left"] as const).filter(s => c.has(`box.pad.${s}`)) : [];
+  if (!above && !below && !afterRole && !pads.length) return;
+  const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo);
+  if (!els.length) return;
+  // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
+  const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
+  // A box is known by its own (last) compound: shorter, and a superset of its elements (stopping early is safe).
+  const boxes = BOX_ROLES.flatMap(r => registry.get(r)?.elements ?? []).filter(e => !e.pseudo)
+    .map(e => e.selector.slice(lastCompoundStart(e.selector)));
+  const open = boxes.length ? `:not(${[...new Set(boxes)].join(",")})` : "";
+  const zero = (sels: string[], props: string[]) => {
+    out.push(rule(sels.map(sel => scope ? `${scope} :where(${sel})` : `:where(${sel})`), props.map(p => [p, "0"] as const)));
+  };
+  // From wrapper k levels up down to the element, each step the first (last) shown child, never through a box.
+  const path = (k: number, edge: string) => `> ${`*${edge}${open} > `.repeat(k - 1)}${me}${edge}`;
+  const levels = Array.from({ length: CLIMB }, (_, i) => i + 1);
+  // The wrappers that open (close) `from` on `side`, k levels down: their margin, and their padding when they hold
+  // other elements; never into a box.
+  const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
+    const edge = side === "top" ? FIRST : LAST;
+    const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
+    zero(levels.map(down), [`margin-${side}`]);
+    if (withPadding) zero(levels.map(k => `${down(k)}${open}:has(> *)`), [`padding-${side}`]);
+  };
+  // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
+  // sets is part of the gap too, unless stored (its look rule wins).
+  const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
+  // place.above_after.<role> draws only right after that role's element (roleRules' sibling rule), so it zeroes only
+  // there: never past a label, never after another element.
+  const prevs = [...new Set(LOOK_ROLES.filter(r => c.has(AFTER + r))
+    .flatMap(r => (registry.get(r)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector)))].join(",");
+  const afterMe = prevs ? `${me}:is(:is(${prevs}) + *)` : "";
+  if (above || below) zero([`*:has(> ${me})`], ["row-gap"]);
+  if (afterMe) zero([`*:has(> ${afterMe})`], ["row-gap"]);
+  if (above) {
+    zero(before(me), ["margin-bottom"]);
+    for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
+  }
+  if (afterMe) {
+    zero([`:is(${prevs}):has(+ ${me})`], ["margin-bottom"]);
+    inside(`:is(${prevs})${open}:has(+ ${me})`, "bottom", false);
+  }
+  if (below) {
+    zero(after(me), ["margin-top"]);
+    for (const x of after(me)) inside(`${x}${open}`, "top", false);
+  }
+  if (!draws && afterMe && !above) {
+    zero([`${afterMe}${open}:has(> *)`], ["padding-top"]);
+    inside(`${afterMe}${open}`, "top", true);
+  }
+  for (const [on, edge, near, far] of [[above, FIRST, "top", "bottom"], [below, LAST, "bottom", "top"]] as const) {
+    if (!on) continue;
+    zero(levels.map(k => `*:has(${path(k, edge)})`), [`padding-${near}`]);
+    zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
+    zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
+      : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
+    if (!draws) {
+      zero([`${me}${open}:has(> *)`], [`padding-${near}`]);
+      inside(`${me}${open}`, near, true);
+    }
+  }
+  for (const side of pads) {
+    if (side === "left" || side === "right") {
+      zero(levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*${open}:has(> *)`), [`padding-${side}`]);
+      continue;
+    }
+    inside(me, side, true);
+  }
 }
 
 // --- part tag --------------------------------------------------------------------------------------------------------
@@ -452,7 +571,8 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles"> = {}): string {
-  return lookCss(scope, mergeThemeLooks(looks?.saved, looks?.funnel), breakpoints, { roles: opts.roles });
+  const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
+  return lookCss(scope, merged, breakpoints, { roles: opts.roles }) + lookSideCss(scope, merged, breakpoints, { roles: opts.roles });
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
@@ -468,7 +588,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
-      css += lookCss(scope, node.look as Looks, breakpoints, { partScope: partScopeOf(id), roles: opts.roles });
+      const part = { partScope: partScopeOf(id), roles: opts.roles };
+      css += lookCss(scope, node.look as Looks, breakpoints, part) + lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
