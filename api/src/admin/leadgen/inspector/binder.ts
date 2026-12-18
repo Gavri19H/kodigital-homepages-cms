@@ -10,7 +10,7 @@
  * Direct binder callers supply row on the scalar or widget binding.
  */
 import { CATALOGUE } from "./catalogue.generated";
-import type { BinderState, Binding, CatalogueControl, ControlId, WidgetId } from "./types";
+import type { BinderState, Binding, CatalogueControl, ControlId, DesignBinding, EffectiveDesign, WidgetId } from "./types";
 
 export interface PendingChange {
   control: ControlId;
@@ -298,4 +298,21 @@ export function pendingChanges(
 
 export function isUnchanged(state: BinderState, record: unknown): boolean {
   return JSON.stringify(record) === JSON.stringify(state.snapshot);
+}
+
+// CR-S8-4 (draw-api §10): a scalar binding's absentOption may also be { byDesign(design) }. Given the effective design
+// of the place being edited, each byDesign is called with it and its label becomes the binding's absentOption, so
+// collect and every reader keep a string. A string absentOption stays exactly as it is: with no byDesign binding the
+// same record comes back.
+export function bindingsForDesign(
+  bindings: Readonly<Record<ControlId, DesignBinding>>, design: EffectiveDesign,
+): Readonly<Record<ControlId, Binding>> {
+  let resolved: Record<ControlId, Binding> | undefined;
+  for (const id of Object.keys(bindings)) {
+    const binding = bindings[id]!;
+    if (binding.kind !== "scalar" || typeof binding.absentOption !== "object") continue;
+    resolved ??= Object.assign(Object.create(null), bindings) as Record<ControlId, Binding>;
+    resolved[id] = { ...binding, absentOption: binding.absentOption.byDesign(design) };
+  }
+  return resolved ?? bindings as Readonly<Record<ControlId, Binding>>;
 }

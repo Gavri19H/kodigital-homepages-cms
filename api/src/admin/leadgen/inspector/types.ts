@@ -1,3 +1,5 @@
+import type { EffectiveFunnelDesign } from "../../../public/leadgen/designs/theme";
+
 export type ExecLane =
   | "1" | "2" | "3" | "4" | "5a" | "5b" | "6a" | "6b"
   | "7a" | "7b" | "8a" | "8b" | "9a" | "9b" | "10";
@@ -177,6 +179,16 @@ export interface SwapBinding {
 }
 
 export type Binding = ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding | SwapBinding;
+
+/** CR-S8-4 (draw-api §10): the effective design of the place being edited: EffectiveTokens.design, the theme's design
+ *  with the funnel's own overrides, as the Studio canvas draws it (CanvasTheme.design). */
+export type EffectiveDesign = EffectiveFunnelDesign;
+/** CR-S8-4: an absent option whose label depends on that design (e.g. "Stacked" where the theme draws the part stacked). */
+export interface AbsentByDesign { byDesign: (design: EffectiveDesign) => string }
+/** CR-S8-4: a binding as a spec may write it: a scalar binding's absentOption may also be AbsentByDesign.
+ *  binder.ts bindingsForDesign turns it into a Binding (a string absentOption, which every reader keeps reading). */
+export type DesignBinding = Exclude<Binding, ScalarBinding>
+  | (Omit<ScalarBinding, "absentOption"> & { absentOption?: string | AbsentByDesign });
 
 export interface SpecFile {
   lane: ExecLane;
