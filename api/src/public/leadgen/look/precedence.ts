@@ -106,7 +106,9 @@ export function frameConfigWithLooks(frameConfig: unknown, levels: { saved?: Loo
   const looks = mergeThemeLooks(levels.saved, levels.funnel);
   let out: Obj | undefined;
   for (const row of rows) {
-    if (row.kind !== "look" || row.role === "" || row.binding?.owner !== "frame") continue;
+    // Only the progress labels: the l6 client colours them from the old fields alone. The bar's fill and thickness are
+    // drawn by the look sheet; filling their old fields would draw them a second time (check 7 X34: "no fill").
+    if (row.kind !== "look" || row.role !== "progress_label" || row.binding?.owner !== "frame") continue;
     const shown = shownField(row, out ?? frame, looks);
     const segs = shown?.path.split(".") ?? [];
     let parent: unknown = out ?? frame;
