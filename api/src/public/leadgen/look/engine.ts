@@ -2,7 +2,7 @@
 // logic, a designless card, and the theme define the design language" — a look is design only, so it never picks the
 // page engine (CONTRACT §6 rule 4). This file is the only caller of usesDynamic (rule test dyn-look-i2-engine).
 // registry.ts imports this file and this file imports registry.ts: both use the other only inside functions.
-// Pure: no I/O; runs in the Worker and in tests.
+// Pure (no I/O) except writeEngineMarker; runs in the Worker and in tests.
 import type { LeadgenPublicConfig } from "../config-dto";
 import { usesDynamic } from "../dynamic/registry";
 
@@ -38,6 +38,27 @@ export function readEngineMarker(themeJson: unknown): boolean {
     }
   }
   return isRecord(theme) && theme.engine === "dyn";
+}
+
+/** F5 "Move to the new engine" (S9) only, never a save path: stores engine = "dyn" in the funnel's theme_json (`funnelId`
+ *  = leadgen_funnels.id) with exactly one write, the one PUT /funnels/:id/theme makes (frame-handlers.ts). Every other
+ *  theme_json key stays as stored (none → {engine}). Throws, writing nothing, when the funnel is missing or its
+ *  theme_json is not a JSON object. */
+export async function writeEngineMarker(db: D1Database, funnelId: string): Promise<void> {
+  const row = await db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").bind(funnelId)
+    .first<{ theme_json: string | null }>();
+  if (row === null) throw new Error(`writeEngineMarker: no funnel ${funnelId}`);
+  let theme: unknown = {};
+  if (row.theme_json !== null && row.theme_json !== "") {
+    try {
+      theme = JSON.parse(row.theme_json);
+    } catch {
+      theme = undefined;
+    }
+  }
+  if (!isRecord(theme)) throw new Error(`writeEngineMarker: funnel ${funnelId} theme_json is not a JSON object`);
+  await db.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?")
+    .bind(JSON.stringify({ ...theme, engine: "dyn" }), funnelId).run();
 }
 
 /** The config without looks: `look` on a part (sections[].components[], through children) and `looks` at any depth.
