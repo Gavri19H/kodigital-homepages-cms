@@ -1,18 +1,20 @@
 // Slice 3.1c: no save switches a funnel's page engine (CONTRACT §6 rule 4: "any automatic switch" is out). Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — a save changes what a
-// page shows, never which engine draws it. Only F5 "Move to the new engine" writes the engine marker
+// page shows, never which engine draws it. Only F5 "Move to the new engine" switches a funnel by its engine marker
 // (writeEngineMarker, draw-api §7), and that write does not come through here.
 // Each guarded save names the rows it would store (EngineChange); the guard decides every affected funnel's engine on
 // the stored rows and on those rows, both through decideEngine over the same inputs the visitor page uses (its served
 // version's pages, buildPublicConfig, the winning saved theme's dyn groups, the frame's progress packs, the marker),
-// and refuses the save (409) when any engine would differ, in either direction. Nothing is written here.
+// and refuses the save (409) when any engine would differ, in either direction. Nothing is written here, but for one
+// write (slice 3.1f, CR-S6-6): a funnel that would leave the newer engine while its page after the save carries a look
+// keeps that engine through its marker (engineSwitchRefusal).
 import type {
   LeadgenFunnelRow,
   LeadgenFunnelVariantRow,
   LeadgenQuoteRow,
   LeadgenSectionRow,
 } from "../../../admin/leadgen/db-types";
-import { buildPublicConfig } from "../config-dto";
+import { buildPublicConfig, type LeadgenPublicConfig } from "../config-dto";
 import { parseSavedFrameTemplateDefaults, registeredFrameProgressStyle, type EffectiveFrameConfig } from "../designs/frames";
 import { getFunnelDesign, type FunnelDesign } from "../designs/registry";
 import { winningThemeId, type ThemeRecord } from "../designs/theme";
@@ -29,7 +31,7 @@ import {
   type ResolvedFunnelPage,
 } from "../resolver";
 import { resolveFrameComposition } from "../serve";
-import { decideEngine, readEngineMarker, type Engine } from "./engine";
+import { decideEngine, readEngineMarker, stripLooks, writeEngineMarker, type Engine } from "./engine";
 
 /** The rows a save would store. A funnel whose stored inputs none of these touch is not affected. */
 export interface EngineChange {
@@ -154,15 +156,30 @@ export function refuseEngineChange(before: FunnelEngines, after: FunnelEngines):
   return { error: "This save would switch the funnel's engine", funnels, how: "Use Move to the new engine" };
 }
 
-/** The guard each save path calls before it writes: null → save exactly as today; else answer 409 with the refusal. */
+/** The guard each save path calls before it writes: null → save exactly as today; else answer 409 with the refusal.
+ *  Slice 3.1f (CR-S6-6): a look save never changes the engine, and looks never reach the decision. So when every
+ *  switching funnel goes from the newer engine (on all its served versions) to the classic one while its page after the
+ *  save carries a look (a part's look, or the funnel's own looks), the guard writes each one's engine marker first
+ *  (writeEngineMarker) and answers null: the funnel stays on the newer engine, and a failed save leaves it drawing as
+ *  before. A save that rewrites the funnel's theme_json would drop the marker, so it is refused as before. */
 export async function engineSwitchRefusal(
   env: { DB: D1Database; CACHE: KVNamespace }, change: EngineChange,
 ): Promise<EngineRefusal | null> {
   const ids = await affectedFunnels(env.DB, change);
   if (ids.length === 0) return null;
   if ((change.served ?? []).length > 0) return servedVersionsRefusal(env, ids, change);
-  const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change]);
-  return refuseEngineChange(before!, after!);
+  const keep = new Map<string, number>();
+  const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change], keep);
+  const refusal = refuseEngineChange(before!, after!);
+  if (refusal === null || !refusal.funnels.every(id => keep.has(id) && before!.get(id)!.every(engine => engine === "dyn"))) {
+    return refusal;
+  }
+  try {
+    for (const id of refusal.funnels) await writeEngineMarker(env.DB, String(keep.get(id)));
+  } catch {
+    return refusal;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -176,17 +193,19 @@ interface FunnelInputs {
   versions: { variant: LeadgenFunnelVariantRow; own: ResolvedFunnelPage[]; dyn: Record<string, unknown> | undefined }[];
 }
 
-// Each funnel is read once; every change is decided over the same reads.
+// Each funnel is read once; every change is decided over the same reads. `keep` (slice 3.1f): the funnels whose page
+// after the last change carries a look, public id → id (decide).
 async function versionEngines(
-  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[],
+  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, number>,
 ): Promise<Map<string, Engine[]>[]> {
   const stored = storedReads(db, cache);
   const loaded = (await Promise.all(funnelIds.map(id => loadFunnel(db, id))))
     .filter((inputs): inputs is FunnelInputs => inputs !== null);
   // A funnel whose page cannot be built (its public config throws, e.g. a malformed public id) is not served, so it has
   // no engine to keep: it is left out of the comparison and the save goes ahead as today.
-  const decided = await Promise.all(loaded.map(inputs => Promise.all(changes.map(change =>
-    Promise.all(inputs.versions.map(version => decide(inputs, version, change, stored))))).catch(() => null)));
+  const decided = await Promise.all(loaded.map(inputs => Promise.all(changes.map((change, at) =>
+    Promise.all(inputs.versions.map(version => decide(inputs, version, change, stored, at === changes.length - 1 ? keep : undefined)))))
+    .catch(() => null)));
   return changes.map((_, at) => new Map(loaded.flatMap((inputs, index) =>
     decided[index] ? [[inputs.funnel.public_id, decided[index]![at]!] as const] : [])));
 }
@@ -264,8 +283,11 @@ async function loadVersion(
 }
 
 // One served version's engine, as serve.ts renderFunnelShell decides it, over the stored inputs with `change` applied.
+// Slice 3.1f: the funnel goes in `keep` when this page or the funnel's own theme_json carries a look (what stripLooks
+// removes) and the change leaves theme_json as stored (the marker's place). The decision never sees a look.
 async function decide(
   inputs: FunnelInputs, version: FunnelInputs["versions"][number], change: EngineChange, stored: ReturnType<typeof storedReads>,
+  keep?: Map<string, number>,
 ): Promise<Engine> {
   const funnel = change.funnels?.find(row => row.id === inputs.funnel.id) ?? inputs.funnel;
   const variant = change.variants?.find(row => row.id === version.variant.id) ?? version.variant;
@@ -295,6 +317,8 @@ async function decide(
     quote: inputs.quote, funnel, variant, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
     assignment: singleControlAssignmentDims(variant), ...(dyn !== undefined && { dyn }),
   }, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
+  if (keep && funnel.theme_json === inputs.funnel.theme_json && [config, jsonRecord(funnel.theme_json)]
+    .some(value => value !== null && stripLooks(value as LeadgenPublicConfig) !== value)) keep.set(funnel.public_id, funnel.id);
   return decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) });
 }
 

@@ -40,10 +40,13 @@ export function readEngineMarker(themeJson: unknown): boolean {
   return isRecord(theme) && theme.engine === "dyn";
 }
 
-/** F5 "Move to the new engine" (S9) only, never a save path: stores engine = "dyn" in the funnel's theme_json (`funnelId`
- *  = leadgen_funnels.id) with exactly one write, the one PUT /funnels/:id/theme makes (frame-handlers.ts). Every other
- *  theme_json key stays as stored (none → {engine}). Throws, writing nothing, when the funnel is missing or its
- *  theme_json is not a JSON object. */
+/** F5 "Move to the new engine" (S9), and the engine guard's "keep the engine" write (look/engine-guard.ts
+ *  engineSwitchRefusal, slice 3.1f CR-S6-6: a funnel already on the newer engine that a save leaving a look in its
+ *  place would otherwise move to the classic one, since looks never reach the decision; written before that save). No
+ *  save path calls it otherwise: stores engine = "dyn" in the funnel's theme_json (`funnelId` = leadgen_funnels.id) with
+ *  exactly one write, the one PUT /funnels/:id/theme makes (frame-handlers.ts). Every other theme_json key stays as
+ *  stored (none → {engine}).
+ *  Throws, writing nothing, when the funnel is missing or its theme_json is not a JSON object. */
 export async function writeEngineMarker(db: D1Database, funnelId: string): Promise<void> {
   const row = await db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").bind(funnelId)
     .first<{ theme_json: string | null }>();

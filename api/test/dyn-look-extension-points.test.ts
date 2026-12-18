@@ -136,7 +136,7 @@ describe("CR-S9-10(5) writeEngineMarker", () => {
     } finally { db.close(); }
   });
 
-  it("nothing in src calls it yet (F5 is S9's; every save keeps going through the engine guard)", () => {
+  it("only the engine guard's keep-the-engine write calls it in src (CR-S6-6; F5 is S9's)", () => {
     const src = join(import.meta.dirname, "..", "src");
     const callers: string[] = [];
     const walk = (dir: string) => {
@@ -152,7 +152,7 @@ describe("CR-S9-10(5) writeEngineMarker", () => {
       }
     };
     walk(src);
-    expect(callers).toEqual([]);
+    expect(callers).toEqual(["public/leadgen/look/engine-guard.ts"]);
   });
 });
 

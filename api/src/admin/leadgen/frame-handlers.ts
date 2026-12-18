@@ -264,7 +264,13 @@ async function themeProjection(
 export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
-  return c.json(await themeProjection(c.env.DB, funnel, parsedJsonRecord(funnel.theme_json), c.env.CACHE));
+  const saved = parsedJsonRecord(funnel.theme_json);
+  const projection = await themeProjection(c.env.DB, funnel, saved, c.env.CACHE);
+  // Slice 3.1f (CR-S6-6): ?looks=1 adds the funnel's own looks, read-only, beside `theme` ({} when none; S6's undo).
+  // Asked for only: the quote editor page embeds this read, so without the query every editor page keeps its bytes;
+  // `theme` stays the editor's view without looks (S2-R7).
+  if (c.req.query("looks") === "1") projection["looks"] = isRecord(saved?.["looks"]) ? saved["looks"] : {};
+  return c.json(projection);
 }
 
 export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> {
@@ -829,6 +835,10 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
       409,
     );
   }
+  // Slice 3.1f (S0 X26): a template used only as a quote's default still draws that quote's funnels; deleting it is
+  // refused when it would switch one's engine (the deleted template reads as one without frame settings).
+  const refused = await engineSwitchRefusal(c.env, { templates: [{ id: row.id, frameJson: null }] });
+  if (refused) return c.json(refused, 409);
   // The explicit-reference guard above permits a template used only as a
   // per-quote fallback. Capture its consumers before a successful delete.
   const bump = await frameTemplateVersionBump(c.env.DB, row.id, null);
