@@ -172,6 +172,18 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
       open = next;
     }
 
+    // A part whose own children are the title and the answer (no item
+    // wrappers) folds as one item: wrap them so the item shape stays the same.
+    const directParts = Array.from(el.children).filter(child => child.hasAttribute("data-component-type"));
+    const hasItemTitle = Array.from(el.children).some(child => pickTitleIndex(
+      Array.from(child.querySelectorAll("[data-component-type]")).map(node => node.getAttribute("data-component-type")!)) >= 0);
+    if (!hasItemTitle && directParts.length > 1 &&
+      pickTitleIndex(directParts.map(node => node.getAttribute("data-component-type")!)) >= 0) {
+      const wrapper = document.createElement("div");
+      while (el.firstChild) wrapper.appendChild(el.firstChild);
+      el.appendChild(wrapper);
+    }
+
     Array.from(el.children).forEach((item, index) => {
       const parts = Array.from(item.querySelectorAll("[data-component-type]"));
       const title = parts[pickTitleIndex(parts.map(node => node.getAttribute("data-component-type")!))] as HTMLElement | undefined;

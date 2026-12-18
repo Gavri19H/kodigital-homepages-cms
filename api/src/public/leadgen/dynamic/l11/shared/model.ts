@@ -1,7 +1,7 @@
 import type { DynMoment } from "../../shared/moments";
 import type { VarSpan } from "../../shared/variables";
 
-export type ConnectorKind = "web" | "facebook" | "google_ads" | "applovin" | "app_account";
+export type ConnectorKind = "web" | "facebook" | "google_ads" | "applovin" | "app_account" | "pixel";
 export type PresetKey = "amplitude" | "facebook_server" | "ga4_server" | "loops" | "app_account";
 
 export interface WebSpec {
@@ -21,6 +21,35 @@ export interface FacebookSpec {
   api_version: string;
 }
 
+export type PixelPresetKey = "tiktok" | "snapchat" | "pinterest" | "x" | "bing" | "reddit" | "quora";
+export const PIXEL_PRESET_KEYS: readonly PixelPresetKey[] = ["tiktok", "snapchat", "pinterest", "x", "bing", "reddit", "quora"];
+
+/** How the vendor script is called: the vendor's global, its call style, and the verbs it understands. */
+export interface PixelCall {
+  global: string;
+  style: "fn" | "method" | "push";
+  init?: string;
+  track: string;
+  dispatch?: string;
+  queue?: string;
+  version?: string;
+  id_key?: string;
+  /** Window property some loaders read to find the global's name (set to `global` before the script loads). */
+  name_var?: string;
+}
+
+/** A browser-only pixel: script address (may hold "{id}") + pixel id + call shape. */
+export interface PixelSpec {
+  preset?: PixelPresetKey;
+  script_url: string;
+  pixel_id: string;
+  call: PixelCall;
+}
+
+export function pixelScriptUrl(spec: Pick<PixelSpec, "script_url" | "pixel_id">): string {
+  return spec.script_url.split("{id}").join(encodeURIComponent(spec.pixel_id));
+}
+
 export interface Connector {
   id: string;
   name: string;
@@ -31,6 +60,7 @@ export interface Connector {
   google_ads?: { tag_id: string };
   applovin?: { event_key: string };
   app_account?: { base_url: string };
+  pixel?: PixelSpec;
 }
 
 export type Transform =
@@ -137,7 +167,8 @@ export function isCellEvent(value: unknown, kind: unknown, op: unknown): boolean
   return typeof value === "string" && value.trim().length > 0 && value.length <= 60;
 }
 
-// The public plan carries one destination per browser kind. Compare Facebook's
+// The public plan carries one destination per browser kind; pixel connections are
+// keyed by connection id instead, so they never share this rule. Compare Facebook's
 // pixel set independently of the order the editor happened to save it in.
 export function browserDestinationKey(connector: Connector): string | undefined {
   let destination: unknown;
@@ -159,6 +190,8 @@ export function browserDestinationKey(connector: Connector): string | undefined 
       destination = connector.app_account?.base_url;
       if (!isConnectorUrl(destination, true)) return undefined;
       break;
+    case "pixel":
+      return undefined;
   }
   return typeof destination === "string" && destination.length > 0 && !hasVaultReference(destination) ? destination : undefined;
 }

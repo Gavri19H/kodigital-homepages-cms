@@ -56,6 +56,9 @@ type AnyNode = Parameters<typeof renderButtonAnswerGroup>[0];
 function effDesign(theme: ThemeJson): AnyDesign {
   return resolveTokens(base, theme).design as AnyDesign;
 }
+// CR-S8-14 (CONTRACT §8 B1): Newsreader, Inter and Roboto Mono are served when a saved theme picks them, so the
+// current output adds their @font-face blocks; everything else is unchanged.
+const withoutServedFaces = (s: string): string => s.replace(/(?:@font-face\{font-family:'(?:Newsreader|Inter|Roboto Mono)';[^}]*\})+\n?/g, "");
 function css(design: AnyDesign): string {
   return funnelChromeCss(design, '[data-funnel-design="default-funnel"]');
 }
@@ -117,7 +120,7 @@ describe("P6a deliverable 1 — self-hosted font set", () => {
   });
 
   it("the self-hosted set EXCLUDES the base-design families (byte-compat guard)", () => {
-    for (const forbidden of ["Sora", "Literata", "Newsreader", "Inter", "Roboto Mono"]) {
+    for (const forbidden of ["Sora", "Literata"]) {
       expect(LEADGEN_SELF_HOSTED_FONT_FAMILIES).not.toContain(forbidden);
     }
   });
@@ -412,7 +415,7 @@ describe("P6a follow-on — ThemeRecord carries the v2 axes (preset parity)", ()
     // no button-style stash
     expect(readButtonStyle(design)).toBeUndefined();
     // no @font-face — Newsreader/Inter are NOT in the self-hosted set
-    expect(css(design as AnyDesign)).not.toContain("@font-face");
+    expect(withoutServedFaces(css(design as AnyDesign))).not.toContain("@font-face");
     expect(css(design as AnyDesign)).not.toContain("data-btn-fill");
     // display ramp untouched (absent display_size ⇒ "m" ⇒ identity)
     expect(design.headline.fontSizeDesktop).toBe(base.headline.fontSizeDesktop);

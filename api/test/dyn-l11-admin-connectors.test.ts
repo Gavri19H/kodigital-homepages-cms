@@ -211,7 +211,8 @@ it("offers all eight destinations and saves the labelled settings for each, incl
   seedFunnel(55, 42, "999999");
   const ui = await mount();
   const choices = ["Send to a web address", "Amplitude", "Facebook", "Google Analytics (server)", "Loops", "App account", "Google Ads", "AppLovin"];
-  expect(ui.picker.querySelectorAll("[data-l11-choice]").map(b => b.textContent.trim())).toEqual(choices);
+  // S7 F4 (CR-S7-1): the picker also offers the one Pixel choice (its editor is covered by dyn-look-s7-custom-pixel-editor).
+  expect(ui.picker.querySelectorAll("[data-l11-choice]").map(b => b.textContent.trim())).toEqual([...choices, "Pixel"]);
   for (const choice of choices) {
     ui.add(choice);
     const e = ui.editor;

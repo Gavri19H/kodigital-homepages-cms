@@ -431,6 +431,8 @@ export const quoteAreaSamples: Record<string, Fields[]> = {
     { kind: "google_ads", name: "Google Ads", google_ads: { tag_id: "AW-123456789" } },
     { kind: "applovin", name: "AppLovin", applovin: { event_key: "conformance-event-key" } },
     { kind: "app_account", name: "App account", app_account: { base_url: "https://example.com" } },
+    { kind: "pixel", name: "Pixel", pixel: { script_url: "https://example.com/pixel.js?id={id}", pixel_id: "P1",
+      call: { global: "px", style: "fn", init: "init", track: "track" } } },
   ].map((connector, index) => ({ v: 1, connectors: [{ id: `00000000-0000-4000-8000-00000000000${index}`, ...connector }], plan: [] })),
 };
 

@@ -17,12 +17,13 @@ const short = (s: string) => createHash("sha256").update(s).digest("hex").slice(
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // groups.mts on 18a31ccb: every classic dyn group's script and panel, the palette tiles, the island's dyn script.
+// CR-S8-5 (F9 format row) and CR-S8-8 (B4 side_by_side rule) re-pinned these, approved by S0 2026-12-17.
 const CLASSIC = [
-  "group vars script 457c34d686490652 61069 html 3cbb4aeee8574a7d 25",
-  "group vars_section script de5139eb54f474e5 65638 html a9c8ae9e1639bc39 114",
+  "group vars script 5f72b7ca7b7d53b6 61157 html 3cbb4aeee8574a7d 25",
+  "group vars_section script cec1f6a2a2f7238f 65726 html a9c8ae9e1639bc39 114",
   "group answer_media script 1818bc36b40c0534 10644 html 668eee96b5f77f5b 7006",
   "group only_this script d437c97f491de474 1483 html a06fdd6c812d388f 204",
-  "group after_answer script fd8c2e10ac9e18b0 47420 html 5524e1e0f5f18875 3071",
+  "group after_answer script a78ca4baf3759e2f 47508 html 5524e1e0f5f18875 3071",
   "group units script d591319cc8897d46 12423 html e771979b3acf12d5 3799",
   "group choice_units script bce6a4a1a2f6652f 12429 html 1226d0499ef41495 3773",
   "group number_look script 2e6dcb347dab9234 1404 html 313bf67305239396 183",
@@ -44,8 +45,8 @@ const CLASSIC = [
   "group continue_timing script 8ef9bff6d6cb2aaa 6222 html e119aceef082a83a 2590",
   "group motion script b0e7893a635374e3 3434 html 54241f40f6baa86a 2483",
   "group motion_timeline script ff61b31448674040 8072 html 02955499884d57ca 983",
-  "group l6_visual script 354c2dfa3f30beac 57818 html c00e9db70921e160 15458",
-  "group l6_visual_kind script 2cde26cf4a2e7a75 46966 html 11df8e4d313dd98c 56151",
+  "group l6_visual script c48e2d58c26a7169 57906 html c00e9db70921e160 15458",
+  "group l6_visual_kind script 7990906065e069a9 47054 html 11df8e4d313dd98c 56151",
   "group l6_visual_style script 96129e133d8ba8c9 1817 html cb75914807e4af97 1314",
   "group l6_rating script 8da4d88c3f9c0f42 8256 html 26fc721786f8da42 2029",
   "group l7_show_as script f6db384165d69e66 939 html 19415eb39391dc28 690",
@@ -62,16 +63,16 @@ const CLASSIC = [
   "tile loading_steps_loader {\"steps\":[\"Step one\",\"Step two\"]}",
   "tile in-page_progress_ste {}",
   "tile get-app {\"badge_look\":\"rating\"}",
-  "client dc24e1c34ff4286a 589773",
+  "client efa9bfbcf363c8ad 590213",
   "panels 15dc8bed3456a7b9 196192 d92d33b1afa9c4e6 3114 0fd78e06c9431bc8 5107",
 ];
 
 // pins.mts on 18a31ccb: [section, html sha, html length, island script sha, island script length].
 const PAGES: [string, string, number, string, number][] = [
-  ["lgs_01KZ18T46WAPWY3HXPT665X76A", "6f7714d8619f2e0e8e32af8ccc37ed19b7a0c2f43090fe5c6315f2e2b42f376b", 538662, "3bfd7b757389e82fadac77181fc4448def614c59e85e856552025c6e42663e0b", 1478247],
-  ["lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J", "8114f5c840d1ef4cf34f9734fdef652776940bed189b6f9c7185986731c90c8c", 518324, "3bfd7b757389e82fadac77181fc4448def614c59e85e856552025c6e42663e0b", 1478247],
-  ["lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", "3f5b6dcbacbd48709c5a7b4bccb6bca2df28b2b88da639ed9337a2ae96690215", 524852, "3bfd7b757389e82fadac77181fc4448def614c59e85e856552025c6e42663e0b", 1478247],
-  ["lgs_x5synthetic", "8365e11a54b0c50cbe12ec5c9c4995e2ec33ddb6cf77559c4b09c0b121cc26ab", 524007, "3bfd7b757389e82fadac77181fc4448def614c59e85e856552025c6e42663e0b", 1478247],
+  ["lgs_01KZ18T46WAPWY3HXPT665X76A", "6f7714d8619f2e0e8e32af8ccc37ed19b7a0c2f43090fe5c6315f2e2b42f376b", 538662, "7665b91357f00eff060e30eaf403107a56f8aa2ff731c7cb8f7e2e0faf2a4749", 1478687],
+  ["lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J", "8114f5c840d1ef4cf34f9734fdef652776940bed189b6f9c7185986731c90c8c", 518324, "7665b91357f00eff060e30eaf403107a56f8aa2ff731c7cb8f7e2e0faf2a4749", 1478687],
+  ["lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", "3bad46bc492331594fb2be7218f3f4f26802ba9043c2b878e88ab2c733103d75", 524978, "7665b91357f00eff060e30eaf403107a56f8aa2ff731c7cb8f7e2e0faf2a4749", 1478687],
+  ["lgs_x5synthetic", "726646eb2b2ad19b0c035fbaed6e374c1071efe0077eec84579a668005f83262", 524133, "7665b91357f00eff060e30eaf403107a56f8aa2ff731c7cb8f7e2e0faf2a4749", 1478687],
 ];
 
 // bundle.mjs on 18a31ccb: the functions classic pages embed with embedFn (quote editor: pixelFieldIssue; dyn

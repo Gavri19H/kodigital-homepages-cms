@@ -15,6 +15,7 @@ it("registers the L2 options on their supported component types", () => {
   const singleChoice = ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid"];
   const expectedTypes: Record<string, string[]> = {
     answer_media: [...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo"], // contract E06, L5a-12
+    answer_sets: [...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup", "DropdownQuestion", "SearchableDropdownQuestion"], // CR-S8-9 (CONTRACT §8 F8)
     picture: ["ImageBlock"], // contract §7, L6b-19
     only_this: ["MultiChoiceCardGroup"],
     answer_order: [...singleChoice, "MultiChoiceCardGroup"], // contract E07, L5a-03

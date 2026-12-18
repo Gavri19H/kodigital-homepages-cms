@@ -220,7 +220,8 @@ it("lists every app account operation from this connector's draft cells, with mo
   ]);
   expect(table.textContent).not.toContain("private mapping value");
   await ui.save();
-  expect(ui.fetch).not.toHaveBeenCalled();
+  // F7 (CR-S7-3): opening a saved connection reads its "Last 50 sends" (one GET); nothing else goes out.
+  expect(ui.fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([[expect.stringMatching(/\/connectors\/[^/]+\/sends$/), "GET"]]);
   expect(stored()).toEqual(before);
 
   const changed = structuredClone(settings);

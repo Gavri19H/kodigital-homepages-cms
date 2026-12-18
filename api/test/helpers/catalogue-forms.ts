@@ -314,6 +314,8 @@ function fields(id: string, b: WidgetBinding, before: Data): [string, unknown] |
       if (path === "children") return [path, [...before.children].reverse()];
       if (path === "props.avatar") { before.props.show = "stars_avatar"; return [path, { letter: "R" }]; }
       if (leaf === "hidden-answer-to-copy") { dyn().button_action = { do: "copy" }; return ["props.dyn.copy_secret", "answer:pin"]; }
+      // F8 (CONTRACT §8): "When picked, set" stores per-answer ready values; price country is the one a visitor sees.
+      if (b.config?.groupKey === "answer_sets") return [path, { [key]: [{ var: "ready:price_country", value: "GB" }] }];
       if (leaf === "counter-side") before.counter = { hide_on: [], place: "header", side: "right" };
       if (b.config?.groupKey === "count_up" && leaf !== "count-up-when-shown") {
         return [path, leaf === "several-numbers" ? { in_turn: true } : leaf === "count-up-time" ? { seconds: 2.7 } : { from: 7 }];

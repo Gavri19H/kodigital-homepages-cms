@@ -15,6 +15,7 @@ import { loadConnectorsArea } from "./area-cache";
 import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
 import { markSeen, recordFailure } from "./outbox";
 import { sendBuilt } from "./send";
+import { LOCAL_REASONS, logSend, outcomeOf } from "./send-log";
 import { applyTransforms } from "./transforms";
 
 interface EventBody {
@@ -25,6 +26,7 @@ interface EventBody {
   fb_fired?: string[];
   page: { url: string; referrer: string };
   test_token?: string;
+  notes?: Array<{ k: string; m: string; a: boolean }>;
 }
 
 const BODY_LIMIT = 64 * 1024;
@@ -53,6 +55,13 @@ function validFormatContexts(contexts: unknown): boolean {
   });
 }
 
+// D11 browser notes: closed shape {k: cell key, m: moment, a: script answered}, at most 50 per POST.
+function validNotes(notes: unknown): boolean {
+  return Array.isArray(notes) && notes.length <= 50 && notes.every(note => record(note)
+    && Object.keys(note).length === 3 && typeof note.k === "string" && note.k !== "" && note.k.length <= 80
+    && typeof note.m === "string" && moments.has(note.m) && typeof note.a === "boolean");
+}
+
 function validBody(value: unknown): value is EventBody {
   if (!record(value) || !record(value.envelope) || !record(value.page)) return false;
   const { envelope, page } = value;
@@ -66,7 +75,8 @@ function validBody(value: unknown): value is EventBody {
     && (value.formatContexts === undefined || validFormatContexts(value.formatContexts))
     && (value.fb_fired === undefined || strings(value.fb_fired))
     && typeof page.url === "string" && typeof page.referrer === "string"
-    && (value.test_token === undefined || typeof value.test_token === "string");
+    && (value.test_token === undefined || typeof value.test_token === "string")
+    && (value.notes === undefined || validNotes(value.notes));
 }
 
 async function readEvent(request: Request): Promise<EventBody | 400 | 413> {
@@ -228,22 +238,34 @@ function alertFailure(env: Env, connector: Connector, envelope: DynEventEnvelope
   });
 }
 
+// The browser pack notes only Facebook (browser on), Google Ads, AppLovin and pixel cells.
+function browserNoted(connector: Connector): boolean {
+  return connector.kind === "google_ads" || connector.kind === "applovin" || connector.kind === "pixel"
+    || (connector.kind === "facebook" && connector.facebook?.browser === true);
+}
+
 async function deliverRequest(
-  env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest,
+  env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest, event: string,
 ) {
   const result = await sendBuilt(env, request, { connectorId: connector.id });
-  if (result.ok) return;
-  const error = result.error ?? "Partner request failed";
-  if (result.permanent) {
-    // An HTTP response can echo picked values. Only send local diagnostics to Slack.
-    await alertFailure(env, connector, envelope, result.status,
-      result.status === undefined ? error : "Partner rejected the request with HTTP " + result.status);
-    return;
+  if (!result.ok) {
+    const error = result.error ?? "Partner request failed";
+    if (result.permanent) {
+      // An HTTP response can echo picked values. Only send local diagnostics to Slack.
+      await alertFailure(env, connector, envelope, result.status,
+        result.status === undefined ? error : "Partner rejected the request with HTTP " + result.status);
+    } else {
+      await recordFailure(env.DB, {
+        quoteId, connectorId: connector.id, connectorName: connector.name, moment: envelope.moment,
+        eventId: envelope.event_id, reqKey: request.key, request, status: result.status, error, test: envelope.test,
+      }, Date.now());
+    }
   }
-  await recordFailure(env.DB, {
-    quoteId, connectorId: connector.id, connectorName: connector.name, moment: envelope.moment,
-    eventId: envelope.event_id, reqKey: request.key, request, status: result.status, error, test: envelope.test,
-  }, Date.now());
+  // F7: one log row per request, after delivery's own writes; logSend never throws.
+  await logSend(env.DB, {
+    quoteId, connectorId: connector.id, moment: envelope.moment, event, test: envelope.test, attempt: 1,
+    ...outcomeOf(result, request),
+  });
 }
 
 // A failed outbox write must not shorten the lifetime of its sibling sends.
@@ -259,9 +281,13 @@ async function deliverCell(env: Env, quoteId: number, connector: Connector, cell
     requests = await buildCellRequests(connector, cell, ctx, preset);
   } catch {
     await alertFailure(env, connector, ctx.envelope, undefined, "Could not build the partner request");
+    await logSend(env.DB, {
+      quoteId, connectorId: connector.id, moment: ctx.envelope.moment, event: cell.event, test: ctx.envelope.test,
+      outcome: "not_sent", reason: LOCAL_REASONS.build,
+    });
     return;
   }
-  await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request)));
+  await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request, cell.event)));
 }
 
 export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
@@ -301,8 +327,17 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
       if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
     }
   }
-  if (queued.length) {
-    c.executionCtx.waitUntil(finishAll(queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx))));
+  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx));
+  // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
+  for (const note of body.notes ?? []) {
+    const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);
+    const connector = cell && connectors.get(cell.connector_id);
+    if (!cell || !connector || !browserNoted(connector)) continue;
+    work.push(logSend(c.env.DB, {
+      quoteId, connectorId: connector.id, moment: note.m, event: cell.event, test,
+      outcome: note.a ? "browser_sent" : "browser_failed", reason: note.a ? LOCAL_REASONS.browserOk : LOCAL_REASONS.browserFail,
+    }));
   }
+  if (work.length) c.executionCtx.waitUntil(finishAll(work));
   return c.json({ accepted: queued.length }, 202);
 }
