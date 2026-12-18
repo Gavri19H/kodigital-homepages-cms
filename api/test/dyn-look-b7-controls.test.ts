@@ -325,9 +325,15 @@ interface Outcome {
 }
 
 const valueAt = (record: unknown, path: string): unknown => path.split(".").reduce<unknown>((at, k) => isObj(at) ? at[k] : undefined, record);
-/** The stored value of the control's path at its scope (the part node, or the funnel's frame record). */
+/** The stored value of the control's path at its scope (the part node, or the funnel's frame record). A part that
+ *  stores a look reports its old field with its look: on a newer-engine funnel the save of a mapped control is stored
+ *  in the part's look with the old field cleared (write-through, fix round 1 S2-B3a), and that is what it stored. */
 function storedValue(x: Harness, t: Target, binding: ScalarBinding): unknown {
-  if (t.scope === "part") return valueAt(x.records.node(t), binding.path);
+  if (t.scope === "part") {
+    const node = x.records.node(t);
+    const look = isObj(node) ? node.look : undefined;
+    return look === undefined ? valueAt(node, binding.path) : { [binding.path]: valueAt(node, binding.path) ?? null, look };
+  }
   const f = x.h.db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE id=?").get(x.h.funnel.id) as Row;
   return valueAt(parse(f.frame_config_json), binding.path);
 }
