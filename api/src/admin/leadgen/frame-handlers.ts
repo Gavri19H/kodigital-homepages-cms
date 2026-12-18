@@ -54,7 +54,7 @@ import { mintPublicId } from "../../leadgen/ids";
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
-import { frameLookEdits, writeFrameEdits } from "../../public/leadgen/look/write-through";
+import { frameLookEdits, frameReadBack, frameWithoutEchoes, writeFrameEdits } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -160,6 +160,7 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
   const projection = frameProjection(stored, savedDefaults);
+  projection["frame_config"] = await frameLooksShown(c, funnel, stored);
   // Additive §3.6: a stored config's validation rows (e.g. the §4.4 manual-
   // logo warning, or drift errors the preflight also reports) surface on load
   // so the builder opens with the truth. NULL column = legacy → no rows.
@@ -211,6 +212,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const serialized = JSON.stringify(raw);
   if (funnel.frame_config_json === serialized && themeJson === undefined) {
     const projection = frameProjection(raw, savedDefaults);
+    projection["frame_config"] = await frameLooksShown(c, funnel, raw);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
     return c.json(projection);
@@ -228,6 +230,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const bumped = await refreshFunnelFrame(c, funnel);
 
   const projection = frameProjection(raw, savedDefaults);
+  projection["frame_config"] = await frameLooksShown(c, { ...funnel, theme_json: themeJson ?? funnel.theme_json }, raw);
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   projection["bumped_variants"] = bumped;
   return c.json(projection);
@@ -238,15 +241,32 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 // key (theme_json.looks, beside theme_id) through its row, and its frame field is cleared (look/write-through.ts →
 // planLookSave). `raw` (the frame config to save) is changed in place; the answer is theme_json as it is then stored, or
 // undefined (an older-engine funnel, or no mapped look control changed: today's path, byte for byte).
+// S2-B4: the fields the read-back showed (frameLooksShown) that come back unchanged are dropped first, never stored.
 async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
-  const edits = frameLookEdits(parsedJsonRecord(funnel.frame_config_json), raw);
-  if (!edits.length || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
-  const through = writeFrameEdits(funnel.public_id, theme, raw, edits);
-  if (!through) return undefined;
-  for (const key of Object.keys(raw)) delete raw[key];
-  Object.assign(raw, through.frame);
-  return JSON.stringify(through.theme);
+  const stored = parsedJsonRecord(funnel.frame_config_json);
+  const edits = frameLookEdits(stored, raw, theme["looks"]);
+  const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
+  if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
+  const through = edits.length ? writeFrameEdits(funnel.public_id, theme, kept, edits) : undefined;
+  const next = through?.frame ?? kept;
+  if (next !== raw) {
+    for (const key of Object.keys(raw)) delete raw[key];
+    Object.assign(raw, next);
+  }
+  return through && JSON.stringify(through.theme);
+}
+
+// S2-B4 (spec-fix1 R-a; S2 lead grant): the frame record the editor opens (GET /funnels/:id/frame frame_config, and the
+// PUT replies). On a newer-engine funnel each frame look control (owner "frame") shows its value from the funnel's own
+// new key (theme_json.looks) through its row, where the stored frame keeps none of its old fields
+// (look/write-through.ts frameReadBack). Never stored: the PUT drops what comes back unchanged (frameLooksThrough).
+// Else today's reply.
+async function frameLooksShown(c: AdminContext, funnel: LeadgenFunnelRow, stored: Record<string, unknown> | null):
+  Promise<Record<string, unknown> | null> {
+  const base = stored ?? {};
+  const shown = frameReadBack(base, parsedJsonRecord(funnel.theme_json)?.["looks"]);
+  return shown === base || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true ? stored : shown;
 }
 
 // ---------------------------------------------------------------------------
