@@ -621,6 +621,34 @@ describe.skipIf(!hasBrowser)("X40 upcoming step label (Chromium)", () => {
   }, 60_000);
 });
 
+// X41: the design's question card cancels .lg-content's side padding with negative side margins (default-funnel
+// styles.ts). A column with stored side padding zeroes the padding of the wrappers inside it, so it zeroes that
+// card's side margins too: else the card sticks out past the column by the padding it cancelled (round 3, card 005).
+describe.skipIf(!hasBrowser)("X41 column side padding and the question card (Chromium)", () => {
+  const page = `<style>body{margin:0} .lg-content{padding:0 24px} .lg-question-card{background:#fff;margin:0 -24px}
+    h1{margin:0}</style><div class="lg-frame-region" data-frame-region="section_slot" id="slot" style="width:430px;margin-left:100px;box-sizing:border-box">
+    <main class="lg-content"><section><div class="lg-question-card" id="qc"><h1 class="lg-headline" id="hl">a</h1></div></section></main></div>`;
+  const boxes = async (sheet: string) => {
+    browser ??= await chromium.launch();
+    const p = await browser.newPage();
+    try {
+      await p.setContent(`<!doctype html><style>${sheet}</style><body><div id="lg-funnel-root">${page}</div></body>`);
+      return await p.evaluate(`Object.fromEntries(["slot", "qc", "hl"].map(id => { const r = document.getElementById(id).getBoundingClientRect();
+        return [id, [Math.round(r.left), Math.round(r.width)]]; }))`) as Record<string, [number, number]>;
+    } finally { await p.close(); }
+  };
+  const both = (looks: unknown) => css(looks) + lookSideCss(SCOPE, L(looks), BP);
+  const stored = { column: { "box.pad.left": 20, "box.pad.right": 20 } };
+  it("the card and its headline sit inside the column's stored padding; without it the card fills the column", async () => {
+    expect(await boxes(both({}))).toEqual({ slot: [100, 430], qc: [100, 430], hl: [100, 430] });
+    expect(await boxes(both(stored))).toEqual({ slot: [100, 430], qc: [120, 390], hl: [120, 390] });
+    // Planted: the side zeroes without the card's margins: the card sticks out 24 px past the padding on each side.
+    const planted = both(stored).replace(/[^{}]*\.lg-question-card\)\{margin-(left|right):0!important\}/g, "");
+    expect(planted).not.toBe(both(stored));
+    expect((await boxes(planted)).qc).toEqual([96, 438]);
+  }, 60_000);
+});
+
 describe("I4 planted flow on a lookCss sheet (headline with its 3.5a element)", () => {
   // dyn-look-i4-four-places' planted cases draw this exact look with the shipped headline role; until slice 3.5a gives
   // it its element they get "" (nothing drawable). Same steps here with the element, so the writer side is proven now.

@@ -451,6 +451,8 @@ const before = (x: string) => [`*:has(+ ${x})`, `*:has(+ ${SKIP} + ${x})`];
 const after = (x: string) => [`${x} + *`, `${x} + ${SKIP} + *`];
 const FIRST = `:nth-child(1 of ${SHOWN})`;
 // Not shown (X32: one such element may sit between the element drawn above and the next block).
+// The design's question card, whose side margins cancel its .lg-content's side padding (X41).
+const BLEED = ".lg-question-card";
 const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
 const LAST = `:nth-last-child(1 of ${SHOWN})`;
 /** Wrappers between an element and the scope root (card → section → content area → slot region). */
@@ -561,6 +563,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   for (const side of pads) {
     if (side === "left" || side === "right") {
       zero(levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*${open}:has(> *)`), [`padding-${side}`]);
+      // X41: the question card's side margins only cancel .lg-content's side padding (default-funnel styles.ts, "the
+      // padding-cancellation"); that padding is zeroed above, so the card would stick out past the column by as much.
+      zero([`${me} ${BLEED}`], [`margin-${side}`]);
       continue;
     }
     inside(me, side, true);
