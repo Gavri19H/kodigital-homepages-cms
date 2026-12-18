@@ -186,6 +186,18 @@ for (const where of ["theme", "funnel"] as const) {
 for (const v of ["", ".x{}", 5]) {
   TABLE.push({ group: "custom_styling", name: `custom_styling (part) refuses ${show(v)}`, input: { custom_styling: v }, where: "part", valid: false, path: "custom_styling" });
 }
+// Fix round 1 (R-g, D3/F11 "no outside files"): every way the text can load an outside file is refused, in any case
+// or spacing; a name that only contains the word (a class, a custom property) is still accepted.
+for (const where of ["theme", "funnel"] as const) {
+  for (const v of [".x{background:url(a.png)}", ".x{background:URL (a.png)}", ".x{background:-webkit-image-set('a.png' 1x)}",
+    ".x{background:Image-Set(\"a.png\" 1x)}", "@font-face{font-family:x}", "@FONT-FACE {font-family:x}",
+    "@/**/font-face{font-family:x}", ".x{src: local(x)}", ".x{SRC:x}"]) {
+    TABLE.push({ group: "custom_styling", name: `custom_styling (${where}) refuses an outside file ${show(v)}`, input: { custom_styling: v }, where, valid: false, path: "custom_styling" });
+  }
+  for (const v of [".curl-box{--url-ish:1px}", ".srcset-note{color:red}", ".image-settings{margin:0}"]) {
+    TABLE.push({ group: "custom_styling", name: `custom_styling (${where}) accepts a name ${show(v)}`, input: { custom_styling: v, headline: {} }, where, valid: true });
+  }
+}
 
 /** A miss = a case whose result differs from the table: a valid input with issues, or an invalid input without
  *  exactly one well-formed issue at its path. */
