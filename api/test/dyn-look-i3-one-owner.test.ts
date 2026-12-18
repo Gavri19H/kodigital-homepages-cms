@@ -21,6 +21,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import { AFTER_KEY, phaseKeys } from "../scripts/dyn-look/check7";
+import { roleById } from "../src/public/leadgen/look/index";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 import { entryForNode } from "../src/admin/leadgen/inspector/engine";
 import { sectionRowToApi } from "../src/admin/leadgen/sections-handlers";
@@ -39,7 +41,7 @@ const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v1.json`;
 const LG = "/api/admin/leadgen";
 const THEMES_KEY = "lg-funnel-themes";
-const BUDGET_MS = 55_000;
+const BUDGET_MS = 240_000;
 
 type Obj = Record<string, unknown>;
 export type Scope = "theme" | "funnel" | "part";
@@ -372,10 +374,18 @@ function restore(h: Harness, l: Loaded, scope: Scope, role: string, key: string)
 
 interface Case { role: string; key: string; scope: Scope; ops: Op[]; value: unknown; preset?: Obj; control?: { id: string; value: unknown } }
 
+/** S2-R3b: every shape value of check 7's current phase for `role` (phaseKeys: a value the role is not offered, shape
+ *  `not_on`, is skipped; state keys only for the states the role declares), place.above_after.<role> stored as
+ *  place.above_after.headline (the instance phaseKeys checks). A key no row maps gets exact + reset (casesFor). */
+function phaseLookKeys(role: string): string[] {
+  const def = roleById(role);
+  return def ? phaseKeys(def).keys.map(k => k === AFTER_KEY ? "place.above_after.headline" : k) : [];
+}
+
 function casesFor(h: Harness, l: Loaded, role: string, problems: string[]): Case[] {
   const roleRows = l.rows.filter(r => r.kind === "look" && r.role === role);
   const out: Case[] = [];
-  for (const key of [...new Set(roleRows.flatMap(rowKeys))].sort()) {
+  for (const key of [...new Set([...roleRows.flatMap(rowKeys), ...phaseLookKeys(role)])].sort()) {
     let value: unknown;
     try { value = exactValue(l.shape, key); } catch (e) { problems.push(`${role} ${key}: ${(e as Error).message}`); continue; }
     const presetRow = roleRows.find(r => r.look_kind === "preset" && Object.values(r.options ?? {}).some(o => key in o));
@@ -473,6 +483,7 @@ describe("real save plans on the fixture", () => {
     const n = { cases: 0, orders: 0, ops: 0, planted: 0 };
     const problems: string[] = [];
     const perRole = new Map<string, number>(); // S2-R2R3: cases run per test role (0 = the role was tested vacuously)
+    const partPerRole = new Map<string, number>(); // S2-R3b: part-scope cases run per test role
     const seeded: Record<SeedKind, number> = { path: 0, owns: 0, clears: 0, "clears-record": 0, typePaths: 0 };
     let roles: readonly string[] = [];
     try {
@@ -483,6 +494,7 @@ describe("real save plans on the fixture", () => {
         for (const c of casesFor(h, l, role, problems)) {
           n.cases++;
           perRole.set(role, (perRole.get(role) ?? 0) + 1);
+          if (c.scope === "part") partPerRole.set(role, (partPerRole.get(role) ?? 0) + 1);
           for (const order of orders(c.ops)) {
             if (Date.now() - started > BUDGET_MS || problems.length > 200) {
               problems.push(`stopped after ${n.orders} orders (${Date.now() - started} ms incl. setup, ${problems.length} problems)`);
@@ -505,10 +517,11 @@ describe("real save plans on the fixture", () => {
     } finally {
       console.log(`i3_cases=${n.cases} i3_orders=${n.orders} i3_ops=${n.ops} i3_old_planted=${n.planted} i3_problems=${problems.length} i3_ms=${Date.now() - t0}`);
       console.log(`i3_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, perRole.get(r) ?? 0])))} i3_seeded=${JSON.stringify(seeded)}`);
+      console.log(`i3_part_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, partPerRole.get(r) ?? 0])))}`);
     }
     expect(roles.filter(role => !perRole.get(role)), "test roles that ran 0 cases").toEqual([]);
     expect({ count: problems.length, first: problems.slice(0, 40) }).toEqual({ count: 0, first: [] });
-  }, 60_000);
+  }, 300_000);
 });
 
 describe("planted", () => {
@@ -630,5 +643,42 @@ describe("planted", () => {
       expect(checkOneOwner(at(saved), rows, role, key, "part", op)).toEqual([]);
       expect(saved.design_overrides).toEqual({ corners: "rounded" });
     }
+  });
+});
+
+describe("planted", () => {
+  // S2-R3b: a key no row maps (the role's one row maps another key) has one place only, the new key: after exact it
+  // must be there, after reset it must be gone.
+  const role = "page";
+  const key = "box.fill.colour";
+  const rows: MapRow[] = [
+    { control: "planted/frame/fill-type", entry: "theme-frame", kind: "look", look_kind: "value", role, look: ["box.fill.type"],
+      binding: { owner: "theme", path: "planted.frame.fill_type", valueMap: [{ option: "Solid", stored: "solid" }] } },
+  ];
+  /** A theme-scope planner over ThemeRecord.looks: exact sets the key, reset removes it; `drop` / `keep` are the faults. */
+  const save = (theme: Obj, op: "exact" | "reset", fault?: "drop" | "keep"): StoredRecords => {
+    const looks = structuredClone(isObj(theme.looks) ? theme.looks : {}) as Record<string, Obj>;
+    const mine: Obj = { ...looks[role] };
+    if (op === "exact" && fault !== "drop") mine[key] = "#336699";
+    if (op === "reset" && fault !== "keep") delete mine[key];
+    return { theme: { ...theme, looks: { ...looks, [role]: mine } } };
+  };
+
+  it("a key no row maps: a planner that drops it on exact is reported (0 locations, want 1)", () => {
+    expect(rows.some(r => rowKeys(r).includes(key))).toBe(false);
+    const clean = save({}, "exact");
+    expect(storedLocations(clean, rows, role, key, "theme")).toEqual([`new theme.${role}.${key}`]);
+    expect(checkOneOwner(clean, rows, role, key, "theme", "exact")).toEqual([]);
+    expect(checkOneOwner(save({}, "exact", "drop"), rows, role, key, "theme", "exact")).toEqual([
+      `theme ${role} ${key} after exact: 0 stored locations, want 1 []`,
+    ]);
+  });
+
+  it("a key no row maps: a planner that leaves it after reset is reported (1 location, want 0)", () => {
+    const set = save({}, "exact").theme!;
+    expect(checkOneOwner(save(set, "reset"), rows, role, key, "theme", "reset")).toEqual([]);
+    expect(checkOneOwner(save(set, "reset", "keep"), rows, role, key, "theme", "reset")).toEqual([
+      `theme ${role} ${key} after reset: 1 stored locations, want 0 [new theme.${role}.${key}]`,
+    ]);
   });
 });
