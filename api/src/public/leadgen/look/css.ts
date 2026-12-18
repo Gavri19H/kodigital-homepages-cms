@@ -153,7 +153,15 @@ export const LOOK_CSS_TABLE: {
     one("text.decoration", "text-decoration-line", pick({ none: "none", underline: "underline", strike: "line-through" })),
     one("text.align", "text-align", String),
     one("size.width", "width", v => v === "fill" ? "100%" : String(v)),
-    one("size.height", "height", String),
+    {
+      // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
+      // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
+      keys: ["size.height"],
+      write: c => {
+        const height = String(c.get("size.height"));
+        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : [])];
+      },
+    },
     one("size.min_height", "min-height", px),
     one("size.max_width", "max-width", px),
     one("place.above", "margin-top", px),
