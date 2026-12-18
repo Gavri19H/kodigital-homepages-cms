@@ -150,7 +150,16 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const ctr = left(r.al) === 'center' && left(x.al) === 'center'; const ex0 = ctr ? r.box[0] + r.box[2] / 2 : r.box[0], ex1 = ctr ? x.box[0] + x.box[2] / 2 : x.box[0];
     const kind = r.al && x.al && left(r.al) !== left(x.al) ? 'pos.x.alignment' : bo && bu && Math.abs(bo.box[0] - bu.box[0]) <= 2 ? 'pos.x.inner-layout' : 'pos.x.column';
     chk(kind, Math.round(ex0) + 'px' + (ctr ? ' (centre)' : ''), Math.round(ex1) + 'px' + (ctr ? ' (centre)' : ''), Math.abs(ex0 - ex1) > 2 ? null : 'within 2 px');
-    if (!bo && !bu) continue;
+    // A frame band the original draws with no box at all is a measured fact (our frame draws a default band).
+    // (named after the frame region around the element, so it and the region's own box rows at other widths are one role)
+    if (!bo && !bu) {
+      if (role.part.startsWith('theme-')) {
+        const reg = iu.rows.filter(z => /data-frame-region=/.test(z.da || '') && z.box[0] <= x.box[0] && z.box[1] <= x.box[1] && z.box[0] + z.box[2] >= x.box[0] + x.box[2] && z.box[1] + z.box[3] >= x.box[1] + x.box[3])
+          .sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0]; // the innermost region
+        add(reg ? roleOf(reg, iu.rows) : role, 'box.presence', 'no box', 'no box', el, null, L(x));
+      }
+      continue;
+    }
     const brole = bu ? roleOf(bu, iu.rows) : role;
     const bchk = (prop: string, ov: unknown, uv: unknown, noise: string | null) => add(brole, prop, ov, uv, el, noise, L(bu ?? x));
     if (!bo || !bu) {
@@ -216,6 +225,28 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const takenO = new Map<InvRow, InvRow>(), takenU = new Set<InvRow>();
   for (const c of cand) if (!takenO.has(c.z) && !takenU.has(c.y)) { takenO.set(c.z, c.y); takenU.add(c.y); }
   for (const [z, y] of takenO) units.push({ o: z, u: y, t: '(' + z.tag + ')' });
+  // Inner layout of a box that holds several endpoints (an answer card around its icon and words): children that
+  // overlap vertically sit in a row (alignment from their tops / centres / bottoms, gap between them sideways); else a
+  // stack. Never stored as negative vertical gaps between the children.
+  const layoutOf = (box: InvRow, kids: InvRow[]) => {
+    const k = kids.filter(z => z !== box && inside(box.box, z.box)).sort((p, q) => p.box[0] - q.box[0]);
+    if (k.length < 2) return null;
+    const row = k.every((z, i) => i === 0 || (z.box[1] < k[i - 1]!.box[1] + k[i - 1]!.box[3] && k[i - 1]!.box[1] < z.box[1] + z.box[3]));
+    if (!row) return { layout: 'stack' };
+    const near = (f: (z: InvRow) => number) => k.every(z => Math.abs(f(z) - f(k[0]!)) <= 2);
+    const align = near(z => z.box[1] + z.box[3] / 2) ? 'center' : near(z => z.box[1]) ? 'start' : near(z => z.box[1] + z.box[3]) ? 'end' : 'mixed';
+    const gap = Math.min(...k.slice(1).map((z, i) => z.box[0] - (k[i]!.box[0] + k[i]!.box[2])));
+    return { layout: 'row', align, gap: Math.round(gap) + 'px' };
+  };
+  for (const v of units) {
+    if (!v.u || lo.includes(v.o)) continue; // the endpoint is a plain element, not a box around several
+    const o = layoutOf(v.o, lo), u = layoutOf(v.u, lu);
+    if (o?.layout !== 'row') continue; // ponytail: stack is the default layout, so only a row is a measured fact
+    const role = roleOf(v.u, iu.rows), item = v.t.slice(0, 30);
+    add(role, 'inner.layout', o.layout, u?.layout ?? 'none', item, null, L(v.u));
+    add(role, 'inner.align', o.align, u?.align ?? 'none', item, null, L(v.u));
+    add(role, 'inner.gap', o.gap, u?.gap ?? 'none', item, u?.gap && Math.abs(parseFloat(o.gap!) - parseFloat(u.gap)) <= 2 ? 'within 2 px' : null, L(v.u));
+  }
   // nearest endpoint above that both pages have (an element only one page has cannot name the gap's kind)
   const above = (a: Unit) => units.filter(b => b !== a && b.u && b.o.box[1] + b.o.box[3] <= a.o.box[1] + 1 && b.o.box[0] < a.o.box[0] + a.o.box[2] && a.o.box[0] < b.o.box[0] + b.o.box[2])
     .sort((p, q) => (q.o.box[1] + q.o.box[3]) - (p.o.box[1] + p.o.box[3]))[0];
@@ -227,13 +258,11 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     // invisible space and belongs to the gap.
     const bottom = (inv: Inv, z: InvRow) => z.box[1] + z.box[3] - (draws(inv, z) ? 0 : Number((z.pad || '0').split('/')[2] ?? 0) || 0);
     const go = a.o.box[1] - bottom(io, b.o), gu = a.u.box[1] - bottom(iu, b.u);
-    // "space above after <kind>" draws only between direct neighbours (same parent on our page); any other gap is the
-    // element's plain space above (no "(below …)" kind).
+    // X32: space above after <kind> is per preceding drawn kind (S2 draws it by drawn order across wrappers).
     const role0 = roleOf(a.u, iu.rows);
     // inside one frame region (e.g. the progress bar below its labels) the layout is the frame's own, not a stored gap
     if (role0.part.startsWith('theme-') && roleOf(b.u, iu.rows).part === role0.part) continue;
-    const sib = (a.u.anc || '') === (b.u.anc || '');
-    add(sib ? { ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' } : role0, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
+    add({ ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' }, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
   }
   if (ms.length) { const { o: r, u: x, t } = ms[0]!; add(roleOf(x!, iu.rows), 'space.first-top', r.box[1] + 'px', x!.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x!.box[1]) > 2 ? null : 'within 2 px', L(x)); }
   // Desktop column side padding: column box to its leftmost / rightmost endpoints (right/left). Top and bottom are not

@@ -108,6 +108,12 @@ export const TABLE: {
     "space.above": { conv: pxKey("place.above") },
     "space.first-top": { conv: () => "distance from the page top, not a gap (follows from the gaps above it)" },
     "page.bg": { conv: colourKey("box.fill.colour") },
+    // The original draws no box here: no fill, no border, no shadow (a frame band our frame would otherwise fill).
+    "box.presence": { conv: (v) => (v === "no box" ? [["box.fill.colour", "#00000000"], ["box.border.style", "none"], ["box.shadow.colour", "#00000000"]] : "a box is drawn: its values come from box.*") },
+    // A box's children: row (alignment, sideways gap) or stack.
+    "inner.layout": { conv: pick("place.layout", { row: "row", stack: "stack" }, "not row or stack") },
+    "inner.align": { conv: pick("place.align", { center: "center", start: "start", end: "end" }, "children aligned unevenly") },
+    "inner.gap": { conv: pxKey("place.gap") },
     // Column box to its leftmost / rightmost endpoints ("right/left"), desktop only (the phone page has no column box).
     "column.padding-x": { desktop: true, conv: (v) => { const n = v.split("/").map(Number); return n.length === 2 && n.every(Number.isFinite) ? [["box.pad.right", n[0]!], ["box.pad.left", n[1]!]] : "no column box"; } },
     "column.box": { desktop: true, conv: (v) => { const m = /^(\d+)px wide at x-?\d+ (\S+)/.exec(v); const c = m ? colour(m[2] ?? "") : null; return m ? [["size.max_width", Number(m[1])], ...(c ? ([["box.fill.colour", c]] as Pairs) : [])] : "no column box"; } },

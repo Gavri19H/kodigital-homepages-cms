@@ -24,9 +24,11 @@
 //  16. (gaps) Take the previous element by top instead of the nearest one above that overlaps sideways -> test 12 red.
 //  17. (gaps) Leave pictures out of the endpoints -> test 12 red.
 //  18. (gaps) Drop the desktop column side padding -> test 12 red.
-//  19. (X31-candidate) Name the kind above even when it is not a direct neighbour (different parent) -> test 10 red.
 //  20. (G1 r2) Leave emoji answer icons without a size (image icons of other cards then set it) -> test 13 red.
 //  22. (G1 r2) Store the gap between two elements of one frame region (bar below its labels) -> test 14 red.
+//  23. (G1 r2, S0) Drop the row check: children overlapping in height read as a stack (no inner rows) -> test 15 red.
+//  24. (G1 r2, S0) Store the row's gap as the vertical gap (negative) or skip alignment -> test 15 red.
+//  25. (G1 r2, S0) Drop the frame band's "no box" row (our default band fill stays) -> test 15 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -350,9 +352,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     const gaps = observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390)
       .filter((x) => x.prop === "space.above").map((x) => `${x.role} ${x.orig}`);
-    // the first card is not the headline's direct neighbour (it sits in the grid): its gap is its plain space above;
-    // the second card follows the first in the same parent: space above after an answer card
-    expect(gaps).toEqual(["part-choice › answer card 20px", "part-choice › answer card (below answer card) 12px"]);
+    expect(gaps).toEqual(["part-choice › answer card (below headline) 20px", "part-choice › answer card (below answer card) 12px"]);
   });
   it("11. X30: bottom padding of a role that draws nothing at its bottom belongs to the gap below (stored 0)", () => {
     const theme: Record<string, Record<string, string | number | boolean>> = {
@@ -400,7 +400,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     expect(at.find((x) => x.prop === "column.padding-x")?.orig).toBe("20/20");
   });
-  it("13. an emoji answer icon's size is its line box; a plain gap and neighbour gaps keep separate keys", () => {
+  it("13. an emoji answer icon's size is its line box", () => {
     const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
     const card: InvRow[] = ([
       { tag: "button", box: [20, 150, 350, 68], lc: "lg-card", anc: "grid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08" },
@@ -409,9 +409,6 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ] as InvRow[]).map((r) => ({ ...r, anc: r.anc + " data-component-type=IconCardAnswerGrid" }));
     const size = observePair({ n: "c01", key: "k", inv: inv(card) }, { n: "c01", key: "k", inv: inv(card) }, 390).find((x) => x.prop === "picture.size");
     expect(size && `${size.role} ${size.orig}`).toBe("part-choice › answer icon/picture 32x32");
-    const gap = (c: string, kind: string | null, v: string) => row({ origCard: c, oursCard: c, role: "part-a › answer card" + (kind ? ` (below ${kind})` : ""), prop: "space.above", orig: v });
-    const rows = cards.flatMap((c) => [gap(c, null, "20px"), gap(c, "answer card", "12px")]);
-    expect(propose(rows, allVisible).rules.map((r) => `${r.prop} ${r.value}`)).toEqual(["space.above 20px", "space.above_after.answer card 12px"]);
   });
   it("14. the layout inside one frame region is never a stored gap", () => {
     const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
@@ -421,6 +418,37 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       { tag: "h1", box: [20, 103, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline", anc: "lg-question-card" },
     ];
     const gaps = observePair({ n: "c01", key: "k", inv: inv(frame) }, { n: "c01", key: "k", inv: inv(frame) }, 390).filter((x) => x.prop === "space.above");
-    expect(gaps.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline 41px"]);
+    expect(gaps.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline (below progress row) 41px"]);
+  });
+  it("15. children side by side in one box are a row (centred, sideways gap); a frame band the original leaves bare stores no fill", () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const r = (o: Partial<InvRow> & { box: InvRow["box"] }): InvRow => ({ tag: "div", ...o });
+    const card = (iconY: number, wordsX: number, wordsY: number) => inv([
+      r({ tag: "div", box: [0, 16, 390, 62], da: "data-frame-region=progress", lc: "lg-frame-region lg-frame-progress" }),
+      r({ tag: "div", box: [68, 35, 94, 16], t: "Step One", anc: "lg-progress < lg-frame-region.lg-frame-progress" }),
+      r({ tag: "h1", box: [20, 100, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline" }),
+      r({ tag: "button", box: [20, 150, 350, 68], lc: "lg-card", anc: "data-component-type=IconCardAnswerGrid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08" }),
+      r({ tag: "span", box: [38, iconY, 32, 32], lc: "lg-card-icon", anc: "lg-card data-component-type=IconCardAnswerGrid", t: "💻" }),
+      r({ tag: "b", box: [wordsX, wordsY, 200, 22], anc: "lg-card data-component-type=IconCardAnswerGrid", t: "Answer A" }),
+    ]);
+    const obs = (o: Inv) => observePair({ n: "c01", key: "k", inv: o }, { n: "c01", key: "k", inv: card(158, 38, 196) }, 390);
+    const inner = (o: Inv) => obs(o).filter((x) => x.prop.startsWith("inner.")).map((x) => `${x.role} ${x.prop} ${x.orig}`);
+    // icon centre 184 = words centre 184, words start 12 px right of the icon
+    expect(inner(card(168, 82, 173))).toEqual(["part-choice › answer card inner.layout row", "part-choice › answer card inner.align center", "part-choice › answer card inner.gap 12px"]);
+    // icon above the words: a stack (the default), nothing stored and no negative gap anywhere
+    expect(inner(card(158, 38, 196))).toEqual([]);
+    expect(obs(card(168, 82, 173)).filter((x) => x.prop === "space.above" && parseFloat(String(x.orig)) < 0)).toEqual([]);
+    // the band around the progress labels: no box on the original -> a "no box" row named after the band
+    expect(obs(card(168, 82, 173)).filter((x) => x.prop === "box.presence").map((x) => `${x.role.split(" › ")[0]} ${x.orig}`)).toContain("theme-progress no box");
+    const shape: LookShape = { ...mini, values: { ...mini.values, "place.layout": { enum: ["stack", "row", "grid"] }, "place.align": { enum: ["start", "center", "end", "stretch"] }, "place.gap": { px: [0, 400] }, "box.border.style": { enum: ["none", "solid"] }, "box.shadow.colour": "colour" } } as LookShape;
+    const rows = cards.flatMap((c) => [
+      row({ origCard: c, oursCard: c, role: "part-choice › answer card", prop: "inner.layout", orig: "row" }),
+      row({ origCard: c, oursCard: c, role: "part-choice › answer card", prop: "inner.align", orig: "center" }),
+      row({ origCard: c, oursCard: c, role: "part-choice › answer card", prop: "inner.gap", orig: "12px" }),
+      row({ origCard: c, oursCard: c, role: "theme-progress › progress row", prop: "box.presence", orig: "no box" }),
+    ]);
+    const t = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme;
+    expect(t["answer_card"]).toEqual({ "place.layout": "row", "place.align": "center", "place.gap": 12 });
+    expect(t["progress_row"]).toEqual({ "box.fill.colour": "#00000000", "box.border.style": "none", "box.shadow.colour": "#00000000" });
   });
 });
