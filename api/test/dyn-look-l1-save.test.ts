@@ -534,15 +534,15 @@ describe("real handlers on sqlite (committed production-config fixture)", () => 
       const cc = JSON.parse(choice!.row.content_json) as { components: Obj[] };
       const cn = cc.components[choice!.i]!;
       const cprops = isObj(cn.props) ? cn.props : {};
-      cn.props = { ...cprops, dyn: { ...(isObj(cprops.dyn) ? cprops.dyn : {}), choice_look: { min_height: 60 } } };
+      cn.props = { ...cprops, dyn: { ...(isObj(cprops.dyn) ? cprops.dyn : {}), choice_look: { corner_radius: 6 } } };
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(cc), choice!.row.id);
       const choiceBefore = await engine(choice!.funnel.public_id);
       const readChoice = () => sectionRowToApi(db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(choice!.row.id) as LeadgenSectionRow) as unknown as Obj;
       const cs = readChoice();
       const choicePlan = testPlanner({ scope: "part", targetId: choice!.row.public_id, rows: MAP_ROWS,
         current: { section: cs, node: at(cs.content_json, `components.${choice!.i}`), nodePath: [choice!.i] },
-        control: { id: "part-choice/style/minimum-answer-height", value: 70 } });
-      expect(choicePlan.clear).toEqual([{ owner: "part", path: "props.dyn.choice_look.min_height", control: "part-choice/style/minimum-answer-height" }]);
+        control: { id: "part-choice/style/corner-radius", value: 10 } });
+      expect(choicePlan.clear).toEqual([{ owner: "part", path: "props.dyn.choice_look.corner_radius", control: "part-choice/style/corner-radius" }]);
       const choiceReqs = lookSaveRequests(choicePlan);
       // Planted: the old request (emptied group kept as {}) is refused by today's part validator.
       const oldShape = JSON.parse(JSON.stringify(choiceReqs[0])) as LookSaveRequest;
@@ -554,7 +554,7 @@ describe("real handlers on sqlite (committed production-config fixture)", () => 
       const savedChoice = at(readChoice().content_json, `components.${choice!.i}`) as Obj;
       expect(at(savedChoice, "props.dyn.choice_look")).toBeUndefined();
       expect(isObj(at(savedChoice, "props.dyn"))).toBe(true);
-      expect(savedChoice.look).toEqual({ answer_card: { "size.min_height": 70 } });
+      expect(savedChoice.look).toEqual({ answer_card: { "box.corners.all": 10 } });
       expect(await engine(choice!.funnel.public_id)).toBe(choiceBefore);
 
       // Funnel: an inline theme whose only dyn field is mapped (synthetic row, owner theme) → dyn.shape stays {}.
