@@ -6,8 +6,9 @@
 //   fixture); present → each slot's HTML in the header row (left first, centre after the logo, right last).
 // - CR-S9-9: the places helper draws all four places for a newer-engine fixture with funnel looks; the look is in each.
 //   Play is assembled in a browser by check 7's drawPlace (dyn-look-check7-pages.ts).
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { chromium } from "playwright";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import * as slots from "../src/admin/leadgen/dynamic/slots";
@@ -30,6 +31,9 @@ import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv } from "./helpers/x06-a2-sqlite";
+
+// No Chromium (CI shards install none): the browser cases skip, as test/dyn-look-s8-yesno.test.ts does.
+const itWithBrowser = it.skipIf(!existsSync(chromium.executablePath()));
 
 afterEach(() => vi.restoreAllMocks());
 afterAll(() => teardown());
@@ -206,7 +210,7 @@ describe("CR-S9-9 places helper", () => {
   const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
   const rule = new RegExp(SCOPE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^{}]*\\{[^}]*color:#5E2B7A!important");
 
-  it("draws page, canvas, preview and Play for a newer-engine fixture with funnel looks; the look is in each", async () => {
+  itWithBrowser("draws page, canvas, preview and Play for a newer-engine fixture with funnel looks; the look is in each", async () => {
     const drawn = await drawFourPlaces(lookFixture({ engine: "dyn", funnelLooks: { headline: { "text.colour": "#5E2B7A" } } }), 390);
     expect(Object.keys(drawn).sort()).toEqual(["canvas", "page", "play", "preview"]);
     for (const [place, html] of Object.entries(drawn)) expect(rule.test(html), place).toBe(true);
